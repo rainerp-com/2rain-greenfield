@@ -188,7 +188,9 @@ const suits = ({ states }: Part, stage: string) =>
  * record this person may not open is not named, nor its stage.
  *
  * After a refusal the reason that stopped it comes first: a stage, or a line
- * that is no longer as it was drafted, each with its way out.
+ * that is no longer as it was drafted, each with its way out. `told`: the
+ * refusal said for itself which line changed and what to do (INVOICE-WORDS-1),
+ * so only what is known of stages and cancelled records is added here.
  */
 export function stoppedSources(
   view: RequestRuntimeView,
@@ -200,6 +202,7 @@ export function stoppedSources(
     })[];
   },
   refused = false,
+  told = false,
 ): string | undefined {
   const ended: string[] = [];
   const held: string[] = [];
@@ -369,7 +372,7 @@ export function stoppedSources(
       ? ['This draft cannot be issued before that.']
       : []),
     ...(off.length && !dead && !waits ? ['The rest can then be issued.'] : []),
-    ...(dead
+    ...(dead || told
       ? []
       : new Set(
           changed.map(({ what, then }) =>
@@ -377,13 +380,13 @@ export function stoppedSources(
           ),
         )),
     ...(empty ? [`Nothing is left on this draft to issue. ${BY_HAND}`] : []),
-    ...(draft.readdressed && !dead
+    ...(draft.readdressed && !dead && !told
       ? [
           'The customer or currency of this draft is not the one its lines were billed for. Set it back, then issue this draft.',
         ]
       : []),
   ];
-  if (refused && !reasons.length)
+  if (refused && !told && !reasons.length)
     reasons.push(
       'Something this draft bills was changed or taken off after it was drafted. Press the button that billed it again, then issue this draft.',
     );

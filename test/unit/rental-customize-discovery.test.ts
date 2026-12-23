@@ -179,6 +179,8 @@ test('the rental + repair walkthrough, built step by step through Customize', as
             action: 'draft',
             kind: 'declareDocumentGeneration',
             billMapping: key,
+            // INVOICE-WORDS-1: the walkthrough's rule was chosen without words.
+            billWords: 'none',
             label: 'Bill repair lines',
           });
         await submit(

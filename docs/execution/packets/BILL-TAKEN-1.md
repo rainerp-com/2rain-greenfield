@@ -36,11 +36,11 @@ Branch `packet/BILL-TAKEN-1`; `packet/BATCH-253` 3fe4ec9f6, `claude/older-contro
 
 ## For the join
 - **INVOICE-WORDS-1** must call `takenDescription` (`docgen-taken.ts`): the one place that words a drafted line. The sentence for `openItem.lineSourceChanged` and typed words that a press replaces are its work too; with LOT-SERIAL-2 the number of a drill belongs in it.
-- Numbers are provisional: migration 0261, readers 176 (operation) and 178 (surface) on batch 260, shards 275 to 280. A later migration must wrap `open_item_post_facts` and `open_item_post_plan`, never replace them.
+- Numbers, as joined in batch 261: migration 0262, readers 181 (operation) and 183 (surface). A later migration must wrap `open_item_post_facts` and `open_item_post_plan`, never replace them.
 - **RETURN-PART-2:** `left` (`editedLines`, `docgen-bill.ts`) must also take off "No, not owed". **RETURN-CREDIT-1, MERGE-RECORDS-1 and BILL-LINES-STAGE-1** are joined: see RETURN-CREDIT-1.md, which also changed the advice of claim 3 (what to void where nothing is left to credit). **GENERATE-POOL-1:** add this press and the page's table to its pool-of-one test.
 
 ## Migration and grants
-`0262_supplied_quantity_claims` (provisional). Four claim columns, three indexes, `stock_line_out`, a lock helper; replaces `open_item_supplied_forward`, `open_item_supply_lines`, `open_item_mark_supplied`. The table `open_item_credited_claims` (forced row security, no grant, append and close only), internal functions nobody may call, and 0241's facts and plan wrapped so that the review and the post check the same quantities.
+`0262_supplied_quantity_claims`. Four claim columns, three indexes, `stock_line_out`, a lock helper; replaces `open_item_supplied_forward`, `open_item_supply_lines`, `open_item_mark_supplied`. The table `open_item_credited_claims` (forced row security, no grant, append and close only), internal functions nobody may call, and 0241's facts and plan wrapped so that the review and the post check the same quantities.
 Grants: EXECUTE on `stock_line_out` to `north_star_runtime`, as the design names. `open_item_supplied_by_key_prefix` is dropped and created with the claim and its credits, its existing EXECUTE stated again. **Changed by RETURN-CREDIT-1, review round 2:** `credits` holds every live credit with its quantity, amount and time (it was `credited_unmeasured`, only those without a quantity), so that one rule says which amount is still open. No table grant, permission or role.
 
 ## Controls, 49 (`test/evidence/BILL-TAKEN-1.expected-red.json`)

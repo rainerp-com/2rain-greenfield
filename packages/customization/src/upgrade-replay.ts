@@ -646,13 +646,15 @@ function applyRefusal(
                   ? [patch.target.lines.rate.table]
                   : []),
               ]
-            : patch.target.sources.flatMap((src) => [
-                src.entity,
-                // RATED-SOURCES-1: a retired looked-up table refuses the replay too.
-                ...('lookups' in src.price
-                  ? (src.price.lookups ?? []).map((l) => l.table)
-                  : []),
-              ]);
+            : patch.target.kind === 'words'
+              ? []
+              : patch.target.sources.flatMap((src) => [
+                  src.entity,
+                  // RATED-SOURCES-1: a retired looked-up table refuses the replay too.
+                  ...('lookups' in src.price
+                    ? (src.price.lookups ?? []).map((l) => l.table)
+                    : []),
+                ]);
     const retired = [patch.source, ...to].find((entityId) => !live(entityId));
     if (retired)
       return {

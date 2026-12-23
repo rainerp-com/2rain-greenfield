@@ -110,7 +110,7 @@ test('a repair job is billed for its lines and its clocked time, and paid', asyn
         amount: '165',
       });
       await issue(o);
-      await applyTo(o, `${invoice.number} · CAD 165.00`, '165.00');
+      await applyTo(o, `${invoice.called} · CAD 165.00`, '165.00');
       await o.visit(job.address);
       // Gap R4: the invoiced CAD 165 does not reach the job's own margin.
       assert.deepEqual(await table('Margin'), margin);

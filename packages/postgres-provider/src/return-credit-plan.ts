@@ -31,6 +31,7 @@ import {
 import {
   draftableNow,
   goodsOfAmount,
+  goodsOfUsedAmount,
   loweredCredits,
   openAmounts,
   returnedCredits,
@@ -41,6 +42,7 @@ import {
 } from '../../canonical-model/src/return-credit.js';
 import {
   amountCreditSentence,
+  usedAmountSentence,
   unplacedCreditSentence,
 } from '../../canonical-model/src/taken-billing-words.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
@@ -1375,7 +1377,18 @@ export async function planReturnCredit(
                 makes
                   ? `${amount} is taken off the draft.${used ? '' : ` Either void ${c.number} first, or issue the draft and leave ${c.number} as it is.`}`
                   : `${amount} is taken off, and then nothing is left to give back for ${unitsDecimal(quantity)}.`,
-              ].join(' '),
+              ].join(' ') +
+                (used
+                  ? usedAmountSentence(
+                      c.number,
+                      goodsOfUsedAmount(c.invoiceLineId, drafted, asked).map(
+                        (due) => ({
+                          bill: numberOf.get(due.invoiceId)!.number,
+                          quantity: unitsDecimal(due.quantity),
+                        }),
+                      ),
+                    )
+                  : ''),
               'A credit note that you may not read took back an amount of a line without saying how many came back. Ask someone who may read credit notes.',
               [c],
             ),

@@ -122,6 +122,11 @@
           "file": "test/postgres/part-for-record-pages.test.ts",
           "name": "what a person may not read is not told",
           "expected": "a figure the person may not read is shown"
+        },
+        {
+          "file": "test/postgres/part-for-record-pages.test.ts",
+          "name": "a line that is not kept in stock",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },

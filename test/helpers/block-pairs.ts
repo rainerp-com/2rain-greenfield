@@ -2186,6 +2186,8 @@ export const CHOICES = {
     bill: ['raise+owed', 'raise+price', 'raise+time', 'approval+raise'],
     collect: ['raise+owed', 'raise+price'],
     credit: ['stock+raise', 'raise+owed'],
+    // The words on a drafted line: its own text, or the name behind its link.
+    words: ['line+raise', 'link+raise', 'raise+owed'],
   },
   /** What a total reads. */
   'total reads': {

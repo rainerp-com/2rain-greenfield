@@ -686,8 +686,8 @@
       "name": "taken-line-total-listed",
       "file": "packages/customization/src/document-generation-draft.ts",
       "claim": "“Bill lines on an invoice” and the assistant name the line total to compare with when only one other amount fits (a discount billed away in silence).",
-      "original": "      { total: total?.id, states },\n",
-      "replacement": "      { states },\n",
+      "original": "      { total: total?.id, states, words: said },\n",
+      "replacement": "      { states, words: said },\n",
       "test": {
         "files": ["test/unit/taken-billing.test.ts"],
         "namePattern": "^(Customize and the AI drafter offer the same choice for a stock order)$"
@@ -919,6 +919,11 @@
           "file": "test/postgres/bill-taken-credits-walk.test.ts",
           "name": "a generated walk bills exactly what is out, also with two at once",
           "expected": "what is stored is not what the model allows"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "INVOICE-WORDS-1: words on a line taken off because its goods came back are quoted once, as gone",
+          "expected": "more of the line is billed though its first bill is not settled"
         }
       ]
     },

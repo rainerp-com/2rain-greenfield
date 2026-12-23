@@ -99,6 +99,7 @@ export interface DocumentGenerationBillableSource {
     { readonly code: string } | { readonly fieldId: string } | undefined;
   /** Plain record cells copied onto the invoice line. */
   readonly copy?: readonly DocumentGenerationMapping[] | undefined;
+  readonly words?: DocumentGenerationLineWords | undefined;
 }
 
 /**
@@ -167,6 +168,28 @@ export interface DocumentGenerationCollectTarget {
   readonly sources: readonly DocumentGenerationBillableSource[];
 }
 
+/**
+ * INVOICE-WORDS-1: what a drafted invoice line says. The billed row's own text
+ * when it has any, else the name, with the code, of the record it links to: a
+ * copy of that moment. Text fields only, so never a cost or a pay rate; the
+ * press leaves out what the person pressing may not read.
+ */
+export interface DocumentGenerationLineWords {
+  /** A text field of the invoice line that nothing but a reader reads. */
+  readonly toFieldId: string;
+  /** A text field of the billed row. */
+  readonly ownFieldId?: string | undefined;
+  readonly link?:
+    | {
+        /** A link of the billed row. */
+        readonly relationId: string;
+        /** Text fields of the linked record. */
+        readonly nameFieldId: string;
+        readonly codeFieldId?: string | undefined;
+      }
+    | undefined;
+}
+
 /** X5-DOCGEN slice 2: each line of a source's line table, whole, once. */
 export interface DocumentGenerationRelationLines {
   readonly kind: 'relation';
@@ -189,6 +212,7 @@ export interface DocumentGenerationRelationLines {
     { readonly code: string } | { readonly fieldId: string } | undefined;
   /** Plain line cells copied onto the invoice line (A11). */
   readonly copy?: readonly DocumentGenerationMapping[] | undefined;
+  readonly words?: DocumentGenerationLineWords | undefined;
   /**
    * A7, the `invoiced` operand bound to the line table's update and
    * archive: `notOnInvoice` refuses while the line is on any live invoice
@@ -296,6 +320,12 @@ export interface DocumentGenerationBillTarget {
   readonly fenceFieldIds?: readonly string[] | undefined;
   /** N5: the states a drafted line stays issuable in (default: the gate). */
   readonly holdStateIds?: readonly string[] | undefined;
+  /**
+   * INVOICE-WORDS-1: the field a new draft is named in. Never authored: the
+   * compiler writes it from the design (`draftNameField`) for a button that
+   * writes words, so what the approver read is what the press does.
+   */
+  readonly draftNameFieldId?: string | undefined;
 }
 
 export interface DocumentGenerationCreateTarget {
@@ -364,6 +394,19 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
   const map = z
     .array(z.strictObject({ from: canonicalId, to: canonicalId }))
     .max(24);
+  const words = z
+    .strictObject({
+      toFieldId: canonicalId,
+      ownFieldId: canonicalId.optional(),
+      link: z
+        .strictObject({
+          relationId: canonicalId,
+          nameFieldId: canonicalId,
+          codeFieldId: canonicalId.optional(),
+        })
+        .optional(),
+    })
+    .optional();
   const billRole = z
     .union([
       z.strictObject({ roleId: canonicalId }),
@@ -441,6 +484,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
             role: billRole,
             taxCode: billTaxCode,
             copy: map.min(1).optional(),
+            words,
             lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
           }),
           z.strictObject({
@@ -504,6 +548,8 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         ]),
         fenceFieldIds: z.array(canonicalId).min(1).max(4).optional(),
         holdStateIds: z.array(canonicalId).min(1).max(12).optional(),
+        // Written by the compiler; an authored one is refused (`billProblem`).
+        draftNameFieldId: canonicalId.optional(),
       }),
       z.strictObject({
         kind: z.literal('credit'),
@@ -589,6 +635,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
                 ])
                 .optional(),
               copy: map.min(1).optional(),
+              words,
             }),
           )
           .min(1)

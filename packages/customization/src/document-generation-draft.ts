@@ -36,8 +36,18 @@ import {
 } from './priced-bill-copies.js';
 import {
   DeclareDocumentGenerationSchema,
+  LineWordsSchema,
   type DeclareDocumentGeneration,
+  type LineWords,
 } from './document-generation.js';
+import {
+  chosenWords,
+  draftButtonWords,
+  lineWordsOffer,
+  lineWordsSentence,
+  type LineWordsOffer,
+  type WordedButton,
+} from './line-words-draft.js';
 import { relationLabels } from './relation-labels.js';
 import { oncePerRelease } from './release-authored.js';
 import {
@@ -793,6 +803,8 @@ export interface LineBillingTarget {
   readonly currency: { fieldId: string } | { code: string };
   /** PRICED-SUPPLY-1: the quantity and price a document line is priced from. */
   readonly copy?: readonly { readonly from: string; readonly to: string }[];
+  /** INVOICE-WORDS-1: what each line can say, and what is suggested. */
+  readonly words?: LineWordsOffer;
   /** Its discount fields: the owner chooses what fills each, or nothing. */
   readonly discounts?: readonly DiscountChoice[];
   /** BILL-LINES-STAGE-1: the stages of the record; absent without any. */
@@ -815,9 +827,12 @@ export function lineBillingMember(
   {
     total,
     states,
+    words,
   }: {
     readonly total?: string | undefined;
     readonly states?: readonly string[] | undefined;
+    /** INVOICE-WORDS-1: never for a line of what was taken. */
+    readonly words?: LineWords | undefined;
   } = {},
 ) {
   return DeclareDocumentGenerationSchema.parse({
@@ -846,6 +861,7 @@ export function lineBillingMember(
             relation: t.lines,
             amount: t.amount,
             ...(t.copy && { copy: t.copy }),
+            ...(words && { words }),
           },
       earned: { kind: t.taken ? 'taken' : 'pressDay' },
     },
@@ -1006,6 +1022,22 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
         const copied = copy.length
           ? ` · copying ${copy.map((m) => String(fields.find((f) => f.fieldId === m.from)?.label)).join(', ')}`
           : '';
+        // A line of what was taken is described by its slip, nothing else.
+        const words = taken
+          ? undefined
+          : lineWordsOffer(
+              def,
+              { entityId: String(table.entityId), titled: false },
+              {
+                lineEntityId: invoice.lines.entityId,
+                taken: [
+                  invoice.lines.amountFieldId,
+                  ...copy.map((m) => m.to),
+                  ...discounts.map((d) => d.into),
+                ],
+                makes: invoice.entityId,
+              },
+            );
         const stages = billStagesOf(def, String(header.entityId));
         for (const customer of customers) {
           const choice: LineBillingTarget = {
@@ -1017,6 +1049,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             currency: { fieldId: String(code.fieldId) },
             ...(copy.length && { copy }),
             ...(discounts.length && { discounts }),
+            ...(words && { words }),
             ...(stages.length && { stages }),
             description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}`,
             ...(taken && {
@@ -1029,7 +1062,9 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
           if (
             generationChoiceProblem(
               def,
-              lineBillingMember(choice, 'Bill lines'),
+              lineBillingMember(choice, 'Bill lines', {
+                words: words?.suggested,
+              }),
             ) === null
           )
             result.push(choice);
@@ -1125,6 +1160,7 @@ export function draftLineBilling(
   /** Which listed amount is the line's total, when there are several. */
   totalFieldId?: string,
   whenStates?: readonly string[],
+  words?: LineWords | null,
 ) {
   const target = targets.find((t) => lineBillingKey(t) === key);
   if (!target)
@@ -1157,13 +1193,18 @@ export function draftLineBilling(
       from ? [{ from: from.id, to: into }] : [],
     ),
   ];
+  const said = chosenWords(target.words, words);
   return {
     member: lineBillingMember(
       { ...target, ...(copy.length && { copy }) },
       label,
-      { total: total?.id, states },
+      { total: total?.id, states, words: said },
     ),
     description: target.description,
+    /** What each line will say, said beside the preview. */
+    words: target.taken?.describe
+      ? 'Each line says how much was taken and on which slip.'
+      : lineWordsSentence(target.words, said),
     /** What a bill of what was taken is compared with, beside the preview. */
     total: total
       ? `The page and the press say when a line’s ${total.label} is not its quantity times its price per unit. The price per unit is what is billed.${fixedTotalWords([total])}`
@@ -1191,6 +1232,18 @@ const BillDiscounts = z
   .array(z.strictObject({ into: id, from: id.nullable() }))
   .max(3);
 
+const ButtonWords = z.strictObject({
+  button: id,
+  billed: id,
+  /** Absent takes the listed suggestion, null writes none. */
+  words: LineWordsSchema.nullable().optional(),
+});
+const ButtonWordsDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().min(1).max(60),
+  buttonWords: ButtonWords,
+});
+
 export const DocumentGenerationDrafterInput = z.strictObject({
   kind: z.literal('declareDocumentGeneration'),
   label: z.string().trim().min(1).max(60),
@@ -1203,6 +1256,10 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   repeat: z.enum(['once', 'eachPress']).optional(),
   billMapping: z.string().min(1).max(2000).optional(),
   billDiscounts: BillDiscounts.optional(),
+  // INVOICE-WORDS-1: absent takes the listed suggestion, null writes none.
+  billWords: LineWordsSchema.nullable().optional(),
+  // INVOICE-WORDS-1: the words of a listed button that is already live.
+  buttonWords: ButtonWords.optional(),
   // BILL-TAKEN-1: which listed amount is the line's total.
   billTotal: id.optional(),
   // RATED-SOURCES-1: the Customize screen's collect form (collect-draft.ts).
@@ -1230,6 +1287,7 @@ const BillingDraft = z.strictObject({
   label: z.string().min(1).max(60),
   billMapping: z.string().min(1).max(2000),
   billDiscounts: BillDiscounts.optional(),
+  billWords: LineWordsSchema.nullable().optional(),
   billTotal: id.optional(),
   whenStates: z.array(id).min(1).max(12).optional(),
 });
@@ -1240,9 +1298,24 @@ export function draftDocumentGenerationFromInput(
     readonly lineBilling?: readonly LineBillingTarget[];
     readonly collect?: readonly CollectTarget[];
     readonly timeBilling?: readonly TimeBillingTarget[];
+    readonly wordedButtons?: readonly WordedButton[];
   },
   input: unknown,
 ): DeclareDocumentGeneration {
+  // INVOICE-WORDS-1: a words choice names only kind, label and buttonWords.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { buttonWords?: unknown }).buttonWords !== undefined
+  ) {
+    const parsed = ButtonWordsDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'Words of a live button have only kind, label (the button’s own) and buttonWords (a listed button and billed, copied exactly, and the words).',
+      );
+    const { words, ...key } = parsed.data.buttonWords;
+    return draftButtonWords(targets.wordedButtons ?? [], key, words).member;
+  }
   // HOURS-TO-BILL-1: a clocked-time choice names only kind, label and time.
   if (
     input &&
@@ -1287,7 +1360,7 @@ export function draftDocumentGenerationFromInput(
   const parsed = BillingDraft.safeParse(input);
   if (!parsed.success)
     throw new Error(
-      'A billing button has only kind, label, billMapping (a listed billing key, copied exactly), billDiscounts (one answer for each listed discount field), billTotal (one of the listed line totals) and whenStates (listed stages it is billed in).',
+      'A billing button has only kind, label, billMapping (a listed billing key, copied exactly), billDiscounts (one answer for each listed discount field), billTotal (one of the listed line totals), whenStates (listed stages it is billed in) and billWords (what each line says).',
     );
   return draftLineBilling(
     targets.lineBilling ?? [],
@@ -1298,5 +1371,6 @@ export function draftDocumentGenerationFromInput(
     ),
     parsed.data.billTotal,
     parsed.data.whenStates,
+    parsed.data.billWords,
   ).member;
 }

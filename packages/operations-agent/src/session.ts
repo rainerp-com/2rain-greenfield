@@ -563,6 +563,15 @@ export class OperationsAgentSession {
       error instanceof Error
         ? `${error.name}: ${error.message}`
         : String(error);
+    // INVOICE-WORDS-1: which billed line changed and the way out, as the page
+    // says it (the open-item core words it for this person).
+    if (
+      error instanceof Error &&
+      error.message === 'openItem.lineSourceChanged' &&
+      'sentence' in error &&
+      typeof error.sentence === 'string'
+    )
+      return error.sentence;
     const booking = (operation as { booking?: { operation?: unknown } })
       .booking;
     const refusal = personFacingRefusal(error, {

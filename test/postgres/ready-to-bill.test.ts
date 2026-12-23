@@ -22,6 +22,7 @@ import {
   databaseSize,
   DAY,
   HOUR,
+  UNITS,
   withHires,
   words,
 } from '../helpers/rate-hires.js';
@@ -56,6 +57,13 @@ test(
           controls(shown.html, 'confirmationGrant'),
         );
         assert.equal(done.status, 303, words(done.html));
+        // The rule on Unit orders is priced the same.
+        const unit = await hire(UNITS, AGREED, 2);
+        const prices = await review(unit, PRICES);
+        assert.equal(
+          (await unit.post(controls(prices.html, 'confirmationGrant'))).status,
+          303,
+        );
         await publishedEarlier({ pool });
         const books = await hireInvoices({ app, pool, world });
         type Hire = Awaited<ReturnType<typeof hire>>;
@@ -267,6 +275,112 @@ test(
         );
 
         await t.test(
+          'INVOICE-WORDS-1: corrected words are no change of a draft: the list bills on, and keeps them',
+          async () => {
+            const on = await out();
+            await on.elapsed(REACHED);
+            await press({ [on.recordId]: '1000.00' });
+            const [line] = await standing(on);
+            const edit = async (patch: Record<string, string>) =>
+              books.invoke(HIRE_INVOICE + '_lines_update', {
+                recordId: line!.line,
+                expectedRevision: await books.revision(
+                  HIRE_INVOICE + '_lines',
+                  line!.line,
+                ),
+                patch: Object.fromEntries(
+                  Object.entries(patch).map(([k, v]) => [
+                    `${NS}field.${HIRE_INVOICE}_lines_${k}`,
+                    v,
+                  ]),
+                ),
+              });
+            await edit({ item: 'Hire of the first four weeks' });
+            await on.elapsed(44 * DAY);
+            const row = await rowOf(on);
+            assert.equal(row?.title, 'Due now');
+            const due = /CAD ([\d,.]+\d)/u.exec(row.says)![1]!;
+            await press({ [on.recordId]: due.replaceAll(',', '') });
+            const after = await standing(on);
+            assert.equal(after.length, 2);
+            assert.ok(after.some((l) => l.line === line!.line));
+            // An amount changed by hand still is one.
+            await edit({ amount: '1' });
+            assert.equal((await rowOf(on))?.title, 'Not billed from here');
+          },
+        );
+
+        await t.test(
+          'INVOICE-WORDS-1: the list says which typed words its press could not keep',
+          async () => {
+            const on = await hire(HIRES, AGREED, 90);
+            const back = await on.out(null);
+            await on.elapsed(REACHED);
+            await press({ [on.recordId]: '1000.00' });
+            const [line] = await standing(on);
+            await books.invoke(HIRE_INVOICE + '_lines_update', {
+              recordId: line!.line,
+              expectedRevision: await books.revision(
+                HIRE_INVOICE + '_lines',
+                line!.line,
+              ),
+              patch: {
+                [`${NS}field.${HIRE_INVOICE}_lines_item`]: 'Four weeks',
+              },
+            });
+            await back(30 * DAY);
+            const row = await rowOf(on);
+            assert.equal(row?.title, 'Due now');
+            assert.match(
+              await press({ [on.recordId]: '1200.00' }),
+              /draft invoice of CAD 1,200\.00 made\. Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: “Four weeks”\. Read the new words, and type yours again if they still fit\./u,
+            );
+          },
+        );
+
+        await t.test(
+          'INVOICE-WORDS-1: another quantity and the next period in one press: the list quotes the words that went',
+          async () => {
+            const units = readyPages({ app, pool }, UNITS.local);
+            // Four weeks of two units corrected to other words, then a unit more.
+            const on = await hire(UNITS, AGREED, 90);
+            await on.elapsed(REACHED);
+            assert.match(
+              await units.press({ [on.recordId]: '2000.00' }),
+              /draft invoice of CAD 2,000\.00 made\./u,
+            );
+            const [line] = await units.standing(on);
+            await books.invoke(HIRE_INVOICE + '_lines_update', {
+              recordId: line!.line,
+              expectedRevision: await books.revision(
+                HIRE_INVOICE + '_lines',
+                line!.line,
+              ),
+              patch: {
+                [`${NS}field.${HIRE_INVOICE}_lines_item`]:
+                  'First four weeks, tower 3',
+              },
+            });
+            await books.invoke(UNITS.local + '_update', {
+              recordId: on.recordId,
+              expectedRevision: await books.revision(UNITS.local, on.recordId),
+              patch: { [`${NS}field.${UNITS.local}_units`]: '3' },
+            });
+            await on.elapsed(44 * DAY);
+            const { says } = (await units.rowOf(on))!;
+            const due = /CAD ([\d,.]+\d)/u.exec(says)![1]!;
+            const answer = await units.press({
+              [on.recordId]: due.replaceAll(',', ''),
+            });
+            assert.ok(
+              answer.includes('Words typed on the draft were not kept') &&
+                answer.includes('“First four weeks, tower 3”'),
+              'the list does not say which typed words went',
+            );
+          },
+        );
+
+        await t.test(
           'who may not generate sees no press, and none is taken',
           async () => {
             const on = await out();
@@ -326,7 +440,14 @@ test(
         );
         t.diagnostic(await databaseSize(pool));
       },
-      { onTestClock: true },
+      {
+        onTestClock: true,
+        unitRates: {
+          schedule: 'days28Reached',
+          unit: 'hour',
+          also: ['day', 'week', 'fourWeek'],
+        },
+      },
     );
   },
 );

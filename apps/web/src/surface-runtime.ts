@@ -270,7 +270,7 @@ import {
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
-import { pressNotes } from './press-notes.js';
+import { pressNotes, pressNotesHtml } from './press-notes.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -5046,7 +5046,7 @@ export function renderReadyPage(
       ? `<section class="panel" role="status" aria-label="What was billed"><h2>What was billed</h2><ul>${outcomes
           .map(
             (o) =>
-              `<li><strong>${escapeHtml(o.name)}</strong>: ${o.billed === null ? 'not billed. ' : `draft invoice of ${escapeHtml(o.billed)} made. `}${escapeHtml(o.reason)}</li>`,
+              `<li><strong>${escapeHtml(o.name)}</strong>: ${o.billed === null ? 'not billed. ' : `draft invoice of ${escapeHtml(o.billed)} made. `}${escapeHtml(o.reason)}${o.notes ? pressNotesHtml(o.notes) : ''}</li>`,
           )
           .join('')}</ul></section>`
       : '') +
@@ -5318,6 +5318,7 @@ async function submitReadyToBill(
           name,
           billed: `${charge.currency} ${moneyText(shown)}`,
           reason: '',
+          notes: pressNotes(pressed.done.capabilityResult),
         });
     } catch {
       refused(
@@ -6420,6 +6421,7 @@ async function submitSurfaceRuntimeIntentInContext(
   const stoppedOfDraft = async (
     company: string | undefined,
     refused = false,
+    told = false,
   ) => {
     const issued = parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -6461,6 +6463,7 @@ async function submitSurfaceRuntimeIntentInContext(
       invoice.entityId,
       { ...drafted, records },
       refused,
+      told,
     );
   };
   const showIssue = async (changed = false, rechoose?: string) => {
@@ -6660,7 +6663,7 @@ async function submitSurfaceRuntimeIntentInContext(
         const why = await stoppedOfDraft(company);
         return {
           statusCode: 422,
-          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(ledgerRefusalSentence(error) ?? error.message)}</p>${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}</main>`,
+          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(plainRefusalSentence(error) ?? error.message)}</p>${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}</main>`,
         };
       }
       // UI-GAPS-1: a review the provider refused in words says those words.
@@ -7190,17 +7193,22 @@ async function submitSurfaceRuntimeIntentInContext(
       error instanceof Error &&
       error.message === 'openItem.lineSourceChanged'
     ) {
+      const own = plainRefusalSentence(error);
       const why = await stoppedOfDraft(
         legalEntitySelectionForSurface(
           binding,
           new URL(requestUrl, 'http://surface-runtime.local'),
         )[0],
         true,
+        own !== null,
       );
-      if (why)
+      // INVOICE-WORDS-1: the refusal that stopped it speaks first. A stage is
+      // said once: by the words that name the record, where there are some.
+      const first = why && 'stageRefusal' in error ? null : own;
+      if (first ?? why)
         return {
           statusCode: 422,
-          html: `<main role="alert"><h1>${escapeHtml(operation.label)}: not done</h1><p data-bill-stop>${escapeHtml(why)}</p></main>`,
+          html: `<main role="alert"><h1>${escapeHtml(operation.label)}: not done</h1>${first ? `<p>${escapeHtml(first)}</p>` : ''}${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}</main>`,
         };
     }
     const entry = dateTimeEntryRefusal(error, input);

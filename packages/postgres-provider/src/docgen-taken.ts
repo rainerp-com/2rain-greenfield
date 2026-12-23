@@ -10,6 +10,7 @@ import {
   type ComparedAmounts,
 } from '../../canonical-model/src/taken-billing-words.js';
 import { lineStockBindings } from '../../canonical-model/src/line-stock.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import type { RegisteredCapabilityOperationExecutionRequest } from '../../runtime/src/semantic-operation-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import { LineStockStorage, lineStockMachines } from './line-stock-guard.js';
@@ -194,11 +195,11 @@ export async function requireSlipRead(
   company: string,
   refuse: (reason: string) => never,
 ): Promise<void> {
-  const allowed = await ctx.queryGateway.previewEligibility(
-    r.view,
-    slipEntityId.replace(':entity.', ':query.') + '_get',
-    company,
-  );
+  // READ-RIGHT-1: the query that reads a slip, never another one of its type.
+  const read = pinnedRecordReadQuery(r.view, slipEntityId);
+  const allowed =
+    read &&
+    (await ctx.queryGateway.previewEligibility(r.view, read.queryId, company));
   if (allowed !== 'eligible')
     refuse(
       'Billing what was taken needs permission to read its stock slips. Ask whoever manages roles.',

@@ -203,9 +203,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // OWNER-PURCHASE-2 adds one: Preview credit note.
     // APPROVAL-FORM-1, -2: + preview, draft and review of a move's approval.
     // SHARED-NAMES-1: Search on the names page of a shared record type.
+    // SERVICE-DUE-1: one of these is the Due page's Show.
     // RETURN-CREDIT-1: on a return's page, the button of the record its goods
     // came back from; it opens that record's own Task.
-    // SERVICE-DUE-1: one of these is the Due page's Show.
     // SUPPLIER-CREDIT-1: + Preview goods back, on Add to a record type.
     '<button type="submit">': 34,
     '<button class="secondary-action" type="submit">': 1,

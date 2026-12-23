@@ -36,9 +36,15 @@ import {
   slipLinesOf,
   type HoldLine,
 } from './line-stock-hold.js';
+import {
+  suppliedClaims,
+  type SuppliedClaims,
+} from './open-item-capability-executor.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 export interface AccountOf {
+  /** The serving release: it tells corrected words from a changed line. */
+  readonly view: SuppliedClaims['view'];
   readonly target: StorageTargetPayloadV1;
   readonly catalog: unknown;
   /** The Take operation whose binding this is. */
@@ -133,6 +139,7 @@ interface Bills {
   readonly moved: Readonly<Record<string, string>>;
   readonly claims: readonly {
     readonly id: string;
+    readonly revision: string;
     readonly line: string;
     readonly slip: string;
     readonly quantity: string;
@@ -169,7 +176,7 @@ export async function readLineAccounts(
        SELECT * FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) WHERE NOT released)
      SELECT (SELECT coalesce(jsonb_object_agg(o.line_id, trim_scale(o.quantity_out)::text), '{}')
                FROM north_star_internal.stock_line_out($2,$4::uuid[]) o) AS moved,
-            (SELECT coalesce(jsonb_agg(jsonb_build_object('id', c.line_id, 'line', c.origin_line_id,
+            (SELECT coalesce(jsonb_agg(jsonb_build_object('id', c.line_id, 'revision', c.line_revision::text, 'line', c.origin_line_id,
                       'slip', c.quantity_line_id, 'quantity', trim_scale(c.quantity)::text,
                       'cents', c.amount_minor::text, 'issued', c.issued, 'credits', c.credits)), '[]')
                FROM claimed c WHERE c.quantity_line_id IS NOT NULL) AS claims,
@@ -188,14 +195,18 @@ export async function readLineAccounts(
   );
   const { moved, claims, whole } = rows[0]!;
   // On a removed draft, or as a removed line, the goods are free again.
-  const drafted = claims.filter((c) => !c.issued).map((c) => c.id);
+  const drafted = claims.filter((c) => !c.issued);
   const drafts = drafted.length
     ? await draftedElsewhere(
         client,
         target,
         invoiceTypesOf(catalog, ''),
         scope,
-        drafted,
+        drafted.map((c) => c.id),
+        suppliedClaims(
+          at.view,
+          drafted.map((c) => ({ line_id: c.id, line_revision: c.revision })),
+        ),
       )
     : undefined;
   return lineAccounts({

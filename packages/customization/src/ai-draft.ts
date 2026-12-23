@@ -652,11 +652,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
     ...(targets.lineBilling?.length
       ? [
-          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping; whenStates optionally lists the stages it is billed in, from stages):",
+          "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping; whenStates optionally lists the stages it is billed in, from stages; billWords lists what each line can say, the suggestion is used when it is left out):",
           ...targets.lineBilling.map((t) =>
             JSON.stringify({
               billMapping: lineBillingKey(t),
               description: t.description,
+              ...(t.words && { billWords: t.words }),
               ...(t.stages && { stages: t.stages }),
               ...(t.discounts?.length && {
                 billDiscounts: t.discounts.map((d) => ({
@@ -671,6 +672,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               }),
             }),
           ),
+        ]
+      : []),
+    // INVOICE-WORDS-1: the words of a button that is already live.
+    ...(targets.wordedButtons?.length
+      ? [
+          'Live billing buttons whose invoice lines can say what is billed (declareDocumentGeneration with kind, the listed label and buttonWords: {button, billed, words?}; words from the listed offer, left out for its suggestion, null to say nothing):',
+          ...targets.wordedButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
     // HOURS-TO-BILL-1: the Customize screen's clocked-time button choices.

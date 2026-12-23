@@ -194,6 +194,44 @@ test('one lowered draft at a time, and no advice that is then refused', async (t
           );
         });
 
+      // BATCH-261: goods of the other bill come back LATER, when a credit was
+      // given as told and the reduction counts as used. CB-1 is 3 for 15.00
+      // and CB-2 is 2 for 10.00: 12.00, the last 3.00 of CB-1 and the 2 of CB-2
+      // are 25.00. The same with 4.00 reduced on CB-2 as well.
+      for (const [name, also, credit] of [
+        ['a reduction, and goods of the other bill later', null, '10'],
+        ['a reduction on each bill, and the other goods later', '4', '6'],
+      ] as const)
+        await t.test(name, async () => {
+          const s = await sold(`Later ${credit}`, '2', '3');
+          const cut = await given(s.first, '12');
+          if (also) await given(s.second, also);
+          await s.back(0, '1');
+          await given(s.first, '3', '1');
+          await s.back(1, '2');
+          const way = `If ${cut.number} was only a price reduction, credit the 2 on ${s.second.number} by quantity.`;
+          for (const [where, said] of [
+            ['page', await w.b.page(ORDER, s.id)],
+            ['review', await page(s)],
+          ] as const) {
+            assert.ok(
+              said.includes(`CAD 10.00 of ${cut.number} is taken off`),
+              said,
+            );
+            assert.ok(
+              said.includes(way),
+              `the ${where} gives goods that came back later no way out: ${/.{0,200}is taken off.{0,200}/su.exec(said)?.[0] ?? said}`,
+            );
+          }
+          await given(s.second, credit, '2');
+          assert.deepEqual(await s.owed(), ['0', '0']);
+          await w.refusedCredit(
+            s.id,
+            /nothing left to credit|Nothing is drafted/u,
+            'again',
+          );
+        });
+
       await t.test('a bill with nothing left names what to void', async () => {
         const s = await sold('Advice', '1');
         const one = await given(s.second, '5');

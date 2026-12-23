@@ -155,16 +155,16 @@ export async function timeBillingWorld(
     assert.notEqual(said, 'succeeded', 'the press drafted something');
     return said;
   };
+  const lineRecords = (invoice: string, document = BILL) =>
+    world.list(`${NS}:query.${document}_lines_list`, {
+      parentScope: {
+        recordId: invoice,
+        relationId: `${NS}:relation.${document}_lines_parent`,
+      },
+    });
   /** The invoice's live lines: what each says and its amount. */
   const lines = async (invoice: string, document = BILL) =>
-    (
-      await world.list(`${NS}:query.${document}_lines_list`, {
-        parentScope: {
-          recordId: invoice,
-          relationId: `${NS}:relation.${document}_lines_parent`,
-        },
-      })
-    )
+    (await lineRecords(invoice, document))
       .map(({ values }) => [
         String(values[field(`${document}_lines_item`)] ?? ''),
         String(values[field(`${document}_lines_amount`)]),
@@ -319,6 +319,7 @@ export async function timeBillingWorld(
     pressPage,
     refusedPress,
     lines,
+    lineRecords,
     move,
     issue,
     invoicedFrom,

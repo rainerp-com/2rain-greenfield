@@ -473,6 +473,23 @@ export function goodsOfAmount<Due extends LineCreditDue>(
     );
 }
 
+/**
+ * BATCH-261: the goods that an amount which lowered a credit before is still
+ * taken off, where goods of another bill are among them. They came back later:
+ * whoever gave a price reduction credits them by quantity as well. On its own
+ * bill alone nothing is named, because voiding is no way out any more.
+ */
+export function goodsOfUsedAmount<Due extends LineCreditDue>(
+  invoiceLineId: string,
+  drafted: readonly Due[],
+  billed: readonly BilledLine[],
+): readonly Due[] {
+  const goods = goodsOfAmount(invoiceLineId, drafted, billed).filter(
+    (due) => due.left && due.full > due.cents,
+  );
+  return goods.some((due) => due.lineId !== invoiceLineId) ? goods : [];
+}
+
 /** What a page says and offers about crediting what came back of one record. */
 export interface ReturnCreditOffer {
   readonly takeOperationId: string;

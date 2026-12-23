@@ -305,6 +305,20 @@ export function amountCreditSentence(
   }.`;
 }
 
+/**
+ * BATCH-261: the way out for goods that came back later, on another bill than
+ * the one the amount stands on, once the amount lowered a credit already.
+ */
+export const usedAmountSentence = (
+  number: string,
+  on: readonly { readonly bill: string; readonly quantity: string }[],
+): string =>
+  on.length
+    ? ` If ${number} was only a price reduction, credit ${listed(
+        on.map(({ bill, quantity }) => `the ${quantity} on ${bill}`),
+      )} by quantity.`
+    : '';
+
 /** The same credit where no goods came back: nothing is to be done. */
 export const amountCreditStands = (credits: readonly AmountCredit[]): string =>
   `${tookBack(credits)} without saying how many, so everything billed there still counts as billed.`;

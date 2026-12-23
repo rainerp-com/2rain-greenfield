@@ -70,7 +70,7 @@ export async function besideOf(
   const accounts = await withTrustedRequestRead(reader, context, (client) =>
     readLineAccounts(
       client,
-      { target, catalog, ...bound[0]!, scope: context, company },
+      { view, target, catalog, ...bound[0]!, scope: context, company },
       record.recordId,
       true,
     ),
@@ -132,7 +132,7 @@ export async function orderDifferences(
   const { stock, free } = await moduleRead(reader, view, async (client) => {
     const stock = await readAccountStock(
       client,
-      { target, catalog, ...bound, scope, company },
+      { view, target, catalog, ...bound, scope, company },
       { hostIds: [record.recordId] },
       true,
     );
@@ -211,10 +211,23 @@ export async function accountsInCompany(
   const bound = frozenLineStockBindings(catalog).find(
     ({ binding }) => binding.host.entity === entityId,
   )!;
+  // Every family of the serving release a request's view has.
+  const of = (family: Parameters<typeof serving.projection>[0]) =>
+    serving.projection(family) as never;
+  const view = {
+    projections: {
+      agent: of(PROJECTION_FAMILY_IDS.agentDiscovery),
+      catalog: of(PROJECTION_FAMILY_IDS.semanticModel),
+      operation: of(PROJECTION_FAMILY_IDS.operationCatalog),
+      query: of(PROJECTION_FAMILY_IDS.queryCatalog),
+      surface: of(PROJECTION_FAMILY_IDS.surfaceManifest),
+    },
+  };
   return withTrustedRequestRead(pool, service, (client) =>
     readLineAccounts(
       client,
       {
+        view,
         target: payload(
           PROJECTION_FAMILY_IDS.storageTarget,
         ) as StorageTargetPayloadV1,

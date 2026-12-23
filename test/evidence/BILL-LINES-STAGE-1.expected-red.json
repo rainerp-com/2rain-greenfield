@@ -328,10 +328,10 @@
     },
     {
       "name": "bls-refusal-reason-hidden",
-      "claim": "Issue refused for a line somebody took off says that and the press that helps, not only that the record is cancelled. The mutant does not tell that Issue was refused.",
+      "claim": "Issue refused for a line somebody took off says that and the press that helps, not only that the record is cancelled. The mutant shows only the words about the record (INVOICE-WORDS-1 says the reason since).",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "        )[0],\n        true,\n      );\n      if (why)\n",
-      "replacement": "        )[0],\n      );\n      if (why)\n",
+      "original": "      const first = why && 'stageRefusal' in error ? null : own;\n",
+      "replacement": "      const first = why ? null : own;\n",
       "test": {
         "files": ["test/postgres/bill-stages.test.ts"],
         "namePattern": "refused for a line taken off by hand"

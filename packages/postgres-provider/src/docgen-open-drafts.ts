@@ -21,8 +21,10 @@ import {
 import { LineStockStorage } from './line-stock-guard.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
+  suppliedClaims,
   suppliedLineStates,
   type OpenItemIssueBinding,
+  type SuppliedClaims,
 } from './open-item-capability-executor.js';
 
 interface Scope {
@@ -74,6 +76,7 @@ export async function draftedElsewhere(
   others: readonly OpenItemIssueBinding[],
   scope: Scope,
   lineIds: readonly string[],
+  claims: SuppliedClaims,
 ): Promise<ReadonlyMap<string, LineElsewhere>> {
   const found = new Map<string, LineElsewhere>();
   for (const binding of others) {
@@ -85,6 +88,7 @@ export async function draftedElsewhere(
       binding,
       scope,
       asked,
+      claims,
     ))
       found.set(id, {
         binding,
@@ -375,6 +379,7 @@ export async function openDraftsOf(
   asked: {
     readonly storage: StorageTargetPayloadV1;
     readonly issue: OpenItemIssueBinding;
+    readonly view: SuppliedClaims['view'];
     readonly tenantId: string;
     readonly environmentId: string;
     readonly company: string;
@@ -384,8 +389,12 @@ export async function openDraftsOf(
     readonly currency: string;
   },
 ): Promise<string | undefined> {
-  const { rows } = await client.query<{ line_id: string; item_id: string }>(
-    `SELECT line_id::text, item_id::text
+  const { rows } = await client.query<{
+    line_id: string;
+    item_id: string;
+    line_revision: string;
+  }>(
+    `SELECT line_id::text, item_id::text, line_revision::text
        FROM unnest($3::text[]) k(prefix)
       CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1,$2,k.prefix)
       WHERE NOT released AND NOT issued AND supply_key::jsonb->>3 = $4`,
@@ -406,6 +415,7 @@ export async function openDraftsOf(
     asked.issue,
     asked,
     rows.map((row) => row.line_id),
+    suppliedClaims(asked.view, rows),
   );
   return rows
     .filter((row) => {

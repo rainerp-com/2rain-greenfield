@@ -17,6 +17,7 @@ import {
   DOCGEN_LINE_CAP,
   docgenLineNumberFieldId,
 } from '../../canonical-model/src/document-generation.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import type { ReturnCreditOffer } from '../../canonical-model/src/return-credit.js';
 import {
   readableRecordTypes,
@@ -72,8 +73,6 @@ function refused(reason: string): never {
 
 type View = Parameters<SemanticQueryGateway['previewEligibility']>[0];
 type Queries = Pick<SemanticQueryGateway, 'previewEligibility' | 'invoke'>;
-const getOf = (entityId: string) =>
-  `${entityId.replace(':entity.', ':query.')}_get`;
 
 /**
  * Whether this person may read the invoices and the amounts on them. Asked
@@ -92,7 +91,7 @@ export async function readsInvoices(
   if ((await readableRecordTypes(view, queries, company, types)).size !== 2)
     return false;
   const shown = async (entityId: string, recordId: string, field: string) => {
-    const query = registeredQueryFromPinnedView(view, getOf(entityId));
+    const query = pinnedRecordReadQuery(view, entityId);
     const scope = query?.legalEntityScope;
     if (!query || !scope) return false;
     const read = await queries.invoke(view, {

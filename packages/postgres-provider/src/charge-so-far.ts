@@ -473,6 +473,7 @@ export function chargesSoFar(
         ? await withTrustedRequestRead(pool, context, (client) =>
             billingPageFacts(
               client,
+              view,
               storage,
               issued,
               { tenantId: view.tenantId, environmentId: view.environmentId },
