@@ -118,7 +118,7 @@
     {
       "name": "bs1-promised-stock-taken",
       "claim": "A slip never takes the last stock that a booking and the orders hold together. Judged one by one, each of them still seems covered.",
-      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "file": "db/migrations/0259_booked_unit_number.sql",
       "original": "IF NOT s.used AND NOT s.turned AND s.on_hand<s.held+s.reserved",
       "replacement": "IF false",
       "test": {
@@ -136,7 +136,7 @@
     {
       "name": "bs1-order-reserves-booked",
       "claim": "A sales order never reserves a unit a booking holds, or more than would then be free.",
-      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "file": "db/migrations/0259_booked_unit_number.sql",
       "original": "IF s.held>0 AND NOT s.turned AND s.on_hand-s.reserved<s.held",
       "replacement": "IF false",
       "test": {
@@ -154,7 +154,7 @@
     {
       "name": "bs1-earlier-reservation-ships",
       "claim": "What an order reserved before the booking still ships. Without this, the booking would stop every one of those shipments.",
-      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "file": "db/migrations/0259_booked_unit_number.sql",
       "original": "IF NOT s.used AND NOT s.turned AND s.on_hand<s.held+s.reserved",
       "replacement": "IF NOT s.turned AND s.on_hand<s.held+s.reserved",
       "test": {
@@ -231,7 +231,7 @@
     {
       "name": "bs1-reserved-unit-shipped",
       "claim": "A booked unit is not shipped to an order that reserved it before the booking. Without the check, the shipment takes the unit from under the booking.",
-      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "file": "db/migrations/0259_booked_unit_number.sql",
       "original": "IF s.on_hand<s.held THEN PERFORM",
       "replacement": "IF false THEN PERFORM",
       "test": {
