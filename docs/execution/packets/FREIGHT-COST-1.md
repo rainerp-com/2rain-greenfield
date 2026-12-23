@@ -17,7 +17,7 @@ Base `packet/BATCH-257`. Tier Critical. Provisional numbers, integration renumbe
 4. **The date** is the bill's day, or the day of the goods if they came later. Refused in words when that month is closed.
 5. **Undo** is the exact mirror, once, on the same day. It waits while stock that took a part of the cost is still out.
 6. **Kept in order:** a bill whose cost is in stock is not voided first; an arrival that carries a cost is not taken back first.
-7. **Refused in words:** more than is left of the charge, a bill with sales tax, goods costed in another currency, mixed units by quantity, a movement not in the books yet, a void or draft bill, no cost of sales account chosen.
+7. **Refused in words** (the refusal page now looks like its neighbours and has a way back): more than is left of the charge, a bill with sales tax, goods costed in another currency, mixed units by quantity, a movement not in the books yet, a void or draft bill, no cost of sales account chosen.
 8. **Who:** two rights given by name only. No role with all rights gets them; the owner holds them. Goods whose cost a person may not read are neither offered nor accepted, and the value page tells such a person nothing of the added cost.
 9. **Old designs keep their bytes** and their answers: with no added cost each wrapped read returns what it returned before.
 
@@ -57,6 +57,7 @@ Base `packet/BATCH-257`. Tier Critical. Provisional numbers, integration renumbe
 - Built-in vendor bills; companies without stock in the books; more than the last 100 arrivals on the page; more than 200 lines per cost.
 
 ## Join notes
-- Wrapped, body unchanged under `*_movements`: `inventory_book_history`, `inventory_value_costs`, `stock_books_reconcile`. Replaced whole: `stock_ship_relief` (0169) and the view `ledger_claimed_origins` (0181). A lane that changes one of them must be joined by hand.
-- SUPPLIER-CREDIT-1: goods sent back to the supplier meet `stock_cost_movement_guard`; an arrival that carries a cost is refused until the cost is undone.
-- Shared files edited, small: `surface-composition.ts`, `component-registry.ts`, `customize-screen.ts`, `app-server.ts`, `surface-runtime.ts`, `ledger-refusals.ts`, `linked-document-draft.ts`, `render.ts`, `ledger-capability-executor.ts`, `inventory-posting-service.ts`, `semantic-operation-gateway.ts`.
+- Wrapped, body unchanged under `*_movements`: `inventory_book_history`, `inventory_value_costs`, `stock_books_reconcile`. Replaced whole: `stock_ship_relief` (0169) and the view `ledger_claimed_origins` (0181).
+- **BATCH-258** redefines the view and `stock_books_reconcile` (its 0248, 0251). Put this migration after them, add `stock_cost_claims` as one more arm to THEIR view instead of re-creating mine, and let the wrapper rename their `stock_books_reconcile`. A return to the supplier meets `stock_cost_movement_guard`: an arrival that carries a cost is refused until the cost is undone. Whether goods sent back should take their freight along is open.
+- **MERGE-RECORDS-1** redefines `stock_ship_relief`, `inventory_book_history`, `inventory_value_costs` and `stock_books_reconcile`. Its merged pool must read the added cents of both items, or refuse to merge an item that has any. Not built here.
+- Shared files edited, small: `surface-composition.ts`, `component-registry.ts`, `customize-screen.ts`, `app-server.ts`, `surface-runtime.ts`, `plain-refusals.ts`, `linked-document-draft.ts`, `render.ts`, `ledger-capability-executor.ts`, `inventory-posting-service.ts`, `semantic-operation-gateway.ts`.
