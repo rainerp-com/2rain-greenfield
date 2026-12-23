@@ -5,13 +5,20 @@
  * (rule 17).
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+import { escapeIdentifier } from 'pg';
 
 import { BillingPlansSchema } from '../../packages/canonical-model/src/billing.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { AHEAD_PLAN, AHEAD_RATES } from './credit-ahead-plan.js';
 import { hireInvoices, publishedEarlier } from './hire-invoices.js';
 import {
+  DAY,
+  HOUR,
   withHires,
+  words,
   type HireRule,
   type Hires,
   type HiresOptions,
@@ -40,9 +47,295 @@ export const AHEAD = {
   ahead: {},
 } as const satisfies HireRule;
 
-export interface AheadWorld {
+type Books = Awaited<ReturnType<typeof hireInvoices>>;
+type Hire = Pick<Awaited<ReturnType<Hires['hire']>>, 'recordId' | 'post'>;
+const CREDIT = 'custom_hire_credit';
+const PRESS = {
+  compositionAction: `${NS}action.custom_hires_hire_credit_unused_generate`,
+};
+
+/** Where the record type of a link is stored. */
+async function storedAt(pool: Hires['pool'], relationId: string) {
+  const {
+    rows: [at],
+  } = await pool.query<{ table: string; column: string; company: string }>(
+    `SELECT e->>'physicalTableName' AS table, r#>>'{relationColumn,physicalName}' AS column,
+            e#>>'{legalEntity,column}' AS company
+       FROM platform.active_release_pointers p
+       JOIN platform.tenant_release_projection_links l USING (tenant_id, environment_id, release_id)
+       JOIN platform.tenant_release_chunk_links k USING (tenant_id, environment_id, release_id, projection_instance_id)
+       JOIN platform.release_artifact_blobs b ON b.content_hash = k.chunk_hash AND b.artifact_kind = 'projectionChunk'
+      CROSS JOIN LATERAL (SELECT convert_from(b.canonical_bytes,'UTF8')::jsonb AS plan) x
+      CROSS JOIN LATERAL jsonb_array_elements(x.plan->'relations') r
+      CROSS JOIN LATERAL jsonb_array_elements(x.plan->'entities') e
+      WHERE l.projection_family_id = 'northstar.compiler:projection-family.storage-target'
+        AND r->>'relationId' = $1 AND e->>'entityId' = r->>'sourceEntityId'`,
+    [relationId],
+  );
+  assert.ok(at, 'no stored link ' + relationId);
+  return {
+    table: `north_star_module.${escapeIdentifier(at.table)}`,
+    column: escapeIdentifier(at.column),
+    company: escapeIdentifier(at.company),
+  };
+}
+/** One stored link of these records (null: of every live one), by record. */
+async function storedLinks(
+  pool: Hires['pool'],
+  relationId: string,
+  records: readonly string[] | null,
+): Promise<ReadonlyMap<string, string>> {
+  const { table, column } = await storedAt(pool, relationId);
+  const { rows } = await pool.query<{ id: string; link: string }>(
+    `SELECT record_id::text AS id, ${column}::text AS link FROM ${table}
+      WHERE archived_at IS NULL AND ($1::uuid[] IS NULL OR record_id = ANY($1))`,
+    [records],
+  );
+  return new Map(rows.map(({ id, link }) => [id, link]));
+}
+
+/** What a person does with a hire billed ahead, and what stands afterwards. */
+function aheadSteps({ pool, world, hire, customer }: Hires, books: Books) {
+  let parties = 0;
+  const seen = async (on: Hire) => {
+    const task = await on.post(PRESS);
+    const taskToken = /name="taskToken" value="([^"]+)"/u.exec(task.html)?.[1];
+    if (!taskToken) return { shown: words(task.html), taskToken: undefined };
+    const { html } = await on.post({
+      ...PRESS,
+      taskToken,
+      taskStage: 'prepare',
+    });
+    return {
+      shown: words(html),
+      taskToken,
+      preparedId: /name="preparedId" value="([^"]+)"/u.exec(html)?.[1],
+    };
+  };
+  /** The button's review, and its Confirm. */
+  const review = async (on: Hire) => {
+    const { shown, taskToken, preparedId } = await seen(on);
+    assert.ok(taskToken && preparedId, `not offered: ${shown.slice(-1500)}`);
+    const confirm = async () =>
+      words(
+        (
+          await on.post({
+            ...PRESS,
+            taskToken,
+            preparedId,
+            taskStage: 'confirm',
+          })
+        ).html,
+      );
+    return { shown, confirm };
+  };
+  /** The button's live credit lines of one hire: [invoice line, cents]. */
+  const drafted = async (on: Hire) => {
+    const { rows } = await pool.query<{ line: string; credit: string }>(
+      `SELECT line_id::text AS line, item_id::text AS credit FROM platform.open_item_supplied_lines
+        WHERE supply_key LIKE '["$unused",%' AND supply_key::jsonb->>2=$1 AND released_at IS NULL ORDER BY supplied_at, line_id`,
+      [on.recordId],
+    );
+    // The link as the credit line itself stores it.
+    const stored = await storedLinks(
+      pool,
+      `${NS}relation.${CREDIT}_lines_invoice_line`,
+      rows.map(({ line }) => line),
+    );
+    const found = await Promise.all(
+      rows.map(async ({ line, credit }) => {
+        const row = await world.read(CREDIT + '_lines', line);
+        return {
+          line,
+          credit,
+          invoiceLine: stored.get(line) ?? '',
+          cents: Math.round(
+            Number(row.values[`${NS}field.${CREDIT}_lines_amount`]) * 100,
+          ),
+        };
+      }),
+    );
+    return found;
+  };
+  const amounts = async (on: Hire) =>
+    (await drafted(on)).map((line) => line.cents).sort((a, b) => b - a);
+  const balance = async (type: string, id: string) =>
+    Number((await world.read(type, id)).values[`${NS}field.${type}_balance`]);
+  const useOn = async (
+    type: string,
+    source: string,
+    invoice: string,
+    amount: number,
+  ) =>
+    books.invoke(type.replace('custom_', 'custom_use_') + '_create', {
+      recordId: source,
+      expectedRevision: await books.revision(type, source),
+      arguments: {
+        lines: [
+          {
+            applicationId: randomUUID(),
+            target: invoice,
+            amount: String(amount),
+          },
+        ],
+      },
+    });
+  /** Issue of the newest draft, used on its invoice as far as that owes
+   * anything: the two operations its page confirms in one press. */
+  const issueCredit = async (on: Hire & { readonly invoice: string }) => {
+    const lines = await drafted(on);
+    const credit = lines.at(-1)!.credit;
+    const own = lines.filter((line) => line.credit === credit);
+    await books.issueAll(
+      credit,
+      own.map((line) => line.line),
+      null,
+      String(own.reduce((sum, line) => sum + line.cents, 0) / 100),
+      CREDIT,
+    );
+    const total = own.reduce((sum, line) => sum + line.cents, 0) / 100;
+    const owed = await balance('custom_hire_invoice', on.invoice);
+    if (owed) await useOn(CREDIT, credit, on.invoice, Math.min(total, owed));
+    return credit;
+  };
+  return {
+    seen,
+    review,
+    drafted,
+    amounts,
+    issueCredit,
+    balance,
+    /** Billed ahead, its invoice issued once the 28 days had passed, and only
+     * then said to have come back after `back` days. */
+    late: async (type: HireRule, back: number, party?: string) => {
+      const customerId =
+        party ?? (await customer(`Hire customer ${String(++parties)}`));
+      const on = await hire(type, AGREED, 90, customerId);
+      const returned = await on.out(null);
+      await on.elapsed(HOUR);
+      await on.generate();
+      const lines = await on.lines();
+      await on.elapsed(28 * DAY + HOUR);
+      const { invoice } = lines[0]!;
+      const total = lines.reduce((sum, line) => sum + Number(line.cents), 0);
+      await books.issueAll(
+        invoice,
+        lines.map((line) => line.line),
+        '2026-06-01',
+        String(total / 100),
+      );
+      await returned(29 * DAY);
+      const moved = { at: 29 };
+      /** The recorded return, corrected to so many days after the hand-over. */
+      const correct = async (days: number) => {
+        await on.correct({ end: (days - moved.at) * DAY });
+        moved.at = days;
+        await on.elapsed(40 * DAY);
+      };
+      await correct(back);
+      const line = (cents: string) => lines.find((l) => l.cents === cents)!;
+      return {
+        ...on,
+        customerId,
+        invoice,
+        time: line('100000'),
+        fee: line('12000'),
+        correct,
+      };
+    },
+    /** Takes a draft credit off again: its lines, then itself. */
+    removeDraft: async (on: Hire) => {
+      const lines = await drafted(on);
+      const { credit } = lines[0]!;
+      for (const [type, id] of [
+        ...lines.map((line) => [CREDIT + '_lines', line.line] as const),
+        [CREDIT, credit] as const,
+      ])
+        await books.invoke(type + '_archive', {
+          recordId: id,
+          expectedRevision: await books.revision(type, id),
+        });
+    },
+    /** Takes a credit off its invoice again, then voids it. */
+    voidCredit: async (credit: string) => {
+      const link = `${NS}relation.custom_use_hire_credit_credit`;
+      const uses = await storedLinks(pool, link, null);
+      const applicationIds = [...uses].flatMap(([id, to]) =>
+        to === credit ? [id] : [],
+      );
+      await books.invoke('custom_use_hire_credit_archive', {
+        recordId: credit,
+        expectedRevision: await books.revision(CREDIT, credit),
+        arguments: { applicationIds },
+      });
+      await books.invoke(CREDIT + '_action_void', {
+        recordId: credit,
+        expectedRevision: await books.revision(CREDIT, credit),
+        arguments: {},
+      });
+    },
+    /** Fixture state no action makes: the invoice belongs to a second company. */
+    toOtherCompany: async (invoice: string) => {
+      const { table, company } = await storedAt(
+        pool,
+        `${NS}relation.custom_hire_invoice_customer`,
+      );
+      const client = await pool.connect();
+      try {
+        await client.query('SET session_replication_role = replica');
+        const { rowCount } = await client.query(
+          `UPDATE ${table} SET ${company}=gen_random_uuid() WHERE record_id=$1`,
+          [invoice],
+        );
+        assert.equal(rowCount, 1);
+        await client.query('RESET session_replication_role');
+      } finally {
+        client.release();
+      }
+    },
+    /** Something of the customer's, issued and used on the invoice. */
+    use: async (
+      type: 'custom_hire_payment' | 'custom_goodwill',
+      party: string,
+      invoice: string,
+      amount: string,
+    ) => {
+      const id = randomUUID();
+      const field = (name: string) => `${NS}field.${type}_${name}`;
+      const goodwill = type === 'custom_goodwill';
+      await books.invoke(type + '_create', {
+        recordId: id,
+        legalEntityId: COMPANY,
+        values: {
+          [field('name')]: 'By hand',
+          [field('currency')]: 'CAD',
+          [field('document_date')]: '2026-06-02',
+          ...(!goodwill && { [field('amount')]: amount }),
+        },
+        relations: { [`${NS}relation.${type}_customer`]: party },
+      });
+      const lines: string[] = [];
+      if (goodwill) {
+        lines.push(randomUUID());
+        await books.invoke(type + '_lines_create', {
+          recordId: lines[0],
+          legalEntityId: COMPANY,
+          values: {
+            [field('lines_amount')]: amount,
+            [field('lines_line_number')]: '1',
+          },
+          relations: { [`${NS}relation.${type}_lines_parent`]: id },
+        });
+      }
+      await books.issueAll(id, lines, null, amount, type);
+      await useOn(type, id, invoice, Number(amount));
+      return id;
+    },
+  };
+}
+export interface AheadWorld extends ReturnType<typeof aheadSteps> {
   readonly hires: Hires;
-  readonly books: Awaited<ReturnType<typeof hireInvoices>>;
+  readonly books: Books;
 }
 export const withAheadHires = (
   name: string,
@@ -96,7 +389,12 @@ export const withAheadHires = (
         }),
       );
       await publishedEarlier({ pool });
-      await run({ hires, books: await hireInvoices({ app, pool, world }) });
+      const books = await hireInvoices({ app, pool, world });
+      await pool.query(
+        "INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),'1050','northstar.ledger:role.undeposited_funds',true,'1050')",
+        books.scope,
+      );
+      await run({ hires, books, ...aheadSteps(hires, books) });
     },
     { onTestClock: true, credits: true, ...options },
   );

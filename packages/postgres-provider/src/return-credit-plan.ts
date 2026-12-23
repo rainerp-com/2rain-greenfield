@@ -318,6 +318,7 @@ const cents = (value: string | null): bigint => {
     BigInt(match[2]!) * 100n + BigInt((match[3] ?? '').padEnd(2, '0'));
   return match[1] ? -units : units;
 };
+export const amountCents = cents;
 export const centsText = (value: bigint): string =>
   `${(value / 100n).toString()}.${(value % 100n).toString().padStart(2, '0')}`;
 const brief = (name: string) =>

@@ -137,12 +137,18 @@ export interface HiresOptions {
   readonly onTestClock?: boolean;
   /** CREDIT-PART-1: also a credit note that takes invoice lines back. */
   readonly credits?: boolean;
+  /** CREDIT-AHEAD-1: also a payment, and a credit note with typed lines. */
+  readonly payments?: boolean;
 }
 /** The two forms' own drafts, for two record types, in one change. */
 export function composeHires(
   types: readonly HireRule[],
   eachPeriod: boolean,
-  { unitRates, credits }: Pick<HiresOptions, 'unitRates' | 'credits'> = {},
+  {
+    unitRates,
+    credits,
+    payments,
+  }: Pick<HiresOptions, 'unitRates' | 'credits' | 'payments'> = {},
 ) {
   let authored = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -305,54 +311,73 @@ export function composeHires(
         creditRole: CREDIT_INVOICE_LINES,
       }) as CustomizationPatch,
     );
-  for (const type of types)
-    if (type.ahead) {
-      add({
-        kind: 'addRatePlanVersion',
-        schemaVersion: 'v6',
-        ratePlan: aheadPlan({ ...type.ahead, bound: false }),
-      } as CustomizationPatch);
-      const own = (name: string) => `${NS}field.${type.local}_${name}`;
-      const targets = ratePlanBindingTargets(authored);
-      add({
-        kind: 'changeSet',
-        patches: withUnusedTimeCredit(
-          targets,
-          draftRatePlanBinding(targets, {
-            kind: 'bindRatePlan',
-            plan: { id: AHEAD_PLAN, version: '1' },
-            billedType: `${NS}entity.${type.local}`,
-            roles: {
-              customer: `${NS}relation.${type.local}_customer`,
-              currency: own('currency'),
-              start: own('starts_at'),
-              end: own('ends_at'),
-              zone: ZONE,
+  if (payments) {
+    add(
+      draftSettlement(authored, 'Hire payment', {
+        target: NS + 'entity.custom_hire_invoice',
+        applicationLabel: 'Use hire payment',
+        prefix: 'HP',
+      }) as CustomizationPatch,
+    );
+    add(
+      draftSettlement(authored, 'Goodwill', {
+        target: NS + 'entity.custom_hire_invoice',
+        applicationLabel: 'Use goodwill',
+        prefix: 'GW',
+        creditRole: 'northstar.ledger:role.revenue' as never,
+      }) as CustomizationPatch,
+    );
+  }
+  const bindAhead = (type: HireRule) => {
+    if (!type.ahead) return;
+    add({
+      kind: 'addRatePlanVersion',
+      schemaVersion: 'v6',
+      ratePlan: aheadPlan({ ...type.ahead, bound: false }),
+    } as CustomizationPatch);
+    const own = (name: string) => `${NS}field.${type.local}_${name}`;
+    const targets = ratePlanBindingTargets(authored);
+    add({
+      kind: 'changeSet',
+      patches: withUnusedTimeCredit(
+        targets,
+        draftRatePlanBinding(targets, {
+          kind: 'bindRatePlan',
+          plan: { id: AHEAD_PLAN, version: '1' },
+          billedType: `${NS}entity.${type.local}`,
+          roles: {
+            customer: `${NS}relation.${type.local}_customer`,
+            currency: own('currency'),
+            start: own('starts_at'),
+            end: own('ends_at'),
+            zone: ZONE,
+          },
+          source: {
+            kind: 'bookingPossession',
+            slotId: `${NS}slot.${type.local}_${slotOf(type)}`,
+            earlyReturn: { bill: 'actualEnd' },
+          },
+          timing: {
+            time: {
+              when: 'advance',
+              earlyEnd: type.ahead.keeps
+                ? 'keepPaidPeriod'
+                : 'prorateAndRefund',
             },
-            source: {
-              kind: 'bookingPossession',
-              slotId: `${NS}slot.${type.local}_${slotOf(type)}`,
-              earlyReturn: { bill: 'actualEnd' },
-            },
-            timing: {
-              time: {
-                when: 'advance',
-                earlyEnd: type.ahead.keeps
-                  ? 'keepPaidPeriod'
-                  : 'prorateAndRefund',
-              },
-            },
-            drafts: {
-              documentType: NS + 'entity.custom_hire_invoice',
-              wordsField: NS + 'field.custom_hire_invoice_lines_item',
-            },
-          }),
-        ),
-      } as CustomizationPatch);
-    }
+          },
+          drafts: {
+            documentType: NS + 'entity.custom_hire_invoice',
+            wordsField: NS + 'field.custom_hire_invoice_lines_item',
+          },
+        }),
+      ),
+    } as CustomizationPatch);
+  };
+  for (const type of types) if (!type.later) bindAhead(type);
   const first = members;
   members = [];
   for (const rule of later) add(draftPriceRule(authored, rule));
+  for (const type of types) if (type.later) bindAhead(type);
   return { first, second: members, authored };
 }
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
@@ -363,7 +388,7 @@ async function openHires(
   name: string,
   types: readonly HireRule[],
   eachPeriod: boolean,
-  { unitRates, onTestClock, credits }: HiresOptions = {},
+  { unitRates, onTestClock, credits, payments }: HiresOptions = {},
 ) {
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
@@ -378,7 +403,11 @@ async function openHires(
   };
   try {
     const drafts = (types: readonly HireRule[]) =>
-      composeHires(types, eachPeriod, { unitRates, credits });
+      composeHires(types, eachPeriod, {
+        ...(unitRates && { unitRates }),
+        ...(credits && { credits }),
+        ...(payments && { payments }),
+      });
     const ship = async (patches: readonly CustomizationPatch[]) => {
       if (!patches.length) return;
       const change = await opened.service.draft(

@@ -830,6 +830,7 @@ function calculate(
   // then rated whole, whichever cycle is reviewed: from the agreed start to
   // the end, less its pauses, with what a term still holds. A late hand-over
   // is no early end, so the days before it stay charged.
+  // Actual use leaves the service end open until every unit is back.
   const ended =
     (serviceEnd !== null && serviceEnd <= asOf) ||
     Number.isFinite(committedFrom);

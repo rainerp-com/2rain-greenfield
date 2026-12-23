@@ -16,6 +16,7 @@ import {
   type DocumentGenerationUnusedTimeTarget,
   type ReturnCreditTerms,
 } from '../../canonical-model/src/document-generation.js';
+import { countsAsCredit } from '../../canonical-model/src/open-item.js';
 import { hasBillingUnusedTimeCredit } from '../../canonical-model/src/billing.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import type { PressSentence } from '../../runtime/src/press-notes.js';
@@ -35,6 +36,7 @@ import {
   refuseChargedBefore,
   reviewChargeBinding,
   storedCharges,
+  timeEnded,
   type ChargeReviewReads,
   type CoverageRow,
   type StoredCoverage,
@@ -44,6 +46,7 @@ import { unknownCoveragePlans } from '../../canonical-model/src/billing-charge-s
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { readsOnHeldConnection } from './request-context.js';
 import {
+  amountCents,
   centsText,
   creditBooks,
   creditReading,
@@ -261,7 +264,7 @@ export async function planUnusedTime(
     ...held.values(),
     ...(others.length ? await charges(others) : []),
   ].flatMap((row) => storedCharges(row.state, row.plan));
-  if (!allCharges.some((line) => line.issued && !line.released)) return nothing;
+  if (!allCharges.some((line) => !line.released)) return nothing;
   const reads: ChargeReviewReads = {
     pool: ctx.pool,
     queryGateway: ctx.queryGateway,
@@ -311,7 +314,27 @@ export async function planUnusedTime(
   const unused = reviews.flatMap((review) =>
     review.unused ? [{ review, ...review.unused }] : [],
   );
-  if (!unused.length) return nothing;
+  if (!unused.length) {
+    // An invoice nobody issued yet is made anew, and nothing is given back.
+    const sum = (lines: readonly { readonly cents: string }[]) =>
+      lines.reduce((total, line) => total + BigInt(line.cents), 0n);
+    const [was, now] = reviews.reduce(
+      ([before, after], { set, storedLines, reviewed }) =>
+        set.status === 'draft' && timeEnded(reviewed.evidence)
+          ? [
+              before +
+                sum(storedLines.filter((l) => set.withdraw.includes(l.lineId))),
+              after + sum(set.lines),
+            ]
+          : [before, after],
+      [0n, 0n],
+    );
+    return was > now
+      ? refusedBecause(
+          `The invoice for this time is still a draft, so nothing is credited. “Generate charges” makes it ${reviews[0]!.plan.currency} ${centsText(now)} instead of ${centsText(was)}.`,
+        )
+      : nothing;
+  }
   if (unused.some((one) => !one.ended))
     return refusedBecause(
       'The time has not ended yet. What was billed ahead can be credited once it has.',
@@ -372,7 +395,18 @@ export async function planUnusedTime(
       notes.push(
         said(
           [...about, credit.entityId, credit.lines.entityId],
-          `${currency} ${centsText(given)} was credited on these invoice lines by hand already and is taken off. If that was for something else, credit the difference by hand. Generate charges never bills it again.`,
+          `${currency} ${centsText(given)} was credited on these invoice lines by hand already and is taken off. Generate charges never bills it again: if the time turns out longer, or the credit was for something else, settle that by hand.`,
+        ),
+      );
+    const used = await usedOnInvoices(
+      r,
+      drafts.map((draft) => draft.invoiceId),
+    );
+    if (used.length)
+      notes.push(
+        said(
+          [...about, ...new Set(used.map((one) => one.entityId))],
+          `${used.map((one) => `${one.number} (${currency} ${centsText(one.cents)})`).join(' and ')} ${used.length === 1 ? 'is a credit note' : 'are credit notes'} used on this invoice already, and ${used.length === 1 ? 'it names' : 'they name'} no line. If that was for this time, only the rest is due; if it was for something else, all of it is. Credit it by hand on the invoice’s lines, so nothing is given back twice.`,
         ),
       );
     if (onDraft.length)
@@ -382,7 +416,7 @@ export async function planUnusedTime(
           `The open draft credit ${await draftNames(r, onDraft)} takes these invoice lines back already. Issue it or remove it first, then press again.`,
         ),
       );
-    else if (drafts.length && !request.lock)
+    else if (!used.length && drafts.length && !request.lock)
       notes.push(...(await typedCredits(r, drafts)));
     const sources = [
       ...new Map(
@@ -409,8 +443,8 @@ export async function planUnusedTime(
     return {
       ...nothing,
       anythingBack: credits.length > 0 || given > 0n,
-      unstated: onDraft.length > 0,
-      drafts: onDraft.length ? [] : drafts,
+      unstated: onDraft.length > 0 || used.length > 0,
+      drafts: onDraft.length || used.length ? [] : drafts,
       invoices: drafts.map((draft) => ({
         recordId: draft.invoiceId,
         lineId: draft.lines[0]!.invoiceLineId,
@@ -449,6 +483,54 @@ export async function planUnusedTime(
       ),
     };
   });
+}
+
+/** Credit notes with typed lines that were used on these invoices: they name
+ * no line, so nobody can say whether they gave this time back already. */
+async function usedOnInvoices(
+  r: ReturnType<typeof creditReading>,
+  invoiceIds: readonly string[],
+) {
+  const found: {
+    readonly entityId: string;
+    readonly number: string;
+    readonly cents: bigint;
+  }[] = [];
+  const invoiceType = r.binding.credit.credits.invoice.entityId;
+  for (const { application, source, target } of r.binding.uses) {
+    if (
+      target.entityId !== invoiceType ||
+      source.credits ||
+      !countsAsCredit(source)
+    )
+      continue;
+    const uses = await r.rows(
+      application.entityId,
+      {
+        credit: application.sourceRelationId,
+        amount: application.amountFieldId,
+      },
+      (at) =>
+        `${at(application.targetRelationId)} = ANY($4::uuid[]) AND archived_at IS NULL`,
+      [invoiceIds],
+    );
+    const notes = await r.rows(
+      source.entityId,
+      { number: source.numberFieldId },
+      () => 'record_id = ANY($4::uuid[])',
+      [uses.map((use) => use.credit)],
+      'ORDER BY 1',
+    );
+    for (const note of notes)
+      found.push({
+        entityId: source.entityId,
+        number: note.number ?? 'A credit note',
+        cents: uses
+          .filter((use) => use.credit === note.id)
+          .reduce((sum, use) => sum + amountCents(use.amount ?? null), 0n),
+      });
+  }
+  return found;
 }
 
 /** The supplied rows of a press's drafts, read back from the lines it made. */

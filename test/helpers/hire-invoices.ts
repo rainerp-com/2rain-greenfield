@@ -75,11 +75,13 @@ export async function hireInvoices({
     issueAll: async (
       invoice: string,
       lines: readonly string[],
-      day: string,
+      /** Null keeps the date it has. */
+      day: string | null,
       total: string,
+      type = HIRE_INVOICE,
     ) => {
-      await date(invoice, day);
-      const operation = HIRE_INVOICE + '_action_issue';
+      if (day) await date(invoice, day);
+      const operation = type + '_action_issue';
       const { postingDigest } = await previewPosting(
         pool,
         world,
@@ -88,18 +90,20 @@ export async function hireInvoices({
       );
       await invoke(operation, {
         recordId: invoice,
-        expectedRevision: await revision(HIRE_INVOICE, invoice),
+        expectedRevision: await revision(type, invoice),
         arguments: {
           total,
           postingDigest,
-          lineSetDigest: openItemLineSetDigest(
-            await Promise.all(
-              lines.map(async (recordId) => ({
-                recordId,
-                revision: await revision(HIRE_INVOICE + '_lines', recordId),
-              })),
+          ...(lines.length && {
+            lineSetDigest: openItemLineSetDigest(
+              await Promise.all(
+                lines.map(async (recordId) => ({
+                  recordId,
+                  revision: await revision(type + '_lines', recordId),
+                })),
+              ),
             ),
-          ),
+          }),
         },
       });
     },

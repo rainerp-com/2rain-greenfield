@@ -1157,6 +1157,31 @@ const aheadLines = (
       : [],
   );
 /**
+ * CREDIT-AHEAD-1: whether nothing later can use up time billed ahead. Time
+ * billed by its use ends when every unit is back, whatever end was agreed (a
+ * minimum term is charged at the return); only time billed by the agreed
+ * dates ends with them.
+ */
+export function timeEnded({
+  basis,
+  bands,
+  serviceEnd,
+  asOf,
+}: Pick<
+  BillingQuoteEvidence,
+  'serviceEnd' | 'asOf' | 'basis' | 'bands'
+>): boolean {
+  const past = (end: string | null) =>
+    end !== null && Date.parse(end) <= Date.parse(asOf);
+  return basis === 'actual'
+    ? bands.every((band) =>
+        band.intervals.every(
+          (use) => use.id === committedIntervalId(band.id) || past(use.end),
+        ),
+      )
+    : past(serviceEnd);
+}
+/**
  * CREDIT-AHEAD-1: what is billed above what the time costs, once a rule gives
  * it back; undefined when nothing is. `ended`: the time is over (every unit is
  * back, or the agreed end has passed), so nothing later can use it up.
@@ -1194,23 +1219,10 @@ export function unusedTimeOf(
       : [],
   );
   if (!over.length) return undefined;
-  const now = Date.parse(evidence.asOf);
-  // Time held after the return (a minimum term) is charged at the return.
-  const returned =
-    evidence.basis === 'actual' &&
-    evidence.bands.every((band) =>
-      band.intervals.every(
-        (use) =>
-          use.id === committedIntervalId(band.id) ||
-          (use.end !== null && Date.parse(use.end) <= now),
-      ),
-    );
   const quantity = evidence.bands[0]?.quantity;
   return {
     over,
-    ended:
-      returned ||
-      (evidence.serviceEnd !== null && Date.parse(evidence.serviceEnd) <= now),
+    ended: timeEnded(evidence),
     sameQuantity: stored.every(
       (line) =>
         !line.issued ||
