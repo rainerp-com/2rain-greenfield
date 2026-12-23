@@ -1,0 +1,3 @@
+# BATCH-258, binding notes for the integrator (base: packet/BATCH-257 when BUILT)
+Numbers: name every migration and reader anew; readers merge SILENTLY on equal numbers.
+- BILL-TAKEN-1 (after round 3 is accepted): reader 146 becomes 156 or higher; RETURN-PART-2: "still to bill" subtracts what is not sent again; LOT-SERIAL-2: one bill line per serial number is right, and the line shows the number; MERGE-RECORDS-1: `record-merge-owed.ts` must ask this billing source, else such orders count as unfinished for ever; MARK-SENT-1, GENERATE-POOL-1, BOOKED-STAGES-1: see the review's join list on origin/claude/review-BILL-TAKEN-1.
