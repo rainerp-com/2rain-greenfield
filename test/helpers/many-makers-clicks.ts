@@ -13,15 +13,12 @@ import { COMPANY } from '../agent/agent-world.js';
 import { rentalApplication } from './line-totals-fixture.js';
 import {
   bill,
+  designed,
   linkedTypes,
   manyMakersDesign,
   raiseRequest,
 } from './many-makers-fixture.js';
-import {
-  arranged,
-  designed,
-  type ManyMakersWorld,
-} from './many-makers-world.js';
+import { arranged, type ManyMakersWorld } from './many-makers-world.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 
 const NS = 'northstar.app:';

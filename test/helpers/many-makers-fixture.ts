@@ -3,6 +3,10 @@
  * beside its Lines, both billed onto one invoice type by two buttons. Test
  * cases only (rule 17).
  */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+import * as customization from '../../packages/customization/src/index.js';
 import { DOCGEN_BILL, docgenBillTypes } from './docgen-fixture.js';
 
 const NS = 'northstar.app:';
@@ -366,3 +370,25 @@ export const manyMakersDesign = (): Record<string, unknown>[] => [
   raiseRequest('Request help', 'hours', 'work'),
   raiseRequest('Request goods', 'costs', 'what'),
 ];
+
+type Json = Record<string, unknown>;
+/** The design as the service records it, each change against the last. */
+export function designed(
+  members: readonly Json[],
+  from: Json = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Json,
+): Json {
+  let authored = from;
+  for (const member of members) {
+    const outcome = customization.applyCustomizationPatches(authored, [
+      customization.preparePatchForRecording(
+        customization.CustomizationPatchSchema.parse(member),
+        authored as never,
+      ),
+    ]);
+    assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
+    authored = outcome.authored as Json;
+  }
+  return authored;
+}

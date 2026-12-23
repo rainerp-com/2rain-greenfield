@@ -5,7 +5,6 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 
 import type { Pool, PoolClient } from 'pg';
 
@@ -26,7 +25,7 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { previewPosting } from './billing-drafts-world.js';
 import { migrationsDirectory } from './customization-fixture.js';
 import { rentalApplication } from './line-totals-fixture.js';
-import { manyMakersDesign, PRESS } from './many-makers-fixture.js';
+import { designed, manyMakersDesign, PRESS } from './many-makers-fixture.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 
 type Json = Record<string, unknown>;
@@ -34,27 +33,6 @@ const NS = 'northstar.app:';
 export const MANAGER = {
   headers: { cookie: 'northstar-demo-actor=manager' },
 };
-
-/** The design as the service records it, each change against the last. */
-export function designed(
-  members: readonly Json[],
-  from: Json = JSON.parse(
-    readFileSync('apps/web/release/app.authored.json', 'utf8'),
-  ) as Json,
-): Json {
-  let authored = from;
-  for (const member of members) {
-    const outcome = customization.applyCustomizationPatches(authored, [
-      customization.preparePatchForRecording(
-        customization.CustomizationPatchSchema.parse(member),
-        authored as never,
-      ),
-    ]);
-    assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
-    authored = outcome.authored as Json;
-  }
-  return authored;
-}
 
 export type ManyMakersWorld = Awaited<ReturnType<typeof arranged>>;
 
