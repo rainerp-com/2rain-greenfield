@@ -1,6 +1,6 @@
 # LINE-HOST-1 — people clock in and keep a log on one line of a record, and the record shows the hours of its lines
 
-Status: PARTIAL ((a), (b) and (c) built on 261 and 262, gates run; (d) rides batch 263)
+Status: PARTIAL ((a), (b) and (c) built on 262, gates run in lane; (d) rides batch 263)
 CI tier: pending full
 Branch `packet/LINE-HOST-1` from `packet/BATCH-261` b6ec2c682; the first lane merged `packet/BATCH-262` 4b62de237 (all four pieces). Critical by subject (hours that go missing are money not billed). No migration, permission kind, role, grant, Customize change kind, AI exception or dependency. Query reader 192 (provisional: above 191, the highest of any family). PostgreSQL shards of its own (provisional).
 
@@ -50,14 +50,20 @@ Branch `packet/LINE-HOST-1` from `packet/BATCH-261` b6ec2c682; the first lane me
 - J5: a line as the target of a step over a link: one test, or refuse it. J7: read by hand `surface-composition.ts`, `customize-screen.ts`, `targets.ts`, `render.ts`, provider `time-clock.ts`, the counts in `block-pairs.ts`. J8: QUANTITY-1 also edits `line-totals.ts`.
 
 ## Gates
-Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`. Code at 09455879e.
-- On that code: typecheck, eslint and prettier on touched files, `expected-red validate`: clean. PostgreSQL `line-host` 9/9, `line-host-clicks` 1/1. Unit and architecture of this packet and the surface seam: 50/50.
-- On 827e07650 (since then: an import path, a total narrowed by a filter, shards): `line-host-automation` 1/1, `three-in-one-line-hours` 1/1; all 11 controls red and restored (f77471448).
-- On the first join with 262 (43f2dae72, before review round 1): `time-clock`, `time-totals`, `work-log`, `workflow-happened-clock`, `owner-clicks-purchase`, `three-in-one-repair-billed`, `owner-clicks-return-credit`: green. On 261 only: `labour-cost`, `time-billing`, `time-billing-invoice-type`, `merge-clocked-time`, `merge-running-time`, `line-rows`, `three-in-one-repair`: green.
-- **Red, and not from this packet** (the first five fail alike on batch 262's 813d56cfa): `billing-followups`, `billing-many-bindings`, `ready-to-bill` (unit; an import cycle: "Cannot access 'MOST_PERIODS' before initialization"); two unit files listed in two parts (`approved-linked-step`, `record-move-after`), which turns two CI inventory tests red. Two tests of `record-wait-truth` (FACTS-1) failed on the join; not compared with 262 alone. Tests that call `docker ps` cannot run on the stand-in.
-- Not run: full CI, the whole unit suite after review round 1, the browser suites. The two compile time budgets failed once on the busy machine and were not run again.
-- After the review: `document-editor.ts` had imported the composition interpreter past the surface seam (two architecture tests red); it goes through the registry now. R1 cured (a total narrowed by a filter or a window promises nothing), without a test of its own. R2 to R5 are open.
-- Test tables read by clicks leave out the cell that holds only "Open line".
+Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`, Chrome of the machine.
+- **On the final code (9f5796695):** typecheck, production build, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (6183 entries): clean. PostgreSQL: `line-host` 9/9, `line-host-clicks` 1/1 (as the unmutated run of its control). Unit and `apps/web/test`, 367 files in three parts: 4,369 tests, 4,364 passed, 5 failed (below). Architecture: 422 tests, 414 passed, 8 failed (below).
+- **On 827e07650 or 25145c90f (review round 1's code):** `line-host-automation` 1/1, `three-in-one-line-hours` 1/1, `time-clock` 30/30, `workflow-happened-clock` 6/6, `time-totals` 15/15, `work-log` 21/21, `step-edges` 12/12, `step-actions` all.
+- **On the first join with 262 (43f2dae72):** `owner-clicks-purchase`, `three-in-one-repair-billed`, `owner-clicks-return-credit`: green. On 261 only: `labour-cost`, `time-billing`, `time-billing-invoice-type`, `merge-clocked-time`, `merge-running-time`, `line-rows`, `three-in-one-repair`: green.
+- **Controls, all 12 red and restored:** `line-host-` `every-line-adds`, `round-once`, `counted-once`, `time-right`, `line-right`, `company-wall`, `older-runtime`, `step-clock-reads-no-total`; `line-hours-` `never-promised`, `shown-where-it-stands`, `unbilled-said`, `leaving-said`.
+- **Red, and not from this packet:** the five unit failures are the same on batch 262's join 4b62de237 alone: `billing-followups`, `billing-many-bindings`, `ready-to-bill` (an import cycle: "Cannot access 'MOST_PERIODS' before initialization"; green on 261) and two tests of `record-wait-truth` (one design is refused though it can end, one accepted though fewer can finish). Architecture: two inventory tests, because 262 lists `approved-linked-step` and `record-move-after` in two unit parts; six that need a real `docker ps` or a lease that cannot be written, as STEPS-1 lists them.
+- Not run: full CI, the browser suites. The compile time budget file was run alone: green.
+
+## After the review (ACCEPT at 25145c90f)
+- **Found by the whole unit suite, a fault of round 1:** a type that takes no clock (purchase orders, goods receipts) broke its own "Add to this record type" offers, because drafting the clock threw. It is refused when the change is applied, and the page says why (9f5796695, tested).
+- R1 cured without a test of its own (a total narrowed by a filter or a window promises nothing about a removed line). R2 cured: "When it is live, place it". R5: the control `line-host-step-clock-reads-no-total`. `document-editor.ts` reaches the removal words through the surface registry.
+- "A record with live lines cannot be archived" is proved in `line-host` (refused: "record has active dependent records").
+- Open, listed: R3, the refusal is about the clock also when the clock was first; R4, a removal through the assistant does not say that hours leave.
+- The review's four points for batch 263 stand in its text and in BATCH-263-NOTES.md: the sentence `notAsked`, the read-back of the other buttons, a test that Close waits for a clock on a line, the race of the two.
 
 ## Test it yourself
 1. Customize: a "Job" with a line table "Tasks". Add Time entries: the list says "Tasks (lines of Job)". The preview says that the hours are not shown on the Job yet. Make it live.
