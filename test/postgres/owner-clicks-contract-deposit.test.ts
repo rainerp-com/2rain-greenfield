@@ -1,11 +1,8 @@
-// postgres-suite: postgres-257 (estimate 400 s)
+// postgres-suite: postgres-257 (estimate 350 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { netByRole } from '../helpers/from-blank-journey.js';
-import {
-  clickedDocument,
-  companyTask,
-} from '../helpers/owner-clicks-journey.js';
+import { clickedDocument } from '../helpers/owner-clicks-journey.js';
 import {
   clickBooks,
   clickCustomer,
@@ -25,18 +22,17 @@ import {
   clickMoney,
   confirmIssue,
   HOLD_DESIGN,
-  legs,
-  REFUND_DESIGN,
   trialBalance,
 } from '../helpers/owner-clicks-deposit.js';
 
 // BOOKED-STAGES-1, the deposit: money held for a contracted record is said on
-// it and before it is closed, and given back, by the owner alone in a blank
-// company. The receipt's form needs an invoice type, which the day price
-// makes. That a deposit pays an invoice is owner-clicks-deposit.test.ts. What
-// is done by a fixture: test/helpers/owner-clicks-contract.ts.
+// it and before it is closed, and once released it is the customer's credit
+// again, by the owner alone in a blank company. The receipt's form needs an
+// invoice type, which the day price makes. That such a credit pays an invoice
+// and the rest is paid back is owner-clicks-deposit.test.ts. What is done by a
+// fixture: test/helpers/owner-clicks-contract.ts.
 test(
-  'an owner alone holds a deposit for a contracted record and gives it back',
+  'an owner alone holds a deposit for a contracted record and releases it before closing',
   JOURNEY_LIMIT,
   async (t) => {
     await visitCompany(
@@ -47,21 +43,10 @@ test(
           VISIT_DAILY_RULE,
           RECEIPT_DESIGN,
           { ...HOLD_DESIGN, ...VISIT_HOLD },
-          REFUND_DESIGN,
         ],
       },
       async ({ f, o, page, mark }) => {
         await clickBooks(o);
-        // A refund needs one cash account: the unused one is switched off.
-        const unused = {
-          'Account code': '1000',
-          'Kind (a core role name, such as cash)': 'cash',
-          Name: 'Cash on hand',
-          'Active (yes or no)': 'no',
-          'Current name (empty for a new code)': 'Cash on hand',
-          'Currently active (yes or no; empty for a new code)': 'yes',
-        };
-        await companyTask(o, 'Put account', unused, unused);
         await clickCustomer(o);
         const { approve, open } = visitClicks(o);
         await clickQuote(o);
@@ -106,7 +91,7 @@ test(
         );
         mark('deposit held');
 
-        // ---- Released, its hold voided, and all of it goes back.
+        // ---- Released and its hold voided: the customer's own credit again.
         await o.home();
         await o.sidebar('Customer receipt');
         await o.open('Money received');
@@ -122,17 +107,6 @@ test(
           /Void complete\./u,
           'the deposit is still on the books: its hold was not voided',
         );
-        const refund = await clickMoney(
-          o,
-          'Customer refund',
-          'Deposit returned',
-          '300.00',
-        );
-        await chooseCredit(o, page, credit);
-        assert.deepEqual(legs(await confirmIssue(o)), [
-          ['1010 Bank', '', '300.00'],
-          ['1100 Accounts receivable', '300.00', ''],
-        ]);
         await open();
         assert.match(
           await o.text(),
@@ -140,34 +114,26 @@ test(
           'the visit still shows a deposit',
         );
         await clickMove(o, 'Close');
-        mark('deposit given back, closed');
+        mark('deposit released, closed');
 
         // ---- The books on the page (it says "Balanced"), then storage.
         assert.deepEqual(
           await trialBalance(o),
-          [['1010', 'Bank', '0.00', '300.00'], RECEIVED],
+          [RECEIVED, ['1100', 'Accounts receivable', '0.00', '300.00']],
           'the deposit is still on the books',
         );
         assert.deepEqual(await netByRole(f), {
-          cash: '-30000',
           other_current_liability: '0',
-          receivable: '0',
+          receivable: '-30000',
           undeposited_funds: '30000',
-        });
-        const settled = (number: string) => ({
-          state: 'settled',
-          number,
-          balance: '0',
         });
         assert.deepEqual(
           [
             await clickedDocument(f, 'custom_customer_receipt', money),
-            await clickedDocument(f, 'custom_customer_refund', refund),
             await clickedDocument(f, 'custom_held_money', hold),
           ],
           [
-            settled('RC-000001'),
-            settled('RF-000001'),
+            { state: 'open', number: 'RC-000001', balance: '300' },
             { state: 'void', number: 'HM-000001', balance: '0' },
           ],
         );

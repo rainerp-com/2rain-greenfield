@@ -212,7 +212,7 @@
     },
     {
       "name": "bs1-deposit-left-on-books",
-      "claim": "A deposit given back leaves the books: voiding its hold posts the reversal (silent harm: the company still owes in its books what it paid back). Without the reversal the void itself is refused, so the hold stays and the page shows it.",
+      "claim": "A released deposit leaves the books: voiding its hold posts the reversal (silent harm: the company still owes in its books what it no longer holds). Without the reversal the void itself is refused, so the hold stays and the page shows it.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "original": "          isOpenItemIssue(binding) ||\n          binding.bindingVersion === 'openItem.void/v1'\n        )\n          await this.#post(",
       "replacement": "          isOpenItemIssue(binding)\n        )\n          await this.#post(",
@@ -222,7 +222,7 @@
       "kills": [
         {
           "file": "test/postgres/owner-clicks-contract-deposit.test.ts",
-          "name": "an owner alone holds a deposit for a contracted record and gives it back",
+          "name": "an owner alone holds a deposit for a contracted record and releases it before closing",
           "expected": "the deposit is still on the books"
         }
       ]
