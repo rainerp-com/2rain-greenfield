@@ -20,11 +20,12 @@ import {
   type FactCatalogs,
   type FactRead,
 } from '../../canonical-model/src/record-fact.js';
+import { clockedOn } from '../../canonical-model/src/has-now-words.js';
 import { LineStockBinding } from '../../canonical-model/src/line-stock.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import { LineStockStorage, lineStockMachines } from './line-stock-guard.js';
-import { clocksToStop } from './record-finish.js';
+import { clocksToStop, whereClocked } from './record-finish.js';
 import { unitNow } from './record-holds.js';
 import { hasNow } from './who-has.js';
 import { readTakePosition } from './line-stock-draft.js';
@@ -327,16 +328,16 @@ const clocksFact: Answer<'clocksStopped'> = async ({
   names,
 }) => {
   const { has } = await hasNow(client, given.releaseId, given);
-  const clocks = clocksToStop(
-    has,
-    given.recordId,
-    given.stops ?? new Set(),
-  ).length;
+  const running = clocksToStop(has, given.recordId, given.stops ?? new Set());
+  const clocks = running.length;
   if (clocks === 0) return null;
   // FACTS-1: how many is told only to a person who may read the time here.
   const [read] = clocksRead(given.entityId, factCatalogs(given.view));
   const told = read && names.mayRead(read.queryId) ? clocks : null;
-  const sentence = MOVE_CONDITION_SENTENCES.clocks(given.subject, told);
+  const sentence = MOVE_CONDITION_SENTENCES.clocks(
+    clockedOn(given.subject, whereClocked(running, given.recordId)),
+    told,
+  );
   return told === null
     ? hidden(sentence)
     : tells(sentence, given.entityId, told);

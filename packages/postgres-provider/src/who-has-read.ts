@@ -95,6 +95,9 @@ export function whoHasRead(pool: Pool, queries: SemanticQueryGateway) {
         since: shown && now.zone ? zoned(one.since, now.zone) : null,
         until:
           shown && now.zone && one.until ? zoned(one.until, now.zone) : null,
+        ...(one.line !== undefined && one.holder.recordId !== record.recordId
+          ? { line: one.line }
+          : {}),
       };
     };
     /** One line for each other record: a booking and a step may say the same of

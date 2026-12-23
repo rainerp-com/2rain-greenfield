@@ -42,6 +42,8 @@ export const Has = z.strictObject({
   stands: z.string().optional(),
   /** The clock of the person who asks: a step of their own can stop it. */
   mine: z.literal(true).optional(),
+  /** The number of the line somebody is clocked in on; not of a record. */
+  line: z.string().optional(),
 });
 export type Has = z.infer<typeof Has>;
 export const HasNow = z.strictObject({

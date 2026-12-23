@@ -98,11 +98,12 @@ ON CONFLICT DO NOTHING;
 -- and a thing a step took that is archived since, which no action can read. `forgotten`: a
 -- clock open longer than the business's own "flag open after" hours. `stands`: the stage the
 -- thing stands in; what a stage means is the reader's to judge. `mine`: the clock of the
--- person who asks, which a step of that person's own action can stop.
+-- person who asks, which a step of that person's own action can stop. `line`: the number of
+-- the line, where that is what somebody is clocked in on.
 CREATE FUNCTION north_star_internal.record_hold_value(h platform.record_holds, app jsonb, storage jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE since timestamptz := h.taken_at; until timestamptz; part boolean := false; ends boolean := true; forgotten boolean := false;
-  spec jsonb; stage text; stands jsonb; mine boolean; BEGIN
+  spec jsonb; stage text; stands jsonb; mine boolean; line text; BEGIN
   IF h.let_go_at IS NOT NULL THEN RETURN NULL; END IF;
   IF h.source = 'booking' THEN
     SELECT coalesce((SELECT max(u.effective_start) FROM north_star_internal.booking_current_evidence(f) u
@@ -121,6 +122,11 @@ DECLARE since timestamptz := h.taken_at; until timestamptz; part boolean := fals
       INTO since, ends, forgotten, mine FROM platform.time_entry_heads c
       WHERE (c.tenant_id, c.environment_id, c.entry_id, c.state) = (h.tenant_id, h.environment_id, h.engine_id, 'open');
     IF NOT FOUND THEN RETURN NULL; END IF;
+    SELECT x.value, c->>'physicalName' INTO spec, stage FROM jsonb_array_elements(storage->'entities') x, jsonb_array_elements(x.value->'columns') c
+      WHERE x.value->>'entityId' = h.holder_entity AND c->>'canonicalFieldId' = replace(h.holder_entity, ':entity.', ':field.') || '_line_number';
+    IF FOUND THEN
+      EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE tenant_id = $1 AND environment_id = $2 AND record_id = $3',
+        stage, spec->>'physicalTableName') INTO line USING h.tenant_id, h.environment_id, h.holder_id; stage := NULL; END IF;
   ELSIF NOT (h.source = 'opened' OR north_star_internal.record_hold_link(app, h.holder_entity, h.relation_id))
     OR NOT north_star_internal.record_hold_counts(h, storage, north_star_internal.record_hold_stopped(app, h.held_entity))
     THEN RETURN NULL; END IF;
@@ -135,7 +141,7 @@ DECLARE since timestamptz := h.taken_at; until timestamptz; part boolean := fals
   RETURN jsonb_strip_nulls(jsonb_build_object('source', h.source, 'by', h.taken_by, 'relationId', h.relation_id,
     'holder', jsonb_build_object('entityId', h.holder_entity, 'recordId', h.holder_id),
     'held', jsonb_build_object('entityId', h.held_entity, 'recordId', h.held_id),
-    'since', since, 'until', until, 'part', part, 'canEnd', ends, 'forgotten', forgotten, 'stands', stands->>stage, 'mine', mine)); END $$;
+    'since', since, 'until', until, 'part', part, 'canEnd', ends, 'forgotten', forgotten, 'stands', stands->>stage, 'mine', mine, 'line', line)); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.record_hold_value(platform.record_holds, jsonb, jsonb) FROM PUBLIC;
 
 -- What is stored about one record: `who` has it, what it `has` itself or through its lines,

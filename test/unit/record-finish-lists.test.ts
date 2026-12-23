@@ -11,6 +11,7 @@ import {
   mustGiveBack,
   ownClockOuts,
 } from '../../packages/postgres-provider/src/record-finish.js';
+import { clockedOn } from '../../packages/canonical-model/src/has-now-words.js';
 import {
   stepDoes,
   stepOutcome,
@@ -241,6 +242,22 @@ test('the clock the pressing person stops with the same list stops nothing, ever
   const all = [clock({ mine: true }), clock({ forgotten: true }), clock()];
   assert.equal(clocksToStop(all, 'h', own).length, 1);
   assert.equal(clocksToStop(all, 'h', new Set()).length, 2);
+});
+
+test('a clock on a line is said with its line', () => {
+  const on = (...lines: (string | null)[]) =>
+    clockedOn(
+      'this record',
+      lines.map((line) => ({ line })),
+    );
+  assert.equal(on(null), 'this record');
+  assert.equal(on('3'), 'line 3 of this record');
+  assert.equal(on('10', '2', '2'), 'lines 2 and 10 of this record');
+  assert.equal(
+    on('3', null, '1', '2'),
+    'this record and on lines 1, 2 and 3 of it',
+  );
+  assert.equal(on(''), 'a line of this record');
 });
 
 /** A type a step opens about a unit, with its link copied from the opener. */

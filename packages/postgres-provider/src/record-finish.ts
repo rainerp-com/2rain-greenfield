@@ -16,6 +16,7 @@
 import type { PoolClient } from 'pg';
 
 import { CAPABILITY_INSERTS } from '../../canonical-model/src/capability-inserts.js';
+import { clockedOn } from '../../canonical-model/src/has-now-words.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   CANCEL_EFFECT_SENTENCES,
@@ -397,6 +398,12 @@ export function anythingHeld(catalog: Catalog): boolean {
   return answer;
 }
 
+/** On what each clock runs, for `clockedOn`. */
+export const whereClocked = (clocks: readonly Has[], recordId: string) =>
+  clocks.map((one) => ({
+    line: one.holder.recordId === recordId ? null : (one.line ?? ''),
+  }));
+
 /** What stops the record, by the block that handed it over. */
 export interface StillHas {
   readonly bookings: readonly Has[];
@@ -566,8 +573,9 @@ function stepsToGiveBack(
 }
 
 export const FINISH_SENTENCES = Object.freeze({
-  clocks: (move: string, many: number) =>
-    `${move} cannot go ahead while ${many === 1 ? 'someone is' : `${String(many)} people are`} still clocked in on this record. ${many === 1 ? 'That person presses' : 'Each of them presses'} Clock out first, then ${move} again. Nothing was changed.`,
+  /** `where`: this record, or the lines of it (`clockedOn`). */
+  clocks: (move: string, many: number, where: string) =>
+    `${move} cannot go ahead while ${many === 1 ? 'someone is' : `${String(many)} people are`} still clocked in on ${where}. ${many === 1 ? 'That person presses' : 'Each of them presses'} Clock out first, then ${move} again. Nothing was changed.`,
   step: (move: string, took: readonly string[], press: readonly string[]) => {
     const it = took.length === 1 ? 'it' : 'them';
     return `${move} cannot go ahead while this record still has what ${listed(took)} took. ${
@@ -636,7 +644,11 @@ export async function finishRefusal(
   if (still.clocks.length)
     return {
       code: RECORD_STILL_HAS,
-      message: FINISH_SENTENCES.clocks(label, still.clocks.length),
+      message: FINISH_SENTENCES.clocks(
+        label,
+        still.clocks.length,
+        clockedOn('this record', whereClocked(still.clocks, move.recordId)),
+      ),
     };
   if (!still.steps) return null;
   const name = (operationId: string, otherwise: string) =>
