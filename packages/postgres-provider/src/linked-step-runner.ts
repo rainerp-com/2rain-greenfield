@@ -467,6 +467,12 @@ interface StepReviewRead {
   readonly request: LinkedStepPreviewRequest;
   readonly withModuleRole: <T>(run: () => Promise<T>) => Promise<T>;
   /**
+   * STEPS-1 (c): release verification arranges records only. It runs no engine
+   * action, not even to undo it, so such a step reviews to no token there; the
+   * action's own operation has its own scenario.
+   */
+  readonly verifying: boolean;
+  /**
    * LINKED-STEP-MOVE-2: whether a standing approval covers B's move as B is
    * now. Asked only for a move that declares an approval; it uses nothing up.
    */
@@ -650,6 +656,7 @@ async function reviewActionStep(
 ): Promise<StepReviewed> {
   const { client, storage, request, withModuleRole } = read;
   const base = { kind: 'action' as const, ...reviewBase(step, a.target) };
+  if (read.verifying) return { actionLine: { ...base, outcome: 'refused' } };
   const row = await withModuleRole(() =>
     readActionTarget(client, storage, step, a.target),
   );
@@ -788,6 +795,7 @@ export async function previewLinkedSteps(
   request: LinkedStepPreviewRequest,
   withModuleRole: StepReviewRead['withModuleRole'],
   approvalStands: StepReviewRead['approvalStands'],
+  verifying = false,
 ): Promise<LinkedStepPreview> {
   const definition = request.definition;
   const steps = definition.effect.linkedSteps ?? [];
@@ -796,7 +804,14 @@ export async function previewLinkedSteps(
   const moveLines: LinkedMoveReviewLine[] = [];
   const actionLines: LinkedActionReviewLine[] = [];
   const reviewed: ReviewedStep[] = [];
-  const read = { client, storage, request, withModuleRole, approvalStands };
+  const read = {
+    client,
+    storage,
+    request,
+    withModuleRole,
+    approvalStands,
+    verifying,
+  };
   let revision = 0;
   const acts = new Set<string>();
   for (const step of steps) {

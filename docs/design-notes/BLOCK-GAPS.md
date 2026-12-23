@@ -4,7 +4,9 @@ Design note, 2026-12-23, `packet/BLOCK-GAPS-1`, cut from `packet/BATCH-258` `73b
 statement names code, a test, or a small design that was applied and compiled on the three-in-one company
 (`test/helpers/three-in-one-setup.ts`). Corrected after review round 1. Batch 259 joined UNIT-EXCHANGE-1, EARLY-OUT-1 and
 COST-HIDDEN-1 and corrected seven answers in the matrix. It also joined HAPPENED-1: stock with automations and time with
-automations now work together, and the counts below say so. Paths: `CU/` = `packages/customization/src/`, `CM/` =
+automations now work together. ONE-DOOR-1 and STEPS-1 turned four refusals of linked steps (approvals, stock by lines,
+buttons that make or bill a record, clocked time) into pairs that work with a limit. The counts below say so; the causes
+and the order in sections 3 to 5 are as they were written. Paths: `CU/` = `packages/customization/src/`, `CM/` =
 `packages/canonical-model/src/`, `CO/` = `packages/compiler/src/`, `PG/` = `packages/postgres-provider/src/`.
 
 ## 0. The answer
@@ -13,9 +15,9 @@ automations now work together, and the counts below say so. Paths: `CU/` = `pack
 block on almost any record type they built. But a block is started by its own button, tells almost nobody that
 something happened, and shows its figures on its own page. So each connection was built as a private wire.
 
-- 22 blocks, 231 pairs: **164 work together** (79 of them with a limit), **37 are refused**, **29 do nothing and
+- 22 blocks, 231 pairs: **168 work together** (83 of them with a limit), **33 are refused**, **29 do nothing and
   nobody says so**, **1 breaks**.
-- Yes, much less can be taught one by one. 60 of the 67 gaps have **seven** causes. The other seven wait for the
+- Yes, much less can be taught one by one. 56 of the 63 gaps have **seven** causes. The other seven wait for the
   owner (2) or are apart on purpose (5).
 - The three facts that explain most of it:
   1. **An automation can only make a new record** (`PG/workflow-gateway.ts:310`). It cannot move,
@@ -75,17 +77,17 @@ condition on two fields. A meter is not a block of its own.
 | 3 Lines|t|t|·|t|T|S|R|t|t|t|t|R|T|T|R|R|R|T|t|t|T|T |
 | 4 Stages and actions|t|t|t|·|t|T|t|T|t|t|t|t|R|T|S|S|t|t|t|T|t|T |
 | 5 Rules|T|t|T|t|·|T|T|S|R|S|S|S|R|T|S|S|t|T|t|T|T|T |
-| 6 Approvals|T|S|S|T|T|·|R|R|t|t|R|T|R|T|S|t|t|t|T|t|t|T |
-| 7 Linked steps|t|t|R|t|T|R|·|B|R|R|R|R|R|R|T|R|R|T|t|T|T|R |
+| 6 Approvals|T|S|S|T|T|·|t|R|t|t|R|T|R|T|S|t|t|t|T|t|t|T |
+| 7 Linked steps|t|t|R|t|T|t|·|B|t|R|t|R|R|R|T|t|R|T|t|T|T|R |
 | 8 Bookings|t|S|t|T|S|R|B|·|t|R|S|t|T|T|R|S|S|t|S|T|T|T |
-| 9 Stock by lines|t|t|t|t|R|t|R|t|·|t|T|S|T|t|T|T|R|R|t|T|t|t |
+| 9 Stock by lines|t|t|t|t|R|t|t|t|·|t|T|S|T|t|T|T|R|R|t|T|t|t |
 | 10 Counted and matched quantity|t|t|t|t|S|t|R|R|t|·|S|S|T|T|T|R|S|R|S|t|T|T |
-| 11 Buttons that make or bill a record|t|T|t|t|S|R|R|S|T|S|·|t|T|T|T|T|T|R|T|T|T|T |
+| 11 Buttons that make or bill a record|t|T|t|t|S|R|t|S|T|S|·|t|T|T|T|T|T|R|T|T|T|T |
 | 12 Price rules|t|t|R|t|S|T|R|t|S|S|t|·|t|T|T|t|t|R|S|T|T|T |
 | 13 Money owed, held and credited|T|t|T|R|R|R|R|T|T|T|T|t|·|T|T|T|t|t|R|T|T|t |
 | 14 Books and tax|T|t|T|T|T|T|R|T|t|T|T|T|T|·|t|S|R|R|t|T|T|T |
 | 15 Costs|t|T|R|S|S|S|T|R|T|T|T|T|T|t|·|T|S|S|S|t|T|T |
-| 16 Clocked time and work log|t|T|R|S|S|t|R|S|T|R|T|t|T|S|T|·|S|S|t|S|T|R |
+| 16 Clocked time and work log|t|T|R|S|S|t|t|S|T|R|T|t|T|S|T|·|S|S|t|S|T|R |
 | 17 Documents, signatures and customer links|t|t|R|t|t|t|R|S|R|S|T|t|t|R|S|S|·|R|R|R|T|t |
 | 18 Automations, due dates and conditions|t|R|T|t|T|t|T|t|R|R|R|R|t|R|S|S|R|·|t|R|T|T |
 | 19 Calculations and totals|t|t|t|t|t|T|t|S|t|S|T|S|R|t|S|t|R|t|·|t|T|T |

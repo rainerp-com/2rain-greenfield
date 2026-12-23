@@ -3299,12 +3299,18 @@ class SemanticVerificationExecutor {
     // LINKED-STEP-MOVE (note §8 Witness): a move step on a fresh record has
     // an empty link, so its line stops; it never moves a B.
     const moveLines = reviewed.review.moveLines ?? [];
+    // STEPS-1 (c): an engine action is not run here, so it reviews to no
+    // token: its own operation is verified by its own scenario.
+    const actionLines = reviewed.review.actionLines ?? [];
     if (
       ordinary ||
       otherChannel ||
       reviewed.grant !== undefined ||
       reviewed.review.linkedSteps !== undefined ||
-      !(reviewed.review.lines.length + moveLines.length) ||
+      !(reviewed.review.lines.length + moveLines.length + actionLines.length) ||
+      actionLines.some(
+        (line) => line.outcome !== 'refused' && line.outcome !== 'linkEmpty',
+      ) ||
       reviewed.review.lines.some(
         (line) =>
           !(
@@ -3319,9 +3325,11 @@ class SemanticVerificationExecutor {
         'a move with a linked step must refuse an ordinary grant and a review through any channel but the page, and review to no token on a record without a booking',
       );
     return {
-      positiveProbe: [...reviewed.review.lines, ...moveLines].map(
-        (line) => line.outcome,
-      ),
+      positiveProbe: [
+        ...reviewed.review.lines,
+        ...moveLines,
+        ...actionLines,
+      ].map((line) => line.outcome),
     };
   }
 

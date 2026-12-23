@@ -13400,11 +13400,14 @@ export async function linkedStepRunsSection(
       for (const step of (op.effect.linkedSteps ?? []) as readonly {
         operationId: string;
         targetEntityId: string;
-        operationKind?: 'move';
+        operationKind?: 'move' | 'action';
       }[])
         // LINKED-STEP-MOVE: a move step's run is B's own move in B's
         // history (its child invocation), not a line here.
-        if (step.targetEntityId === entityId && step.operationKind !== 'move')
+        if (
+          step.targetEntityId === entityId &&
+          step.operationKind === undefined
+        )
           steps.set(step.operationId, step.targetEntityId);
   if (steps.size === 0) return '';
   const typeLabel = (id: string) => {

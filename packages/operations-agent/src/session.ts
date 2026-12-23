@@ -1907,7 +1907,7 @@ export class OperationsAgentSession {
         // page (prepareMoveReview refuses channel AGENT as well).
         if (moveDeclaresLinkedStep(view, step.operation.operationId))
           throw new ToolInputError(
-            'This action also hands over on the linked record. A person confirms it on the record’s page: open the record and choose the action there.',
+            'This action also does a step beside it: it moves or hands over a linked record, or makes a draft. A person confirms it on the record’s page: open the record and choose the action there.',
           );
         const target = targetIssueOf(step.operation);
         if (target) {

@@ -17,6 +17,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  ReviewedLinkedAction,
   ReviewedLinkedMove,
   ReviewedLinkedStep,
 } from '../../packages/canonical-model/src/linked-step.js';
@@ -235,9 +236,16 @@ const FOUND: Readonly<Record<string, readonly string[]>> = {
     (member) => !ACTION_ITSELF.includes(member) && member !== 'conditions',
   ),
   'action checks': kindsOf(action.conditions),
-  'linked step does': [ReviewedLinkedStep, ReviewedLinkedMove].flatMap((step) =>
-    kindsOf(of(step).shape!.expect),
-  ),
+  'linked step does': [
+    ReviewedLinkedStep,
+    ReviewedLinkedMove,
+    ReviewedLinkedAction,
+  ].flatMap((step) => {
+    const expect = of(step).shape!.expect;
+    return expect?.values
+      ? [...expect.values].map((outcome) => String(outcome))
+      : kindsOf(expect);
+  }),
   'automation starts on': Object.keys(WORKFLOW_TRIGGER_MEMBERS),
   'engine says': readdirSync(MODEL)
     .filter((file) => file.endsWith('.ts'))

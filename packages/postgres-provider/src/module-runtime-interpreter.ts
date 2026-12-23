@@ -2058,6 +2058,7 @@ export class PostgresModuleRuntimeInterpreter
           request,
           (run) => withModuleRuntimeRole(client, run),
           (target, ...record) => stands(target.definition, ...record),
+          this.#documentNumbers === 'verificationSentinel',
         );
         // ONE-DOOR-1: the same question for the move itself.
         return withOwnApproval(

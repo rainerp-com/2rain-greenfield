@@ -405,9 +405,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'step',
       'together',
-      'Limit: exactly one step, along one single link; an empty link stops the action.',
+      'Limit: up to four steps, each along one single link or on the record itself; an empty link stops the action.',
       CM + 'linked-step.ts',
-      'CompiledLinkedStep).min(1).max(1)',
+      'export const LINKED_STEP_LIMIT = 4;',
     ],
     [
       'booking',
@@ -668,9 +668,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'step',
       'together',
-      'An action moves the linked record too. Limit: one step per action.',
-      APPLY + 'linked-step.ts',
-      'This action already does a linked step; take it off first',
+      'An action does up to four steps, all of them or none, in the owner’s order; a move may be left undone when the other record refuses it, and the page says so.',
+      T + 'step-list.test.ts',
+      'the third step refuses, so nothing happened',
     ],
     [
       'booking',
@@ -896,10 +896,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
   approval: [
     [
       'step',
-      'refused',
-      'An action with an approval cannot start a step; the step itself may need one.',
+      'together',
+      'The approval covers every step of the action, in order. Limit: not when the action also asks for values.',
       CM + 'linked-step.ts',
-      'A move that needs an approval cannot also do a linked step.',
+      'A move that needs an approval and asks for values cannot also do a linked step yet.',
     ],
     [
       'booking',
@@ -1017,10 +1017,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'stock',
-      'refused',
-      'Not when the unit’s stock moves with it; and no step takes parts.',
-      CM + 'linked-step.ts',
-      'A linked step cannot hand over or return a unit whose stock moves with it.',
+      'together',
+      'An action prepares the slip for what is still to be taken. Limit: a person confirms the slip; and no step hands over a unit whose stock moves with it.',
+      T + 'step-actions.test.ts',
+      'the slip waits for a person',
     ],
     [
       'count',
@@ -1031,9 +1031,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'raise',
-      'refused',
-      'A step cannot make a record or a bill.',
-      ...STEP_ONLY,
+      'together',
+      'An action makes a record from this one, or bills its lines onto a draft, which the person reads first. Limit: not the clocked time, and not collecting records onto an invoice.',
+      T + 'step-actions.test.ts',
+      'bills its lines onto one draft; the amounts are read first, and nothing is issued',
     ],
     ['price', 'refused', 'A step cannot generate charges.', ...STEP_ONLY],
     ['owed', 'refused', 'A step cannot issue or settle.', ...STEP_ONLY],
@@ -1051,7 +1052,13 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       T + 'cost-many.test.ts',
       'two record types collect cost, each once, and a linked record shows both',
     ],
-    ['time', 'refused', 'A step cannot clock anybody in or out.', ...STEP_ONLY],
+    [
+      'time',
+      'together',
+      'An action clocks the person who confirms it in or out. Limit: never anybody else, and without a note.',
+      T + 'step-actions.test.ts',
+      'starting the visit clocks the person in on its job',
+    ],
     [
       'paper',
       'refused',
@@ -1092,7 +1099,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'refused',
       'The assistant cannot press such an action; a person does.',
       'packages/operations-agent/src/session.ts',
-      'This action also hands over on the linked record.',
+      'This action also does a step beside it',
     ],
   ],
   booking: [
@@ -1148,7 +1155,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'time',
       'silent',
-      'Booked hours and clocked hours of one person are never compared, and arriving starts no clock.',
+      'Booked hours and clocked hours of one person are never compared. Arriving starts no clock by itself; an action can hand over and clock in.',
       CM + 'time-clock.ts',
       'Time entries need one Clock in and one Clock out',
     ],
@@ -1854,7 +1861,6 @@ export const CAUSES = {
     label:
       'A record is moved through several doors, and only one runs every block',
     pairs: [
-      'approval+step',
       'step+count',
       'step+books',
       'step+paper',
@@ -1871,11 +1877,8 @@ export const CAUSES = {
       'approval+booking',
       'approval+raise',
       'approval+owed',
-      'step+stock',
-      'step+raise',
       'step+price',
       'step+owed',
-      'step+time',
       'raise+auto',
       'price+auto',
       'books+auto',
@@ -1993,6 +1996,8 @@ export const CHOICES = {
     alreadyReturned: ['step+booking'],
     move: ['stage+step', 'rule+step', 'approval+step', 'step+auto'],
     alreadyMoved: ['stage+step'],
+    notMoved: ['stage+step', 'rule+step'],
+    run: ['step+stock', 'step+raise', 'step+time'],
   },
   /** What starts an automation. */
   'automation starts on': {
