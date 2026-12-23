@@ -6,8 +6,8 @@
       "name": "workflow-yes-ships-closed",
       "claim": "While the opening table is empty no person can review, sign or rely on a workflow decision.",
       "file": "db/migrations/0272_staff_workflow_decisions.sql",
-      "original": "IF NOT EXISTS (SELECT FROM north_star_internal.staff_workflow_decision_openings o WHERE (o.tenant_id,o.environment_id)=(t,e))\n    OR north_star_internal.is_not_a_person",
-      "replacement": "IF north_star_internal.is_not_a_person",
+      "original": "  IF NOT EXISTS (SELECT FROM north_star_internal.staff_workflow_decision_openings o WHERE (o.tenant_id,o.environment_id)=(t,e))\n    THEN RETURN; END IF;\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/staff-workflow-decision.test.ts"]
       },
@@ -15,12 +15,153 @@
         {
           "file": "test/postgres/staff-workflow-decision.test.ts",
           "name": "shipped closed: nothing offers the decision and nobody can review one",
-          "expected": "a closed store listed a workflow step"
+          "expected": "a closed store reviewed a workflow step"
         },
         {
           "file": "test/postgres/staff-workflow-decision.test.ts",
           "name": "a yes stops counting when the person loses the opening of the store before the step runs",
           "expected": "the step ran without the opening of the store"
+        }
+      ]
+    },
+    {
+      "name": "workflow-yes-closed-not-listed",
+      "claim": "While the kind is closed no waiting step takes a place on the Decisions list.",
+      "file": "db/migrations/0272_staff_workflow_decisions.sql",
+      "original": "FROM north_star_internal.staff_workflow_decision_openings o\n    JOIN platform.workflow_runs r USING (tenant_id,environment_id)",
+      "replacement": "FROM (SELECT t AS tenant_id,e AS environment_id) o\n    JOIN platform.workflow_runs r USING (tenant_id,environment_id)",
+      "test": {
+        "files": ["test/postgres/staff-workflow-decision.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "shipped closed: nothing offers the decision and nobody can review one",
+          "expected": "a closed store still counted its waiting steps"
+        }
+      ]
+    },
+    {
+      "name": "workflow-yes-pushes-nothing-off",
+      "claim": "Waiting steps have places of their own and never push another decision off the list.",
+      "file": "db/migrations/0272_staff_workflow_decisions.sql",
+      "original": "c.kind NOT IN ('approver','workflow')",
+      "replacement": "c.kind<>'approver'",
+      "test": {
+        "files": ["test/postgres/staff-workflow-decision.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "many waiting steps never push another decision off the list",
+          "expected": "waiting steps pushed another decision off the list"
+        }
+      ]
+    },
+    {
+      "name": "workflow-yes-second-person",
+      "claim": "A person approves their own entry only while nobody else can.",
+      "file": "db/migrations/0272_staff_workflow_decisions.sql",
+      "original": "IF own AND outcome='approve' THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/staff-workflow-decision.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "one’s own entry: as soon as another person can say yes, they must",
+          "expected": "a person approved their own entry beside a second person"
+        }
+      ]
+    },
+    {
+      "name": "workflow-yes-own-entry-through-a-chain",
+      "claim": "An entry stays the person's own when another workflow run stands between it and the question.",
+      "file": "db/migrations/0272_staff_workflow_decisions.sql",
+      "original": "WHERE entry.depth<8",
+      "replacement": "WHERE false",
+      "test": {
+        "files": ["test/postgres/staff-workflow-decision.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "one’s own entry: as soon as another person can say yes, they must",
+          "expected": "a person approved their own entry beside a second person"
+        }
+      ]
+    },
+    {
+      "name": "workflow-yes-lapsed-not-applied",
+      "claim": "A yes that no longer applies is recorded as not applied and never tried again.",
+      "file": "db/migrations/0272_staff_workflow_decisions.sql",
+      "original": "IF kind IN ('reviewer','approver','workflow') THEN not_applied := SQLERRM;",
+      "replacement": "IF kind IN ('reviewer','approver') THEN not_applied := SQLERRM;",
+      "test": {
+        "files": ["test/postgres/staff-workflow-decision.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "a yes that no longer applies is recorded as not applied, once",
+          "expected": "a lapsed yes was tried again"
+        },
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "one’s own entry: as soon as another person can say yes, they must",
+          "expected": "a refused yes left no reason"
+        }
+      ]
+    },
+    {
+      "name": "workflow-yes-never-a-robot",
+      "claim": "A principal a workflow acts as can never decide a step.",
+      "file": "db/migrations/0272_staff_workflow_decisions.sql",
+      "original": "AND NOT north_star_internal.is_not_a_person(t,e,a.principal_id)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-workflow-decision.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "a robot never decides",
+          "expected": "a robot could decide a step"
+        }
+      ]
+    },
+    {
+      "name": "workflow-yes-not-from-before-a-retry",
+      "claim": "A yes given before a Retry does not count at the newer fence.",
+      "file": "db/migrations/0272_staff_workflow_decisions.sql",
+      "original": "asked.status='APPROVED' AND asked.fence=staff_workflow_step_stands.fence",
+      "replacement": "asked.status='APPROVED'",
+      "test": {
+        "files": ["test/postgres/staff-workflow-decision.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "a yes runs the step once, and is used once",
+          "expected": "a yes from before a retry still counted"
+        }
+      ]
+    },
+    {
+      "name": "workflow-yes-decided-once",
+      "claim": "A decided step is never decided again, whoever writes it.",
+      "file": "db/migrations/0272_staff_workflow_decisions.sql",
+      "original": "OLD.status<>'PENDING' OR ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-workflow-decision.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "a yes runs the step once, and is used once",
+          "expected": "a decided step was changed"
         }
       ]
     },
@@ -186,7 +327,7 @@
         {
           "file": "test/postgres/staff-workflow-decision.test.ts",
           "name": "the runtime and the worker cannot make up a release approval or its verification",
-          "expected": "north_star_runtime wrote release_activation_attempts"
+          "expected": "north_star_runtime may write release_activation_attempts"
         }
       ]
     },

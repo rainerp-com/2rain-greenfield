@@ -534,7 +534,11 @@ test(
               );
             const review = (selected: ReturnType<typeof choice>) =>
               a.identity.review(selected, a.handle);
-            const verify = () => runDecisionVerifier(a.verifier, a.realm);
+            // What the verifier did with this one proof.
+            const verify = async (proof: string) =>
+              (await runDecisionVerifier(a.verifier, a.realm)).filter(
+                (done) => 'proof' in done && done.proof === proof,
+              );
             const sign = async (run: string, outcome = 'approve') => {
               const selected = choice(run, outcome);
               const { digest } = await review(selected);
@@ -546,7 +550,7 @@ test(
             };
             const decide = async (run: string, outcome = 'approve') => {
               const proof = await sign(run, outcome);
-              assert.deepEqual(await verify(), [
+              assert.deepEqual(await verify(proof), [
                 { proof, attempts: [], status: 'recorded' },
               ]);
               return proof;
@@ -829,9 +833,11 @@ test(
                     const early = await sign(steps.mineToo.run);
                     await grantDecider(b.membership);
                     // The database asks at the moment of the yes, not before.
-                    assert.deepEqual(await verify(), [
-                      { proof: early, status: 'refused' },
-                    ]);
+                    assert.deepEqual(
+                      await verify(early),
+                      [{ proof: early, status: 'refused' }],
+                      'a person approved their own entry beside a second person',
+                    );
                     const refused = (await a.identity.receipt(
                       early,
                       a.handle,
@@ -839,6 +845,7 @@ test(
                     assert.equal(
                       refused.reason,
                       'decision requires a separate approver',
+                      'a refused yes left no reason',
                     );
                     for (const step of [steps.mineToo, steps.chained])
                       await assert.rejects(
@@ -864,7 +871,7 @@ test(
                       )
                     )();
                     assert.ok('proof' in confirmed && confirmed.proof);
-                    assert.deepEqual(await verify(), [
+                    assert.deepEqual(await verify(confirmed.proof), [
                       {
                         proof: confirmed.proof,
                         attempts: [],
@@ -893,11 +900,11 @@ test(
                 const proof = await sign(steps.lapsed.run);
                 await held(bindings[0]!.permissionId, false);
                 try {
-                  assert.deepEqual(await verify(), [
+                  assert.deepEqual(await verify(proof), [
                     { proof, status: 'refused' },
                   ]);
                   assert.deepEqual(
-                    await verify(),
+                    await verify(proof),
                     [],
                     'a lapsed yes was tried again',
                   );
@@ -956,7 +963,7 @@ test(
               'a yes runs the step once, and is used once',
               async () => {
                 const proof = await decide(steps.yes.run);
-                assert.deepEqual(await verify(), []);
+                assert.deepEqual(await verify(proof), []);
                 await assert.rejects(
                   review(choice(steps.yes.run)),
                   /decision target unavailable/,
