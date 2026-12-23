@@ -87,10 +87,11 @@ function changes(): Patch[] {
       { label: 'Ready', type: 'text' },
       { label: 'Last serviced', type: 'date' },
     ],
-    ['Available', 'Out'],
+    ['Available', 'Out', 'Sold'],
     [
       ['Hand out', 'Available', 'Out'],
       ['Take back', 'Out', 'Available'],
+      ['Sell', 'Available', 'Sold'],
     ],
   );
   type(
@@ -320,6 +321,37 @@ test('a step that takes the loader and stays undone leaves the rent with nothing
     [],
     'a rent has a loader that its step never took',
   );
+});
+
+test('where the step will not be done, the person who presses needs its right all the same', async () => {
+  const w = await shared();
+  const unit = await loader(w, 'Loader E');
+  const rent = await booked(w, RENT, 'Rent E', unit);
+  await w.move(LOADER, unit, 'sell');
+  const told = await w.review(RENT, rent.id, 'start');
+  assert.deepEqual(outcomes(told), [[unit, 'wrongState']]);
+  assert.ok(told.grant, 'the owner said that the rent goes on without it');
+  const admin = new pg.Pool({ connectionString: w.world.databaseUrl });
+  const right = (set: string) =>
+    admin.query(
+      `UPDATE platform.current_policy_permission_grants SET revoked_at=${set} WHERE permission_id LIKE $1`,
+      [`%${LOADER}%hand_out%`],
+    );
+  try {
+    assert.ok((await right('now()')).rowCount, 'no right was taken away');
+    const { review, grant } = await w.review(RENT, rent.id, 'start');
+    assert.deepEqual(
+      [review.moveLines![0]!.outcome, grant],
+      ['permission', undefined],
+      'a yes is offered to somebody who may not do the step',
+    );
+  } finally {
+    await right('NULL');
+    await admin.end();
+  }
+  await w.confirm(RENT, 'start', await w.review(RENT, rent.id, 'start'));
+  assert.equal(await w.state(RENT, rent.id), 'on_hire');
+  assert.deepEqual(await holds(w, unit), []);
 });
 
 test('a rent that ends lets the loader go also where the loader’s own rule keeps it out, and says so', async () => {
