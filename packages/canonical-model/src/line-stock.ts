@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { LineCredits } from './taken-billing-words.js';
+import type { ByHand, LineCredits } from './taken-billing-words.js';
 import route from './line-stock-route.json' with { type: 'json' };
 
 /**
@@ -2097,6 +2097,8 @@ export interface LineStockFigure {
     readonly overBilled: string;
     /** Goods of it that no live bill charges for are out as well. */
     readonly others: boolean;
+    /** What of it is out, by the bill it would have to come off. */
+    readonly byHand: ByHand;
     readonly credit?: LineCredits;
   };
   /** RETURN-PART-2: a live bill this person may read bills this line. */

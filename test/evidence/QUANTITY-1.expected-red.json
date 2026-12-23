@@ -208,6 +208,36 @@
           "expected": "a figure that the button refuses is shown as still to bill"
         }
       ]
+    },
+    {
+      "name": "quantity-by-hand-only-off-its-bill",
+      "file": "packages/canonical-model/src/taken-billing-words.ts",
+      "claim": "Where a credit is the way out nobody is told to bill what is still out by hand: its bill still charges for it, and the goods would be billed twice.",
+      "original": "...byHandSentences(about.byHand, byCredit === undefined),",
+      "replacement": "...byHandSentences(about.byHand, true),",
+      "test": {
+        "files": [
+          "test/unit/line-account.test.ts",
+          "test/postgres/line-account-advice.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "followed to its end, every sentence of the page bills exactly what is out",
+          "expected": "the way out is a credit, and the page says to bill by hand"
+        },
+        {
+          "file": "test/postgres/line-account-advice.test.ts",
+          "name": "no filter was ever billed; the 10.00 was for the pumps",
+          "expected": "the way out is a credit, and the page says to bill by hand"
+        },
+        {
+          "file": "test/postgres/line-account-advice.test.ts",
+          "name": "no filter was ever billed; the 10.00 was a price reduction",
+          "expected": "the way out is a credit, and the page says to bill by hand"
+        }
+      ]
     }
   ]
 }

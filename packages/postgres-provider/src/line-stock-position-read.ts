@@ -27,6 +27,7 @@ import {
 import {
   comparedAmounts,
   type ComparedAmounts,
+  type ByHand,
   type LineCredits,
   handTypedSentences,
   notFromStockSentence,
@@ -59,6 +60,7 @@ import {
   amountsOf,
   creditedBillLines,
   creditNumbers,
+  recordNumbers,
   creditsByQuantity,
   creditTypesOf,
   draftedElsewhere,
@@ -497,25 +499,13 @@ async function billedQuantities(
       toldCredits.push(type);
   }
   const storage = await storageOf(pool, view);
-  const { claims, whole, numbers } = await withTrustedRequestRead(
+  const { claims, whole, numbers, bills } = await withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
     async (client) => {
       const claims = (
-        await client.query<{
-          id: string;
-          revision: string;
-          line: string | null;
-          slip: string | null;
-          quantity: string | null;
-          issued: boolean;
-          credited: string;
-          amount_minor: string | null;
-          claimed: string | null;
-          credits: readonly ClaimCredit[];
-          out: string;
-        }>(
-          `SELECT s.line_id::text AS id, s.line_revision::text AS revision, to_jsonb(s)->>'origin_line_id' AS line, s.quantity_line_id::text AS slip,
+        await client.query<BilledClaim & { readonly revision: string }>(
+          `SELECT s.line_id::text AS id, s.item_id::text AS item, s.line_revision::text AS revision, to_jsonb(s)->>'origin_line_id' AS line, s.quantity_line_id::text AS slip,
                   trim_scale((to_jsonb(s)->>'quantity')::numeric - s.credited)::text AS quantity, s.issued,
                   s.quantity::text AS claimed, trim_scale(s.credited)::text AS credited, s.credits, s.amount_minor::text, trim_scale(coalesce(o.quantity_out, 0))::text AS out
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
@@ -560,12 +550,66 @@ async function billedQuantities(
           trustedContextForRequestRuntimeView(view),
           claims.flatMap((claim) => claim.credits),
         ),
+        // Only of the kinds of bill this person was found to read above.
+        bills: await recordNumbers(
+          client,
+          storage,
+          invoiceTypesOf(view.projections.operation.payload, '').filter(
+            ({ item }) => targets.includes(item.entityId),
+          ),
+          trustedContextForRequestRuntimeView(view),
+          claims.flatMap(({ issued, item }) => (issued ? [item] : [])),
+        ),
       };
     },
   );
   const offered = targets.some((document) =>
     creditsByQuantity(view.projections.operation.payload, document),
   );
+  return billedFigures(
+    { stock, claims, whole, offered, numbers, bills },
+    lineIds,
+  );
+}
+
+/** One live bill line of a button, as `billedQuantities` reads it. */
+export interface BilledClaim extends CreditedClaim {
+  /** The bill it is on. */
+  readonly item: string;
+  readonly line: string | null;
+  readonly slip: string | null;
+  readonly issued: boolean;
+}
+
+/** What the page is told of each line, from the bills as they were read. */
+export function billedFigures(
+  {
+    stock,
+    claims,
+    whole,
+    offered,
+    numbers,
+    bills,
+  }: {
+    readonly stock: Pick<AccountFacts, 'lines' | 'slipLines'>;
+    readonly claims: readonly BilledClaim[];
+    /** Lines that a live bill bills whole. */
+    readonly whole: ReadonlySet<string>;
+    /** A credit note of these bills can name a quantity. */
+    readonly offered: boolean;
+    /** The numbers of the credit notes and of the issued bills. */
+    readonly numbers: ReadonlyMap<string, string>;
+    readonly bills: ReadonlyMap<string, string>;
+  },
+  lineIds: readonly string[],
+): ReadonlyMap<
+  string,
+  {
+    readonly quantity: string;
+    readonly toBill: string | null;
+    readonly figure: Partial<LineStockFigure>;
+  }
+> | null {
   // What credit notes took back by quantity is off `quantity` already.
   if (claims.some(({ line, quantity }) => line === null || quantity === null))
     return null;
@@ -585,6 +629,26 @@ async function billedQuantities(
       offered,
       numbers,
     );
+  };
+  /** What a person bills by hand once an item before is off its bill: a press
+   * takes all of it off a draft, and a void all of it off the bill. */
+  const byHandOf = (line: string): ByHand => {
+    const own = claims.filter(
+      (claim) => claim.line === line && before.has(claim.slip ?? ''),
+    );
+    const outOn = (of: typeof own) =>
+      unitsDecimal(of.reduce((n, claim) => n + decimalUnits(claim.out), 0n));
+    const tooHigh = own.filter(
+      (claim) =>
+        claim.issued && decimalUnits(claim.quantity!) > decimalUnits(claim.out),
+    );
+    return {
+      drafted: outOn(own.filter((claim) => !claim.issued)),
+      issued: [...new Set(tooHigh.map((claim) => claim.item))].map((item) => ({
+        bill: bills.get(item) ?? null,
+        out: outOn(own.filter((claim) => claim.item === item)),
+      })),
+    };
   };
   // QUANTITY-1: the figures themselves are the line's one account.
   const accounts = new Map(
@@ -660,6 +724,7 @@ async function billedQuantities(
                         decimalUnits(apart.out) >
                         decimalUnits(apart.billed) -
                           decimalUnits(apart.overBilled),
+                      byHand: byHandOf(line),
                       credit: creditBefore,
                     },
                   }),

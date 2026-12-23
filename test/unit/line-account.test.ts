@@ -14,7 +14,9 @@ import {
   lineStockFigures,
 } from '../../packages/canonical-model/src/line-stock.js';
 import {
+  billedFigures,
   lineCredits,
+  type BilledClaim,
   type CreditedClaim,
 } from '../../packages/postgres-provider/src/line-stock-position-read.js';
 import { linePositionWords } from '../../apps/web/src/line-position.js';
@@ -474,6 +476,7 @@ test('each credit is named once, beside the item its bill is of', () => {
                 billed: sum(of(true), (c) => Number(c.quantity)),
                 overBilled: sum(of(true), over),
                 others: false,
+                byHand: { drafted: '0', issued: [] },
                 credit: then,
               },
             }),
@@ -546,4 +549,211 @@ test('each credit is named once, beside the item its bill is of', () => {
       }
   }
   assert.ok(both > 500);
+});
+
+test('followed to its end, every sentence of the page bills exactly what is out', () => {
+  let state = 11;
+  const below = (n: number) => {
+    state = (Math.imul(state ^ (state >>> 15), 2_246_822_519) + 11) >>> 0;
+    return ((state ^ (state >>> 13)) >>> 0) % n;
+  };
+  interface Slip {
+    readonly id: string;
+    readonly before: boolean;
+    readonly taken: number;
+    readonly out: number;
+  }
+  interface Claim {
+    readonly slip: Slip;
+    readonly bill: string;
+    readonly issued: boolean;
+    readonly quantity: number;
+    credits: { credit: string; quantity: number | null; cents: number }[];
+  }
+  const total = (all: readonly number[]) => all.reduce((n, one) => n + one, 0);
+  const creditedOf = (c: Claim) => total(c.credits.map((x) => x.quantity ?? 0));
+  const left = (c: Claim) => c.quantity - creditedOf(c);
+  const page = (slips: readonly Slip[], claims: readonly Claim[]) => {
+    const stock = {
+      lines: [line({ itemId: 'filter' })],
+      slipLines: slips.map((s) =>
+        slip(s.id, String(s.taken), String(s.taken - s.out), {
+          itemId: s.before ? 'pump' : 'filter',
+          moved: String(s.out),
+        }),
+      ),
+    };
+    const rows = claims.map((c, n): BilledClaim => ({
+      id: `line ${String(n)}`,
+      item: c.bill,
+      line: 'L',
+      slip: c.slip.id,
+      issued: c.issued,
+      claimed: String(c.quantity),
+      quantity: String(left(c)),
+      credited: String(creditedOf(c)),
+      amount_minor: String(c.quantity * 500),
+      out: String(c.slip.out),
+      credits: c.credits.map((x) => ({
+        credit: x.credit,
+        quantity: x.quantity === null ? null : String(x.quantity),
+        amountMinor: String(x.cents),
+        at: x.credit,
+      })),
+    }));
+    const { figure } = billedFigures(
+      {
+        stock,
+        claims: rows,
+        whole: new Set(),
+        offered: true,
+        numbers: new Map(
+          rows.flatMap((c) => c.credits.map((x) => [x.credit, x.credit])),
+        ),
+        bills: new Map(rows.map((c) => [c.item, c.item])),
+      },
+      ['L'],
+    )!.get('L')!;
+    const now = slips.filter((s) => !s.before);
+    return linePositionWords({
+      takeOperationId: 'take',
+      noun: 'goods',
+      status: 'ready',
+      waiting: null,
+      strays: false,
+      lines: [
+        {
+          lineId: 'L',
+          lineNumber: 1,
+          item: 'Filter',
+          unit: 'EA',
+          ordered: '99',
+          taken: String(total(now.map((s) => s.taken))),
+          putBack: String(total(now.map((s) => s.taken - s.out))),
+          owed: '0',
+          next: '0',
+          limit: null,
+          ...figure,
+        },
+      ],
+    })!.notes;
+  };
+  const DRAFT = /takes all of it off the draft: bill the (\d+) still out by/u;
+  const VOID = /If you void (INV-\d+) itself, bill the (\d+) of it still/u;
+  const met = { draft: 0, void: 0, creditOnly: 0, afterVoidedCredit: 0 };
+  for (let k = 0; k < 4000; k += 1) {
+    let number = 0;
+    const slips = Array.from({ length: 1 + below(3) }, (_, n): Slip => {
+      const taken = 1 + below(7);
+      return {
+        id: `S${String(n)}`,
+        before: below(3) > 0,
+        taken,
+        out: below(taken + 1),
+      };
+    });
+    let claims = slips.map((s): Claim => {
+      const issued = below(4) > 0;
+      const back = s.taken - s.out;
+      const credits: Claim['credits'] = [];
+      const some = issued && back > 0 && below(4) === 0 ? 1 + below(back) : 0;
+      if (some)
+        credits.push({
+          credit: `CN-${String((number += 1))}`,
+          quantity: some,
+          cents: some * 500,
+        });
+      if (issued && below(3) === 0)
+        credits.push({
+          credit: `CN-${String((number += 1))}`,
+          quantity: null,
+          cents: 50 * (1 + below((s.taken - some) * 10 || 1)),
+        });
+      return {
+        slip: s,
+        bill: issued ? `INV-${String(1 + below(2))}` : 'draft',
+        issued,
+        quantity: s.taken,
+        credits,
+      };
+    });
+    /** Typed by hand for the item before: nothing stored ties it to a slip. */
+    let typed = 0;
+    let voidedCredit = false;
+    const start = JSON.stringify(claims);
+    const told: string[] = [];
+    for (let turn = 0; ; turn += 1) {
+      assert.ok(
+        turn < 12,
+        `the advice never ends: ${start}\n${told.join('\n')}`,
+      );
+      const notes = page(slips, claims);
+      const said = notes.find((n) => n.includes('the item it named before: '));
+      const due = claims.filter((c) => c.slip.before && left(c) > c.slip.out);
+      if (!due.length) break;
+      told.push(...notes);
+      assert.ok(said, `nothing is said of a bill that is too high: ${start}`);
+      const draft = DRAFT.exec(said);
+      if (draft || due.some((c) => !c.issued)) {
+        met.draft += draft ? 1 : 0;
+        claims = claims.filter((c) => c.issued || !c.slip.before);
+        typed += Number(draft?.[1] ?? 0);
+        continue;
+      }
+      const voids = VOID.exec(said);
+      const creditIsTheWay = said.includes('is corrected like this');
+      if (creditIsTheWay) {
+        met.creditOnly += 1;
+        assert.doesNotMatch(
+          said,
+          /by hand/u,
+          `the way out is a credit, and the page says to bill by hand: ${said}`,
+        );
+      }
+      if (voids && below(2) === 0) {
+        met.void += 1;
+        met.afterVoidedCredit += voidedCredit ? 1 : 0;
+        claims = claims.filter((c) => c.bill !== voids[1]);
+        typed += Number(voids[2]);
+        continue;
+      }
+      // The credit notes it says to void, then all that came back by quantity.
+      const first = [
+        ...(/Void (.*?), and then credit all/u.exec(said)?.[1] ?? '').matchAll(
+          /CN-\d+/gu,
+        ),
+      ].map(([one]) => one);
+      const goods =
+        said.includes('If it was for these goods') && below(2) === 0;
+      const gone = new Set([
+        ...first,
+        ...(goods
+          ? [...said.matchAll(/(CN-\d+) took back/gu)].map(([, one]) => one!)
+          : []),
+      ]);
+      voidedCredit ||= gone.size > 0;
+      for (const c of claims)
+        c.credits = c.credits.filter((x) => !gone.has(x.credit));
+      if (gone.size && below(2) === 0) continue; // The page is read again.
+      for (const c of claims) {
+        const more = left(c) - c.slip.out;
+        const cents = c.quantity * 500 - total(c.credits.map((x) => x.cents));
+        if (c.slip.before && more > 0 && cents > 0)
+          c.credits.push({
+            credit: `CN-${String((number += 1))}`,
+            quantity: more,
+            cents: Math.min(more * 500, cents),
+          });
+      }
+    }
+    const own = claims.filter((c) => c.slip.before);
+    const out = total(slips.map((s) => (s.before ? s.out : 0)));
+    assert.equal(
+      total(own.map(left)) + typed,
+      out,
+      `followed to the end, ${String(out)} are out and another number is billed: ${start}\n${told.join('\n')}`,
+    );
+  }
+  for (const [way, times] of Object.entries(met))
+    assert.ok(times > 50, `${way} was met ${String(times)} times`);
 });

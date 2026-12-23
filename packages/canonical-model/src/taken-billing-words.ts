@@ -477,30 +477,68 @@ export function billedMoreThanOutSentence(
   about: {
     /** Goods that are on no bill are out as well: `out` is of the billed. */
     readonly others?: boolean;
-    /** The line names another item now, which the button bills instead. */
-    readonly before?: boolean;
+    /** The line names another item now, which the button bills instead: what a
+     * person bills by hand once the goods are off their bill. */
+    readonly byHand?: ByHand;
     /** The button refuses what is left of the line while that bill stands. */
     readonly waits?: boolean;
   } = {},
 ): string {
   const of = unit ? ` ${unit}` : '';
+  const byCredit = credit?.offered
+    ? credit.amounts.length
+      ? amountCreditSentence(credit.amounts, credit.back, credit.creditable)
+      : credit.voids?.length
+        ? voidInTurn(credit.voids, credit.back)
+        : undefined
+    : undefined;
   const issued =
-    credit?.offered && credit.amounts.length
-      ? `is corrected like this: ${amountCreditSentence(credit.amounts, credit.back, credit.creditable)}`
-      : credit?.offered && credit.voids?.length
-        ? `is corrected like this: ${voidInTurn(credit.voids, credit.back)}`
-        : `${credit?.offered ? `is corrected by crediting the quantity that came back${lessPartly(credit)}, or voided` : 'must be voided'}${credit?.credited ? ', after its credit is voided' : ''}.`;
+    byCredit !== undefined
+      ? `is corrected like this: ${byCredit}`
+      : `${credit?.offered ? `is corrected by crediting the quantity that came back${lessPartly(credit)}, or voided` : 'must be voided'}${credit?.credited ? ', after its credit is voided' : ''}.`;
   return [
     `${name}: ${plainDecimal(billed)}${of} billed by button, but only ${plainDecimal(out)}${of}${about.others ? ' of them' : ''} still out, because goods came back. A draft bill is corrected by pressing the billing button again, or by removing the line on it when it is another kind of bill; an issued one ${issued}`,
-    ...(about.before && plainDecimal(out) !== '0' ? [BEFORE_BY_HAND] : []),
     ...(about.waits ? [WAITS_FOR_BILL] : []),
+    // Beside a credit note nothing is said of billing by hand: the bill still
+    // charges for what is out, and a second one would charge for it twice.
+    ...byHandSentences(about.byHand, byCredit === undefined),
   ].join(' ');
 }
 
-/** A press and a void take the whole line off, and what is out of it is billed
- * nowhere: the button bills only the item the line names now. */
-const BEFORE_BY_HAND =
-  'After a press or a void, bill what is still out by hand: the button bills only the item the line names now.';
+/** Goods still out of an item the line named before, by the bill they are on. */
+export interface ByHand {
+  /** On open drafts: a press takes every one of them off. */
+  readonly drafted: string;
+  /** On each issued bill that is too high; no number where it has none. */
+  readonly issued: readonly {
+    readonly bill: string | null;
+    readonly out: string;
+  }[];
+}
+
+/** Said for a draft the press empties, and for a bill the note offers to void. */
+function byHandSentences(
+  { drafted, issued }: ByHand = { drafted: '0', issued: [] },
+  billIsVoided: boolean,
+): readonly string[] {
+  const said = [
+    ...(plainDecimal(drafted) === '0'
+      ? []
+      : [
+          `The press, or removing the line, takes all of it off the draft: bill the ${plainDecimal(drafted)} still out by hand then.`,
+        ]),
+    ...(billIsVoided ? issued : [])
+      .filter(({ out }) => plainDecimal(out) !== '0')
+      .map(
+        ({ bill, out }) =>
+          `If you void ${bill ?? 'the bill'} itself, bill the ${plainDecimal(out)} of it still out by hand.`,
+      ),
+  ];
+  return said.length
+    ? [...said, 'The button bills only the item the line names now.']
+    : [];
+}
+
 /** The press refuses the rest of a line whose billed goods came back. */
 const WAITS_FOR_BILL = 'No more of this line is billed by button until then.';
 

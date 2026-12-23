@@ -232,7 +232,7 @@ export function linePositionWords(
                   creditBefore,
                   {
                     others: apart.others,
-                    before: true,
+                    byHand: apart.byHand,
                     waits: waits && back <= 0n,
                   },
                 ),

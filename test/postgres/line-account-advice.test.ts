@@ -12,7 +12,7 @@ import { linePositionWords } from '../../apps/web/src/line-position.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { creditTypesOf } from '../../packages/postgres-provider/src/docgen-open-drafts.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { NS, ORDER } from '../helpers/taken-billing-fixture.js';
+import { BILL, NS, ORDER } from '../helpers/taken-billing-fixture.js';
 import {
   CREDIT,
   issueCredit,
@@ -94,6 +94,28 @@ test('QUANTITY-1: every way the page names ends at what is due', async (t) => {
           [scope[0], id],
         )
       ).rows[0]!.number;
+    const billNumber = async (id: string) =>
+      (
+        await pool.query<{ number: string }>(
+          `SELECT ${company.col(`${BILL}_number`)} AS number FROM ${table(BILL)} WHERE tenant_id=$1 AND record_id=$2`,
+          [scope[0], id],
+        )
+      ).rows[0]!.number;
+    /** A bill typed by hand, issued: 5.00 for each piece. */
+    const byHand = async (quantity: number) => {
+      const amount = String(quantity * 5);
+      const { recordId } = await company.world.create(
+        BILL,
+        { currency: 'CAD' },
+        { customer: company.customer },
+      );
+      await company.world.create(
+        `${BILL}_lines`,
+        { line_number: '1', item: 'Pumps', amount },
+        { parent: recordId },
+      );
+      await issue(recordId, amount);
+    };
     /** Runs one case and tells what it added to the revenue. */
     const charged = async (run: () => Promise<void>) => {
       const before = await net();
@@ -123,10 +145,21 @@ test('QUANTITY-1: every way the page names ends at what is due', async (t) => {
                 1,
                 `one credit is advised twice: ${said.join('\n')}`,
               );
+              assert.doesNotMatch(
+                said.join('\n'),
+                /by hand/u,
+                'the way out is a credit, and the page says to bill by hand',
+              );
               assert.deepEqual(said, [
-                `${BEFORE}: 7 billed by button, but only 5 still out, because goods came back. A draft bill is corrected by pressing the billing button again, or by removing the line on it when it is another kind of bill; an issued one is corrected like this: ${sold.number} took back 10.00 without saying how many. If it was for these goods, void it and give it again with the quantity 2. If it was only a price reduction, credit the 2 by quantity. After a press or a void, bill what is still out by hand: the button bills only the item the line names now.`,
+                `${BEFORE}: 7 billed by button, but only 5 still out, because goods came back. A draft bill is corrected by pressing the billing button again, or by removing the line on it when it is another kind of bill; an issued one is corrected like this: ${sold.number} took back 10.00 without saying how many. If it was for these goods, void it and give it again with the quantity 2. If it was only a price reduction, credit the 2 by quantity.`,
               ]);
-              if (goods) await voided(CREDIT, sold.money);
+              if (goods) {
+                await voided(CREDIT, sold.money);
+                // Only the void of the bill itself leaves anything to bill.
+                assert.deepEqual(await notes(sold.id), [
+                  `${BEFORE}: 7 billed by button, but only 5 still out, because goods came back. A draft bill is corrected by pressing the billing button again, or by removing the line on it when it is another kind of bill; an issued one is corrected by crediting the quantity that came back, or voided. If you void ${await billNumber(sold.bill)} itself, bill the 5 of it still out by hand. The button bills only the item the line names now.`,
+                ]);
+              }
               await give(sold.bill, sold.billLine, '10', '2');
               assert.deepEqual(
                 await notes(sold.id),
@@ -141,6 +174,28 @@ test('QUANTITY-1: every way the page names ends at what is due', async (t) => {
           );
         },
       );
+
+    await t.test(
+      'the bill itself is voided: the 5 still out are billed by hand, once',
+      async () => {
+        assert.equal(
+          await charged(async () => {
+            const sold = await billedSeven('Bill voided');
+            await names(sold.lines[0]!, filter);
+            await partBack(sold.id, sold.slip, '2');
+            const number = await billNumber(sold.bill);
+            const way = /If you void (\S+) itself, bill the (\d+) of it/u.exec(
+              (await notes(sold.id)).join('\n'),
+            );
+            assert.deepEqual(way?.slice(1), [number, '5']);
+            await voided(BILL, sold.bill);
+            await byHand(Number(way![2]));
+            assert.deepEqual(await notes(sold.id), []);
+          }),
+          25,
+        );
+      },
+    );
 
     await t.test(
       '5 filters were billed too: each bill has its own way',
@@ -231,7 +286,10 @@ test('QUANTITY-1: every way the page names ends at what is due', async (t) => {
         const { documentId } = await press(sold.id);
         await names(sold.lines[0]!, filter);
         await partBack(sold.id, slip, '2');
-        assert.match((await notes(sold.id)).join(), /bill what is still out/u);
+        assert.match(
+          (await notes(sold.id)).join(),
+          /takes all of it off the draft: bill the 5 still out by hand then\./u,
+        );
         const pressed = await press(sold.id);
         assert.deepEqual(await shown(documentId!), []);
         assert.match(pressed.notes.join(), /5 EA .*was not billed/u);
