@@ -13,6 +13,7 @@ type Connect = (this: pg.Pool) => Promise<pg.PoolClient>;
 
 /** Long past any wait the product ends itself (5 s for a second connection). */
 const STANDSTILL_MILLISECONDS = 20_000;
+const RUNTIME = 'north_star_runtime';
 
 const loginOf = (pool: pg.Pool): string | undefined =>
   pool.options.user ??
@@ -20,9 +21,10 @@ const loginOf = (pool: pg.Pool): string | undefined =>
     ? decodeURIComponent(new URL(pool.options.connectionString).username)
     : undefined);
 
-/** Every pool of the runtime login that is asked for a connection meanwhile. */
-async function overRuntimePools<T>(
+/** Every pool of `login` that is asked for a connection meanwhile. */
+async function overPools<T>(
   size: number | null,
+  login: string,
   work: (pools: ReadonlySet<pg.Pool>) => Promise<T>,
 ): Promise<T> {
   const pools = new Map<pg.Pool, { max: number; ready: Promise<void> }>();
@@ -41,7 +43,7 @@ async function overRuntimePools<T>(
   };
   const patched = function (this: pg.Pool, callback?: unknown) {
     // Pool.query asks with a callback, and holds nothing while it waits.
-    if (callback !== undefined || loginOf(this) !== 'north_star_runtime')
+    if (callback !== undefined || loginOf(this) !== login)
       return (original as (cb?: unknown) => unknown).call(this, callback);
     let known = pools.get(this);
     if (!known) {
@@ -107,15 +109,16 @@ export function onPoolOfOne<T>(
   what: string,
   action: () => Promise<T>,
 ): Promise<T> {
-  return overRuntimePools(1, (pools) => orStandstill(what, pools, action()));
+  return overPools(1, RUNTIME, (pools) => orStandstill(what, pools, action()));
 }
 
 /** Run actions pressed at one moment, on the pools as the product made them. */
 export function pressedTogether<T>(
   what: string,
   actions: () => readonly Promise<T>[],
+  options: { readonly login?: string; readonly limit?: number } = {},
 ): Promise<T[]> {
-  return overRuntimePools(null, (pools) =>
-    orStandstill(what, pools, Promise.all(actions())),
+  return overPools(null, options.login ?? RUNTIME, (pools) =>
+    orStandstill(what, pools, Promise.all(actions()), options.limit),
   );
 }

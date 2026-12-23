@@ -139,6 +139,7 @@ import {
   assertAgentOperationsPlannable,
   PersistedReleaseConflict,
   reconcileInventoryScopeToPointer,
+  lockedConnectionAsPool,
   withReleaseScopeLock,
   approveModuleRelease,
   insertModuleReleasePreparation,
@@ -4721,7 +4722,7 @@ export class PostgresCustomizationService {
       }
       try {
         await assertStoredComputationsOnEmptyTables(
-          full.adminPool,
+          admin,
           context,
           parent,
           candidate,
@@ -4737,6 +4738,7 @@ export class PostgresCustomizationService {
       }
       // Before any storage is staged. No staff design removes a link today.
       await this.#refuseStrandedUnits(
+        admin,
         context,
         active.releaseId,
         record.resultingReleaseId,
@@ -4807,7 +4809,7 @@ export class PostgresCustomizationService {
           this.options.providerErrorMappings ?? [],
           this.options.writeInvariants,
           this.options.capabilityOperationExecutorFactories ?? [],
-          full.adminPool,
+          lockedConnectionAsPool(admin),
           this.#evidenceWitness(call, identity.releaseId),
         );
       } catch (error) {
@@ -5317,13 +5319,14 @@ export class PostgresCustomizationService {
       // own probe leftovers (a killed check of it) are not such rows; its
       // check archives them before its scenarios.
       await assertStoredComputationsOnEmptyTables(
-        this.#full().adminPool,
+        admin,
         context,
         parent,
         candidate,
         await this.#ownLeftovers(context, record.resultingReleaseId),
       ).catch(refuseOnLiveRows);
       await this.#refuseStrandedUnits(
+        admin,
         context,
         active.releaseId,
         record.resultingReleaseId,
@@ -5342,7 +5345,7 @@ export class PostgresCustomizationService {
           this.options.providerErrorMappings ?? [],
           this.options.writeInvariants,
           this.options.capabilityOperationExecutorFactories ?? [],
-          this.#full().adminPool,
+          lockedConnectionAsPool(admin),
         ).catch((error: unknown) => {
           if (error instanceof LogicBlockReleaseRefusal)
             throw new CustomizationServiceRefusal(
@@ -5452,7 +5455,7 @@ export class PostgresCustomizationService {
             this.options.providerErrorMappings ?? [],
             this.options.writeInvariants,
             this.options.capabilityOperationExecutorFactories ?? [],
-            this.#full().adminPool,
+            lockedConnectionAsPool(admin),
             this.#evidenceWitness(onVerifier, identity.releaseId),
           ).catch((error: unknown) => {
             if (error instanceof LogicBlockReleaseRefusal)
@@ -6186,11 +6189,12 @@ export class PostgresCustomizationService {
   /** UNIT-STOCK-2: said before anyone approves; the pointer write asks again
    * for every activation and rollback (0224). */
   async #refuseStrandedUnits(
+    admin: pg.PoolClient,
     context: TrustedRequestContext,
     live: MintedUuid,
     next: MintedUuid,
   ) {
-    const { rows } = await this.#full().adminPool.query<{ units: string }>(
+    const { rows } = await admin.query<{ units: string }>(
       'SELECT north_star_internal.booking_stock_stranded($1,$2,$3,$4)::text AS units',
       [context.tenantId, context.environmentId, live, next],
     );

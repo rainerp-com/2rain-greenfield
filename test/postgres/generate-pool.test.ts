@@ -9,7 +9,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { PoolClient } from 'pg';
+
 import { openStaffRuntimePool } from '../../apps/api/src/pilot-composition-root.js';
+import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
+import { trustedContext } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  NoSpareConnectionError,
+  readsOnHeldConnection,
+  withTrustedRequestCheck,
+  withTrustedRequestRead,
+  withTrustedRequestTransaction,
+} from '../../packages/postgres-provider/src/request-context.js';
 import {
   outcome,
   withBillingDraftsWorld,
@@ -139,8 +150,235 @@ test(
             ),
             'succeeded',
           );
-          await drafted([one!]);
+          const [line] = await one!.lines();
+          await w.dateNote(line!.note);
+          assert.equal(
+            await onPoolOfOne('issuing an invoice', () =>
+              w.issue(line!.note, '210.00'),
+            ),
+            'succeeded',
+          );
+          assert.equal(
+            await onPoolOfOne('voiding an invoice', () =>
+              w.voidNote(line!.note),
+            ),
+            'succeeded',
+          );
         });
+
+        await t.test('a session that ends inside the press', async () => {
+          const [late] = await hires('Late', 1);
+          const person = await signedIn(
+            w.pool,
+            w.world.runtime,
+            w.world.databaseUrl,
+            w.world.databaseName,
+          );
+          const gate = await w.pool.connect();
+          try {
+            await w.pool.query(
+              `UPDATE platform.staff_sessions
+                  SET absolute_deadline = clock_timestamp() + interval '4 seconds'
+                WHERE application_digest = $1`,
+              [person.digest],
+            );
+            await gate.query('BEGIN');
+            await gate.query(
+              'LOCK TABLE platform.billing_service_coverage IN EXCLUSIVE MODE',
+            );
+            const pressed = outcome(
+              person.world.invoke('custom_agreement_billing_generate', {
+                recordId: late!.hire.recordId,
+                expectedRevision: late!.hire.revision,
+              }),
+            );
+            // It checked the session, and waits here until that has ended.
+            const waits = async () =>
+              (
+                await w.pool.query<{ over: boolean }>(
+                  `SELECT EXISTS(SELECT FROM pg_stat_activity
+                            WHERE datname = current_database() AND wait_event_type = 'Lock'
+                              AND query LIKE '%billing_coverage_lock%')
+                          AND EXISTS(SELECT FROM platform.staff_sessions
+                            WHERE application_digest = $1 AND absolute_deadline < clock_timestamp()) AS over`,
+                  [person.digest],
+                )
+              ).rows[0]!.over;
+            const end = performance.now() + 15_000;
+            while (!(await waits()) && performance.now() < end)
+              await new Promise((resolve) => setTimeout(resolve, 50));
+            assert.ok(await waits(), 'the press never waited past its session');
+            await gate.query('COMMIT');
+            assert.match(
+              await pressed,
+              /staff session expired/u,
+              'an expired session still drafted charges',
+            );
+            assert.deepEqual(await late!.lines(), []);
+          } finally {
+            await gate.query('ROLLBACK');
+            gate.release();
+            await person.close();
+          }
+        });
+
+        const url = new URL(w.world.databaseUrl);
+        url.username = 'north_star_runtime';
+        const context = () =>
+          trustedContext({
+            tenantId: w.tenant,
+            environmentId: w.environment,
+            principalId: w.world.runtime.identity.principalId,
+          });
+        const labels = async (label: string) =>
+          (
+            await w.pool.query(
+              'SELECT FROM platform.tenant_fixture_records WHERE label = $1',
+              [label],
+            )
+          ).rowCount;
+        const add = (client: PoolClient, label: string) =>
+          client.query(
+            `INSERT INTO platform.tenant_fixture_records(tenant_id, environment_id, id, label)
+             VALUES ($1, $2, gen_random_uuid(), $3)`,
+            [w.tenant, w.environment, label],
+          );
+
+        await t.test(
+          'a second connection is waited for, not for ever',
+          async () => {
+            const pool = openStaffRuntimePool(url.href);
+            try {
+              let inside = 0;
+              let all!: () => void;
+              const everybody = new Promise<void>((resolve) => (all = resolve));
+              const started = performance.now();
+              const ended = await pressedTogether(
+                'six saves that ask twice',
+                () =>
+                  Array.from({ length: PRESSES }, async () => {
+                    const mine = await context();
+                    return withTrustedRequestTransaction(
+                      pool,
+                      mine,
+                      async (c) => {
+                        await add(c, 'asked twice');
+                        if (++inside === PRESSES) all();
+                        await everybody;
+                        // Not a read of this transaction: it needs its own.
+                        await withTrustedRequestTransaction(pool, mine, (d) =>
+                          d.query('SELECT 1'),
+                        );
+                      },
+                    ).then(
+                      () => 'saved',
+                      (error: unknown) => error,
+                    );
+                  }),
+              );
+              assert.ok(performance.now() - started < 15_000);
+              const refused = ended.filter(
+                (error) => error instanceof NoSpareConnectionError,
+              );
+              // The first to stop waiting gives its connection to another.
+              assert.ok(refused.length > 0, String(ended));
+              assert.equal(
+                plainRefusalSentence(refused[0]),
+                'Many people are saving at once. Nothing was changed. Try again.',
+              );
+              assert.equal(
+                await labels('asked twice'),
+                PRESSES - refused.length,
+                'a refused save left something behind',
+              );
+              // What came late went back: the pool still serves everybody.
+              await Promise.all(
+                Array.from({ length: PRESSES }, async () =>
+                  withTrustedRequestTransaction(pool, await context(), (c) =>
+                    c.query('SELECT pg_sleep(0.2)'),
+                  ),
+                ),
+              );
+              assert.equal(pool.idleCount, pool.totalCount);
+            } finally {
+              await pool.end();
+            }
+          },
+        );
+
+        await t.test(
+          'a read on the held connection keeps nothing',
+          async () => {
+            const pool = openStaffRuntimePool(url.href);
+            const mine = await context();
+            await w.pool.query(
+              'CREATE TABLE public.pool_rows(label text NOT NULL)',
+            );
+            await w.pool.query(
+              'GRANT SELECT, INSERT, UPDATE ON public.pool_rows TO north_star_runtime',
+            );
+            const put = (c: PoolClient, label: string) =>
+              c.query('INSERT INTO public.pool_rows VALUES ($1)', [label]);
+            const free = () =>
+              w.pool.query(
+                `SELECT FROM public.pool_rows
+                WHERE label = 'looked at' FOR UPDATE NOWAIT`,
+              );
+            try {
+              await withTrustedRequestTransaction(pool, mine, (c) =>
+                put(c, 'looked at'),
+              );
+              await withTrustedRequestTransaction(pool, mine, async (c) => {
+                const seen = await readsOnHeldConnection(pool, mine, c, () =>
+                  Promise.all(
+                    ['one', 'two'].map((name) =>
+                      withTrustedRequestCheck(pool, mine, async (d) => {
+                        await d.query(
+                          "SELECT set_config('statement_timeout','9s',true)",
+                        );
+                        await d.query(
+                          `SELECT FROM public.pool_rows
+                          WHERE label = 'looked at' FOR SHARE`,
+                        );
+                        await put(d, 'by a read');
+                        await assert.rejects(free(), { code: '55P03' });
+                        // A read inside a read, side by side with another.
+                        return withTrustedRequestRead(pool, mine, async (e) => {
+                          await e.query('SELECT 1');
+                          return name;
+                        });
+                      }),
+                    ),
+                  ),
+                );
+                assert.deepEqual(seen, ['one', 'two']);
+                await free().catch(() =>
+                  assert.fail('a read kept its row locks after it ended'),
+                );
+                // A read that fails leaves the holder able to go on.
+                await assert.rejects(
+                  readsOnHeldConnection(pool, mine, c, () =>
+                    withTrustedRequestRead(pool, mine, (d) =>
+                      d.query('SELECT 1/0'),
+                    ),
+                  ),
+                  { code: '22012' },
+                );
+                const { rows } = await c.query<{ bound: string }>(
+                  "SELECT current_setting('statement_timeout') AS bound",
+                );
+                assert.equal(rows[0]!.bound, '0');
+                assert.equal(pool.totalCount, 1);
+              });
+              const { rowCount } = await w.pool.query(
+                "SELECT FROM public.pool_rows WHERE label = 'by a read'",
+              );
+              assert.equal(rowCount, 0, 'a read left a write behind');
+            } finally {
+              await pool.end();
+            }
+          },
+        );
       },
     );
   },
