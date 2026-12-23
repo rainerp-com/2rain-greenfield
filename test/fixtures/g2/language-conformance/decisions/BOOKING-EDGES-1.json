@@ -7,6 +7,7 @@
     "authoredLanguage:$.stateMachines[].transitions[].conditions.$presence",
     "authoredLanguage:$.stateMachines[].transitions[].conditions[].kind",
     "authoredLanguage:$.stateMachines[].transitions[].conditions[].otherwise",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].keeps",
     "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].keeps.$presence",
     "authoredLanguage:$.surfaces[].composition.actions[].inputs[].periodFrom.$presence"
   ]
