@@ -1,0 +1,10 @@
+# RUN-FASTER-1: a full test run that ends sooner, with nothing weaker
+YOUR ID: RUN-FASTER-1. Critical (`.github`, the checks themselves): full review. Branch packet/RUN-FASTER-1 from the newest origin/packet/BATCH-263. Model claude-opus-5-6. Read FIX-252.md in this folder, .github/workflows/*.yml, docs/execution/evidence-on-demand.md and packets CI-SPEED-*, CI-FLAKES-1, MAIN-PUSH-1.
+NO test, limit, control or required check is removed, skipped, shortened or loosened, and `CI gate` keeps accepting exactly what it accepts today. Each part its own commit:
+1. MEASURED TIMES. A script reads the finished run's `reachability-*` files and gives scripts/pack-postgres-shards.mjs its real seconds (`--seconds` exists), longest first. Shard 185 is estimated at 450 s and takes 841 s. A check names every job over 60 % of its time limit and every test over 75 % of its own.
+2. SPLIT what is near its limit, by files, never by raising the limit: PostgreSQL inventory (29 of 30 minutes), inventory counts, sales, commercial 2, inventory browser (18 of 20). Every file still runs exactly once: prove it by the reachability check. Stay at 256 jobs per matrix or fewer and at the shard cap the evidence download allows (304).
+3. A BROKEN BUILD stops the run at once (types or build red, about minute 3); any OTHER red lets the rest go on, so that one round shows every red. A red run stays red.
+4. CONTROLS on main: more than 256 are refused in one matrix today; split into two matrices of 8 at a time, so that a stack of batches can be proven. The sum of controls run must equal the list.
+5. `evidence.yml` mode=files takes up to 20 files instead of 5.
+You have no GitHub access to start runs: prove with the unit and architecture tests of the scripts, and with recorded job lists. Name in the record what only a real run can show; the orchestrator runs it.
+Push early and often; the code alone as `fix(RUN-FASTER-1): code final`; then gates, controls, record (at most 80 lines). No PR, never main, never force. Installs as in FIX-252.md.
