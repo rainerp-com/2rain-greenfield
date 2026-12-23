@@ -11,6 +11,7 @@ import {
   hasBillingPriceReached,
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
+import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   goneForDays,
@@ -190,24 +191,38 @@ const refusedCell = (
  * nothing more is owed; nor for a unit that was back before the agreed start
  * under a rule that charges from it, except that invoices issued for it have to
  * be credited. With a second price rule the refusal covers that rule's charge
- * too, which may be owed, so nothing is known then.
+ * too, which may be owed, so nothing is known then; nor when the rule charges
+ * something beside its time (`parts`). A limit that this program cannot read
+ * stops every charge and says nothing of what is owed.
  */
 export function leftOpen(
   error: unknown,
   rules: number,
   charges: readonly Pick<StoredCharge, 'issued' | 'released'>[],
+  limitRead = true,
 ): 'nothing' | 'credit' | undefined {
-  if (isChargeStopped(error)) return 'nothing';
+  if (isChargeStopped(error)) return limitRead ? 'nothing' : undefined;
   if (
     rules > 1 ||
     !(error instanceof BillingReviewRefusal) ||
     error.code !== 'billing.returnedBeforeStart'
   )
     return undefined;
-  return charges.some((charge) => charge.issued && !charge.released)
-    ? 'credit'
-    : 'nothing';
+  return stillIssued(charges) ? 'credit' : 'nothing';
 }
+const stillIssued = (
+  charges: readonly Pick<StoredCharge, 'issued' | 'released'>[],
+) => charges.some((charge) => charge.issued && !charge.released);
+/** What one price rule charges for: its time, and each part beside it. */
+export const partsOf = ({
+  components,
+}: {
+  readonly components: readonly { readonly kind: string }[];
+}) => {
+  // A percentage of the rule's own parts is nothing by itself.
+  const own = components.filter(({ kind }) => kind !== 'percentage');
+  return own.every(({ kind }) => kind === 'time') ? 1 : own.length + 1;
+};
 
 /** A row's reason, in words a person can read; never an internal message. */
 export function reasonOf(error: unknown, rule: string | null): string {
@@ -487,7 +502,10 @@ export function chargesSoFar(
           )
         : null;
     const work = pageWork(now);
-    const readRow = async (recordId: string): Promise<ChargeSoFar> => {
+    const readRow = async (
+      recordId: string,
+      anyStage = input.anyStage,
+    ): Promise<ChargeSoFar> => {
       let rule: string | null = null;
       const row = work.row();
       const charges = storedOf.get(recordId) ?? [];
@@ -507,7 +525,7 @@ export function chargesSoFar(
         },
         days: charges.some((charge) => goneForDays(charge, drafted)),
         precondition,
-        ...(input.anyStage && { anyStage: true }),
+        ...(anyStage && { anyStage: true }),
         // One record by itself is always worked out.
         ...(records.length > 1 && { admit: row.admit }),
         onClient: (run) => withTrustedRequestRead(pool, context, run),
@@ -619,6 +637,20 @@ export function chargesSoFar(
           error instanceof ReadSnapshotScopeError
         )
           throw error;
+        // BATCH-260: stopped, and nothing more is charged. An invoice that
+        // stands may still ask too much (back early, then cancelled): the
+        // same question without the stage says whether a credit is owed.
+        if (input.finished && isChargeStopped(error) && stillIssued(charges)) {
+          row.done();
+          const asked = await readRow(recordId, true);
+          return asked.status === 'charge'
+            ? refusedCell(
+                reasonOf(error, rule),
+                undefined,
+                asked.overBilled ? 'credit' : 'nothing',
+              )
+            : asked;
+        }
         return refusedCell(
           reasonOf(error, rule),
           !input.due
@@ -628,7 +660,14 @@ export function chargesSoFar(
               : isChargeStopped(error)
                 ? 'stopped'
                 : undefined,
-          input.finished ? leftOpen(error, group.length, charges) : undefined,
+          input.finished
+            ? leftOpen(
+                error,
+                group.reduce((sum, { plan }) => sum + partsOf(plan), 0),
+                charges,
+                chargeStagesOf(precondition) !== undefined,
+              )
+            : undefined,
         );
       } finally {
         row.done();

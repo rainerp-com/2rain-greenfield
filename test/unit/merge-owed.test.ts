@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { returnedBeforeStart } from '../../packages/canonical-model/src/billing-refusals.js';
-import { leftOpen } from '../../packages/postgres-provider/src/charge-so-far.js';
+import {
+  leftOpen,
+  partsOf,
+} from '../../packages/postgres-provider/src/charge-so-far.js';
 import {
   readableOf,
   type LabelFields,
@@ -132,6 +135,21 @@ test('back before the agreed start: nothing is owed, unless an invoice stands or
     'what a second price rule may still charge was taken for billed',
   );
   assert.equal(leftOpen(new Error('lost'), 1, []), undefined);
+});
+
+test('a rule that charges something beside its time is not answered by the refusal of the time', () => {
+  const part = (kind: string) => ({ kind });
+  assert.equal(partsOf({ components: [part('time')] }), 1);
+  assert.equal(
+    partsOf({ components: [part('time'), part('percentage')] }),
+    1,
+    'a percentage of no time is nothing',
+  );
+  for (const kind of ['fixed', 'meter'])
+    assert.ok(
+      partsOf({ components: [part('time'), part(kind)] }) > 1,
+      `a ${kind} amount beside the time is hidden`,
+    );
 });
 
 test('a refusal that leaves nothing owed is an answer; one that is not known says why', () => {

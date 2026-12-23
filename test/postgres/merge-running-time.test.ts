@@ -1,4 +1,4 @@
-// postgres-suite: postgres-234 (estimate 170 s)
+// postgres-suite: postgres-234 (estimate 200 s)
 /**
  * MERGE-RECORDS-1, review round 3, on PostgreSQL with record types an owner
  * drafts by the two rental forms: "nothing is due yet" is not billed. A record
@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test, { after, before } from 'node:test';
 
-import type { Pool } from 'pg';
+import pg, { type Pool } from 'pg';
 
 import {
   openCustomizeService,
@@ -26,8 +26,15 @@ import {
   type CustomizationPatch,
   type PriceRuleChoice,
 } from '../../packages/customization/src/index.js';
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { hireInvoices } from '../helpers/hire-invoices.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -100,6 +107,8 @@ const words = (html: string) =>
 let app: Awaited<ReturnType<typeof startComposedApplication>>;
 let pool: Pool;
 let world: ReturnType<typeof worldOver>;
+let databaseUrl: string;
+let invoices: ReturnType<typeof hireInvoices> | undefined;
 let release = () => {};
 let closed: Promise<void> = Promise.resolve();
 
@@ -176,6 +185,7 @@ before(
             databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
             tenantSlug: 'merge-running',
           };
+          databaseUrl = options.databaseUrl;
           app = await startComposedApplication({ ...options, port: 0 });
           const opened = await openCustomizeService(options);
           try {
@@ -246,6 +256,9 @@ const clock = (civil: string, offset = 0) =>
     "UPDATE public.booking_test_clock SET instant=($1::timestamp AT TIME ZONE $2)+$3*interval '1 millisecond'",
     [civil, ZONE, offset],
   );
+
+const clockBack = () =>
+  pool.query('UPDATE public.booking_test_clock SET instant=now()');
 
 /** One hire of `who`, from `starts` days from today, agreed for some days. */
 const hire = async (
@@ -321,6 +334,61 @@ const hire = async (
       await press(`${tools}_cancel`, ref(booked));
     },
     generate: () => press('billing_generate'),
+    /** Quote to Contracted, with the approval its first step asks for. */
+    async contract() {
+      const operationId = `${NS}operation.${local}_action_approve`;
+      const login = new URL(databaseUrl);
+      login.username = 'north_star_runtime';
+      const own = new pg.Pool({ connectionString: login.href });
+      try {
+        const approvals = new PostgresMoveApprovalService(own);
+        const entered = async (view: RequestRuntimeView) => {
+          const { tenantId, environmentId, principalId } =
+            trustedContextForRequestRuntimeView(view);
+          return new AuthenticatedRequestEntryAdapter(() =>
+            Promise.resolve({ tenantId, environmentId, principalId }),
+          ).enter({});
+        };
+        const { revision } = await world.read(local, recordId);
+        const approvalId = await app.runtime.entry.run(manager, async (view) =>
+          approvals.request(view, await entered(view), {
+            operationId,
+            recordId,
+            expectedRevision: revision,
+          }),
+        );
+        assert.equal(
+          await app.runtime.entry.run(manager, async (view) =>
+            approvals.decide(view, await entered(view), {
+              operationId,
+              recordId,
+              approvalId,
+              decision: 'APPROVED',
+            }),
+          ),
+          'decided',
+        );
+      } finally {
+        await own.end();
+      }
+      await press('action_approve');
+      await press('action_contract');
+    },
+    /** The draft of its last Generate, issued as it stands. */
+    async issue(total: string) {
+      const { rows } = await pool.query<{ invoice: string; line: string }>(
+        `SELECT s.document_id::text AS invoice, l.line_id::text AS line
+           FROM platform.billing_charge_lines l
+           JOIN platform.billing_charge_sets s USING (tenant_id,environment_id,charge_set_id)
+          WHERE s.service_record=$1 ORDER BY s.created_at DESC`,
+        [recordId],
+      );
+      assert.equal(rows.length, 1, 'the hire was billed once, with one line');
+      await (
+        await (invoices ??= hireInvoices({ app, pool, world } as never))
+      ).issue(rows[0]!, day(0), total);
+      return rows[0]!.invoice;
+    },
   };
 };
 
@@ -479,6 +547,66 @@ test('a cancelled contract owes nothing more: its customer and its unit merge aw
     'a cancelled quote blocks its customer for ever',
   );
   assert.ok((await preview(pairOf(old, kept))).confirmation);
+});
+
+/** Contracted for 60 days from day -40, out, its first 28 days issued. */
+const issuedContract = async (who: string) => {
+  const on = await hire('staged', who, -40, 60);
+  await on.contract();
+  await on.book();
+  await on.handOver();
+  await clockBack();
+  await on.generate();
+  const invoice = await on.issue('2800');
+  return { on, invoice };
+};
+const whyOf = async (one: string, other: string, record: string) =>
+  (await inTheWay(one, other)).find((held) => held.record === record)?.why;
+
+test('a contract that was billed too much and then cancelled still has to be credited', async () => {
+  const [old, kept] = [await party('Rowan'), await party('Rowan Ltd')];
+  const { on, invoice } = await issuedContract(old);
+  // Back after 10 days: 1,000.00 is due of the 2,800.00 issued.
+  await on.back(-30);
+  assert.deepEqual(
+    await whyOf(old, kept, on.recordId),
+    [['overBilled']],
+    'the case is not one: nothing too much was billed',
+  );
+  await on.act('cancel_contract');
+  assert.deepEqual(
+    await whyOf(old, kept, on.recordId),
+    [['overBilled']],
+    'a cancelled contract hides the credit its customer is owed',
+  );
+  assert.match(await pageOf(old, kept), /has to be credited/u);
+  // The invoice itself is a document that is not paid: a reason of its own.
+  assert.ok(
+    (await inTheWay(old, kept)).some(({ record }) => record === invoice),
+  );
+});
+
+test('a cancelled contract that was billed what it owes, and one never billed, are finished', async () => {
+  const [old, kept] = [await party('Aspen'), await party('Aspen Ltd')];
+  const { on } = await issuedContract(old);
+  await on.back(-12);
+  await on.act('cancel_contract');
+  assert.equal(
+    await whyOf(old, kept, on.recordId),
+    undefined,
+    'a cancelled contract billed at its price blocks its customer for ever',
+  );
+  const [other, stays] = [await party('Poplar'), await party('Poplar Ltd')];
+  const never = await hire('staged', other, -20, 10);
+  await never.contract();
+  await never.book();
+  await never.cancel();
+  await never.act('cancel_contract');
+  assert.deepEqual(
+    await inTheWay(other, stays),
+    [],
+    'a cancelled contract that was never billed blocks its customer for ever',
+  );
 });
 
 test('a hire that was back before its agreed start owes nothing under a rule that charges from it', async () => {

@@ -1018,7 +1018,7 @@ test('a cancelled record that no button bills any more lets its customer merge a
     await s.move(type, recordId, 'open');
     return recordId;
   };
-  const cancelled = await made(CHECK, 'Check M1', '10.00');
+  const cancelled = await made(CHECK, 'Check M1', '10');
   assert.notEqual(await why(CHECK, cancelled), null);
   await s.move(CHECK, cancelled, 'cancel');
   assert.equal(
@@ -1026,7 +1026,7 @@ test('a cancelled record that no button bills any more lets its customer merge a
     null,
     'lines of a cancelled record block its customer for ever',
   );
-  const closed = await made(CHECK, 'Check M2', '10.00');
+  const closed = await made(CHECK, 'Check M2', '10');
   await s.move(CHECK, closed, 'close');
   assert.deepEqual(
     await why(CHECK, closed),
