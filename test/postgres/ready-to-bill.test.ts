@@ -12,7 +12,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { COMPANY } from '../agent/agent-world.js';
 import {
   HIRE_INVOICE,
   hireInvoices,
@@ -26,6 +25,7 @@ import {
   withHires,
   words,
 } from '../helpers/rate-hires.js';
+import { readyPages } from '../helpers/ready-to-bill.js';
 
 const PRICES = ['25', '100', '400', '1000'];
 const HIRES = {
@@ -60,82 +60,16 @@ test(
         const books = await hireInvoices({ app, pool, world });
         type Hire = Awaited<ReturnType<typeof hire>>;
 
-        const headers = { cookie: 'northstar-demo-actor=manager' };
-        const listUrl = new URL('/', app.baseUrl);
-        listUrl.searchParams.set('surface', `${NS}surface.custom_hires_list`);
-        listUrl.searchParams.set(
-          `${NS}parameter.custom_hires_list_legal_entity_scope`,
-          COMPANY,
-        );
-        const readyUrl = (page = 1) => {
-          const url = new URL(listUrl);
-          url.searchParams.set('ready', '1');
-          url.searchParams.set('page', String(page));
-          return url;
-        };
-        /** Every page, as a person goes through them. */
-        const pages = async () => {
-          const found: string[] = [];
-          for (let page = 1; ; page++) {
-            const answer = await fetch(readyUrl(page), { headers });
-            const html = await answer.text();
-            assert.equal(answer.status, 200, words(html).slice(-1200));
-            found.push(html);
-            if (!html.includes('Look at the next records')) return found;
-          }
-        };
-        const section = (html: string, title: string) =>
-          new RegExp(
-            `<section class="panel" aria-label="${title}">[\\s\\S]*?</section>`,
-            'u',
-          ).exec(html)?.[0] ?? '';
-        /** Where a record stands, and the row's words. */
-        const rowOf = async (on: Hire) => {
-          for (const [k, html] of (await pages()).entries())
-            for (const title of ['Due now', 'Held', 'Not billed from here']) {
-              const row = [
-                ...section(html, title).matchAll(/<tr>[\s\S]*?<\/tr>/gu),
-              ]
-                .map((m) => m[0])
-                .find((r) => r.includes(on.recordId));
-              if (row) return { title, says: words(row), html, page: k + 1 };
-            }
-          return null;
-        };
-        const press = async (
-          picked: Readonly<Record<string, string>>,
-          { again = false, key }: { again?: boolean; key?: string } = {},
-        ) => {
-          const [html] = await pages();
-          const answer = await fetch(readyUrl(), {
-            method: 'POST',
-            redirect: 'manual',
-            headers: { ...headers, origin: readyUrl().origin },
-            body: new URLSearchParams({
-              billPress: again ? 'again' : 'pick',
-              billKey:
-                key ??
-                /name="billKey" value="([^"]+)"/u.exec(html!)?.[1] ??
-                crypto.randomUUID(),
-              ...Object.fromEntries(
-                Object.entries(picked).map(([id, amount]) => [
-                  'bill_' + id,
-                  amount,
-                ]),
-              ),
-            }),
-          });
-          const text = await answer.text();
-          assert.equal(answer.status, 200, words(text).slice(-1200));
-          return words(section(text, 'What was billed') || text);
-        };
-        const standing = async (on: Hire) => {
-          const { rows } = await pool.query<{ line: string }>(
-            'SELECT line_id::text AS line FROM platform.open_item_supplied_lines WHERE released_at IS NULL',
-          );
-          const live = new Set(rows.map((row) => row.line));
-          return (await on.lines()).filter(({ line }) => live.has(line));
-        };
+        const {
+          headers,
+          listUrl,
+          readyUrl,
+          pages,
+          section,
+          rowOf,
+          press,
+          standing,
+        } = readyPages({ app, pool }, HIRES.local);
         const cents = async (on: Hire) =>
           (await standing(on)).map((l) => l.cents);
         const out = async () => {
@@ -157,7 +91,7 @@ test(
             assert.equal(row?.title, 'Due now');
             assert.match(
               row.says,
-              /Hire Standard customer CAD 1,000\.00 Whole 28 days, 4 May to 1 Jun: the 28-day price was reached on 19 May\..* 2026-05-19 19:00 UTC/u,
+              /Hire Standard customer CAD 1,000\.00 Whole 28 days, 4 May to 1 Jun: the 28-day price was reached on 19 May\..* 19 May, 13:00/u,
             );
             assert.match(words(row.html), /Nothing is issued or sent\./u);
           },
@@ -256,6 +190,30 @@ test(
             await books.issue(again!, '2026-05-19', '1000');
             await on.elapsed(44 * DAY);
             assert.equal((await rowOf(on))?.title, 'Due now');
+          },
+        );
+
+        await t.test(
+          'a draft that went out of date is due again, and the row names it',
+          async () => {
+            const on = await hire(HIRES, AGREED, 90);
+            const back = await on.out(null);
+            await on.elapsed(REACHED);
+            await press({ [on.recordId]: '1000.00' });
+            await back(30 * DAY);
+            const row = await rowOf(on);
+            assert.equal(row?.title, 'Due now');
+            assert.match(
+              row.says,
+              /CAD 1,200\.00 .*A draft invoice of CAD 1,000\.00 made on \d+ \w+ stands already; what is out of date on it is replaced\./u,
+            );
+            await press({ [on.recordId]: '1200.00' });
+            const lines = await standing(on);
+            assert.deepEqual(
+              lines.map((l) => l.cents),
+              ['100000', '20000'],
+            );
+            assert.equal(new Set(lines.map((l) => l.invoice)).size, 1);
           },
         );
 
