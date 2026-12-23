@@ -59,9 +59,11 @@ Branch `packet/GREEN-TAG-1`, now with `packet/BOOKING-EDGES-1` (its round 9) and
 
 ## Controls (`test/evidence/GREEN-TAG-1.expected-red.json`, 29)
 Still running; results follow.
+- First lane, round 3 (code of 56a293e74, before the fix of round 4), 17 run red for the declared reason and restored: `gt-recorded-change-asked`, `gt-locked-stage-opened`, `gt-settled-after-opening`, `gt-opened-has-nothing`, `gt-opened-about-the-signed-unit`, `gt-opener-keeps-the-unit`, `gt-finished-keeps-the-unit`, `gt-exchange-second-connection`, `gt-refused-check-keeps-the-stock`, `gt-right-that-would-not-help`, `gt-note-passes-the-hold-on`, `gt-other-holder-unsaid`, `be-customer-cancel-keeps`, `gt-holder-told-to-anybody`, `be-exchange-forgets-the-action`, `cancel-effects-hold-ignored`, `be-any-record-is-opened`. Text corrected, run again: `gt-exchange-before-the-hand-over`, `gt-opened-moves-untold`, `gt-repair-lets-go-for-another`.
 
 ## Gates, round 4 (Node 22.22.2, sandbox PostgreSQL 16, en_US.utf8, Chromium)
 Still running; results follow.
+- First lane, round 3 (code of 56a293e74, before the fix of round 4; not repeated by it on the final code), PostgreSQL, 29 files of 45 so far, 173 tests, 0 failed: `returned-unit-check` 1, `returned-unit-repair` 1, `returned-unit-rules` 6, `returned-unit-holds` 6, `returned-unit-assistant` 8, `returned-unit-exchange` 2, `returned-unit-moment` 2, `returned-unit-recorded` 1, `generate-pool` 8, `linked-step` 14, `linked-step-move` 14, `linked-step-return` 7, `linked-step-move-controls` 4, `linked-move-approval` 7, `guard-move` 7, `signed-move` 10, `booking-edges-own` 7, `booking-edges-back` 7, `booking-edges-check` 7, `booking-edges-stages` 5, `booking-edges-holds` 5, `booking-edges-hold` 2, `booking-edges-moves` 6, `booking-edges-rollback` 1, `booking-edges-exchange` 3, `booking-edges-customer` 1, `unit-exchange` 20, `booking-edges-exchange-return` 10, `unit-exchange-books` 1. Also `returned-unit-approvals` 2 and `-stock` 3. Build `tsc`, `tsc`, eslint, `regen-shared --check`, expected-red `validate` (5,801): clean. Architecture: 416 passed, 6 red, the known ones (docker, non-root).
 
 ## Test it yourself
 1. On a rental order press "Return Fleet unit". The review says it also opens a Unit check. Confirm: the unit reads "In repair" and one check waits, with the questions of its kind.
