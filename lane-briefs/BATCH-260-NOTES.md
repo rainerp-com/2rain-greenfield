@@ -1,6 +1,8 @@
-# BATCH-260, binding notes for the integrator (list not started; base: BATCH-259's final head)
+# BATCH-260 and BATCH-261, binding notes for both integrators
 Numbers: every migration and reader above batch 259's highest; readers merge SILENTLY on equal numbers, and a runtime accepts every rung up to its highest.
-Waiting: BOOKING-EDGES-1 (round 6 brings itself onto 259), GREEN-TAG-1 (after it), ONE-DOOR-1, FACTS-1 (after GREEN-TAG-1), TOTALS-KEPT-1, TOTALS-SHOWN-1, BILL-LINES-STAGE-1, INVOICE-WORDS-1 (after RETURN-CREDIT-1), FREIGHT-COST-1 (after MERGE-RECORDS-1), SERVICE-DUE-1, PART-FOR-JOB-1. Each joins only with a JOIN NOW line here.
+**Batch 260 (money, stock, totals), base packet/BATCH-259:** TOTALS-KEPT-1, ONE-DOOR-1, BILL-LINES-STAGE-1, RETURN-CREDIT-1 with BILL-TAKEN-1, INVOICE-WORDS-1 (after it), FREIGHT-COST-1, SERVICE-DUE-1, PART-FOR-JOB-1.
+**Batch 261 (who has what, rules, steps), base batch 260:** BOOKING-EDGES-1, GREEN-TAG-1 (after it), FACTS-1 (after that), READ-RIGHT-1, TOTALS-SHOWN-1, STEPS-1.
+Each joins only with a JOIN NOW line here.
 
 ## TOTALS-KEPT-1 41dcffd8d: ACCEPT (round 1). JOIN NOW (first of 260)
 - No migration, no reader. Conflicts only in shared lists; with FACTS-1 also `three-in-one.ts`; with GREEN-TAG-1 and BOOKING-EDGES-1 `compiler.ts` and `module-runtime-interpreter.ts` by hand.
@@ -43,3 +45,9 @@ Waiting: BOOKING-EDGES-1 (round 6 brings itself onto 259), GREEN-TAG-1 (after it
 - ONE-DOOR-1: the approval binds what `stepDoes` answers (the list of stages also decides who has the unit), not only the word `keeps`.
 - STEPS-1: an owner's answer names the step.
 - FACTS-1: take the hold files from BOOKING-EDGES-1 and carry its `waitsHere` lines over.
+
+## BILL-LINES-STAGE-1 b0b75501c: ACCEPT (round 3). JOIN NOW, third of 260
+- No migration, no reader. Its record's join notes are complete for RETURN-CREDIT-1 with BILL-TAKEN-1; `unbilled-lines-read.ts` never conflicts, so work its points (`$taken`, the quantity still out, `suppliedClaims`) from the list when those join.
+- **INVOICE-WORDS-1, two points git does not show:** (a) in `surface-runtime.ts` this packet's branch on `openItem.lineSourceChanged` returns first and `stoppedSources` now always answers: show `error.sentence` first, then only this packet's words about stage and cancellation; (b) `#suppliedFence` gives `{ kind: 'source' }` also for a stage: give the stage its own kind, worded by `billStop` or `stageRoute`, in `session.ts` too, or it says "Use Bill lines again" where that is untrue.
+- Two small words to put right at the join: a collected draft with one record cancelled and one only closed names the MOVE (Reopen) before "Collect"; a cancelled record whose only line was taken off is not told to "issue this draft" (it would be empty): bill by hand.
+- After ONE-DOOR-1: "Cancel and Bill lines at the same moment" again.
