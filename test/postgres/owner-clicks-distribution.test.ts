@@ -315,7 +315,8 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         await o.press('Put back in stock');
         assert.deepEqual(
           (await o.preview()).rows,
-          shown('7', 'CAD 19.75'),
+          // What comes back, of what was shipped.
+          shown('7', 'CAD 19.75').map((row) => row.toSpliced(2, 0, '7')),
           'the return did not come back at the cost it left at',
         );
         await o.press('Confirm Put back in stock');
