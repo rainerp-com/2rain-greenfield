@@ -40,13 +40,15 @@ export interface MergeStockPreview {
   readonly values: readonly string[];
   readonly uncosted: string;
 }
-/** What becomes of goods returned later on the duplicate's documents. */
 /** Billed goods that came back and are not credited; null: not told. */
 interface CreditOwed {
   readonly recordId: string;
   readonly label: string | null;
+  /** False: only that something is open. */
+  readonly told: boolean;
   readonly amount: string | null;
 }
+/** What becomes of goods returned later on the duplicate's documents. */
 interface LaterReturns {
   readonly land: boolean;
   readonly refused: boolean;
@@ -285,17 +287,28 @@ export function creditsOwedWords(
   owed: readonly CreditOwed[],
   duplicate: string,
 ): readonly string[] {
-  if (!owed.length) return [];
-  const names = owed
-    .slice(0, OWED_SHOWN)
-    .map(
-      ({ label, amount }) =>
-        `${label ?? 'a record you cannot open'}${amount === null ? '' : ` (${amount})`}`,
+  const named = (some: readonly CreditOwed[]) => {
+    const names = some
+      .slice(0, OWED_SHOWN)
+      .map(
+        ({ label, amount }) =>
+          `${label ?? 'a record you cannot open'}${amount === null ? '' : ` (${amount})`}`,
+      );
+    const more = some.length - names.length;
+    return [...names, ...(more ? [`${String(more)} more`] : [])].join(', ');
+  };
+  const told = owed.filter((one) => one.told);
+  const withheld = owed.filter((one) => !one.told);
+  const sentences: string[] = [];
+  if (told.length)
+    sentences.push(
+      `Billed goods came back and are not credited yet on ${named(told)}. Credit them first: once ${duplicate} is merged, no credit can be drafted for it until it is restored. Go on only if they were settled another way.`,
     );
-  const more = owed.length - names.length;
-  return [
-    `Billed goods came back and are not credited yet on ${[...names, ...(more ? [`${String(more)} more`] : [])].join(', ')}. Credit them first: once ${duplicate} is merged, no credit can be drafted for it until it is restored. Go on only if they were settled another way.`,
-  ];
+  if (withheld.length)
+    sentences.push(
+      `Something is still open on ${named(withheld)} that you may not see. Ask someone who may see all of it before you go on: once ${duplicate} is merged, it may not be possible to settle it until ${duplicate} is restored.`,
+    );
+  return sentences;
 }
 
 /** What the merge does, every effect in one sentence. */
