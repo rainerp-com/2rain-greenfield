@@ -17,7 +17,7 @@ import { staffStartBooks } from './staff-books-start.js';
 
 const NS = 'northstar.app:';
 export const JOURNAL_POST = NS + 'operation.bookkeeping_draft_post';
-export const JOURNAL_DETAIL = NS + 'surface.bookkeeping_draft_detail';
+export const CLOSE_BOOKS = NS + 'action.bookkeeping_books_close';
 
 /** SIGNIN-CARE-1: a company whose manual journal carries a cost column, as
  * the first record type that collects costs gives it. */

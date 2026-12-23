@@ -187,6 +187,13 @@ async function main() {
     return;
   }
   if (mode === 'worker' || mode === 'activations') {
+    // SIGNIN-CARE-1: none unless the deployment names it; a wrong name stops
+    // the worker here.
+    const { openStaffHousekeeping, staffHousekeeping } =
+      await import('./staff-housekeeping.js');
+    const housekeepingNames = staffHousekeeping(
+      process.env.STAFF_WORKER_HOUSEKEEPING,
+    );
     // OWNER-ACTIVATION-1: the staff worker. Each pass applies pending passkey
     // decisions on the verifier login, then makes independently approved
     // designs live through the publishing service (its own installer-owned
@@ -199,6 +206,7 @@ async function main() {
     });
     let closePublisher: (() => Promise<unknown>) | undefined;
     let closeSweeps: (() => Promise<unknown>) | undefined;
+    let closeHousekeeping: (() => Promise<unknown>) | undefined;
     try {
       await assertPilotDatabase(
         verifier,
@@ -364,6 +372,17 @@ async function main() {
         (line) => process.stderr.write(line),
       );
       closeSweeps = sweeps.close;
+      const housekeeping = housekeepingNames.length
+        ? openStaffHousekeeping(
+            housekeepingNames,
+            realm,
+            await databaseSetting('STAFF_PUBLISHING_DATABASE_URL'),
+            process.env.STAFF_WORKFLOW_WORKER_DATABASE_URL,
+            (line) => process.stderr.write(line),
+            workerLogDetail,
+          )
+        : undefined;
+      closeHousekeeping = housekeeping?.close;
       let stopping = false;
       let wake = () => {};
       for (const signal of ['SIGINT', 'SIGTERM'])
@@ -377,6 +396,7 @@ async function main() {
       let delay = interval;
       let lastPass = 0;
       while (!stopping) {
+        housekeeping?.start();
         await sweeps.poll((line) => process.stderr.write(line));
         try {
           lastPass = Date.now();
@@ -420,6 +440,7 @@ async function main() {
       }
       listener?.release();
     } finally {
+      await closeHousekeeping?.();
       await closeSweeps?.();
       await closePublisher?.();
       await verifier.end();
