@@ -6,7 +6,7 @@
  * linkable `operation` (S1 Hand over, S2 Return, on a unit or pool booking role) on the
  * record the single stored link `link` names. Time is the confirmation moment
  * and an empty link stops the action; S1 offers no other choice. STEPS-1: up
- * to four steps, in the order they are added. `remove: true` takes one off (as `requireApproval` takes approval off with
+ * to six steps, in the order they are added. `remove: true` takes one off (as `requireApproval` takes approval off with
  * `required: false`). Every admission rule (single stored link, unit or pool
  * Hand over or Return on the linked type, one company, no shared ownership tree, no
  * mutual steps, no approval that asks for values, the rules of a list) is the compiler's, with
@@ -14,6 +14,7 @@
  */
 import {
   linkableAction,
+  stepTargetOf,
   LINKED_STEP_LIMIT,
 } from '../../../canonical-model/src/linked-step.js';
 import type { SingleCustomizationPatch } from '../patch.js';
@@ -38,6 +39,13 @@ export function linkedStepId(
 ): string {
   return `${namespace}:linkedstep.${localOf(entity)}_${slug(action)}`;
 }
+
+/** STEPS-2 (b), (c): the step that makes what a stored step posts. */
+const makerOf = (step: Json, steps: readonly Json[]): Json | undefined =>
+  step.madeBy ? steps.find(({ stepId }) => stepId === step.madeBy) : undefined;
+/** The link a stored step follows: its own, or its maker's. */
+const linkOf = (step: Json, steps: readonly Json[]): unknown =>
+  (makerOf(step, steps) ?? step).relationId;
 
 /** STEPS-2 (a): the field a stored step sets; two of them share one Edit. */
 const setFieldOf = (step: Json): unknown =>
@@ -78,7 +86,8 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       ? steps.filter(
           (step) =>
             step.operationId !== patch.operation ||
-            step.relationId !== patch.link ||
+            linkOf(step, steps) !== patch.link ||
+            makerOf(step, steps)?.operationId !== patch.madeBy ||
             setFieldOf(step) !== patch.field,
         )
       : [];
@@ -86,6 +95,15 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       return refusal(
         'CUSTOMIZE_TARGET_NOT_FOUND',
         'This action does not do that step.',
+      );
+    const orphan = left.find(
+      (step) =>
+        step.madeBy && !left.some(({ stepId }) => stepId === step.madeBy),
+    );
+    if (orphan)
+      return unsupported(
+        'a step without what it posts',
+        'Another step of this action takes or issues what this step makes. Take that step off first.',
       );
     if (left.length) transition.linkedSteps = left;
     else delete transition.linkedSteps;
@@ -96,7 +114,8 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
     already.some(
       (step) =>
         step.operationId === patch.operation &&
-        step.relationId === patch.link &&
+        linkOf(step, already) === patch.link &&
+        makerOf(step, already)?.operationId === patch.madeBy &&
         setFieldOf(step) === patch.setField?.fieldId,
     )
   )
@@ -109,21 +128,45 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       'a longer list of steps',
       `This action already does ${String(LINKED_STEP_LIMIT)} steps; take one off first.`,
     );
+  // STEPS-2 (b), (c): the step of this list whose slip or invoice it posts.
+  const maker = patch.madeBy
+    ? already.find(
+        (step) =>
+          step.operationId === patch.madeBy &&
+          step.relationId === patch.link &&
+          !step.madeBy,
+      )
+    : undefined;
+  if (patch.madeBy && !maker)
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      'This action does not make what this step would post. Add the step that makes it first.',
+    );
+  const made = maker
+    ? stepTargetOf(
+        authored,
+        patch.entity,
+        { madeBy: String(maker.stepId) },
+        already as never,
+      )
+    : undefined;
   // STEPS-1 (c): an engine action of the catalogue, on the record a link
   // names or, without a link, on the moved record itself.
   const act = patch.operation
     ? linkableAction(
         authored as unknown as Parameters<typeof linkableAction>[0],
         patch.operation,
-        patch.link
-          ? String(
-              (
-                list(authored, 'relations').find(
-                  (relation) => relation.relationId === patch.link,
-                )?.targetEntity as Json | undefined
-              )?.targetId,
-            )
-          : patch.entity,
+        maker
+          ? String(made)
+          : patch.link
+            ? String(
+                (
+                  list(authored, 'relations').find(
+                    (relation) => relation.relationId === patch.link,
+                  )?.targetEntity as Json | undefined
+                )?.targetId,
+              )
+            : patch.entity,
       )
     : null;
   if ((!patch.link && !act) || !patch.operation)
@@ -165,7 +208,7 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
     {
       kind: 'linkedStep',
       operationId: patch.operation,
-      ...(patch.link ? { relationId: patch.link } : {}),
+      ...(patch.link && !maker ? { relationId: patch.link } : {}),
       schemaVersion: version,
       stepId: move ? `${stepId}.move` : stepId,
       time: 'confirmation',
@@ -177,6 +220,7 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
           : {}),
       ...(patch.whenRefused ? { whenRefused: patch.whenRefused } : {}),
       ...(patch.setField ? { setField: patch.setField } : {}),
+      ...(maker ? { madeBy: String(maker.stepId) } : {}),
     },
     ...already.slice(at),
   ];

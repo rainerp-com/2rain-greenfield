@@ -1,0 +1,219 @@
+/**
+ * STEPS-2 (b), (c): a company with ten parts in the van and work orders to
+ * finish, on the release of `step-posting-fixture.ts`. Ana presses.
+ */
+import { randomUUID } from 'node:crypto';
+
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
+import { stepEdgesWorld } from './step-edges-world.js';
+import { postingRelease, SLIP } from './step-posting-fixture.js';
+
+type Values = Record<string, ImmutableJsonValue>;
+
+export async function stepPostingWorld(
+  name: string,
+  release: ReturnType<typeof postingRelease> = postingRelease(),
+) {
+  const s = await stepEdgesWorld(name, release);
+  const { world, admin } = s;
+  const seed = composedApplicationSeed('distributor');
+  const master = async (kind: string, values: Values = {}) => {
+    const recordId = randomUUID();
+    const seeded = seed.find(
+      (row) => row.operationId === `${NS}:operation.${kind}_create`,
+    )!;
+    await world.invoke(`${kind}_create`, {
+      recordId,
+      values: { ...(seeded.values as Values), ...values },
+      relations: {},
+    });
+    return recordId;
+  };
+  const item = await master('item', {
+    [`${NS}:field.item_sku`]: 'FILTER-1',
+    [`${NS}:field.item_name`]: 'Filter',
+  });
+  const van = await master('location', {
+    [`${NS}:field.location_code`]: 'VAN-1',
+    [`${NS}:field.location_name`]: 'Van one',
+  });
+  const unit = String(
+    (await world.read('item', item)).values[`${NS}:field.item_base_unit`],
+  );
+  /** Puts parts into the van. */
+  const stock = async (quantity: string) => {
+    const id = randomUUID();
+    const at = new Date().toISOString();
+    await world.create(
+      'inventory_transaction',
+      {
+        actor_id: 'fixture',
+        effective_at: at,
+        recorded_at: at,
+        reason_code: 'SETUP',
+        reason_narrative: 'Opening balance',
+        source_id: id,
+        source_type: 'inventoryTransaction',
+        state: `${NS}:option.inventory_transaction_state_draft`,
+        type: `${NS}:option.inventory_transaction_type_adjustment`,
+      },
+      {},
+      id,
+    );
+    await world.create(
+      'inventory_transaction_line',
+      {
+        item_id: item,
+        to_location_id: van,
+        line_number: '1',
+        quantity,
+        unit_id: unit,
+      },
+      { transaction: id },
+    );
+    await world.invoke('inventory_transaction_post', {
+      recordId: id,
+      expectedRevision: 1,
+    });
+  };
+  const client = (
+    await world.invoke('custom_client_create', {
+      recordId: randomUUID(),
+      relations: {},
+      values: { [`${NS}:field.custom_client_name`]: 'Acme' },
+    })
+  ).readBack!.recordId;
+  /** A work order with one line for each quantity and amount. */
+  const order = async (
+    label: string,
+    lines: readonly (readonly [qty: string, amount: string])[],
+    more: Values = {},
+  ) => {
+    const id = await s.create(
+      'work_order',
+      { name: label, currency: 'CAD', po_number: 'PO-1' },
+      { client, take_from: van },
+    );
+    const lineIds: string[] = [];
+    for (const [at, [qty, amount]] of lines.entries())
+      lineIds.push(
+        await s.create(
+          'work_order_lines',
+          {
+            line_number: String(at + 1),
+            part: `${label} ${String(at + 1)}`,
+            qty,
+            amount,
+            done_on: '2026-01-05',
+            ...more,
+          },
+          { parent: id, item },
+        ),
+      );
+    return { id, lineIds };
+  };
+  // The physical names, from the release's own storage plan.
+  const plan = JSON.parse(
+    (
+      await admin.query<{ plan: string }>(
+        `SELECT convert_from(blob.canonical_bytes,'UTF8') AS plan
+           FROM platform.active_release_pointers p
+           JOIN platform.tenant_release_projection_links projection USING (tenant_id,environment_id,release_id)
+           JOIN platform.tenant_release_chunk_links chunk USING (tenant_id,environment_id,release_id,projection_instance_id)
+           JOIN platform.release_artifact_blobs blob ON blob.content_hash=chunk.chunk_hash AND blob.artifact_kind='projectionChunk'
+          WHERE p.tenant_id=$1 AND projection.projection_family_id='northstar.compiler:projection-family.storage-target'`,
+        [s.tenant],
+      )
+    ).rows[0]!.plan,
+  ) as {
+    entities: {
+      entityId: string;
+      physicalTableName: string;
+      columns: { canonicalFieldId: string; physicalName: string }[];
+    }[];
+    relations: {
+      relationId: string;
+      relationColumn: { physicalName: string };
+    }[];
+  };
+  const table = (entityId: string) =>
+    `north_star_module."${plan.entities.find((e) => e.entityId === entityId)!.physicalTableName}"`;
+  const column = (entityId: string, fieldId: string) =>
+    `"${
+      plan.entities
+        .find((e) => e.entityId === entityId)!
+        .columns.find((c) => c.canonicalFieldId === fieldId)!.physicalName
+    }"`;
+  const relation = (relationId: string) =>
+    `"${plan.relations.find((r) => r.relationId === relationId)!.relationColumn.physicalName}"`;
+  const onHand = async () =>
+    Number(
+      (
+        await admin.query<{ n: string }>(
+          `SELECT coalesce(sum(${column(`${NS}:entity.posted_stock_balance`, `${NS}:field.posted_stock_balance_posted_quantity`)}),0)::text AS n
+             FROM ${table(`${NS}:entity.posted_stock_balance`)}
+            WHERE ${column(`${NS}:entity.posted_stock_balance`, `${NS}:field.posted_stock_balance_item_id`)}::text=$1`,
+          [item],
+        )
+      ).rows[0]!.n,
+    );
+  const INVOICE = `${NS}:entity.custom_invoice`;
+  const invoiceField = (local: string) =>
+    column(INVOICE, `${NS}:field.custom_invoice_${local}`);
+  const INVOICE_LINES = `${NS}:entity.custom_invoice_lines`;
+  /** The live invoices with a line of this order: [number, total, stage]. */
+  const invoices = async (label: string) =>
+    (
+      await admin.query<{ number: string; total: string; state: string }>(
+        `SELECT i.${invoiceField('number')} AS number, trim_scale(i.${invoiceField('total')})::text AS total,
+                split_part(i.${column(INVOICE, `${NS}:derived_state_field.machine.custom_invoice`)},'custom_invoice_',2) AS state
+           FROM ${table(INVOICE)} i
+          WHERE i.archived_at IS NULL AND EXISTS (SELECT FROM ${table(INVOICE_LINES)} l
+            WHERE l.${relation(`${NS}:relation.custom_invoice_lines_parent`)}=i.record_id AND l.archived_at IS NULL
+              AND l.${column(INVOICE_LINES, `${NS}:field.custom_invoice_lines_item`)} LIKE $1)
+          ORDER BY 1`,
+        [`${label} %`],
+      )
+    ).rows.map((row) => [row.number, row.total, row.state]);
+  const slips = async (orderId: string) =>
+    (
+      await admin.query<{ state: string }>(
+        `SELECT split_part(${column(SLIP, `${NS}:derived_state_field.machine.custom_work_order_lines_stock_slip`)},'stock_slip_',2) AS state
+           FROM ${table(SLIP)} WHERE archived_at IS NULL
+            AND ${relation(`${NS}:relation.custom_work_order_lines_stock_slip_work_order`)}=$1`,
+        [orderId],
+      )
+    ).rows.map(({ state }) => state);
+  /** Everything one finished order leaves behind. */
+  const left = async (label: string, id: string) => ({
+    stage: await s.stateOf('work_order', id),
+    slips: await slips(id),
+    invoices: await invoices(label),
+    onHand: await onHand(),
+  });
+  const revoke = (operation: string) =>
+    admin.query(
+      `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
+        WHERE permission_id LIKE '%' || $1 AND revoked_at IS NULL`,
+      [operation],
+    );
+  return {
+    ...s,
+    item,
+    van,
+    client,
+    company: COMPANY,
+    stock,
+    newOrder: order,
+    onHand,
+    invoices,
+    slips,
+    left,
+    revoke,
+    table,
+    column,
+    relation,
+  };
+}

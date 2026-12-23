@@ -6,10 +6,14 @@
 import {
   linkableAction,
   settableFields,
+  stepTargetOf,
   type SettableField,
   type StepFieldValue,
 } from '../../canonical-model/src/linked-step.js';
-import type { StepActionKind } from '../../canonical-model/src/step-catalog.js';
+import {
+  stepPosts,
+  type StepActionKind,
+} from '../../canonical-model/src/step-catalog.js';
 import { relationLabels } from './relation-labels.js';
 
 type Json = Record<string, unknown>;
@@ -79,16 +83,59 @@ export function setFieldWords(
 const MAKES: Readonly<Record<StepActionKind, (who: string) => string>> = {
   setField: () =>
     'It is written first, before the action, with the same checks as editing the record by hand. What stood there is replaced, and the history keeps it.',
+  takeStock: () =>
+    'It takes the parts of that slip from stock, as Confirm on the slip does, with the same checks, right and postings.',
+  issueBill: () =>
+    'It issues that invoice, as Issue on the invoice does: with its number, tax, accounts and due date, and with the separate right to issue. An issued invoice can only be voided or credited. Nothing is sent to the customer.',
   makeSlip: () =>
     'It prepares a slip for everything still to be taken; nothing leaves stock until a person confirms the slip.',
   makeRecord: () => 'It makes the new record as that button does.',
   billLines: () =>
-    'It bills the lines onto a draft invoice; the invoice is never issued by this.',
+    'It bills the lines onto a draft invoice; this step does not issue it.',
   clockIn: () =>
     'It clocks in the person who confirms, and never anybody else.',
   clockOut: () =>
     'It clocks out the person who confirms, without a note, and never anybody else.',
 };
+
+/** `“Issue” on the Invoice that “Bill lines” makes`. */
+export const madePlace = (step: string, made: string, maker: string): string =>
+  `“${step}” on the ${made} that “${maker}” makes`;
+
+/** Where a stored step is done, whichever way it finds its record. */
+export function storedStepPlace(
+  design: Design,
+  ownEntityId: string,
+  step: Json,
+  steps: readonly Json[],
+): string {
+  const label = (id: unknown) =>
+    String(design.entities.find((row) => row.entityId === id)?.label ?? id);
+  const target = String(
+    stepTargetOf(design, ownEntityId, step as never, steps as never),
+  );
+  const words = stepLabel(design, step, target);
+  const maker = steps.find(({ stepId }) => stepId === step.madeBy);
+  return maker
+    ? madePlace(
+        words,
+        label(target),
+        stepLabel(
+          design,
+          maker,
+          String(
+            stepTargetOf(design, ownEntityId, maker as never, steps as never),
+          ),
+        ),
+      )
+    : stepPlace(
+        words,
+        label(target),
+        step.relationId
+          ? relationLabels(design as never)(String(step.relationId))
+          : null,
+      );
+}
 
 /** What an engine action's step does, for the owner and the approver alike. */
 export function actionStepSentence(
@@ -102,7 +149,9 @@ export function actionStepSentence(
       ? ''
       : kind === 'setField'
         ? ' The person reads the value before they confirm.'
-        : ' The person reads what it drafts before they confirm.';
+        : stepPosts(kind)
+          ? ' The person reads the same figures as before that button, and exactly those are posted: if one changed since, nothing happens and they read them again. An automation never does it.'
+          : ' The person reads what it drafts before they confirm.';
   return `When a person confirms “${action}” on a ${source}, the same confirmation also does ${place}. ${MAKES[kind](source)}${draft} The person needs the right to do it themselves; if they may not, or it is refused, nothing of the action happens.`;
 }
 
@@ -136,28 +185,18 @@ export function storedActionSentence(
   step: Json,
 ): string | null {
   if (step.operationKind !== 'action') return null;
-  const relation = design.relations?.find(
-    (row) => row.relationId === step.relationId,
-  );
-  const targetId = String(refOf(relation?.targetEntity ?? machine.entity));
+  const own = String(refOf(machine.entity));
+  const steps = (transition.linkedSteps ?? []) as Json[];
   const act = linkableAction(
     design as unknown as Parameters<typeof linkableAction>[0],
     String(step.operationId),
-    targetId,
+    String(stepTargetOf(design, own, step as never, steps as never)),
   );
   if (!act?.kind) return null;
-  const label = (id: unknown) =>
-    String(design.entities.find((row) => row.entityId === id)?.label ?? id);
   return actionStepSentence(
-    label(refOf(machine.entity)),
+    String(design.entities.find((row) => row.entityId === own)?.label ?? own),
     String(transition.label),
-    stepPlace(
-      stepLabel(design, step, targetId),
-      label(targetId),
-      step.relationId
-        ? relationLabels(design as never)(String(step.relationId))
-        : null,
-    ),
+    storedStepPlace(design, own, step, steps),
     act.kind,
   );
 }
@@ -187,22 +226,12 @@ export function stepListSentences(from: Design, to: Design): string[] {
                   entity(refOf(machine.entity)),
                   String(transition.label),
                   steps.map((step) => {
-                    const relation = design.relations?.find(
-                      (row) => row.relationId === step.relationId,
-                    );
                     return {
-                      words: stepPlace(
-                        stepLabel(
-                          design,
-                          step,
-                          String(
-                            refOf(relation?.targetEntity ?? machine.entity),
-                          ),
-                        ),
-                        entity(refOf(relation?.targetEntity ?? machine.entity)),
-                        step.relationId
-                          ? linkLabel(String(step.relationId))
-                          : null,
+                      words: storedStepPlace(
+                        design,
+                        String(refOf(machine.entity)),
+                        step,
+                        steps,
                       ),
                       mayStayUndone: step.whenRefused !== undefined,
                     };

@@ -7,8 +7,10 @@
  * own. What a step writes is `capabilityInserts` of its operation: the one
  * place for that, so it is not said a second time here.
  *
- * Admission rule: an entry moves a record or makes a DRAFT. Nothing here
- * posts, issues, pays, receives, or takes stock.
+ * Admission rule: an entry moves a record, sets a field, makes a DRAFT, or
+ * (STEPS-2) posts through the call of its own button what an earlier step of
+ * the same list made: the slip is taken, the invoice issued. Nothing here pays,
+ * refunds, banks or sends anything to a customer.
  */
 import type { LinkedStepRefusal } from './linked-step.js';
 
@@ -21,7 +23,15 @@ export type StepFamily = 'booking' | 'move' | 'action';
 export type StepKind = 'handOver' | 'return' | 'move' | StepActionKind;
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
-  'setField' | 'makeSlip' | 'makeRecord' | 'billLines' | 'clockIn' | 'clockOut';
+  | 'setField'
+  | 'makeSlip'
+  | 'makeRecord'
+  | 'billLines'
+  | 'clockIn'
+  | 'clockOut'
+  | StepPostingKind;
+/** STEPS-2: the entries that post, each on what an earlier step made. */
+export type StepPostingKind = 'takeStock' | 'issueBill';
 
 export interface StepCatalogEntry {
   readonly kind: StepKind;
@@ -30,10 +40,17 @@ export interface StepCatalogEntry {
    * The record it acts on: the one a stored link of the record names, or
    * also the record itself.
    */
-  readonly on: 'linked' | 'ownOrLinked';
+  readonly on: 'linked' | 'ownOrLinked' | 'madeByStep';
   /** What is on the page before the yes; without it there is no yes. */
   readonly shows: readonly (
-    'record' | 'state' | 'unit' | 'hours' | 'person' | 'draft' | 'value'
+    | 'record'
+    | 'state'
+    | 'unit'
+    | 'hours'
+    | 'person'
+    | 'draft'
+    | 'value'
+    | 'figures'
   )[];
   /**
    * The right it takes: the step operation's own permission, held by the
@@ -54,6 +71,11 @@ export interface StepCatalogEntry {
    * record can often be edited only in the stage the action leaves.
    */
   readonly first?: true;
+  /**
+   * STEPS-2 (b), (c): it writes the books or the stock. Its button's own review
+   * is what the person reads, and exactly that is posted, or nothing at all.
+   */
+  readonly posts?: true;
   /** STEPS-1 (d): it may stay undone, if the owner says so; then it reads so. */
   readonly undone?: string;
   /** Which refusals the acted record's OWN rules make: only those are passed. */
@@ -131,6 +153,10 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     ...action('billLines', ['record', 'draft']),
     takesRevision: true,
   },
+  // Its button: Confirm on the slip.
+  takeStock: posting('takeStock'),
+  // Its button: Issue on the invoice, with its own separate right.
+  issueBill: posting('issueBill'),
   // The pressing person's own clock, never another person's.
   clockIn: action('clockIn', ['record', 'person']),
   clockOut: action('clockOut', ['record', 'person', 'hours']),
@@ -150,6 +176,19 @@ function action(
     refusals: [...CHANGED, 'rule'],
   };
 }
+
+function posting(kind: StepPostingKind): StepCatalogEntry {
+  return {
+    ...action(kind, ['record', 'figures']),
+    on: 'madeByStep',
+    posts: true,
+  };
+}
+
+/** Whether an entry posts to the books or the stock. */
+export const stepPosts = (
+  kind: StepActionKind | null | undefined,
+): kind is StepPostingKind => !!kind && STEP_CATALOG[kind].posts === true;
 
 /** The family of a stored or compiled step; absent means a booking step. */
 export function stepFamily(step: {

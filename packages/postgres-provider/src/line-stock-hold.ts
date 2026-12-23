@@ -859,6 +859,11 @@ export async function lineStockHoldIdentities(
     'operationId' | 'effectKind' | 'entityId' | 'recordId'
   >[],
   scope: Scope,
+  /** STEPS-2 (b): the records whose slip this very press makes and takes. */
+  takes: readonly {
+    readonly takeOperationId: string;
+    readonly hostId: string;
+  }[] = [],
 ): Promise<void> {
   // One plan for all of them, so two presses never wait for each other.
   const identities: ScopedStockIdentityV1[] = [];
@@ -921,6 +926,28 @@ export async function lineStockHoldIdentities(
         identities.push(...identitiesOf(scope, company, lines));
       }
     }
+  }
+  for (const { takeOperationId, hostId } of takes) {
+    const binding = lineStockBindings(catalog).find(
+      ({ operationId }) => operationId === takeOperationId,
+    )?.binding;
+    if (!binding) continue;
+    const storage = new LineStockStorage(target);
+    const host = storage.entity(binding.host.entity);
+    const companies = await client.query<{ company: string }>(
+      `SELECT ${storage.company(host)}::text AS company FROM ${storage.table(host)}
+        WHERE ${storage.id(host)} = $1`,
+      [hostId],
+    );
+    for (const { company } of companies.rows)
+      identities.push(
+        ...identitiesOf(
+          scope,
+          company,
+          (await readLines(client, target, storage, binding, hostId, company))
+            .lines,
+        ),
+      );
   }
   await takeIdentities(client, identities);
 }

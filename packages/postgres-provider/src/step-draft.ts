@@ -17,7 +17,10 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
-import type { StepActionKind } from '../../canonical-model/src/step-catalog.js';
+import {
+  stepPosts,
+  type StepActionKind,
+} from '../../canonical-model/src/step-catalog.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   digestOperationInput,
@@ -50,6 +53,7 @@ function draftedType(
   if (kind === 'clockIn' || kind === 'clockOut' || kind === 'setField')
     return null;
   const catalog = view.projections.operation.payload;
+  if (stepPosts(kind)) return null;
   if (kind === 'makeSlip') {
     const take = parsePinnedOperationCatalog(catalog).find(
       (op) => op.operationId === operationId,
@@ -95,6 +99,45 @@ async function draftedRecords(
   return receipts.rows.flatMap(({ made }) => (made ? [made] : []));
 }
 
+/** The invoice's number field, for an Issue. */
+function numberFieldOf(
+  view: RequestRuntimeView,
+  operationId: string,
+): string | undefined {
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((op) => op.operationId === operationId);
+  const binding =
+    operation && 'openItem' in operation
+      ? (operation.openItem as
+          { item?: { numberFieldId?: string } } | undefined)
+      : undefined;
+  return binding?.item?.numberFieldId;
+}
+
+/** STEPS-2: the company of a record a step made, and the day it is there. */
+async function companyDayOf(
+  client: PoolClient,
+  entity: StorageTargetPayloadV1['entities'][number],
+  recordId: string,
+  withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+): Promise<Pick<StepDraft, 'company' | 'day'>> {
+  if (!entity.legalEntity) return {};
+  const column = identifier(entity.legalEntity.column);
+  const { rows } = await withModuleRole(() =>
+    client.query<{ company: string; day: string | null }>(
+      `SELECT ${column}::text AS company,
+              north_star_internal.module_civil_date(${column},now())::text AS day
+         FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id=north_star_internal.trusted_tenant_id()
+          AND environment_id=north_star_internal.trusted_environment_id()
+          AND ${identifier(entity.recordIdentity.column)}=$1`,
+      [recordId],
+    ),
+  );
+  return rows[0] ?? {};
+}
+
 /** Kinds of field that name a moment or a number given at the press. */
 const GIVEN_ANEW = new Set(['instantFieldType', 'dateTimeFieldType']);
 
@@ -110,6 +153,8 @@ export async function readStepDraft(
     /** The press that carries the list: its key and its action. */
     readonly press: { readonly key: string; readonly operationId: string };
     readonly result: SemanticOperationResultEnvelope;
+    readonly posted?: string | undefined;
+    readonly entityId: string;
   },
   withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
 ): Promise<StepDraft> {
@@ -131,10 +176,17 @@ export async function readStepDraft(
   );
   if (again.rows[0]!.done)
     return { stepId, entityId: null, recordIds: [], digest: '', before: true };
-  const type = draftedType(view, request.kind, request.operationId);
-  const recordIds = type
-    ? await draftedRecords(client, view, request.requestKey, request.result)
-    : [];
+  const { posted } = request;
+  const type = posted
+    ? { entityId: request.entityId, header: 'all' as const }
+    : draftedType(view, request.kind, request.operationId);
+  const recordIds = posted
+    ? [posted]
+    : type
+      ? await draftedRecords(client, view, request.requestKey, request.result)
+      : [];
+  // The number a press gives is given anew each time, as the moment is.
+  const given = numberFieldOf(view, request.operationId);
   const entity = storage.entities.find((e) => e.entityId === type?.entityId);
   if (!type || !entity || !recordIds.length)
     return { stepId, entityId: null, recordIds: [], digest: digestOf(NOTHING) };
@@ -147,6 +199,7 @@ export async function readStepDraft(
         (column) =>
           (!only || only.includes(column.canonicalFieldId)) &&
           !GIVEN_ANEW.has(column.fieldContract.fieldKind) &&
+          column.canonicalFieldId !== given &&
           !column.canonicalFieldId.endsWith('_line_number'),
       )
       .map((column) => [column.canonicalFieldId, column.physicalName] as const),
@@ -198,9 +251,12 @@ export async function readStepDraft(
         );
     return {
       records: recordIds.length,
-      header: type.header.length
-        ? await read(entity, entity.recordIdentity.column, type.header)
-        : [],
+      header:
+        type.header === 'all'
+          ? await read(entity, entity.recordIdentity.column)
+          : type.header.length
+            ? await read(entity, entity.recordIdentity.column, type.header)
+            : [],
       lines,
     };
   });
@@ -209,6 +265,7 @@ export async function readStepDraft(
     entityId: type.entityId,
     recordIds,
     digest: digestOf({ kind: request.kind, ...drafted }),
+    ...(await companyDayOf(client, entity, recordIds[0]!, withModuleRole)),
   };
 }
 

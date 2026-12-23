@@ -1285,6 +1285,8 @@ export class PostgresModuleRuntimeInterpreter
           requestKey: request.requestKey,
           press: request.press,
           result: request.result,
+          posted: request.posted,
+          entityId: step.targetEntityId,
         },
         (run) => withModuleRuntimeRole(client, run),
       ),
@@ -3089,7 +3091,7 @@ export class PostgresModuleRuntimeInterpreter
             // STEPS-1 (c): before any step writes, each record an engine
             // action will draft from is the one that was reviewed.
             for (const { compiled, reviewed } of linkedPlan.steps)
-              if (isReviewedLinkedAction(reviewed))
+              if (isReviewedLinkedAction(reviewed) && !compiled.madeBy)
                 await checkActionStep(
                   client,
                   currentStorage,
@@ -3552,6 +3554,17 @@ export class PostgresModuleRuntimeInterpreter
             })),
         ],
         request.context,
+        // STEPS-2 (b): and those of the lines whose slip the list takes.
+        steps.flatMap(({ compiled, reviewed }) =>
+          steps.some((one) => one.compiled.madeBy === compiled.stepId)
+            ? [
+                {
+                  takeOperationId: compiled.operationId,
+                  hostId: reviewed.targetRecordId,
+                },
+              ]
+            : [],
+        ),
       ),
     );
   }
@@ -3578,8 +3591,11 @@ export class PostgresModuleRuntimeInterpreter
     const storage = await this.#loadPinnedStorageTarget(client, request);
     const under = <T>(run: () => Promise<T>) =>
       withModuleRuntimeRole(client, run);
+    const first = steps[0]!.compiled.stepId;
+    // STEPS-2 (b), (c): what a step of the list makes is nobody else's yet.
+    steps = steps.filter(({ compiled }) => !compiled.madeBy);
     const own = {
-      stepId: steps[0]!.compiled.stepId,
+      stepId: first,
       targetEntityId: request.definition.effect.entity.targetId,
     };
     const company =
@@ -9180,7 +9196,9 @@ function withActionStepChanges(
             classification: 'INTERNAL',
             fieldId: auditFieldId(compiled.stepId),
             newState: valueState({
-              targetRecordId: reviewed.targetRecordId,
+              ...(compiled.madeBy
+                ? { madeBy: compiled.madeBy }
+                : { targetRecordId: reviewed.targetRecordId }),
               outcome: 'started',
               operationId: compiled.operationId,
             }),

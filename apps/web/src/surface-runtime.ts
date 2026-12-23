@@ -258,7 +258,11 @@ import {
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
-import { setFieldNames, stepActionLine } from './step-actions.js';
+import {
+  setFieldNames,
+  stepActionLine,
+  stepFiguresHtml,
+} from './step-actions.js';
 import { pressNotes } from './press-notes.js';
 import {
   moveDeclaresLinkedStep,
@@ -6928,6 +6932,9 @@ async function submitSurfaceRuntimeIntentInContext(
           });
         }),
       );
+      const stepNameOf = (operationId: string) =>
+        catalog.find((op) => op.operationId === operationId)?.label ??
+        'This step';
       const summary = linkedStepSummary(
         prepared.review,
         (line) => names[prepared.review.lines.indexOf(line)]!,
@@ -6969,7 +6976,7 @@ async function submitSurfaceRuntimeIntentInContext(
         { input: prepared.input ?? {}, summary: text, columns: [], rows: [] },
         false,
         await heldWarning(),
-        drafts.html(),
+        drafts.html() + stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -7186,7 +7193,8 @@ async function submitSurfaceRuntimeIntentInContext(
     if (stepRefusal)
       return showMoveReview(
         stepRefusal === 'stale'
-          ? 'Something changed since you checked; check and confirm again.'
+          ? (linkedStepRefusalMessage(error) ??
+              'Something changed since you checked; check and confirm again.')
           : stepRefusal === 'tryAgain'
             ? 'Something changed while you confirmed; try again.'
             : stepRefusal === 'rule'

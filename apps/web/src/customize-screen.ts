@@ -27,6 +27,8 @@ import {
 } from '../../../packages/customization/src/time-clock.js';
 import {
   draftLinkedStep,
+  isChoice,
+  listedSteps,
   draftLinkedStepRemoval,
   linkedStepRemovalSentence,
   stepOnWords,
@@ -1047,6 +1049,9 @@ export async function renderCustomizeScreen(
                     ...(submission.field
                       ? { field: String(submission.field) }
                       : {}),
+                    ...(submission.madeBy
+                      ? { madeBy: String(submission.madeBy) }
+                      : {}),
                   }
                 : {}),
             });
@@ -1060,6 +1065,7 @@ export async function renderCustomizeScreen(
                       r.action === member.action &&
                       r.link === member.link &&
                       r.operation === member.operation &&
+                      r.madeBy === member.madeBy &&
                       r.field === member.field,
                   )!,
                 ),
@@ -1076,9 +1082,7 @@ export async function renderCustomizeScreen(
               linkedStepSentence(
                 target,
                 target.moves.find((m) => m.action === step.action)!,
-                [...target.steps, ...(target.sets ?? [])].find(
-                  (x) => x.link === step.link && x.operation === step.operation,
-                )!,
+                listedSteps(target).find((x) => isChoice(x, step))!,
                 step.whenRefused,
                 step.setField,
               ),
@@ -2265,6 +2269,7 @@ function overviewGroups(
         validationSelector(targets) +
         linkedStepForms(targets.linkedSteps ?? []) +
         setFieldForms(targets.linkedSteps ?? []) +
+        postForms(targets.linkedSteps ?? []) +
         linkedStepRemovalForms(targets.linkedStepRemovals ?? []) +
         postingRuleForms(targets.postingRuleForms ?? []) +
         permissionForm(targets),
@@ -5869,7 +5874,7 @@ function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
     .filter(({ steps }) => steps.length)
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names, or on the record itself where the list says so. A step that makes a draft shows it first and runs after the moves. Time recorded: when they confirm. If the link is empty, the move stops. A move does up to four steps, one after the other in the order you add them, all of them or none. If you let a step stay undone, everything else is still done together, or none of it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}${m.needsApproval ? ', needs an approval' : ''}${m.does?.length ? `, after ${m.does.map(({ words }) => words).join(', ')}` : ''}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link ?? '', x.operation), `${x.link ? `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})` : `${x.operationLabel} on the ${x.targetLabel} itself`}${x.onlyAfter ? `, after ${x.onlyAfter.join(' or ')}` : ''}${x.needsApproval ? ', with its own approval' : ''}`]))}</select></label>${t.steps.some((x) => x.mayStayUndone) ? '<label><input type="checkbox" name="whenRefused" value="goOn"> Go on when the linked record’s own rules refuse the move (never when the person may not do it)</label>' : ''}<button>Review linked step</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names, or on the record itself where the list says so. A step that makes a draft shows it first and runs after the moves. Time recorded: when they confirm. If the link is empty, the move stops. A move does up to six steps, one after the other in the order you add them, all of them or none. If you let a step stay undone, everything else is still done together, or none of it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}${m.needsApproval ? ', needs an approval' : ''}${m.does?.length ? `, after ${m.does.map(({ words }) => words).join(', ')}` : ''}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link ?? '', x.operation), `${x.link ? `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})` : `${x.operationLabel} on the ${x.targetLabel} itself`}${x.onlyAfter ? `, after ${x.onlyAfter.join(' or ')}` : ''}${x.needsApproval ? ', with its own approval' : ''}`]))}</select></label>${t.steps.some((x) => x.mayStayUndone) ? '<label><input type="checkbox" name="whenRefused" value="goOn"> Go on when the linked record’s own rules refuse the move (never when the person may not do it)</label>' : ''}<button>Review linked step</button></fieldset></form>`,
     )
     .join('');
 }
@@ -5880,6 +5885,33 @@ function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
  * typed beside it.
  */
 const TYPED = 'typed';
+/**
+ * STEPS-2 (b), (c): an action that makes a slip or a draft invoice may also
+ * take or issue it. Offered only where the action makes it already.
+ */
+function postForms(targets: readonly LinkedStepTarget[]): string {
+  return targets
+    .filter(({ posts }) => posts?.length)
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also takes the slip or issues the invoice it makes</legend><p>In the same confirmation, after the step that makes it. The person reads the same figures as before that button and needs the same right; exactly those figures are posted, or nothing of the move happens. Nothing is sent to the customer. An automation cannot press such a move: nothing is posted without a person. It can prepare the record, and a person then confirms.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(
+          t.moves
+            .filter(({ does }) =>
+              does?.some((done) =>
+                t.posts!.some(
+                  (x) => x.madeBy === done.operation && x.link === done.link,
+                ),
+              ),
+            )
+            .map((m) => [
+              m.action,
+              `${m.action} · ${m.from} → ${m.to}, after ${m.does!.map(({ words }) => words).join(', ')}`,
+            ]),
+        )}</select></label><label>Also do <select name="step">${options(t.posts!.map((x) => [[x.link ?? '', x.operation, x.madeBy!].join(' '), `${x.operationLabel} on the ${x.targetLabel} that ${x.makerLabel!} makes`]))}</select></label><button>Review the step that posts</button></fieldset></form>`,
+    )
+    .join('');
+}
+
 function setFieldForms(targets: readonly LinkedStepTarget[]): string {
   return targets
     .map((t) => {
@@ -5948,13 +5980,14 @@ function linkedStepRemovalForms(
   return removals
     .map(
       (r) =>
-        `<form method="post"><fieldset class="panel"><legend>Take a linked step off ${escapeHtml(r.label)}</legend><p>${escapeHtml(r.action)} on a ${escapeHtml(r.label)} also does ${escapeHtml(r.operationLabel)} on ${escapeHtml(stepOnWords(r))}. ${r.operation ? 'The other steps stay.' : 'To change the step, take it off first.'}</p>${r.operation ? `<input type="hidden" name="step" value="${escapeHtml(pair(r.link ?? '', r.operation))}">${r.field ? `<input type="hidden" name="field" value="${escapeHtml(r.field)}">` : ''}` : ''}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="remove" value="true"><input type="hidden" name="entity" value="${escapeHtml(r.entityId)}"><input type="hidden" name="move" value="${escapeHtml(r.action)}"><button>Review taking it off</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>Take a linked step off ${escapeHtml(r.label)}</legend><p>${escapeHtml(r.action)} on a ${escapeHtml(r.label)} also does ${escapeHtml(r.operationLabel)} on ${escapeHtml(stepOnWords(r))}. ${r.operation ? 'The other steps stay.' : 'To change the step, take it off first.'}</p>${r.operation ? `<input type="hidden" name="step" value="${escapeHtml(pair(r.link ?? '', r.operation))}">${r.field ? `<input type="hidden" name="field" value="${escapeHtml(r.field)}">` : ''}${r.madeBy ? `<input type="hidden" name="madeBy" value="${escapeHtml(r.madeBy)}">` : ''}` : ''}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="remove" value="true"><input type="hidden" name="entity" value="${escapeHtml(r.entityId)}"><input type="hidden" name="move" value="${escapeHtml(r.action)}"><button>Review taking it off</button></fieldset></form>`,
     )
     .join('');
 }
 
 function linkedStepSubmission(form: CustomizeScreenSubmission) {
   const [link, operation] = unpair(form.step);
+  const madeBy = String(form.step ?? '').split(' ')[2];
   const on = {
     kind: 'addLinkedStep',
     entity: String(form.entity ?? ''),
@@ -5966,6 +5999,7 @@ function linkedStepSubmission(form: CustomizeScreenSubmission) {
     ...on,
     ...(link ? { link } : {}),
     operation,
+    ...(madeBy ? { madeBy } : {}),
     ...(form.whenRefused === 'goOn' ? { whenRefused: 'goOn' } : {}),
   };
 }

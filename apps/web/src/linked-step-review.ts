@@ -269,7 +269,9 @@ export function linkedStepRunLine(
  * when B's move was refused by a rule bound to it.
  */
 export function linkedStepRefusalMessage(error: unknown): string | null {
-  if (linkedStepRefusalReason(error) !== 'rule') return null;
+  // STEPS-2: a list whose draft or figures changed says of which step.
+  if (!['rule', 'stale'].includes(linkedStepRefusalReason(error) ?? ''))
+    return null;
   const message = (error as { details?: { message?: unknown } }).details
     ?.message;
   return typeof message === 'string' ? message : null;

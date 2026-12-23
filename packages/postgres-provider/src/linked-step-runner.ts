@@ -846,6 +846,27 @@ export async function previewLinkedSteps(
   const moved = new Set<string>();
   const set = new Set<string>();
   for (const step of steps) {
+    // STEPS-2 (b), (c): what it posts is made by the list itself: there is no
+    // record to read yet. The rehearsal makes it, and reads its figures.
+    if (step.madeBy) {
+      const base = {
+        kind: 'action' as const,
+        ...reviewBase(step, null),
+        madeBy: step.madeBy,
+      };
+      if (verifying) {
+        actionLines.push({ ...base, outcome: 'refused' });
+        continue;
+      }
+      actionLines.push({ ...base, outcome: 'run' });
+      reviewed.push({
+        stepId: step.stepId,
+        targetRecordId: request.recordId,
+        targetRevision: revision || 1,
+        expect: 'run',
+      });
+      continue;
+    }
     const a = await withModuleRole(() =>
       readLinkedRecord(client, storage, entityId, step, request.recordId),
     );

@@ -86,6 +86,8 @@ export function stepActionRefusal(
     return message === 'Unavailable'
       ? `${names.step} is not available here.`
       : message;
+  if (refusal instanceof Error && refusal.name === 'StepNothingToPost')
+    return message;
   return (
     plainRefusalSentence(refusal) ??
     `${names.step} cannot be done now. Open the record and choose ${names.step} there to see why.`
@@ -123,6 +125,10 @@ export function stepActionLine(
   }
   const notes = line.notes?.length ? ` ${line.notes.join(' ')}` : '';
   switch (names.kind) {
+    case 'takeStock':
+      return `This will also take the parts of that slip from stock (${step}): ${line.figures?.summary ?? 'its figures stand below'}. Exactly this is taken, or nothing.${notes}`;
+    case 'issueBill':
+      return `This will also issue the ${names.typeLabel} (${step}): ${line.figures?.summary ?? 'its figures stand below'} It gets its number when you confirm. Exactly these figures are issued, or nothing; an issued ${names.typeLabel.toLowerCase()} can only be voided or credited. Nothing is sent to the customer.${notes}`;
     case 'setField':
       return `This will also set ${names.sets?.field ?? 'a field'} on ${target} to ${names.sets?.value ?? 'the value shown'}, before everything else.`;
     case 'makeSlip':
@@ -137,3 +143,32 @@ export function stepActionLine(
       return `This will also clock you out of ${target}${line.clockedInAt ? `, where you are clocked in since ${minute(line.clockedInAt)}` : ''}, without a note. To add a note, clock out on the record instead.`;
   }
 }
+
+/**
+ * STEPS-2 (b), (c): under the sentences, the table each posting step's own
+ * button shows: the same rows, so nothing is left for the person to look up.
+ */
+export function stepFiguresHtml(
+  lines: readonly LinkedActionReviewLine[],
+  nameOf: (operationId: string) => string,
+  table: (
+    columns: readonly string[],
+    rows: readonly (readonly string[])[],
+  ) => string,
+): string {
+  return lines
+    .flatMap(({ figures, operationId, stepId }) =>
+      figures?.rows.length
+        ? [
+            `<section data-step-figures="${escapeText(stepId)}"><h2>${escapeText(nameOf(operationId))}: what is posted</h2>${table(figures.columns, figures.rows)}</section>`,
+          ]
+        : [],
+    )
+    .join('');
+}
+const escapeText = (value: string) =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');

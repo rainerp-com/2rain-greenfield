@@ -13,7 +13,10 @@ import type {
   ReviewedLinkedAction,
 } from '../../canonical-model/src/linked-step.js';
 import { linkableAction } from '../../canonical-model/src/linked-step.js';
-import type { StepActionKind } from '../../canonical-model/src/step-catalog.js';
+import type {
+  StepActionKind,
+  StepPostingKind,
+} from '../../canonical-model/src/step-catalog.js';
 import { storedPressNotes, type PressSentence } from './press-notes.js';
 import { operationFaultOf } from './operation-fault.js';
 import type { ImmutableJsonValue } from './request-runtime-view.js';
@@ -34,7 +37,22 @@ export class StepActionRefusal extends Error {
       reason,
       stepId: step.stepId,
       operationId: step.operationId,
+      ...(cause instanceof StepOutcomeChanged
+        ? { message: cause.message }
+        : {}),
     });
+  }
+}
+
+/** STEPS-2: what a step drafts or posts is no longer what the person read. */
+export class StepOutcomeChanged extends Error {
+  override readonly name = 'StepOutcomeChanged';
+  constructor(label: string, figures?: StepFigures) {
+    super(
+      figures
+        ? `What “${label}” would post changed since you read it, so nothing was done. Now: ${figures.summary} Read it again below and confirm again.`
+        : `What “${label}” would draft changed since you read it, so nothing was done. Read it again below and confirm again.`,
+    );
   }
 }
 
@@ -109,6 +127,10 @@ export function actionInput(
             },
           }
         : null;
+    case 'takeStock':
+    case 'issueBill':
+      // Its input is its button's own review, of the record a step made.
+      return null;
     case 'makeRecord':
     case 'billLines':
       return revision === null
@@ -169,6 +191,60 @@ export function joinedStepNotes(
       return [{ text, plain: text, about: [] }, ...sentencesOf(result)];
     }),
   ]) as unknown as ImmutableJsonValue;
+}
+
+/** STEPS-2 (b), (c): what the button of a posting step shows before its yes. */
+export interface StepFigures {
+  readonly summary: string;
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+}
+
+/**
+ * STEPS-2 (b), (c): the digest a yes binds of what a step posts: everything the
+ * person read -- total, tax, accounts, parts, places, quantities, values -- the
+ * company's day, and what then stands in the posted record. Left out is only
+ * what no one can know before: the moment, and the number the press gives.
+ */
+export function figuresDigest(
+  figures: StepFigures,
+  day: string | null,
+  posted: string,
+): string {
+  const { summary, columns, rows } = figures;
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        summary.replace(
+          /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?/gu,
+          'at the press',
+        ),
+        columns,
+        // The rows of what the list itself made stand in the order of their
+        // new record IDs, which is another one at the press.
+        rows.map((row) => JSON.stringify(row)).sort(),
+        day,
+        posted,
+      ]),
+    )
+    .digest('hex');
+}
+
+/** STEPS-2: a step has nothing to post, or more than one record: in words. */
+export class StepNothingToPost extends Error {
+  override readonly name = 'StepNothingToPost';
+}
+
+export function nothingToPost(kind: StepPostingKind, made: number): Error {
+  return new StepNothingToPost(
+    kind === 'takeStock'
+      ? made
+        ? 'More than one slip was made, and a step takes only one. Take them one by one instead.'
+        : 'There is no slip to take: nothing is left to be taken.'
+      : made
+        ? 'More than one invoice was drafted, and a step issues only one. Issue them one by one instead.'
+        : 'There is no invoice to issue: nothing was billed.',
+  );
 }
 
 /** A fault that passes (another person's locks, a lost connection): try again. */

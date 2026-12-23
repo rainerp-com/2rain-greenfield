@@ -1808,10 +1808,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     company: string,
     recordId: string,
   ): Promise<void> {
-    const twice = await withTrustedRequestTransaction(
-      this.context.pool,
-      context,
-      (client) => this.#costedTwice(client, view, binding, company, recordId),
+    const twice = await withRecordWrite(this.context.pool, context, (client) =>
+      this.#costedTwice(client, view, binding, company, recordId),
     );
     if (!twice) return;
     const name = async (of: CostedTwice['order']) =>
@@ -1915,7 +1913,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // SUPPLIER-CREDIT-1: said after the review's own transaction, as the reader.
     let creditedGoods:
       { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
-    const review = withTrustedRequestTransaction(
+    // STEPS-2 (c): inside a confirmed list, on what its steps before made.
+    const review = withRecordWrite(
       this.context.pool,
       context,
       async (client) => {
@@ -2234,6 +2233,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     } catch (error) {
       const credit = creditLineRefusal(error);
       if (credit) return refused(credit);
+      // STEPS-2 (c): the refusal ended the list's own transaction; nothing more
+      // can be read in it, and the list says what this review said.
+      if (recordWriterAttempt(this.context.pool, context)?.whole) {
+        const goods = supplierCreditRefusal(error);
+        return goods ? refused(goods) : Promise.reject(error as Error);
+      }
       if (error instanceof Error && error.message === CASH_ACCOUNT_OPEN) {
         const choices = await withTrustedRequestTransaction(
           this.context.pool,

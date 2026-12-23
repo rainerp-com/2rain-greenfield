@@ -49,12 +49,12 @@
         {
           "file": "test/postgres/step-field.test.ts",
           "name": "F1: the review names the day and the crew and writes nothing; one yes sets both, starts the job and closes the ticket; the same request again changes nothing more",
-          "expected": "the record changed since it was reviewed|changed"
+          "expected": "linkedStep\\.stale"
         },
         {
           "file": "test/postgres/step-field.test.ts",
           "name": "F4: two people press at once, and one person’s request arrives twice at once: it is done once",
-          "expected": "changed"
+          "expected": "linkedStep\\.stale"
         }
       ]
     },
@@ -81,7 +81,7 @@
       "claim": "A step sets no amount and no quantity. The mutant lets the owner fix a number; a figure the books read would then change without anybody typing it.",
       "file": "packages/canonical-model/src/linked-step.ts",
       "original": "    dateFieldType: 'date',\n",
-      "replacement": "    dateFieldType: 'date',\n    exactDecimalFieldType: 'text',\n    quantityFieldType: 'text',\n    moneyFieldType: 'text',\n",
+      "replacement": "    dateFieldType: 'date',\n    integerFieldType: 'text',\n    exactDecimalFieldType: 'text',\n    quantityFieldType: 'text',\n    moneyFieldType: 'text',\n",
       "test": {
         "files": ["test/unit/step-field.test.ts"],
         "namePattern": "^(?:a step sets no amount, no quantity and no value that does not fit)$"

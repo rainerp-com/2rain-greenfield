@@ -405,9 +405,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'step',
       'together',
-      'Limit: up to four steps, each along one single link or on the record itself; an empty link stops the action.',
+      'Limit: up to six steps, each along one single link or on the record itself; an empty link stops the action.',
       CM + 'linked-step.ts',
-      'export const LINKED_STEP_LIMIT = 4;',
+      'export const LINKED_STEP_LIMIT = 6;',
     ],
     [
       'booking',
@@ -668,7 +668,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'step',
       'together',
-      'An action does up to four steps, all of them or none, in the owner’s order; a move may be left undone when the other record refuses it, and the page says so.',
+      'An action does up to six steps, all of them or none, in the owner’s order; a move may be left undone when the other record refuses it, and the page says so.',
       T + 'step-list.test.ts',
       'the third step refuses, so nothing happened',
     ],
