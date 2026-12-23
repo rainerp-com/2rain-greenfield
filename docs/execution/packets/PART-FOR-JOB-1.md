@@ -1,7 +1,7 @@
 # PART-FOR-JOB-1 — Buy something for a record: ordered for its line, held when it arrives, its cost on that record
 
-Status: BUILT (code accepted at `1a85efae5`; joined by batch 260, which ran all its files on the joined tree)
-CI tier: pending full
+Status: BUILT (joined by batch 260; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51396513331
 Branch `packet/PART-FOR-JOB-1` from `packet/BATCH-257`; `packet/BATCH-258` merged at `401ae904b` (its record says IN PROGRESS, last gates running). Critical: purchasing, stock, cost, one migration. No permission, grant, role, change kind or AI exception. Numbered by batch 260: migration **0260** (0255 in the lane), operation reader **174** (164 in the lane).
 
 ## What existed, what was missing, the slice

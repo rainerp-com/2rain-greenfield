@@ -67,9 +67,11 @@ Branch `packet/HAS-NOW-1` from `packet/BOOKING-EDGES-1` 7e3381ce8 with `packet/B
 
 ## Controls (`test/evidence/HAS-NOW-1.expected-red.json`, 19)
 @@CTL@@
+- Round 1's lane: 18 of these (all but round 2's) and the four older controls that follow a moved text, each red for its declared reason and restored, on 032ce6f36 (round 1); `cancel-effects-role-named-to-non-reader` on 4b4ce6c36, once its stand-in was repaired.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16, en_US.utf8)
 @@GATES@@
+- Round 1's lane, not a run of round 2's code unless named: 64 neighbouring PostgreSQL files green (seven of them on 6ceb688b8, the rest on 032ce6f36). On 850e97ba5: `has-now-finish` 8 of 8, `combined-business-rental-approval` and `-role` (red before with BATCH-260's interim test, repaired there), 953 unit tests on 4b4ce6c36, typecheck, production build, lint. The architecture suite: running, result not known yet.
 
 ## Test it yourself
 1. Book a unit on a record and press Hand over. The unit's page says "Who has it now", with the record, since when and until when.

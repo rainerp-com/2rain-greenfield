@@ -1,7 +1,7 @@
 # BILL-LINES-STAGE-1 — the owner says in which stages a record is billed, and a cancelled one is not
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 260; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51396513331
 Branch `packet/BILL-LINES-STAGE-1` from `packet/BATCH-258`, its tip ac148fb0c merged at the start of review round 2. Money: Critical. No migration, reader rung, permission, grant, dependency or AI exception. Shards 265 and 266 are provisional.
 
 ## Start
