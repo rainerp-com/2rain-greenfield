@@ -13,6 +13,7 @@ import {
   renderCustomizeScreen,
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { workPlanBody } from '../../apps/web/src/work-plan.js';
 import {
   WORK_PLAN_READER,
@@ -22,7 +23,11 @@ import {
   type WorkPlanPage,
 } from '../../packages/canonical-model/src/index.js';
 import {
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
   DRAFTER_KINDS,
+  DRAFT_CUSTOMIZATION_TOOL,
+  draftPatchFromRequest,
+  type DraftingModel,
   applyCustomizationPatches,
   compileInSandbox,
   customizationTargets,
@@ -104,15 +109,19 @@ test('two trades use one change; it adds a page and two booking reads, no right'
   }
 });
 
-test('it compiles for a tenant; a release below its reader is refused', async () => {
-  const live = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
-  );
+test('it compiles for a tenant in the isolated worker', async () => {
+  const tip = parseCompiledApplication(
+    readCompiledRelease('apps/web/release/app.compiled') as unknown,
+  ).application;
   const compiled = await compileInSandbox({
-    authored: shop.authored,
-    previous: serializeRelease(live as never),
-    acknowledgement: readUnboundPermissionAcknowledgementFor(authoredPath),
-  } as never);
+    acknowledgement: readUnboundPermissionAcknowledgementFor(
+      authoredPath,
+      'northstar.app:package.application',
+    ),
+    base,
+    chain: shop.chain,
+    tip: serializeRelease(tip),
+  });
   assert.equal(
     compiled.status,
     'compiled',
@@ -171,7 +180,7 @@ test('each refusal names what to choose', () => {
   const second = { ...draft(), surfaceId: id('surface', 'work_plan_x') };
   const twice = applyCustomizationPatches(base, [
     ...shop.chain,
-    asPatch(second),
+    asPatch(second as WorkPlanRevision),
   ]);
   assert.equal(twice.status, 'refused');
   assert.match(JSON.stringify(twice), /already has a work plan/u);
@@ -300,6 +309,50 @@ test('the form and the scripted drafter give the same member', async () => {
   assert.equal(parseCustomizationPatch(drafted).status, 'parsed');
 });
 
+test('a scripted model drafts it from the listed offer alone', async () => {
+  const definition = normalizeApplicationPackage(before) as unknown as Row;
+  const targets = customizationTargets(definition as never);
+  const seen: Parameters<DraftingModel['next']>[0][] = [];
+  const answers = [
+    {
+      name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['addWorkPlan'] },
+    },
+    { name: DRAFT_CUSTOMIZATION_TOOL, input },
+  ];
+  const result = await draftPatchFromRequest(
+    {
+      modelId: 'add-work-plan',
+      next(request) {
+        seen.push(request);
+        const answer = answers[seen.length - 1];
+        return Promise.resolve({
+          text: answer ? '' : 'no tool',
+          toolCalls: answer
+            ? [{ id: `c${String(seen.length)}`, ...answer }]
+            : [],
+        });
+      },
+    },
+    'Plan our jobs day by day on the stations',
+    targets,
+    { maximumRepairs: 0, definition },
+  );
+  assert.ok(
+    'status' in result && result.status === 'parsed',
+    JSON.stringify(result).slice(0, 600),
+  );
+  assert.deepEqual((result.patch as WorkPlanRevision).body, draft().body);
+  const told = JSON.stringify(seen);
+  for (const listed of [
+    input.neededFieldId,
+    input.relationId,
+    ...input.stages.done,
+  ])
+    assert.ok(told.includes(listed), listed + ' is listed to the model');
+  applied(before, [result.patch as CustomizationPatch]);
+});
+
 test('the page says each reason in words and shows no plan in part', () => {
   const page: WorkPlanPage = {
     today: '2026-11-02',
@@ -357,7 +410,7 @@ test('the page says each reason in words and shows no plan in part', () => {
   const html = workPlanBody(page, { resource: 'Station' }, (r) => '/?r=' + r);
   for (const part of [
     'Saw &lt;1&gt;',
-    '3 h 45 min'.replace('3 h 45 min', '4 h of 6 h'),
+    '4 h of 6 h',
     'Other work 1 h 30 min',
     '1 calendar day late',
     'Its fixed date has passed',

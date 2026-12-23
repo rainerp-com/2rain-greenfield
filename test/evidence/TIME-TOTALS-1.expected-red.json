@@ -5,7 +5,7 @@
     {
       "name": "time-totals-company-predicate",
       "claim": "C-F4a: a record's hours count only entries in the record's own company; an entry of another company on the same record id is never counted.",
-      "file": "db/migrations/0161_time_seconds_for_records.sql",
+      "file": "db/migrations/0272_time_seconds_by_company.sql",
       "original": "\n       AND h.company_id = allowed.company_id",
       "replacement": "",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "time-totals-open-entries",
       "claim": "C-F4b: only entries that have ended count; an open clock changes neither the hours nor the entries.",
-      "file": "db/migrations/0161_time_seconds_for_records.sql",
+      "file": "db/migrations/0272_time_seconds_by_company.sql",
       "original": "       AND v.seconds IS NOT NULL AND v.ended_at IS NOT NULL AND v.state <> 'void'",
       "replacement": "       AND v.state <> 'void'",
       "test": {
@@ -41,8 +41,8 @@
     {
       "name": "time-totals-permission",
       "claim": "C-F4c: a reader without the Time list's read permission in the record's company gets no row, so the record's hours and every roll-up of them read Hidden, never a number.",
-      "file": "db/migrations/0161_time_seconds_for_records.sql",
-      "original": "       WHERE north_star_internal.time_holds(t,e,p,asked.company_id,permission,entity)",
+      "file": "db/migrations/0272_time_seconds_by_company.sql",
+      "original": "       WHERE north_star_internal.time_holds(t,e,p,c.company_id,permission,entity)",
       "replacement": "       WHERE true",
       "test": {
         "files": ["test/postgres/time-totals.test.ts"],
@@ -59,7 +59,7 @@
     {
       "name": "time-totals-round-once-entries",
       "claim": "C-F4d: a record's hours are its entries' seconds summed exactly and rounded once (3 x 20 min = 1.0 h, not 0.9).",
-      "file": "db/migrations/0161_time_seconds_for_records.sql",
+      "file": "db/migrations/0272_time_seconds_by_company.sql",
       "original": "           coalesce(sum(v.seconds),0)::numeric,",
       "replacement": "           coalesce(sum(round(v.seconds::numeric / 3600, 1) * 3600),0)::numeric,",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "time-totals-self-link-sql",
       "claim": "Confirm 1 (SQL): the totalling record is asked for the permission only; its own seconds are never added, so a roll-up over its own type (a repair order under a repair order) adds only the linked records' hours.",
-      "file": "db/migrations/0161_time_seconds_for_records.sql",
+      "file": "db/migrations/0272_time_seconds_by_company.sql",
       "original": "\n       AND allowed.counted",
       "replacement": "",
       "test": {
@@ -221,8 +221,8 @@
     {
       "name": "time-totals-delegated-requester",
       "claim": "The delegated reader refuses the case where an employee showed hours the person could not see.",
-      "file": "db/migrations/0161_time_seconds_for_records.sql",
-      "original": "AND north_star_internal.time_holds(t,e,i.human_id,asked.company_id,permission,entity)",
+      "file": "db/migrations/0272_time_seconds_by_company.sql",
+      "original": "AND north_star_internal.time_holds(t,e,i.human_id,c.company_id,permission,entity)",
       "replacement": "AND true",
       "test": {
         "files": ["test/postgres/time-totals.test.ts"],
@@ -239,8 +239,8 @@
     {
       "name": "time-totals-delegated-company",
       "claim": "The delegated reader refuses the case where an issuance read time outside its company.",
-      "file": "db/migrations/0161_time_seconds_for_records.sql",
-      "original": "AND platform.ai_employee_may_act(i.issuance_id,i.human_id,asked.company_id)",
+      "file": "db/migrations/0272_time_seconds_by_company.sql",
+      "original": "AND platform.ai_employee_may_act(i.issuance_id,i.human_id,c.company_id)",
       "replacement": "AND true",
       "test": {
         "files": ["test/postgres/time-totals.test.ts"],
@@ -311,7 +311,7 @@
     {
       "name": "time-totals-parent-ceiling",
       "claim": "The uncounted parent must not displace the last permitted child.",
-      "file": "db/migrations/0161_time_seconds_for_records.sql",
+      "file": "db/migrations/0272_time_seconds_by_company.sql",
       "original": "cardinality(records) > 100001 OR",
       "replacement": "cardinality(records) > 100000 OR",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "time-totals-parent-uncounted",
       "claim": "The extra slot cannot be counted.",
-      "file": "db/migrations/0161_time_seconds_for_records.sql",
+      "file": "db/migrations/0272_time_seconds_by_company.sql",
       "original": "counted[array_upper(counted,1)] IS DISTINCT FROM false",
       "replacement": "false",
       "test": {

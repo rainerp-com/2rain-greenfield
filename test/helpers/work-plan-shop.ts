@@ -180,13 +180,17 @@ export function shopChain(
     ),
   );
   if (options.clock) {
-    chain.push(
-      ...(draftTimeEntries(
-        applied(base, chain) as never,
-        { entityId: id('entity', work) },
-        chain,
-      ) as unknown as CustomizationPatch[]),
-    );
+    // The clock and the business's time rules go live together.
+    chain.push({
+      kind: 'changeSet',
+      patches: [
+        ...draftTimeEntries(
+          applied(base, chain) as never,
+          { entityId: id('entity', work) },
+          chain,
+        ),
+      ],
+    } as unknown as CustomizationPatch);
   }
   if (options.plan === false) return chain;
   const offers = customizationTargets(
