@@ -82,7 +82,10 @@ import { declareStructure } from './apply/structure.js';
 import { declareItemFlow } from './apply/item-flow.js';
 import { addTimeEntries, setTimeClockRules } from './apply/time-clock.js';
 import { addWorkLog } from './apply/work-log.js';
-import { declareDocumentGeneration } from './apply/document-generation.js';
+import {
+  billedOntoAnotherType,
+  declareDocumentGeneration,
+} from './apply/document-generation.js';
 import { addRecordTemplateBindingRevision } from './apply/record-template.js';
 import { addRecordType } from './apply/record-type.js';
 import { addMeasureRevision, addReportRevision } from './apply/report.js';
@@ -313,10 +316,12 @@ export function applyCustomizationPatches(
   // total it compares with. A change already recorded is replayed as it is.
   if (!recorded && checkLinksOnLastChange && patches.length) {
     const last = patches.at(-1)!;
-    const message = unnamedTakenTotal(
-      authored,
-      last.kind === 'changeSet' ? last.patches : [last],
-    );
+    const members = last.kind === 'changeSet' ? last.patches : [last];
+    const message =
+      unnamedTakenTotal(authored, members) ??
+      members
+        .map((member) => billedOntoAnotherType(authored, member))
+        .find((said) => said !== null);
     if (message)
       return Object.freeze({
         status: 'refused' as const,

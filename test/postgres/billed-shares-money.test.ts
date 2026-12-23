@@ -48,7 +48,18 @@ test('a share, its deposit really applied and a part of it credited: the page an
             shares: [{ lineId: phase, upTo }],
           }),
         );
-        return (capabilityResult as { documentId: string }).documentId;
+        const { documentId } = capabilityResult as { documentId: string };
+        await b.invoke(
+          await b.request(`${BILL}_update`, {
+            recordId: documentId,
+            expectedRevision: (await b.header(BILL, documentId)).revision,
+            patch: {
+              [`northstar.app:field.${BILL}_document_date`]:
+                b.terms.document_date,
+            },
+          }),
+        );
+        return documentId;
       };
       const page = async () => visibleText(await b.page(PROJECT, project));
       const lineOf = async (bill: string) =>

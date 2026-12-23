@@ -5,7 +5,7 @@
 -- starts from and bills, the agreed amount it was worked out from, its amount, and its part of
 -- a deposit agreed for the line. A released row (withdrawn, or its item void)
 -- counts no more, so its share is free again.
--- The three functions are 0262's text with the marked additions; their one
+-- The four functions are the text of 0262 and 0273 with the marked additions; their one
 -- grant (EXECUTE of the reader, to the same role) is stated again. The one new
 -- function, open_item_shares_of, reads the same rows for the same role.
 ALTER TABLE platform.open_item_supplied_lines
@@ -45,6 +45,25 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
      AND (OLD.issued_at IS NULL OR NEW.issued_at = OLD.issued_at)
      AND (OLD.released_at IS NULL OR NEW.released_at = OLD.released_at) THEN RETURN NEW; END IF;
   RAISE EXCEPTION 'openItem.suppliedImmutable'; END $$;
+
+-- 0273's read, of lines billed whole: shares of one line stand on several bills.
+CREATE OR REPLACE FUNCTION platform.open_item_billed_twice(company uuid, records text[] DEFAULT NULL)
+RETURNS TABLE (entity_id text, record_id uuid, line_id uuid, item_id uuid, issued boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  WITH whole AS (
+    SELECT s.sources->0->>'entityId' AS entity, s.sources->0->>'recordId' AS record, s.line_id, s.item_id,
+        s.issued_at IS NOT NULL AS issued
+      FROM platform.open_item_supplied_lines s
+      WHERE (s.tenant_id, s.environment_id, s.legal_entity_id) = (north_star_internal.trusted_tenant_id(),
+          north_star_internal.trusted_environment_id(), company)
+        AND s.released_at IS NULL AND s.consume_once AND s.quantity_line_id IS NULL AND s.share_line_id IS NULL
+        AND jsonb_array_length(s.sources) = 1 AND NOT s.sources->0 ? 'entries'
+        AND (records IS NULL OR s.sources @> ANY(ARRAY(
+          SELECT jsonb_build_array(jsonb_build_object('recordId', r)) FROM unnest(records) r))))
+  SELECT w.entity, w.record::uuid, w.line_id, w.item_id, w.issued FROM whole w
+    WHERE EXISTS (SELECT FROM whole o WHERE (o.entity, o.record) = (w.entity, w.record) AND o.line_id <> w.line_id)
+    ORDER BY 1, 2, 5 DESC, 3
+$$;
 
 CREATE OR REPLACE FUNCTION platform.open_item_supply_lines(supplier text, operation text, request_key uuid,
   rows jsonb, withdrawn uuid[]) RETURNS void
@@ -100,6 +119,14 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
         AND n.quantity_line_id IS NULL AND n.consume_once
         AND n.line_id IN (SELECT (r->>'lineId')::uuid FROM jsonb_array_elements(rows) r)) THEN
     RAISE EXCEPTION 'openItem.supplyBilledOtherWay'; END IF;
+  -- MANY-MAKERS-1: a line billed whole stands on one bill, whatever kind of bill it is.
+  IF EXISTS (SELECT FROM (SELECT (r->>'legalEntityId')::uuid AS company,
+          array_agg(DISTINCT r->'sources'->0->>'recordId') AS records, array_agg((r->>'lineId')::uuid) AS made
+        FROM jsonb_array_elements(rows) r WHERE coalesce((r->>'consumeOnce')::boolean, false)
+          AND NOT r ? 'originLineId' GROUP BY 1) n
+      CROSS JOIN LATERAL platform.open_item_billed_twice(n.company, n.records) t
+      WHERE t.line_id = ANY(n.made)) THEN
+    RAISE EXCEPTION 'openItem.supplyBilledElsewhere'; END IF;
   -- Rule 2.
   IF EXISTS (SELECT FROM platform.open_item_supplied_lines n,
         LATERAL north_star_internal.stock_line_out(n.legal_entity_id, ARRAY[n.quantity_line_id]) o

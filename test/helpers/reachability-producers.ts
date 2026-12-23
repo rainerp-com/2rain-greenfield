@@ -170,6 +170,7 @@ export const reachabilityProducers = [
     'test/unit/steps-that-stay.test.ts',
     'test/unit/step-field.test.ts',
     'test/unit/step-posting.test.ts',
+    'test/unit/bill-share.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -299,6 +300,7 @@ export const reachabilityProducers = [
     'test/unit/line-host.test.ts',
     'test/unit/step-posting-words.test.ts',
     'test/unit/steps-beside-others.test.ts',
+    'test/unit/billed-charge.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -427,7 +429,8 @@ export const reachabilityProducers = [
     'test/unit/record-finish-lists.test.ts',
     'test/unit/stock-lists-without-orders.test.ts',
     'test/unit/line-hours-words.test.ts',
-    'test/unit/billed-charge.test.ts',
+    'test/unit/many-makers.test.ts',
+    'test/unit/record-stays.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

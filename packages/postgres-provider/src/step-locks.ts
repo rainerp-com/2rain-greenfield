@@ -22,6 +22,7 @@ import {
   dueAgainOf,
   dueRulesBehind,
 } from '../../canonical-model/src/due-again.js';
+import { recordDraftKey } from './docgen-open-drafts.js';
 import { linkableBooking } from '../../canonical-model/src/linked-step.js';
 import { stepFamily } from '../../canonical-model/src/step-catalog.js';
 import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
@@ -112,6 +113,17 @@ export function stepKeyTexts(
           target.documentEntityId,
           recordId,
         ])}`,
+      );
+    // MANY-MAKERS-1: the draft its buttons share (`lockRecordDraft`).
+    if (target.kind === 'bill')
+      engines.add(
+        recordDraftKey(
+          at,
+          company,
+          sourceEntityId,
+          target.documentEntityId,
+          recordId,
+        ),
       );
     if (target.kind !== 'create') continue;
     creates = true;

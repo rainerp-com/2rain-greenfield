@@ -563,7 +563,7 @@ test(
               ]);
               assert.match(
                 await said(press(p, [], 'custom_project_whole_bill_generate')),
-                /This line is already billed another way, in full or by what was taken\./u,
+                /Stairs on Quay is already billed on FN-\d+, so it is not billed here\./u,
                 'a phase billed in shares was billed whole as well',
               );
               // Two buttons at the same moment: their keys differ, so only the
