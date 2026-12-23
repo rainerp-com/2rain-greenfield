@@ -18,3 +18,5 @@ OWNER'S ANSWERS (2026-12-23), they settle the open questions of the design:
 - Start without the booking's own Return button.
 - Nothing is switched on in the real sign-in before the owner says yes to the page of change kinds (track A): build it behind a switch that is off and that no customer can turn on.
 - Later slice (after slice 3): rules that read a record's lines and its linked records, only what the pressing person may read. Keep the shape of slice 1 open for it; do not build it now.
+
+ORDER WITH THE SIGN-IN LANES (20:55Z): SIGNIN-KINDS-1 builds one empty table of change kinds that may be reviewed; your slice 4 uses that table, not a second list. Your slice 3 (separate process) is built once, by you, and the workflow runner will use it later. Both of you edit customization-service.ts: small blocks, no reshuffling.
