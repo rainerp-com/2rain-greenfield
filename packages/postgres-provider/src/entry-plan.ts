@@ -95,8 +95,8 @@ export function listEntries(
 
 /**
  * Takes the locks, waiting at most four seconds for each (55P03: somebody else
- * is posting, so the person tries again). It locks nothing where fewer than two
- * entries would be written. A second company is refused.
+ * is posting, so the person tries again). Where fewer than two entries would be
+ * written it takes the number series and nothing else. A second company is refused.
  */
 export async function planJournalEntries(
   client: PoolClient,

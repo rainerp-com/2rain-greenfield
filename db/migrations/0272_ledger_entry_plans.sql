@@ -21,7 +21,7 @@
 -- 2. platform.ledger_plan_entries: takes the locks. EXECUTE for the runtime login; it gives
 --    no right: each entry still needs its own grant, review and checks. It counts entries,
 --    not steps: a slip writes one only where the company keeps its stock in the books. With
---    fewer than two it locks nothing. It waits at most four seconds for a lock.
+--    fewer than two it holds the number series and nothing else. It waits at most four seconds for a lock.
 -- 3. north_star_internal.ledger_entry_planned: null without a plan; else whether the entry
 --    is of a kind whose rows are known and has all of them in the plan, read from stored
 --    rows and not from the caller.
@@ -50,7 +50,7 @@ REVOKE ALL ON north_star_internal.ledger_entry_plans FROM PUBLIC;
 CREATE FUNCTION platform.ledger_plan_entries(released uuid, company uuid, slips integer, items uuid[], invoices integer, sequences text[])
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '4s' AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  storage jsonb; item_table text; period_table text; series text; held uuid[]; stored north_star_internal.ledger_entry_plans; BEGIN
+  storage jsonb; item_table text; period_table text; series text; held uuid[]; several boolean; stored north_star_internal.ledger_entry_plans; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   IF t IS NULL OR e IS NULL OR released IS NULL OR company IS NULL OR items IS NULL OR sequences IS NULL
      OR (slips >= 0 AND invoices >= 0) IS NOT TRUE THEN RAISE EXCEPTION 'ledger.invalidPlan'; END IF;
@@ -60,17 +60,18 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- Asked again for what is held already (a list opens itself, then its action): nothing to do.
   IF stored.items @> items AND stored.sequences @> sequences THEN RETURN; END IF;
   -- Enrolled in between: the slip then writes an entry nobody planned, which is refused.
-  IF stored.company_id IS NULL AND (invoices + CASE WHEN EXISTS (SELECT FROM platform.stock_accounting_companies b
-      WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, company)) THEN slips ELSE 0 END) < 2 THEN RETURN; END IF;
+  several := invoices + CASE WHEN EXISTS (SELECT FROM platform.stock_accounting_companies b
+      WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, company)) THEN slips ELSE 0 END > 1;
   -- A second and wider plan, or a plan after an entry, would take locks out of order.
   -- The counter's own row says that an entry was written, also when the setting was cleared.
-  IF stored.company_id IS NOT NULL OR coalesce(current_setting('north_star.ledger_entry_written', true), '') <> ''
+  IF stored.company_id IS NOT NULL OR (several AND (coalesce(current_setting('north_star.ledger_entry_written', true), '') <> ''
       OR EXISTS (SELECT FROM platform.ledger_entry_counters n WHERE (n.tenant_id, n.environment_id) = (t, e)
-        AND n.last_number > 0 AND n.xmin = pg_current_xact_id()::xid) THEN
+        AND n.last_number > 0 AND n.xmin = pg_current_xact_id()::xid))) THEN
     RAISE EXCEPTION 'ledger.oneEntryPerTransaction'; END IF;
   -- The key Issue by hand takes for a series (issue-locks.ts), sorted as there.
   FOR series IN SELECT DISTINCT 'northstar.openitem:number:' || t || ':' || e || ':' || company || ':' || q FROM unnest(sequences) q ORDER BY 1 LOOP
     PERFORM pg_advisory_xact_lock(hashtextextended(series, 0)); END LOOP;
+  IF NOT several THEN RETURN; END IF;
   IF cardinality(items) > 0 THEN
     storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
     SELECT i->>'physicalTableName' INTO item_table FROM jsonb_array_elements(storage->'entities') f

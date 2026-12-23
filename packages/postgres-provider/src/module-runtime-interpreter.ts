@@ -4031,8 +4031,9 @@ export class PostgresModuleRuntimeInterpreter
         null
       );
     });
-    // STEPS-2: after the rows and before anything is posted, as Issue does.
-    if (company)
+    // STEPS-2: after the rows and before anything is posted, as Issue does. A
+    // plan takes them itself.
+    if (company && !entries)
       await lockIssueNumbers(
         client,
         request.context,

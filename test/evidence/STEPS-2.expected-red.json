@@ -283,10 +283,10 @@
     },
     {
       "name": "step-number-series-first",
-      "claim": "A list takes the turn of the number series before it posts anything, as Issue by hand does. The mutant takes it late; opening a review and Issue by hand stop each other.",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        issuedSequences(request.view, all),",
-      "replacement": "        issuedSequences(request.view, []),",
+      "claim": "A list takes the turn of the number series before it posts anything, as Issue by hand does. The mutant's plan takes another key; opening a review and Issue by hand stop each other.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "'northstar.openitem:number:' || t",
+      "replacement": "'northstar.openitem:numbers:' || t",
       "test": {
         "files": ["test/postgres/step-posting-locks.test.ts"]
       },

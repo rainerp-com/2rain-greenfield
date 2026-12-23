@@ -196,11 +196,11 @@
       "original": "ORDER BY record_id FOR NO KEY UPDATE) i'",
       "replacement": "ORDER BY record_id) i'",
       "test": {
-        "files": ["test/postgres/step-posting-entries.test.ts"]
+        "files": ["test/postgres/step-posting-locks.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/step-posting-entries.test.ts",
+          "file": "test/postgres/step-posting-locks.test.ts",
           "name": "x",
           "expected": "x"
         }
@@ -213,11 +213,11 @@
       "original": "ORDER BY record_id FOR NO KEY UPDATE) i'",
       "replacement": "ORDER BY record_id FOR KEY SHARE) i'",
       "test": {
-        "files": ["test/postgres/step-posting-entries.test.ts"]
+        "files": ["test/postgres/step-posting-locks.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/step-posting-entries.test.ts",
+          "file": "test/postgres/step-posting-locks.test.ts",
           "name": "x",
           "expected": "x"
         }
@@ -230,11 +230,11 @@
       "original": "' AND archived_at IS NULL FOR NO KEY UPDATE) p'",
       "replacement": "' AND archived_at IS NULL) p'",
       "test": {
-        "files": ["test/postgres/step-posting-entries.test.ts"]
+        "files": ["test/postgres/step-posting-locks.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/step-posting-entries.test.ts",
+          "file": "test/postgres/step-posting-locks.test.ts",
           "name": "x",
           "expected": "x"
         }
@@ -247,11 +247,11 @@
       "original": "(m.effect <> 'issue' OR m.item_id <> ALL (s.items))",
       "replacement": "(m.effect <> 'issue')",
       "test": {
-        "files": ["test/postgres/step-posting-entries.test.ts"]
+        "files": ["test/postgres/step-posting-locks.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/step-posting-entries.test.ts",
+          "file": "test/postgres/step-posting-locks.test.ts",
           "name": "x",
           "expected": "x"
         }
@@ -264,11 +264,11 @@
       "original": "  return [...named.values()];\n",
       "replacement": "  return [];\n",
       "test": {
-        "files": ["test/postgres/step-posting-entries.test.ts"]
+        "files": ["test/postgres/step-posting-locks.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/step-posting-entries.test.ts",
+          "file": "test/postgres/step-posting-locks.test.ts",
           "name": "x",
           "expected": "x"
         }
@@ -281,11 +281,11 @@
       "original": "      if (!items) throw new LinkedStepRefusalError('tryAgain', first);\n",
       "replacement": "      if (!items) return revision;\n",
       "test": {
-        "files": ["test/postgres/step-posting-entries.test.ts"]
+        "files": ["test/postgres/step-posting-locks.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/step-posting-entries.test.ts",
+          "file": "test/postgres/step-posting-locks.test.ts",
           "name": "x",
           "expected": "x"
         }
@@ -298,11 +298,11 @@
       "original": "        error.message === 'openItem.unavailable'\n      )\n        return {",
       "replacement": "        error.message === 'openItem.gone'\n      )\n        return {",
       "test": {
-        "files": ["test/postgres/step-posting-beside.test.ts"]
+        "files": ["test/postgres/step-posting-locks.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/step-posting-beside.test.ts",
+          "file": "test/postgres/step-posting-locks.test.ts",
           "name": "x",
           "expected": "x"
         }
