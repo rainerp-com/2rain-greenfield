@@ -4,16 +4,19 @@
  * no action leads on, or by one its owner marked as cancelling it.
  *
  * A lock-out is worse than a miss. So something stops a record only while a
- * person can still give it back: a booking whose role still has its Return, a
- * clock whose person can still stop it, a unit of a linked step that another
- * action gives back from this very stage, after which the record can finish.
- * Anything else lets the record finish as before.
+ * person can still give it back: a booking whose role still has its Return and
+ * whose unit can still come back, a clock whose person can still stop it and
+ * did not just forget it, a thing of a linked step that the record's own other
+ * actions give back before it ends (`wayBack`). Anything else lets the record
+ * finish as before, and its page goes on saying what stays out.
  *
  * Money held for a record stays with its own block (`held-money.ts`): it warns
  * and never refuses, and refusing would be a new rule.
  */
 import type { PoolClient } from 'pg';
 
+import { CAPABILITY_INSERTS } from '../../canonical-model/src/capability-inserts.js';
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   CANCEL_EFFECT_SENTENCES,
   MOVE_BOOKINGS_OPEN,
@@ -45,111 +48,217 @@ const bookingOf = (operation: RegisteredOperationDefinition) =>
 const clockOf = (operation: RegisteredOperationDefinition) =>
   'timeClock' in operation && live(operation) ? operation.timeClock : undefined;
 
-/** Every edge an active action makes on one lifecycle, of any kind. */
-function edgesOf(catalog: Catalog, move: FinishingMove) {
-  return catalog.filter(live).flatMap(({ effect }) =>
-    effect.kind === 'transitionStateEffect'
-      ? effect.entity.targetId === move.entityId &&
-        effect.stateFieldId === move.stateFieldId
-        ? [
-            {
-              from: effect.fromStateId,
-              to: effect.toStateId,
-              cancels: effect.cancels === true,
-            },
-          ]
-        : []
-      : effect.kind === 'registeredCapabilityEffect'
-        ? (effect.moves ?? []).flatMap((one) =>
-            one.entityId === move.entityId &&
-            one.stateFieldId === move.stateFieldId
-              ? [
-                  {
-                    from: one.fromStateId,
-                    to: one.toStateId,
-                    cancels: false,
-                  },
-                ]
-              : [],
-          )
-        : [],
+type Lifecycle = Pick<FinishingMove, 'entityId' | 'stateFieldId'>;
+interface Edge extends Lifecycle {
+  readonly operationId: string;
+  readonly from: string;
+  readonly to: string;
+  /** It calls the record off: no way to close one. */
+  readonly cancels: boolean;
+  /** An ordinary action, whose steps may give something back. */
+  readonly move?: Move;
+}
+interface Edges {
+  readonly known: readonly Edge[];
+  /** Engine actions of which nobody says what they move, as text. */
+  readonly unsaid: readonly string[];
+}
+
+const edgesByCatalog = new WeakMap<Catalog, Edges>();
+/**
+ * Every edge an active action makes, of any kind. What an engine does next is
+ * read from the binding it runs (`engineTransitionMoves`), beside the moves
+ * its action declares.
+ */
+function edgesOf(catalog: Catalog): Edges {
+  const cached = edgesByCatalog.get(catalog);
+  if (cached) return cached;
+  const engines = engineTransitionMoves({ operations: catalog });
+  const said = new Set(engines.map((one) => one.operationId));
+  const known: Edge[] = [];
+  const unsaid: string[] = [];
+  for (const operation of catalog.filter(live)) {
+    const { effect, operationId } = operation;
+    if (effect.kind === 'transitionStateEffect')
+      known.push({
+        operationId,
+        entityId: effect.entity.targetId,
+        stateFieldId: effect.stateFieldId,
+        from: effect.fromStateId,
+        to: effect.toStateId,
+        cancels: effect.cancels === true,
+        move: operation as Move,
+      });
+    if (effect.kind !== 'registeredCapabilityEffect') continue;
+    for (const one of effect.moves ?? [])
+      known.push({
+        operationId,
+        entityId: one.entityId,
+        stateFieldId: one.stateFieldId,
+        from: one.fromStateId,
+        to: one.toStateId,
+        cancels: false,
+      });
+    if (
+      !effect.moves &&
+      !said.has(operationId) &&
+      !('openItem' in operation && operation.openItem) &&
+      CAPABILITY_INSERTS[effect.capability?.targetId]?.moves !== 'none'
+    )
+      unsaid.push(JSON.stringify(operation));
+  }
+  const voids = new Set(
+    catalog.flatMap((one) => (voiding(one) ? [one.operationId] : [])),
+  );
+  for (const one of engines)
+    known.push({
+      operationId: one.operationId,
+      entityId: one.recordTypeId,
+      stateFieldId: one.fieldId,
+      from: one.from,
+      to: one.to,
+      cancels: voids.has(one.operationId),
+    });
+  const edges = { known, unsaid };
+  if (Object.isFrozen(catalog)) edgesByCatalog.set(catalog, edges);
+  return edges;
+}
+
+const openItemOf = (operation: RegisteredOperationDefinition) =>
+  'openItem' in operation ? operation.openItem : undefined;
+const voiding = (operation: RegisteredOperationDefinition) =>
+  openItemOf(operation)?.bindingVersion === 'openItem.void/v1';
+
+/** Whether an action may lead on from this stage. An engine that says nothing
+ * of its moves but names the record type counts: a miss, not a lock-out. */
+function leadsOn(catalog: Catalog, of: Lifecycle, stage: string): boolean {
+  const { known, unsaid } = edgesOf(catalog);
+  return (
+    known.some(
+      (one) =>
+        one.entityId === of.entityId &&
+        one.stateFieldId === of.stateFieldId &&
+        one.from === stage &&
+        one.to !== stage,
+    ) || unsaid.some((text) => text.includes(JSON.stringify(of.entityId)))
   );
 }
 
 /** Whether no action leads on from where this move ends. */
 export function finishes(catalog: Catalog, move: FinishingMove): boolean {
-  return !edgesOf(catalog, move).some(
-    ({ from, to }) => from === move.toStateId && to !== move.toStateId,
-  );
+  return !leadsOn(catalog, move, move.toStateId);
 }
 
-/** Whether a record in this stage can still come to an end, other than by
- * being cancelled: nobody is told to cancel a record in order to close it. */
-function canFinish(
+/** More links than this at once are not walked: the record finishes. */
+const MOST_LINKS = 10;
+
+/**
+ * The record's own actions, in the order to press them, by which it comes to
+ * an end having given back more than this move would leave out; null where
+ * there are none. A way back counts only if it can be followed to its end:
+ * - it is never a cancelling one: nobody is told to cancel a record in order
+ *   to close it;
+ * - an action that gives something back and is itself the end counts only
+ *   where nothing stays out: else two of them would each name the other;
+ * - an action with a step on another record than those it has, or on one that
+ *   is archived, may not be possible to press.
+ * Of all ends the one that leaves the fewest out is taken, so whatever is
+ * pressed last along the way is itself never refused.
+ */
+function wayBack(
   catalog: Catalog,
   move: FinishingMove,
-  state: string,
-): boolean {
-  const edges = edgesOf(catalog, move);
-  const seen = new Set([state]);
-  for (const at of seen) {
-    const on = edges.filter(({ from, to }) => from === at && to !== at);
-    if (!on.length) return true;
-    for (const { to, cancels } of on) if (!cancels) seen.add(to);
+  /** The links over which something is out that can still be given back, and
+   * those of them this move leaves out. */
+  links: readonly string[],
+  leaves: ReadonlySet<string>,
+): { readonly press: readonly string[]; readonly given: Set<string> } | null {
+  if (links.length > MOST_LINKS) return null;
+  const own = edgesOf(catalog).known.filter(
+    (one) =>
+      one.entityId === move.entityId &&
+      one.stateFieldId === move.stateFieldId &&
+      one.from !== one.to &&
+      !one.cancels,
+  );
+  const steps = (edge: Edge) =>
+    (edge.move?.effect.linkedSteps ?? []).flatMap((step) => {
+      const target =
+        step.operationKind === 'move'
+          ? catalog.find(
+              (one): one is Move =>
+                live(one) &&
+                one.operationId === step.operationId &&
+                one.effect.kind === 'transitionStateEffect',
+            )
+          : undefined;
+      return target
+        ? [
+            {
+              link: step.relationId,
+              does: stepOf(catalog, edge.move!, step.relationId, target.effect)
+                .does,
+            },
+          ]
+        : [];
+    });
+  interface At {
+    readonly stage: string;
+    readonly out: readonly string[];
+    readonly pressed: readonly string[];
+    /** How many of those it takes until the last thing is given back. */
+    readonly needed: number;
   }
-  return false;
-}
-
-/** Whether this step of an action lets go of what its link names. */
-function stepLetsGo(
-  catalog: Catalog,
-  source: Pick<Move, 'effect'>,
-  step: NonNullable<Move['effect']['linkedSteps']>[number] | undefined,
-): boolean {
-  if (step?.operationKind !== 'move') return false;
-  const target = catalog.find(
-    (one): one is Move =>
-      live(one) &&
-      one.operationId === step.operationId &&
-      one.effect.kind === 'transitionStateEffect',
-  );
-  return (
-    target !== undefined &&
-    stepOf(catalog, source as Move, step.relationId, target.effect).does ===
-      'lets'
-  );
-}
-
-/** The other action that gives back, from this stage, what a step took. */
-export function giveBackAction(
-  catalog: Catalog,
-  move: FinishingMove,
-  writer: RegisteredOperationDefinition,
-  hold: Pick<Has, 'relationId'>,
-): string | null {
-  const moves = catalog.filter(
-    (one): one is Move =>
-      live(one) && one.effect.kind === 'transitionStateEffect',
-  );
-  const found = moves.find(({ operationId, effect }) => {
-    if (
-      operationId === writer.operationId ||
-      effect.cancels === true ||
-      effect.entity.targetId !== move.entityId ||
-      effect.stateFieldId !== move.stateFieldId ||
-      effect.fromStateId !== move.fromStateId
-    )
-      return false;
-    const step = effect.linkedSteps?.find(
-      (one) =>
-        one.operationKind === 'move' && one.relationId === hold.relationId,
-    );
-    return (
-      stepLetsGo(catalog, { effect }, step) &&
-      canFinish(catalog, move, effect.toStateId)
-    );
-  });
-  return found ? (found.label ?? found.operationId) : null;
+  const walk: At[] = [
+    { stage: move.fromStateId, out: links, pressed: [], needed: 0 },
+  ];
+  const seen = new Set<string>();
+  let best: At | null = null;
+  for (const at of walk)
+    for (const edge of own.filter(({ from }) => from === at.stage)) {
+      const does = steps(edge);
+      if (
+        does.some(
+          (one) =>
+            // Of a record it does not have it is not known that it is there.
+            !links.includes(one.link) ||
+            // It would take something anew.
+            (one.does === 'keeps' && !at.out.includes(one.link)),
+        )
+      )
+        continue;
+      const out = at.out.filter(
+        (link) => !does.some((one) => one.link === link && one.does === 'lets'),
+      );
+      const gives = out.length < at.out.length;
+      const pressed = [...at.pressed, edge.operationId];
+      const next: At = {
+        stage: edge.to,
+        out,
+        pressed,
+        needed: gives ? pressed.length : at.needed,
+      };
+      if (!leadsOn(catalog, move, edge.to)) {
+        if (
+          (!gives || !out.length) &&
+          out.length < leaves.size &&
+          out.every((link) => leaves.has(link)) &&
+          (!best || out.length < best.out.length)
+        )
+          best = next;
+        continue;
+      }
+      const key = JSON.stringify([edge.to, out]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      walk.push(next);
+    }
+  if (!best) return null;
+  const { out, pressed, needed } = best;
+  return {
+    press: pressed.slice(0, needed),
+    given: new Set([...leaves].filter((link) => !out.includes(link))),
+  };
 }
 
 const asks = new WeakMap<Catalog, boolean>();
@@ -168,8 +277,54 @@ export function anythingHeld(catalog: Catalog): boolean {
 export interface StillHas {
   readonly bookings: readonly Has[];
   readonly clocks: readonly Has[];
-  /** Each with the action that gives it back. */
-  readonly steps: readonly { readonly has: Has; readonly action: string }[];
+  /** What steps took, with the actions that give it back, in their order. */
+  readonly steps: {
+    readonly has: readonly Has[];
+    readonly press: readonly string[];
+  } | null;
+}
+
+/** A booked thing whose own design says that it never comes back: it stands
+ * in a stage that stops bookings and from which no action leads on (lost,
+ * sold, scrapped). Nobody is asked to return it, which would be untrue. */
+function goneForGood(catalog: Catalog, { held, stands }: Has): boolean {
+  if (stands === undefined) return false;
+  return catalog.map(bookingOf).some((booking) => {
+    const blocks =
+      booking?.resourceEntity === held.entityId
+        ? booking.resourceBlocks
+        : booking &&
+            'memberEntity' in booking &&
+            booking.memberEntity === held.entityId
+          ? booking.memberBlocks
+          : undefined;
+    return (
+      blocks?.values.includes(stands) === true &&
+      !leadsOn(
+        catalog,
+        { entityId: held.entityId, stateFieldId: blocks.fieldId },
+        stands,
+      )
+    );
+  });
+}
+
+/** Whether this step of an action lets go of what its link names. */
+function letsGo(
+  catalog: Catalog,
+  source: Move,
+  step: { readonly operationId: string; readonly relationId: string },
+): boolean {
+  const target = catalog.find(
+    (one): one is Move =>
+      live(one) &&
+      one.operationId === step.operationId &&
+      one.effect.kind === 'transitionStateEffect',
+  );
+  return (
+    target !== undefined &&
+    stepOf(catalog, source, step.relationId, target.effect).does === 'lets'
+  );
 }
 
 /** Of all a record has, what a person can and must give back first. */
@@ -185,14 +340,15 @@ export function mustGiveBack(
   const cancels =
     effect.kind === 'transitionStateEffect' && effect.cancels === true;
   // A unit this very action gives back by its own step is not kept: End takes
-  // the loader to the check, and its booking is returned before or after.
+  // the loader to its check, and the booking is returned before or after.
   const givenBack = new Set(
     has.flatMap((one) =>
       one.holder.recordId === move.recordId &&
       own.some(
         (step) =>
+          step.operationKind === 'move' &&
           step.relationId === one.relationId &&
-          stepLetsGo(catalog, writer as Move, step),
+          letsGo(catalog, writer as Move, step),
       )
         ? [one.held.recordId]
         : [],
@@ -202,8 +358,9 @@ export function mustGiveBack(
     bookings: has.filter(
       (one) =>
         one.source === 'booking' &&
-        !givenBack.has(one.held.recordId) &&
         !one.part &&
+        !givenBack.has(one.held.recordId) &&
+        !goneForGood(catalog, one) &&
         catalog
           .map(bookingOf)
           .some(
@@ -217,6 +374,7 @@ export function mustGiveBack(
       (one) =>
         one.source === 'clock' &&
         one.canEnd &&
+        !one.forgotten &&
         catalog
           .map(clockOf)
           .some(
@@ -226,27 +384,56 @@ export function mustGiveBack(
               clock.operation === 'clockOut',
           ),
     ),
-    steps: cancels
-      ? [] // A cancelled record lets go of what its steps took, and says so.
-      : has.flatMap((one) => {
-          if (
-            one.relationId === undefined ||
-            one.holder.recordId !== move.recordId ||
-            own.some((step) => step.relationId === one.relationId)
-          )
-            return [];
-          const action = giveBackAction(catalog, move, writer, one);
-          return action === null ? [] : [{ has: one, action }];
-        }),
+    // A cancelled record lets go of what its steps took, and says so.
+    steps: cancels ? null : stepsToGiveBack(catalog, move, own, has),
   };
+}
+
+function stepsToGiveBack(
+  catalog: Catalog,
+  move: FinishingMove & { readonly recordId: string },
+  own: readonly { readonly relationId: string }[],
+  has: readonly Has[],
+): StillHas['steps'] {
+  const taken = has.filter(
+    (one) =>
+      one.relationId !== undefined && one.holder.recordId === move.recordId,
+  );
+  const gone = new Set(
+    taken.filter((one) => !one.canEnd).map((one) => one.relationId!),
+  );
+  const links = new Set(
+    taken.map((one) => one.relationId!).filter((link) => !gone.has(link)),
+  );
+  const leaves = new Set(
+    [...links].filter((link) => !own.some((step) => step.relationId === link)),
+  );
+  if (!leaves.size) return null;
+  const way = wayBack(catalog, move, [...links], leaves);
+  return (
+    way && {
+      has: taken.filter((one) => way.given.has(one.relationId!)),
+      press: way.press,
+    }
+  );
 }
 
 export const FINISH_SENTENCES = Object.freeze({
   clocks: (move: string, many: number) =>
     `${move} cannot go ahead while ${many === 1 ? 'someone is' : `${String(many)} people are`} still clocked in on this record. ${many === 1 ? 'That person presses' : 'Each of them presses'} Clock out first, then ${move} again. Nothing was changed.`,
-  step: (move: string, took: string, action: string) =>
-    `${move} cannot go ahead while this record still has what ${took} took. Press ${action} first: it gives it back. Nothing was changed.`,
+  step: (move: string, took: readonly string[], press: readonly string[]) => {
+    const it = took.length === 1 ? 'it' : 'them';
+    return `${move} cannot go ahead while this record still has what ${listed(took)} took. ${
+      press.length === 1
+        ? `Press ${press[0]!} first: it gives ${it} back.`
+        : `First press ${press.join(', then ')}, in this order: together they give ${it} back.`
+    } Nothing was changed.`;
+  },
 });
+const listed = (words: readonly string[]) =>
+  words.length < 2
+    ? (words[0] ?? '')
+    : `${words.slice(0, -1).join(', ')} and ${words.at(-1)!}`;
 
 /**
  * Under the record's row lock, in the transaction of the move: the refusal of
@@ -279,6 +466,9 @@ export async function finishRefusal(
 } | null> {
   const { catalog, move, label } = given;
   if (!anythingHeld(catalog)) return null;
+  // What a customer pays, and every other move of money, is never refused
+  // because a thing is out: of an open item only voiding ends the record.
+  if (openItemOf(given.writer) && !voiding(given.writer)) return null;
   if (!given.cancelling && !finishes(catalog, move)) return null;
   const { has } = await hasNow(client, given.releaseId, move);
   if (!has.length) return null;
@@ -301,16 +491,19 @@ export async function finishRefusal(
       code: RECORD_STILL_HAS,
       message: FINISH_SENTENCES.clocks(label, still.clocks.length),
     };
-  const [step] = still.steps;
-  return step
-    ? {
-        code: RECORD_STILL_HAS,
-        message: FINISH_SENTENCES.step(
-          label,
-          catalog.find((one) => one.operationId === step.has.by)?.label ??
-            'an earlier action',
-          step.action,
+  if (!still.steps) return null;
+  const name = (operationId: string, otherwise: string) =>
+    catalog.find((one) => one.operationId === operationId)?.label ?? otherwise;
+  return {
+    code: RECORD_STILL_HAS,
+    message: FINISH_SENTENCES.step(
+      label,
+      [
+        ...new Set(
+          still.steps.has.map((one) => name(one.by, 'an earlier action')),
         ),
-      }
-    : null;
+      ],
+      still.steps.press.map((one) => name(one, one)),
+    ),
+  };
 }

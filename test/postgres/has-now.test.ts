@@ -363,7 +363,7 @@ test('two people take one unit at one moment: exactly one gets it', async () => 
   }
 });
 
-test('closing against clocking in, and giving back against ending: no deadlock, never both', async () => {
+test('closing against clocking in, and giving back against ending, pressed at one moment: no deadlock, and it all ends', async () => {
   const w = await shared();
   const { time } = w;
   for (let round = 0; round < 4; round += 1) {

@@ -150,8 +150,8 @@
       "name": "hn-ended-with-the-step-hold",
       "file": "packages/postgres-provider/src/record-finish.ts",
       "claim": "A record does not end by an action that keeps what its own step took while another action gives it back.",
-      "original": "          return action === null ? [] : [{ has: one, action }];",
-      "replacement": "          return action !== null ? [] : [{ has: one, action: '' }];",
+      "original": "  if (!leaves.size) return null;\n",
+      "replacement": "  if (leaves.size) return null;\n",
       "test": {
         "files": ["test/postgres/has-now.test.ts"],
         "namePattern": "what a step took is given back first where an action does it; where none does, the record still finishes"
@@ -197,6 +197,132 @@
           "file": "test/postgres/has-now.test.ts",
           "name": "the pages say who has it; somebody who may not see the bookings learns only that it is held",
           "expected": "a person who may not see the bookings is told who has the unit"
+        }
+      ]
+    },
+    {
+      "name": "hn-engine-moves-unread",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "claim": "What an engine does next is read from the binding it runs: were its moves not known, issuing a bill would read as the end of the record.",
+      "original": "  const engines = engineTransitionMoves({ operations: catalog });",
+      "replacement": "  const engines: ReturnType<typeof engineTransitionMoves> = [];",
+      "test": {
+        "files": ["test/unit/record-finish.test.ts"],
+        "namePattern": "what an engine does next is read from the binding it runs: a bill can be issued and settled"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-finish.test.ts",
+          "name": "what an engine does next is read from the binding it runs: a bill can be issued and settled",
+          "expected": "issuing a bill reads as the end of the record"
+        }
+      ]
+    },
+    {
+      "name": "hn-payment-refused",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "claim": "What a customer pays is never refused because a thing is out, and a bill is issued while it is: were a move of money asked as an ending one is, both would be refused.",
+      "original": "  if (openItemOf(given.writer) && !voiding(given.writer)) return null;\n  if (!given.cancelling && !finishes(catalog, move)) return null;\n",
+      "replacement": "  if (!openItemOf(given.writer) && !given.cancelling && !finishes(catalog, move))\n    return null;\n",
+      "test": {
+        "files": ["test/postgres/has-now-money.test.ts"],
+        "namePattern": "a hire is billed, paid in part and paid in full while its unit is out"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now-money.test.ts",
+          "name": "a hire is billed, paid in part and paid in full while its unit is out",
+          "expected": "the bill of a hire cannot be issued while its unit is out"
+        }
+      ]
+    },
+    {
+      "name": "hn-two-ends-name-each-other",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "claim": "An action that is itself the end counts as a way back only where nothing stays out: were it always named, two ends would send the person to each other for ever.",
+      "original": "          (!gives || !out.length) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/record-finish.test.ts"],
+        "namePattern": "an action is named as the way back only where it can be pressed and leads to the end"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-finish.test.ts",
+          "name": "an action is named as the way back only where it can be pressed and leads to the end",
+          "expected": "two ends of a record name each other for ever"
+        }
+      ]
+    },
+    {
+      "name": "hn-archived-unit-asked-back",
+      "file": "db/migrations/0263_record_has_now.sql",
+      "claim": "A unit that is archived since can be given back by no action, so the record is not told to: it could never finish.",
+      "original": "    ends := stands->>'archived_at' IS NULL;",
+      "replacement": "    ends := true;",
+      "test": {
+        "files": ["test/postgres/has-now-finish.test.ts"],
+        "namePattern": "a unit that is archived since cannot be given back, so nobody is told to"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now-finish.test.ts",
+          "name": "a unit that is archived since cannot be given back, so nobody is told to",
+          "expected": "the record is told to give back a unit no action can read"
+        }
+      ]
+    },
+    {
+      "name": "hn-forgotten-clock-locks",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "claim": "A clock open longer than the business allows stops nothing: nobody else can stop it, so it would lock the record.",
+      "original": "        !one.forgotten &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/has-now-finish.test.ts"],
+        "namePattern": "a forgotten clock stops nothing and is named; a fresh one stops the finish"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now-finish.test.ts",
+          "name": "a forgotten clock stops nothing and is named; a fresh one stops the finish",
+          "expected": "a clock its person forgot locks the hire"
+        }
+      ]
+    },
+    {
+      "name": "hn-lost-unit-asked-back",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "claim": "A unit whose own design says that it never comes back is not asked back: only an untrue Return would close the record.",
+      "original": "        !goneForGood(catalog, one) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/has-now-finish.test.ts"],
+        "namePattern": "a unit its own design calls lost is not asked back"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now-finish.test.ts",
+          "name": "a unit its own design calls lost is not asked back",
+          "expected": "a lost unit has to be returned, which never happened, to close the hire"
+        }
+      ]
+    },
+    {
+      "name": "hn-own-step-gives-it-back",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "claim": "An action whose own step brings the booked unit back is not refused for that unit's booking: were it, a hire could not end by the very action its owner made for it.",
+      "original": "        !givenBack.has(one.held.recordId) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/record-finish.test.ts"],
+        "namePattern": "an action whose own step gives the booked unit back is not refused for that unit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-finish.test.ts",
+          "name": "an action whose own step gives the booked unit back is not refused for that unit",
+          "expected": "the hire may not give back its unit by its own End"
         }
       ]
     }

@@ -91,20 +91,23 @@ export function whoHasRead(pool: Pool, queries: SemanticQueryGateway) {
       return {
         other: shown ? { ...other, name } : null,
         clock: one.source === 'clock',
+        forgotten: shown && one.forgotten,
         since: shown && now.zone ? zoned(one.since, now.zone) : null,
         until:
           shown && now.zone && one.until ? zoned(one.until, now.zone) : null,
       };
     };
-    /** One line for each other record: two blocks may say the same of one. */
+    /** One line for each other record: a booking and a step may say the same of
+     * one. A clock is another thing: a person booked here is also at work. */
     const lines = async (all: readonly Has[], side: 'holder' | 'held') => {
       const seen = new Map<string, Has>();
       for (const one of all) {
         if (one.part && side === 'held') continue;
-        const known = seen.get(one[side].recordId);
+        const key = `${one[side].recordId} ${String(one.source === 'clock')}`;
+        const known = seen.get(key);
         // The booking knows what was agreed; it speaks for both.
         if (!known || (one.source === 'booking' && known.source !== 'booking'))
-          seen.set(one[side].recordId, one);
+          seen.set(key, one);
       }
       return Promise.all([...seen.values()].map((one) => line(one, one[side])));
     };
