@@ -197,3 +197,6 @@ Round 3 on top of reviews/STEPS-1.md (origin/claude/review-STEPS-1). New for the
 
 ## LOCK ORDER, correction for everybody (ADR-0094, point 9)
 The global order is: an EXISTING LINE first, then its HEADER. docs/design-notes/BLOCK-GAPS.md ("header before line", section 3 cause 7 and section 8 question 11) and an older text of HAS-NOW-1's brief say it the wrong way round. Do not change any code to "header first". 262's lane corrects the two sentences of the note.
+
+## For 262 and later, from HAS-NOW-1's first review
+GREEN-TAG-1 and FACTS-1 each bring `record_open_clocks`: one function in 262, not two. HAS-NOW-1 joins after 262; its migration comes after `record_holds` and `opened_record_holds`; then `clocksStopped` and FACTS-1's clock ask `hasNow`. STEPS-1: `giveBackAction` must read ALL steps of an action.
