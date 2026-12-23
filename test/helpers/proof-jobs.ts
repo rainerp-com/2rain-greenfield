@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 
 import {
   draftLinkedDocument,
+  draftRecordAdditions,
   draftSettlement,
   draftTimeBilling,
   timeBillingTargets,
@@ -208,6 +209,14 @@ export const JOB_STEPS: readonly Step[] = [
           creditRole: CREDIT_INVOICE_LINES,
         }),
         'Credit notes',
+      ),
+  },
+  {
+    name: 'A filled-in credit for billed goods that came back',
+    draft: (authored) =>
+      drafted(
+        draftRecordAdditions(authored, entity(JOB), { returnCredit: true }),
+        'Credit for what came back',
       ),
   },
 ];
