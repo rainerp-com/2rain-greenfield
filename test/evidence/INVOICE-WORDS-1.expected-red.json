@@ -87,6 +87,21 @@
           "file": "test/postgres/invoice-words.test.ts",
           "name": "typed words never stay beside other goods at the same amount",
           "expected": "Lamp with a green shade"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing, typed words stay only while the billed line is as it was",
+          "expected": "Lamp, green"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing: a link, a number, a date, a choice or a note of the line loses them; a stage or a form saved as it was does not",
+          "expected": "Lamp with a green shade"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect that says nothing: typed words stay through a stage, not beside another name",
+          "expected": "To the hall"
         }
       ]
     },
@@ -104,6 +119,11 @@
           "file": "test/postgres/invoice-words.test.ts",
           "name": "a name the person pressing may not read is left out, and said",
           "expected": "Blue chair"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing, typed words stay only while the billed line is as it was",
+          "expected": "item === null|falsy"
         }
       ]
     },
@@ -265,6 +285,21 @@
           "file": "test/postgres/invoice-words.test.ts",
           "name": "Collect: each line says the record it is for; its words may be corrected and stay",
           "expected": "Visit 2"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing, typed words stay only while the billed line is as it was",
+          "expected": "Oak door, left hinge"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing: a link, a number, a date, a choice or a note of the line loses them; a stage or a form saved as it was does not",
+          "expected": "Red oak door"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect that says nothing: typed words stay through a stage, not beside another name",
+          "expected": "To the hall"
         }
       ]
     },
@@ -316,6 +351,16 @@
           "file": "test/postgres/invoice-words.test.ts",
           "name": "typed words stay while the button would still say the same",
           "expected": "Hall chair"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing: a link, a number, a date, a choice or a note of the line loses them; a stage or a form saved as it was does not",
+          "expected": "Rug, rolled|Lamp with a green shade"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect that says nothing: typed words stay through a stage, not beside another name",
+          "expected": "To the hall"
         }
       ]
     },
@@ -350,6 +395,16 @@
           "file": "test/postgres/ready-to-bill.test.ts",
           "name": "INVOICE-WORDS-1: corrected words are no change of a draft: the list bills on, and keeps them",
           "expected": "Not billed from here"
+        },
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "INVOICE-WORDS-1: the list says which typed words its press could not keep",
+          "expected": "Not billed from here"
+        },
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "INVOICE-WORDS-1: another quantity and the next period in one press: the list quotes the words that went",
+          "expected": "A person changed its draft invoice"
         }
       ]
     },
@@ -357,7 +412,7 @@
       "name": "invoice-words-silent-button-cannot-tell",
       "claim": "Where the button says nothing, typed words do not stay beside another text or link of the billed record.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "      ...(says ? [] : describedFields(storage.target, entity)),",
+      "original": "      ...(says ? [] : describedFields(view, storage.target, entity)),",
       "replacement": "      ...(says ? [] : []),",
       "test": {
         "files": [
