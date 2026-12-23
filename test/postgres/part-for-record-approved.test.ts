@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -101,7 +102,8 @@ test(
         );
         try {
           const { runtime, world } = w;
-          const as = runtime.entry.run.bind(runtime.entry, w.manager);
+          const as = <T>(work: (view: RequestRuntimeView) => Promise<T>) =>
+            runtime.entry.run(w.manager, work);
           const stateOf = async (type: string, id: string) =>
             String(
               Object.entries((await world.read(type, id)).values).find(
