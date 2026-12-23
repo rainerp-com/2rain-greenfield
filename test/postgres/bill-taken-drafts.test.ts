@@ -340,17 +340,6 @@ test('what was taken shares one draft with time, and is never lost on a removed 
           ['0'],
           'the page counts goods of a removed line as billed',
         );
-        const returned = await s.invoke(local(STOCK.putBackOperationId), {
-          recordId: await slipOf('Back/1'),
-        });
-        await confirm(STOCK.returnOperationId, returned.readBack!.recordId);
-        assert.deepEqual(
-          (await press(back!.id, onto(SERVICE_INVOICE))).notes,
-          [
-            'Something taken for Back was on another draft bill that was removed.',
-          ],
-          'goods that came back were called free to bill',
-        );
         for (const [name, { id }] of [
           ['Line gone', line!],
           ['Draft gone', draft!],
@@ -372,6 +361,17 @@ test('what was taken shares one draft with time, and is never lost on a removed 
           );
         }
 
+        const returned = await s.invoke(local(STOCK.putBackOperationId), {
+          recordId: await slipOf('Back/1'),
+        });
+        await confirm(STOCK.returnOperationId, returned.readBack!.recordId);
+        assert.deepEqual(
+          (await press(back!.id, onto(SERVICE_INVOICE))).notes,
+          [
+            'Something taken for Back was on another draft bill that was removed.',
+          ],
+          'goods that came back were called free to bill',
+        );
         assert.equal(
           await refused(issued!.id, SERVICE_INVOICE),
           'Nothing new to bill on Issued.',

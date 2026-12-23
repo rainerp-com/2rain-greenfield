@@ -248,6 +248,12 @@ test('Customize and the AI drafter offer the same choice for a stock order', () 
   assert.ok(
     member.target.kind === 'bill' && member.target.lines.kind === 'taken',
   );
+  // The only other amount of the line is its total, chosen by itself.
+  assert.equal(
+    member.target.lines.total,
+    field('charge'),
+    'the assistant’s button compares with no line total',
+  );
   const made = documentGenerationsOf(
     normalizeApplicationPackage(
       applied(preparePatchForRecording(member), base),
@@ -258,12 +264,7 @@ test('Customize and the AI drafter offer the same choice for a stock order', () 
     made[0]!.target.kind === 'bill' && made[0]!.target.lines.kind === 'taken',
   );
   assert.equal(made[0]!.target.lines.priceFieldId, field('quote'));
-  // The only other amount of the line is its total, chosen by itself.
-  assert.equal(
-    made[0]!.target.lines.totalFieldId,
-    field('charge'),
-    'the assistant’s button compares with no line total',
-  );
+  assert.equal(made[0]!.target.lines.totalFieldId, field('charge'));
 });
 
 test('a changed price field is another declaration; its reader has its own rung', () => {

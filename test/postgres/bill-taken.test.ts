@@ -793,7 +793,13 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
           async () => {
             const sold = await order('Order 17', [{ ...ten, perSlip: '4' }]);
             await ship(sold.id);
-            await issue((await press(sold.id)).documentId!, '20');
+            const four = (await press(sold.id)).documentId!;
+            assert.deepEqual(
+              await shown(four),
+              [['4 EA · Order 17/1', '20.00']],
+              'the bill is not the quantity taken times the price',
+            );
+            await issue(four, '20');
             await ship(sold.id);
             await press(sold.id);
             await editLine(sold.lines[0]!, { requested: '14', quote: '-1' });
@@ -833,11 +839,11 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
                 'both amounts were not said before Confirm',
               );
               const done = await result();
-              assert.match(done, /: done, with notes</u);
               assert.ok(
                 done.includes(both),
                 'both amounts were not said after the press',
               );
+              assert.match(done, /: done, with notes</u);
               const unnamed =
                 '“Bill taken” was set up without a line total to compare with. It bills the quantity taken times Quote; Charge on the same line is not billed. Check each line before you issue.';
               const page = await pageNotes(agreed.id, kind);
@@ -853,10 +859,14 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
                 rest.notes.some((n) => n.includes('Charge of 45.00')),
                 'the second part was billed in silence',
               );
-              assert.deepEqual(await shown(rest.documentId!), [
-                [`3 EA · Agreed ${kind}/2`, '15.00'],
-                [`7 EA · Agreed ${kind}/1`, '35.00'],
-              ]);
+              assert.deepEqual(
+                await shown(rest.documentId!),
+                [
+                  [`3 EA · Agreed ${kind}/2`, '15.00'],
+                  [`7 EA · Agreed ${kind}/1`, '35.00'],
+                ],
+                'the bill is not the quantity taken times the price',
+              );
             },
           );
 
@@ -1079,6 +1089,11 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
                   `the typed bill was not named ${where}`,
                 );
               }
+              assert.deepEqual(
+                await shown(pressed.documentId!),
+                [['7 EA · Order 16/1', '35.00']],
+                'the bill is not the quantity taken times the price',
+              );
               await issue(pressed.documentId!, '35');
             } finally {
               await allow(true);

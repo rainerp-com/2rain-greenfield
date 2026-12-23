@@ -168,6 +168,31 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a part taken is billed at the price of that part, never the whole line",
           "expected": "4 of 10 at 5.00 is not billed 20.00"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a refused press counts the lines that wait on their draft",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button added to an existing order type",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button drafted by the assistant",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button published without a line total",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "the bill is not the quantity taken times the price"
         }
       ]
     },
@@ -340,6 +365,11 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "after an edited line the words say what is billed and what is still to bill",
           "expected": "the words after an edit are not what is billed and still to bill"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a refused press counts the lines that wait on their draft",
+          "expected": "a line that waits on its draft is said to be still to bill"
         }
       ]
     },
@@ -529,6 +559,31 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a person who may not read bills is not told a bill number",
           "expected": "openItem.totalChanged"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a refused press counts the lines that wait on their draft",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button added to an existing order type",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button drafted by the assistant",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a discount is said before and after a press of a button published without a line total",
+          "expected": "the bill is not the quantity taken times the price"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a bill typed by hand is named before Confirm and by the press",
+          "expected": "the bill is not the quantity taken times the price"
         }
       ]
     },
@@ -545,7 +600,7 @@
         {
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a bill typed by hand is named before Confirm and by the press",
-          "expected": "the typed bills were not named by the press"
+          "expected": "the typed bill was not named by the press"
         }
       ]
     },
