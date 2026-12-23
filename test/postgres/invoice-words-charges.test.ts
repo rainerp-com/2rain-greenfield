@@ -75,7 +75,7 @@ test(
           },
         );
         assert.deepEqual(
-          (again.capabilityResult as unknown as { notes: string[] }).notes,
+          (again.capabilityResult as { notes: string[] } | undefined)?.notes,
           [
             'Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: “First week”. Read the new words, and type yours again if they still fit.',
           ],

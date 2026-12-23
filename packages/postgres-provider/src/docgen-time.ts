@@ -960,13 +960,18 @@ export async function executeBillTime(
           );
         }
       }
-      // INVOICE-WORDS-1: the withdrawn line of the same time entries.
-      // The words of a time line state its hours, rate and days, so
-      // comparing them is enough.
-      const replacedBy = (supplyKey: string): ReplacedLine | undefined => {
-        const row = undecided.find(
-          (x) => x.supply_key === supplyKey && withdraw.includes(x.line_id),
-        );
+      // INVOICE-WORDS-1: the withdrawn line of the same time entries, else the
+      // one whose time the new line bills too (more was clocked since): that is
+      // another line, drafted anew. The words of a time line state its hours,
+      // rate and days, so comparing them is enough.
+      const replacedBy = (
+        line: (typeof lines)[number],
+      ): ReplacedLine | undefined => {
+        const gone = undecided.filter((x) => withdraw.includes(x.line_id));
+        const same = gone.find((x) => x.supply_key === line.supplyKey);
+        const row =
+          same ??
+          gone.find((x) => billedBy(x).some(([id]) => id in line.entries));
         return (
           row && {
             lineId: row.line_id,
@@ -975,7 +980,7 @@ export async function executeBillTime(
               recordId: sourceId,
               revision: expectedRevision,
             },
-            bills: 'same',
+            bills: same ? 'same' : 'another',
           }
         );
       };
@@ -993,7 +998,7 @@ export async function executeBillTime(
           ...(time.role && { roleId: time.role.roleId }),
           ...(taxCode != null && { taxCode }),
           cells: [{ fieldId: time.describeFieldId, value: line.text }],
-          replaces: replacedBy(line.supplyKey),
+          replaces: replacedBy(line),
         })),
         withdraw,
         claims,
