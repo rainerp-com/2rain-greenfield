@@ -698,7 +698,7 @@ export async function renderCustomizeScreen(
   actor?: TrustedRequestContext,
 ): Promise<CustomizeScreenResponse> {
   const page = renderPage.bind(null, stylesheetHref);
-  const drafted = renderDraft.bind(null, page, !!service.approve);
+  const drafted = renderDraft.bind(null, page, !service.review);
   const failure = renderFailure.bind(null, page);
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const loadTargets = () => service.targets(actor);
@@ -4256,7 +4256,7 @@ export function patchFromForm(
 
 function renderDraft(
   page: RenderPage,
-  /** SIGNIN-PAGE-1: false where no Approve exists. */
+  /** SIGNIN-PAGE-1: false where a change is sent for review instead. */
   approves: boolean,
   outcome: DraftOutcome,
   preview = '',
