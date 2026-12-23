@@ -1671,15 +1671,28 @@ async function applyDdlElement(
         targetEntity.physicalTableName,
         // The order ALTER TABLE takes them in: the source, then the target.
         [source.physicalTableName, targetEntity.physicalTableName],
-        () =>
-          client.query(
-            `ALTER TABLE north_star_module.${quoted(source.physicalTableName)}
-           ADD CONSTRAINT ${quoted(relation.foreignKey.physicalName)}
-           FOREIGN KEY (${relation.foreignKey.sourceColumns.map(quoted).join(', ')})
-           REFERENCES north_star_module.${quoted(targetEntity.physicalTableName)}
-           (${relation.foreignKey.targetColumns.map(quoted).join(', ')})
-           ON DELETE RESTRICT ON UPDATE RESTRICT`,
-          ),
+        () => {
+          const add = () =>
+            client.query(
+              `ALTER TABLE north_star_module.${quoted(source.physicalTableName)}
+             ADD CONSTRAINT ${quoted(relation.foreignKey.physicalName)}
+             FOREIGN KEY (${relation.foreignKey.sourceColumns.map(quoted).join(', ')})
+             REFERENCES north_star_module.${quoted(targetEntity.physicalTableName)}
+             (${relation.foreignKey.targetColumns.map(quoted).join(', ')})
+             ON DELETE RESTRICT ON UPDATE RESTRICT`,
+            );
+          return readByMaterializer(source) && !readByMaterializer(targetEntity)
+            ? withLinksProbed(
+                client,
+                [source.physicalTableName, relation.foreignKey.sourceColumns],
+                [
+                  targetEntity.physicalTableName,
+                  relation.foreignKey.targetColumns,
+                ],
+                add,
+              )
+            : add();
+        },
       );
       return;
     }
@@ -2364,7 +2377,7 @@ async function createManagedTable(
       );
     }
   }
-  if (entity.factStorage || entity.legalEntity || entity.legalEntityMaster) {
+  if (readByMaterializer(entity)) {
     await ensureMaterializerSelectPolicy(client, entity.physicalTableName);
   }
   if (postedStockProjection || receivedProjection || shippedProjection) {
@@ -2658,6 +2671,49 @@ async function ensureFactReservationTrigger(
       );
     },
   );
+}
+
+/** Whether the storage login reads this table's rows, of the tenant in scope. */
+const readByMaterializer = (entity: StorageEntityTarget): boolean =>
+  Boolean(entity.factStorage || entity.legalEntity || entity.legalEntityMaster);
+
+/**
+ * MAKE-STOCK-1: a link added later from a type kept per company to one that is
+ * not. PostgreSQL checks the stored rows as the storage login, which reads the
+ * first table and nothing of the second, so any stored link looked broken and
+ * the change could not go live. The definer probe asks the same question of
+ * every row, under the locks the caller holds, and refuses as PostgreSQL does;
+ * then the tenant scope is off for this one statement.
+ */
+async function withLinksProbed(
+  client: PoolClient,
+  source: readonly [table: string, columns: readonly string[]],
+  target: readonly [table: string, columns: readonly string[]],
+  add: () => Promise<unknown>,
+): Promise<void> {
+  const probe = await client.query<{ unmatched: boolean }>(
+    'SELECT north_star_internal.module_links_unmatched($1,$2,$3,$4) AS unmatched',
+    [...source, ...target],
+  );
+  if (probe.rows[0]?.unmatched !== false)
+    throw failure(
+      'LINK_TARGET_MISSING',
+      `a stored link of ${source[0]} names a record that ${target[0]} does not hold`,
+    );
+  const scope = await client.query<{ tenant: string; environment: string }>(
+    `SELECT current_setting('north_star.tenant_id', true) AS tenant,
+            current_setting('north_star.environment_id', true) AS environment`,
+  );
+  const { tenant, environment } = scope.rows[0]!;
+  const scoped = (values: readonly string[]) =>
+    client.query(
+      `SELECT set_config('north_star.tenant_id', $1, true),
+              set_config('north_star.environment_id', $2, true)`,
+      [...values],
+    );
+  await scoped(['', '']);
+  await add();
+  await scoped([tenant, environment]);
 }
 
 async function ensureMaterializerSelectPolicy(

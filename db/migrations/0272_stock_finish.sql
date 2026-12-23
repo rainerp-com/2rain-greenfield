@@ -810,3 +810,23 @@ REVOKE ALL ON FUNCTION north_star_internal.stock_finish_review(text,uuid,uuid,uu
   north_star_internal.stock_finish_standing(uuid,text,uuid,uuid) FROM PUBLIC,north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.stock_finish_review(text,uuid,uuid,uuid,uuid,uuid,uuid,numeric,timestamptz),
   north_star_internal.stock_finish_standing(uuid,text,uuid,uuid) TO north_star_module_runtime;
+
+-- ---- A link added later ----------------------------------------------------
+
+-- A link added to a record type that is kept per company, to one that is not (an item), could never go live: adding its
+-- foreign key reads both tables as the storage login, which sees the rows of the first and none of the second. This asks
+-- the same question over every row, for every tenant, and answers one boolean; the caller holds both tables' locks.
+CREATE FUNCTION north_star_internal.module_links_unmatched(source text,source_columns text[],target text,target_columns text[])
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET row_security=off AS $$
+DECLARE unmatched boolean; BEGIN
+  IF source IS NULL OR target IS NULL OR cardinality(source_columns) IS DISTINCT FROM cardinality(target_columns) OR coalesce(cardinality(source_columns),0)=0
+    OR array_position(source_columns,NULL) IS NOT NULL OR array_position(target_columns,NULL) IS NOT NULL
+    OR (SELECT count(*) FROM pg_catalog.pg_class r JOIN pg_catalog.pg_namespace n ON n.oid=r.relnamespace
+      WHERE n.nspname='north_star_module' AND r.relname IN (source,target) AND r.relkind IN ('r','p'))<>(CASE WHEN source=target THEN 1 ELSE 2 END)
+    THEN RAISE EXCEPTION 'module.unknownTable'; END IF;
+  EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I s WHERE %s AND NOT EXISTS (SELECT FROM north_star_module.%I t WHERE %s))',source,
+    (SELECT string_agg(format('s.%I IS NOT NULL',c),' AND ' ORDER BY n) FROM unnest(source_columns) WITH ORDINALITY x(c,n)),target,
+    (SELECT string_agg(format('t.%I=s.%I',b,a),' AND ' ORDER BY n) FROM unnest(source_columns,target_columns) WITH ORDINALITY x(a,b,n))) INTO unmatched;
+  RETURN unmatched; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.module_links_unmatched(text,text[],text,text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.module_links_unmatched(text,text[],text,text[]) TO north_star_module_materializer;
