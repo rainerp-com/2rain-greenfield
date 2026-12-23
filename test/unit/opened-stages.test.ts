@@ -18,6 +18,7 @@ import {
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
   DRAFT_CUSTOMIZATION_TOOL,
   draftPatchFromRequest,
+  editStageTargets,
 } from '../../packages/customization/src/index.js';
 import {
   compileOpenItems,
@@ -225,6 +226,75 @@ for (const c of cases)
       sentence,
     );
   });
+
+test('a stage the owner locked is not opened for editing, whichever is said first, and the compiler says why', () => {
+  const type = at('entity.custom_contracts');
+  const lines = {
+    kind: 'addLineTable',
+    entity: type,
+    label: 'Lines',
+    fields: [{ label: 'Work', type: 'text', required: true }],
+  };
+  const record = {
+    kind: 'addRecordType',
+    label: 'Contracts',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  };
+  const stages = (locked: boolean) => ({
+    kind: 'declareLifecycle',
+    entity: type,
+    initial: 'Draft',
+    states: [
+      { label: 'Draft' },
+      { label: 'Agreed', ...(locked && { locked }) },
+      { label: 'Closed', role: 'success' },
+    ],
+    transitions: [
+      { label: 'Agree', from: 'Draft', to: 'Agreed' },
+      { label: 'Revise', from: 'Agreed', to: 'Draft' },
+      { label: 'Close', from: 'Agreed', to: 'Closed' },
+    ],
+  });
+  const sentence =
+    'Contracts is set to be never edited while it is “Agreed”, so it cannot also be opened for editing there: take one of the two away.';
+  const locked = applied(app, record, lines, stages(true));
+  assert.equal(openedStagesProblem(locked), null);
+  assert.ok(said(locked, open(type, 'Agreed')).includes(sentence));
+  assert.ok(
+    !editStageTargets(normalized(locked)).some((t) =>
+      t.stages.includes('Agreed'),
+    ),
+    'the form offers a stage it then refuses',
+  );
+  // Opened first, then locked in the definition: no form locks a stage later.
+  const opened = structuredClone(
+    applied(app, record, lines, stages(false), open(type, 'Agreed')),
+  );
+  assert.equal(openedStagesProblem(opened), null);
+  const machine = (opened.stateMachines as Row[]).find(
+    (m) => (m.entity as Row).targetId === type,
+  )!;
+  (machine.states as Row[]).find((s) => s.label === 'Agreed')!.editing =
+    'locked';
+  assert.equal(
+    said(opened, {
+      kind: 'addField',
+      entity: type,
+      field: { label: 'Remark', type: 'text' },
+    }),
+    sentence,
+  );
+  const compiled = compileOpenItems(
+    opened,
+    customPermissionBindings(opened),
+  ) as unknown as { diagnostics?: readonly { rule?: string }[] };
+  assert.equal(
+    compiled.diagnostics?.[0]?.rule,
+    sentence,
+    'the compiler names another cause',
+  );
+});
 
 test('taking the one away lets the other in; a document the customer only reads settles nothing', () => {
   const off = applied(quote, approval, { ...approval, required: false });

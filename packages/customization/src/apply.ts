@@ -358,7 +358,8 @@ export function applyCustomizationPatches(
       });
     // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a
     // customer's signature or decision added after its stages were opened.
-    const settled = openedStagesProblem(authored);
+    // Asked of the change being saved, not of a recorded one.
+    const settled = recorded ? null : openedStagesProblem(authored);
     if (settled)
       return Object.freeze({
         status: 'refused' as const,

@@ -4,10 +4,11 @@
  * approved, posted, or signed or decided by a customer is never edited
  * afterwards, a line of the record as little as the record itself, so a type
  * with opened stages has none of the four, on itself or on its lines,
- * whichever was designed first. Asked where a change is composed and by the
- * compiler.
+ * whichever was designed first. A stage the owner locked (BOOKED-STAGES-1) is
+ * not opened either. Asked where a change is composed and by the compiler.
  */
 import { guardRefusesState } from './document-posting.js';
+import { lockedStatesOf } from './locked-stages.js';
 
 type Json = Record<string, unknown>;
 const rows = (source: unknown, key: string): Json[] => {
@@ -166,12 +167,21 @@ export function openedStagesProblem(
         ...(opening?.stateIds ?? []),
       ]),
     ];
+    const label = labelOf(revision, entityId);
+    const named = (stateIds: readonly string[]) =>
+      rows(machine, 'states')
+        .filter((s) => stateIds.includes(String(s.stateId)))
+        .map((s) => `“${String(s.label)}”`);
+    const locked = lockedStatesOf(machine);
+    const both = opened.filter((state) => locked.includes(state));
+    if (both.length)
+      return {
+        subject: entityId,
+        rule: `${label} is set to be never edited while it is ${named(both).join(' or ')}, so it cannot also be opened for editing there: take one of the two away.`,
+      };
     const settled = opened.length && settledBy(revision, entityId, lines);
     if (!settled) continue;
-    const label = labelOf(revision, entityId);
-    const stages = rows(machine, 'states')
-      .filter((s) => opened.includes(String(s.stateId)))
-      .map((s) => `“${String(s.label)}”`);
+    const stages = named(opened);
     return {
       subject: entityId,
       rule: `What was approved, posted, signed or decided is never edited afterwards, so ${label} cannot have both editing while it is ${stages.join(' or ')} and ${settled}: take one of the two away.`,
