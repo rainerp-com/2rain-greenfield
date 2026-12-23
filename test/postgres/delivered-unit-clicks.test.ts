@@ -47,6 +47,7 @@ test('the owner clicks the step together, and a person delivers and collects a u
             itemLink: 'Stock item',
             homeLink: 'Available at',
             outLink: 'Out at',
+            lateDays: 3,
           },
         ),
         { kind: 'changeSet', patches: jobTypes() },
@@ -141,9 +142,31 @@ test('the owner clicks the step together, and a person delivers and collects a u
       assert.match(out, /Stock: 1 EA of .+ moves from .+ to .+\./u);
       assert.deepEqual(await u.sides(s), [1, 0], 'the review moved it');
       assert.equal((await u.booked(v.bookingId)).state, 'confirmed');
+      // The driver presses it later than it left: the page takes the real time.
+      const next = Math.floor(Date.now() / 60_000 + 1) * 60_000;
+      await page.waitForTimeout(next - Date.now() + 1_500);
+      const left = u.local(0);
+      await page.locator('input[name="bookingWhen"]').fill(left);
+      await page
+        .locator('input[name="bookingWhenNote"]')
+        .fill('Pressed back at the office');
+      const stated = await press('Use this time');
+      assert.ok(stated.includes(`at ${left.slice(11)}`), stated.slice(0, 2500));
+      assert.deepEqual(await u.sides(s), [1, 0], 'the time alone moved it');
       await press(/^\s*Confirm/u);
       assert.deepEqual(await u.sides(s), [0, 1]);
       assert.equal((await u.booked(v.bookingId)).state, 'inUse');
+      const { rows: times } = await admin.query(
+        `SELECT DISTINCT to_char(h.effective_at AT TIME ZONE c.time_zone,'YYYY-MM-DD"T"HH24:MI') AS hire,
+                to_char(m.effective_at AT TIME ZONE c.time_zone,'YYYY-MM-DD"T"HH24:MI') AS stock
+           FROM platform.booking_history h
+           JOIN platform.inventory_document_grants g ON g.reviewed#>>'{custody,bookingId}'=h.booking_id::text
+           JOIN platform.inventory_movement_facts m ON (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(g.tenant_id,g.environment_id,g.company_id,g.transaction_id)
+           CROSS JOIN platform.inventory_tenant_calendars c
+          WHERE h.booking_id=$1 AND h.after_fact->>'state'='inUse'`,
+        [v.bookingId],
+      );
+      assert.deepEqual(times, [{ hire: left, stock: left }]);
 
       const back = await finish('pickup');
       assert.match(back, /Stock: 1 EA of .+ moves from .+ to .+\./u);
