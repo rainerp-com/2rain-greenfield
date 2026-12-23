@@ -5,7 +5,7 @@
 --   a void, with nothing drafted for the record since (a later Generate, by
 --   "Bill this again" or on the record itself, ends the hold).
 -- drafts: the record's charges that stand on a draft, each with the revision
---   it was written at, and every line Billing or another supplier wrote onto
+--   it was written at, its cents and when it was drafted, and every line Billing or another supplier wrote onto
 --   that draft, so that a line a person added is told apart.
 -- One company the viewer may read, at most 50 records, as the page it serves.
 CREATE FUNCTION platform.billing_page_facts(company uuid, entity text, records uuid[])
@@ -18,7 +18,7 @@ DECLARE
   IF records IS NULL OR cardinality(records) > 50 THEN RAISE EXCEPTION 'BILLING_PAGE_FACTS_INVALID'; END IF;
   RETURN QUERY WITH asked AS (SELECT DISTINCT u AS id FROM unnest(records) u),
   charged AS (
-    SELECT cs.service_record AS id, s.item_id, s.line_id, s.line_revision, s.issued_at, s.released_at,
+    SELECT cs.service_record AS id, cs.created_at AS drafted_at, l.cents, s.item_id, s.line_id, s.line_revision, s.issued_at, s.released_at,
            max(cs.created_at) OVER (PARTITION BY cs.service_record) AS last_drafted
       FROM platform.billing_charge_sets cs
       JOIN platform.billing_charge_lines l USING (tenant_id, environment_id, charge_set_id)
@@ -33,7 +33,7 @@ DECLARE
             WHERE (n.tenant_id, n.environment_id, n.legal_entity_id, n.record_id) = (t, e, company, c.item_id) LIMIT 1)) AS fact
         FROM charged c WHERE c.id = a.id AND c.issued_at IS NOT NULL AND c.released_at > c.last_drafted
        GROUP BY c.item_id) v), '[]'::jsonb),
-    coalesce((SELECT jsonb_agg(jsonb_build_object('documentId', c.item_id, 'lineId', c.line_id, 'lineRevision', c.line_revision,
+    coalesce((SELECT jsonb_agg(jsonb_build_object('documentId', c.item_id, 'lineId', c.line_id, 'lineRevision', c.line_revision, 'madeAt', c.drafted_at, 'cents', c.cents::text,
         'supplied', (SELECT jsonb_agg(o.line_id) FROM platform.open_item_supplied_lines o
           WHERE (o.tenant_id, o.environment_id, o.item_id) = (t, e, c.item_id))) ORDER BY c.item_id, c.line_id)
         FROM charged c WHERE c.id = a.id AND c.issued_at IS NULL AND c.released_at IS NULL), '[]'::jsonb)

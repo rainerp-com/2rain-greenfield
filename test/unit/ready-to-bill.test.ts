@@ -10,6 +10,10 @@ import {
   type ReadyRow,
 } from '../../apps/web/src/ready-to-bill.js';
 import { renderReadyPage } from '../../apps/web/src/surface-runtime.js';
+import {
+  isChargeStopped,
+  refuseStoppedCharge,
+} from '../../packages/postgres-provider/src/billing-generate.js';
 import type {
   ChargeSoFar,
   DueNow,
@@ -26,7 +30,9 @@ const charge = (unbilled: string, due: Partial<DueNow> = {}): ChargeSoFar => ({
   atEnd: null,
   due: {
     customerId: 'c',
-    since: '2026-05-19T19:00:00.000Z',
+    since: '2026-05-20T01:30:00.000Z',
+    zone: 'America/Edmonton',
+    drafts: [],
     why: ['The price was reached.'],
     hold: null,
     touched: null,
@@ -71,31 +77,37 @@ test('one page’s press for one record is one request', () => {
   );
 });
 
+const row = (recordId: string, value: ChargeSoFar): ReadyRow => ({
+  recordId,
+  revision: 1,
+  name: `<b>${recordId}</b>`,
+  customer: 'Customer A',
+  charge: value,
+});
+const pageOf = (rows: readonly ReadyRow[], rest = false) => ({
+  rows,
+  page: 1,
+  from: 0,
+  total: 40,
+  rest,
+});
+const links = {
+  record: (id: string) => `/r/${id}`,
+  at: (n: number, rest: readonly string[] = []) =>
+    `/p/${String(n)}/${rest.join(',')}`,
+  draft: (entityId: string, id: string) => `/d/${entityId}/${id}`,
+  list: '/list',
+};
+const LATER = 'The records on this page take too long to work out together.';
+
 test('held records and changed drafts stand apart, and what was not looked at is said', () => {
-  const row = (recordId: string, value: ChargeSoFar): ReadyRow => ({
-    recordId,
-    revision: 1,
-    name: `<b>${recordId}</b>`,
-    customer: 'Customer A',
-    charge: value,
-  });
-  const page = {
-    rows: [
-      row('one', charge('1000.00')),
-      row('two', charge('500.00', { hold: 'Invoice 7 was voided.' })),
-      row('three', charge('500.00', { touched: 'A person changed it.' })),
-      row('four', charge('0.00')),
-      row('five', { status: 'refused', reason: 'No price is published.' }),
-    ],
-    page: 1,
-    from: 0,
-    total: 40,
-  };
-  const links = {
-    record: (id: string) => `/r/${id}`,
-    at: (n: number) => `/p/${String(n)}`,
-    list: '/list',
-  };
+  const page = pageOf([
+    row('one', charge('1000.00')),
+    row('two', charge('500.00', { hold: 'Invoice 7 was voided.' })),
+    row('three', charge('500.00', { touched: 'A person changed it.' })),
+    row('four', charge('0.00')),
+    row('five', { status: 'refused', reason: 'No price is published.' }),
+  ]);
   const html = renderReadyPage('Orders', page, links, true);
   assert.match(html, /looked at records 1 to 5 of 40/u);
   assert.match(html, /35 not looked at yet/u);
@@ -107,4 +119,91 @@ test('held records and changed drafts stand apart, and what was not looked at is
   assert.match(html, /All rows here: CAD 1,000\.00\./u);
   const reader = renderReadyPage('Orders', page, links, false);
   assert.doesNotMatch(reader, /<form|<button|checkbox/u);
+});
+
+test('only what is known to be due is counted; what is not known is said apart', () => {
+  const later = { status: 'refused', reason: LATER, kind: 'later' } as const;
+  const html = renderReadyPage(
+    'Orders',
+    pageOf([
+      row('one', charge('1000.00')),
+      row('two', { status: 'refused', reason: 'No price is published.' }),
+      row('three', later),
+      row('four', later),
+      row('five', {
+        status: 'refused',
+        reason: 'It is a quote.',
+        kind: 'stopped',
+      }),
+    ]),
+    links,
+    true,
+  );
+  assert.match(
+    html,
+    /Something is due now on 1 of them\./u,
+    'an unknown charge is called due',
+  );
+  assert.match(html, /3 could not be worked out here: open them/u);
+  assert.match(html, /1 may not be charged as they stand now\./u);
+  // The next look begins with the rows left over, and only with those.
+  assert.match(html, /href="\/p\/1\/three,four">Work out the rest: 2</u);
+  assert.match(html, /aria-label="Not charged now"[\s\S]*It is a quote\./u);
+  assert.match(html, /Archived records are left out\./u);
+  const rest = renderReadyPage(
+    'Orders',
+    pageOf([row('three', charge('5.00')), row('four', charge('0.00'))], true),
+    links,
+    true,
+  );
+  assert.match(
+    rest,
+    /only at the 2 left over before\. Something is due now on 1/u,
+  );
+  assert.match(rest, /Look at the whole page again/u);
+  assert.doesNotMatch(rest, /Work out the rest|not looked at yet/u);
+});
+
+test('a row names the draft that stands already, and its day in the business’s own zone', () => {
+  const html = renderReadyPage(
+    'Orders',
+    pageOf([
+      row(
+        'one',
+        charge('1000.00', {
+          drafts: [
+            {
+              entityId: 'invoice',
+              documentId: 'draft',
+              // Still 19 May where the business counts its days.
+              madeAt: '2026-05-20T02:00:00.000Z',
+              cents: '90000',
+            },
+          ],
+        }),
+      ),
+    ]),
+    links,
+    true,
+  );
+  assert.match(
+    html,
+    /<a href="\/d\/invoice\/draft">draft invoice of CAD 900\.00 made on 19 May<\/a> stands already/u,
+  );
+  assert.match(html, /data-label="Due since">19 May, 19:30</u);
+});
+
+test('one question decides whether a record may be charged at all', async () => {
+  const reads = { recordId: 'a' } as Parameters<typeof refuseStoppedCharge>[0];
+  await refuseStoppedCharge(reads, []);
+  await assert.rejects(
+    refuseStoppedCharge(reads, [
+      () => Promise.resolve(null),
+      (o) => Promise.resolve(`${o.recordId} is a quote.`),
+    ]),
+    (error: Error) =>
+      isChargeStopped(error) &&
+      error.message === 'Nothing was drafted. a is a quote.',
+  );
+  assert.ok(!isChargeStopped(new Error('other')));
 });

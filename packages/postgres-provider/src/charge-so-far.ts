@@ -28,6 +28,7 @@ import { nextDueWords } from '../../customization/src/rate-price-words.js';
 import {
   bindingRefusal,
   chargeGroup,
+  isChargeStopped,
   MOST_PERIODS,
   pressedOnList,
   untilNothingIsDue,
@@ -155,10 +156,10 @@ function ruleReads(
   ];
 }
 
-const refusedCell = (reason: string): ChargeSoFar => ({
-  status: 'refused',
-  reason,
-});
+const refusedCell = (
+  reason: string,
+  kind?: 'later' | 'stopped',
+): ChargeSoFar => ({ status: 'refused', reason, ...(kind && { kind }) });
 
 /** A row's reason, in words a person can read; never an internal message. */
 function reasonOf(error: unknown, rule: string | null): string {
@@ -201,6 +202,8 @@ function whyDue(period: DraftedPeriod): string[] {
 }
 
 class TooManyPeriodsError extends Error {}
+/** The page's own bound was used up, not the record's. */
+class LaterError extends TooManyPeriodsError {}
 
 /** The bounded work of one page: `row()` counts one row's periods. */
 function pageWork(now: () => number) {
@@ -217,7 +220,7 @@ function pageWork(now: () => number) {
         async admit() {
           await nextTurn();
           if (now() > until)
-            throw new TooManyPeriodsError(
+            throw new LaterError(
               'The records on this page take too long to work out together. Open this record to see its charge.',
             );
         },
@@ -236,7 +239,7 @@ function pageWork(now: () => number) {
               await before;
             }
             if (shared === 0)
-              throw new TooManyPeriodsError(
+              throw new LaterError(
                 'The records on this page have too many billing periods not billed yet to work out together. Open this record to see its charge.',
               );
             shared -= 1;
@@ -475,6 +478,11 @@ export function chargesSoFar(
           ...charge,
           due: {
             ...fact,
+            drafts: fact.drafts.map((draft) => ({
+              ...draft,
+              entityId: found.drafts.documentEntityId,
+            })),
+            zone: group[0]!.b.agreedInterval!.zone,
             customerId: first.customerId,
             since:
               billed.flatMap((period) => dueSince(period) ?? []).sort()[0] ??
@@ -490,7 +498,16 @@ export function chargesSoFar(
           error instanceof ReadSnapshotScopeError
         )
           throw error;
-        return refusedCell(reasonOf(error, rule));
+        return refusedCell(
+          reasonOf(error, rule),
+          !input.due
+            ? undefined
+            : error instanceof LaterError
+              ? 'later'
+              : isChargeStopped(error)
+                ? 'stopped'
+                : undefined,
+        );
       } finally {
         row.done();
       }

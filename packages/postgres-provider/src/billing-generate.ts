@@ -456,6 +456,31 @@ export interface ChargeReviewReads {
 }
 
 /**
+ * Whether a record as it stands now may be charged at all: the first sentence
+ * of these stops the review of its charges, so Generate, its preview, the
+ * charge so far, "Ready to bill" and its press all get the same answer. No
+ * rule of today says so; a design whose stages do adds its own here.
+ */
+const CHARGE_STOPS: readonly ((
+  o: ChargeReviewReads,
+) => Promise<string | null>)[] = [];
+const stoppedCharges = new WeakSet<object>();
+export const isChargeStopped = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && stoppedCharges.has(error);
+export async function refuseStoppedCharge(
+  o: ChargeReviewReads,
+  stops = CHARGE_STOPS,
+): Promise<void> {
+  for (const stop of stops) {
+    const sentence = await stop(o);
+    if (sentence === null) continue;
+    const error = refusal(`Nothing was drafted. ${sentence}`);
+    stoppedCharges.add(error);
+    throw error;
+  }
+}
+
+/**
  * One binding's charges against its own coverage; writes nothing. Generate
  * drafts exactly what this returns, and RUNNING-CHARGE-2 shows it: there is
  * one review and no second formula.
@@ -485,6 +510,7 @@ export async function reviewChargeBinding(
     draftedPlans,
   } = o;
   const item = issued.item;
+  await refuseStoppedCharge(o);
   // Fix 6: coverage under a plan this Generate does not draft would
   // be billed again by the plan that replaced it.
   const unknown = unknownCoveragePlans(stored.livePlans, draftedPlans);

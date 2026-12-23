@@ -166,11 +166,14 @@ import {
   isDue,
   readReadyPage,
   READY_TO_BILL,
+  leftOver,
+  REST,
   type Due,
   type PressOutcome,
   type ReadyPage,
   type ReadyRow,
 } from './ready-to-bill.js';
+import { reading } from '../../../packages/canonical-model/src/billing-refusals.js';
 import {
   RUNNING_CHARGE_PAGE_LIMIT,
   type SurfaceList,
@@ -3931,11 +3934,13 @@ const readyPath = (
   surface: CompiledSurfaceDefinition,
   legalEntitySelection: readonly string[],
   page: number,
+  rest: readonly string[] = [],
 ) =>
-  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${READY_TO_BILL}=1${page > 1 ? `&page=${String(page)}` : ''}`;
+  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${READY_TO_BILL}=1${page > 1 ? `&page=${String(page)}` : ''}${rest.length ? `&${REST}=${rest.join(',')}` : ''}`;
 
-const readyAt = (instant: string | null) =>
-  instant === null ? '' : `${instant.slice(0, 16).replace('T', ' ')} UTC`;
+/** In the zone the reason beside it names its days in. */
+const readyAt = (due: Due['due']) =>
+  due?.since ? reading(due.zone, true)(due.since) : '';
 const readyTable = (heads: readonly string[], rows: readonly string[]) =>
   `<table><thead><tr>${heads.map((head) => `<th scope="col">${head}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
 /** A cell with its column's name, which a phone shows beside the value. */
@@ -3947,8 +3952,10 @@ export function renderReadyPage(
   page: ReadyPage,
   links: {
     readonly record: (recordId: string) => string;
-    readonly at: (page: number) => string;
+    readonly at: (page: number, rest?: readonly string[]) => string;
     readonly list: string;
+    /** A draft invoice's own page, when it has one. */
+    readonly draft: (entityId: string, documentId: string) => string | null;
   },
   mayBill: boolean,
   outcomes: readonly PressOutcome[] = [],
@@ -3956,6 +3963,17 @@ export function renderReadyPage(
   const due = page.rows.filter((row) => isDue(row.charge));
   const amount = (charge: Due) =>
     escapeHtml(`${charge.currency} ${moneyText(charge.unbilled)}`);
+  /** A draft that stands already: the amount can hold a part of it anew. */
+  const drafted = (charge: Due) =>
+    (charge.due?.drafts ?? [])
+      .map((draft) => {
+        const words = escapeHtml(
+          `draft invoice of ${charge.currency} ${moneyText(centsAmount(BigInt(draft.cents)))} made on ${reading(charge.due!.zone)(draft.madeAt)}`,
+        );
+        const href = links.draft(draft.entityId, draft.documentId);
+        return ` A ${href === null ? words : `<a href="${escapeHtml(href)}">${words}</a>`} stands already; what is out of date on it is replaced.`;
+      })
+      .join('');
   const cells = (row: ReadyRow, charge: Due, last: string) =>
     readyCell(
       'Record',
@@ -3963,12 +3981,17 @@ export function renderReadyPage(
     ) +
     readyCell('Customer', escapeHtml(row.customer)) +
     readyCell('Amount before tax', amount(charge)) +
-    readyCell('Why', escapeHtml(last)) +
-    readyCell('Due since', escapeHtml(readyAt(charge.due?.since ?? null)));
+    readyCell(
+      'Why',
+      escapeHtml(last) + (charge.due?.touched ? '' : drafted(charge)),
+    ) +
+    readyCell('Due since', escapeHtml(readyAt(charge.due)));
   const heads = ['Record', 'Customer', 'Amount before tax', 'Why', 'Due since'];
   const ready: string[] = [],
     held: string[] = [],
-    left: string[] = [];
+    left: string[] = [],
+    stopped: string[] = [],
+    unknown: string[] = [];
   const key = randomUUID();
   let cents = 0n;
   for (const row of due) {
@@ -3989,21 +4012,32 @@ export function renderReadyPage(
   }
   for (const row of page.rows)
     if (row.charge.status === 'refused')
-      left.push(
+      (row.charge.kind === 'stopped' ? stopped : unknown).push(
         `<tr>${readyCell('Record', `<a href="${escapeHtml(links.record(row.recordId))}">${escapeHtml(row.name)}</a>`)}${readyCell('Customer', escapeHtml(row.customer))}${readyCell('Amount before tax', 'No figure')}${readyCell('Why', escapeHtml(row.charge.reason))}${readyCell('Due since', '')}</tr>`,
       );
+  const later = leftOver(page);
   const to = page.from + page.rows.length;
   const currencies = new Set(due.map((row) => (row.charge as Due).currency));
   const looked = page.rows.length
-    ? `This page looked at records ${String(page.from + 1)} to ${String(to)} of ${String(page.total)}. Something is due now on ${String(ready.length + held.length + left.length)} of them.`
+    ? `${page.rest ? `This page looked only at the ${String(page.rows.length)} left over before.` : `This page looked at records ${String(page.from + 1)} to ${String(to)} of ${String(page.total)}. Archived records are left out.`} Something is due now on ${String(due.length)} of them.`
     : 'There is no record to look at.';
   const more = [
+    ...(later.length
+      ? [
+          `<a class="secondary-action" href="${escapeHtml(links.at(page.page, later))}">Work out the rest: ${String(later.length)}</a>`,
+        ]
+      : []),
+    ...(page.rest
+      ? [
+          `<a class="secondary-action" href="${escapeHtml(links.at(page.page))}">Look at the whole page again</a>`,
+        ]
+      : []),
     ...(page.page > 1
       ? [
           `<a class="secondary-action" href="${escapeHtml(links.at(page.page - 1))}">Look at the records before these</a>`,
         ]
       : []),
-    ...(to < page.total
+    ...(!page.rest && to < page.total
       ? [
           `<a class="secondary-action" href="${escapeHtml(links.at(page.page + 1))}">Look at the next records: ${String(page.total - to)} not looked at yet</a>`,
         ]
@@ -4021,7 +4055,7 @@ export function renderReadyPage(
           )
           .join('')}</ul></section>`
       : '') +
-    `<p>${looked}${left.length ? ' A record named under “Not billed from here” is one of them.' : ''}</p><p>${more}</p>` +
+    `<p>${looked}${unknown.length ? ` ${String(unknown.length)} could not be worked out here: open them${later.length ? ', or work out the rest' : ''}.` : ''}${stopped.length ? ` ${String(stopped.length)} may not be charged as they stand now.` : ''}</p><p>${more}</p>` +
     (ready.length
       ? section(
           'Due now',
@@ -4040,6 +4074,12 @@ export function renderReadyPage(
       : '') +
     (left.length
       ? section('Not billed from here', readyTable(heads, left))
+      : '') +
+    (unknown.length
+      ? section('Not worked out here', readyTable(heads, unknown))
+      : '') +
+    (stopped.length
+      ? section('Not charged now', readyTable(heads, stopped))
       : '') +
     `<p><a href="${escapeHtml(links.list)}">Back to ${escapeHtml(label)}</a></p>`
   );
@@ -4142,7 +4182,18 @@ async function readyToBill(
           detail
             ? surfaceHref(detail, recordId, false, context)
             : surfaceHref(selected, undefined, false, context),
-        at: (n) => readyPath(view, selected, [route.company], n),
+        at: (n, rest) => readyPath(view, selected, [route.company], n, rest),
+        draft: (entityId, documentId) => {
+          const surface = surfaces.find(
+            (s) =>
+              s.surfaceRole === 'record' &&
+              s.lifecycle === 'active' &&
+              surfaceSourceEntityId(view, s) === entityId,
+          );
+          return surface
+            ? surfaceHref(surface, documentId, false, context)
+            : null;
+        },
         list: surfaceHref(selected, undefined, false, context),
       },
       route.mayBill,

@@ -11,6 +11,11 @@ import {
 export interface PageFact {
   readonly hold: string | null;
   readonly touched: string | null;
+  readonly drafts: readonly {
+    readonly documentId: string;
+    readonly madeAt: string;
+    readonly cents: string;
+  }[];
 }
 
 /**
@@ -45,6 +50,8 @@ export async function billingPageFacts(
       lineId: string;
       lineRevision: number;
       supplied: string[];
+      madeAt: string;
+      cents: string;
     }[];
   }>('SELECT * FROM platform.billing_page_facts($1,$2,$3)', [
     page.company,
@@ -81,9 +88,21 @@ export async function billingPageFacts(
           )
         );
       });
+      const standing = new Map<string, PageFact['drafts'][number]>();
+      for (const d of drafts) {
+        const before = standing.get(d.documentId);
+        if (documents.get(d.documentId)?.archived === false)
+          standing.set(d.documentId, {
+            documentId: d.documentId,
+            madeAt:
+              before && before.madeAt < d.madeAt ? before.madeAt : d.madeAt,
+            cents: String(BigInt(before?.cents ?? '0') + BigInt(d.cents)),
+          });
+      }
       return [
         record,
         {
+          drafts: [...standing.values()],
           hold: last
             ? `Invoice ${last.number ?? 'without a number'} was voided on ${day(last.voidedAt)}, and it was not billed again since.`
             : removed

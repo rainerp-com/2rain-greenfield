@@ -184,6 +184,18 @@ export interface NextDue {
   readonly from: string | null;
 }
 
+interface Reached {
+  readonly quote: ReturnType<typeof quoteBillingCycle>;
+  readonly evidence: BillingQuoteEvidence;
+  readonly cycle: { readonly start: string; readonly end: string };
+}
+interface Waits {
+  /** Billed already, whole or up to an earlier end. */
+  readonly billed: boolean;
+  readonly quote: null;
+  readonly next: NextDue;
+}
+
 /** BILL-AT-CAP-1: the running period rated to its end, when its price can no
  * longer change; else when that would be. The calculation decides it, never a
  * day count. Null when nothing runs, or an earlier period is not settled:
@@ -219,28 +231,27 @@ function reachedPeriod(
   const charged = idle || asOf <= anchor ? [] : chargedTime(rated, reach);
   const periodsOf = (through: number, last: number | null) =>
     reachedPeriods(calendar, plan.schedule, charged, through, last);
-  const found = (running: ReturnType<typeof rate>) => ({ periodsOf, running });
+  const found = (running: Reached | Waits | null) => ({ periodsOf, running });
   if (asOf <= anchor || end <= asOf) return found(null);
   const ahead = periodsOf(reach, null);
   const at = ahead.findIndex((o) => asOf < o.fullEnd);
   if (at < 0 || settled < ahead[at]!.start) return found(null);
   return found(rate(ahead.slice(at)));
 
-  function rate(periods: ReturnType<typeof periodsOf>) {
+  function rate(periods: ReturnType<typeof periodsOf>): Reached | Waits | null {
     const start = iso(periods[0]!.start);
-    /** Billed already, whole or up to an earlier end. */
     const billed = settled > periods[0]!.start;
-    let reached = null;
+    let reached: Reached | null = null;
     // The rule's days can end inside a block: when the price of the whole
     // block is reached at once, it is billed at once.
     for (const period of periods) {
       const cycle = { start, end: iso(Math.min(period.fullEnd, end)) };
       const evidence = { ...rated, periodStart: start };
-      const waits = (from: string | null) =>
+      const waits = (from: string | null): Reached | Waits =>
         reached ?? {
           billed,
           quote: null,
-          next: { ...cycle, from } satisfies NextDue,
+          next: { ...cycle, from },
         };
       if (idle) return waits(null);
       try {

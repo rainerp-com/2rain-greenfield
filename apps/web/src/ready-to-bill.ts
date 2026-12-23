@@ -31,6 +31,8 @@ import { withheldListNames } from './withheld-names.js';
  */
 export const READY_TO_BILL = 'ready';
 export const PICK = 'bill_';
+/** The records a page before this one had no time left for. */
+export const REST = 'rest';
 const MOST = RUNNING_CHARGE_PAGE_LIMIT;
 
 export interface ReadyGateway {
@@ -59,7 +61,14 @@ export interface ReadyPage {
   readonly page: number;
   readonly from: number;
   readonly total: number;
+  /** Only the records an earlier look at this page had no time left for. */
+  readonly rest: boolean;
 }
+/** The rows this page did not get to: the next look begins with them. */
+export const leftOver = (page: ReadyPage): readonly string[] =>
+  page.rows.flatMap(({ recordId, charge }) =>
+    charge.status === 'refused' && charge.kind === 'later' ? [recordId] : [],
+  );
 
 /** One page of the record list with what is due on each record; null when the
  * person may not see the prices or the invoices. */
@@ -119,7 +128,9 @@ export async function readReadyPage(
     page = Math.ceil(total / list.pageSize);
     result = await readAt(page);
   }
-  const { records } = result;
+  const asked = new Set(input.url.searchParams.get(REST)?.split(','));
+  const rest = result.records.filter((r) => asked.has(r.recordId));
+  const records = rest.length ? rest : result.records;
   const read = await gateway.read(view, {
     quoteQueryId: input.quoteQueryId,
     records: records.map(({ recordId, revision }) => ({ recordId, revision })),
@@ -132,6 +143,7 @@ export async function readReadyPage(
     page,
     from: (page - 1) * list.pageSize,
     total,
+    rest: rest.length > 0,
     rows: records.flatMap((record) => {
       const charge = read.cells[record.recordId];
       return charge

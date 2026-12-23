@@ -34,7 +34,14 @@ export type ChargeSoFar =
       /** What "Ready to bill" says beside the amount, when it asked. */
       readonly due?: DueNow;
     }
-  | { readonly status: 'refused'; readonly reason: string };
+  | {
+      readonly status: 'refused';
+      readonly reason: string;
+      /** `later`: the page's time or periods were used up before this row.
+       * `stopped`: a record as it stands now is not charged at all. Absent:
+       * its charge cannot be worked out. */
+      readonly kind?: 'later' | 'stopped';
+    };
 
 /**
  * BILL-AT-CAP-1: the part not billed yet as something to bill now. A held
@@ -46,6 +53,15 @@ export interface DueNow {
   readonly customerId: string;
   /** Since when the oldest part is due; null when nothing is. */
   readonly since: string | null;
+  /** The zone the price rule counts its days in. */
+  readonly zone: string;
+  /** Drafts its charges stand on now, this record's part of each. */
+  readonly drafts: readonly {
+    readonly entityId: string;
+    readonly documentId: string;
+    readonly madeAt: string;
+    readonly cents: string;
+  }[];
   readonly why: readonly string[];
   readonly hold: string | null;
   readonly touched: string | null;
