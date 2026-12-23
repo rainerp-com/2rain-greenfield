@@ -667,6 +667,23 @@
           "expected": "an amount was told to a person who may not read the bill"
         }
       ]
+    },
+    {
+      "name": "return-credit-left-asked-of-the-wrong-bill",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "claim": "A true price reduction is never advised to be voided while the bill of the goods that came back has money left: the customer would lose it.",
+      "original": "                              : drafted.some(\n                                  (d) => d.lineId === line.lineId,\n                                )) &",
+      "replacement": "                              : line.lineId === c.invoiceLineId) &&",
+      "test": {
+        "files": ["test/postgres/return-credit-one-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a price reduction that filled its own bill stays",
+          "expected": "the page advises to void a true price reduction"
+        }
+      ]
     }
   ]
 }

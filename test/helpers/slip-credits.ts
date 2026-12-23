@@ -64,8 +64,9 @@ export async function slipCredits(
     if (quantity !== null) await w.changeCredit(id, { quantity, amount });
     return issued(id);
   };
-  /** 10 ordered at 5.00: 7 on slip 1 and CB-1, 3 (`rest`) on slip 2 and CB-2. */
-  const sold = async (name: string, rest = '3') => {
+  /** 10 ordered at 5.00: 7 (`start`) on slip 1 and CB-1, 3 (`rest`) on slip 2
+   * and CB-2. */
+  const sold = async (name: string, rest = '3', start = '7') => {
     const order = await w.order(name, [
       kit,
       '10',
@@ -74,7 +75,7 @@ export async function slipCredits(
     const line = order.lines[0]!;
     const take = (quantity: string) =>
       w.ship(order.id, { quantities: [{ lineId: line, quantity }] });
-    const slips = [await take('7')];
+    const slips = [await take(start)];
     const bills = [await w.billed(order.id)];
     slips.push(await take(rest));
     bills.push(await w.billed(order.id));

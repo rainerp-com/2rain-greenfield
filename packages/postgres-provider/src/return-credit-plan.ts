@@ -1346,6 +1346,7 @@ export async function planReturnCredit(
             .reduce((sum, g) => sum + (g.by === c ? g.cents : 0n), 0n);
           if (gave >= taken) continue;
           // Goods of its own invoice, or as many as that one can still name.
+          // Whether money is left to credit is asked of the goods' bills.
           const own = drafted.find((due) => due.lineId === c.invoiceLineId);
           const quantity =
             own?.quantity ??
@@ -1362,7 +1363,11 @@ export async function planReturnCredit(
                         unitsDecimal(quantity),
                         asked.some(
                           (line) =>
-                            line.lineId === c.invoiceLineId &&
+                            (own
+                              ? line.lineId === c.invoiceLineId
+                              : drafted.some(
+                                  (d) => d.lineId === line.lineId,
+                                )) &&
                             line.cents >
                               line.credits.reduce(
                                 (sum, one) => sum + one.cents,
