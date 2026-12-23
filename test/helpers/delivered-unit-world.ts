@@ -12,7 +12,11 @@ import {
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, type AgentWorld } from '../agent/agent-world.js';
 import { manager } from './booking-slot-ui-world.js';
-import { completeOp, pickupCompleteOp } from './delivered-unit-fixture.js';
+import {
+  completeOp,
+  dispatchCompleteOp,
+  pickupCompleteOp,
+} from './delivered-unit-fixture.js';
 
 export interface PreparedJob {
   readonly review: LinkedStepPreview;
@@ -21,9 +25,14 @@ export interface PreparedJob {
 }
 
 export function jobsWorld(world: AgentWorld, admin: pg.Pool) {
-  const job = async (type: 'delivery' | 'pickup', visit: string) => {
+  const operations = {
+    delivery: completeOp,
+    pickup: pickupCompleteOp,
+    dispatch: dispatchCompleteOp,
+  };
+  const job = async (type: keyof typeof operations, visit: string) => {
     const entity = `custom_${type}` as const;
-    const operationId = type === 'delivery' ? completeOp : pickupCompleteOp;
+    const operationId = operations[type];
     const { recordId } = await world.create(
       entity,
       { name: `${type} ${randomUUID().slice(0, 6)}` },

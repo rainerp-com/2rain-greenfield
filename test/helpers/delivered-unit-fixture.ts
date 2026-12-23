@@ -50,12 +50,52 @@ const deliveryPatches = (): CustomizationPatch[] =>
     },
   ] as CustomizationPatch[];
 
+/**
+ * A Dispatch, on a Visit whose lines also take stock: its Complete hands the
+ * unit over, prepares the slip of those lines and takes it, all in one press.
+ */
+export const dispatchId = 'northstar.app:entity.custom_dispatch';
+const dispatchVisit = 'northstar.app:relation.custom_dispatch_visit';
+export const dispatchCompleteOp =
+  'northstar.app:operation.custom_dispatch_action_complete';
+const MAKE_SLIP = 'northstar.app:operation.custom_visit_lines_stock_draft_take';
+const TAKE_SLIP = 'northstar.app:operation.custom_visit_lines_stock_slip_take';
+const dispatchPatches = (): CustomizationPatch[] =>
+  [
+    {
+      kind: 'addRecordType',
+      label: 'Dispatch',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text' }],
+    },
+    { kind: 'addLink', entity: dispatchId, label: 'Visit', target: visitId },
+    {
+      kind: 'declareLifecycle',
+      entity: dispatchId,
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Completed', role: 'success' }],
+      transitions: [{ from: 'Open', to: 'Completed', label: 'Complete' }],
+    },
+    ...[
+      { operation: handOverOp },
+      { operation: MAKE_SLIP },
+      { operation: TAKE_SLIP, madeBy: MAKE_SLIP },
+    ].map((step) => ({
+      kind: 'addLinkedStep',
+      entity: dispatchId,
+      action: 'Complete',
+      link: dispatchVisit,
+      ...step,
+    })),
+  ] as CustomizationPatch[];
+
 /** Both jobs and their steps, on any application with that booking. */
-export function withJobs(app: Authored): Authored {
+export function withJobs(app: Authored, dispatch = false): Authored {
   const result = applyCustomizationPatches(app, [
     ...deliveryPatches(),
     ...pickupPatches(),
     returnStep(),
+    ...(dispatch ? dispatchPatches() : []),
   ]);
   assert.equal(result.status, 'applied', JSON.stringify(result).slice(0, 900));
   const authored = result.authored as Authored;
@@ -63,5 +103,6 @@ export function withJobs(app: Authored): Authored {
   return authored;
 }
 
-export const deliveredUnitRelease = (app = unitStockDefinition()) =>
-  unitStockRelease(withJobs(app));
+/** The first test release: the Visit also takes parts on its own lines. */
+export const deliveredUnitRelease = () =>
+  unitStockRelease(withJobs(unitStockDefinition(true, false, true), true));

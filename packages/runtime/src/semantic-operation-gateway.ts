@@ -943,6 +943,16 @@ export interface LinkedStepReviewLine {
   /** DELIVER-UNIT-1: only for a unit that is stock; null when it left before
    * its role moved stock, so its return moves none. */
   readonly stock?: LinkedStepStock | null;
+  /** The stage or state in which the unit may not leave, and who has it there;
+   * a record this person may not read has no ID. */
+  readonly kept?: {
+    readonly fieldId: string;
+    readonly value: string;
+    readonly heldBy: readonly {
+      readonly entityId: string;
+      readonly recordId: string | null;
+    }[];
+  };
   /** The booking's own code for why it is refused, which has its sentence. */
   readonly engineCode?: string;
   /** The stock engine's own sentence, when the review ran the step. */
@@ -2254,25 +2264,7 @@ export class SemanticOperationGateway {
         continue;
       }
       if (line.heldBy) {
-        const heldBy = [];
-        for (const holder of line.heldBy) {
-          const own = readPinnedOperationCatalog(view).find(
-            (op) =>
-              op.lifecycle !== 'retired' &&
-              op.effect.kind === 'transitionStateEffect' &&
-              op.effect.entity.targetId === holder.entityId,
-          );
-          heldBy.push(
-            own &&
-              (await this.#mayReadLinkedMoveTarget(
-                view,
-                own.operationId,
-                company,
-              ))
-              ? holder
-              : { ...holder, recordId: null },
-          );
-        }
+        const heldBy = await this.#readableHolders(view, line.heldBy, company);
         withheld = true;
         lines.push({ ...line, heldBy });
         continue;
@@ -2291,6 +2283,31 @@ export class SemanticOperationGateway {
     };
   }
 
+  /** BOOKING-EDGES-1: who has a record, without the ID where this person may
+   * not read it. */
+  async #readableHolders(
+    view: IssuedRequestRuntimeView,
+    holders: NonNullable<LinkedMoveReviewLine['heldBy']>,
+    company: string,
+  ): Promise<NonNullable<LinkedMoveReviewLine['heldBy']>> {
+    const readable = [];
+    for (const holder of holders) {
+      const own = readPinnedOperationCatalog(view).find(
+        (op) =>
+          op.lifecycle !== 'retired' &&
+          op.effect.kind === 'transitionStateEffect' &&
+          op.effect.entity.targetId === holder.entityId,
+      );
+      readable.push(
+        own &&
+          (await this.#mayReadLinkedMoveTarget(view, own.operationId, company))
+          ? holder
+          : { ...holder, recordId: null },
+      );
+    }
+    return readable;
+  }
+
   /**
    * DELIVER-UNIT-1: handing over never comes to mean "may move stock" (ruling
    * K1, amendment C): the person needs the stock operation's own right too, or
@@ -2303,7 +2320,20 @@ export class SemanticOperationGateway {
   ): Promise<LinkedStepPreview> {
     let blocked = false;
     const lines: LinkedStepReviewLine[] = [];
-    for (const line of review.lines) {
+    for (const read of review.lines) {
+      const line = read.kept
+        ? {
+            ...read,
+            kept: {
+              ...read.kept,
+              heldBy: await this.#readableHolders(
+                view,
+                read.kept.heldBy,
+                company,
+              ),
+            },
+          }
+        : read;
       const may =
         !line.stock ||
         (await this.previewTaskEligibility(
@@ -2323,10 +2353,12 @@ export class SemanticOperationGateway {
             },
       );
     }
-    if (!blocked) return review;
     const { linkedSteps, ...told } = review;
-    void linkedSteps;
-    return { ...told, lines };
+    return {
+      ...told,
+      lines,
+      ...(linkedSteps && !blocked ? { linkedSteps } : {}),
+    };
   }
 
   /** Amendment 5: the viewer's read of B, as the by-hand read-back's. */

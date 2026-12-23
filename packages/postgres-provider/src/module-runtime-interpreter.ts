@@ -2673,13 +2673,11 @@ export class PostgresModuleRuntimeInterpreter
       : null;
     // DELIVER-UNIT-1: what the stock kernel compares its release with, asked
     // before the transaction, and only when a step's unit is stock.
-    const stockHash =
+    const stockRelease =
       linkedPlan?.steps.some(
         ({ compiled }) => stepStockOperation(request.view, compiled) !== null,
-      ) && this.#linkedSteps?.storageTargetHash
-        ? await this.#linkedSteps.storageTargetHash(
-            request.view.release.releaseId,
-          )
+      ) && this.#linkedSteps?.stockRelease
+        ? await this.#linkedSteps.stockRelease(request.view.release.releaseId)
         : null;
     // STEPS-1 (c): the gateway runs the engine actions in the transaction of
     // the whole list. Without one they would be left out in silence.
@@ -3509,7 +3507,7 @@ export class PostgresModuleRuntimeInterpreter
                     actor,
                     policyVersion,
                     underModule,
-                    stockHash === null
+                    stockRelease === null
                       ? null
                       : {
                           release: {
@@ -3518,8 +3516,7 @@ export class PostgresModuleRuntimeInterpreter
                             releaseId: request.view.release.releaseId,
                             releaseContentHash:
                               request.view.release.contentHash,
-                            storage: currentStorage,
-                            storageTargetContentHash: stockHash,
+                            ...stockRelease,
                             currentInstant: () => new Date().toISOString(),
                           },
                           onWriteClient: hooks.onWriteClient,

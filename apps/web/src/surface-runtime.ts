@@ -6947,8 +6947,27 @@ async function submitSurfaceRuntimeIntentInContext(
             from: await nameOf(line.stock.from),
             to: await nameOf(line.stock.to),
           };
+          const kept = line.kept && {
+            state: keptWords(view, line.kept),
+            heldBy: await Promise.all(
+              line.kept.heldBy.map(async ({ entityId, recordId }) => {
+                const name =
+                  recordId &&
+                  (await recordDisplayName(
+                    view,
+                    selection.surfaces,
+                    gateways,
+                    entityId,
+                    recordId,
+                    company ?? '',
+                  ));
+                return name ? `${targetLabel(entityId)} ${name}` : null;
+              }),
+            ),
+          };
           return {
             ...(stock ? { stock } : {}),
+            ...(kept ? { kept } : {}),
             unitRole:
               typeof resource === 'string'
                 ? targetLabel(resource)
@@ -14394,6 +14413,19 @@ export function linkedMoveArguments(
     ),
   );
   return Object.keys(picked).length ? Object.freeze(picked) : undefined;
+}
+
+/** DELIVER-UNIT-1: the stage or state a unit is in, by the owner's label. */
+function keptWords(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { fieldId, value }: { readonly fieldId: string; readonly value: string },
+): string {
+  const field = presentedField(view, fieldId);
+  return (
+    (field?.kind === 'enumFieldType'
+      ? field.options.find(({ optionId }) => optionId === value)?.label
+      : undefined) ?? 'marked unavailable'
+  );
 }
 
 /** B's block: a titled list, or nothing when no run names this record. */

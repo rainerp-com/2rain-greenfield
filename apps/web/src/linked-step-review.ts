@@ -45,6 +45,12 @@ export interface LinkedStepNames {
     readonly from: string | null;
     readonly to: string | null;
   };
+  /** In which stage or state the unit may not leave, and who has it there,
+   * null where unseen. */
+  readonly kept?: {
+    readonly state: string;
+    readonly heldBy: readonly (string | null)[];
+  };
   /** The booking's own sentence for why this step is refused. */
   readonly refused?: string;
 }
@@ -91,6 +97,8 @@ export function linkedStepLine(
   // DELIVER-UNIT-1: a refusal in the engine's own words, with the names.
   if (line.message) return `${line.message}${stockWords(line, names)}`;
   if (names.refused) return names.refused;
+  if (names.kept)
+    return `${cap(unitRef(names))} is ${names.kept.state}, so it can't be handed over${names.kept.heldBy.length ? `: ${stillHeldBy(names.kept.heldBy)}` : ''}. Finish that first, or book another one on ${targetRef(names)}.`;
   switch (line.outcome) {
     case 'return':
       return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)} (all of it that is out), recorded as ${line.viewerName ?? 'you'} when you confirm.${stockWords(line, names)}`;

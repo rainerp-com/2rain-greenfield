@@ -7,7 +7,7 @@
  * reviewed, and says a refusal in words.
  */
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
-import type { PoolClient } from 'pg';
+import { escapeIdentifier, type PoolClient } from 'pg';
 
 import {
   linkableBooking,
@@ -30,6 +30,7 @@ import {
   type CustodySubject,
 } from './document-stock-custody.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { holdLinks, readHolds, type RecordHolder } from './record-holds.js';
 import type { ScopedStockIdentityV1 } from './stock-serializer.js';
 import {
   attestedUnitTransfer,
@@ -115,6 +116,85 @@ export async function readStepStock(
     subject,
   );
   return image && { binding, subject, image };
+}
+
+/**
+ * Why this unit is not to leave: it stands in a stage or a state that stops
+ * bookings (in repair, say), and neither the pressed record nor the one whose
+ * booking it is has it there. A booking confirmed before the unit went down
+ * keeps it, so the booking alone does not say so. Null: it may leave.
+ */
+export async function unitKept(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: View,
+  step: Pick<CompiledLinkedStep, 'operationId'>,
+  unitId: string,
+  /** The records of this press, which may have the unit themselves. */
+  own: readonly string[],
+  withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+): Promise<{
+  readonly fieldId: string;
+  readonly value: string;
+  readonly heldBy: readonly RecordHolder[];
+} | null> {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const operation = catalog.find(
+    ({ operationId }) => operationId === step.operationId,
+  );
+  const unitEntity =
+    operation && linkableBooking(operation as never)?.resourceEntity;
+  const entity = storage.entities.find((e) => e.entityId === unitEntity);
+  if (!entity) return null;
+  const blocks = new Map<string, Set<string>>();
+  for (const { lifecycle, booking } of catalog as readonly {
+    readonly lifecycle?: string;
+    readonly booking?: {
+      readonly resourceEntity?: string;
+      readonly resourceBlocks?: {
+        readonly fieldId: string;
+        readonly values: readonly string[];
+      };
+    };
+  }[]) {
+    const block = booking?.resourceBlocks;
+    if (lifecycle === 'retired' || !block) continue;
+    if (booking.resourceEntity !== unitEntity) continue;
+    const values = blocks.get(block.fieldId) ?? new Set();
+    for (const value of block.values) values.add(value);
+    blocks.set(block.fieldId, values);
+  }
+  for (const [fieldId, values] of blocks) {
+    const column = entity.columns.find(
+      ({ canonicalFieldId }) => canonicalFieldId === fieldId,
+    )?.physicalName;
+    if (!column) continue;
+    const { rows } = await withModuleRole(() =>
+      client.query<{ value: string | null }>(
+        `SELECT ${escapeIdentifier(column)}::text AS value FROM north_star_module.${escapeIdentifier(entity.physicalTableName)}
+          WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
+            AND ${escapeIdentifier(entity.recordIdentity.column)}=$1`,
+        [unitId],
+      ),
+    );
+    const value = rows[0]?.value;
+    if (!value || !values.has(value)) continue;
+    const { holders } = await readHolds(
+      client,
+      view.release.releaseId,
+      holdLinks(catalog).filter(
+        (link) =>
+          link.heldEntityId === unitEntity && link.heldStateFieldId === fieldId,
+      ),
+      unitId,
+      null,
+    );
+    if (holders.some(({ recordId }) => own.includes(recordId))) continue;
+    return { fieldId, value, heldBy: holders };
+  }
+  return null;
 }
 
 /** What the reviewed token binds of it. */

@@ -22,7 +22,8 @@ import {
   refusedBy,
   type JobsWorld,
 } from '../helpers/delivered-unit-world.js';
-import { MOVE_PERMISSION } from '../helpers/unit-stock-fixture.js';
+import { MOVE_PERMISSION, UNIT_LINKS } from '../helpers/unit-stock-fixture.js';
+import { statusValue } from '../helpers/booking-rule-fixture.js';
 import {
   unitStockWorld,
   type UnitStockWorld,
@@ -104,17 +105,16 @@ test('one confirmation completes the delivery, puts the hire out and moves exact
   assert.deepEqual(await j.runs(v.visit), [
     { outcome: 'handedOver', a_record: delivery.recordId },
   ]);
-  // One commit: the job, the booking and the stock carry one transaction.
-  const { rows } = await admin.query<{ same: boolean; instant: boolean }>(
-    `SELECT count(DISTINCT x)=1 AS same, bool_and(i) AS instant FROM (
-       SELECT o.writer_xid::text AS x, true AS i FROM platform.record_creation_occurrences o WHERE o.record_id=$1 AND o.kind='transitioned'
-       UNION ALL SELECT r.xmin::text, true FROM platform.linked_step_runs r WHERE r.a_record=$1
-       UNION ALL SELECT h.xmin::text, (SELECT bool_and(m.effective_at=date_trunc('milliseconds',h.effective_at)) FROM platform.inventory_movement_facts m
-           JOIN platform.inventory_document_grants g USING (tenant_id,environment_id,company_id,transaction_id) WHERE g.reviewed#>>'{custody,bookingId}'=$2)
-         FROM platform.booking_history h WHERE h.booking_id=$2::uuid AND h.after_fact->>'state'='inUse') rows`,
-    [delivery.recordId, v.bookingId],
+  // The stock's instant is the hire's own, to the millisecond stock keeps.
+  const { rows } = await admin.query<{ instant: boolean }>(
+    `SELECT bool_and(m.effective_at=date_trunc('milliseconds',h.effective_at)) AS instant
+       FROM platform.booking_history h
+       JOIN platform.inventory_document_grants g ON g.reviewed#>>'{custody,bookingId}'=h.booking_id::text
+       JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,transaction_id)
+      WHERE h.booking_id=$1 AND h.after_fact->>'state'='inUse'`,
+    [v.bookingId],
   );
-  assert.deepEqual(rows, [{ same: true, instant: true }]);
+  assert.deepEqual(rows, [{ instant: true }]);
 
   const pickup = await j.job('pickup', v.visit);
   const back = await pickup.review();
@@ -175,23 +175,144 @@ test('two people at once, on two jobs for one booking: one hands it over, the ot
   assert.equal(await j.deadlocks(), start, 'a 40P01 was hidden');
 });
 
-test("the job against the booking's own Hand over button, both at once: one unit moves once, and nothing deadlocks", async () => {
+test("the job against the booking's own Hand over button: whoever is first moves the unit, the other is refused, and nothing deadlocks", async () => {
   const start = await j.deadlocks();
+  const won = new Set<string>();
+  const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
   for (let round = 0; round < ROUNDS; round += 1) {
     const { s, v, delivery } = await ready();
     const prepared = await delivery.review();
+    // Each is first once by a wide margin; the other rounds are a real race.
     const settled = await Promise.allSettled([
-      delivery.confirm(prepared),
-      v.handOver(),
+      later(round === 0 ? 1_500 : 0).then(() => delivery.confirm(prepared)),
+      later(round === 1 ? 1_500 : 0).then(() => v.handOver()),
     ]);
-    assert.equal(
-      settled.filter(({ status }) => status === 'fulfilled').length,
-      1,
+    const first = settled.flatMap(({ status }, i) =>
+      status === 'fulfilled' ? [i === 0 ? 'job' : 'button'] : [],
     );
+    assert.equal(first.length, 1, JSON.stringify(settled));
+    won.add(first[0]!);
     assert.deepEqual(await u.sides(s), [0, 1]);
     assert.equal((await u.transfers(v.bookingId)).length, 2);
   }
+  assert.deepEqual([...won].sort(), ['button', 'job']);
   assert.equal(await j.deadlocks(), start, 'a 40P01 was hidden');
+});
+
+test('one unit goes out while another of the same item comes back between the same places: no deadlock, and both arrive', async () => {
+  const start = await j.deadlocks();
+  for (let round = 0; round < ROUNDS; round += 1) {
+    const [from, out] = [await u.location('Yard'), await u.location('Out')];
+    await openingStock(world, u.item, from, '2');
+    const away = await u.confirmedVisit(await u.unitOf(from, out));
+    await away.handOver();
+    const next = await u.confirmedVisit(await u.unitOf(from, out));
+    const [pickup, delivery] = [
+      await j.job('pickup', away.visit),
+      await j.job('delivery', next.visit),
+    ];
+    const [back, sent] = [await pickup.review(), await delivery.review()];
+    await Promise.all([pickup.confirm(back), delivery.confirm(sent)]);
+    assert.deepEqual([await u.onHand(from), await u.onHand(out)], [1, 1]);
+  }
+  assert.equal(await j.deadlocks(), start, 'a 40P01 was hidden');
+});
+
+test('a fault after the stock was posted takes the stock, the hire and the job back with it', async () => {
+  const { s, v, delivery } = await ready();
+  const prepared = await delivery.review();
+  // FIXTURE: the last write of the step fails; nobody can cause this.
+  await admin.query(
+    `CREATE FUNCTION public.delivered_unit_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'planted fault'; END $$`,
+  );
+  await admin.query(
+    'CREATE TRIGGER delivered_unit_fault BEFORE INSERT ON platform.linked_step_runs FOR EACH ROW EXECUTE FUNCTION public.delivered_unit_fault()',
+  );
+  try {
+    await refusedWhole(
+      () => delivery.confirm(prepared),
+      (error: unknown) => error instanceof Error,
+      'a fault after the posting',
+    );
+  } finally {
+    await admin.query(
+      'DROP TRIGGER delivered_unit_fault ON platform.linked_step_runs',
+    );
+    await admin.query('DROP FUNCTION public.delivered_unit_fault()');
+  }
+  assert.deepEqual(await u.sides(s), [1, 0]);
+  assert.equal((await u.booked(v.bookingId)).state, 'confirmed');
+  // The same confirmation, pressed again, is carried out once.
+  await delivery.confirm(prepared);
+  assert.deepEqual(await u.sides(s), [0, 1]);
+});
+
+test('a unit that went down after it was booked is refused before the yes, and at the press', async () => {
+  const { s, v, delivery } = await ready();
+  const prepared = await delivery.review();
+  const mark = async (status: string) =>
+    world.invoke('custom_equipment_update', {
+      recordId: s.unit,
+      expectedRevision: (await world.read('custom_equipment', s.unit)).revision,
+      patch: {
+        [`${NS}:field.custom_equipment_status`]: statusValue(status),
+      },
+    });
+  await mark('down');
+  const told = await delivery.review();
+  assert.equal(
+    told.grant,
+    undefined,
+    'a yes was offered for a unit that is down',
+  );
+  assert.equal(told.review.lines[0]!.outcome, 'wrongState');
+  assert.equal(told.review.lines[0]!.kept!.value, statusValue('down'));
+  await refusedWhole(
+    () => delivery.confirm(prepared),
+    refusedBy('wrongState', 'booking.resourceBlocked'),
+    'a unit that is down',
+  );
+  assert.equal((await u.booked(v.bookingId)).state, 'confirmed');
+  await mark('ready');
+  await delivery.press();
+  assert.deepEqual(await u.sides(s), [0, 1]);
+});
+
+test('a list that also takes the parts of the visit: the review moves nothing, and one yes moves the unit and the parts', async () => {
+  const { s, v } = await ready();
+  await openingStock(world, u.item, s.from, '5');
+  await world.create(
+    'custom_visit_lines',
+    { line_number: '1', description: 'Straps', qty: '3' },
+    { parent: v.visit, item: u.item, take_from: s.from },
+  );
+  const dispatch = await j.job('dispatch', v.visit);
+  const before = await j.written();
+  const prepared = await dispatch.review();
+  assert.ok(prepared.grant, JSON.stringify(prepared.review));
+  assert.deepEqual(await j.written(), before, 'the rehearsal stayed');
+  assert.deepEqual(await u.sides(s), [6, 0]);
+  const key = randomUUID();
+  await dispatch.confirm(prepared, key);
+  await dispatch.confirm(prepared, key);
+  assert.deepEqual(await u.sides(s), [2, 1], 'three parts and one unit left');
+  assert.equal((await u.booked(v.bookingId)).state, 'inUse');
+  // The same list with parts that are not there moves neither.
+  const other = await ready();
+  await world.create(
+    'custom_visit_lines',
+    { line_number: '1', description: 'Straps', qty: '3' },
+    { parent: other.v.visit, item: u.item, take_from: other.s.from },
+  );
+  const short = await j.job('dispatch', other.v.visit);
+  const told = await short.review();
+  assert.equal(
+    told.grant,
+    undefined,
+    'a yes was offered for parts that are short',
+  );
+  assert.deepEqual(await u.sides(other.s), [1, 0]);
+  assert.equal((await u.booked(other.v.bookingId)).state, 'confirmed');
 });
 
 test('a unit already out or already back is recorded as that, and no stock moves', async () => {
@@ -214,11 +335,14 @@ test('a unit kept elsewhere, or with other stock than the person read, is refuse
   const prepared = await delivery.review();
   const elsewhere = await u.location('Another yard');
   await openingStock(world, u.item, elsewhere, '1');
-  await world.invoke('custom_equipment_update', {
-    recordId: s.unit,
-    expectedRevision: (await world.read('custom_equipment', s.unit)).revision,
-    relations: { [`${NS}:relation.custom_equipment_available_at`]: elsewhere },
-  });
+  // The unit's page has no picker for its places in this fixture.
+  const column = u.storage.relations.find(
+    (r) => r.relationId === UNIT_LINKS.location,
+  )!.relationColumn.physicalName;
+  await admin.query(
+    `UPDATE ${u.table('custom_equipment')} SET ${pg.escapeIdentifier(column)}=$1,revision=revision+1 WHERE record_id=$2`,
+    [elsewhere, s.unit],
+  );
   await refusedWhole(
     () => delivery.confirm(prepared),
     refusedBy('stale', 'booking.stockReviewChanged'),

@@ -51,6 +51,7 @@ import {
   StepStockRefused,
   stockAsReviewed,
   stockToShow,
+  unitKept,
 } from './linked-step-stock.js';
 import type { UnitStockRelease } from './unit-stock-transfer.js';
 import { linkedMoveBypassesRule } from './posting-rule-step.js';
@@ -86,9 +87,11 @@ export interface LinkedStepAuthority {
   readonly verify: SemanticOperationMediationAuthority['assertConfirmationGrant'];
   readonly reviewedInput: SemanticOperationMediationAuthority['reviewedInput'];
   readonly approvalPool: Pool;
-  /** DELIVER-UNIT-1: the content hash of a release's storage plan, which the
-   * stock kernel compares with the one the release persisted. */
-  readonly storageTargetHash?: (releaseId: string) => Promise<string>;
+  /** DELIVER-UNIT-1: a release's storage plan as it is stored, and its hash:
+   * the stock kernel compares both with what the release persisted. */
+  readonly stockRelease?: (
+    releaseId: string,
+  ) => Promise<Pick<UnitStockRelease, 'storage' | 'storageTargetContentHash'>>;
 }
 
 /** The channels a person confirms a linked step through (note Q10). */
@@ -904,6 +907,19 @@ async function reviewBookingStep(
   if (stockOperation && isRunnable(outcome) && outcomeActs(outcome)) {
     if (!booking || !unitId) return { line: { ...line, outcome: 'refused' } };
     const target = storage as unknown as StorageTargetPayloadV1;
+    const kept =
+      outcome === 'handOver'
+        ? await unitKept(
+            client,
+            target,
+            request.view,
+            step,
+            unitId,
+            [request.recordId, a.target],
+            withModuleRole,
+          )
+        : null;
+    if (kept) return { line: { ...line, outcome: 'wrongState', kept } };
     try {
       stock = await withModuleRole(() =>
         readStepStock(client, target, request, stockOperation, {
@@ -1871,6 +1887,22 @@ async function runStepStock(
   }
   if (!hooks || !unitId || !prepared.requestKey || !prepared.stockGrantId)
     throw refuse('refused', 'booking.stockTransferRequired');
+  if (
+    reviewed.expect === 'handOver' &&
+    (await unitKept(
+      client,
+      hooks.release.storage,
+      request.view,
+      step,
+      unitId,
+      [
+        (request.input as { readonly recordId: string }).recordId,
+        reviewed.targetRecordId,
+      ],
+      withModuleRole,
+    ))
+  )
+    throw refuse('wrongState', 'booking.resourceBlocked');
   let now: Awaited<ReturnType<typeof readStepStock>>;
   try {
     now = await withModuleRole(() =>
