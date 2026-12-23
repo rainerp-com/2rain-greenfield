@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BILL-LINES-STAGE-1` from `packet/BATCH-258`, its tip 41284b110 merged before the last gates. Money: Critical. No migration, reader rung, permission, grant, dependency or AI exception. Shards 265 and 266 are provisional.
+Branch `packet/BILL-LINES-STAGE-1` from `packet/BATCH-258`, its tip 60f384c4a merged before the last gates of review round 1. Money: Critical. No migration, reader rung, permission, grant, dependency or AI exception. Shards 265 and 266 are provisional.
 
 ## Start
 **Exists.** A billing button carries a limit already (`gateStateIds`, `document-generation-schema.ts`): "Bill lines" (`docgen-bill.ts`) and "Bill clocked time" (`docgen-time.ts`) refuse outside it, and the approver reads it (`render.ts`). A lifecycle says what an end means: an action may be marked as cancelling the record, a stage as Success or Blocked.
@@ -30,15 +30,18 @@ A last stage marked **Blocked** ("Not repairable", "Failed") counts as cancelled
 - `Issue` names a record and its stage only to a person who may open it; anybody else reads "A record this bills, which is not shown to you, ...".
 - Whether a draft exists is asked for everybody, as ruled; its number and amounts under the person's own rights.
 
-## Controls (`test/evidence/BILL-LINES-STAGE-1.expected-red.json`), 9 of 9 red and restored
-bls-cancelled-lines-billed, bls-cancelled-time-billed, bls-chosen-stages-ignored, bls-cancelled-meanwhile-billed, bls-cancel-unbilled-untold, bls-issue-cancelled-unnamed, bls-cancelled-guessed, bls-approver-untold, bls-decision-loses-stages. `expected-red validate`: no older control lost its text.
+## Review round 1 (REVISE at 98531b003): what changed
+The three defects were first shown red on the reviewed code by the new tests (6 of 13 fail there, each for the review's reason): claims 5, 6 and 7 are the fixes. The refusal after Confirm Issue was a general "could not be completed"; it now says the stage. The words about Blocked and the join notes are corrected. The review's small notes: an unnamed record is said; no amount without the right and the changed line have their controls. Left: "Bill time" warns at Cancel also when no time was clocked; a line taken off by hand is reported on a cancelled record as "it changed after it was drafted"; `hasStageMeaning` for the approver does not leave out retired lists (no case found).
 
-## Gates (Node 22.22.2, sandbox PostgreSQL 16, merged tree)
-- PostgreSQL on the final tree, passed/failed: bill-stages 8/0 (new; pressed by a buyer, not the owner; 203 MB at its peak, so the larger volume), owner-clicks-bill-stages 1/0 (new; the clicked journey from a blank company, 198 s), time-billing 10/0, docgen-bill 21/0, booked-stages-billing 7/0, owner-clicks-add-boxes 1/0.
-- PostgreSQL before the second merge of the base (938225d38), not run again: priced-supply 4/0, builder-line-billing 4/0, time-billing-invoice-type 1/0, staff-record-additions 1/0, three-in-one-repair-billed 1/0, three-in-one-together 1/0, owner-clicks-sale 1/0.
-- Unit (all files), integration, agent, compiler and web contracts, also before that merge: 4845 passed, 3 failed. The three fail on the base alone too: a digest in `inventory-definition` (the same two values there) and two time budgets in `compiler/performance-budget`. On the final tree: bill-stages 9/0 (new), the Builder's contract tests, assistant parity and record-additions, 159/0 together.
-- Architecture 403 passed, 6 failed: the same six as on earlier batches (real Docker, a lock deadline, two leases).
-- Clean: typecheck, production build (`tsconfig.build.json`), eslint and prettier on touched files, `regen-shared --check`, `check:boundaries`, `check:app-release`, `check:demo-release`, `expected-red validate`.
+## Controls (`test/evidence/BILL-LINES-STAGE-1.expected-red.json`), 16 of 16 red and restored (before the last merge of the base)
+bls-cancelled-lines-billed, bls-cancelled-time-billed, bls-chosen-stages-ignored, bls-cancelled-meanwhile-billed, bls-cancel-unbilled-untold, bls-issue-cancelled-unnamed (re-pointed), bls-cancelled-guessed, bls-approver-untold, bls-decision-loses-stages; new: bls-dead-draft-untold, bls-dead-draft-issue-untold, bls-issue-asks-every-button, bls-removed-line-counts-billed, bls-changed-source-counts-billed, bls-amount-without-right, bls-changed-line-stays. `expected-red validate` on the final tree: 5590 entries still name live text.
+
+## Gates (Node 22.22.2, sandbox PostgreSQL 16)
+- PostgreSQL on the final tree, passed/failed: bill-stages 13/0, owner-clicks-bill-stages 1/0, time-billing 10/0, docgen-bill 21/0, booked-stages-billing 7/0, record-invoiced 1/0, owner-clicks-add-boxes 1/0, staff-record-additions 1/0. bill-stages is pressed by a buyer, not the owner; it installs a larger design now and its peak was not measured again (203 MB before; it uses the larger volume).
+- PostgreSQL before the last merge of the base (0c3037dd4), not run again: priced-supply 4/0, builder-line-billing 4/0, time-billing-invoice-type 1/0, three-in-one-repair-billed 1/0, three-in-one-together 1/0, owner-clicks-sale 1/0, ready-to-bill 10/0.
+- Unit, web contract, agent and integration files that use the touched code, on the final tree: 1591/0. Not the whole unit suite.
+- Architecture on the final tree: 403 passed, 6 failed, the same six by number as before the round (real Docker, a lock deadline, two leases).
+- Clean on the final tree: typecheck, production build (`tsconfig.build.json`), eslint and prettier on touched files, `regen-shared --check`, `check:boundaries`, `check:app-release`, `check:demo-release`.
 
 ## Not verified
 Full CI and GitHub's machines. The assistant's own wording was not run against a model (none may be called); its input is tested to draft the form's bytes.
