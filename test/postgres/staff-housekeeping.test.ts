@@ -34,12 +34,12 @@ test('the staff worker reverses a journal only when its deployment names it', as
           'the worker made no passes',
         );
         await worker.stop();
-        assert.doesNotMatch(worker.output(), /HOUSEKEEPING/u);
         assert.deepEqual(
           await books.stored(draft),
           [original],
           'a worker nobody told to do so posted to the books',
         );
+        assert.doesNotMatch(worker.output(), /HOUSEKEEPING/u);
         const connected = await f.pool.query(
           "SELECT FROM platform.ledger_scheduled_reversals WHERE state <> 'due' OR attempts <> 0",
         );

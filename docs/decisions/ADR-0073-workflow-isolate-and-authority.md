@@ -365,6 +365,9 @@ and, since DAILY-STEP, the items a run listed: one record and one step each.
   that leaves no audit row of an accepted write. Other logins' transactions are not asked.
   They are listed, with the reason no run's request gets there, in
   `test/architecture/run-commit-check.test.ts`, which fails when a new one appears.
+- The staff worker's housekeeping (`STAFF_WORKER_HOUSEKEEPING`, none by default,
+  SIGNIN-CARE-1) does not start this scheduler and runs no workflow: it calls three fixed
+  database pieces (bookings, inbox notices, reversals), so sign-in item 1 does not gate it.
 - The host that would carry this work is not started anywhere. In a signed-in store it
   refuses to start until a person writes that sign-in item 1 is closed
   (`NORTH_STAR_DAILY_RUN_SIGN_IN_ITEM_1`). It trusts that setting and cannot know whether

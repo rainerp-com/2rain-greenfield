@@ -175,13 +175,14 @@ test('named housekeeping works for its own environment, and one failure stops no
               /^STAFF_HOUSEKEEPING_BOOKINGS_WAITING \{"waiting":1,/u,
               'the first pass did not count this environment’s one old hold',
             );
-            assert.equal(await careful.pass(), '');
+            const second = await careful.pass();
             await careful.keeping.close();
             assert.deepEqual(
               await states(old, theirs),
               ['hold', 'hold'],
               'an old hold was ended though only counted',
             );
+            assert.equal(second, '');
           },
         );
 
@@ -274,7 +275,11 @@ test('named housekeeping works for its own environment, and one failure stops no
               said,
               /STAFF_HOUSEKEEPING_FAILED \{"work":"bookings"/u,
             );
-            assert.match(said, /STAFF_HOUSEKEEPING \{"discussionNotices":3\}/u);
+            assert.match(
+              said,
+              /STAFF_HOUSEKEEPING \{"discussionNotices":3\}/u,
+              'a refused piece stopped the next one',
+            );
             assert.doesNotMatch(said, /"work":"(?:discussion|reversals)/u);
             assert.equal(
               (

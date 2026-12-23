@@ -20,7 +20,8 @@ export function startStaffWorkerProcess(
   settings: Readonly<Record<string, string>> = {},
 ) {
   // A setting of the machine that runs the test is never the deployment's.
-  const { STAFF_WORKER_HOUSEKEEPING: _withheld, ...inherited } = process.env;
+  const inherited = { ...process.env };
+  delete inherited.STAFF_WORKER_HOUSEKEEPING;
   const { review, realm } = f;
   assert.ok(review);
   const child = spawn(

@@ -91,7 +91,11 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
           await unseatOwner(f.pool, f.realm, JOURNAL_RIGHT.permissionId);
           const page = await visit(journal);
           assert.equal(page.status, 200);
-          assert.doesNotMatch(page.html, /data-journal-reversal/u);
+          assert.doesNotMatch(
+            page.html,
+            /data-journal-reversal/u,
+            'the reversal is offered to a person who may not post journals',
+          );
           const pressed = await visit(
             journal,
             press(page.html, { operationId: JOURNAL_POST, recordId: draft }),
@@ -128,10 +132,14 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
               ([, cell]) => cell,
             ),
           );
-          assert.deepEqual(rows, [
-            ['6000', '', '350.00', 'Unit 17'],
-            ['1000', '350.00', '', ''],
-          ]);
+          assert.deepEqual(
+            rows,
+            [
+              ['6000', '', '350.00', 'Unit 17'],
+              ['1000', '350.00', '', ''],
+            ],
+            'the review does not show the exact opposite of the entry',
+          );
           assert.equal(
             (await books.stored(draft)).length,
             1,
@@ -206,6 +214,7 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
               await Promise.all([books.press(first), books.press(second)])
             ).sort(),
             ['ledger.reversalPosted', 'succeeded'],
+            'the second of two presses was not told that the reversal is posted',
           );
           assert.equal(
             (await books.stored(later)).length,

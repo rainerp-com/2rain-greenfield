@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { staffHousekeeping } from '../../apps/api/src/staff-housekeeping.js';
-import {
-  applyCustomizationPatches,
-  draftLinkedDocument,
-} from '../../packages/customization/src/index.js';
+import { draftLinkedDocument } from '../../packages/customization/src/index.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
 import {
   closeStoppedByReversals,
   reversalStopsClose,
@@ -35,25 +32,27 @@ test('no housekeeping runs unless it is named, and only known names are taken', 
 // Who can meet a due reversal: the first record type that collects costs gives
 // the journal its review card, but no page offers the Reverse on date yet.
 test('a ready form gives the journal its review card; no page offers Reverse on', () => {
-  const base = JSON.parse(
-    readFileSync('apps/web/release/app.authored.json', 'utf8'),
-  ) as { operations: { operationId: string }[]; surfaces: unknown[] };
-  const drafted = draftLinkedDocument(
-    base,
-    NS + 'entity.location',
-    'Jobs',
-    'exactDecimal',
+  const { authored } = composeSteps([
     {
-      linesLabel: 'Parts',
-      valueLabel: 'Quantity',
-      stock: 'demandAndTakeWithCost',
-      reference: { label: 'Product', target: NS + 'entity.item' },
+      name: 'Jobs',
+      draft: (base) =>
+        draftLinkedDocument(
+          base,
+          NS + 'entity.location',
+          'Jobs',
+          'exactDecimal',
+          {
+            linesLabel: 'Parts',
+            valueLabel: 'Quantity',
+            stock: 'demandAndTakeWithCost',
+            recordCost: true,
+            reference: { label: 'Product', target: NS + 'entity.item' },
+          },
+        ),
     },
-  );
-  assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
-  const applied = applyCustomizationPatches(base, [drafted.change]);
-  assert.ok(applied.status === 'applied');
-  const authored = applied.authored as unknown as typeof base;
+  ]) as unknown as {
+    authored: { operations: { operationId: string }[]; surfaces: unknown[] };
+  };
   const post = authored.operations.find(
     ({ operationId }) =>
       operationId === NS + 'operation.bookkeeping_draft_post',
