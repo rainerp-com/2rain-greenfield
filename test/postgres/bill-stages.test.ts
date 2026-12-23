@@ -1041,7 +1041,7 @@ test('a cancelled record that no button bills any more lets its customer merge a
 
   // The same for the time clocked on it.
   const worked = await made(JOB, 'Job M1');
-  await s.clocked(s.w.ben, JOB, worked, '2025-02-06T16:00:00Z', 60);
+  await s.clocked(s.w.ben, JOB, worked, '2025-12-03T16:00:00Z', 60);
   await s.move(JOB, worked, 'cancel');
   assert.equal(
     await why(JOB, worked),
@@ -1049,7 +1049,7 @@ test('a cancelled record that no button bills any more lets its customer merge a
     'time on a cancelled record blocks its customer for ever',
   );
   const finished = await made(JOB, 'Job M2');
-  await s.clocked(s.w.ben, JOB, finished, '2025-02-07T16:00:00Z', 60);
+  await s.clocked(s.w.ben, JOB, finished, '2025-12-04T16:00:00Z', 60);
   await s.move(JOB, finished, 'close');
   assert.ok(
     (await why(JOB, finished))?.includes('time'),
