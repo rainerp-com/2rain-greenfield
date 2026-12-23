@@ -2267,6 +2267,7 @@ export class PostgresCustomizationService {
     const refused =
       reverse && !('draftingOnly' in this.connection)
         ? await this.#partReturnsUnread(
+            this.#full().adminPool,
             context,
             pointer.releaseId,
             reverse.targetReleaseId,
@@ -5990,6 +5991,7 @@ export class PostgresCustomizationService {
         }
         // RETURN-PART-2: said here; the pointer write asks again (0238).
         const unread = await this.#partReturnsUnread(
+          admin,
           context,
           pointer.releaseId,
           targetReleaseId,
@@ -6184,13 +6186,16 @@ export class PostgresCustomizationService {
   }
 
   /** RETURN-PART-2: returns of a part the release `next` would read as whole
-   * slips; the refusal to go there, or null. */
+   * slips; the refusal to go there, or null. Under the release-scope lock it
+   * reads through the held connection: callers waiting for that lock may have
+   * the whole pool. */
   async #partReturnsUnread(
+    admin: Pick<pg.PoolClient, 'query'>,
     context: TrustedRequestContext,
     live: MintedUuid,
     next: MintedUuid,
   ): Promise<CustomizationServiceRefusal | null> {
-    const { rows } = await this.#full().adminPool.query<{
+    const { rows } = await admin.query<{
       confirmed: string;
       waiting: string;
     }>(
