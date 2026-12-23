@@ -599,6 +599,10 @@ test(
             keepId: stays,
           };
           const costed = await costLines();
+          const finished = [
+            await world.read(REQUEST, request.recordId),
+            await world.read(VISIT, visit.recordId),
+          ];
           const merges = runtime.recordMerges;
           const seen = await runtime.entry.run(manager, (view) =>
             merges.preview(view, pair),
@@ -620,7 +624,7 @@ test(
             costed,
             'a merge moved a cost that was already posted',
           );
-          // Both records still say what they cost, and which unit they name.
+          // Both records still say what they cost, and are as they were.
           assert.deepEqual(
             [
               await cost(REQUEST, request.recordId),
@@ -628,16 +632,14 @@ test(
             ],
             [['15.00'], ['2.50']],
           );
-          for (const [type, recordId] of [
-            [REQUEST, request.recordId],
-            [VISIT, visit.recordId],
-          ] as const)
-            assert.equal(
-              (await world.read(type, recordId)).values[
-                `${NS}relation.${type}_unit`
-              ],
-              unit,
-            );
+          assert.deepEqual(
+            [
+              await world.read(REQUEST, request.recordId),
+              await world.read(VISIT, visit.recordId),
+            ],
+            finished,
+            'a merge changed a finished record',
+          );
           const gained = (await linkedOf(UNIT, stays))?.rows ?? [];
           assert.ok(
             gained.every((row) => !/15\.00|2\.50/u.test(row.join(' '))),
