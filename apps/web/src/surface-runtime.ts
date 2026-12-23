@@ -3063,6 +3063,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...(reads.preview.document && {
                 document: reads.preview.document,
               }),
+              ...(reads.preview.assisted && { assisted: true as const }),
               ...(reads.preview.charge && { charge: reads.preview.charge }),
               ...(reads.preview.booking && { booking: reads.preview.booking }),
               ...(reads.preview.chain && { chain: reads.preview.chain }),

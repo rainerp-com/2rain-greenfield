@@ -4,6 +4,7 @@ import { assistantCompany } from '@north-star/web/app-server';
 import { firstPartyImmediateEdits } from '../../../packages/domain/src/app/immediate-edits.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withTrustedRequestRead } from '../../../packages/postgres-provider/src/request-context.js';
+import { AuthenticationRequiredError } from '../../../packages/runtime/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { createAssistantEndpoint } from './assistant-endpoint.js';
 import type { StaffAssistant } from './staff-assistant.js';
@@ -84,7 +85,10 @@ export function staffChat(
     signedIn: {
       signIn,
       live: (cookie) =>
-        as(cookie, () => Promise.resolve(true)).catch(() => false),
+        as(cookie, () => Promise.resolve(true)).catch(
+          // Only a sign-in that is over ends its chat, not a busy database.
+          (error: unknown) => !(error instanceof AuthenticationRequiredError),
+        ),
     },
   });
   const checking = setInterval(() => {

@@ -161,6 +161,8 @@ export interface BrowserStaffFixture {
   spki: string;
   ca: Buffer;
   company: string;
+  /** SIGNIN-KEY-1: with `deployed`, what its ERP process was given. */
+  erpEnvironment?: Readonly<Record<string, string>>;
   locationId: string;
   locationTable: string;
   /** FROM-BLANK-JOURNEYS-1: records each operator or service step used. */
@@ -292,6 +294,10 @@ export async function withStaffBrowser<T>(
     assistantModel?: Parameters<
       typeof createPilotApplication
     >[0]['assistantModel'];
+    /** SIGNIN-KEY-1: the chat's counted model for the in-process listeners. */
+    chat?: Parameters<typeof createPilotApplication>[0]['chat'];
+    /** SIGNIN-KEY-1: more settings of the deployed ERP process. */
+    erpSettings?: Readonly<Record<string, string>>;
     /**
      * STORAGE-ON-1: runs once the first company is installed and before the
      * staff realm is bootstrapped, the only moment the installer can add
@@ -975,6 +981,7 @@ export async function withStaffBrowser<T>(
             }
           : undefined;
         let deployedErp: DeployedStaffProcess | undefined;
+        let erpEnvironment: Record<string, string> | undefined;
         let signing: CustomerSigning | undefined;
         if (options.deployed) {
           assert.ok(review && !filtered, 'a deployed fixture drafts alone');
@@ -1024,6 +1031,16 @@ export async function withStaffBrowser<T>(
             close: () => identityProcess.stop(),
           });
           id.on('request', identityProcess.forward);
+          erpEnvironment = {
+            ...settings,
+            STAFF_RUNTIME_DATABASE_URL: db('north_star_runtime'),
+            STAFF_APPROVAL_DATABASE_URL: db('north_star_approval_issuer'),
+            STAFF_IDENTITY_CA_FILE: join(dir, 'cert'),
+            // STORAGE-ON-1: STAFF_ERP_DRAFTING stays unset, as deployed: the
+            // default sends changes that add storage for review.
+            ...signing?.settings.erp,
+            ...options.erpSettings,
+          };
           deployedErp = await startDeployedStaffProcess({
             mode: 'erp',
             host: 'erp.staff.test',
@@ -1031,15 +1048,7 @@ export async function withStaffBrowser<T>(
             address: '127.0.0.2',
             ...(options.clientAddresses && { clientAddresses: true }),
             ca: tls.cert,
-            env: {
-              ...settings,
-              STAFF_RUNTIME_DATABASE_URL: db('north_star_runtime'),
-              STAFF_APPROVAL_DATABASE_URL: db('north_star_approval_issuer'),
-              STAFF_IDENTITY_CA_FILE: join(dir, 'cert'),
-              // STORAGE-ON-1: STAFF_ERP_DRAFTING stays unset, as deployed: the
-              // default sends changes that add storage for review.
-              ...signing?.settings.erp,
-            },
+            env: erpEnvironment,
           });
           cleanup.push({
             closing: 'the ERP process',
@@ -1067,6 +1076,7 @@ export async function withStaffBrowser<T>(
             ...(options.assistantModel && {
               assistantModel: options.assistantModel,
             }),
+            ...(options.chat && { chat: options.chat }),
           });
           cleanup.push({ closing: 'an ERP instance', close: pilot.close });
           instances.push(pilot.server);
@@ -1122,6 +1132,7 @@ export async function withStaffBrowser<T>(
         });
         result = await run({
           ...(erpControl && { erp: erpControl }),
+          ...(erpEnvironment && { erpEnvironment }),
           realm: r,
           pool,
           identity,
