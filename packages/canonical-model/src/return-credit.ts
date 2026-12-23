@@ -438,6 +438,41 @@ export function draftableNow(
   };
 }
 
+/**
+ * Which goods the way out of an amount without a quantity speaks of. `taken`:
+ * the amounts are taken off them, on its own bill or on another one, so it may
+ * have been for them. `left`: their bill has money left to credit, so they are
+ * credited beside a price reduction. Goods the amounts are not taken off yet
+ * are named as well where a bill cannot give all of its own goods while others
+ * of it stay out: what is too much there is taken off them next, and by then
+ * the amount counts as used and nothing would say so.
+ */
+export function goodsOfAmount<Due extends LineCreditDue>(
+  invoiceLineId: string,
+  drafted: readonly Due[],
+  billed: readonly BilledLine[],
+): readonly (Due & { readonly taken: boolean; readonly left: boolean })[] {
+  const own = drafted.find((due) => due.lineId === invoiceLineId);
+  const asked = drafted.map((due) => {
+    const line = billed.find((one) => one.lineId === due.lineId)!;
+    const room =
+      line.cents - line.credits.reduce((sum, one) => sum + one.cents, 0n);
+    return {
+      ...due,
+      taken: !own || due === own || due.full > due.cents,
+      left: room > 0n,
+      short: room < due.full && due.before + due.quantity < line.quantity!,
+    };
+  });
+  const next = asked.some(({ short }) => short);
+  return asked
+    .filter(({ taken, left }) => taken || (next && left))
+    .sort(
+      (a, b) =>
+        Number(b.lineId === invoiceLineId) - Number(a.lineId === invoiceLineId),
+    );
+}
+
 /** What a page says and offers about crediting what came back of one record. */
 export interface ReturnCreditOffer {
   readonly takeOperationId: string;

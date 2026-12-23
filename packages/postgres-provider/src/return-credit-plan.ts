@@ -30,6 +30,7 @@ import {
 } from '../../canonical-model/src/line-stock.js';
 import {
   draftableNow,
+  goodsOfAmount,
   loweredCredits,
   openAmounts,
   returnedCredits,
@@ -1345,12 +1346,11 @@ export async function planReturnCredit(
             .flatMap((one) => one.given)
             .reduce((sum, g) => sum + (g.by === c ? g.cents : 0n), 0n);
           if (gave >= taken) continue;
-          // Goods of its own invoice, or as many as that one can still name.
-          // Whether money is left to credit is asked of the goods' bills.
-          const own = drafted.find((due) => due.lineId === c.invoiceLineId);
-          const quantity =
-            own?.quantity ??
-            drafted.reduce((sum, due) => sum + due.quantity, 0n);
+          const goods = goodsOfAmount(c.invoiceLineId, drafted, asked);
+          const quantity = goods.reduce(
+            (sum, due) => sum + (due.taken ? due.quantity : 0n),
+            0n,
+          );
           const amount = `${currency} ${centsText(taken)} of ${c.number}`;
           notes.push(
             ofCredits(
@@ -1361,24 +1361,14 @@ export async function planReturnCredit(
                       amountCreditSentence(
                         [{ number: c.number, cents: c.cents }],
                         unitsDecimal(quantity),
-                        asked.some(
-                          (line) =>
-                            (own
-                              ? line.lineId === c.invoiceLineId
-                              : drafted.some(
-                                  (d) => d.lineId === line.lineId,
-                                )) &&
-                            line.cents >
-                              line.credits.reduce(
-                                (sum, one) => sum + one.cents,
-                                0n,
-                              ),
-                        ),
-                        own
+                        goods.some((due) => due.left),
+                        goods.every((due) => due.lineId === c.invoiceLineId)
                           ? []
-                          : drafted.map((due) => ({
+                          : goods.map((due) => ({
                               bill: numberOf.get(due.invoiceId)!.number,
                               quantity: unitsDecimal(due.quantity),
+                              taken: due.taken,
+                              left: due.left,
                             })),
                       ),
                     ]),
