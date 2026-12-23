@@ -156,6 +156,7 @@ export const reachabilityProducers = [
     'test/unit/rate-start-search.test.ts',
     'test/unit/bill-at-cap-drafts.test.ts',
     'test/unit/approved-linked-step.test.ts',
+    'test/unit/step-list.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
