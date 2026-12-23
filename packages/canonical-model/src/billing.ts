@@ -84,6 +84,10 @@ export const BILLING_PRICE_REACHED_SURFACE_READER = 162;
 export const BILLING_EARLY_START_SURFACE_READER = 165;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
+/** The most unbilled periods one press for a record drafts together. Here, in
+ * a file that imports no provider: the Generate press and the figures of a page
+ * both read it while they load, and each imports the other. */
+export const MOST_PERIODS = 60;
 /** The Generate charges operation's capability (s3b). */
 export const BILLING_GENERATE_CAPABILITY =
   'northstar.billing:capability.generate';

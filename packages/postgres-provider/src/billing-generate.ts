@@ -1,4 +1,3 @@
-import { MOST_PERIODS } from '../../domain/src/billing/reached-periods.js';
 import {
   billedPeriodWords,
   type BilledUse,
@@ -16,6 +15,7 @@ import {
   BILLING_GENERATE_CAPABILITY,
   billingEvidenceQuery,
   hasBillingPriceReached,
+  MOST_PERIODS,
 } from '../../canonical-model/src/billing.js';
 import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
 import {
