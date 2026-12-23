@@ -12,6 +12,7 @@
  * undeclared move treated as cancelling because of its label.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
@@ -434,6 +435,54 @@ test('HAS-NOW-1: an action that leads on from a last stage is said to end the wa
   );
   // From a stage that other actions leave already nothing changes.
   assert.ok(!read(grown('Requested', 'Open')).includes('no longer waits'));
+  // An engine leads on as well: a posting of the record, and money on it.
+  const invoiced = state('invoiced');
+  const engine = (more: object) =>
+    renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: clocked(before),
+      to: { ...clocked(before), ...more } as DiffDefinition,
+      storage: [],
+    }).text;
+  const post = structuredClone(
+    (
+      JSON.parse(
+        readFileSync('apps/web/release/app.authored.json', 'utf8'),
+      ) as { operations: { documentPosting?: Record<string, object> }[] }
+    ).operations.find((one) => one.documentPosting)!,
+  ) as Record<string, unknown> & { documentPosting: Record<string, object> };
+  Object.assign(post.documentPosting.header!, { entity: ent('repair_order') });
+  Object.assign(post.documentPosting.state!, { from: invoiced });
+  const posted = engine({
+    operations: [...clocked(before).operations!, post],
+  });
+  assert.ok(
+    posted.includes('Post leads on from Invoiced, so Invoiced is no longer'),
+    'a posting that leads on from a last stage is not said',
+  );
+  const { machineId } = (
+    clocked(before).stateMachines as unknown as {
+      machineId: string;
+      entity: { targetId: string };
+    }[]
+  ).find((one) => one.entity.targetId === ent('repair_order'))!;
+  assert.ok(
+    engine({
+      openItems: [
+        {
+          entityId: ent('repair_order'),
+          states: {
+            machineId,
+            open: state('open'),
+            partiallySettled: state('part'),
+            settled: invoiced,
+          },
+        },
+      ],
+    }).includes(
+      'Applying money or taking it back leads on from Invoiced, so Invoiced is no longer',
+    ),
+  );
 });
 
 test('the kind change refuses what the hold rules refuse, in plain words', () => {
