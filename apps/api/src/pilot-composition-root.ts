@@ -90,6 +90,7 @@ import {
   type StaffRealm,
 } from './staff-protocol.js';
 import { erpTransport, sessionCookie } from './staff-erp-transport.js';
+import { staffChat } from './staff-chat.js';
 
 /**
  * STARTER-INSTALL-1: the ready-made apps, as data shipped beside the
@@ -146,6 +147,8 @@ export async function createPilotApplication(options: {
    * the signed-in Builder. Absent (the default), the Builder does not offer it.
    */
   assistantModel?: Parameters<typeof staffFieldPreview>[3];
+  /** SIGNIN-KEY-1 (A2): the chat's counted model. Absent (the default), no chat. */
+  chat?: Parameters<typeof staffChat>[3];
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -183,8 +186,11 @@ export async function createPilotApplication(options: {
       options.scanner.socketPath,
       options.scanner.policyRevision,
     );
-  const close = () =>
-    Promise.all([pool.end(), evidence.end(), approvalPool?.end()]);
+  let beforeClose = () => {};
+  const close = () => {
+    beforeClose();
+    return Promise.all([pool.end(), evidence.end(), approvalPool?.end()]);
+  };
   try {
     await assertPilotDatabase(pool, 'north_star_runtime', r);
     if (approvalPool)
@@ -251,6 +257,16 @@ export async function createPilotApplication(options: {
       new PostgresRequestRuntimeViewService(pool),
       policy,
     );
+    // SIGNIN-KEY-1 (A2): the chat, only where the deployment switched it on.
+    const chat =
+      options.chat &&
+      staffChat(
+        r,
+        pool,
+        { entry, operationGateway, operationMediation, queryGateway },
+        options.chat,
+      );
+    if (chat) beforeClose = () => chat.close();
     const hosted =
       options.fakeHostedCheckout &&
       hostedCardProvider(
@@ -434,6 +450,7 @@ export async function createPilotApplication(options: {
       undefined,
       {
         ...(documents ? { documents } : {}),
+        ...(chat && { assistant: chat.mount }),
         ...(options.formFill
           ? {
               formFill: formFillEndpoint(
@@ -448,6 +465,7 @@ export async function createPilotApplication(options: {
           options.rateKey,
           options.trustedIngress,
           options.identityCa,
+          chat?.signedOut,
         ),
         readSnapshot: (work, opts) => withReadSnapshot(pool, work, opts),
         requestWork: createRequestWorkProbe(),

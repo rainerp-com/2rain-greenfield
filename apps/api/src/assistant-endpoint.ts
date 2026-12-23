@@ -38,6 +38,7 @@ import {
   type AiEmployeeDirectory,
   type AiEmployeeSession,
 } from '../../../packages/postgres-provider/src/ai-employees.js';
+import { AssistantSpendingStop } from '../../../packages/postgres-provider/src/assistant-spending.js';
 
 /** USD per conversation (AGENT-3: at or below the charter's 2.00). */
 export const ASSISTANT_CONVERSATION_CAP_USD = 1.5;
@@ -88,9 +89,27 @@ export interface AssistantEndpointOptions {
     readonly search: string;
   }) => Promise<{ readonly companyId: string; readonly label: string } | null>;
   readonly businessCalendar?: BusinessCalendar;
+  /** SIGNIN-KEY-1: the calendar of the conversation's own company, instead. */
+  readonly companyCalendar?: (
+    cookie: string,
+    companyId: string,
+  ) => Promise<BusinessCalendar | null>;
+  /**
+   * SIGNIN-KEY-1 (A2): signed-in people, not the demo. Every action waits for
+   * the person's press, there are no AI employees, and a conversation belongs
+   * to the sign-in that opened it: another sign-in of the same person cannot
+   * reach it, and it goes when that sign-in ends.
+   */
+  readonly signedIn?: {
+    /** Which sign-in a request carries; null when it carries none. */
+    readonly signIn: (cookie: string | undefined) => string | null;
+    /** Whether that sign-in still holds. */
+    readonly live: (cookie: string) => Promise<boolean>;
+  };
   /** The model, or a sentence saying why there is none. */
   readonly model: (
     request: string,
+    cookie: string,
   ) => Promise<ModelAdapter | { unavailable: string }>;
   readonly prices?: ModelPrices;
   readonly capUsd?: number;
@@ -187,6 +206,8 @@ interface Conversation {
   /** The company it works in, bound when it opened; another is another conversation. */
   readonly company: { readonly companyId: string; readonly label: string };
   readonly cookie: string;
+  /** SIGNIN-KEY-1: the sign-in that opened it, for signed-in people. */
+  readonly signIn: string | null;
   readonly session: OperationsAgentSession;
   /** AI-EMPLOYEE-S1: the AI employee this conversation acts as, if any. */
   readonly employee: AiEmployeeSession | null;
@@ -213,6 +234,8 @@ export interface AssistantEndpoint {
     response: ServerResponse,
     url: URL,
   ): Promise<boolean>;
+  /** SIGNIN-KEY-1: ends every conversation whose sign-in is over. */
+  dropSignedOut(): Promise<void>;
   /** Stops every run (server shutdown). */
   close(): void;
 }
@@ -288,6 +311,7 @@ export function createAssistantEndpoint(
     company: Conversation['company'],
     startId: unknown,
     employee: AiEmployeeSession | null = null,
+    calendar: BusinessCalendar | null = options.businessCalendar ?? null,
   ) => {
     const conversation: Conversation = {
       id:
@@ -302,6 +326,7 @@ export function createAssistantEndpoint(
       company,
       employee,
       cookie: String(request.headers.cookie ?? ''),
+      signIn: options.signedIn?.signIn(request.headers.cookie) ?? null,
       meter: new SpendMeter(prices, capUsd),
       history: [],
       transcript: [],
@@ -328,13 +353,12 @@ export function createAssistantEndpoint(
           : {}),
         personHeaders: { cookie: String(request.headers.cookie ?? '') },
         companyId: company.companyId,
-        ...(options.businessCalendar
-          ? { businessCalendar: options.businessCalendar }
-          : {}),
+        ...(calendar ? { businessCalendar: calendar } : {}),
         ...(options.mintId ? { mintId: options.mintId } : {}),
         approve: (plan) => askThePerson(conversation, plan),
-        // The panel offers Undo, so a reversible change runs at once here.
-        autoApproveReversible: true,
+        // The panel offers Undo, so a reversible change runs at once in the
+        // demo. SIGNIN-KEY-1: a signed-in person is asked before every one.
+        autoApproveReversible: !options.signedIn,
         immediateEdits: options.immediateEdits,
       }),
     };
@@ -343,6 +367,21 @@ export function createAssistantEndpoint(
   };
 
   return {
+    async dropSignedOut() {
+      const { signedIn } = options;
+      if (!signedIn) return;
+      const held = new Map<string | null, string>();
+      for (const c of conversations.values()) held.set(c.signIn, c.cookie);
+      for (const [signIn, cookie] of held) {
+        if (signIn !== null && (await signedIn.live(cookie))) continue;
+        for (const [id, c] of conversations)
+          if (c.signIn === signIn) {
+            c.running?.abort();
+            c.pending?.decide(false);
+            drop(id);
+          }
+      }
+    },
     close() {
       for (const conversation of conversations.values()) {
         conversation.running?.abort();
@@ -376,7 +415,23 @@ export function createAssistantEndpoint(
           : undefined;
       // A conversation is its starter's; anyone else gets a fresh one (ask)
       // or nothing (decide, stop).
-      const mine = named?.principalId === principalId ? named : undefined;
+      const mine =
+        named?.principalId === principalId &&
+        named.signIn ===
+          (options.signedIn?.signIn(request.headers.cookie) ?? null)
+          ? named
+          : undefined;
+      // SIGNIN-KEY-1: no AI employee works, or is set up, in a signed-in chat.
+      if (
+        options.signedIn &&
+        (action === 'employee-admin' ||
+          action === 'employees' ||
+          (body.employee !== undefined && body.employee !== ''))
+      ) {
+        response.statusCode = 404;
+        response.end();
+        return true;
+      }
       if (mine) mine.lastUsed = now();
       if (action === 'decide') {
         const pending = mine?.pending;
@@ -710,7 +765,22 @@ export function createAssistantEndpoint(
         }
       }
       const conversation =
-        same ?? open(request, principalId, company, body.startId, employee);
+        same ??
+        open(
+          request,
+          principalId,
+          company,
+          body.startId,
+          employee,
+          ...(options.companyCalendar
+            ? [
+                await options.companyCalendar(
+                  String(request.headers.cookie ?? ''),
+                  company.companyId,
+                ),
+              ]
+            : []),
+        );
       if (conversation.running) {
         response.statusCode = 409;
         response.end();
@@ -784,7 +854,20 @@ export function createAssistantEndpoint(
       });
       return;
     }
-    const model = await options.model(text);
+    const offered = await options.model(text, conversation.cookie);
+    // SIGNIN-KEY-1: the company's limit stops a turn in its own words.
+    let limit: AssistantSpendingStop | undefined;
+    const model =
+      'unavailable' in offered
+        ? offered
+        : {
+            ...offered,
+            next: (request: Parameters<ModelAdapter['next']>[0]) =>
+              offered.next(request).catch((error: unknown) => {
+                if (error instanceof AssistantSpendingStop) limit = error;
+                throw error;
+              }),
+          };
     if ('unavailable' in model) {
       emit({
         type: 'answer',
@@ -847,13 +930,14 @@ export function createAssistantEndpoint(
     }
     emit({
       type: 'answer',
-      text:
-        run.stop === 'spend-cap'
+      text: limit
+        ? limit.message
+        : run.stop === 'spend-cap'
           ? `This request exceeds the conversation’s remaining budget. Try a shorter request or start a new conversation.`
           : run.stop === 'stopped'
             ? `Stopped. Nothing more will run; anything already done stays done${checked.length > 0 ? ` and was checked${unverified > 0 ? ` (${String(unverified)} check(s) did not confirm it; look at the records)` : ''}` : ''}.`
             : run.answer || '(no answer)',
-      stop: run.stop,
+      stop: limit ? limit.reason : run.stop,
       links: answerLinks,
       ...(await didSince(conversation, changeBefore)),
       usd: run.usd,
@@ -872,7 +956,9 @@ export function createAssistantEndpoint(
   ): Promise<{ text: string; draft?: { diff: string } }> {
     if (!options.customize)
       return {
-        text: 'That is a change to the application, not to your records. Make it on the Customize screen.',
+        text: options.signedIn
+          ? 'That is a change to the application, not to your records, and I cannot make it from here. Somebody who may change the application can draft it on the page of a record, where they design new fields and records.'
+          : 'That is a change to the application, not to your records. Make it on the Customize screen.',
       };
     if (conversation.meter.exhausted())
       return {

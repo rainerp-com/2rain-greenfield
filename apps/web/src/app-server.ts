@@ -184,7 +184,7 @@ export interface SurfaceRuntimeServerOptions {
     request: IncomingMessage,
     response: ServerResponse,
   ) => Promise<StaffTransport | null>;
-  /** The assistant panel (AGENT-3, local demo only); absent, no panel. */
+  /** The assistant panel (AGENT-3; SIGNIN-KEY-1 in the ERP, off); absent, no panel. */
   readonly assistant?: AssistantMount;
   /** FILL-FROM-FILE-2: absent, no form draws the button. */
   readonly formFill?: FormFillEndpoint;
@@ -352,7 +352,13 @@ export function createSurfaceRuntimeServer(
           if ([...url.searchParams.keys()].some(forbidden)) throw new Error();
           if (
             request.method === 'POST' &&
-            ((documents && url.pathname === '/documents') || fills(url))
+            ((documents && url.pathname === '/documents') ||
+              fills(url) ||
+              // SIGNIN-KEY-1: the chat's JSON, on this one route only.
+              (gateways &&
+                options.assistant &&
+                url.pathname === '/' &&
+                url.searchParams.has('assistant')))
           ) {
             if (request.headers[CSRF_REQUEST_HEADER] !== transport.csrf)
               throw new Error();
@@ -2080,6 +2086,7 @@ async function handleRequest(
         ? withAssistantPanel(
             toured,
             workflowApprovals && WORKFLOW_APPROVALS_HREF,
+            assistant.notice,
           )
         : toured,
     );

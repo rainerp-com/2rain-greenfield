@@ -1,0 +1,117 @@
+import type pg from 'pg';
+import type { BusinessCalendar } from '@north-star/operations-agent';
+import { assistantCompany } from '@north-star/web/app-server';
+import { firstPartyImmediateEdits } from '../../../packages/domain/src/app/immediate-edits.js';
+import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
+import { withTrustedRequestRead } from '../../../packages/postgres-provider/src/request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+import { createAssistantEndpoint } from './assistant-endpoint.js';
+import type { StaffAssistant } from './staff-assistant.js';
+import { cookieValue, digest, type StaffRealm } from './staff-protocol.js';
+import { sessionCookie } from './staff-erp-transport.js';
+
+/** How often a conversation's sign-in is asked about while nobody types. */
+const SIGN_IN_CHECK_MILLISECONDS = 60_000;
+
+/** What the panel says before anybody types. */
+const NOTICE =
+  'What you write here, and the records the assistant reads for you, are sent to the AI provider this company uses. It asks you before every change.';
+
+/**
+ * SIGNIN-KEY-1 (A2): the assistant's panel for signed-in people. It is the
+ * demo's endpoint with what the demo may do and a company may not taken away:
+ * every change waits for the person's press, there are no AI employees and no
+ * handoff that drafts an application change, the calendar is the company's
+ * own, every model call is counted against the company's limit as the person
+ * who asked, and a conversation belongs to one sign-in and ends with it.
+ */
+export function staffChat(
+  realm: StaffRealm,
+  pool: pg.Pool,
+  runtime: Pick<
+    ComposedApplicationRuntime,
+    'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
+  >,
+  assistant: Pick<StaffAssistant, 'chatModel' | 'prices'>,
+) {
+  const as = <T>(
+    cookie: string,
+    work: Parameters<typeof runtime.entry.run<T>>[1],
+  ) => runtime.entry.run<T>({ headers: { cookie } }, work);
+  const signIn = (cookie: string | undefined) => {
+    const handle = cookieValue(cookie, sessionCookie);
+    return handle ? digest(handle).toString('hex') : null;
+  };
+  const endpoint = createAssistantEndpoint({
+    immediateEdits: firstPartyImmediateEdits(),
+    runtime,
+    company: ({ cookie, surfaceId, search }) =>
+      as(cookie, (view) =>
+        assistantCompany(view, runtime.queryGateway, { surfaceId, search }),
+      ),
+    companyCalendar: (cookie, companyId) =>
+      as(cookie, (view) =>
+        withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          (client) => readCompanyCalendar(client, companyId),
+        ),
+      ),
+    // Each call is counted, and the sign-in asked about again, as it is made.
+    model: (_request, cookie) =>
+      as(cookie, (view) => {
+        const { modelId } = assistant.chatModel(
+          trustedContextForRequestRuntimeView(view),
+          'chat',
+        );
+        return Promise.resolve({
+          modelId,
+          next: async (request) =>
+            (
+              await as(cookie, (now) =>
+                Promise.resolve(
+                  assistant.chatModel(
+                    trustedContextForRequestRuntimeView(now),
+                    'chat',
+                  ),
+                ),
+              )
+            ).next(request),
+        });
+      }),
+    prices: assistant.prices,
+    authorities: () => [new URL(realm.erpOrigin).host.toLowerCase()],
+    signedIn: {
+      signIn,
+      live: (cookie) =>
+        as(cookie, () => Promise.resolve(true)).catch(() => false),
+    },
+  });
+  const checking = setInterval(() => {
+    void endpoint.dropSignedOut();
+  }, SIGN_IN_CHECK_MILLISECONDS);
+  checking.unref();
+  return {
+    mount: { handle: endpoint.handle, notice: NOTICE },
+    /** The person pressed Sign out: the conversation goes now. */
+    signedOut: () => endpoint.dropSignedOut(),
+    close() {
+      clearInterval(checking);
+      endpoint.close();
+    },
+  };
+}
+
+async function readCompanyCalendar(
+  client: pg.PoolClient,
+  companyId: string,
+): Promise<BusinessCalendar | null> {
+  const { rows } = await client.query<{ zone: string; boundary: string }>(
+    `SELECT time_zone AS zone, to_char(business_day_boundary, 'HH24:MI:SS') AS boundary
+       FROM platform.business_calendar_read($1)`,
+    [companyId],
+  );
+  return rows[0]
+    ? { timeZone: rows[0].zone, businessDayBoundary: rows[0].boundary }
+    : null;
+}

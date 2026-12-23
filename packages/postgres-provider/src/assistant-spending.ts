@@ -7,7 +7,7 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 
-/** What the assistant is asked for; stored with every call (0284). */
+/** What the assistant is asked for; stored with every call (0272). */
 export type AssistantPurpose = 'newRecord' | 'chat';
 
 export type AssistantReservation =
@@ -21,7 +21,7 @@ export type AssistantReservation =
 
 /**
  * SIGNIN-KEY-1 (A0): the company's monthly limit for the assistant, counted in
- * the database (migration 0284). Every call to a provider is reserved first,
+ * the database (migration 0272). Every call to a provider is reserved first,
  * with the most it can cost, and settled once with what it did cost.
  */
 export interface AssistantSpending {

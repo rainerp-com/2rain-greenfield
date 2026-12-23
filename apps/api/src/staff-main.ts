@@ -435,7 +435,8 @@ async function main() {
     const revision = await setStaffAssistantLimit(
       await databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
       realm,
-      setting('STAFF_ASSISTANT_MONTHLY_LIMIT_USD'),
+      // The owner's ruling of 2026-12-23: 50 until another figure is named.
+      process.env.STAFF_ASSISTANT_MONTHLY_LIMIT_USD ?? '50',
       setting('STAFF_ASSISTANT_LIMIT_RULING'),
     );
     process.stdout.write(`STAFF_ASSISTANT_LIMIT_SET ${String(revision)}\n`);
@@ -532,9 +533,10 @@ async function main() {
     const { onOffSetting, openStaffAssistant } =
       await import('./staff-assistant.js');
     const newRecords = onOffSetting(process.env.STAFF_ERP_ASSISTANT);
+    const chat = onOffSetting(process.env.STAFF_ERP_CHAT);
     // SIGNIN-KEY-1: every call is counted against the company's limit first.
     const assistant =
-      drafts && newRecords
+      (drafts && newRecords) || chat
         ? await openStaffAssistant(
             await databaseSetting('STAFF_RUNTIME_DATABASE_URL'),
             provider,
@@ -543,7 +545,9 @@ async function main() {
         : undefined;
     const app = await createPilotApplication({
       ...(drafts && { drafting: drafts.drafting }),
-      ...(assistant && { assistantModel: assistant.newRecordModel }),
+      ...(assistant &&
+        newRecords && { assistantModel: assistant.newRecordModel }),
+      ...(assistant && chat && { chat: assistant }),
       realm,
       // This server installs no additional per-query filters.
       queryPolicyNarrowing: 'none',

@@ -24,6 +24,8 @@ export interface AssistantMount {
     response: ServerResponse,
     url: URL,
   ): Promise<boolean>;
+  /** SIGNIN-KEY-1: what the panel says before anybody types. */
+  readonly notice?: string;
 }
 
 /**
@@ -111,9 +113,11 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   root.querySelector('[data-assistant-close]').addEventListener('click', () => setOpen(false, true));
   setOpen(read('-open') === '1');
 
+  // A signed-in page's own token; the demo's pages have none.
+  const csrf = document.querySelector('meta[name="erp-csrf"]')?.content;
   const post = (action, body) => fetch('/?assistant=' + action, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-northstar-assistant': '1' },
+    headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json', 'x-northstar-assistant': '1' },
     body: JSON.stringify({ screen: { surfaceId: new URLSearchParams(location.search).get('surface') }, ...body, page: location.search }),
     keepalive: action === 'ask',
   });
@@ -585,6 +589,7 @@ const PANEL_STYLES = `
 .assistant-plan button:first-of-type{border-color:var(--accent);background:var(--accent);color:var(--paper)}
 .assistant-status{display:flex;align-items:center;gap:8px;padding:8px 16px;border-top:1px solid var(--rule);background:var(--status-inprogress-ground);color:var(--status-inprogress-ink);font-size:12px}
 .assistant-status[hidden]{display:none}
+.assistant-notice{margin:0;padding:8px 16px;border-top:1px solid var(--rule)}
 .assistant-status [data-assistant-elapsed]{margin-left:auto;font-family:var(--f-mono)}
 .assistant-panel form{display:flex;align-items:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--rule);background:var(--sheet)}
 .assistant-panel textarea{flex:1;min-height:44px;padding:8px 10px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font:inherit;resize:vertical}
@@ -631,7 +636,7 @@ const PANEL_MARKUP = `<aside id="assistant-panel" class="assistant-panel" data-a
  */
 export function withAssistantPanel<
   T extends { statusCode: number; html: string; download?: unknown },
->(result: T, workflowApprovalsHref?: string): T {
+>(result: T, workflowApprovalsHref?: string, notice?: string): T {
   if (
     (result.statusCode !== 200 &&
       !(
@@ -659,12 +664,18 @@ export function withAssistantPanel<
         .replace(SHELL_ACCOUNT, `${TOGGLE('inline')}${SHELL_ACCOUNT}`)
     : result.html;
   const index = html.lastIndexOf('</body>');
-  const panel = workflowApprovalsHref
+  const approvals = workflowApprovalsHref
     ? PANEL_MARKUP.replace(
         '<h2>Assistant</h2>',
         `<h2>Assistant</h2><a href="${escapeHtml(workflowApprovalsHref)}">Workflow approvals</a>`,
       )
     : PANEL_MARKUP;
+  const panel = notice
+    ? approvals.replace(
+        '<form data-assistant-form>',
+        `<p class="assistant-muted assistant-notice" data-assistant-notice>${escapeHtml(notice)}</p><form data-assistant-form>`,
+      )
+    : approvals;
   return {
     ...result,
     html: `${html.slice(0, index)}${inShell && html.includes('<div class="ledger-viewport">') ? '</div>' : ''}<link rel="stylesheet" href="${ASSISTANT_PANEL_STYLESHEET_HREF}">${inShell ? '' : TOGGLE('floating')}${panel}<script data-assistant-script>${ASSISTANT_PANEL_SCRIPT}</script>${html.slice(index)}`,
