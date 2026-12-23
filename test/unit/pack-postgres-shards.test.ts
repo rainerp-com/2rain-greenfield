@@ -16,6 +16,9 @@ import {
 } from '../../scripts/pack-postgres-shards.mjs';
 import {
   BUILD_GENERAL_FILES,
+  checkMatrixSize,
+  ciShardJobs,
+  MATRIX_LIMIT,
   parseShardTag,
   type ShardTagMember,
 } from '../../scripts/postgres-shards.mjs';
@@ -242,6 +245,53 @@ test('regen-shared writes the build step condition from the tags (review L3)', (
   assert.throws(
     () => regenCiMatrix('.', step('matrix.shard == 3'), [shards[0]!]),
     /needs the build/u,
+  );
+});
+
+test('BATCH-258: no matrix is longer than GitHub runs, and two jobs hold every shard once', () => {
+  const shards = Array.from({ length: 265 }, (_, k) => ({
+    number: k + 1,
+    seconds: (k * 37) % 400,
+    files: [k === 9 ? BUILD_GENERAL_FILES[0]! : f(`s${String(k)}`)],
+  }));
+  const job = (id: string) =>
+    `  ${id}:\n    strategy:\n      matrix:\n        shard:\n          [\n            1,\n          ]\n    steps:\n      - run: ${id === 'postgres' ? 'one' : 'old'}\n`;
+  const lists = (text: string) =>
+    [...text.matchAll(/shard:\n {10}\[\n((?: {12}\d+,\n)+)/gu)].map(
+      ([, block]) => [...block!.matchAll(/\d+/gu)].map(Number),
+    );
+  // One job would hold more than GitHub runs: refused, nothing is written.
+  assert.throws(
+    () => regenCiMatrix('.', `jobs:\n${job('postgres')}`, shards),
+    /would hold 265 shards, above 250: GitHub runs none/u,
+  );
+  const written = regenCiMatrix(
+    '.',
+    `jobs:\n${job('postgres')}\n  # Between.\n${job('postgres-b')}`,
+    shards,
+  );
+  const [a, b] = lists(written);
+  assert.deepEqual([a!.length, b!.length], [133, 132]);
+  assert.deepEqual(
+    [...a!, ...b!].sort((x, y) => x - y),
+    shards.map(({ number }) => number),
+  );
+  const seconds = (n: number) => shards[n - 1]!.seconds;
+  for (const list of [a!, b!])
+    assert.deepEqual(
+      list.map(seconds),
+      list.map(seconds).sort((x, y) => y - x),
+      'a job does not start with its longest shard',
+    );
+  // The second job is the first one with other shards.
+  assert.equal(written.match(/- run: one/gu)?.length, 2);
+  assert.match(written, /\n {2}# Between\.\n {2}postgres-b:\n/u);
+  assert.equal(regenCiMatrix('.', written, shards), written);
+  assert.equal(MATRIX_LIMIT < 256, true);
+  assert.throws(() => checkMatrixSize('postgres', Array(251).fill(1)));
+  assert.deepEqual(
+    ciShardJobs(shards).map((one) => one.job),
+    ['postgres', 'postgres-b'],
   );
 });
 

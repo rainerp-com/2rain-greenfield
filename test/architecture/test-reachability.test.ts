@@ -57,7 +57,8 @@ import {
 } from '../helpers/reachability-run.mjs';
 import { assertUnfilteredPlaywrightRun } from '../helpers/playwright-unfiltered-reporter.js';
 import {
-  ciMatrixOrder,
+  ciShardJobs,
+  MATRIX_LIMIT,
   expandPostgresShardStep,
   readGeneralShards,
 } from '../../scripts/postgres-shards.mjs';
@@ -517,16 +518,53 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
 
   // CI-SPEED-1: the full ordered comparison, derived from the tags: every
   // general shard, the longest estimate first (scripts/postgres-shards.mjs).
-  const matrixOrder = ciMatrixOrder(readGeneralShards(process.cwd()));
+  // BATCH-258: in two jobs, and both together hold every shard once.
+  const shardJobs = new Map(
+    ciShardJobs(readGeneralShards(process.cwd())).map(({ job, shards }) => [
+      job,
+      shards,
+    ]),
+  );
+  assert.deepEqual([...shardJobs.keys()], ['postgres', 'postgres-b']);
+  const jobShards = (id: string) =>
+    /^ {8}shard:\s*\[([^\]]*)\]/mu
+      .exec(extractWorkflowJob(workflow, id))?.[1]
+      ?.split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== '') ?? [];
+  const listed = [...shardJobs.keys()].flatMap(jobShards);
   assert.deepEqual(
-    [...matrixOrder].sort((a, b) => a - b).map((n) => `postgres-${String(n)}`),
+    listed.map((n) => `postgres-${n}`).sort(),
+    [...postgresShardIds].sort(),
+    'the two PostgreSQL matrices together do not hold every shard once',
+  );
+  for (const id of shardJobs.keys())
+    assert.ok(
+      jobShards(id).length <= MATRIX_LIMIT,
+      `${id} has more shards than GitHub runs in one matrix`,
+    );
+  const steps = (id: string) => {
+    const job = extractWorkflowJob(workflow, id);
+    return job.slice(job.indexOf('    runs-on:')).trimEnd();
+  };
+  assert.equal(
+    steps('postgres-b').split('\n\n')[0],
+    steps('postgres').split('\n\n')[0],
+    'the two PostgreSQL jobs run different steps',
+  );
+  assert.deepEqual(
+    [...shardJobs.values()]
+      .flat()
+      .sort((a, b) => a - b)
+      .map((n) => `postgres-${String(n)}`),
     postgresShardIds,
     'the tags and the producers name different general shards',
   );
 
   for (const producer of reachabilityProducers) {
     let job = extractWorkflowJob(workflow, producer.ciJob);
-    if (producer.ciJob === 'postgres') {
+    const order = shardJobs.get(producer.ciJob);
+    if (order) {
       const shard = producer.id.slice('postgres-'.length);
       assert.deepEqual(
         /^ {8}shard:\s*\[([^\]]*)\]/mu
@@ -534,7 +572,7 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
           ?.split(',')
           .map((entry) => entry.trim())
           .filter((entry) => entry !== ''),
-        matrixOrder.map(String),
+        order.map(String),
         'the PostgreSQL matrix lists exactly the general shard producers, longest first',
       );
       // One step runs the job's own shard, and no step runs another shard.
@@ -1191,6 +1229,8 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
   for (const [jobName, result, replay, accepted] of [
     ['postgres', 'success', 'success', true],
     ['postgres', 'skipped', 'success', false],
+    ['postgres-b', 'skipped', 'success', false],
+    ['postgres-b', 'failure', 'success', false],
     ['postgres', 'failure', 'success', false],
     ['security', 'cancelled', 'success', false],
     ['quality', 'skipped', 'success', false],
