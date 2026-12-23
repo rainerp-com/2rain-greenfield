@@ -551,6 +551,11 @@
         },
         {
           "file": "test/postgres/part-for-record-sent-back.test.ts",
+          "name": "another job took the free ones first",
+          "expected": "what went back still counts as received"
+        },
+        {
+          "file": "test/postgres/part-for-record-sent-back.test.ts",
           "name": "billed goods are taken in again",
           "expected": "what went back still counts as received"
         }

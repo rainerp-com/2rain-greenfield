@@ -2,7 +2,7 @@
 
 Status: BUILT (code accepted at `1a85efae5`; the last lane gates are running, below)
 CI tier: pending full
-Branch `packet/PART-FOR-JOB-1` from `packet/BATCH-257`; `packet/BATCH-258` merged at `401ae904b` (its record says IN PROGRESS, last gates running). Critical: purchasing, stock, cost, one migration. No permission, grant, role, change kind or AI exception. Provisional: migration **0255** (was 0248), operation reader **164**, shards **269 to 272**.
+Branch `packet/PART-FOR-JOB-1` from `packet/BATCH-257`; `packet/BATCH-258` merged at `401ae904b` (its record says IN PROGRESS, last gates running). Critical: purchasing, stock, cost, one migration. No permission, grant, role, change kind or AI exception. Numbered by batch 260: migration **0260** (0255 in the lane), operation reader **174** (164 in the lane).
 
 ## What existed, what was missing, the slice
 - **Existed:** an owner-built order whose lines count as On order and an arrival matched to it line by line; "Lines take stock" with its hold (the supplied reservation row); the cost of a take on the record; a bill line that names a record as its cost.
