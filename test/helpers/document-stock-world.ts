@@ -22,14 +22,21 @@ export async function withStockDocuments(
     world: Awaited<ReturnType<typeof prepareStockDocuments>>,
   ) => Promise<void>,
   valued = false,
-  rails: false | 'enrol' | 'unmanaged' = false,
+  /** 'returns' enrols too, and the release also books goods sent back. */
+  rails: false | 'enrol' | 'unmanaged' | 'returns' = false,
   effect: 'issue' | 'receive' = 'issue',
   /** TASKS-SURVIVE-2: the runtime's confirmation grant setting. */
   confirmationGrantRows?: 'issue',
   /** STOCK-BOOKS-CARRY-2: the priced receipt declares a second price. */
   prices?: { readonly second: 'declared' },
 ) {
-  const f = stockIssueApplication(withReturn, valued, !!rails, effect, prices),
+  const f = stockIssueApplication(
+      withReturn,
+      valued,
+      rails === 'returns' ? rails : !!rails,
+      effect,
+      prices,
+    ),
     slug =
       effect === 'receive'
         ? 'document-stock-receive'
@@ -61,7 +68,7 @@ export async function withStockDocuments(
             databaseUrl,
             String(connection.database),
             slug,
-            effect === 'issue' && rails !== 'enrol',
+            effect === 'issue' && rails !== 'enrol' && rails !== 'returns',
           ),
         );
       } finally {
@@ -165,7 +172,10 @@ async function prepareStockDocuments(
     const created = await world.invoke(returned.name + '_create', {
       recordId,
       legalEntityId: COMPANY,
-      relations: { [returned.block.roles.originalIssue]: original },
+      relations: {
+        [returned.block.roles.originalIssue ??
+        returned.block.roles.originalReceipt]: original,
+      },
       values: {
         [field(returned.name + '_kind')]:
           ns + 'option.' + returned.name + '_kind_manual',

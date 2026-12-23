@@ -1,7 +1,7 @@
 # BATCH-257 — six finished pieces joined onto batch 256
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51266147224
 Branch `packet/BATCH-257` from `packet/BATCH-256`, merged up to its final `38bb5b898`, then main `652cfb2aa`. Integrator lane: no new feature. Critical: migrations 0243 to 0247. Nobody is given a permission, role or grant by the join. Stops: none. The list is closed at these six.
 
 ## Merges, each its own commit, in this order
@@ -29,7 +29,7 @@ Branch `packet/BATCH-257` from `packet/BATCH-256`, merged up to its final `38bb5
 - Not built: a line sent as two serials, one put back and the line credited in part, in ONE journey (each half has its own test). SHARED-LINK-FK-1 (RETURN-PART-2, "Found on the way") needs a ruling.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2, the machine's Chromium)
-- **The lane's machine stopped before it wrote down its last gates**, so none of its counts are claimed here. GitHub's full run on this branch's pull request is the evidence.
+- **The lane's machine stopped before it wrote down its last gates**, so none of its counts are claimed here. GitHub's full run 51266147224 on `15daf03ac` is the evidence: 293 jobs passed, 2 skipped by design, none failed. Older suites that did not know the number fields or part returns were corrected; the program was right in each.
 - Run by the orchestrator on `2b01aa200` (this tree with main `652cfb2aa` merged): production build 0 errors; `regen-shared --check` current; `git diff --check` empty; `repository-hygiene` and `pilot-identity-boundary` 14 of 14.
 
 ## Controls for GitHub

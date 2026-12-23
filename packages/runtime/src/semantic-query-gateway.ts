@@ -2882,7 +2882,24 @@ async function authorizeSharedListProjection(
                     ]
                   : []),
               ]
-            : []),
+            : [stock.sentBack, stock.takenBack].flatMap((back) =>
+                back
+                  ? [
+                      [
+                        back.queryId,
+                        back.entityId,
+                        back.stateFieldId,
+                        [undefined],
+                      ] as const,
+                      [
+                        back.lineQueryId,
+                        back.lineEntityId,
+                        back.quantityFieldId,
+                        [back.parentRelationId, back.originalLineRelationId],
+                      ] as const,
+                    ]
+                  : [],
+              )),
         ] as const) {
           const dep = registeredQueryFromPinnedView(view, queryId);
           if (!dep?.legalEntityScope || dep.sourceEntityId !== entity)

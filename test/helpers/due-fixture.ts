@@ -11,6 +11,7 @@ import {
   draftBookingSlot,
   parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { slotExchangeMember } from '../../packages/customization/src/booking-slot-exchange.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { DUE, DUE_NS, checkDue, dueChain } from './due-changes.js';
 import { rentalApplication } from './line-totals-fixture.js';
@@ -53,7 +54,11 @@ export function dueRelease(chain: readonly Json[] = dueChain()) {
 
 export const HIRE = `${DUE_NS}:entity.custom_hire`;
 /** The same design with a second rule and a Hire that books a Machine. */
-export function dueBookingChain(rules: readonly Json[] = [checkDue()]): Json[] {
+export function dueBookingChain(
+  rules: readonly Json[] = [checkDue()],
+  /** Tracked, and the booked one can be exchanged for another. */
+  exchange = false,
+): Json[] {
   const chain: Json[] = [
     ...dueChain(),
     ...rules,
@@ -83,7 +88,7 @@ export function dueBookingChain(rules: readonly Json[] = [checkDue()]): Json[] {
         resourceEntityId: DUE.machine,
         role: 'machine',
         roleLabel: 'Machine',
-        fulfilment: 'scheduled',
+        fulfilment: exchange ? 'tracked' : 'scheduled',
       },
     },
     [resource],
@@ -92,5 +97,12 @@ export function dueBookingChain(rules: readonly Json[] = [checkDue()]): Json[] {
     kind: 'changeSet',
     patches: [resource, slot] as unknown as Json[],
   });
+  if (exchange)
+    chain.push(
+      slotExchangeMember(
+        `${DUE_NS}:slot.custom_hire_machine`,
+        true,
+      ) as unknown as Json,
+    );
   return chain;
 }

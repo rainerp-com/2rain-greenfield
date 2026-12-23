@@ -162,7 +162,7 @@ function accountPutAction(id: (kind: string, name: string) => string) {
     actionId: id('action', 'bookkeeping_account_put'),
     label: 'Put account',
     description:
-      "Add an account to this company's chart by a new code, or rename, deactivate or reactivate the account with that code. Its kind cannot change once it exists.",
+      "Add an account to this company's chart by a new code, or rename or switch off the account with that code; its kind is fixed. For returned goods credited at another price: kind purchase_price_variance, name Price difference, code 5100.",
     orderKey: 20,
     conditions: [],
     inputs: inputs.map(([name, label, required], index) =>
@@ -206,7 +206,10 @@ function accountPutAction(id: (kind: string, name: string) => string) {
 function chartSetupAction(id: (kind: string, name: string) => string) {
   const inputs = [
     ['starter', 'Starter (canada)'],
-    ['version', 'Starter version (2 includes inventory and customer credits)'],
+    [
+      'version',
+      'Starter version (3 includes inventory, customer credits and Price difference)',
+    ],
     ['jurisdiction', 'Country or province (CA, or CA-BC, CA-SK, CA-MB)'],
   ] as const;
   return {

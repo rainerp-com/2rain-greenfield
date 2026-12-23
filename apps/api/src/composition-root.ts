@@ -369,6 +369,7 @@ export async function startComposedApplication(
         linkedFigures: runtime.linkedFigures,
         stockTracking: runtime.stockTracking,
         stockNumbers: runtime.stockNumbers,
+        creditsWaiting: runtime.creditsWaiting,
         taskJournal: runtime.taskJournal,
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,

@@ -13049,7 +13049,20 @@ type FigureStockPlan = {
   readonly slipState: string;
   readonly taken: string;
 } & (
-  | { readonly direction: 'supply' }
+  | {
+      readonly direction: 'supply';
+      /** SUPPLIER-CREDIT-1: goods sent back, then those taken in again, each
+       * line of which names a line of the document before it. */
+      readonly goodsBack: readonly {
+        readonly header: StorageEntity;
+        readonly line: StorageEntity;
+        readonly state: string;
+        readonly posted: string;
+        readonly parent: string;
+        readonly original: string;
+        readonly quantity: string;
+      }[];
+    }
   | {
       readonly direction: 'demand';
       readonly back: StorageEntity;
@@ -13423,8 +13436,46 @@ function figurePartsPlanner(
       slipState: state(slip, read.slipStateFieldId, read.takenState),
       taken: read.takenState,
     };
-    if (read.direction === 'supply')
-      return Object.freeze({ ...movement, direction: read.direction });
+    if (read.direction === 'supply') {
+      let before = line;
+      const goodsBack = [read.sentBack, read.takenBack].flatMap((own) => {
+        if (!own) return [];
+        const header = entityOf(own.queryId);
+        const entity = entityOf(own.lineQueryId);
+        if (
+          header.entityId !== own.entityId ||
+          entity.entityId !== own.lineEntityId ||
+          ![header, entity].every(legalEntityReadScopeRequirement)
+        )
+          return invalid(read.operationId);
+        const plan = Object.freeze({
+          header,
+          line: entity,
+          state: state(header, own.stateFieldId, own.postedState),
+          posted: own.postedState,
+          parent: link(
+            own.parentRelationId,
+            entity,
+            header.entityId,
+            'parentScopedChild',
+          ),
+          original: link(own.originalLineRelationId, entity, before.entityId),
+          quantity: column(
+            entity,
+            own.quantityFieldId,
+            ['exactDecimalFieldType'],
+            'a quantity sent back requires a compiled exact decimal',
+          ).physicalName,
+        });
+        before = entity;
+        return [plan];
+      });
+      return Object.freeze({
+        ...movement,
+        direction: read.direction,
+        goodsBack,
+      });
+    }
     // RETURN-PART-1: the return's own lines, each a line of the slip.
     const backLinePlan = (
       own: NonNullable<typeof read.returnLine>,
@@ -13823,7 +13874,31 @@ function figureStockTotalSql(
   const total = `(SELECT coalesce(sum(${quantity}),0)
       ${from}
      WHERE `;
-  if (stock.direction === 'supply') return total + taken() + ')';
+  if (stock.direction === 'supply') {
+    // SUPPLIER-CREDIT-1: what stays of a line is its quantity less what went
+    // back, less in turn what of that came in again.
+    const less = (at: number, original: string): string => {
+      const own = stock.goodsBack[at];
+      if (!own) return '';
+      const header = `figure_goods_back_${String(at)}`,
+        part = `figure_goods_back_line_${String(at)}`;
+      const inner = less(
+        at + 1,
+        qualified(part, own.line.recordIdentity.column),
+      );
+      return ` - (SELECT coalesce(sum(${qualified(part, own.quantity)}${inner}),0)
+          FROM north_star_module.${quoted(own.line.physicalTableName)} AS ${quoted(part)}
+          JOIN north_star_module.${quoted(own.header.physicalTableName)} AS ${quoted(header)}
+            ON ${qualified(header, own.header.recordIdentity.column)} = ${qualified(part, own.parent)}
+         WHERE ${scoped(part, own.line)}
+           AND ${scoped(header, own.header)}
+           AND ${qualified(header, own.state)} = ${parameter(values, own.posted)}::text
+           AND ${qualified(part, own.original)} = ${original})`;
+    };
+    return `(SELECT coalesce(sum(${quantity}${less(0, qualified(line, stock.line.recordIdentity.column))}),0)
+      ${from}
+     WHERE ${taken()})`;
+  }
   const returns =
     () => `north_star_module.${quoted(stock.back.physicalTableName)} AS ${quoted(back)}
           WHERE ${scoped(back, stock.back)}

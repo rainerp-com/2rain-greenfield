@@ -151,6 +151,7 @@ const SCREEN_SPLITS: Readonly<
   addBookingSlotTasks: {
     tasks: 'draftBookingSlotTasksChoice(',
     stock: 'submission.stockAction',
+    exchange: 'submission.exchangeAction',
   },
   declareCustomerLink: {
     view: "submission.kind === 'declareCustomerLink'",
@@ -813,6 +814,10 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'screen addBoardViewRevision': {
     kind: 'addBoardViewRevision',
     status: { via: 'draftBoardRevision' },
+  },
+  'screen addBookingSlotTasks · exchange': {
+    kind: 'addBookingSlotTasks',
+    status: { via: 'draftSlotExchange' },
   },
   'screen addBookingSlotTasks · stock': {
     kind: 'addBookingSlotTasks',

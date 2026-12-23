@@ -3,6 +3,7 @@ import {
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
   STOCK_PART_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
+  STOCK_SEND_BACK_BINDING_VERSION,
 } from '../../canonical-model/src/document-posting-schema.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import {
@@ -253,6 +254,31 @@ export function publishedPostingRoles(
       currency: { kind: 'recordField', fieldId: block.roles.currency! },
     };
   if (
+    block.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION &&
+    (effect === 'sendBack' || effect === 'takeBack') &&
+    costing === 'actual'
+  )
+    return {
+      binding: block.bindingVersion,
+      effect,
+      routed: true,
+      slots: [
+        {
+          slot: 'inventoryAsset',
+          postingSide: effect === 'sendBack' ? 'C' : 'D',
+        },
+        {
+          slot: 'receiptClearing',
+          postingSide: effect === 'sendBack' ? 'D' : 'C',
+        },
+      ],
+      currency: {
+        kind: 'unavailable',
+        nextConnection:
+          'the frozen cost currency of the original receipt these goods go back out of',
+      },
+    };
+  if (
     // documentStock/v2 is quantity-only by schema; only v3 values cost, and
     // v7, a return with its own lines, on the same accounts as its issue.
     (block.bindingVersion === STOCK_VALUED_BINDING_VERSION ||
@@ -299,17 +325,22 @@ function legacyRoles(
     kind: 'unavailable',
     nextConnection: 'the cost currency of each movement at the posting instant',
   };
-  if (b.effect === 'receipt' && b.counterRole === CLEARING)
+  if (b.effect === 'receipt' && b.counterRole === CLEARING) {
+    // SUPPLIER-CREDIT-1: goods sent back post the other way round.
+    const back = operationId.endsWith(
+      `:operation.${routes.receipt.sendBack.operation}`,
+    );
     return {
       binding: b.bindingVersion,
       effect: b.effect,
       routed: false,
       slots: [
-        { slot: 'inventoryAsset', postingSide: 'D' },
-        { slot: 'receiptClearing', postingSide: 'C' },
+        { slot: 'inventoryAsset', postingSide: back ? 'C' : 'D' },
+        { slot: 'receiptClearing', postingSide: back ? 'D' : 'C' },
       ],
       currency,
     };
+  }
   // A transfer moves quantity between locations and records a
   // neutralTransfer outcome without a journal (0164_stock_books_ship.sql).
   if (b.effect === 'transfer')

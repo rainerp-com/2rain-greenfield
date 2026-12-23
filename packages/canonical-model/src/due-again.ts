@@ -13,7 +13,7 @@ export * from './due-again-answer.js';
  * release that declares either block asks for it. Provisional; renumbered at
  * integration.
  */
-export const DUE_AGAIN_OPERATION_READER = 163;
+export const DUE_AGAIN_OPERATION_READER = 175;
 
 type Row = Readonly<Record<string, unknown>>;
 const rows = (def: unknown, key: string): readonly Row[] => {

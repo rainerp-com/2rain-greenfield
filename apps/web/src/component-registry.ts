@@ -1,3 +1,4 @@
+import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import type {
   RecordAdditionOffers,
   RecordAdditions,
@@ -23,6 +24,7 @@ import {
   dueWords,
   type DueAsk,
 } from './due-again.js';
+import { slotExchangeSentence } from '../../../packages/customization/src/booking-slot-exchange.js';
 import { bookedStockWords } from './booked-stock.js';
 import {
   invoicedWords,
@@ -72,6 +74,7 @@ import { calendarRecordDates } from '../../../packages/runtime/src/calendar-wind
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
+import { PRICE_DIFFERENCE_ROLE } from '../../../packages/canonical-model/src/open-item-returned-goods.js';
 import {
   STAFF_FIELD_TYPES,
   STAFF_LINE_VALUE_TYPES,
@@ -250,11 +253,14 @@ import type {
 import {
   invoiceKey,
   alsoControl,
+  EACH_PERIOD_CONTROL,
   staffDesignControls,
   type StaffDesignOffers,
   type StaffDesignScreen,
 } from './staff-design-screen.js';
+import { contractFields } from './staff-contract-fields.js';
 import {
+  BOOKED_STAGES,
   EARLY_RETURNS,
   EARLY_RETURN_WORDS,
   PRICE_CURRENCIES,
@@ -266,7 +272,9 @@ import {
   type PriceRuleTarget,
 } from '../../../packages/customization/src/booked-record-draft.js';
 import {
+  EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
+  PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from '../../../packages/customization/src/pricing-window-words.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
@@ -413,6 +421,8 @@ export interface StaffBookingChoice {
   readonly homeLink: string;
   readonly outLink: string;
   readonly lateDays?: number;
+  /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
+  readonly exchange?: true;
 }
 export interface StaffChainChoice {
   readonly target: string;
@@ -441,6 +451,8 @@ export interface StaffReceiptTarget {
   readonly stock?: boolean;
   /** OWNER-PURCHASE-2: its revenue is recognized over months. */
   readonly recognized?: true;
+  /** SUPPLIER-CREDIT-1: its goods can go back and be credited. */
+  readonly goods?: true;
   readonly target: string;
   readonly label: string;
   readonly customerLabel: string;
@@ -484,6 +496,7 @@ export type SurfaceDataRenderState =
       readonly recordNote?: string;
       /** LOT-SERIAL-2: the page of a followed item's numbers. */
       readonly recordNoteHref?: string;
+      readonly creditsWaiting?: CreditsWaiting | 'unread';
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -612,6 +625,8 @@ export type SurfaceDataRenderState =
       readonly chargeSoFar?: string;
       /** MARK-SENT-1: whether this issued document was sent. */
       readonly documentSent?: string;
+      /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
+      readonly readyToBill?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;
@@ -2484,6 +2499,8 @@ export function renderSharedNames(
   );
 }
 
+const EXCHANGE_BOX =
+  'The booked one can be exchanged for another while the booking goes on';
 function bookedRecordForm(
   base: string,
   offers: StaffDesignOffers,
@@ -2503,6 +2520,65 @@ function bookedRecordForm(
       values.designBooked,
     )}</select></label>` +
     `<label>Name of what is booked<input name="designBookedLabel" maxlength="80" value="${escapeHtml(values.designBookedLabel ?? '')}"></label>` +
+    `<label><input type="checkbox" name="designExchange" value="1"${values.designExchange ? ' checked' : ''}> ${EXCHANGE_BOX}</label>` +
+    `<label>Stages<select name="designStages">${designOptions(
+      [
+        ['', 'No stages'],
+        ['yes', 'Quote, approval, contract, close'],
+      ],
+      values.designStages ?? '',
+    )}</select></label>` +
+    '<p>With stages, a quote is approved before it is contracted, and the booking can be held only once it is contracted.</p>' +
+    `<label>Who approves the quote<select name="designApprover">${designOptions(
+      [
+        ['', 'Anyone who may approve it'],
+        ...offers.roles.map((r) => [r.roleKey, r.label] as const),
+      ],
+      values.designApprover ?? '',
+    )}</select></label>` +
+    `<label>May the person who asks also approve it<select name="designAsker">${designOptions(
+      [
+        ['', 'No, somebody else decides'],
+        ['yes', 'Yes, they may decide themself'],
+      ],
+      values.designAsker ?? '',
+    )}</select></label>` +
+    '<p>If you work alone, choose Yes, or name a staff role that nobody holds: the owner then decides until somebody else may approve. Only a role with all permissions can be named here. To let another role approve, make this live first, add its Approve permission and the permissions to read the record and its company to that role, name the role with “Approval of a move”, and give the role again to everyone who has it.</p>' +
+    // BOOKED-STAGES-1: amounts a person types; a price rule charges on its own.
+    [1, 2, 3]
+      .map(
+        (at) =>
+          `<label>Amount ${String(at)} name (optional)<input name="designAmount${String(at)}" maxlength="80" value="${escapeHtml(values[`designAmount${String(at)}`] ?? '')}"></label>`,
+      )
+      .join('') +
+    (offers.stock
+      ? `<label>Stock<select name="designStock">${designOptions(
+          [
+            ['', 'Hand over and Return move no stock'],
+            ['yes', 'Hand over and Return move one unit of stock'],
+          ],
+          values.designStock ?? '',
+        )}</select></label>` +
+        '<p>Stock needs a new record type that is booked. It gets these three links.</p>' +
+        (
+          [
+            ['designStockItem', 'Stock item link name', 'Stock item'],
+            ['designStockHome', 'Link name for where it is kept', 'Kept at'],
+            ['designStockOut', 'Link name for where it is out', 'Out at'],
+          ] as const
+        )
+          .map(
+            ([name, words, usual]) =>
+              `<label>${words}<input name="${name}" maxlength="80" value="${escapeHtml(values[name] ?? usual)}"></label>`,
+          )
+          .join('')
+      : '') +
+    '<p>A document to sign needs the stages.</p>' +
+    contractFields(
+      BOOKED_STAGES.contract,
+      ['Name', 'Currency', 'Starts at', 'Ends at'],
+      values,
+    ) +
     '<button type="submit">Preview booking record</button></form>'
   );
 }
@@ -2538,10 +2614,12 @@ function priceRuleForm(
       PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
       values.designUnit ?? 'day',
     )}</select></label>` +
-    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a month price is used for three weeks when it costs less than three week prices. With a month price: ${escapeHtml(PRICING_WINDOW_WORDS.month)} Without one: ${escapeHtml(PRICING_WINDOW_WORDS.fourWeek)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
+    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a price for 4 weeks (28 days), the usual long price, is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
       (unit) =>
         `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
-    ).join('')}</fieldset>` +
+    ).join(
+      '',
+    )}<p>Or month by month. With a month price: ${escapeHtml(PRICING_WINDOW_WORDS.month)} Without one: ${escapeHtml(PRICING_WINDOW_WORDS.fourWeek)} ${escapeHtml(EACH_PERIOD_WORDS)}</p><label><input type="checkbox" name="${EACH_PERIOD_CONTROL}" value="1"${values[EACH_PERIOD_CONTROL] ? ' checked' : ''}>Price each month on its own instead</label></fieldset>` +
     `<label>Price currency<select name="designCurrency">${designOptions(
       PRICE_CURRENCIES.map((code) => [code, code]),
       values.designCurrency,
@@ -2560,9 +2638,17 @@ function priceRuleForm(
         )}</select></label>`
       : '<input type="hidden" name="designEarly" value="actualEnd">') +
     `<label>When it is billed<select name="designSchedule">${designOptions(
-      PRICE_SCHEDULES.map((key) => [key, PRICE_SCHEDULE_WORDS[key]]),
+      [
+        [
+          '',
+          'As usual for these prices: with a price per 4 weeks beside others, at least every 28 days and as soon as the 28-day price is reached; else once, when it has ended',
+        ],
+        ...PRICE_SCHEDULES.map(
+          (key) => [key, PRICE_SCHEDULE_WORDS[key]] as const,
+        ),
+      ],
       values.designSchedule,
-    )}</select></label>` +
+    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p>` +
     pick('Who pays', 'designCustomer', rule.customers) +
     pick('Record currency', 'designCurrencyField', rule.currencies) +
     pick(
@@ -2726,7 +2812,19 @@ function recordAdditionTerms(
   additions: RecordAdditions,
 ): string {
   const type = `<strong>${escapeHtml(offers.label)}</strong>`;
-  const { invoice } = additions;
+  const { invoice, goodsBack } = additions;
+  if (goodsBack) {
+    const out = escapeHtml(goodsBack.label);
+    const back = escapeHtml(goodsBack.againLabel);
+    return (
+      `<p>${type} gets the button <strong>Send goods back</strong>. It makes a draft <strong>${out}</strong> with every received line; keep the lines and quantities that go back. Marking it ready opens those quantities on the order again. Confirming it takes the goods out of stock at the cost they were received at.</p>` +
+      `<p>Goods the supplier has not billed: the bill to come covers only what stays. Goods the supplier has billed wait as <strong>Returned, credit expected</strong> until the supplier’s credit is entered: use New credit note, against The goods sent back.</p>` +
+      `<p><strong>${out}</strong> gets the button <strong>Take goods in again</strong>. It makes a draft <strong>${back}</strong> for goods of a billed return that come in again before they are credited. Goods that were not billed come in as a new ${type}.</p>` +
+      '<p>With stock accounting, an administrator must enable both actions once on the company page. Closed books refuse them.</p>' +
+      '<p>The rights to confirm <strong>Send goods back</strong> and <strong>Take goods in again</strong> are given by name only. The owner holds them. A role that holds every permission does not get them until you give them to it by name. The rights to see and draft these records reach roles that hold every permission.</p>' +
+      `<p>Nothing already stored on a record of ${type} changes when this goes live. The button works on goods received before too.</p>`
+    );
+  }
   const picked = offers.invoice.choices.find(
     (c) => c.amount === invoice?.amount && c.customer === invoice.customer,
   );
@@ -2777,6 +2875,7 @@ function recordAdditionForm(
     recordCost: cost,
     partReturns: parts,
     invoice: bill,
+    goodsBack: goods,
   } = offers;
   const boxes = [time, cost, bill, ...(parts ? [parts] : [])];
   const box = (
@@ -2803,6 +2902,7 @@ function recordAdditionForm(
     ...(cost.state === 'present' ? ['the cost of taken stock'] : []),
     ...(parts?.state === 'present' ? ['returns of part of a slip'] : []),
     ...(bill.state === 'present' ? ['billing of its lines'] : []),
+    ...(goods?.state === 'present' ? ['goods that can go back'] : []),
   ];
   return (
     (present.length
@@ -2872,7 +2972,27 @@ function recordAdditionForm(
         : `<p data-addition-unavailable><strong>Customer invoice for its lines:</strong> not possible. ${escapeHtml(bill.why ?? '')}</p>`) +
     (boxes.some((offer) => offer.state === 'offered')
       ? '<button type="submit">Preview additions</button></form>'
-      : '</div>')
+      : '</div>') +
+    goodsBackForm(base, offers, given?.goodsBack)
+  );
+}
+
+/** SUPPLIER-CREDIT-1: a change of its own, so a form of its own. */
+function goodsBackForm(
+  base: string,
+  offers: RecordAdditionOffers,
+  given: RecordAdditions['goodsBack'],
+): string {
+  const { goodsBack } = offers;
+  if (!goodsBack || goodsBack.state === 'present') return '';
+  if (goodsBack.state !== 'offered')
+    return `<p data-addition-unavailable><strong>Goods can go back to the supplier:</strong> not possible. ${escapeHtml(goodsBack.why ?? '')}</p>`;
+  return (
+    '<h3>Goods can go back to the supplier</h3><p>Two new record types: one sends goods of an arrival back, one takes goods of a billed return in again.</p>' +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="${escapeHtml(offers.entityId)}">` +
+    `<label>Record of goods sent back<input name="previewAddGoodsBack" maxlength="80" required value="${escapeHtml(given?.label ?? 'Sent back to supplier')}"></label>` +
+    `<label>Record of goods taken in again<input name="previewAddGoodsAgain" maxlength="80" required value="${escapeHtml(given?.againLabel ?? 'Taken in again')}"></label>` +
+    '<button type="submit">Preview goods back</button></form>'
   );
 }
 
@@ -2884,6 +3004,8 @@ function recordAdditionControls(additions: RecordAdditions): string {
     previewAddTime: additions.timeEntries && 'yes',
     previewAddCost: additions.recordCost && 'yes',
     previewAddPartReturns: additions.partReturns && 'yes',
+    previewAddGoodsBack: additions.goodsBack?.label,
+    previewAddGoodsAgain: additions.goodsBack?.againLabel,
     previewAddBill: invoice?.label,
     previewAddBillPrefix: invoice?.prefix,
     previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,
@@ -3362,14 +3484,20 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         '<p>A credited line stays billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided.</p>' +
         `<p>Use the credit on the invoice with <strong>${applicationName}</strong>. What the invoice no longer owes stays the customer’s credit, to refund or use later.</p>` +
         '<p>A credit moves no stock and no money and calculates no tax.</p>'
-      : invoiceTarget && creditAccount
-        ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
-          (payingSupplier
-            ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
-            : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
-          `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
-          '<p>A credit moves no stock and no money, does not change what stock cost and calculates no tax. Enter the agreed amount.</p>'
-        : '';
+      : invoiceTarget &&
+          creditAccount &&
+          receipt?.creditRole === PRICE_DIFFERENCE_ROLE
+        ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Each credit names one return, and each of its lines one line of that return, a quantity and the amount the supplier credits. It may credit a part; what is left keeps waiting.</p>` +
+          '<p>Issuing a credit debits payables with what the supplier credits and clears what those goods were booked at. What is between them goes to <strong>Price difference</strong>, an account the company must have. Never more is credited than went back. A credit with sales tax is not possible.</p>' +
+          `<p>Voiding a credit lets its goods wait again. Use the credit on an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> with <strong>${applicationName}</strong>. A credit moves no stock and no money.</p>`
+        : invoiceTarget && creditAccount
+          ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
+            (payingSupplier
+              ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
+              : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
+            `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
+            '<p>A credit moves no stock and no money, does not change what stock cost and calculates no tax. Enter the agreed amount.</p>'
+          : '';
   const settlementTitle =
     receipt?.creditRole !== undefined
       ? 'New credit note'
@@ -3416,7 +3544,17 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       ? `<p>Create <strong>${booked.record}</strong>, each with a Name and three required links: <strong>${booked.item}</strong> to the item it is in stock, <strong>${booked.home}</strong> to where it sits when it is available, and <strong>${booked.out}</strong> to where it is when it is out.</p>` +
         `<p>Create <strong>${name}</strong>, each with a Name. One books one <strong>${booked.record}</strong> for chosen hours: Hold, Confirm, Cancel, Hand over and Return.</p>` +
         `<p>Hand over moves one of its item in stock from <strong>${booked.home}</strong> to <strong>${booked.out}</strong>, and Return moves it back to where it left from. The confirmation shows the item and both places. Moving this stock is its own permission. The value of stock does not change and nothing is posted to the books.</p>` +
-        `<p>${booking.lateDays ? `A hand-over or return can be recorded up to ${String(booking.lateDays)} day${booking.lateDays === 1 ? '' : 's'} late, with a note.` : 'A hand-over or return can be recorded later the same day, with a note; not on a later day.'}</p>`
+        `<p>${booking.lateDays ? `A hand-over or return can be recorded up to ${String(booking.lateDays)} day${booking.lateDays === 1 ? '' : 's'} late, with a note.` : 'A hand-over or return can be recorded later the same day, with a note; not on a later day.'}</p>` +
+        (booking.exchange
+          ? `<p>${escapeHtml(
+              slotExchangeSentence({
+                role: booking.record,
+                ownerLabel: label ?? '',
+                resourceLabel: booking.record,
+                movesStock: true,
+              }),
+            )}</p>`
+          : '')
       : '';
   const { deliveries, accounts } = staffChargeOptions(
     chargeChoices,
@@ -4015,6 +4153,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           `<label>Link to where it sits when it is available<input name="previewBookedHome" maxlength="80" required value="${booked.home}"></label>` +
           `<label>Link to where it is when it is out<input name="previewBookedOut" maxlength="80" required value="${booked.out}"></label>` +
           `<label>Days a hand-over or return may be recorded late<input name="previewBookedLate" type="number" min="0" max="${String(MAX_BOOKING_BACKDATE_DAYS)}" value="${String(booking?.lateDays ?? 0)}"></label>` +
+          `<label><input type="checkbox" name="previewBookedExchange" value="yes"${booking?.exchange ? ' checked' : ''}> ${EXCHANGE_BOX}</label>` +
           '<button type="submit">Preview booking</button></form>'
         : '';
       const chainForm = chainChoices.length
@@ -4122,7 +4261,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   (direction === 'payable'),
               ),
             )
-            .flatMap((direction) => [...STAFF_CREDIT_ROLES[direction]])
+            .flatMap((direction) =>
+              STAFF_CREDIT_ROLES[direction].filter(
+                (choice) =>
+                  choice.role !== PRICE_DIFFERENCE_ROLE ||
+                  creditable.some((one) => one.goods),
+              ),
+            )
             .map(
               (choice) =>
                 `<option value="${escapeHtml(choice.role)}"${choice.role === receipt?.creditRole ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
@@ -4136,6 +4281,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           (creditable.some((choice) => choice.direction === 'payable') &&
           creditable.some((choice) => choice.direction !== 'payable')
             ? '<p>A supplier credit goes against Expense or Other expense. A customer credit goes against Revenue or Discounts given.</p>'
+            : '') +
+          (creditable.some((choice) => choice.goods)
+            ? '<p>For goods that went back after the supplier billed them, choose The goods sent back. Any other account would leave those goods waiting for their credit.</p>'
             : '') +
           `<label>Credit number prefix<input name="previewReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${receiptPrefix}"></label>` +
           `<label>Credit application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +
@@ -4286,7 +4434,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 : '')
             : '') +
           (booking
-            ? `<input type="hidden" name="previewBooked" value="${booked.record}"><input type="hidden" name="previewBookedItem" value="${booked.item}"><input type="hidden" name="previewBookedHome" value="${booked.home}"><input type="hidden" name="previewBookedOut" value="${booked.out}"><input type="hidden" name="previewBookedLate" value="${String(booking?.lateDays ?? 0)}">`
+            ? `<input type="hidden" name="previewBooked" value="${booked.record}"><input type="hidden" name="previewBookedItem" value="${booked.item}"><input type="hidden" name="previewBookedHome" value="${booked.home}"><input type="hidden" name="previewBookedOut" value="${booked.out}"><input type="hidden" name="previewBookedLate" value="${String(booking?.lateDays ?? 0)}">${booking?.exchange ? '<input type="hidden" name="previewBookedExchange" value="yes">' : ''}`
             : '') +
           (chain
             ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`
@@ -5044,6 +5192,30 @@ export function renderRaisedFrom(context: SurfaceComponentContext): string {
   return `<section class="panel" data-raised-from><h2>Raised from</h2><ul>${items.join('')}</ul>${raised.more ? `<p>And ${String(raised.more)} more.</p>` : ''}</section>`;
 }
 
+/** SUPPLIER-CREDIT-1: billed goods that went back and wait for a credit. */
+export function renderCreditsWaiting(context: SurfaceComponentContext): string {
+  const waiting =
+    context.data?.status === 'READY' ? context.data.creditsWaiting : undefined;
+  if (!waiting) return '';
+  return (
+    '<section class="panel" data-credits-waiting><h2>Returned, credit expected</h2>' +
+    (waiting === 'unread'
+      ? '<p>This could not be read now. Open the page again.</p>'
+      : htmlTable(
+          'Goods the supplier billed that went back and are not credited yet',
+          ['Return', 'Not credited yet', 'Went back', 'Credit expected'],
+          waiting.rows.map((row) => [
+            row.name,
+            `${row.quantity} ${row.unit}`,
+            `${row.sentBack} ${row.unit}`,
+            row.amount,
+          ]),
+        ) +
+        `<p>Credit expected in all: ${escapeHtml(waiting.totals.join(', '))}. Enter the supplier’s credit against the goods sent back, or take the goods in again.</p>`) +
+    '</section>'
+  );
+}
+
 /** REPAIR-EDGES-1: what was invoiced from the record, beside its costs. */
 export function renderInvoiced(context: SurfaceComponentContext): string {
   const data = context.data?.status === 'READY' ? context.data : undefined;
@@ -5548,6 +5720,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderDueBooked(context) +
         renderDuePanel(context) +
         renderRaisedFrom(context) +
+        renderCreditsWaiting(context) +
         renderBookedStock(context.data.bookedStock) +
         renderLinePosition(context.data.linePosition) +
         renderSlipPosition(context.data.slipPosition) +
@@ -7359,7 +7532,7 @@ function declaredStatusRole(
 export const chargeSplit = (
   charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
 ) =>
-  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}`;
+  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}`;
 
 /**
  * RUNNING-CHARGE: the List as this page shows it -- a charge column the viewer

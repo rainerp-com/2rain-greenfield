@@ -162,6 +162,21 @@ const declareLifecycle = z.strictObject({
           (roles.unitCost === undefined),
     )
     .optional(),
+  // SUPPLIER-CREDIT-1: goods go back out of an arrival, or come in again out of
+  // such a return. Only the stock engine can make that last move.
+  sendStockBack: z
+    .strictObject({
+      direction: z.enum(['out', 'in']),
+      /** The arrival's Receive stock (out), or the return's Send back (in). */
+      operation: canonicalId,
+      /** The document's own link to that arrival or return. */
+      document: canonicalId,
+      lines: canonicalId,
+      originalLine: canonicalId,
+      quantity: canonicalId,
+      effectiveAt: canonicalId,
+    })
+    .optional(),
   // One counted line table per header, selected by its required source link.
   // A cap refers to the record types that count the same source line.
   progress: z
@@ -190,6 +205,8 @@ const declareLifecycle = z.strictObject({
           minus: canonicalId.optional(),
         }),
         z.strictObject({ kind: z.literal('reduce'), of: canonicalId }),
+        // Goods that come in again count as the first time did.
+        z.strictObject({ kind: z.literal('again'), of: canonicalId }),
       ]),
     })
     .optional(),
@@ -202,6 +219,8 @@ const declareLifecycle = z.strictObject({
         role: z
           .enum(['success', 'attention', 'blocked', 'inProgress'])
           .optional(),
+        // BOOKED-STAGES-1: records cannot be edited in this state.
+        locked: z.literal(true).optional(),
       }),
     )
     .min(2)

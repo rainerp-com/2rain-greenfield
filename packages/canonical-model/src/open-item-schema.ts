@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { returnedGoodsDeclaration } from './open-item-returned-goods.js';
+
 /**
  * OPEN-ITEM-1 declarations (see open-item.ts). Two optional v6 keys, each a
  * list, emitted only when declared.
@@ -41,6 +43,18 @@ export interface OpenItemDeclaration {
    */
   readonly credits?:
     | { readonly invoiceRelationId: string; readonly lineRelationId: string }
+    | undefined;
+  /**
+   * SUPPLIER-CREDIT-1 (opt-in): a supplier credit for goods sent back: its own
+   * required link to the return, its lines' to the return line, and theirs
+   * quantity (open-item-returned-goods.ts).
+   */
+  readonly returned?:
+    | {
+        readonly returnRelationId: string;
+        readonly lineRelationId: string;
+        readonly quantityFieldId: string;
+      }
     | undefined;
   readonly states: OpenItemStates;
   readonly issue: {
@@ -191,6 +205,7 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
         lineRelationId: canonicalId,
       })
       .optional(),
+    returned: returnedGoodsDeclaration(canonicalId).optional(),
     states: z.strictObject({
       machineId: canonicalId,
       draft: canonicalId,

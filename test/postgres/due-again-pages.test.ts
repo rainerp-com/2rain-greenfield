@@ -358,8 +358,8 @@ test(
             quantity: '1',
             interval: {
               kind: 'time',
-              start: `${plusDays(today, 1)}T08:00`,
-              end: `${plusDays(today, 3)}T17:00`,
+              start: `${plusDays(today, 20)}T08:00`,
+              end: `${plusDays(today, 22)}T17:00`,
             },
           },
         });
@@ -383,8 +383,81 @@ test(
           /data-due-booked.*Truck is booked until .*at 350 Hours, 50 over/u,
           'the booking says nothing of what is overdue',
         );
+
+        // Another one goes out, then the overdue one in its place: the note is
+        // about the one that is out now, not the one that came back.
+        const sound = await w.add('engine', {});
+        const van = await w.add(
+          'machine',
+          { name: 'Van' },
+          { engine: sound.recordId },
+        );
+        await w.press(
+          'custom_overhaul_action_finish',
+          await w.add(
+            'overhaul',
+            { done_on: plusDays(today, -5), engine_hours: '10' },
+            {
+              engine: sound.recordId,
+              machine: van.recordId,
+            },
+          ),
+        );
+        const visit = await w.add('hire', {});
+        const step = async (verb: string, args: Record<string, unknown>) => {
+          const { revision } = await w.world.read(
+            'custom_hire',
+            visit.recordId,
+          );
+          const done = await w.world.invoke(`custom_hire_machine_${verb}`, {
+            recordId: visit.recordId,
+            expectedRevision: revision,
+            arguments: args as never,
+          });
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          const { bookingId, revision: bookingRevision } =
+            done.capabilityResult as unknown as {
+              bookingId: string;
+              revision: number;
+            };
+          return { bookingId, bookingRevision };
+        };
+        let booking = await step('hold', {
+          resourceId: van.recordId,
+          quantity: '1',
+          interval: {
+            kind: 'now',
+            end: `${plusDays(today, 7)}T17:00`,
+          },
+        });
+        booking = await step('confirm', booking);
+        booking = await step('start', { ...booking, reason: null });
+        assert.doesNotMatch(
+          await page('hire', visit.recordId),
+          /data-due-booked/u,
+        );
+        booking = await step('exchange', {
+          ...booking,
+          replacementResourceId: truck.recordId,
+          reason: null,
+        });
+        assert.match(
+          await page('hire', visit.recordId),
+          /data-due-booked.*Truck is booked until .*at 350 Hours, 50 over/u,
+          'the note is not about the one that is out now',
+        );
+        await step('exchange', {
+          ...booking,
+          replacementResourceId: van.recordId,
+          reason: null,
+        });
+        assert.doesNotMatch(
+          await page('hire', visit.recordId),
+          /data-due-booked/u,
+          'the note is still about the one that came back',
+        );
       },
-      dueRelease(dueBookingChain(engineDue())),
+      dueRelease(dueBookingChain(engineDue(), true)),
     );
   },
 );

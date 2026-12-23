@@ -1,7 +1,7 @@
 # STOCK-DIMENSIONS-1 (P5) — Sell in any unit on lines that take stock (selling unit only)
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51266147224
 Re-titled by LOT-SERIAL-1 (merge lane, 2026-12-18): this packet is the selling unit only; lot and serial (row 22) moved to LOT-SERIAL-1. Its earlier STOP stands as the reason they moved.
 Branch `packet/STOCK-DIMENSIONS-1` from `origin/claude/batch-241` at `fc2b52794`. No migration, no permission or grant change, no Critical file touched.
 Charter: `docs/design-notes/SMALLEST-CAPABILITY-SET.md` §4.2 P5 (rows 21 and 22, M06-M11).
