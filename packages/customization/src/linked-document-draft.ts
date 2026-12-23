@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   type V6AuthoredApplicationPackage,
   COMPANY_ACCESS_INDEX,
+  PRICE_DIFFERENCE_ROLE,
   isOpenItemIssue,
   itemFlowsOf,
   bindOpenItems,
@@ -45,6 +46,7 @@ import { applyCustomizationPatches } from './apply.js';
 import { hasStockCostInputs } from './line-stock.js';
 import { lineStockTargets, draftLineStock } from './line-stock-draft.js';
 import { journalCostObjectTargets } from './targets.js';
+import { goodsReturnOf } from './supplier-return-draft.js';
 import { timeEntriesChange } from './time-clock.js';
 import {
   draftStockedBooking,
@@ -1394,6 +1396,8 @@ export function openDocument(
     /** The credit's own line type. */
     readonly from: string;
   },
+  /** SUPPLIER-CREDIT-1: the return and its lines a supplier credit is for. */
+  goods?: { readonly entity: string; readonly lines: string },
 ) {
   const lined = side === 'debit' || creditRole !== undefined;
   const id = (kind: string, local: string) =>
@@ -1451,6 +1455,7 @@ export function openDocument(
             label: 'Lines',
             fields: [
               { label: 'Item', type: 'text' },
+              ...(goods ? [requiredQuantity('Quantity')] : []),
               { label: 'Amount', type: 'money', currency },
             ],
           },
@@ -1471,6 +1476,24 @@ export function openDocument(
             entity: credited.from,
             label: 'Invoice line',
             target: credited.lines,
+            required: true,
+          },
+        ]
+      : []),
+    ...(goods
+      ? [
+          {
+            kind: 'addLink',
+            entity,
+            label: 'Goods sent back',
+            target: goods.entity,
+            required: true,
+          },
+          {
+            kind: 'addLink',
+            entity: lineTableEntityId(entity),
+            label: 'Line sent back',
+            target: goods.lines,
             required: true,
           },
         ]
@@ -1500,6 +1523,13 @@ export function openDocument(
         creditsLines: {
           invoice: id('relation', 'invoice'),
           line: id('relation', 'lines_invoice_line'),
+        },
+      }),
+      ...(goods && {
+        returnedGoods: {
+          return: id('relation', 'goods_sent_back'),
+          line: id('relation', 'lines_line_sent_back'),
+          quantity: field('lines_quantity'),
         },
       }),
       states: {
@@ -1565,7 +1595,28 @@ export function staffSettlementTargets(
     recognized: boolean;
     /** CREDIT-PART-1: what a credit of its own lines would reverse. */
     lineCredit?: { role: string; lines: string };
+    /** SUPPLIER-CREDIT-1: the return whose goods this bill type billed. */
+    goods?: { entity: string; lines: string };
   }[] = [];
+  // Only a bill compared with what arrived, without sales tax, clears goods.
+  const goodsOf = (item: {
+    entityId: string;
+    posting?:
+      | { counterRole: { stockLines?: { receiptLink: string } | undefined } }
+      | undefined;
+  }) => {
+    const link = item.posting?.counterRole.stockLines?.receiptLink;
+    const line = model.relations.find((r) => r.relationId === link)
+      ?.targetEntity.targetId;
+    return line &&
+      model.openItemPostings?.some(
+        (rule) =>
+          rule.openItemEntityId === item.entityId && rule.receiptComparison,
+      ) &&
+      !model.documentTaxes?.some((tax) => tax.entityId === item.entityId)
+      ? goodsReturnOf(authored, line)
+      : undefined;
+  };
   for (const op of result.binding.operations.values()) {
     if (!isOpenItemIssue(op)) continue;
     const item = op.item;
@@ -1601,6 +1652,7 @@ export function staffSettlementTargets(
       // Its lines' revenue may still be deferred over the coming months.
       recognized: !!item.posting.counterRole.recognition,
       ...(lineCreditOf(op) && { lineCredit: lineCreditOf(op)! }),
+      ...(goodsOf(item) && { goods: goodsOf(item)! }),
     });
   }
   const key = (label: string) =>
@@ -1684,6 +1736,8 @@ export function draftSettlement(
   // CREDIT-PART-1: the invoice's own account, and never more than it billed.
   const byLine = creditRole === CREDIT_INVOICE_LINES;
   if (byLine && !target.lineCredit) return null;
+  const goods = creditRole === PRICE_DIFFERENCE_ROLE ? target.goods : undefined;
+  if (creditRole === PRICE_DIFFERENCE_ROLE && !goods) return null;
   const outgoing = target.direction === 'payable';
   if (
     receipt.goesTo !== undefined &&
@@ -1718,6 +1772,7 @@ export function draftSettlement(
               from: lineTableEntityId(entity),
             }
           : undefined,
+        goods,
       ),
       ...applicationDocument(
         application,
@@ -2350,6 +2405,8 @@ export function matchesLinkedDocument(
       }
       // OWNER-PURCHASE-2: a credit note and its application, rebuilt whole
       // from the bill or invoice type, the account and the names.
+      // SUPPLIER-CREDIT-1: one for goods sent back has two links more, as a
+      // credit of invoice lines has.
       const byLine = rest[1]?.kind === 'addLink' && rest[2]?.kind === 'addLink';
       const [, credit, against, use, , target] = byLine
         ? [rest[0], ...rest.slice(3)]

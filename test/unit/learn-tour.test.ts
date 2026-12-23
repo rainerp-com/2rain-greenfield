@@ -203,7 +203,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // OWNER-PURCHASE-2 adds one: Preview credit note.
     // APPROVAL-FORM-1, -2: + preview, draft and review of a move's approval.
     // SHARED-NAMES-1: Search on the names page of a shared record type.
-    '<button type="submit">': 31,
+    // SUPPLIER-CREDIT-1: + Preview goods back, on Add to a record type.
+    '<button type="submit">': 32,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
@@ -358,6 +359,8 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
       'Preview booking record',
       'Preview price rule',
       'Preview additions',
+      // SUPPLIER-CREDIT-1: goods of an arrival can go back to the supplier.
+      'Preview goods back',
       'Save draft',
       'Send for review',
     ],

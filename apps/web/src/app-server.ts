@@ -2089,6 +2089,8 @@ const additionControls = [
   'previewAddTime',
   'previewAddCost',
   'previewAddPartReturns',
+  'previewAddGoodsBack',
+  'previewAddGoodsAgain',
   'previewAddBill',
   'previewAddBillPrefix',
   'previewAddBillFrom',
@@ -2338,8 +2340,11 @@ function previewAdditions(
     'previewAddReceiptPrefix',
     'previewAddApplication',
   ]);
+  const goods = group(['previewAddGoodsBack', 'previewAddGoodsAgain']);
   const prefixed = /^[A-Z][A-Z0-9]{0,7}$/u;
   if (
+    goods === null ||
+    (goods && (bill || paid || goods.some((name) => name.length > 80))) ||
     !form.previewAdd?.includes(':entity.') ||
     !CanonicalIdSchema.safeParse(form.previewAdd).success ||
     !form.previewLabel ||
@@ -2372,6 +2377,9 @@ function previewAdditions(
     ...(form.previewAddTime && { timeEntries: true as const }),
     ...(form.previewAddCost && { recordCost: true as const }),
     ...(form.previewAddPartReturns && { partReturns: true as const }),
+    ...(goods && {
+      goodsBack: { label: goods[0]!, againLabel: goods[1]! },
+    }),
     ...(bill &&
       amount &&
       customer && {

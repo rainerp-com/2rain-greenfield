@@ -1277,11 +1277,11 @@ export const CHANGE_SET_SELECTIONS = {
           ])
           .meta({
             description:
-              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one, or credit.invoice_lines to take back chosen lines of one untaxed customer invoice on its own account',
+              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one, or credit.invoice_lines to take back chosen lines of one untaxed customer invoice on its own account. purchase_price_variance only for a payable type listed with goods, when the credit is for goods that went back to the supplier',
           }),
       }),
     guidance:
-      'To record what a supplier or customer agreed to take off an open bill or invoice, draft {kind: "changeSet", selection: {kind: "creditNote", target, label, prefix, applicationLabel, creditRole}} with no patches: target is a listed bill or invoice record type ID (an invoice type whose revenue is recognized over months is never listed: report unsupported for it), label and prefix name the credit type and its number prefix, applicationLabel the type that applies a credit to the document, creditRole the account the credit goes against, which the author must have named (ask when the request does not say). For a credit that takes back chosen lines or part of an issued customer invoice, creditRole is northstar.openitem:credit.invoice_lines: each line then names the invoice line, never above what was billed less earlier credits; report unsupported when that invoice has sales tax. A credit moves no stock and no money, changes no stock cost and calculates no tax. Nothing is posted by drafting it.',
+      'To record what a supplier or customer agreed to take off an open bill or invoice, draft {kind: "changeSet", selection: {kind: "creditNote", target, label, prefix, applicationLabel, creditRole}} with no patches: target is a listed bill or invoice record type ID (an invoice type whose revenue is recognized over months is never listed: report unsupported for it), label and prefix name the credit type and its number prefix, applicationLabel the type that applies a credit to the document, creditRole the account the credit goes against, which the author must have named (ask when the request does not say). For a credit that takes back chosen lines or part of an issued customer invoice, creditRole is northstar.openitem:credit.invoice_lines: each line then names the invoice line, never above what was billed less earlier credits; report unsupported when that invoice has sales tax. When the credit is for goods that went back to the supplier and the target lists goods, creditRole is northstar.ledger:role.purchase_price_variance: each credit then names the return, its lines and quantities; report unsupported when the target lists no goods. A credit moves no stock and no money, changes no stock cost and calculates no tax. Nothing is posted by drafting it.',
   },
   /**
    * BUILDER-EXISTING-1: the Customize form "Add to <record type>"
@@ -1300,6 +1300,17 @@ export const CHANGE_SET_SELECTIONS = {
         timeEntries: z.literal(true).optional(),
         recordCost: z.literal(true).optional(),
         partReturns: z.literal(true).optional(),
+        goodsBack: z
+          .strictObject({
+            label: settlementName.meta({
+              description: 'The new record type that sends goods back',
+            }),
+            againLabel: settlementName.meta({
+              description:
+                'The new record type that takes goods of a billed return in again',
+            }),
+          })
+          .optional(),
         invoice: z
           .strictObject({
             label: settlementName.meta({
@@ -1328,7 +1339,7 @@ export const CHANGE_SET_SELECTIONS = {
           .optional(),
       }),
     guidance:
-      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, let part of a slip come back (partReturns), or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, partReturns, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them.',
+      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, let part of a slip come back (partReturns), or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, partReturns, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them. To let goods of an arrival go back to the supplier, send only goodsBack with two new names, on a type that lists it; nothing else goes with it.',
   },
   /**
    * AI-NEW-RECORD-1: the signed-in Builder's "New record with lines". Only

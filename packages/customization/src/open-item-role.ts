@@ -58,6 +58,11 @@ export const DeclareOpenItemSchema = z.strictObject({
   /** CREDIT-PART-1: a customer credit that takes back lines of one invoice:
    * its required link to the invoice, its lines' to the invoice line. */
   creditsLines: z.strictObject({ invoice: id, line: id }).optional(),
+  /** SUPPLIER-CREDIT-1: a supplier credit for goods sent back: its required
+   * link to the return, its lines' to the return line and their quantity. */
+  returnedGoods: z
+    .strictObject({ return: id, line: id, quantity: id })
+    .optional(),
   /** State IDs of the record type's lifecycle. */
   states: z.strictObject({
     draft: id,
@@ -419,6 +424,15 @@ export function applyDeclareOpenItem(
             credits: {
               invoiceRelationId: patch.creditsLines.invoice,
               lineRelationId: patch.creditsLines.line,
+            },
+          }),
+      ...(patch.returnedGoods === undefined
+        ? {}
+        : {
+            returned: {
+              returnRelationId: patch.returnedGoods.return,
+              lineRelationId: patch.returnedGoods.line,
+              quantityFieldId: patch.returnedGoods.quantity,
             },
           }),
       states: { machineId, ...patch.states },

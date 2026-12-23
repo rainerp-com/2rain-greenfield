@@ -449,3 +449,17 @@ difference to a variance account"); design `docs/design-notes/BILL-CLAIM.md` §3
   not ruled by this amendment. No pool, revaluation or relief reads a bill price.
 - The arithmetic is `packages/canonical-model/src/clearing-relief.ts` (BC-0). The role ID itself stays behind
   door 2: it is added by LEDGER-STARTER-3 and posts nothing until the owner ratifies it.
+
+### 2026-12-22 amendment to §3 · The price difference role is ratified for returned goods
+
+The owner was asked on 2026-12-22: 'Add a "Price difference" account so goods a supplier already billed can go back?',
+with the example that the supplier credits 48 for parts held at 50 and the 2 goes to an account called Price difference.
+The owner answered: "Yes, add it". This opens door 2 of the 2026-12-11 amendment for one use only.
+
+- `northstar.ledger:role.purchase_price_variance`, expense class, normal balance debit, no control subledger, permanent ID.
+  Its account is named "Price difference": code 5100 in starter version 3, or added by a person with "Put account",
+  whose form names it. Nothing creates or maps it without that confirmation.
+- It may carry only the difference between the receipt cost of goods sent back after they were billed and what the
+  supplier credits for them. No posting rule, credit note choice or counter leg may name it.
+- **Not approved:** a difference on an ordinary supplier bill (its refusal stays word for word), any tax treatment, and
+  the open question of non-recoverable tax in the variance.

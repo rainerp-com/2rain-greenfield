@@ -1,4 +1,5 @@
 import type { StockNumbersGateway } from './stock-numbers.js';
+import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RecordAdditionOffers,
@@ -744,6 +745,12 @@ export interface SurfaceRuntimeGateways {
   readonly stockNumbers?: StockNumbersGateway;
   /** LOT-SERIAL-2: the owner's switch, and what the item page says of it. */
   readonly stockTracking?: StockTrackingScreens;
+  /** SUPPLIER-CREDIT-1: "Returned, credit expected" for this record. */
+  readonly creditsWaiting?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+    record: SemanticRecordDto,
+  ) => Promise<CreditsWaiting | null>;
   readonly chargeSources?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
@@ -2340,9 +2347,21 @@ async function renderSurfaceRuntimeWithDataInContext(
           legalEntitySelection[0] ??
           entry?.selected ??
           workspaceContext?.selectedRecordId;
+        // A supplier belongs to every company, so its page asks for the one
+        // company chosen; with several chosen there is none to answer for.
+        const waitingFor =
+          compositionScope ??
+          (legalEntitySelection.length <= 1 ? company : undefined);
+        const creditsWaiting =
+          waitingFor && !url.searchParams.has('print')
+            ? await gateways
+                .creditsWaiting?.(view, waitingFor, data.records[0])
+                .catch(() => 'unread' as const)
+            : undefined;
         if (company)
           data = {
             ...data,
+            ...(creditsWaiting && { creditsWaiting }),
             openBalances:
               legalEntitySelection.length === 1
                 ? (await openBalances(

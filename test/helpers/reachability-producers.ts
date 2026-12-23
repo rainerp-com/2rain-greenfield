@@ -133,6 +133,7 @@ export const reachabilityProducers = [
     'test/unit/shared-names.test.ts',
     'test/unit/cost-many.test.ts',
     'test/unit/credit-invoice-lines.test.ts',
+    'test/unit/supplier-credit.test.ts',
     'test/unit/customize-open.test.ts',
     'test/unit/booked-stock.test.ts',
     'test/unit/draft-head-start.test.ts',

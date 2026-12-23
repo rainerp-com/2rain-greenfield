@@ -7,6 +7,7 @@ import { settleSignedTerms } from './document.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
 import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
 import { receiveLifecycleStock } from './lifecycle-receive.js';
+import { sendLifecycleStockBack } from './lifecycle-send-back.js';
 import { redeclareLineStock } from './line-stock-edit.js';
 import {
   MOVE_KIND_SENTENCES,
@@ -507,6 +508,11 @@ export function declareLifecycle(
       'stock receipt on a line or progress record',
       'Choose a separate document with its own lines to receive stock.',
     );
+  if (patch.sendStockBack && (lineHeader || patch.receiveStock))
+    return unsupported(
+      'sending goods back from a line or a receipt',
+      'Choose a separate document with its own lines to send goods back.',
+    );
   if (lineHeader && patch.progress)
     return unsupported(
       'line progress on an individual row',
@@ -583,6 +589,12 @@ export function declareLifecycle(
           id('operation', '_action_receive_stock'),
         ]
       : []),
+    ...(patch.sendStockBack
+      ? [
+          id('permission', '_action_move_goods'),
+          id('operation', '_action_move_goods'),
+        ]
+      : []),
     ...transitionSlugs.flatMap((name) => [
       id('transition', `_${name}`),
       id('permission', `_action_${name}`),
@@ -599,6 +611,15 @@ export function declareLifecycle(
       authored,
       patch,
       patch.receiveStock,
+      stateFieldId,
+    );
+    if (problem) return problem;
+  }
+  if (patch.sendStockBack) {
+    const problem = sendLifecycleStockBack(
+      authored,
+      patch,
+      patch.sendStockBack,
       stateFieldId,
     );
     if (problem) return problem;

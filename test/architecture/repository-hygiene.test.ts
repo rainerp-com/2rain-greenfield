@@ -313,6 +313,7 @@ const suiteDefinitions = [
       'test/unit/stock-tracking-binding.test.ts',
       'test/unit/stock-tracking-screen.test.ts',
       'test/unit/structure.test.ts',
+      'test/unit/supplier-credit.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
       'test/unit/take-quantity.test.ts',
