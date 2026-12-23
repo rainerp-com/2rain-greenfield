@@ -1,10 +1,16 @@
-import type {
-  OrderLinePurpose,
-  OrderOffer,
-  OrderPurposes,
-  RecordSupply,
-  RecordSupplyLine,
+import {
+  comingOn,
+  stillNeeded,
+  type ExtraOrdered,
+  type OrderedForLine,
+  type OrderLinePurpose,
+  type OrderLineToSave,
+  type OrderOffer,
+  type OrderPurposes,
+  type RecordSupply,
+  type RecordSupplyLine,
 } from '../../../packages/canonical-model/src/ordered-for.js';
+import { unitsDecimal } from '../../../packages/canonical-model/src/line-stock.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -34,6 +40,15 @@ export interface OrderedForGateway {
     orderEntityId: string,
     record: RecordKey,
   ) => Promise<OrderOffer | null>;
+  /** Lines about to be saved that order more than is still to order. */
+  readonly beyond: (
+    view: RequestRuntimeView,
+    company: string,
+    orderEntityId: string,
+    lines: readonly OrderLineToSave[],
+  ) => Promise<readonly ExtraOrdered[]>;
+  /** The person's yes to exactly these. */
+  readonly agree: (extras: readonly ExtraOrdered[]) => void;
 }
 
 /** The query of an order's form that starts with a record's short lines. */
@@ -67,8 +82,50 @@ export const SUPPLY_COLUMNS = [
   'Received',
 ] as const;
 
-const count = (line: RecordSupplyLine, quantity: string) =>
+/** A quantity with its line's unit. */
+export const count = (line: RecordSupplyLine, quantity: string) =>
   `${quantity}${line.unit ? ` ${line.unit}` : ''}`;
+
+const STATUS: Record<OrderedForLine['status'], string> = {
+  draft: ' (draft, not sent yet)',
+  waiting: ' (not on order yet)',
+  open: '',
+  closed: ' (order closed)',
+};
+/** Why an order that names this line brings nothing for it now. */
+const MISFIT: Record<NonNullable<OrderedForLine['misfit']>, string> = {
+  item: 'brings another part than this line now asks for',
+  unit: 'is in another unit than this line is counted in',
+  place: 'goes to another place than this line is taken from',
+  two: 'names lines of two records, so nothing is held for either',
+};
+
+/** What is said of what still comes for a line, beside the table. */
+function comingNotes(line: RecordSupplyLine): string[] {
+  const notes = line.orders.flatMap((order) =>
+    order.misfit !== null && comingOn({ ...order, misfit: null }) > 0n
+      ? [
+          `${named(line)}: ${order.order} ${MISFIT[order.misfit]}. It is not counted for this line.`,
+        ]
+      : [],
+  );
+  const coming = line.orders.reduce((sum, order) => sum + comingOn(order), 0n);
+  if (coming === 0n) return notes;
+  if (line.followed)
+    return [
+      ...notes,
+      `${named(line)} is followed by lot or serial number, so nothing is held by itself. Take it when it is here, and choose its number then.`,
+    ];
+  const needs = stillNeeded({ owed: line.owed, held: line.held ?? '0' });
+  return line.held === null || coming <= needs
+    ? notes
+    : [
+        ...notes,
+        needs === 0n
+          ? `${named(line)}: ${count(line, unitsDecimal(coming))} still to come, and it needs no more. What comes is free stock.`
+          : `${named(line)}: ${count(line, unitsDecimal(coming))} still to come, and it needs ${count(line, unitsDecimal(needs))}. What comes first is held, up to that; the rest is free stock.`,
+      ];
+}
 
 export function supplyWords(supply: RecordSupply): SupplyWords | null {
   if (supply.status === 'withheld')
@@ -78,7 +135,7 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
       line: named(line),
       order: { name: order.order, recordId: order.orderId },
       cells: [
-        `${count(line, order.ordered)}${order.status === 'draft' ? ' (draft, not sent yet)' : order.status === 'closed' ? ' (order closed)' : ''}`,
+        `${count(line, order.ordered)}${STATUS[order.status]}`,
         order.expected ?? '—',
         count(line, order.received),
       ],
@@ -95,6 +152,7 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
       : [
           `${named(line)}: ${count(line, line.toOrder)} still to order${supply.shelfRead ? '' : ' at most; what is free in stock is not shown to you'}.`,
         ]),
+    ...comingNotes(line),
   ]);
   return rows.length || notes.length ? { rows, notes } : null;
 }
@@ -109,7 +167,23 @@ export function purposeWords(line: OrderLinePurpose): string {
     case 'over':
       return `No longer needed there: ${line.says.state === null ? 'the record or its line was removed' : `the record is ${line.says.state}`}. What arrives is free stock.`;
     case 'less':
-      return `It needs ${line.says.needs} now. What arrives above that is free stock.`;
+      return line.says.needs === '0'
+        ? 'It needs no more. What arrives is free stock.'
+        : `It needs ${line.says.needs} now. What arrives above that is free stock.`;
+    case 'shared':
+      return `It still needs ${line.says.needs}, and ${line.says.coming} are coming for it, on other orders too. What comes first is held: ${line.says.least === '0' ? 'at most' : `between ${line.says.least} and`} ${line.says.most} of this line; the rest is free stock.`;
+    case 'done':
+      return 'Nothing more comes on this line.';
+    case 'upTo':
+      return 'What arrives is held for it up to what it still needs then; how much that is, is not shown to you.';
+    case 'followed':
+      return 'This item is followed by lot or serial number, so nothing is held by itself. When it is here, take it there and choose its number.';
+    case 'otherUnit':
+      return 'That line is counted in another unit, so nothing is held for it. What arrives is free stock.';
+    case 'otherPlace':
+      return 'That line is taken from another place, so nothing is held for it. What arrives is free stock.';
+    case 'noPlace':
+      return 'That line names no place to take from, so nothing is held for it. What arrives is free stock.';
     case 'otherItem':
       return 'That line names another item, so nothing is held for it. What arrives is free stock.';
     case 'two':
@@ -129,3 +203,20 @@ export function offerNotice(offer: OrderOffer): string {
     ? `${String(lines)} ${lines === 1 ? 'line is' : 'lines are'} filled in for ${offer.record}: what it still needs and is neither held, free in stock nor ordered yet. Check them, choose the rest and save. Nothing is ordered until you do.`
     : `Nothing of ${offer.record} is short now: everything it needs is held, free in stock or already ordered. No line was filled in.`;
 }
+
+/** What is asked before an order's lines are saved: one sentence a line. */
+export function extraSentences(extras: readonly ExtraOrdered[]): string[] {
+  return extras.map((extra) => {
+    const what = `${extra.record}, line ${String(extra.lineNumber)}${extra.item ? ` · ${extra.item}` : ''}`;
+    const covered = [
+      ...(extra.held === '0' ? [] : [`${extra.held} here and held for it`]),
+      ...(extra.others === '0'
+        ? []
+        : [
+            `${extra.others} already coming${extra.orders.length ? ` on ${extra.orders.join(', ')}` : ' on this order'}`,
+          ]),
+    ];
+    return `${what}: ${extra.needs === '0' ? 'needs no more' : `still needs ${extra.needs}`}${covered.length ? `, with ${covered.join(' and ')}` : ''}. ${extra.extra} of the ${extra.quantity} on this order would be free stock.`;
+  });
+}
+export const ORDER_EXTRA_LABEL = 'Order them anyway';

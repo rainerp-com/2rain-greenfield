@@ -27,6 +27,7 @@ import type {
   RecordSupply,
 } from '../../../packages/canonical-model/src/ordered-for.js';
 import {
+  count,
   ORDER_FOR,
   orderForValue,
   purposeName,
@@ -4957,11 +4958,27 @@ export function renderSupply(context: SurfaceComponentContext): string {
   const link = (recordId: string | undefined, label: string) =>
     `<a class="secondary-action" href="${escapeHtml(`${surfaceHref(form!, recordId, false, context)}&${ORDER_FOR}=${encodeURIComponent(orderForValue(record))}`)}">${escapeHtml(label)}</a>`;
   const drafts = supply.status === 'ready' ? supply.drafts : [];
+  // A hold is let go on its own page, by the Release that is there already.
+  const holdPage = recordPageOf(
+    context,
+    `${supply.orderEntityId.split(':')[0]!}:entity.reservation`,
+  );
+  const letGo =
+    holdPage && supply.status === 'ready'
+      ? supply.lines
+          .flatMap((line) =>
+            line.letGo.map(
+              (hold) =>
+                `<a class="secondary-action" data-let-go href="${escapeHtml(surfaceHref(holdPage, hold.recordId, false, context))}">${escapeHtml(`Let go: line ${String(line.lineNumber)}, ${count(line, hold.quantity)}`)}</a>`,
+            ),
+          )
+          .join(' ')
+      : '';
   return `<section class="panel" data-ordered-for="${supply.status}"><h2>Ordered for this record</h2>${
     rows.length
       ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${SUPPLY_COLUMNS.map((column) => `<th scope="col" role="columnheader">${column}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.join('')}</tbody></table></div>`
       : ''
-  }${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${
+  }${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${letGo ? `<p>${letGo}</p>` : ''}${
     form
       ? `<p>${link(undefined, 'Order for this')}</p>${drafts.length ? `<p>Or add it to an order that is still a draft: ${drafts.map((draft) => link(draft.recordId, draft.name)).join(' ')}</p>` : ''}`
       : ''

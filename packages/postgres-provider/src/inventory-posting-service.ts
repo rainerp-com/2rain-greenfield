@@ -7499,6 +7499,7 @@ async function verifyLineStockHoldRelief(
           [c.unit]: row.unit,
           [c.record]: row.heldForRecord,
           [c.line]: row.heldForLine,
+          [c.reason]: row.reason ?? null,
         },
         { [c.quantity]: row.quantity },
       );

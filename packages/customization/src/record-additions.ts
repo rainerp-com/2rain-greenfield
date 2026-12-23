@@ -510,6 +510,7 @@ function orderedOnOffer(
         entityId,
         recordType,
         orderedOnDerived(authored as Row, entityId, host)!,
+        host.hold !== undefined,
       ),
     }));
   return choices.length

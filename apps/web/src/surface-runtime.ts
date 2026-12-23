@@ -1,4 +1,5 @@
 import type { OrderedForGateway } from './ordered-for.js';
+import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
@@ -1141,6 +1142,41 @@ async function mayMakeOrder(
     );
 }
 
+/** What the page offers beside the figures: an order only to somebody who may
+ * make one, "Let go" only to somebody who may release a reservation. */
+async function supplyForPerson(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  supply: RecordSupply,
+  company: string,
+): Promise<RecordSupply> {
+  const offered =
+    supply.offered &&
+    (await mayMakeOrder(view, gateways, supply.orderEntityId, company));
+  if (supply.status !== 'ready') return { ...supply, offered };
+  const lets =
+    supply.lines.some((line) => line.letGo.length) &&
+    (await gateways.operationGateway
+      .previewEligibility(
+        view,
+        [
+          `${supply.orderEntityId.split(':')[0]!}:operation.reservation_release`,
+        ],
+        company,
+      )
+      .then(
+        (answer) => answer === 'eligible',
+        () => false,
+      ));
+  return {
+    ...supply,
+    offered,
+    lines: lets
+      ? supply.lines
+      : supply.lines.map((line) => ({ ...line, letGo: [] })),
+  };
+}
+
 async function documentEditorPage(
   view: RuntimeViewContract.RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -2275,16 +2311,12 @@ async function renderSurfaceRuntimeWithDataInContext(
           data = {
             ...data,
             ...(supply && {
-              supply:
-                supply.offered &&
-                !(await mayMakeOrder(
-                  view,
-                  gateways,
-                  supply.orderEntityId,
-                  compositionScope,
-                ))
-                  ? { ...supply, offered: false }
-                  : supply,
+              supply: await supplyForPerson(
+                view,
+                gateways,
+                supply,
+                compositionScope,
+              ),
             }),
             ...(purposes && { purposes }),
           };
