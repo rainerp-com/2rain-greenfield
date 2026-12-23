@@ -24,3 +24,9 @@ Waiting: BOOKING-EDGES-1 (round 6 brings itself onto 259), GREEN-TAG-1 (after it
 - **With HAPPENED-1 and GREEN-TAG-1:** a follow-up made by itself asks the same wait as the button, in the same transaction: while one is open no second one is made, and the run says "already open: <record>", as a skip, not a failure. Test it.
 - With GREEN-TAG-1: a lower reading in a check opened by a Return refuses the whole Return, in words: one test on one connection.
 - After the join list ALL reader numbers once and look for two alike.
+
+## PART-FOR-JOB-1 (when its JOIN NOW line comes), from its review
+- `customization-service.ts`: keep both refusal codes and ALL rollback questions, part returns with their `entering` argument included. One side only drops a protection.
+- BOOKED-NUMBER-1 (in 259): `booked-stock-read.ts` keeps `places` and `placesOf` on its rebuilt function; `reservation_stock_keep` still allows a hold in the transaction the goods came in with, and a hold that is lowered.
+- MERGE-RECORDS-1 (in 259): its closed list gains `lineStock.host.orderedOn` and the "For" link; a live hold or an open order line for the duplicate blocks the merge in words or follows it.
+- FREIGHT-COST-1: one test that the record gets its share once.
