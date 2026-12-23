@@ -323,8 +323,8 @@
       "name": "step-refusal-has-a-way",
       "claim": "A refusal of a step on what the list makes says what to do. The mutant sends the person to a record that was undone with the list.",
       "file": "apps/web/src/step-actions.ts",
-      "original": "  if (names.inList)\n",
-      "replacement": "  if (names.inList && plain)\n",
+      "original": "  if (names.inList && names.press)\n",
+      "replacement": "  if (names.inList && names.press && plain)\n",
       "test": {
         "files": ["test/unit/step-posting-words.test.ts"],
         "namePattern": "^(?:each refusal of Issue inside a list says what to do, and none opens a record that the list gave back)$"
