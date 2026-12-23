@@ -222,8 +222,8 @@
       "name": "facts-last-of-many",
       "file": "packages/canonical-model/src/record-wait-ring.ts",
       "claim": "Finishing a visit closes the job and the job waits for every visit: with two open visits neither can ever be finished. Judged by one visit alone, the design would be accepted.",
-      "original": "        this.#canBe(node, [move.to], true)\n",
-      "replacement": "        need.on === node\n",
+      "original": "need.states.includes(move.to) && this.#canBe(node, [move.to], true)\n",
+      "replacement": "need.states.includes(move.to)\n",
       "test": {
         "files": ["test/unit/record-facts.test.ts"],
         "namePattern": "a job that waits for every visit, and a visit that closes the job, are refused in either order"
