@@ -80,6 +80,11 @@
         },
         {
           "file": "test/postgres/invoice-words.test.ts",
+          "name": "an amount changed and changed back, or beside new words, is still refused",
+          "expected": "Assembly on site"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
           "name": "words added to a live button: the next press says them, on its open draft too, and an issued invoice keeps what it said",
           "expected": "Typed"
         }
