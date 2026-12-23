@@ -1,7 +1,7 @@
 # STEPS-1 — one action starts a short list of steps, taken from one catalogue
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 262; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51456582213
 Lane 2026-12-23, `packet/STEPS-1` from `packet/ONE-DOOR-1` d391197d1 with `packet/BATCH-259` 55517d46b merged. Tier: Critical (records, rights, stock holds). No permission, grant, change kind, AI exception or dependency. Migration 0268 and operation reader 191 since batch 262 (0260 and 186 in the lane). Round 1 joined `packet/BATCH-259` a5ee243ea.
 
 ## Start (what exists, what is missing, the slice)

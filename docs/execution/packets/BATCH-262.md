@@ -1,7 +1,7 @@
 # BATCH-262 — who has a unit, the returned unit's circle, rules that ask any fact, and an action that does a list of steps
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (all pieces joined; full CI green on the code, f96855977, 341 jobs)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51456582213
 Branch `packet/BATCH-262` from `packet/BATCH-261`. Integrator lane, finished by a second one: no new feature. Critical: six migrations, rights to read, locks, stored holds. No permission, grant, role, table beyond BOOKING-EDGES-1's `record_holds`, dependency or AI exception added at the join. Join review (`origin/claude/review-BATCH-262`): REVISE at `4b62de237`, answered below; ACCEPT at `813d56cfa`, its two small points cured in `43c614412`.
 
 ## Merges
