@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "BILL-LINES-STAGE-1",
+  "entries": [
+    {
+      "name": "bls-cancelled-lines-billed",
+      "claim": "The lines of a cancelled record are not billed when the design names no stage. The mutant asks for the stage only when the owner chose some.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "      const stop = billStop(r.view, generation, state);\n",
+      "replacement": "      const stop = generation.gateStateIds?.length\n        ? billStop(r.view, generation, state)\n        : null;\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "whose design names no stage"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "a cancelled record whose design names no stage is not billed by its lines, and every place says so",
+          "expected": "a cancelled record was billed by its lines"
+        }
+      ]
+    },
+    {
+      "name": "bls-cancelled-time-billed",
+      "claim": "Time clocked on a cancelled record is not billed. The mutant asks for the stage only when the owner chose some.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "      const stop = billStop(r.view, generation, state);\n",
+      "replacement": "      const stop =\n        gate?.length || approved\n          ? billStop(r.view, generation, state)\n          : null;\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "time clocked on a cancelled"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "time clocked on a cancelled record is not billed",
+          "expected": "time on a cancelled record was billed"
+        }
+      ]
+    },
+    {
+      "name": "bls-chosen-stages-ignored",
+      "claim": "A record is billed only in the stages the owner chose. The mutant bills in every stage but a cancelled one.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "      const stop = billStop(r.view, generation, state);\n",
+      "replacement": "      const stop = billStop(\n        r.view,\n        { ...generation, gateStateIds: undefined },\n        state,\n      );\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "the stages the owner chose"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "the stages the owner chose decide, and the way back is named",
+          "expected": "a stage the owner did not choose was billed"
+        }
+      ]
+    },
+    {
+      "name": "bls-cancelled-meanwhile-billed",
+      "claim": "A record cancelled while its lines are being billed is not billed. The mutant accepts a later revision of the record.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "AND ${identifier(source.legalEntity!.column)}=$4 AND revision=$5\n",
+      "replacement": "AND ${identifier(source.legalEntity!.column)}=$4 AND revision>=$5\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "at the same moment"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "Cancel and Bill lines at the same moment: the first one wins, in both orders",
+          "expected": "a record cancelled first was billed"
+        }
+      ]
+    },
+    {
+      "name": "bls-cancel-unbilled-untold",
+      "claim": "Cancel says what is not billed yet. The mutant says nothing.",
+      "file": "apps/web/src/bill-stage-words.ts",
+      "original": "    if (open.status === 'none') continue;\n",
+      "replacement": "    if (open.status) continue;\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "whose design names no stage"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "a cancelled record whose design names no stage is not billed by its lines, and every place says so",
+          "expected": "cancelling does not say what is not billed yet"
+        }
+      ]
+    },
+    {
+      "name": "bls-issue-cancelled-unnamed",
+      "claim": "Issue names a record that was cancelled after its draft was made. The mutant looks at no record.",
+      "file": "apps/web/src/bill-stage-words.ts",
+      "original": "  const stops = sources.flatMap(",
+      "replacement": "  const stops = sources.slice(sources.length).flatMap(",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "a draft made before the cancellation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "a draft made before the cancellation stays, Issue names the record, and what was issued stays billed",
+          "expected": "Issue does not name the cancelled record"
+        }
+      ]
+    },
+    {
+      "name": "bls-cancelled-guessed",
+      "claim": "A stage is taken for a cancelled one by its marks only. The mutant takes every end somebody can reach.",
+      "file": "packages/canonical-model/src/bill-stages.ts",
+      "original": "into.every((move) => move.cancels)",
+      "replacement": "into.some(Boolean)",
+      "test": {
+        "files": ["test/unit/bill-stages.test.ts"],
+        "namePattern": "told by its marks"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-stages.test.ts",
+          "name": "a cancelled end is told by its marks, never by its name",
+          "expected": "an end reached by an ordinary action was taken for a cancelled one"
+        }
+      ]
+    },
+    {
+      "name": "bls-approver-untold",
+      "claim": "The approver reads in which stage nothing is billed. The mutant leaves it out.",
+      "file": "packages/customization/src/render.ts",
+      "original": "  lines.push(...billStageChanges(from, to));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/bill-stages.test.ts"],
+        "namePattern": "the approver reads where"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-stages.test.ts",
+          "name": "the approver reads where nothing is billed, and when a later change starts or stops it",
+          "expected": "the approver is not told where nothing is billed"
+        }
+      ]
+    },
+    {
+      "name": "bls-decision-loses-stages",
+      "claim": "Save draft and Send for review carry the ticked stages. The mutant drops them, so every stage would be billed.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "      chosen?.includes(label)\n        ? `<input type=\"hidden\"",
+      "replacement": "      chosen?.includes(label) && !name\n        ? `<input type=\"hidden\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "full line billing for combined demand"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder offers full line billing for combined demand with a header link and a money field",
+          "expected": "the decision lost the stages it is billed in"
+        }
+      ]
+    }
+  ]
+}

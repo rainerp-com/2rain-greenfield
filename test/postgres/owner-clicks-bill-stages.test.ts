@@ -34,7 +34,7 @@ import {
 // nothing more is. The hosting steps are those of owner-clicks-sale.
 const ORDERS = {
   name: 'Orders',
-  title: 'Orders and Order bill: new record types and 11 more changes',
+  title: 'Orders and Order bill: new record types and 13 more changes',
   header: { type: 'Party', name: 'Customer' },
   lines: 'Entries',
   value: 'Requested',

@@ -111,7 +111,11 @@ test('a cancelled end is told by its marks, never by its name', () => {
   const close = move('open', 'closed');
   const cancel = move('open', 'cancelled', true);
   assert.equal(isCancelledEnd('cancelled', [close, cancel], false), true);
-  assert.equal(isCancelledEnd('closed', [close, cancel], false), false);
+  assert.equal(
+    isCancelledEnd('closed', [close, cancel], false),
+    false,
+    'an end reached by an ordinary action was taken for a cancelled one',
+  );
   // Named "cancelled", with neither mark: not guessed.
   assert.equal(
     isCancelledEnd('cancelled', [move('open', 'cancelled')], false),
