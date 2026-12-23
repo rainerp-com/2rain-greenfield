@@ -1,6 +1,7 @@
 # FORM-GAPS-1 — billing by calendar month on the price form, and a reason that belongs to its own action
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Lane 2026-12-23, `packet/FORM-GAPS-1` from `packet/BATCH-263` 088454c48. No migration, permission, grant, account, tax choice or dependency. One reader rung, 202 (provisional).
 
 ## What was missing, and why
@@ -36,7 +37,12 @@ Compiled release and design, SHA-256, on `packet/BATCH-263` and here, equal: the
 `fg-calendar-month-cut`, `fg-calendar-month-words`, `fg-reason-of-its-own-action`, `fg-reason-older-reader`, `fg-reason-nobody-could-write`, `fg-reason-required` (PostgreSQL), `fg-reason-blank` (PostgreSQL).
 
 ## Gates
-@@GATES@@
+Sandbox, Node 22.22.2, PostgreSQL 16 (en_US.UTF-8), the Chromium already there. No workflow dispatched.
+- PostgreSQL, 0 failed (node's counts): `calendar-month-bills` 5 (124 MB), `given-text` 7 (242 MB, large volume), `owner-clicks-calendar-month` 1: the owner alone, in a browser, picks the choice, reads the words in the preview and on Decisions, approves, and it is live.
+- Unit and integration files that reach the changed code: 191 files, about 2,580 tests, and 56 more run before the last test-only commits. One red: `surface-data-binding`, "a move that needs an approval is asked for ...", also red on the untouched `packet/BATCH-263`.
+- Architecture, the whole folder: 417 of 426. Three reds were this packet's, fixed and run again green: the register of block pairs, and the evidence download below. Six are the sandbox-only ones (container guard 3, lock deadline 1, lease 2). `line-host` pinned the newest reader rungs and now names 202.
+- Typecheck, eslint, prettier, `regen-shared --check`, `pack-postgres-shards --check`, language coverage, `expected-red validate`: clean.
+- **Not run:** full CI, browser specs, a production build, the older controls, other PostgreSQL files.
 
 ## Left, listed
 - The reason is written on the record before the action; the action's own page does not ask for it in a box. Values typed on the press exist only for an action with an approval, and no page draws them yet (APPROVAL-FORM-1 lists it).
@@ -49,9 +55,13 @@ Compiled release and design, SHA-256, on `packet/BATCH-263` and here, equal: the
 - A condition of the move, not a loosened A3: loosening it would have let a forgotten second way into a stage pass in silence.
 - Only optional text fields the owner built are offered; a choice list of reasons is not (nobody asked).
 - `publishedEarlier` in `hire-invoices.ts` takes an optional day; its default is what it was.
-- Shards 302 and 303 are new and provisional.
+- Shards 302 and 303 are new and provisional. With 302, more than 32 evidence files end in 2, so `ci.yml` downloads that group in two steps. It is a hand edit under `.github/`: read it, and drop it if the join needs no shard 302.
 
 ## Test it yourself
 1. Customize, "Price rule for ...": "per month", "When it is billed": "Every calendar month, on its first day". Read the preview, save, approve, publish a price. Hire something from 20 June to 12 July and press Generate charges twice: one bill to 1 July, one for the rest.
 2. On a record type with a text "Reason", whose actions Cancel and Expire both lead to Closed: "Rule on an action: an action on ... needs “Reason”", choose Cancel. Cancel without it says "“Reason” on T-1 is empty. Write it there first."; Expire goes.
 3. Or: `export PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu; node --import tsx --test test/postgres/given-text.test.ts test/postgres/calendar-month-bills.test.ts`.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "FORM-GAPS-1", "base": "088454c48549dfc1430d2dbb2cf1700dbc8aaee7", "head": "24f29b958b0276db803acfbc78d22f4c6fbd2383", "changedPaths": [".github/workflows/ci.yml", "apps/web/src/component-registry.ts", "apps/web/src/customize-screen.ts", "apps/web/src/record-fact-forms.ts", "package.json", "packages/canonical-model/src/document-posting-engines.ts", "packages/canonical-model/src/given-text.ts", "packages/canonical-model/src/move-condition.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/canonical-model/src/record-fact.ts", "packages/compiler/src/compiler.ts", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/booked-record-draft.ts", "packages/customization/src/guard-move.ts", "packages/customization/src/pricing-window-words.ts", "packages/customization/src/record-fact-draft.ts", "packages/customization/src/render.ts", "packages/postgres-provider/src/record-facts.ts", "scripts/run-matrix.sh", "test/architecture/repository-hygiene.test.ts", "test/evidence/FORM-GAPS-1.expected-red.json", "test/helpers/block-pairs.ts", "test/helpers/given-text-setup.ts", "test/helpers/hire-invoices.ts", "test/helpers/rate-start.ts", "test/helpers/reachability-producers.ts", "test/postgres/calendar-month-bills.test.ts", "test/postgres/given-text.test.ts", "test/postgres/owner-clicks-calendar-month.test.ts", "test/unit/calendar-month-bills.test.ts", "test/unit/given-text.test.ts", "test/unit/line-host.test.ts", "test/unit/rate-card.test.ts", "test/unit/rate-start-lengths.test.ts"], "symbols": [{"path": "packages/canonical-model/src/given-text.ts", "name": "givenTextProblem"}, {"path": "packages/customization/src/pricing-window-words.ts", "name": "CALENDAR_MONTH_WORDS"}]}
+```
