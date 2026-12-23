@@ -74,7 +74,7 @@
         {
           "file": "test/unit/price-kind.test.ts",
           "name": "gaps from the list: only when the rule says so, only the missing price, and both sets are pinned",
-          "expected": "'v19' !== 'v19+v20'"
+          "expected": "'v19' !== 'v19\\+v20'"
         }
       ]
     },
