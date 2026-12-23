@@ -2,7 +2,7 @@
 
 Status: PARTIAL (built on 261; 262 to be merged)
 CI tier: pending full
-Branch `packet/HOLDS-HOME-1` from `packet/BATCH-261` (merged again at `1d16fd43a`); `packet/BATCH-262` merged at `ed42d9954` (all four pieces, before its review's repairs). Critical: stock figures, one read-only migration, **0269**. No reader, permission, grant, role, change kind or AI exception.
+Branch `packet/HOLDS-HOME-1` from `packet/BATCH-261` (merged again at `1d16fd43a`); `packet/BATCH-262` merged at `06f7fbf35` (all four pieces, before its review's repairs). Critical: stock figures, one read-only migration, **0269**. No reader, permission, grant, role, change kind or AI exception.
 
 ## What exists, what was missing, the slice
 - **Exists:** "Hold stock" on an owner's lines writes the supplied reservation rows (`line-stock-hold.ts`). Everything that read them asked `fulfillmentBinding`, which answers "nothing" when there is no built-in shipment.
