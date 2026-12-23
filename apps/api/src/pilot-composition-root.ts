@@ -24,6 +24,7 @@ import { documentSendReader } from '../../../packages/postgres-provider/src/docu
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
 import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
 import { stockTrackingScreens } from '../../../packages/postgres-provider/src/stock-tracking-screens.js';
+import { supplierCreditsWaiting } from '../../../packages/postgres-provider/src/supplier-credits-waiting.js';
 import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
 import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
 import { staffStarterInvite } from '../../../packages/postgres-provider/src/staff-starter.js';
@@ -272,6 +273,7 @@ export async function createPilotApplication(options: {
           recordInvoicedRead(queryGateway, storedInvoiceLinks(pool)),
         ),
         bookedStock: bookedStockRead(queryGateway),
+        creditsWaiting: supplierCreditsWaiting(pool, queryGateway),
         activationSettings: staffActivationSettings(pool),
         // LOT-SERIAL-2: the owner's lot and serial switch, and the item note.
         stockTracking: stockTrackingScreens(pool),
@@ -333,6 +335,7 @@ export async function createPilotApplication(options: {
             write: options.drafting.draftStaffPreview,
             submit: options.drafting.requestStaffReview,
             withheld: options.drafting.staffReviewWithheld,
+            consentRevision: options.drafting.nextConsentRevision,
           }),
         }),
         // ROLE-PUBLISH-SIGNED-1: the staff role composer, same writer. Review

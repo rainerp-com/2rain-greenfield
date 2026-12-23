@@ -2082,6 +2082,7 @@ const bookingControls = [
   'previewBookedHome',
   'previewBookedOut',
   'previewBookedLate',
+  'previewBookedExchange',
 ];
 // BUILDER-EXISTING-1: "Add to <record type>".
 const additionControls = [
@@ -2089,6 +2090,8 @@ const additionControls = [
   'previewAddTime',
   'previewAddCost',
   'previewAddPartReturns',
+  'previewAddGoodsBack',
+  'previewAddGoodsAgain',
   'previewAddBill',
   'previewAddBillPrefix',
   'previewAddBillFrom',
@@ -2244,9 +2247,8 @@ function previewCharge(form: Readonly<Record<string, string>>) {
 function previewBooking(form: Readonly<Record<string, string>>) {
   if (!bookingControls.some((key) => Object.hasOwn(form, key)))
     return undefined;
-  const [record, itemLink, homeLink, outLink, late] = bookingControls.map(
-    (key) => form[key]?.trim(),
-  );
+  const [record, itemLink, homeLink, outLink, late, exchange] =
+    bookingControls.map((key) => form[key]?.trim());
   const lateDays = Number(late || 0);
   return record &&
     itemLink &&
@@ -2256,7 +2258,14 @@ function previewBooking(form: Readonly<Record<string, string>>) {
     Number.isInteger(lateDays) &&
     lateDays >= 0 &&
     lateDays <= MAX_BOOKING_BACKDATE_DAYS
-    ? { record, itemLink, homeLink, outLink, ...(lateDays && { lateDays }) }
+    ? {
+        record,
+        itemLink,
+        homeLink,
+        outLink,
+        ...(lateDays && { lateDays }),
+        ...(exchange && { exchange: true as const }),
+      }
     : null;
 }
 
@@ -2338,8 +2347,11 @@ function previewAdditions(
     'previewAddReceiptPrefix',
     'previewAddApplication',
   ]);
+  const goods = group(['previewAddGoodsBack', 'previewAddGoodsAgain']);
   const prefixed = /^[A-Z][A-Z0-9]{0,7}$/u;
   if (
+    goods === null ||
+    (goods && (bill || paid || goods.some((name) => name.length > 80))) ||
     !form.previewAdd?.includes(':entity.') ||
     !CanonicalIdSchema.safeParse(form.previewAdd).success ||
     !form.previewLabel ||
@@ -2372,6 +2384,9 @@ function previewAdditions(
     ...(form.previewAddTime && { timeEntries: true as const }),
     ...(form.previewAddCost && { recordCost: true as const }),
     ...(form.previewAddPartReturns && { partReturns: true as const }),
+    ...(goods && {
+      goodsBack: { label: goods[0]!, againLabel: goods[1]! },
+    }),
     ...(bill &&
       amount &&
       customer && {

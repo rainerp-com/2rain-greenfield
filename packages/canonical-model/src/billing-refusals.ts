@@ -29,6 +29,10 @@ export function days(zone: string, a: string | number, b: string | number) {
     : [day(a), day(b)];
 }
 
+/** BOOKED-STAGES-1: a refusal whose way out is not an edit of the record,
+ * under a code that otherwise asks for one. */
+const ELSEWHERE = { wayOut: 'elsewhere' } as const;
+
 /** Fix round 2 R3: possession before the record's start, named with the
  * way out. With charges issued, that is the start they were worked out from
  * (a hand-over start would re-key an issued fee); with the hand-over before
@@ -42,15 +46,17 @@ export function possessionBeforeStart(
   const [out, start] = days(zone, handedOver, anchor);
   const issued =
     issuedFrom === undefined ? undefined : issuedDay(zone, issuedFrom);
+  const voids =
+    issued !== undefined && Date.parse(handedOver) < Date.parse(issuedFrom!);
   return new BillingReviewRefusal(
     'billing.possessionBeforeStart',
     'Billing possession starts before the billed record',
     issued === undefined
       ? `The booked unit was handed over on ${out!}, before this record starts (${start!}). Change its start to ${out!}, then generate charges again.`
-      : Date.parse(handedOver) >= Date.parse(issuedFrom!)
+      : !voids
         ? `The booked unit was handed over on ${out!}, before this record starts (${start!}), and charges already issued for it were worked out from its start on ${issued}. Change its start back to ${issued}, then generate charges again.`
         : `The booked unit was handed over on ${out!}, before the start its issued charges were worked out from (${issued}). Void those charges, then generate charges again.`,
-    { zone, handedOver, anchor },
+    { zone, handedOver, anchor, ...(voids && ELSEWHERE) },
   );
 }
 
@@ -65,6 +71,49 @@ export function issuedChargesUnmatched(zone: string, issuedFrom?: string) {
       ? 'Charges already issued for this record were worked out from its earlier start or quantity, and they no longer match what it bills now. Put back the start and quantity those charges used, then generate charges again.'
       : `Charges already issued for this record were worked out from its start on ${from}, and they no longer match what it bills now. Change its start back to ${from}, then generate charges again.`,
     { zone },
+  );
+}
+
+const quotedNames = (names: readonly string[]) =>
+  names.map((name) => `“${name}”`).join(' or ');
+
+/** The refusals whose way out is an edit of the billed record. */
+const EDITS_RECORD: ReadonlySet<BillingReviewRefusal['code']> = new Set([
+  'billing.startNotAgreed',
+  'billing.possessionBeforeStart',
+  'billing.issuedChargesUnmatched',
+  'billing.agreedEndDiffersFromBooking',
+  'billing.quantityInvalid',
+  'billing.quantitiesDisagree',
+  'billing.periodTooLong',
+]);
+
+/**
+ * BOOKED-STAGES-1: refusals that say to correct the record's own fields. A
+ * record in a stage where it cannot be edited needs an action first, so it
+ * is named (`way`, null when the record can be edited as it stands).
+ */
+export function withWayToEdit(
+  error: unknown,
+  way: () => readonly string[] | null,
+) {
+  if (
+    !(error instanceof BillingReviewRefusal) ||
+    !EDITS_RECORD.has(error.code) ||
+    error.facts?.wayOut === ELSEWHERE.wayOut
+  )
+    return error;
+  const names = way();
+  if (names === null) return error;
+  return new BillingReviewRefusal(
+    error.code,
+    error.message,
+    `${error.sentence} ${
+      names.length
+        ? `It cannot be edited in its present stage: press ${quotedNames(names)} first.`
+        : 'It cannot be edited in its present stage, and no action takes it back to one where it can.'
+    }`,
+    error.facts,
   );
 }
 
@@ -91,7 +140,9 @@ export const QUANTITY_INVALID = 'Billing quantity is not a number above zero';
 
 type AnswerCode = ConstructorParameters<typeof BillingReviewRefusal>[0];
 /** What the calculation refuses for a reason in the person's own record. */
-const ANSWERS: Readonly<Record<string, readonly [AnswerCode, string]>> = {
+const ANSWERS: Readonly<
+  Record<string, readonly [AnswerCode, string, typeof ELSEWHERE?]>
+> = {
   'Empty billing quantity': [
     'billing.quantityInvalid',
     'This record’s quantity is zero, so there is nothing to bill. Enter its quantity, then generate charges again.',
@@ -103,10 +154,12 @@ const ANSWERS: Readonly<Record<string, readonly [AnswerCode, string]>> = {
   'Billing requires actual use with an unambiguous commercial quantity': [
     'billing.quantitiesDisagree',
     'The hand-overs recorded for this record have different quantities or units, or none, so its charges cannot be worked out. Correct the hand-overs so that they agree, then generate charges again.',
+    ELSEWHERE,
   ],
   'Billing meter readings require one commercial unit': [
     'billing.quantitiesDisagree',
     'This record bills meter readings, which cover one unit, but its quantity is not one. Use one record for each unit, then generate charges again.',
+    ELSEWHERE,
   ],
   'A per-quantity fee requires one commercial quantity': [
     'billing.quantitiesDisagree',
@@ -168,9 +221,9 @@ export function billingAnswer(error: unknown): unknown {
     !Object.hasOwn(ANSWERS, error.message)
   )
     return error;
-  const [code, sentence] = ANSWERS[error.message]!;
+  const [code, sentence, facts] = ANSWERS[error.message]!;
   return Object.assign(
-    new BillingReviewRefusal(code, error.message, sentence),
+    new BillingReviewRefusal(code, error.message, sentence, facts),
     { cause: error },
   );
 }

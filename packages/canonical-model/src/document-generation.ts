@@ -95,6 +95,25 @@ export const DOCGEN_SHORTFALL_SURFACE_READER = 115;
  * number refuses it.
  */
 export const DOCGEN_LINE_UNIT_SURFACE_READER = 116;
+/**
+ * SUPPLIER-CREDIT-1: surface manifest reader rung of a release declaring a
+ * Raise whose new lines link back to the lines they came from, or that stamps
+ * the press's moment into a field of a record type you built.
+ */
+export const DOCGEN_LINE_LINK_SURFACE_READER = 157;
+
+export function declaresGenerationLineLink(
+  generations: readonly DocumentGenerationDeclaration[],
+): boolean {
+  return generations.some(
+    ({ target }) =>
+      target.kind === 'create' &&
+      (target.lines?.backLinkRelationId !== undefined ||
+        (target.stampFieldIds !== undefined &&
+          /:entity\.custom_/u.test(target.entityId))),
+  );
+}
+
 /** Most records one per-line press raises (design note §Cap, am. 5). */
 export const DOCGEN_PER_LINE_CAP = 25;
 /** Most header cells one supplied row may be fenced on (0159 header_fence). */
@@ -841,7 +860,23 @@ export function documentGenerationProblem(
   // keeps what was raised from what); a tenant target never does.
   if (!back && (!builtIn || create.backLinkRelationId !== undefined))
     return `Choose a link on ${target.label} to ${source.label}, so the new record points back.`;
-  const stamp = new Set(admission?.stamp ?? []);
+  const stamp = new Set(
+    builtIn ? (admission?.stamp ?? []) : (create.stampFieldIds ?? []),
+  );
+  if (
+    !builtIn &&
+    [...stamp].some(
+      (id) =>
+        !v6.fields.some(
+          (f) =>
+            f.fieldId === id &&
+            f.entity.targetId === target.entityId &&
+            f.fieldType.kind === 'dateTimeFieldType' &&
+            isActive(f),
+        ),
+    )
+  )
+    return `Choose a date and time of ${target.label} for the moment the button is pressed.`;
   if (builtIn) {
     if (create.repeat !== 'once')
       return `${decl.label} raises a ${target.label} once per record; it cannot raise one on every press.`;
@@ -943,6 +978,18 @@ export function documentGenerationProblem(
       const haveProblem = into && copyProblem(have, into);
       if (haveProblem) return haveProblem;
     }
+    if (
+      lines.backLinkRelationId !== undefined &&
+      !v6.relations.some(
+        (r) =>
+          r.relationId === lines.backLinkRelationId &&
+          r.ownership === 'reference' &&
+          r.sourceEntity.targetId === toLines.entityId &&
+          r.targetEntity.targetId === fromLines.entityId &&
+          isActive(r),
+      )
+    )
+      return `Choose a link on ${toLines.label} to ${fromLines.label}, so each new line points back.`;
     const problem = mappingProblem(
       v6,
       lineCopies(lines),
@@ -951,6 +998,7 @@ export function documentGenerationProblem(
       new Set([
         toLines.relation.relationId,
         docgenLineNumberFieldId(toLines.entityId),
+        ...(lines.backLinkRelationId ? [lines.backLinkRelationId] : []),
       ]),
       copied,
       builtIn,

@@ -1,4 +1,5 @@
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
 import type { Pool, PoolClient } from 'pg';
@@ -6,7 +7,11 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
-import { BILLING_GENERATE_CAPABILITY } from '../../canonical-model/src/billing.js';
+import {
+  BILLING_GENERATE_CAPABILITY,
+  hasBillingPriceReached,
+} from '../../canonical-model/src/billing.js';
+import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
 import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
@@ -18,11 +23,13 @@ import {
   coverageEvidence,
   type BillingCoverageLine,
   liveCoverage,
+  otherFormLines,
   reusableDraft,
   sameFence,
   unaccountedLines,
   unknownCoveragePlans,
   type BillingChargeLine,
+  usablePins,
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
@@ -39,6 +46,7 @@ import {
   SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
   SEMANTIC_OPERATION_RESULT_VERSION,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { chargeStageRefusal } from '../../runtime/src/charge-stages.js';
 import {
   registeredSemanticQueryFromPinnedView,
   SemanticQueryPolicyDeniedError,
@@ -50,6 +58,8 @@ import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
+import { creditedOnLines, stillTooMuch } from './billing-credited.js';
+import { billingPageFacts } from './billing-page-facts.js';
 import {
   billingPlanDigest,
   billingPlansIn,
@@ -75,6 +85,8 @@ import {
 } from './request-context.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
 import {
+  nextDueWords,
+  overBilledWords,
   timeChargeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
@@ -284,6 +296,14 @@ export function withVoidingSaid(sentence: string): string {
   return sentence + (said ?? '');
 }
 
+/** Issued time of a rule made again under its own name in the other form. */
+const formUnknown = (planId: string) =>
+  new BillingReviewRefusal(
+    'billing.coverageUnknown',
+    'Issued time under another form of the rule',
+    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which priced it another way, so generating it now would price the same time again. ${voidingWords('that charge', 'none')}, then generate the charges again at the prices of the rule as it is now. Or put the earlier billing rules back, or bill the rest by hand.`,
+  );
+
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
 export const REASONS: Readonly<Record<string, string>> = {
   'billing.sourceChanged':
@@ -325,6 +345,8 @@ const REVIEW_CODES: ReadonlySet<unknown> = new Set([
 export function bindingRefusal(error: unknown): string | null {
   if (!(error instanceof Error)) return null;
   const code = (error as { code?: unknown }).code;
+  // About the whole record, in words of its own (`stoppedSentence`).
+  if (isChargeStopped(error)) return null;
   if (error instanceof SemanticQueryPolicyDeniedError)
     return 'you do not have permission to read its quote';
   if (error instanceof BillingReviewRefusal)
@@ -619,6 +641,83 @@ export interface ChargeReviewReads {
   /** Runs a read: Generate on its own transaction, the charge so far on the
    * page's read snapshot (never held while the quote is read). */
   readonly onClient: <T>(run: (client: PoolClient) => Promise<T>) => Promise<T>;
+  /** The released condition of the Generate that drafts these charges: the
+   * stages it is limited to. */
+  readonly precondition: unknown;
+  /** Asks what is not billed whatever the stage: the warning before a record
+   * leaves its last billed stage. Generate never sets it. */
+  readonly anyStage?: boolean;
+  /** Asked before the charges are worked out; a page of many records may
+   * refuse here once its time is used up. */
+  readonly admit?: () => Promise<void>;
+}
+
+/**
+ * Whether a record as it stands now may be charged at all: the first sentence
+ * of these stops the review of its charges, so Generate, its preview, the
+ * charge so far, "Ready to bill" and its press all get the same answer.
+ */
+const CHARGE_STOPS: readonly ((
+  o: ChargeReviewReads,
+) => Promise<string | null>)[] = [stageStop];
+/**
+ * BOOKED-STAGES-1 (review B2): the record's stage. Generate reads it in its own
+ * transaction with the source fence's predicate, as the classifications above
+ * are: a move writes a new revision, so the FOR SHARE after the draft header
+ * proves the stage unchanged until the draft commits, and refuses when a move
+ * got there first. Every route to Generate, its preview included, runs through
+ * here. A read that asks what an amount would be (`anyStage`) is not stopped.
+ */
+async function stageStop(o: ChargeReviewReads): Promise<string | null> {
+  const limit = chargeStagesOf(o.precondition);
+  if (limit === null || o.anyStage) return null;
+  const column = o.entity.columns.find(
+    (c) => c.canonicalFieldId === limit?.fieldId,
+  );
+  if (!column) throw unbound();
+  const row = await o.onClient((client) =>
+    withModuleRuntimeRole(client, () =>
+      client.query<{ stage: string | null }>(
+        `SELECT ${identifier(column.physicalName)}::text AS stage FROM ${fulfillmentTable(o.entity)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+          AND ${identifier(o.entity.legalEntity!.column)}=$4 AND revision=$5 AND archived_at IS NULL`,
+        [
+          o.tenantScope.tenantId,
+          o.tenantScope.environmentId,
+          o.recordId,
+          o.company,
+          o.expectedRevision,
+        ],
+      ),
+    ),
+  );
+  if (row.rowCount !== 1) refused('billing.sourceChanged');
+  const stopped = chargeStageRefusal(
+    o.view,
+    o.entity.entityId,
+    o.precondition,
+    row.rows[0]!.stage,
+  );
+  return stopped ? stopped.sentence : null;
+}
+const stoppedCharges = new WeakMap<object, string>();
+/** Why a record as it stands now is not charged at all, in the stop's own
+ * sentence; null for any other error. */
+export const stoppedSentence = (error: unknown): string | null =>
+  (typeof error === 'object' && error && stoppedCharges.get(error)) || null;
+export const isChargeStopped = (error: unknown): boolean =>
+  stoppedSentence(error) !== null;
+export async function refuseStoppedCharge(
+  o: ChargeReviewReads,
+  stops = CHARGE_STOPS,
+): Promise<void> {
+  for (const stop of stops) {
+    const sentence = await stop(o);
+    if (sentence === null) continue;
+    const error = refusal(`Nothing was drafted. ${sentence}`);
+    stoppedCharges.set(error, sentence);
+    throw error;
+  }
 }
 
 /**
@@ -650,6 +749,12 @@ export async function reviewChargeBinding(
     tenantScope,
   } = o;
   const item = issued.item;
+  await refuseStoppedCharge(o);
+  // RATE-START-1 B3: before any price is looked up, so the refusal is this one
+  // and not a price that is missing under the earlier form.
+  const otherForm = otherFormLines(stored.lines, plan);
+  if (otherForm.some((line) => line.issued)) throw formUnknown(plan.id);
+  const redraft = new Set(otherForm.map((line) => line.lineId));
   const states = await o.onClient((client) =>
     suppliedLineStates(
       client,
@@ -729,7 +834,7 @@ export async function reviewChargeBinding(
     ]),
   );
   const roleDeclared = item.posting?.counterRole.lineRoleFieldId !== undefined;
-  const coverage: BillingCoverage = {
+  const kept: BillingCoverage = {
     revision: Number(held.revision),
     termPins: held.term_pins,
     pinsCustomerId: held.pins_customer,
@@ -756,10 +861,11 @@ export async function reviewChargeBinding(
         // stored role or tax code differing from what the current plan
         // supplies is stale too (design read amendment 2a): the next
         // Generate re-drafts it, so one draft never carries a
-        // component under two roles.
+        // component under two roles. So is one of the rule's earlier form.
         edited:
           !line.issued &&
-          (!now ||
+          (redraft.has(line.lineId) ||
+            !now ||
             now.archived ||
             now.documentArchived ||
             !now.documentDraft ||
@@ -772,6 +878,10 @@ export async function reviewChargeBinding(
       };
     }),
   };
+  const coverage: BillingCoverage = {
+    ...kept,
+    termPins: usablePins(kept, current, first.evidence.tables),
+  };
   // Before any "nothing due": BATCH-251L B1.
   if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)
     throw versionUnknown(plan.id);
@@ -783,8 +893,9 @@ export async function reviewChargeBinding(
       set.planDigest === digest ? [set.pressId] : [],
     ),
   );
-  /** The charge set of the next Generate, against the coverage it finds. */
-  const against = async (coverage: BillingCoverage) => {
+  /** The charge set of the next Generate, against the coverage it finds.
+   * `together`: the periods before it are drafted with it, on one invoice. */
+  const against = async (coverage: BillingCoverage, together = false) => {
     const prior = coverageEvidence(
       coverage,
       current,
@@ -807,14 +918,49 @@ export async function reviewChargeBinding(
     if (outcome.status === 'pendingReadings')
       refused('billing.pendingReadings');
     const due = outcome.status === 'due' ? outcome : undefined;
+    // Too much is billed so far: it is said, and nothing more is billed here.
+    const overBilled = 'overBilled' in outcome ? outcome.overBilled : undefined;
+    // While time goes on the next bills still take all of it off, so a credit
+    // changes nothing there; once it has ended, a credit is what settles it.
+    const tooMuch =
+      overBilled && !overBilled.goesOn
+        ? stillTooMuch(
+            overBilled,
+            await o.onClient((client) =>
+              creditedOnLines(
+                client,
+                storage,
+                (
+                  view.projections.operation.payload as {
+                    readonly operations: unknown;
+                  }
+                ).operations,
+                { ...tenantScope, company },
+                item.entityId,
+                liveCoverage(coverage, current).live.flatMap((line) =>
+                  line.issued ? [line.lineId] : [],
+                ),
+              ),
+            ),
+          )
+        : overBilled;
     // A re-reviewed cycle is already checkpointed (fix 1).
     const closed =
-      !!due?.cycle && Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
-    const set = chargeSetOf(due?.quote.lines ?? [], closed, coverage, current, {
-      start: reviewed.evidence.anchor,
-      // Not known: the line then covers every day of its total.
-      owed: (o.days && reviewed.owed) || (() => null),
-    });
+      !overBilled &&
+      !!due?.cycle &&
+      Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
+    const set = chargeSetOf(
+      due?.quote.lines ?? [],
+      closed,
+      coverage,
+      current,
+      {
+        start: reviewed.evidence.anchor,
+        // Not known: the line then covers every day of its total.
+        owed: (o.days && reviewed.owed) || (() => null),
+      },
+      overBilled !== undefined,
+    );
     if (set.status === 'refused') refused('billing.negativeDifference');
     return {
       plan,
@@ -832,17 +978,22 @@ export async function reviewChargeBinding(
         ? chargeReasons(
             plan,
             due.quote,
-            liveCoverage(coverage, current).live.filter(
-              (line) => !storedIds.has(line.lineId),
-            ),
+            together
+              ? []
+              : liveCoverage(coverage, current).live.filter(
+                  (line) => !storedIds.has(line.lineId),
+                ),
           )
         : new Map<string, string>(),
       runs: runDays(reviewed.evidence),
       quantity: reviewed.evidence.bands[0]?.quantity,
       presses,
       reviewStatus: outcome.status,
+      next: 'next' in outcome ? outcome.next : undefined,
+      overBilled: tooMuch ? overBilledWords(tooMuch) : undefined,
     };
   };
+  await o.admit?.();
   return { ...(await against(coverage)), against };
 }
 /**
@@ -895,10 +1046,33 @@ function chargeReasons(
   }
   return reasons;
 }
+const earlier = (a: string, b: string) =>
+  Date.parse(a) < Date.parse(b) ? a : b;
 const reasonKey = (line: {
   readonly componentId: string;
   readonly occurrence: string;
 }) => JSON.stringify([line.componentId, line.occurrence]);
+
+/** The fence a drafted line keeps: time of a continuous window also keeps the
+ * opening of the prices it was charged at. */
+function lineFence(
+  {
+    plan,
+    due,
+    current: read,
+  }: Pick<ReviewedBinding, 'plan' | 'due' | 'current'>,
+  componentId: string,
+): BillingSourceFence {
+  const pricedAt =
+    plan.components.find((c) => c.id === componentId)?.kind === 'time'
+      ? due?.quote.pricedAt
+      : undefined;
+  const current: BillingSourceFence =
+    pricedAt && hasBillingPriceReached(plan)
+      ? { ...read, reached: true }
+      : read;
+  return pricedAt ? { ...current, pricedAt } : current;
+}
 
 type ReviewedBinding = Omit<
   Awaited<ReturnType<typeof reviewChargeBinding>>,
@@ -931,7 +1105,7 @@ function mergedPins({
  * Generate would write nothing, so nothing more is due. Never stored.
  */
 export function coverageAfter(review: ReviewedBinding): BillingCoverage | null {
-  const { coverage, set, closed, due, current, customerId } = review;
+  const { coverage, set, closed, due, customerId } = review;
   if (set.status !== 'draft') return null;
   const chargeSetId = `next:${String(coverage.chargeSets.length)}`;
   const withdrawn = new Set(set.withdraw);
@@ -959,10 +1133,86 @@ export function coverageAfter(review: ReviewedBinding): BillingCoverage | null {
         cents: line.cents,
         issued: false,
         released: false,
-        fence: current,
+        fence: lineFence(review, line.componentId),
       })),
     ],
   };
+}
+
+/**
+ * One Generate drafts one closed period, so a record two periods behind takes
+ * two. This follows them all: each next review runs against the coverage the
+ * one before would leave, until one would write nothing. A plan billed from
+ * one period's meter readings stops at that period: the next one's readings
+ * do not exist yet. `onePeriod` admits each next review.
+ */
+export async function untilNothingIsDue(
+  review: Awaited<ReturnType<typeof reviewChargeBinding>>,
+  onePeriod: () => Promise<void>,
+  together = false,
+): Promise<{
+  readonly periods: readonly DraftedPeriod[];
+  readonly next: ReviewedBinding['next'];
+}> {
+  const periods: DraftedPeriod[] = [];
+  let next: ReviewedBinding = review;
+  for (;;) {
+    const coverage = coverageAfter(next);
+    if (next.set.status === 'draft') periods.push({ ...next, set: next.set });
+    if (
+      !coverage ||
+      review.plan.bindings?.arrearsSource?.kind === 'periodMeter'
+    )
+      return { periods, next: next.next };
+    await onePeriod();
+    next = await review.against(coverage, together);
+  }
+}
+export type DraftedPeriod = Omit<ReviewedBinding, 'set'> & {
+  readonly set: Extract<ReviewedBinding['set'], { readonly status: 'draft' }>;
+};
+
+/**
+ * BILL-AT-CAP-1: Generate pressed for a record picked on a list. Then one
+ * transaction drafts everything due, not one period; and it refuses a held
+ * record (unless it is billed again on purpose), a draft a person changed,
+ * and an amount other than the one the person saw. All of it is asked under
+ * the record's own coverage lock, so no other press comes between.
+ */
+export interface ListPress {
+  readonly again: boolean;
+  /** As the list showed it, "1000.00". */
+  readonly amount: string;
+}
+const listPress = new AsyncLocalStorage<ListPress>();
+/** The most unbilled periods one press for a record drafts together. */
+export const MOST_PERIODS = 60;
+
+/** Runs one record's Generate as a press on a list; a refusal comes back in
+ * words, so the other records go on. */
+export async function pressedOnList<T>(
+  press: ListPress,
+  generate: () => Promise<T>,
+): Promise<{ readonly done: T } | { readonly refused: string }> {
+  try {
+    return { done: await listPress.run(press, generate) };
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    const message = error instanceof Error ? error.message : '';
+    const why = Object.hasOwn(REASONS, message)
+      ? bindingRefusal(error)
+      : code === 'SEMANTIC_OPERATION_INPUT_INVALID' && / /u.test(message)
+        ? message
+            .replace(/^billing\.[A-Za-z]+: /u, '')
+            .replace(/^Nothing was drafted\. /u, '')
+        : null;
+    return {
+      refused:
+        why === null
+          ? 'This could not be finished. Open the record and look at its invoices before you try again.'
+          : `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/\.$/u, '')}.`,
+    };
+  }
 }
 
 function generateExecutor(
@@ -1230,6 +1480,22 @@ function generateExecutor(
           const held = await lockCoverage();
           const groupIds = bindings.map(({ plan }) => plan.id);
           const stored = await readCoverage(groupIds);
+          const reads: ChargeReviewReads = {
+            pool: ctx.pool,
+            queryGateway: ctx.queryGateway,
+            view: r.view,
+            storage,
+            issued,
+            entity,
+            company,
+            recordId,
+            expectedRevision,
+            tenantScope,
+            days: true,
+            precondition: r.definition.precondition,
+            onClient: (run) => run(client),
+          };
+          await refuseStoppedCharge(reads);
           // Fix 6, BILLING-FOLLOWUPS-1: the record's live charges under plans
           // this Generate does not draft (a rule rolled back or replaced). It
           // stops only when a live charge is for work another plan here would
@@ -1258,20 +1524,6 @@ function generateExecutor(
           // One binding keeps its own refusal; of several, it is named.
           const named = (error: unknown, planId: string) =>
             bindings.length > 1 ? bindingRefused(error, planId) : error;
-          const reads: ChargeReviewReads = {
-            pool: ctx.pool,
-            queryGateway: ctx.queryGateway,
-            view: r.view,
-            storage,
-            issued,
-            entity,
-            company,
-            recordId,
-            expectedRevision,
-            tenantScope,
-            days: true,
-            onClient: (run) => run(client),
-          };
           await refuseChargedBefore(reads, allLines, drafted);
           const charges: Awaited<ReturnType<typeof reviewChargeBinding>>[] = [];
           for (const [k, binding] of bindings.entries())
@@ -1296,23 +1548,93 @@ function generateExecutor(
             )
           )
             refused('billing.sourceChanged');
-          const drafting = charges.flatMap((c) =>
-            c.set.status === 'draft' ? [{ ...c, set: c.set }] : [],
-          );
+          // BILL-AT-CAP-1: a press on a list drafts every period due, together.
+          const press = previews.has(r) ? undefined : listPress.getStore();
+          if (press) {
+            const fact = (
+              await billingPageFacts(
+                client,
+                storage,
+                issued,
+                tenantScope,
+                {
+                  company,
+                  entityId: entity.entityId,
+                  records: [recordId],
+                  zone: charges[0]!.plan.bindings!.agreedInterval!.zone,
+                },
+                true,
+              )
+            ).get(recordId);
+            if (!fact) throw unbound();
+            if (fact.hold && !press.again) refused(fact.hold);
+            if (fact.touched) refused(fact.touched);
+          }
+          const planned: {
+            readonly charge: (typeof charges)[number];
+            readonly periods: readonly DraftedPeriod[];
+          }[] = [];
+          let periodsLeft = MOST_PERIODS;
+          for (const charge of charges)
+            planned.push({
+              charge,
+              periods: !press
+                ? charge.set.status === 'draft'
+                  ? [{ ...charge, set: charge.set }]
+                  : []
+                : // GENERATE-POOL-1: these reviews read on this connection too.
+                  (
+                    await readsOnHeldConnection(
+                      ctx.pool,
+                      r.context,
+                      client,
+                      () =>
+                        untilNothingIsDue(
+                          charge,
+                          () =>
+                            periodsLeft-- > 0
+                              ? Promise.resolve()
+                              : refused(
+                                  `More than ${String(MOST_PERIODS)} billing periods are not billed yet. Generate its charges on the record first.`,
+                                ),
+                          true,
+                        ),
+                    )
+                  ).periods,
+            });
+          const drafting = planned.flatMap(({ periods }) => periods);
           // Review B1: no day an earlier rule billed is billed again, at
-          // whatever kind of price.
+          // whatever kind of price: asked of every period this would draft.
           await refuseChargedBefore(reads, allLines, drafted, {
-            reviews: charges.map(({ plan, set, runs, quantity, presses }) => ({
-              plan,
-              quantity,
-              presses,
-              runs,
-              lines: set.status === 'draft' ? set.lines : [],
-              withdraw: set.status === 'draft' ? set.withdraw : [],
-            })),
+            reviews: planned.map(
+              ({
+                charge: { plan, set, runs, quantity, presses },
+                periods,
+              }) => ({
+                plan,
+                quantity,
+                presses,
+                runs,
+                lines: periods.flatMap((period) => period.set.lines),
+                withdraw: set.status === 'draft' ? set.withdraw : [],
+              }),
+            ),
             current,
           });
           if (previews.has(r)) throw new ChargesPreviewed(charges);
+          if (press) {
+            const amount = centsText(
+              drafting.reduce(
+                (sum, { set }) =>
+                  set.lines.reduce((s, line) => s + BigInt(line.cents), sum),
+                0n,
+              ),
+            );
+            if (amount !== press.amount)
+              refused(
+                `The amount is ${currency} ${amount} now, not ${currency} ${press.amount}. Look at it again.`,
+              );
+          }
           const status = drafting.length ? 'draft' : 'nothingDue';
           let documentId: string | null = null;
           let afterReceipt;
@@ -1499,7 +1821,10 @@ function generateExecutor(
                     cents: line.cents,
                     currency: line.currency,
                     taxClassification: line.taxClassification,
-                    fence: { ...current, quantity },
+                    fence: {
+                      ...lineFence({ plan, due, current }, line.componentId),
+                      quantity,
+                    },
                   })),
                 };
               },
@@ -1517,7 +1842,13 @@ function generateExecutor(
                     itemId: documentId!,
                     lineId: line.lineId,
                     lineRevision: 1,
-                    earnedPeriodEnd: line.periodEnd,
+                    // BILL-AT-CAP-1: a period billed once its price is
+                    // reached is earned already: its whole amount is what the
+                    // time until the review costs by itself.
+                    earnedPeriodEnd:
+                      reviewed.evidence.owed === undefined
+                        ? line.periodEnd
+                        : earlier(line.periodEnd, reviewed.evidence.asOf),
                     counterpartyId: customerId,
                     currency,
                     // The idempotence key: one live draft line per charge.
@@ -1668,6 +1999,8 @@ class ChargesPreviewed extends Error {
             readonly withdraw: readonly string[];
           };
       readonly reasons: ReadonlyMap<string, string>;
+      readonly next: Parameters<typeof nextDueWords>[1] | undefined;
+      readonly overBilled: string | undefined;
       readonly storedLines: StoredCoverage['lines'];
       readonly states: Awaited<ReturnType<typeof suppliedLineStates>>;
     }[],
@@ -1733,7 +2066,14 @@ class ChargesPreviewed extends Error {
             : 'Nothing new to charge. Everything due so far is already on an invoice, or nothing is due yet.') +
         (byHand
           ? ' A line taken off was changed by hand; the amount shown is the one first drafted.'
-          : ''),
+          : '') +
+        charges
+          .map(
+            ({ plan, next, overBilled }) =>
+              (overBilled ? ` ${overBilled}` : '') +
+              (next ? ` ${nextDueWords(plan, next)}` : ''),
+          )
+          .join(''),
       columns:
         rows.length || withdrawn.length
           ? [

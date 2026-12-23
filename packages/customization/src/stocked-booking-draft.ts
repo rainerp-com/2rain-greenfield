@@ -2,6 +2,7 @@ import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 
 import { applyCustomizationPatches } from './apply.js';
 import { recordTypeEntityId, slug } from './apply/shared.js';
+import { slotExchangeMember } from './booking-slot-exchange.js';
 import { draftSlotStock, slotStockTargets } from './booking-slot-stock.js';
 import {
   bookableResourceTargets,
@@ -28,12 +29,57 @@ export interface StockedBookingChoice {
   /** BOOKING-TIMES-1: days a hand-over or return may be recorded late, as the
    * booking role itself takes it. Absent: the same day only. */
   readonly lateDays?: number;
+  /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
+  readonly exchange?: true;
 }
 export const STOCKED_BOOKING_LINKS = Object.freeze({
   itemLink: 'Stock item',
   homeLink: 'Kept at',
   outLink: 'Out at',
 });
+
+export type StockLinkNames = Omit<StockedBookingChoice, 'record'>;
+
+/** The booked record type's three required links: its item and two places. */
+export function stockLinkMembers(booked: string, names: StockLinkNames) {
+  const link = (label: string, target: string) => ({
+    kind: 'addLink' as const,
+    entity: booked,
+    label,
+    target: `${booked.split(':')[0]!}:entity.${target}`,
+    required: true,
+  });
+  return [
+    link(names.itemLink, 'item'),
+    link(names.homeLink, 'location'),
+    link(names.outLink, 'location'),
+  ];
+}
+
+/** What Hand over and Return of `slotId` move, over the design as applied so
+ * far; null when a named link is not one the stock form lists. */
+export function slotStockMembers(
+  applied: unknown,
+  slotId: string,
+  names: StockLinkNames,
+) {
+  const targets = slotStockTargets(applied);
+  const target = targets.find((t) => t.slotId === slotId);
+  const [item, home, out] = [names.itemLink, names.homeLink, names.outLink].map(
+    (name) =>
+      [...(target?.items ?? []), ...(target?.locations ?? [])].find(
+        (l) => l.label === name,
+      ),
+  );
+  if (!item || !home || !out) return null;
+  return draftSlotStock(targets, {
+    action: 'linkStock',
+    slotId,
+    item: item.id,
+    location: home.id,
+    outLocation: out.id,
+  });
+}
 
 export function draftStockedBooking(
   authored: unknown,
@@ -76,18 +122,9 @@ export function draftStockedBooking(
     companyAccessIndex: COMPANY_ACCESS_INDEX,
     fields: [{ label: 'Name', type: 'text' as const, required: true }],
   });
-  const link = (name: string, target: string) => ({
-    kind: 'addLink' as const,
-    entity: booked,
-    label: name,
-    target: `${ns}:entity.${target}`,
-    required: true,
-  });
   const patches: CustomizationPatch[] = [
     type(choice.record),
-    link(choice.itemLink, 'item'),
-    link(choice.homeLink, 'location'),
-    link(choice.outLink, 'location'),
+    ...stockLinkMembers(booked, choice),
     type(label),
   ] as CustomizationPatch[];
   const applied = () => {
@@ -127,27 +164,10 @@ export function draftStockedBooking(
     patches.push(resource, slot);
     const roles = applied();
     if (!roles) return null;
-    const targets = slotStockTargets(roles);
-    const target = targets.find((t) => t.slotId === slot.slotId);
-    const [item, home, out] = [
-      choice.itemLink,
-      choice.homeLink,
-      choice.outLink,
-    ].map((name) =>
-      [...(target?.items ?? []), ...(target?.locations ?? [])].find(
-        (l) => l.label === name,
-      ),
-    );
-    if (!item || !home || !out) return null;
-    patches.push(
-      ...draftSlotStock(targets, {
-        action: 'linkStock',
-        slotId: slot.slotId,
-        item: item.id,
-        location: home.id,
-        outLocation: out.id,
-      }),
-    );
+    const stock = slotStockMembers(roles, slot.slotId, choice);
+    if (!stock) return null;
+    patches.push(...stock);
+    if (choice.exchange) patches.push(slotExchangeMember(slot.slotId, true));
   } catch {
     // Two links of one name, or a name the forms refuse: not a design.
     return null;
@@ -155,16 +175,25 @@ export function draftStockedBooking(
   return { kind: 'changeSet', patches } as CustomizationPatch;
 }
 
+/** Whether a member lets a booked record be exchanged. */
+export const allowsExchange = (
+  member: { readonly kind: string } | undefined,
+): member is SlotExchangeMember =>
+  member?.kind === 'addBookingSlotTasks' &&
+  !!(member as { choices?: { exchange?: unknown } }).choices?.exchange;
+type SlotExchangeMember = ReturnType<typeof slotExchangeMember>;
+
 /** The named choices of such a change, to rebuild it from (never its IDs). */
 export function stockedBookingTerms(
   patches: readonly { readonly kind: string }[],
 ): { readonly label: string; readonly choice: StockedBookingChoice } | null {
+  const exchange = allowsExchange(patches[8]);
   const [record, item, home, out, owner] = patches as readonly {
     readonly kind: string;
     readonly label?: string;
   }[];
   if (
-    patches.length !== 8 ||
+    patches.length !== (exchange ? 9 : 8) ||
     record?.kind !== 'addRecordType' ||
     owner?.kind !== 'addRecordType' ||
     ![item, home, out].every((l) => l?.kind === 'addLink') ||
@@ -183,6 +212,7 @@ export function stockedBookingTerms(
       homeLink: String(home!.label),
       outLink: String(out!.label),
       ...(lateDays && { lateDays }),
+      ...(exchange && { exchange }),
     },
   };
 }

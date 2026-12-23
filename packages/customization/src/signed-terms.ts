@@ -9,6 +9,7 @@
  * is one plain state comparison, so the shape alone says whose limit it is.
  */
 import { requiredFieldOfRule } from '../../canonical-model/src/formula-validation-bindings.js';
+import { lockedStatesOf } from '../../canonical-model/src/locked-stages.js';
 import { anyOfTextEqualities } from '../../canonical-model/src/predicate-kernel.js';
 
 type Row = Record<string, unknown>;
@@ -170,6 +171,33 @@ function stateLabels(
     .map((state) => String(state.label));
 }
 
+/** The stages a record can be edited in, by name; empty when in every one. */
+export function editableStageLabels(
+  source: SignedTermsSource,
+  entityId: string,
+): readonly string[] {
+  const limit = editLimitOf(updateOf(source, entityId)?.precondition);
+  return limit.kind === 'none'
+    ? []
+    : stateLabels(source, entityId, limit.states ?? []);
+}
+
+/** The actions that take a locked record back to a stage where it can be
+ * edited, each with the stage it leaves; empty when there is none. */
+function waysBack(source: SignedTermsSource, entityId: string): string {
+  const machine = machineOf(source, entityId);
+  const locked = lockedStatesOf(machine);
+  const editable = new Set(editableStageLabels(source, entityId));
+  const name = (state: string) => stateLabels(source, entityId, [state])[0]!;
+  const moves = rows(machine?.transitions as unknown[]).filter(
+    (t) =>
+      locked.includes(ref(t.fromState)) && editable.has(name(ref(t.toState))),
+  );
+  return moves.length
+    ? ` To edit it again a person takes it back: ${moves.map((t) => `“${String(t.label)}” from “${name(ref(t.fromState))}” to “${name(ref(t.toState))}”`).join(', ')}.`
+    : '';
+}
+
 const lockedWords = (type: string, states: readonly string[]) =>
   `${type} can no longer be edited while it is ${quoted(states)}. That includes records already there. In its other stages, editing stays as it is.`;
 const freedWords = (type: string, states: readonly string[]) =>
@@ -227,6 +255,46 @@ const decided = (source: SignedTermsSource, entityId: string) =>
   );
 
 /**
+ * BOOKED-STAGES-1: where the action that waits for a signature leaves only
+ * locked stages, its document is made only there (`signingStages` in the
+ * compiler). One line for each signature this holds for, by its slot.
+ */
+function askedOnlyIn(source: SignedTermsSource, entityId: string) {
+  const machine = machineOf(source, entityId);
+  const locked = lockedStatesOf(machine);
+  const type = labelOf(source, entityId);
+  return rows(source.documentFields)
+    .filter(
+      (f) =>
+        f.type === 'signature' &&
+        f.lifecycle !== 'retired' &&
+        f.entityId === entityId,
+    )
+    .flatMap((slot) => {
+      const moved = new Set(
+        rows(source.operations)
+          .filter((o) =>
+            rulesWaitingFor(source, entityId, String(slot.fieldId)).some(
+              (rule) =>
+                (rule.boundOperationIds as string[]).includes(
+                  String(o.operationId),
+                ),
+            ),
+          )
+          .map((o) => ref((o.effect as Row | undefined)?.transition)),
+      );
+      const from = rows(machine?.transitions as unknown[])
+        .filter((t) => moved.has(String(t.transitionId)))
+        .map((t) => ref(t.fromState));
+      return from.length && from.every((state) => locked.includes(state))
+        ? [
+            `The document for “${String(slot.label)}” can be made and sent only while ${type} is ${quoted(stateLabels(source, entityId, from))}.`,
+          ]
+        : [];
+    });
+}
+
+/**
  * The approver's lines: said only when the states a record can be edited in
  * change, because of a move that waits for a signature or a customer decision.
  */
@@ -241,9 +309,15 @@ export function editLimitChanges(
     if (!after || !machineOf(to, entityId)) return [];
     const was = editLimitOf(before?.precondition);
     const is = editLimitOf(after.precondition);
+    // BOOKED-STAGES-1: a stage the owner locks is always said, also where the
+    // lines of the record already stop its edits.
+    const locks = lockedStatesOf(machineOf(to, entityId)).some(
+      (state) => !lockedStatesOf(machineOf(from, entityId)).includes(state),
+    );
     if (
       was.kind !== 'signed' &&
       is.kind !== 'signed' &&
+      !locks &&
       !(decided(to, entityId) && !decided(from, entityId))
     )
       return [];
@@ -265,14 +339,18 @@ export function editLimitChanges(
     return [
       ...(locked.length
         ? [
-            before
+            (before
               ? lockedWords(type, stateLabels(to, entityId, locked))
-              : `${type} cannot be edited while it is ${quoted(stateLabels(to, entityId, locked))}.`,
+              : `${type} cannot be edited while it is ${quoted(stateLabels(to, entityId, locked))}.`) +
+              waysBack(to, entityId),
           ]
         : []),
       ...(freed.length
         ? [freedWords(type, stateLabels(to, entityId, freed))]
         : []),
+      ...askedOnlyIn(to, entityId).filter(
+        (line) => !askedOnlyIn(from, entityId).includes(line),
+      ),
     ];
   });
 }

@@ -197,6 +197,16 @@
           "file": "test/unit/booked-record-draft.test.ts",
           "name": "the staff worker’s rebuild admits what the forms produce and nothing else",
           "expected": "permission IDs of another record type"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the rebuild refuses a design whose stages, approval, limit, stock or amounts were changed",
+          "expected": "a changed stage list is not admitted"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a contract is admitted only as drafted, and needs its stages and a consent revision",
+          "expected": "a contract nobody has to sign"
         }
       ]
     },
@@ -204,8 +214,8 @@
       "name": "rf1-unbuilt-booked-record-admitted",
       "claim": "A booked record is admitted by the staff worker only when its choices rebuild it whole (silent harm: a release activated that should be refused, such as a record type shared by every company).",
       "file": "packages/customization/src/booked-record-draft.ts",
-      "original": "  return sameChange(authored, patch, () =>\n    draftBookedRecord(authored, {",
-      "replacement": "  return !!patch || sameChange(authored, patch, () =>\n    draftBookedRecord(authored, {",
+      "original": "  return sameChange(authored, patch, () =>\n    draftBookedRecord(",
+      "replacement": "  return !!patch || sameChange(authored, patch, () =>\n    draftBookedRecord(",
       "test": {
         "files": ["test/unit/booked-record-draft.test.ts"]
       },
@@ -214,6 +224,16 @@
           "file": "test/unit/booked-record-draft.test.ts",
           "name": "the staff worker’s rebuild admits what the forms produce and nothing else",
           "expected": "a booked record the form never makes was admitted"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "the rebuild refuses a design whose stages, approval, limit, stock or amounts were changed",
+          "expected": "a changed stage list is not admitted"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a contract is admitted only as drafted, and needs its stages and a consent revision",
+          "expected": "a contract nobody has to sign"
         }
       ]
     },
@@ -221,8 +241,8 @@
       "name": "rf1-built-in-type-booked",
       "claim": "The staff worker books only a record type the owner built, as the form does (silent harm: a release activated that should be refused, making a built-in type bookable).",
       "file": "packages/customization/src/booked-record-draft.ts",
-      "original": "      !ownBookableTypes(authored).has(slot.choices.resource.entityId))\n",
-      "replacement": "      ownBookableTypes(authored).size < 0)\n",
+      "original": "    (!booked && !ownBookableTypes(authored).has(bookedId))\n",
+      "replacement": "    (!booked && ownBookableTypes(authored).size < 0)\n",
       "test": {
         "files": ["test/unit/booked-record-draft.test.ts"]
       },
