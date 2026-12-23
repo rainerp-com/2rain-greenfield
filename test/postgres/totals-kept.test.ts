@@ -154,7 +154,10 @@ async function atOnce(
   shop: Shop,
   rows: readonly (readonly [local: string, record: string])[],
   presses: readonly (() => Promise<unknown>)[],
+  /** A press after the first may also be answered while the first one waits. */
+  mayAnswer = false,
 ) {
+  let answered = 0;
   const holder = await shop.f.pool.connect();
   const running: Promise<unknown>[] = [];
   try {
@@ -167,13 +170,18 @@ async function atOnce(
     for (const press of presses) {
       const run = press();
       run.catch(() => undefined);
+      if (mayAnswer && running.length)
+        run.then(
+          () => (answered += 1),
+          () => (answered += 1),
+        );
       running.push(run);
       const until = performance.now() + 30_000;
       for (;;) {
         const { rows: waiting } = await shop.f.pool.query<{ n: number }>(
           'SELECT count(*)::int AS n FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid))>0',
         );
-        if (waiting[0]!.n >= running.length) break;
+        if (waiting[0]!.n >= running.length - answered) break;
         assert.ok(
           performance.now() < until,
           `press ${String(running.length)} did not wait for the rows, so nothing met`,
@@ -319,11 +327,12 @@ test(
         // BATCH-260: a line of the very document that is being posted is
         // edited at the same moment, on a connection of its own.
         const late = { record: second.record(), address: second.address() };
-        await second.press('Mark ready');
-        await second.press('Confirm Mark ready');
-        await o.visit(late.address);
+        // A line is edited in the first stage only: the form is opened there.
         await second.press('Edit');
         await second.fill('Line 1 received', '2');
+        await o.visit(late.address);
+        await o.press('Mark ready');
+        await o.press('Confirm Mark ready');
         await o.press('Receive stock');
         const answers: string[] = [];
         await atOnce(
@@ -334,6 +343,8 @@ test(
               answers.push(await either(o.press('Confirm Receive stock'))),
             async () => answers.push(await either(second.press('Save'))),
           ],
+          // The form was opened before the stage moved on: refused at once.
+          true,
         );
         const held = await byHand(
           shop,
@@ -348,7 +359,7 @@ test(
           held,
           `a receipt does not total the lines it holds: ${answers.join(' | ')}`,
         );
-        // Posted first: the later edit is refused, and one came in.
+        // The edit is refused, and what the receipt says is what came in.
         assert.deepEqual(
           [held, onHand],
           [1, 3],

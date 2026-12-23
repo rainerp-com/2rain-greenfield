@@ -6,8 +6,8 @@
       "name": "batch-260-cancelled-lines-hold-customer",
       "file": "packages/postgres-provider/src/record-merge-owed.ts",
       "claim": "The join of MERGE-RECORDS-1 and BILL-LINES-STAGE-1: a button that names no stages never bills a cancelled record, so its lines are not open. Without the rule the merge of its customer is refused for ever, for lines that no press can bill.",
-      "original": "        : neverCancelled(release, entity, generation, alias, bind)\n",
-      "replacement": "        : neverCancelled(release, entity, generation, alias, bind)\n            .slice(1)\n",
+      "original": "            .map((term) => term + ' AND ')\n",
+      "replacement": "            .map((term) => '((' + term + ') OR true) AND ')\n",
       "test": {
         "files": ["test/postgres/bill-stages.test.ts"],
         "namePattern": "^a cancelled record that no button bills any more lets its customer merge away"
