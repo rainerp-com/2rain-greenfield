@@ -29,6 +29,7 @@ import {
   savedRecordAdditions,
   staffLineReferenceTargets,
 } from '../../packages/customization/src/index.js';
+import { publishedPostingRoles } from '../../packages/customization/src/published-posting-requirements.js';
 import { finishBase, finishDesign, IDS } from '../helpers/finish-world.js';
 import {
   entity,
@@ -106,6 +107,18 @@ test('MAKE-STOCK-1: a design without it needs no newer server, one with it does'
     Math.max(...postingOperationReaderFloors(a as never));
   assert.ok(floor(base) < 201);
   assert.equal(floor(made), 201);
+});
+
+test('MAKE-STOCK-1: enabling a finish asks for no cost of sales account', () => {
+  // The setup refuses that account for an action that does not issue stock, so
+  // naming it here would leave the owner with an action nobody can enable.
+  for (const id of [IDS.finish, IDS.undoFinish]) {
+    const needed = JSON.stringify(
+      publishedPostingRoles({ operations: made.operations } as never, id),
+    );
+    assert.match(needed, /inventoryAsset/u);
+    assert.ok(!needed.includes('costOfSales'), needed);
+  }
 });
 
 test('MAKE-STOCK-1: a forged binding is refused', () => {

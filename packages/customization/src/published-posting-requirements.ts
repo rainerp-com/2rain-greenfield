@@ -278,10 +278,8 @@ export function publishedPostingRoles(
         },
         // Enrolment requires the clearing account; a finish never posts it.
         { slot: 'receiptClearing', postingSide: null },
-        {
-          slot: 'costOfSales',
-          postingSide: effect === 'receive' ? 'C' : 'D',
-        },
+        // The accounts it credits are the ones the record's cost stands on,
+        // cost of sales or expense, so there is none to choose here.
       ],
       currency: {
         kind: 'unavailable',

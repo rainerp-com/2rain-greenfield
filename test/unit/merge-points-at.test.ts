@@ -77,7 +77,7 @@ const HISTORY: Answers = {
     open_item_carry_ins open_item_issued_numbers
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
     open_item_target_sources stock_clearing_entitlements
-    stock_cost_additions
+    stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
   'what happened to a booking, a link, a clock or a record; nobody acts on it again':
     words(`
