@@ -937,6 +937,25 @@ follows each Critical merge, from Fable or Codex sol, never from the writer's
 model. The rate limiter (A7) is its own Critical slice and
 lands before slice 5; it is part of the loop bound.
 
+## Pure compute while a person waits
+
+A calculation block (SANDBOXED-LOGIC-1 and -2, December 2026) may run while a caller
+waits, so that an owner can add a pure calculation without a platform change. It runs on
+the sandbox host with no host calls and a fixed budget, and returns only declared
+values, which pass every check of the save.
+
+A company rule (owner, 2026-12-23, COMPANY-RULES-1) belongs to one customer's app only.
+It runs only when a person presses an action, on the same host with the same limits. It
+answers yes or no to steps that the approved design binds to it from the platform's
+closed list. The person reads the exact steps and figures and says yes; the steps then
+run under that person's own rights. The limit of 16 December stands: no tenant scripts
+with posting or approval authority. New or wider permissions, rules that act with nobody
+watching, posting without a person's yes, network access and tax each need the owner's
+own decision.
+
+Before anyone outside the platform team can write guest code, it runs in a process that
+holds no login and cannot read another process's logins.
+
 ## Bakeoff
 
 The 2026-11-18 probe ran on Node 22.22.2 against Emscripten 0.32.0 and Vercel's QuickJS-WASI 3.6.3, released 2026-10-19. Both passed one narrow JSON dispatch, absence of the filesystem and network entry points and the removed clock and random globals, an 8 MiB allocation refusal at a 4 MiB heap limit, and interruption of a busy loop with a 25 ms budget. Emscripten accepted an imported 16 MiB fixed-size memory and rejected a request to grow it. The WASI binary had no memory import, so its stock API did not supply that independent host ceiling. Emscripten gives us the hard ceiling while keeping the dependency count to one direct pin. npm's audit found zero advisories in the temporary two-candidate install. The repository scans are still due for the actual dependency change. [Emscripten API](https://github.com/justjake/quickjs-emscripten/blob/main/packages/quickjs-emscripten-core/src/module.ts) · [QuickJS-WASI API](https://github.com/vercel-labs/quickjs-wasi) · [npm release metadata](https://registry.npmjs.org/quickjs-emscripten)

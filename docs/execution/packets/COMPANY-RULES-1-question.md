@@ -18,4 +18,6 @@ Status: OPEN, 2026-12-23. The rest of slice 1 does not wait for it. Slice 2's ru
 - Give the setup back the right to publish by itself after sign-in is open. A rule would go live at a customer without anybody there saying yes.
 - Set rules up only for new customers, before their sign-in opens, until slice 4. This costs nothing and is safe; the first customer who wants a rule must then be a new one, and we cannot repair or take off their rule before slice 4.
 
+**After the owner's answers of 23 December (20:59 UTC).** They settle who may write and approve a rule at a customer, in slice 4, through the one table of SIGNIN-KINDS-1. They do not say how a rule written by us reaches a customer who already signs in before that. If the answer is "wait for slice 4", that table is the way, and the command above is not needed; slice 2 then runs on the staff server with a customer set up before the sign-in opens, as the test does.
+
 **What we need to hear:** may we build that one command, before slice 2 or with it? If not, the last way above is what holds.

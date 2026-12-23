@@ -27,6 +27,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { canonicalize } from '../../packages/canonical-model/src/canonicalize.js';
 import {
   logicBlockForm,
   logicBlockFromForm,
@@ -808,6 +809,9 @@ const BILLED = {
 const GAP_STAFF_SETTLEMENT = (fn: string) =>
   `The contextual staff builder drafts this with ${fn} over its readable picker lists; the drafter has no changeSet selection for it. Follow-up: a guided selection rebuilt with ${fn}, like supplierSettlement.`;
 
+const inOrder = (value: unknown): unknown =>
+  JSON.parse(canonicalize(value as never));
+
 export const MATRIX: Readonly<Record<string, Variation>> = {
   // ---------------------------------------------- Customize screen forms
   'screen addAddressField': {
@@ -1328,11 +1332,16 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     kind: 'saveLogicBlock',
     status: {
       measured: async () => ({
-        builder: logicBlockFromForm(logicBlockForm(RENTAL_CHARGE)),
-        ai: await aiPatch(linkFixture.targets, 'saveLogicBlock', {
-          kind: 'saveLogicBlock',
-          block: RENTAL_CHARGE,
-        }),
+        // Canonical key order, as the change is recorded.
+        builder: inOrder(logicBlockFromForm(logicBlockForm(RENTAL_CHARGE))),
+        ai: parsed(
+          inOrder(
+            await aiPatch(linkFixture.targets, 'saveLogicBlock', {
+              kind: 'saveLogicBlock',
+              block: RENTAL_CHARGE,
+            }),
+          ),
+        ),
       }),
     },
   },
