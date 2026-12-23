@@ -41,7 +41,10 @@ export const types = {
       kind: 'addLineTable',
       entity: entity(JOB),
       label: 'Checks',
-      fields: [{ label: 'Check', type: 'text' }],
+      fields: [
+        { label: 'Check', type: 'text' },
+        { label: 'Minutes', type: 'number' },
+      ],
     },
     {
       kind: 'declareLifecycle',
@@ -82,6 +85,19 @@ export const types = {
       ],
     },
   ],
+};
+/** A total on the job, so saving a check also writes the job. */
+export const total = {
+  kind: 'addDerivedValue',
+  schemaVersion: 'v6',
+  entity: entity(JOB),
+  value: {
+    kind: 'total',
+    label: 'Minutes in all',
+    relationId: relation(`${CHECK}_parent`),
+    operator: 'sum',
+    aggregandFieldId: field(`${CHECK}_minutes`),
+  },
 };
 /** "Reopen both" also takes the job back; the rule comes after it. */
 export const step = {

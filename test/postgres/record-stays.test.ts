@@ -26,6 +26,7 @@ import {
   NS,
   step,
   TASK,
+  total,
   types,
 } from '../helpers/record-stays-fixture.js';
 import {
@@ -61,6 +62,7 @@ test(
           };
           await ship(types);
           await ship(step);
+          await ship(total);
           const world = worldOver(app.runtime, String(connection.database));
           const revision = async (type: string, id: string) =>
             (await world.read(type, id)).revision;
@@ -406,6 +408,28 @@ test(
               for (const answer of answers)
                 assert.doesNotMatch(answer, /deadlock/iu, answers.join(' | '));
               assert.equal(await stage(JOB, pair), 'open');
+              // Checks also write the job: its total. Two at once wait, no more.
+              const summed = await job('Job 10');
+              const add = (n: string) =>
+                world.create(
+                  CHECK,
+                  { line_number: n, check: `Check ${n}`, minutes: '15' },
+                  { parent: summed },
+                );
+              const [first, second] = await Promise.all([add('1'), add('2')]);
+              const passed = await Promise.all(
+                [first, second].map(({ recordId }) =>
+                  said(move(CHECK, recordId, 'pass')),
+                ),
+              );
+              for (const answer of passed)
+                assert.doesNotMatch(answer, /deadlock/iu, passed.join(' | '));
+              assert.equal(
+                (await world.read(JOB, summed)).values[
+                  field(`${JOB}_minutes_in_all`)
+                ],
+                '30',
+              );
             },
           );
 
