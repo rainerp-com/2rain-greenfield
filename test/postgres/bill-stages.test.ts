@@ -10,6 +10,7 @@
  * - "Tasks": the owner ticked Open, Time approved and Closed for the lines, and
  *   time is billed once it is approved, both onto one invoice type; no action
  *   leaves Cancelled (review round 1).
+ * - "Checks": as Tasks, but "Bill lines" names no stage (review round 2).
  *
  * Jobs and orders are test words only.
  */
@@ -54,9 +55,67 @@ const LINES = `${JOB}_customer_bill_generate`;
 const ORDER_LINES = `${ORDER}_customer_bill_generate`;
 const TASK = 'custom_tasks';
 const TASK_LINES = `${TASK}_customer_bill_generate`;
+const CHECK = 'custom_checks';
 const state = (local: string) => `${NS}:state.${local}`;
 const BY_HAND =
   'To bill what is still owed, type an invoice for its customer by hand.';
+
+/** A type whose lines and approved time go onto one invoice type. */
+const approvedTimeType = (
+  local: string,
+  label: string,
+  linesLabel: string,
+  stages?: readonly string[],
+): ((now: Record<string, unknown>) => unknown)[] => [
+  (now) =>
+    draftLinkedDocument(now, `${NS}:entity.location`, label, 'exactDecimal', {
+      linesLabel: linesLabel,
+      valueLabel: 'Quantity',
+      columns: [{ label: 'Charge', format: 'money' }],
+      headerReference: {
+        label: 'Customer',
+        target: `${NS}:entity.party`,
+      },
+      reference: { label: 'Product', target: `${NS}:entity.item` },
+      stock: 'demandAndTake',
+      timeEntries: true,
+    }),
+  () => ({
+    kind: 'extendLifecycle',
+    entity: `${NS}:entity.${local}`,
+    states: [{ label: 'Time approved', role: 'inProgress' }],
+    transitions: [
+      { label: 'Approve time', from: 'Open', to: 'Time approved' },
+      { label: 'Close approved', from: 'Time approved', to: 'Closed' },
+      { label: 'Withdraw approval', from: 'Time approved', to: 'Open' },
+    ],
+  }),
+  (now) => {
+    const targets = lineBillingTargets(now).filter(
+      (t) =>
+        t.source === `${NS}:entity.${local}` &&
+        t.document === `${NS}:entity.${BILL}`,
+    );
+    assert.equal(targets.length, 1);
+    return draftLineBilling(
+      targets,
+      lineBillingKey(targets[0]!),
+      'Bill lines',
+      {},
+      stages?.map((s) => state(`${local}_${s}`)),
+    ).member;
+  },
+  (now) =>
+    timeButton(now, local, {
+      rate: JSON.stringify({
+        via: `${NS}:relation.${local}_customer`,
+        fieldId: `${NS}:field.custom_party_hourly_rate`,
+      }),
+      rounding: 'exact',
+      detail: 'total',
+      approvedStates: [state(`${local}_time_approved`)],
+    }),
+];
 
 function release() {
   const { authored } = timeBillingAuthored(BEFORE_BUTTONS, [
@@ -109,60 +168,12 @@ function release() {
         [state(`${ORDER}_closed`), state(`${ORDER}_open`)],
       ).member;
     },
-    (now) =>
-      draftLinkedDocument(
-        now,
-        `${NS}:entity.location`,
-        'Tasks',
-        'exactDecimal',
-        {
-          linesLabel: 'Task lines',
-          valueLabel: 'Quantity',
-          columns: [{ label: 'Charge', format: 'money' }],
-          headerReference: {
-            label: 'Customer',
-            target: `${NS}:entity.party`,
-          },
-          reference: { label: 'Product', target: `${NS}:entity.item` },
-          stock: 'demandAndTake',
-          timeEntries: true,
-        },
-      ),
-    () => ({
-      kind: 'extendLifecycle',
-      entity: `${NS}:entity.${TASK}`,
-      states: [{ label: 'Time approved', role: 'inProgress' }],
-      transitions: [
-        { label: 'Approve time', from: 'Open', to: 'Time approved' },
-        { label: 'Close approved', from: 'Time approved', to: 'Closed' },
-        { label: 'Withdraw approval', from: 'Time approved', to: 'Open' },
-      ],
-    }),
-    (now) => {
-      const targets = lineBillingTargets(now).filter(
-        (t) =>
-          t.source === `${NS}:entity.${TASK}` &&
-          t.document === `${NS}:entity.${BILL}`,
-      );
-      assert.equal(targets.length, 1);
-      return draftLineBilling(
-        targets,
-        lineBillingKey(targets[0]!),
-        'Bill lines',
-        {},
-        ['open', 'time_approved', 'closed'].map((s) => state(`${TASK}_${s}`)),
-      ).member;
-    },
-    (now) =>
-      timeButton(now, TASK, {
-        rate: JSON.stringify({
-          via: `${NS}:relation.${TASK}_customer`,
-          fieldId: `${NS}:field.custom_party_hourly_rate`,
-        }),
-        rounding: 'exact',
-        detail: 'total',
-        approvedStates: [state(`${TASK}_time_approved`)],
-      }),
+    ...approvedTimeType(TASK, 'Tasks', 'Task lines', [
+      'open',
+      'time_approved',
+      'closed',
+    ]),
+    ...approvedTimeType(CHECK, 'Checks', 'Check lines'),
   ]);
   return rentalApplication(
     authored as never,
@@ -277,9 +288,13 @@ const open = async (databaseUrl: string, database: string) => {
       recordId,
       expectedRevision: String(await s.revisionOf(local, recordId)),
     });
-  const task = async (name: string, charges: readonly string[]) => {
-    const recordId = await order(name, charges, TASK);
-    await s.move(TASK, recordId, 'open');
+  const task = async (
+    name: string,
+    charges: readonly string[],
+    type = TASK,
+  ) => {
+    const recordId = await order(name, charges, type);
+    await s.move(type, recordId, 'open');
     return recordId;
   };
   /** The live lines of a table a record is the parent of. */
@@ -723,6 +738,135 @@ test('Issue asks only the button that made the draft: lines, time, and both', as
   assert.match(await issuing(first.documentId!), waits);
   await s.move(TASK, three, 'approve_time');
   assert.equal((await s.issue(first.documentId!, '105')).outcome, 'succeeded');
+});
+
+/** 45.00 of lines and one approved hour at 60.00 on one draft. */
+const linesAndTime = async (
+  x: Awaited<ReturnType<typeof open>>,
+  type: string,
+  name: string,
+  day: string,
+) => {
+  const { s } = x;
+  const record = await x.task(name, ['45'], type);
+  await s.clocked(s.w.ben, type, record, `${day}T16:00:00Z`, 60);
+  await s.move(type, record, 'approve_time');
+  const lines = `${type}_customer_bill_generate`;
+  const { documentId } = await x.press(type, record, lines);
+  const time = await x.press(type, record, TIME(type));
+  assert.equal(time.documentId, documentId);
+  await x.dated(documentId!);
+  return { record, lines, documentId: documentId! };
+};
+
+for (const [type, name, day] of [
+  [TASK, 'Task P', '2025-03-03'],
+  [CHECK, 'Check P', '2025-03-04'],
+] as const)
+  test(`lines and time on one draft, only the time is lost: Issue names the press that frees it (${name})`, async () => {
+    const x = await shop();
+    const { s } = x;
+    const { record, lines, documentId } = await linesAndTime(
+      x,
+      type,
+      name,
+      day,
+    );
+    await s.move(type, record, 'close_approved');
+    const way = `${name} is Closed: its time can no longer be billed by a button. Press “Bill time” on ${name} to take it off this draft. To bill its time all the same, type an invoice for its customer by hand. The rest can then be issued.`;
+    const review = await x.confirming(BILL, documentId, 'issue');
+    assert.ok(
+      review.includes(way),
+      `a draft that one press frees is called dead: ${review.slice(0, 900)}`,
+    );
+    assert.doesNotMatch(review, /draft can no longer be issued/u);
+    const refused = await x.issued(documentId);
+    assert.ok(refused.includes(way), refused.slice(0, 900));
+    assert.doesNotMatch(refused, /Something this draft bills/u);
+    // Followed to its end: the time goes, the 45.00 is issued once.
+    const off = await x.press(type, record, TIME(type));
+    assert.deepEqual([off.drafted, off.withdrawn], [0, 1]);
+    assert.doesNotMatch(
+      await x.confirming(BILL, documentId, 'issue'),
+      /by hand|is Closed/u,
+    );
+    assert.equal((await s.issue(documentId, '45')).outcome, 'succeeded');
+    assert.match(await x.pressed(type, record, lines), /Nothing new to bill/u);
+    assert.notEqual(await x.pressed(type, record, TIME(type)), 'succeeded');
+    assert.equal(await suppliedLive(x, record), 1, 'something is billed twice');
+  });
+
+test('a draft is called dead only where no press frees it: both parts lost, and a line typed by hand', async () => {
+  const x = await shop();
+  const { s } = x;
+  // Cancelled: neither the lines nor the time can be issued.
+  const both = await linesAndTime(x, TASK, 'Task Q', '2025-03-05');
+  await s.move(TASK, both.record, 'withdraw_approval');
+  await s.move(TASK, both.record, 'cancel');
+  assert.ok(
+    (await x.confirming(BILL, both.documentId, 'issue')).includes(
+      `Task Q is Cancelled. This draft can no longer be issued. ${BY_HAND}`,
+    ),
+  );
+  // The design that names no stage for its lines: they can still be issued.
+  const some = await linesAndTime(x, CHECK, 'Check Q', '2025-03-06');
+  await s.move(CHECK, some.record, 'withdraw_approval');
+  await s.move(CHECK, some.record, 'cancel');
+  const ended = await x.confirming(BILL, some.documentId, 'issue');
+  assert.match(
+    ended,
+    /Press “Bill time” on Check Q to take it off this draft\. .*The rest can then be issued\. Check Q is Cancelled\. This draft was made before that\. Issue the rest only if the customer still owes it\./u,
+  );
+  assert.equal((await x.press(CHECK, some.record, TIME(CHECK))).withdrawn, 1);
+  assert.equal((await s.issue(some.documentId, '45')).outcome, 'succeeded');
+  // A person typed a line of 25.00 beside lines that are lost.
+  const typed = await x.task('Task Y', ['45']);
+  const { documentId } = await x.press(TASK, typed, TASK_LINES);
+  await s.made(
+    `${BILL}_lines`,
+    { line_number: '9', item: 'Delivery', amount: '25' },
+    { parent: documentId! },
+  );
+  await x.dated(documentId!);
+  await s.move(TASK, typed, 'cancel');
+  assert.match(
+    await x.confirming(BILL, documentId!, 'issue'),
+    /Task Y is Cancelled: its lines can no longer be billed by a button\. Press “Bill lines” on Task Y to take them off this draft\. .*The rest can then be issued\./u,
+  );
+  assert.equal((await x.press(TASK, typed, TASK_LINES)).withdrawn, 1);
+  assert.equal((await s.issue(documentId!, '25')).outcome, 'succeeded');
+});
+
+test('Issue refused for a line taken off by hand says that and the press that helps, before the cancellation', async () => {
+  const x = await shop();
+  const { s } = x;
+  for (const cancelled of [true, false]) {
+    const name = cancelled ? 'Job V1' : 'Job V2';
+    const job = await x.task(name, ['45', '10'], JOB);
+    const { documentId } = await x.press(JOB, job, LINES);
+    await x.dated(documentId!);
+    await x.offDraft(documentId!, 10);
+    if (cancelled) await s.move(JOB, job, 'cancel');
+    const refused = await x.issued(documentId!);
+    const reason = `Something this draft bills for ${name} was changed or taken off after it was drafted. Press “Bill lines” on ${name} first, then issue this draft.`;
+    assert.ok(
+      refused.includes(`not done ${reason}`),
+      `the refusal does not say what stopped it: ${refused.slice(0, 900)}`,
+    );
+    const ended = `${reason} ${name} is Cancelled. This draft was made before that.`;
+    assert.equal(refused.includes(ended), cancelled);
+    // Followed to its end.
+    const again = await x.press(JOB, job, LINES);
+    assert.deepEqual(
+      [again.drafted, again.withdrawn],
+      cancelled ? [0, 1] : [1, 1],
+    );
+    assert.equal(
+      (await s.issue(documentId!, cancelled ? '45' : '55')).outcome,
+      'succeeded',
+    );
+    assert.equal(await suppliedLive(x, job), cancelled ? 1 : 2);
+  }
 });
 
 const unbilledWords = (x: Awaited<ReturnType<typeof open>>) => ({

@@ -6120,7 +6120,10 @@ async function submitSurfaceRuntimeIntentInContext(
     : null;
   // BILL-LINES-STAGE-1: the records a draft bills that are not billed in the
   // stage they are in now, asked before its Issue and when that is refused.
-  const stoppedOfDraft = async (company: string | undefined) => {
+  const stoppedOfDraft = async (
+    company: string | undefined,
+    refused = false,
+  ) => {
     const issued = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     ).find((o) => o.operationId === operation.operationId);
@@ -6132,32 +6135,35 @@ async function submitSurfaceRuntimeIntentInContext(
       recordId: submission.recordId,
     };
     const drafted = await gateways.unbilledLines
-      ?.sources(view, company, invoice.recordId)
+      ?.sources(view, company, invoice, refused)
       .catch(() => undefined);
-    if (!drafted?.length) return undefined;
+    if (!drafted?.records.length) return undefined;
     // Named only when this person may open it.
     const raised = await gateways
       .raisedFrom?.(view, company, invoice)
       .catch(() => undefined);
+    const records = await Promise.all(
+      drafted.records.map(async (source) => ({
+        ...source,
+        name: raised?.records.some(
+          ({ record }) => record?.recordId === source.recordId,
+        )
+          ? await recordDisplayName(
+              view,
+              selection.surfaces,
+              gateways,
+              source.entityId,
+              source.recordId,
+              company,
+            ).then((name) => name ?? 'A record this bills')
+          : null,
+      })),
+    );
     return stoppedSources(
       view,
-      await Promise.all(
-        drafted.map(async (source) => ({
-          ...source,
-          name: raised?.records.some(
-            ({ record }) => record?.recordId === source.recordId,
-          )
-            ? await recordDisplayName(
-                view,
-                selection.surfaces,
-                gateways,
-                source.entityId,
-                source.recordId,
-                company,
-              ).then((name) => name ?? 'A record this bills')
-            : null,
-        })),
-      ),
+      invoice.entityId,
+      { ...drafted, records },
+      refused,
     );
   };
   const showIssue = async (changed = false, rechoose?: string) => {
@@ -6353,10 +6359,11 @@ async function submitSurfaceRuntimeIntentInContext(
         /^(?:openItem(?:Post)?|ledger|tax)\.[a-zA-Z]+$/u.test(error.message) &&
         !/unavailable/iu.test(error.message)
       ) {
+        // What stopped it speaks first; a stage it bills in is added to it.
         const why = await stoppedOfDraft(company);
         return {
           statusCode: 422,
-          html: `<main role="alert"><h1>Issue unavailable</h1>${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}<p>${escapeHtml(ledgerRefusalSentence(error) ?? error.message)}</p></main>`,
+          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(ledgerRefusalSentence(error) ?? error.message)}</p>${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}</main>`,
         };
       }
       // UI-GAPS-1: a review the provider refused in words says those words.
@@ -6835,8 +6842,8 @@ async function submitSurfaceRuntimeIntentInContext(
         statusCode: 422,
         html: '<main role="alert"><h1>This line has not been earned</h1><p>openItemPost.unearnedSuppliedLine</p></main>',
       };
-    // BILL-LINES-STAGE-1: refused for the stage of a record it bills: the
-    // words the review of this Issue already said.
+    // BILL-LINES-STAGE-1: refused for the stage of a record it bills, or for
+    // a line that is no longer as it was drafted: which, and the way out.
     if (
       issue &&
       error instanceof Error &&
@@ -6847,6 +6854,7 @@ async function submitSurfaceRuntimeIntentInContext(
           binding,
           new URL(requestUrl, 'http://surface-runtime.local'),
         )[0],
+        true,
       );
       if (why)
         return {

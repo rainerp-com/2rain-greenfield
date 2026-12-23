@@ -26,6 +26,23 @@ export const billButtonsOf = (
       (button.target as Json).kind === 'bill',
   ) as unknown as DocumentGenerationDeclaration[];
 
+/** The buttons on a type of invoice that collect records of this type. */
+export const collectButtonsOf = (
+  view: View,
+  invoiceEntityId: string,
+  entityId: string,
+): readonly DocumentGenerationDeclaration[] =>
+  rows(
+    (view.projections.surface.payload as Json | null)?.documentGenerations,
+  ).filter(
+    (button) =>
+      button.sourceEntityId === invoiceEntityId &&
+      (button.target as Json).kind === 'collect' &&
+      rows((button.target as Json).sources).some(
+        (source) => source.entityId === entityId,
+      ),
+  ) as unknown as DocumentGenerationDeclaration[];
+
 export interface BillStop {
   /** Marked as cancelled, and no action takes it to a stage that is billed. */
   readonly ended: boolean;

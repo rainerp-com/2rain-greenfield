@@ -2,11 +2,13 @@ import {
   BY_HAND,
   billButtonsOf,
   billStop,
+  collectButtonsOf,
   issueStagesOf,
   stageFieldOf,
   stageRoute,
 } from '../../../packages/runtime/src/bill-stages.js';
 import type {
+  DraftContent,
   DraftSource,
   LimitedDraft,
   UnbilledLines,
@@ -31,8 +33,9 @@ export interface UnbilledLinesGateway {
   sources(
     view: RequestRuntimeView,
     company: string,
-    invoiceId: string,
-  ): Promise<readonly DraftSource[]>;
+    invoice: { readonly entityId: string; readonly recordId: string },
+    refused?: boolean,
+  ): Promise<DraftContent>;
 }
 
 type Page = Pick<SemanticRecordDto, 'entityId' | 'values'>;
@@ -169,29 +172,75 @@ export async function moveBillStopWarning(
     : undefined;
 }
 
+type Part = DraftSource['parts'][number];
+const suits = ({ states }: Part, stage: string) =>
+  !states || states.includes(stage);
+
 /**
  * Before a person issues a draft, and when Issue is refused: the records it
  * bills that are in a stage they are not billed in now, named with why. Asked
- * of what stands on this draft alone: the stages stored with its own lines,
- * as Issue compares them, and the button that drafted them; never of another
- * button of the same record. One cancelled after it was drafted can still be
- * issued when nothing holds it. A record this person may not open is not
- * named, nor its stage.
+ * of what stands on this draft alone, button by button: the stages stored with
+ * its own lines, as Issue compares them, and the button that drafted them;
+ * never of another button of the same record. What can no longer be issued is
+ * taken off by the press of its own button, which is named when something is
+ * left to issue then; only a draft no press frees is called dead. One
+ * cancelled after it was drafted can still be issued when nothing holds it. A
+ * record this person may not open is not named, nor its stage.
+ *
+ * After a refusal the reason that stopped it comes first: a stage, or a line
+ * that is no longer as it was drafted, each with its way out.
  */
 export function stoppedSources(
   view: RequestRuntimeView,
-  sources: readonly (DraftSource & {
-    /** Null when this person may not open the record. */
-    readonly name: string | null;
-  })[],
+  invoiceEntityId: string,
+  draft: Omit<DraftContent, 'records'> & {
+    readonly records: readonly (DraftSource & {
+      /** Null when this person may not open the record. */
+      readonly name: string | null;
+    })[];
+  },
+  refused = false,
 ): string | undefined {
   const ended: string[] = [];
   const held: string[] = [];
   const never: string[] = [];
-  for (const { entityId, stage, parts, name } of sources) {
-    const buttons = billButtonsOf(view, entityId);
+  const off: string[] = [];
+  const later: string[] = [];
+  const changed = new Set<string>();
+  /** Records of which nothing can be issued any more, and what takes them off. */
+  const gone: { readonly dead: string; readonly off: string | undefined }[] =
+    [];
+  let left = draft.typed;
+  for (const { entityId, stage, parts, name } of draft.records) {
+    const buttons = [
+      ...billButtonsOf(view, entityId),
+      ...collectButtonsOf(view, invoiceEntityId, entityId),
+    ];
     const by = (operationId: string | null) =>
       buttons.find((button) => button.operationId === operationId);
+    const isTime = ({ operationId }: Part) =>
+      (
+        by(operationId)?.target as
+          { readonly lines?: { readonly kind?: string } } | undefined
+      )?.lines?.kind === 'time';
+    /** Each button of some parts, and where it is pressed. */
+    const presses = (of: readonly Part[]) => [
+      ...new Set(
+        of.flatMap(({ operationId }) => {
+          const button = by(operationId);
+          return button
+            ? [
+                `“${button.label}” on ${
+                  button.sourceEntityId === invoiceEntityId
+                    ? 'this draft'
+                    : (name ?? 'that record')
+                }`,
+              ]
+            : [];
+        }),
+      ),
+    ];
+    let staying: readonly Part[] = parts;
     const blocked = parts.filter(
       ({ states }) => states && !states.includes(stage ?? ''),
     );
@@ -202,7 +251,7 @@ export function stoppedSources(
         );
         continue;
       }
-      // One stage has to suit every line of the record on this draft.
+      // A stage that suits every line of the record on this draft.
       const limits = parts.flatMap(({ states }) => (states ? [states] : []));
       const { is, names, way } = stageRoute(
         view,
@@ -212,26 +261,87 @@ export function stoppedSources(
           limits.every((states) => states.includes(state)),
         ),
       );
-      const time = blocked.every(
-        ({ operationId }) =>
-          (
-            by(operationId)?.target as
-              { readonly lines?: { readonly kind?: string } } | undefined
-          )?.lines?.kind === 'time',
-      );
-      if (way)
+      if (way) {
+        left = true;
         held.push(
-          `${name} is ${is}; bill ${time ? 'its time' : 'it'} once it is ${names}. Press ${way.join(', then ')} first.`,
+          `${name} is ${is}; bill ${blocked.every(isTime) ? 'its time' : 'it'} once it is ${names}. Press ${way.join(', then ')} first.`,
         );
-      else never.push(`${name} is ${is}.`);
-      continue;
+      } else {
+        // None does: what can still be issued, now or in the nearest stage.
+        const nearest =
+          blocked.length < parts.length
+            ? undefined
+            : [...new Set(limits.flat())]
+                .map((state) => ({
+                  state,
+                  ...stageRoute(view, entityId, stage, [state]),
+                }))
+                .filter((route) => route.way)
+                .sort((a, b) => a.way!.length - b.way!.length)[0];
+        const goes = nearest
+          ? parts.filter((part) => !suits(part, nearest.state))
+          : blocked;
+        staying = parts.filter((part) => !goes.includes(part));
+        const words = goes.every(isTime)
+          ? 'its time'
+          : goes.some(isTime)
+            ? 'what this draft bills of it'
+            : 'its lines';
+        // Billed on another draft later, where an action still leads there.
+        const again = goes.flatMap(({ states }) => {
+          const route = stageRoute(view, entityId, stage, states!);
+          return route.way ? [route.names] : [];
+        });
+        const press = presses(goes);
+        const takeOff =
+          press.length && goes.every(({ operationId }) => by(operationId))
+            ? `${name} is ${is}: ${words} ${
+                again.length === goes.length
+                  ? `can be issued only once it is ${[...new Set(again)].join(', or ')}, not on one draft with the rest`
+                  : 'can no longer be billed by a button'
+              }. Press ${press.join(' and ')} to take ${words === 'its lines' ? 'them' : 'it'} off this draft.` +
+              (again.length === goes.length
+                ? ''
+                : ` To bill ${words} all the same, type an invoice for its customer by hand.`)
+            : undefined;
+        if (nearest || goes.length < parts.length) {
+          if (!takeOff) {
+            never.push(`${name} is ${is}.`);
+            continue;
+          }
+          left = true;
+          off.push(takeOff);
+          if (nearest)
+            later.push(
+              `The rest of ${name} can be issued once it is ${nearest.names}. Press ${nearest.way!.join(', then ')} first.`,
+            );
+        } else {
+          gone.push({ dead: `${name} is ${is}.`, off: takeOff });
+          continue;
+        }
+      }
+    } else left = true;
+    // What stays was changed since: the press of its button puts it right.
+    const other = staying.filter((part) => part.changed);
+    for (const part of other) {
+      const [press] = presses([part]);
+      changed.add(
+        `Something this draft bills for ${name ?? 'a record which is not shown to you'} was changed or taken off after it was drafted. ${
+          press && (name !== null || press.endsWith('this draft'))
+            ? `Press ${press} first, then issue this draft.`
+            : name === null
+              ? 'Ask someone who may open that record to press its billing button first.'
+              : 'Press the button that billed it again, then issue this draft.'
+        }`,
+      );
     }
-    const stop = parts
+    const stop = staying
       .filter(({ states }) => !states)
       .flatMap(({ operationId }) => {
         const button = by(operationId);
-        const found = button && billStop(view, button, stage);
-        return found?.ended ? [found] : [];
+        const found =
+          button?.target.kind === 'bill' && billStop(view, button, stage);
+        return found && found.ended ? [found] : [];
       })[0];
     if (stop)
       ended.push(
@@ -240,22 +350,42 @@ export function stoppedSources(
           : stop.stageOnly(name),
       );
   }
+  // With something left to issue, a record of which nothing is only goes off.
+  for (const { dead, off: takeOff } of gone)
+    if (left && takeOff) off.push(takeOff);
+    else never.push(dead);
+  const dead = never.length > 0;
+  const waits = held.length > 0 || later.length > 0;
+  const reasons = [
+    ...never,
+    ...(dead ? [`This draft can no longer be issued. ${BY_HAND}`] : []),
+    ...(dead ? [] : off),
+    ...held,
+    ...(dead ? [] : later),
+    ...(held.length && !dead
+      ? ['This draft cannot be issued before that.']
+      : []),
+    ...(off.length && !dead && !waits ? ['The rest can then be issued.'] : []),
+    ...(dead ? [] : changed),
+    ...(draft.readdressed && !dead
+      ? [
+          'The customer or currency of this draft is not the one its lines were billed for. Set it back, then issue this draft.',
+        ]
+      : []),
+  ];
+  if (refused && !reasons.length)
+    reasons.push(
+      'Something this draft bills was changed or taken off after it was drafted. Press the button that billed it again, then issue this draft.',
+    );
   return (
     [
+      ...reasons,
       ...ended,
       // Said only of a draft that can still be issued.
-      ...(ended.length && !held.length && !never.length
+      ...(ended.length && !waits && !dead
         ? [
-            'This draft was made before that. Issue it only if the customer still owes it.',
+            `This draft was made before that. Issue ${off.length ? 'the rest' : 'it'} only if the customer still owes it.`,
           ]
-        : []),
-      ...never,
-      ...(never.length
-        ? [`This draft can no longer be issued. ${BY_HAND}`]
-        : []),
-      ...held,
-      ...(held.length && !never.length
-        ? ['This draft cannot be issued before that.']
         : []),
     ].join(' ') || undefined
   );

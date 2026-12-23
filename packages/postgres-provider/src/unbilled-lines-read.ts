@@ -2,18 +2,24 @@ import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
+  collectSupplyKeyPrefix,
   DOCGEN_CAPABILITY,
   type DocumentGenerationDeclaration,
 } from '../../canonical-model/src/document-generation.js';
 import { decimalUnits } from '../../canonical-model/src/line-stock.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import type {
+  DraftContent,
   DraftSource,
   LimitedDraft,
   UnbilledLines,
 } from '../../canonical-model/src/bill-stages.js';
 import { timeSupplyKeyPrefix } from '../../canonical-model/src/time-billing.js';
-import { billButtonsOf, stageFieldOf } from '../../runtime/src/bill-stages.js';
+import {
+  billButtonsOf,
+  collectButtonsOf,
+  stageFieldOf,
+} from '../../runtime/src/bill-stages.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -122,6 +128,33 @@ async function storedNow(
   );
 }
 
+/** Whether an invoice has a live line that none of these supplied lines is. */
+async function hasTypedLine(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  lines: { readonly entityId: string; readonly relationId: string },
+  invoiceId: string,
+  supplied: readonly string[],
+): Promise<boolean> {
+  const entity = storage.entities.find((e) => e.entityId === lines.entityId);
+  const parent = storage.relations.find(
+    (x) =>
+      x.relationId === lines.relationId && x.sourceEntityId === lines.entityId,
+  );
+  if (!entity || !parent) throw new Error('The release has no such lines');
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{ typed: boolean }>(
+      `SELECT EXISTS (SELECT FROM ${fulfillmentTable(entity)}
+         WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
+           AND ${identifier(parent.relationColumn.physicalName)}=$3
+           AND record_id<>ALL($4::uuid[])) AS typed`,
+      [view.tenantId, view.environmentId, invoiceId, [...supplied]],
+    ),
+  );
+  return rows[0]!.typed;
+}
+
 /**
  * The live supplied lines of one record, and which of them are really billed:
  * issued, or `on` a live draft as they were drafted. A line somebody took off
@@ -165,6 +198,16 @@ async function billedNow(
       [keyPrefix(record.entityId), keyPrefix('$time', record.entityId)],
     ],
   );
+  return asDrafted(client, view, storage, rows);
+}
+
+/** Of supplied lines, `on` which live draft each still is as drafted. */
+async function asDrafted(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  rows: readonly StoredLine[],
+): Promise<(StoredLine & { readonly on: OpenItemIssueBinding | null })[]> {
   const drafted = rows.filter((row) => !row.issued);
   const on = new Map<string, OpenItemIssueBinding>();
   for (const issue of drafted.length ? invoiceTypes(view) : [])
@@ -410,20 +453,35 @@ export function unbilledLinesRead(
 
     /**
      * The records an invoice bills, each with its stage now and, for every
-     * button that put lines on it, the stages stored with those lines.
+     * button that put lines on it, the stages stored with those lines. Once
+     * Issue was `refused`, also what is no longer as it was drafted.
      */
     async sources(
       view: RequestRuntimeView,
       company: string,
-      invoiceId: string,
-    ): Promise<readonly DraftSource[]> {
+      invoice: RecordKey,
+      refused = false,
+    ): Promise<DraftContent> {
       return reading(view, async (client, storage) => {
-        const { rows } = await client.query<StoredLine>(
-          `SELECT o.line_id::text, f.header_fence, f.hold, o.sources
+        const { rows } = await client.query<
+          StoredLine & { counterparty_id: string; currency: string }
+        >(
+          `SELECT o.line_id::text, o.line_revision::text, o.issued, f.header_fence, f.hold, o.sources,
+                  o.counterparty_id::text, o.currency
              FROM platform.open_item_supplied_of($1) o
              JOIN platform.open_item_supplied_fences($1) f USING (line_id)
             WHERE NOT o.released`,
-          [invoiceId],
+          [invoice.recordId],
+        );
+        if (!rows.length)
+          return { records: [], typed: false, readdressed: false };
+        const item = invoiceTypes(view).find(
+          (issue) => issue.item.entityId === invoice.entityId,
+        )?.item;
+        const changed = new Set(
+          (refused ? await asDrafted(client, view, storage, rows) : [])
+            .filter((row) => !row.on)
+            .map((row) => row.line_id),
         );
         const records = new Map<
           string,
@@ -449,32 +507,46 @@ export function unbilledLinesRead(
         );
         const found: DraftSource[] = [];
         for (const { entityId, recordId, lines } of records.values()) {
-          // The button whose key a line has is the one that drafted it.
+          // The button whose key a line has is the one that drafted it, and
+          // only one that bills onto this type of invoice takes it off again.
           const madeBy = new Map<string, string>();
-          for (const button of billButtonsOf(view, entityId)) {
-            const { target } = button;
-            if (target.kind !== 'bill') continue;
-            const blockId = clocks.find(
-              (c) => c.entityId === entityId,
-            )?.blockId;
-            const prefix =
-              target.lines.kind === 'relation'
-                ? billKeyPrefix(button, target, recordId)
-                : blockId && timeSupplyKeyPrefix(entityId, blockId, recordId);
-            if (!prefix) continue;
+          const blockId = clocks.find((c) => c.entityId === entityId)?.blockId;
+          const keys = [
+            ...billButtonsOf(view, entityId).flatMap((button) => {
+              const { target, operationId } = button;
+              if (
+                target.kind !== 'bill' ||
+                target.documentEntityId !== invoice.entityId
+              )
+                return [];
+              const prefix =
+                target.lines.kind === 'relation'
+                  ? billKeyPrefix(button, target, recordId)
+                  : blockId && timeSupplyKeyPrefix(entityId, blockId, recordId);
+              return prefix ? [{ operationId, prefix }] : [];
+            }),
+            ...collectButtonsOf(view, invoice.entityId, entityId).map(
+              ({ operationId }) => ({
+                operationId,
+                prefix: collectSupplyKeyPrefix(entityId),
+              }),
+            ),
+          ];
+          for (const { operationId, prefix } of keys) {
             const made = await client.query<{ line_id: string }>(
               `SELECT line_id::text FROM platform.open_item_supplied_by_key_prefix($1,$2,$3)
                 WHERE item_id=$4 AND NOT released`,
-              [DOCGEN_CAPABILITY, company, prefix, invoiceId],
+              [DOCGEN_CAPABILITY, company, prefix, invoice.recordId],
             );
             for (const { line_id } of made.rows)
-              madeBy.set(line_id, button.operationId);
+              if (lines.has(line_id)) madeBy.set(line_id, operationId);
           }
           const parts = new Map<string, DraftSource['parts'][number]>();
           for (const [lineId, hold] of lines) {
             const part = {
               operationId: madeBy.get(lineId) ?? null,
               states: hold?.recordId === recordId ? hold.states : null,
+              changed: changed.has(lineId),
             };
             parts.set(JSON.stringify(part), part);
           }
@@ -501,7 +573,40 @@ export function unbilledLinesRead(
             parts: [...parts.values()],
           });
         }
-        return found;
+        const now =
+          refused && item
+            ? (
+                await storedNow(
+                  client,
+                  view,
+                  storage,
+                  item.entityId,
+                  [invoice.recordId],
+                  [item.counterpartyRelationId, item.currencyFieldId],
+                )
+              ).get(invoice.recordId)?.cells
+            : undefined;
+        return {
+          records: found,
+          typed:
+            !!item?.lines &&
+            (await hasTypedLine(
+              client,
+              view,
+              storage,
+              item.lines,
+              invoice.recordId,
+              rows.map((row) => row.line_id),
+            )),
+          readdressed:
+            !!now &&
+            !!item &&
+            rows.some(
+              (row) =>
+                row.counterparty_id !== now.get(item.counterpartyRelationId) ||
+                row.currency !== now.get(item.currencyFieldId),
+            ),
+        };
       });
     },
   };

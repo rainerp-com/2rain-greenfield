@@ -145,5 +145,19 @@ export interface DraftSource {
     readonly operationId: string | null;
     /** The stages it can be issued in; null for every stage. */
     readonly states: readonly string[] | null;
+    /**
+     * Asked only once Issue was refused: a line of these was changed or taken
+     * off, or its source changed, since it was drafted.
+     */
+    readonly changed: boolean;
   }[];
+}
+
+/** What stands on a draft: per record, and what nobody but a person typed. */
+export interface DraftContent {
+  readonly records: readonly DraftSource[];
+  /** A live line no button put there: it stays when every other one goes. */
+  readonly typed: boolean;
+  /** Its customer or currency is not the one its lines were drafted for. */
+  readonly readdressed: boolean;
 }
