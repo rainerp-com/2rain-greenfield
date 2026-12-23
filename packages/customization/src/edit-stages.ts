@@ -111,4 +111,4 @@ export function editStageSentences(from: unknown, to: unknown): string[] {
 }
 
 export const editStageSentence = (type: string, stages: readonly string[]) =>
-  `${type} and its lines can also be edited while it is ${stages.join(' or ')}. Whoever may edit it at its first stage may edit it there too.`;
+  `${type} and its lines can also be edited while it is ${stages.join(' or ')}. Whoever may edit it at its first stage may edit it there too, also the records already there, whatever was approved of them before.`;

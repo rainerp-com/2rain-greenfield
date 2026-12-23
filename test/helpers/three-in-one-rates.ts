@@ -104,8 +104,10 @@ export async function billRentals(
         await o.press('Generate charges');
         await o.press('Review Generate charges');
         const { rows } = await o.table();
-        // Gap N5: "From" names the agreed start, not the hand-over.
+        // "From" of the time names the hand-over, and the agreed start beside
+        // it where they differ (BOOKING-EDGES-1, N5); a fee keeps the agreed.
         const from = rental.agreed[0].replace('T', ' ');
+        const out = daysAgo(...rental.out).replace('T', ' ');
         assert.deepEqual(
           // The page declares no order of the rules.
           rows.map((row) => [row[0], row[1], row[3], row[4]]).sort(),
@@ -113,7 +115,7 @@ export async function billRentals(
             ['Delivery fee', from, 'CAD 25.00', ''],
             [
               'Time rates',
-              from,
+              out === from ? from : `${out} (agreed ${from})`,
               `CAD ${(rental.cents / 100).toFixed(2)}`,
               rental.why,
             ],
