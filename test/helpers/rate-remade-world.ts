@@ -22,6 +22,7 @@ import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { civil, outcome } from './billing-drafts-world.js';
 import type { EphemeralPostgres } from './postgres.js';
+import { dayOf } from './supplier-credit-world.js';
 
 export type Json = Record<string, unknown>;
 const NS = 'northstar.app:';
@@ -314,9 +315,9 @@ export async function openRollbackWorld({
           recordId: invoice,
           expectedRevision: await revisionOf(INVOICE, invoice),
           patch: {
-            [field('invoice_document_date')]: new Date(Date.now() - 86_400_000)
-              .toISOString()
-              .slice(0, 10),
+            [field('invoice_document_date')]: dayOf(
+              new Date(Date.now() - 86_400_000),
+            ),
           },
         }),
       );

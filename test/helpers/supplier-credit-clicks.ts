@@ -25,6 +25,7 @@ import {
 } from './staff-browser-fixture.js';
 import { launchStaffBrowser, ownerPageFor } from './staff-browser-sign-in.js';
 import { NAMES, supplierCreditApplication } from './supplier-credit-design.js';
+import { dayOf as companyDay } from './supplier-credit-world.js';
 
 export interface CreditShop {
   readonly f: BrowserStaffFixture;
@@ -180,7 +181,8 @@ export async function buy(o: OwnerClicks, lot: Lot) {
   await o.fill('Currency', 'CAD');
   await o.fill(
     'Received at',
-    new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) + 'T12:00',
+    // Noon of the company's own day before.
+    companyDay(new Date(Date.now() - 86_400_000)) + 'T12:00',
   );
   await o.choose('Location', 'North', 'North depot');
   await o.choose('Purchase order', 'Lot', lot.name);
