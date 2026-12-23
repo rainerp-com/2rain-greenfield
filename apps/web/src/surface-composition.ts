@@ -2740,6 +2740,9 @@ function hoursAddedOn(view: RequestRuntimeView, lineEntityId: string) {
             (one) =>
               one.source === undefined &&
               one.lineEntityId === lineEntityId &&
+              // One narrowed to some lines may never have added this one.
+              one.filter === undefined &&
+              one.window === undefined &&
               one.aggregandTotal?.source === 'timeEntries',
           )
         : undefined;

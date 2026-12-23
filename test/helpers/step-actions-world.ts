@@ -2,7 +2,9 @@
  * STEPS-1 (c): one company whose Repair orders take parts from stock, make a
  * Follow up and are clocked on, whose Work orders are billed onto an invoice,
  * and whose Visits start and stop the clock of the person on the Repair order
- * they link to. Built with the change kinds an owner uses, drafted by the
+ * they link to. Repair orders and Work orders show the hours clocked on them,
+ * so every engine action below reads such a record back inside the action's
+ * write (BATCH-263). Built with the change kinds an owner uses, drafted by the
  * functions the Customize form and the assistant share; the words are of the
  * tests only.
  */
@@ -61,7 +63,7 @@ export async function stepActionsWorld(
     (drawn as { authored: unknown }).authored as never,
     { entityId: REPAIR },
   );
-  await w.ship({
+  const first = {
     kind: 'changeSet',
     patches: [
       {
@@ -94,6 +96,33 @@ export async function stepActionsWorld(
       },
       ...clock,
       ...docgenBillTypes().patches,
+    ],
+  };
+  await w.ship(first);
+  // The owner accepts the hours of both: a clock on Work orders too, and each
+  // record shows what was clocked on it.
+  const chain = [hostChange(), first] as never;
+  const shown = applyCustomizationPatches(base(), chain);
+  assert.equal(shown.status, 'applied');
+  await w.ship({
+    kind: 'changeSet',
+    patches: [
+      ...draftTimeEntries(
+        (shown as { authored: unknown }).authored as never,
+        { entityId: DOCGEN_BILL.order },
+        chain,
+      ),
+      ...[REPAIR, DOCGEN_BILL.order].map((entity) => ({
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity,
+        value: {
+          kind: 'total',
+          label: 'Own hours',
+          showOn: ['page'],
+          source: { kind: 'timeEntries' },
+        },
+      })),
     ],
   });
   const makeFollowUp = {

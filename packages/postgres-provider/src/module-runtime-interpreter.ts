@@ -196,6 +196,7 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
+  insideRecordWrite,
   recordWriterAttempt,
   withConfirmedStepRequest,
   withRecordRead,
@@ -1380,13 +1381,21 @@ export class PostgresModuleRuntimeInterpreter
     // and each count/sum must observe the same set of ended entries. Reuse
     // an enclosing page snapshot, or open one for a standalone get.
     const clocked =
-      request.definition.queryType === 'get' &&
-      request.definition.rollups?.some(
-        (total) =>
-          total.source === 'timeEntries' ||
-          total.aggregandTotal?.source === 'timeEntries',
-      );
-    return clocked
+      request.definition.queryType === 'get'
+        ? (request.definition.rollups ?? []).flatMap((total) =>
+            total.source === 'timeEntries' ||
+            total.aggregandTotal?.source === 'timeEntries'
+              ? [total.fieldId]
+              : [],
+          )
+        : [];
+    // BATCH-263: a write under way is no snapshot. An engine's button in a list
+    // of steps reads its record back inside the action's write, and a record
+    // that shows clocked hours refused the whole action there. Its hours are
+    // left out as for a person who may not see them: named, never a number.
+    if (clocked.length && insideRecordWrite())
+      return this.#queryInContext(withoutTotals(request, clocked), false);
+    return clocked.length
       ? withReadSnapshot(this.pool, () => this.#queryInContext(request, true), {
           joinExisting: true,
           retry: false,
@@ -17614,8 +17623,7 @@ function resolveAggregatePlan(
   // added over the record's own lines too.
   if (
     spec.aggregandTotal &&
-    ((spec.source !== 'link' &&
-      spec.aggregandTotal.source !== 'timeEntries') ||
+    ((spec.source !== 'link' && spec.aggregandTotal.source !== 'timeEntries') ||
       spec.operator === 'count' ||
       spec.aggregandFieldId !== undefined ||
       spec.aggregandTotal.aggregandTotal)
@@ -18289,6 +18297,24 @@ async function resolveTimeTotals(
     if (!failed) await MODULE_RUNTIME_READ_ROLE.assume(client, true);
   }
   return values;
+}
+
+/** The same read with these totals withheld whole. */
+function withoutTotals<
+  R extends
+    SemanticAggregateQueryExecutionRequest | SemanticQueryExecutionRequest,
+>(request: R, fieldIds: readonly string[]): R {
+  const { rollups } = request as SemanticQueryExecutionRequest;
+  if (!rollups) return request;
+  const out = rollups.authorized.filter((id) => fieldIds.includes(id));
+  return {
+    ...request,
+    rollups: {
+      ...rollups,
+      authorized: rollups.authorized.filter((id) => !out.includes(id)),
+      withheld: [...rollups.withheld, ...out],
+    },
+  };
 }
 
 /** The get's totals: a value, absent (`null`), or withheld (named). */

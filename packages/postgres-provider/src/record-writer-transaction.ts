@@ -429,6 +429,11 @@ export function withRecordRead<T>(
     : withTrustedRequestRead(pool, context, run, role);
 }
 
+/** Whether a write is under way here: every read then joins its transaction,
+ * which is no snapshot. */
+export const insideRecordWrite = (): boolean =>
+  held.getStore()?.active === true;
+
 export type RecordWriterMode = 'commit' | 'rehearsal';
 
 /** Each (job revision, row, step) is stable across retries in one mode. A

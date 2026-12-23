@@ -15,6 +15,7 @@ import {
   lineRemovalWords,
 } from '../../apps/web/src/surface-composition.js';
 import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
   JOB,
@@ -25,6 +26,7 @@ import {
   TASK,
   TASK_HOURS,
   TASK_PARENT,
+  VISIT,
 } from '../helpers/line-host-fixture.js';
 import {
   ENTRIES_PERMISSION,
@@ -164,9 +166,8 @@ async function without(
   };
 }
 
-/** Archives the record at its present revision. */
-async function archive(w: TimeWorld, local: string, recordId: string) {
-  const revision = await w.run('manager', async (view) => {
+const revisionOf = (w: TimeWorld, local: string, recordId: string) =>
+  w.run('manager', async (view) => {
     const result = await w.world.runtime.queryGateway.invoke(view, {
       schemaVersion: 'northstar.semantic-query-request/v1',
       queryId: GET(local),
@@ -174,9 +175,12 @@ async function archive(w: TimeWorld, local: string, recordId: string) {
     } as never);
     return result.records[0]!.revision;
   });
+
+/** Archives the record at its present revision. */
+async function archive(w: TimeWorld, local: string, recordId: string) {
   return w.world.invoke(`${local}_archive`, {
     recordId,
-    expectedRevision: revision,
+    expectedRevision: await revisionOf(w, local, recordId),
   } as never);
 }
 
@@ -440,39 +444,179 @@ test('clocking out still works on an archived line of an archived record, and no
   assert.notEqual(await outcome(w.clockIn(w.ana, TASK, line)), 'succeeded');
 });
 
-test('closing the record while somebody clocks in on its line: neither waits for the other for ever, both are kept', async () => {
+/** Presses an action of the job as it is now; the refusal, or null. */
+async function press(w: TimeWorld, job: string, action: string) {
+  const expectedRevision = await revisionOf(w, JOB, job);
+  return w.world
+    .invoke(`${JOB}_action_${action}`, {
+      recordId: job,
+      expectedRevision,
+    } as never)
+    .then(
+      (done) => {
+        assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+        return null;
+      },
+      (error: unknown) => error as Error & { code?: string },
+    );
+}
+
+test('a record waits for whoever is clocked in on a line of it: Close, and an action with the rule', async () => {
+  const { w, at } = await world();
+  const job = await w.record(JOB, 'J-WAIT');
+  const line = await task(w, job, 'Paint the frame');
+  const first = number;
+  const other = await task(w, job, 'Weld the frame');
+  const second = number;
+  await at(1);
+  const entry = await w.clockIn(w.ana, TASK, line);
+  const pause = await press(w, job, 'pause');
+  assert.match(
+    String(pause?.message),
+    new RegExp(
+      `Someone is still clocked in on line ${String(first)} of J-WAIT\\.`,
+      'u',
+    ),
+    'the rule does not see who is clocked in on a line',
+  );
+  const close = await press(w, job, 'close');
+  assert.equal(close?.code, 'MODULE_RECORD_STILL_HAS', String(close));
+  assert.match(
+    close.message,
+    new RegExp(
+      `while someone is still clocked in on line ${String(first)} of this record\\. That person presses Clock out first`,
+      'u',
+    ),
+  );
+  // Of two people on two lines both lines are named, and no number of people:
+  // the time of a line is a right of its own.
+  const ben = await w.clockIn(w.ben, TASK, other);
+  assert.match(
+    String((await press(w, job, 'close'))?.message),
+    new RegExp(
+      `while people are still clocked in on lines ${String(first)} and ${String(second)} of this record`,
+      'u',
+    ),
+  );
+  await w.clockOut(w.ben, TASK, other, String(ben.entryId), 1);
+  // A line that is removed meanwhile still has its clock.
+  await archive(w, TASK, line);
+  assert.ok(await press(w, job, 'pause'), 'a removed line hides its clock');
+  assert.ok(await press(w, job, 'close'));
+  await w.clockOut(w.ana, TASK, line, String(entry.entryId), 1);
+  assert.equal(await press(w, job, 'pause'), null);
+  assert.equal(await press(w, job, 'resume'), null);
+  assert.equal(await press(w, job, 'close'), null);
+
+  // A clock its person forgot on a line locks neither.
+  const left = await w.record(JOB, 'J-LEFT');
+  const forgot = await task(w, left, 'Paint the frame');
+  await at(1);
+  await w.clockIn(w.ana, TASK, forgot);
+  assert.ok(await press(w, left, 'close'));
+  await at(25 * 60);
+  assert.equal(
+    await press(w, left, 'pause'),
+    null,
+    'a clock its person forgot on a line locks the record',
+  );
+  assert.equal(await press(w, left, 'resume'), null);
+  assert.equal(await press(w, left, 'close'), null);
+  await w.settle();
+});
+
+test('an action of another record clocks its person in on the line it names', async () => {
+  const { w, at } = await world();
+  const job = await w.record(JOB, 'J-VISIT');
+  const line = await task(w, job, 'Paint the frame');
+  await at(1);
+  const visit = randomUUID();
+  const made = await w.world.invoke(`${VISIT}_create`, {
+    recordId: visit,
+    values: { [`${NS}:field.${VISIT}_name`]: 'Tuesday' },
+    relations: { [`${NS}:relation.${VISIT}_task`]: line },
+  });
+  assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+  const { operationGateway, operationMediation } = w.world.runtime;
+  const operationId = `${NS}:operation.${VISIT}_action_go`;
+  const reviewed = await w.run('manager', (view) =>
+    operationGateway.prepareMoveReview(
+      view,
+      operationMediation.issueInvocation(view, 'UI'),
+      operationId,
+      visit,
+      COMPANY,
+    ),
+  );
+  assert.ok(
+    reviewed.grant,
+    `the list is refused because the task shows clocked hours: ${JSON.stringify(reviewed.review)}`,
+  );
+  const done = await w.run('manager', (view) =>
+    operationGateway.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId,
+        input: reviewed.input ?? null,
+        idempotencyKey: randomUUID(),
+        confirmationGrant: reviewed.grant ?? null,
+      },
+      operationMediation.issueInvocation(view, 'UI'),
+    ),
+  );
+  assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  assert.match(
+    String((await press(w, job, 'close'))?.message),
+    new RegExp(`clocked in on line ${String(number)} of this record`, 'u'),
+  );
+  await w.settle();
+  assert.equal(await press(w, job, 'close'), null);
+});
+
+test('closing the record while somebody clocks in on its line: one comes after the other', async () => {
   const { w, at } = await world();
   const job = await w.record(JOB, 'J-RACE');
   const line = await task(w, job, 'Paint the frame');
   await at(1);
-  // The clock-in holds the line and stops at the server clock (its gate)
-  // on one connection; the close runs through on another.
+  // The clock-in holds the line and its job and stops at the server clock (its
+  // gate) on one connection; the close on another waits for it.
   const gate = await w.admin.connect();
+  const waiting = async (locks: string, never: string) => {
+    for (let tries = 0; ; tries += 1) {
+      const found = await w.admin.query(
+        `SELECT 1 FROM pg_locks WHERE locktype IN (${locks}) AND NOT granted`,
+      );
+      if (found.rowCount) return;
+      assert.ok(tries < 400, never);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  };
+  let refused: Awaited<ReturnType<typeof press>>;
   try {
     await gate.query('SELECT pg_advisory_lock(4242)');
     await w.admin.query('UPDATE public.time_test_clock SET gate = true');
     const clocking = w.clockIn(w.ana, TASK, line);
-    for (let tries = 0; ; tries += 1) {
-      const waiting = await w.admin.query(
-        `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`,
-      );
-      if (waiting.rowCount) break;
-      assert.ok(tries < 400, 'the clock-in never reached its gate');
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    const closed = await w.world.invoke(`${JOB}_action_close`, {
-      recordId: job,
-      expectedRevision: 1,
-    } as never);
-    assert.equal(closed.outcome, 'succeeded', 'the close waited for the clock');
+    await waiting("'advisory'", 'the clock-in never reached its gate');
+    const closing = press(w, job, 'close');
+    await waiting(
+      "'transactionid', 'tuple'",
+      'the record closed beside a clock-in on its line',
+    );
     await w.admin.query('UPDATE public.time_test_clock SET gate = false');
     await gate.query('SELECT pg_advisory_unlock(4242)');
     assert.equal((await clocking).state, 'open');
+    refused = await closing;
   } finally {
     await w.admin.query('UPDATE public.time_test_clock SET gate = false');
     await gate.query('SELECT pg_advisory_unlock_all()');
     gate.release();
   }
+  assert.equal(refused?.code, 'MODULE_RECORD_STILL_HAS', String(refused));
+  assert.match(
+    refused.message,
+    new RegExp(`clocked in on line ${String(number)} of this record`, 'u'),
+  );
   await at(30);
   await w.settle();
   // One occurrence each for in and out, on the line itself: an automation on
@@ -485,6 +629,10 @@ test('closing the record while somebody clocks in on its line: neither waits for
     [w.tenant, [job, line]],
   );
   assert.deepEqual(heard.rows, [{ record_id: line, times: 2 }]);
-  // As a clock-in after the close, which a record allows today: it counts.
   assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '0.50');
+  // The other way round, a clock-in meets the closed record: a record allows
+  // that today, and it counts.
+  assert.equal(await press(w, job, 'close'), null);
+  await clocked({ w, at }, TASK, line, 30);
+  assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '1.00');
 });

@@ -33,6 +33,7 @@ export const CHECK = 'custom_tool_lines';
 export const JOB_ID = at(`entity.${JOB}`);
 export const TASK_ID = at(`entity.${TASK}`);
 export const TOOL_ID = at(`entity.${TOOL}`);
+export const VISIT = 'custom_visit';
 export const TASK_PARENT = at(`relation.${TASK}_parent`);
 export const TASK_HOURS = at(`field.${TASK}_actual_hours`);
 export const JOB_OWN = at(`field.${JOB}_own_hours`);
@@ -66,8 +67,16 @@ export const lineTypes: readonly CustomizationPatch[] = [
     kind: 'declareLifecycle',
     entity: JOB_ID,
     initial: 'Open',
-    states: [{ label: 'Open' }, { label: 'Closed', role: 'success' }],
-    transitions: [{ label: 'Close', from: 'Open', to: 'Closed' }],
+    states: [
+      { label: 'Open' },
+      { label: 'Closed', role: 'success' },
+      { label: 'Paused' },
+    ],
+    transitions: [
+      { label: 'Close', from: 'Open', to: 'Closed' },
+      { label: 'Pause', from: 'Open', to: 'Paused' },
+      { label: 'Resume', from: 'Paused', to: 'Open' },
+    ],
   }),
   patch({
     kind: 'declareLifecycle',
@@ -171,6 +180,45 @@ export function lineHostChain(base: Row): CustomizationPatch[] {
       entity: TASK_ID,
       action: 'Start',
       operation: at(`operation.${TASK}_clock_in`),
+    }),
+  );
+  // The same over a link: a visit clocks its person in on the task it names.
+  chain.push(
+    patch({
+      kind: 'addRecordType',
+      label: 'Visit',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    }),
+    patch({
+      kind: 'addLink',
+      entity: at(`entity.${VISIT}`),
+      label: 'Task',
+      target: TASK_ID,
+      required: false,
+    }),
+    patch({
+      kind: 'declareLifecycle',
+      entity: at(`entity.${VISIT}`),
+      initial: 'Planned',
+      states: [{ label: 'Planned' }, { label: 'Under way' }],
+      transitions: [{ label: 'Go', from: 'Planned', to: 'Under way' }],
+    }),
+    patch({
+      kind: 'addLinkedStep',
+      entity: at(`entity.${VISIT}`),
+      action: 'Go',
+      link: at(`relation.${VISIT}_task`),
+      operation: at(`operation.${TASK}_clock_in`),
+    }),
+  );
+  // GREEN-TAG-1: the job pauses only when nobody is clocked in on it.
+  chain.push(
+    patch({
+      kind: 'guardMove',
+      entity: JOB_ID,
+      action: 'Pause',
+      requires: { kind: 'clocksStopped' },
     }),
   );
   const authored = applied(base, chain) as never;
