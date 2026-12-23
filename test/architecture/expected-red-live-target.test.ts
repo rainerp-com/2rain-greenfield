@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 1604;
+const CLASSIFIED = 1679;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -822,6 +822,8 @@ const CLASSIFIED = 1604;
  */
 const PINNED_UNCLASSIFIED = [
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
+  'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
+  'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
@@ -839,6 +841,7 @@ const PINNED_UNCLASSIFIED = [
   'ledger-op-execute', // GRANT (0074)
   'ledger-put-execute', // GRANT (0074)
   'runtime-writes-give-up', // GRANT (0190 give-ups: runtime reads, never writes; no later migration grants on the table)
+  'sched-3a-no-booking-yes', // DO-block trigger list (0245: the booking grant table's row)
   'sched4a-runtime-cannot-deliver', // GRANT (0144 deliver_schedule_inbox_entry to the worker only)
   'sched4a-worker-cannot-read', // GRANT (0144 schedule inbox reads and mark to the staff runtime only)
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-208 (estimate 220 s)
+// postgres-suite: postgres-236 (estimate 260 s)
 /**
  * THREE-IN-ONE-1, what a short rental costs: three hours, and two days that
  * were agreed as five, collected late and brought back early. Two things a

@@ -15,10 +15,11 @@ DO $$ DECLARE c text; BEGIN
   SELECT conname INTO STRICT c FROM pg_constraint WHERE conrelid='platform.inventory_movement_facts'::regclass
     AND contype='c' AND pg_get_constraintdef(oid) LIKE '%transferOut%';
   EXECUTE format('ALTER TABLE platform.inventory_movement_facts DROP CONSTRAINT %I',c); END $$;
--- 0168 whole, plus the two sides of a merge, which always carry a frozen cost.
+-- 0250 whole, plus the two sides of a merge, which always carry a frozen cost.
 ALTER TABLE platform.inventory_movement_facts
   ADD CHECK ((effect='issue' AND reversal_of_movement_id IS NULL AND quantity_delta<0)
-    OR (effect='receive' AND reversal_of_movement_id IS NULL AND quantity_delta>0
+    OR (effect='receive' AND quantity_delta<>0 AND (reversal_of_movement_id IS NOT NULL OR quantity_delta>0)
+      AND (reversal_of_movement_id IS NULL OR disposition='complete')
       AND disposition IN ('quantityOnly','complete') AND cost_object_record_id IS NOT NULL)
     OR (effect='return' AND reversal_of_movement_id IS NOT NULL AND quantity_delta>0)
     OR (effect IN ('receipt','shipment') AND disposition IN ('quantityOnly','complete') AND cost_object_record_id IS NULL AND quantity_delta<>0)
@@ -184,8 +185,8 @@ REVOKE ALL ON FUNCTION north_star_internal.inventory_cost_opposite(jsonb,jsonb),
   north_star_internal.inventory_merge_whole(platform.inventory_document_grants),
   north_star_internal.stock_book_merge(platform.inventory_document_grants) FROM PUBLIC;
 
--- 0221 whole, plus the merge.
-CREATE OR REPLACE FUNCTION north_star_internal.inventory_reviewed_movements(a platform.inventory_document_grants, tx uuid, facts jsonb)
+-- 0231 whole, under the name 0250 gave it (its wrapper decides goods sent back first), plus the merge.
+CREATE OR REPLACE FUNCTION north_star_internal.inventory_reviewed_movements_v7(a platform.inventory_document_grants, tx uuid, facts jsonb)
  RETURNS boolean
  LANGUAGE plpgsql
  STABLE
@@ -548,9 +549,9 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         AND a.consumed_at IS NULL AND a.reviewed ? 'merge' AND a.reviewed ? 'costDigest' AND a.reviewed @> '{"stockJournal":true}')
     THEN RAISE EXCEPTION 'stockAccounting.valuedRefused'; END IF; END $$;
 
--- 0224 whole, plus the merge: one decision of zero value and no journal, because both items
+-- 0231 whole, under the name 0250 gave it, plus the merge: one decision of zero value and no journal, because both items
 -- are in the company's one inventory account.
-CREATE OR REPLACE FUNCTION north_star_internal.stock_book_document(a platform.inventory_document_grants) RETURNS void
+CREATE OR REPLACE FUNCTION north_star_internal.stock_book_document_v7(a platform.inventory_document_grants) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx uuid:=a.transaction_id;
   instant timestamptz:=(a.reviewed->>'effectiveAt')::timestamptz; revision bigint:=a.source_revision+1;
@@ -688,7 +689,7 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx 
     VALUES(t,e,c,tx,CASE WHEN held IS NULL THEN 'posted' ELSE 'held' END,cur,total,entry,held,
       CASE WHEN NOT part THEN source.transaction_id END,CASE WHEN part THEN source.transaction_id END,ids); END $$;
 
--- 0224 whole, plus the merge of a document grant in this transaction.
+-- 0242 whole, with its check of booked stock, plus the merge of a document grant in this transaction.
 CREATE OR REPLACE FUNCTION north_star_internal.stock_movement_complete() RETURNS trigger
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; c uuid:=NEW.legal_entity_id; BEGIN
@@ -746,6 +747,7 @@ DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; c uuid:=NEW.legal_ent
           OR (m.effect IN ('transferIn','transferOut') AND m.disposition='quantityOnly' AND a.reviewed ? 'custody'
             AND o.disposition='neutralTransfer')))
     THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;
+  PERFORM north_star_internal.booking_stock_keep(to_jsonb(NEW),coalesce(pg_partition_root(TG_RELID),TG_RELID));
   RETURN NULL; END $$;
 
 -- 0169 whole: what a merge brought in funds a later relief at exactly the value it carried.
@@ -909,15 +911,15 @@ LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ BEGIN
             WHERE (back.tenant_id,back.environment_id,back.company_id,back.reversal_of_movement_id)=(t,e,c,m.movement_id)),0)<-m.quantity_delta)))
     THEN RAISE EXCEPTION 'stockAccounting.receiptInUse'; END IF; END $$;
 
--- 0169 whole: a merge's stored components must still sum to its decision, which is zero.
+-- 0248 whole: a merge's stored components must still sum to its decision, which is zero.
 CREATE OR REPLACE FUNCTION north_star_internal.stock_books_reconcile(c uuid) RETURNS TABLE(currency_code text,fact_minor bigint,
   asset_minor bigint,held_minor bigint,entitlement_minor bigint,clearing_minor bigint,first_movement uuid,difference bigint)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); BEGIN
   RETURN QUERY WITH
   facts AS (SELECT coalesce(k.currency,o.currency_code) AS code,o.known_minor,cardinality(o.movement_ids) AS expected_count,o.returns_of,m.movement_id,
-      m.effect='receive' AS actual_receipt,m.quantity_delta,m.item_id,m.base_unit_id,m.source_record_id,m.source_entity_id,
-      CASE WHEN m.effect='receive' THEN
+      m.effect='receive' AND m.reversal_of_movement_id IS NULL AS actual_receipt,m.quantity_delta,m.item_id,m.base_unit_id,m.source_record_id,m.source_entity_id,
+      CASE WHEN m.effect='receive' AND m.reversal_of_movement_id IS NULL THEN
         o.mirror_of IS NOT NULL OR m.movement_id<>ALL(o.movement_ids) OR k.currency IS DISTINCT FROM o.currency_code OR NOT EXISTS (
           SELECT FROM platform.inventory_document_grants a
           WHERE (a.tenant_id,a.environment_id,a.company_id,a.transaction_id)=(t,e,c,m.transaction_id)
@@ -952,7 +954,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     SELECT f.transaction_id,f.entry,f.code,
       count(*) FILTER (WHERE f.minor<>0) AS pairs,
       count(f.minor)<>max(f.expected_count) OR sum(f.minor) IS DISTINCT FROM max(f.known_minor) AS damaged
-    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn') OR f.actual_receipt GROUP BY f.transaction_id,f.entry,f.code),
+    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn') OR EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)
+      OR f.actual_receipt GROUP BY f.transaction_id,f.entry,f.code),
   books AS (SELECT l.currency_code AS code,
       sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) FILTER (WHERE a.kind_role_id='northstar.ledger:role.inventory_asset') AS asset,
       sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END) FILTER (WHERE a.account_id IN
@@ -964,10 +967,21 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   rights AS (SELECT r.currency_code AS code,sum(r.amount_minor) FILTER (WHERE x.movement_id IS NULL) AS minor
     FROM platform.stock_clearing_entitlements r LEFT JOIN platform.stock_clearing_retirements x USING (tenant_id,environment_id,company_id,movement_id)
     WHERE (r.tenant_id,r.environment_id,r.company_id)=(t,e,c) GROUP BY r.currency_code),
+  -- SUPPLIER-CREDIT-1: goods sent back out of a receipt have their own journal,
+  -- in their own order. Their settlement names them.
+  sent AS (SELECT f.movement_id,2*row_number() OVER (PARTITION BY f.transaction_id ORDER BY f.source_line_id) AS clearing_line
+    FROM facts f JOIN north_star_internal.stock_sent_back(c) s ON s.movement_id=f.movement_id WHERE f.minor<>0),
+  -- What is gone of one receipt line never passes its cents, and is all of them
+  -- once every unit is gone.
+  unshared_receipts AS (SELECT coalesce(o.reverses,o.movement_id) AS receipt_movement FROM north_star_internal.stock_sent_back(c) s
+    JOIN facts f ON f.movement_id=s.movement_id JOIN facts o ON o.movement_id=f.reverses JOIN facts r ON r.movement_id=coalesce(o.reverses,o.movement_id)
+    GROUP BY 1,r.minor,r.quantity_delta HAVING -sum(f.minor) NOT BETWEEN 0 AND r.minor OR -sum(f.quantity_delta) NOT BETWEEN 0 AND r.quantity_delta
+      OR (sum(f.quantity_delta)=-r.quantity_delta AND sum(f.minor)<>-r.minor)),
   -- A booked movement whose entitlement, asset line or clearing line is not its stored component: the
   -- entitlement amount, the asset line (role, amount, side) and the clearing line (account, amount, side),
   -- in the movement's own entry; a mirror movement also needs the retirement of the entitlement it reverses.
   wrong AS (SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f WHERE f.effect='receipt' AND f.minor<>0 AND NOT f.unbooked
+    AND NOT EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)
     AND NOT EXISTS (SELECT FROM platform.stock_clearing_entitlements r JOIN platform.ledger_lines l
       ON (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.line_number)=(r.tenant_id,r.environment_id,r.company_id,f.entry,r.original_line_number-1)
       JOIN platform.ledger_lines g
@@ -1021,7 +1035,25 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         AND (a.account_id,a.role_id,x.account_id,x.role_id)=(oa.account_id,oa.role_id,ox.account_id,ox.role_id)
         AND x.dimension_set_id IS NOT DISTINCT FROM ox.dimension_set_id)
     UNION ALL
-    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f JOIN unshared u ON u.movement_id=f.movement_id),
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f JOIN unshared u ON u.movement_id=f.movement_id
+    UNION ALL
+    -- Goods sent back, or in again: the stock account against the clearing
+    -- account their receipt was booked on, for their own frozen cents.
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
+    JOIN north_star_internal.stock_sent_back(c) s ON s.movement_id=f.movement_id JOIN facts o ON o.movement_id=f.reverses
+    WHERE f.minor IS NOT NULL AND (EXISTS (SELECT FROM unshared_receipts u WHERE u.receipt_movement=coalesce(o.reverses,o.movement_id))
+      OR s.clearing_minor IS DISTINCT FROM -f.minor OR s.quantity IS DISTINCT FROM -f.quantity_delta
+      OR (f.minor<>0 AND NOT EXISTS (
+        SELECT FROM sent p JOIN platform.stock_clearing_entitlements r
+          ON (r.tenant_id,r.environment_id,r.company_id,r.movement_id)=(t,e,c,coalesce(o.reverses,o.movement_id))
+        JOIN platform.stock_accounting_companies b ON (b.tenant_id,b.environment_id,b.company_id)=(t,e,c)
+        JOIN platform.ledger_lines a ON (a.tenant_id,a.environment_id,a.company_id,a.entry_id,a.currency_code,a.line_number)=
+          (t,e,c,f.entry,f.code,p.clearing_line-1)
+        JOIN platform.ledger_lines g ON (g.tenant_id,g.environment_id,g.company_id,g.entry_id,g.currency_code,g.line_number)=
+          (t,e,c,f.entry,f.code,p.clearing_line)
+        WHERE p.movement_id=f.movement_id AND s.receipt_movement=f.reverses AND s.account_id=r.clearing_account_id
+          AND (a.account_id,a.role_id,a.side,a.amount)=(b.asset_account,'northstar.ledger:role.inventory_asset',CASE WHEN f.minor<0 THEN 'C' ELSE 'D' END,abs(f.minor))
+          AND (g.account_id,g.side,g.amount)=(r.clearing_account_id,CASE WHEN f.minor<0 THEN 'D' ELSE 'C' END,abs(f.minor)))))),
   -- Prefer the exact discrepant movement to a document-level discrepancy.
   -- Only fall back to the affected document if no broken pair can be named.
   problems AS (

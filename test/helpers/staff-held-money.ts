@@ -11,6 +11,7 @@ import {
   checkStaffPostingReview,
   checkStaffVoidReview,
   issueOnStaffTargetPage,
+  paymentReleasePage,
   releaseOnStaffPaymentPage,
 } from './staff-payment-form.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
@@ -29,6 +30,12 @@ export const PAYMENT_LINE = 'custom_payment_allocation';
 export const REFUND = 'custom_customer_refund';
 export const REFUND_LINE = 'custom_refund_application';
 export const ORDER = 'custom_dispatch_orders';
+/** CREDIT-PART-1: a credit that takes back lines of a customer bill. */
+export const CREDIT = 'custom_bill_credit';
+export const CREDIT_LINE = 'custom_use_bill_credit';
+/** Its review B1: a credit note with typed lines on the same bill type. */
+export const TYPED = 'custom_goodwill_credit';
+export const TYPED_LINE = 'custom_use_goodwill';
 
 /** The owner proposes a use of the receipt's credit in the Builder form:
  * held for a record type, or (none named) paid back in cash. */
@@ -83,20 +90,26 @@ export async function heldMoneyBench(
 ) {
   const { handle } = session;
   const grant = planGrant(f, permissions);
+  // A design without one of these types has nothing of it to grant.
+  const has = (type: string) =>
+    permissions.some(
+      (one) => one.permissionId === ns + 'permission.' + type + '_read',
+    );
   for (const id of [
-    ...[HOLD, REFUND, RECEIPT, BILL].flatMap((type) => [
-      type + '_read',
-      type + '_create',
-      type + '_action_issue',
-      type + '_action_void',
-    ]),
-    ...[HOLD_LINE, REFUND_LINE, PAYMENT_LINE].flatMap((type) => [
-      type + '_read',
-      type + '_create',
-      type + '_archive',
-    ]),
-    BILL + '_lines_create',
-    BILL + '_lines_read',
+    ...[HOLD, REFUND, RECEIPT, BILL, CREDIT, TYPED]
+      .filter(has)
+      .flatMap((type) => [
+        type + '_read',
+        type + '_create',
+        type + '_action_issue',
+        type + '_action_void',
+      ]),
+    ...[HOLD_LINE, REFUND_LINE, PAYMENT_LINE, CREDIT_LINE, TYPED_LINE]
+      .filter(has)
+      .flatMap((type) => [type + '_read', type + '_create', type + '_archive']),
+    ...[BILL, CREDIT, TYPED]
+      .filter(has)
+      .flatMap((type) => [type + '_lines_create', type + '_lines_read']),
     ORDER + '_create',
     ORDER + '_read',
   ])
@@ -205,7 +218,12 @@ export async function heldMoneyBench(
   ).rows[0]!.day;
   const terms = { currency: 'CAD', document_date: day };
   /** Issue a document that takes no credit, on its own page. */
-  const issue = async (type: string, id: string) => {
+  const issue = async (
+    type: string,
+    id: string,
+    /** The review's words, as the page shows them. */
+    said: (summary: string) => void = () => undefined,
+  ) => {
     const { revision } = await header(type, id);
     const confirm = await checkStaffPostingReview(
       f,
@@ -213,7 +231,7 @@ export async function heldMoneyBench(
       type,
       id,
       revision,
-      () => undefined,
+      ({ summary }) => said(summary),
     );
     const submitted = await confirm();
     await submitted.retry();
@@ -316,6 +334,48 @@ export async function heldMoneyBench(
     await submitted.retry();
     assert.deepEqual(await ledger(), after, 'a second void posted');
   };
+  /**
+   * CREDIT-PART-1: the one-press use of a held amount, on the receipt's page:
+   * review it and return the confirmation, sent by `confirm` as often as
+   * asked to the server that signed it.
+   */
+  const reviewHeldUse = async (
+    source: string,
+    applicationId: string,
+    to?: { readonly target: string; readonly amount: string },
+  ) => {
+    const { appliedPage, forms, sendOn, diagnostic } = paymentReleasePage(
+      f,
+      session,
+      RECEIPT,
+      source,
+      HOLD_LINE,
+      'held',
+    );
+    const shown = await session.visit(appliedPage);
+    const [offered, ...more] = forms(shown.html).filter(
+      (one) => one.fields.get('heldApplicationId') === applicationId,
+    );
+    assert.ok(offered && !more.length, 'no one-press use of the held amount');
+    if (to) {
+      offered.fields.set('balanceTarget', to.target);
+      offered.fields.set('balanceAmount', to.amount);
+    }
+    const reviewed = await session.visit(appliedPage, offered.fields);
+    const [confirm] = forms(reviewed.html);
+    return {
+      status: reviewed.status,
+      html: reviewed.html,
+      code: diagnostic(reviewed.html),
+      confirm: () => {
+        assert.equal(confirm?.fields.get('paymentAction'), 'heldUse');
+        return sendOn(reviewed.instance)(confirm!.fields);
+      },
+      /** The same, sent as it is: for sessions kept on one server, where two
+       * confirmations can travel at the same moment. */
+      press: () => session.visit(appliedPage, confirm!.fields),
+    };
+  };
   const apply = async (source: string, target: string, amount: string) =>
     invoke(
       await request(PAYMENT_LINE + '_create', {
@@ -384,6 +444,8 @@ export async function heldMoneyBench(
     return shown.html;
   };
   return {
+    entry,
+    operationGateway,
     page,
     create,
     request,
@@ -394,13 +456,50 @@ export async function heldMoneyBench(
     agree,
     ledger,
     receive,
+    issue,
+    terms,
     bill,
     draftUse,
     use,
     review,
     release,
+    reviewHeldUse,
     voidHold,
     apply,
     setAside,
   };
+}
+
+/** CREDIT-PART-1: an order of the customer, holds for it from a receipt, and
+ * the whole state a refused or repeated press must leave alone. */
+export async function heldPresses(
+  b: Awaited<ReturnType<typeof heldMoneyBench>>,
+  customer: string,
+  location: string,
+) {
+  const order = await b.create(
+    ORDER,
+    { name: 'Order 1', currency: 'CAD' },
+    { location, customer },
+  );
+  const hold = async (amount: string, receipt: string) => {
+    const { number, balance } = await b.header(RECEIPT, receipt);
+    const left = (Number(balance) - Number(amount)).toFixed(2);
+    const held = await b.use(
+      HOLD,
+      await b.draftUse(HOLD, customer, amount, order),
+      receipt,
+      `Apply CAD ${Number(amount).toFixed(2)} from ${String(number)}. Available CAD ${Number(balance).toFixed(2)}. Remaining CAD ${left}.`,
+    );
+    const lines = await b.applied(HOLD_LINE);
+    return { held, line: lines.find((l) => l.amount === amount)!.id };
+  };
+  const state = async (type: string, id: string) =>
+    (await b.header(type, id)).state.slice((ns + 'state.' + type + '_').length);
+  const everything = async (...records: [string, string][]) => ({
+    books: await b.ledger(),
+    lines: [await b.applied(HOLD_LINE), await b.applied(PAYMENT_LINE)],
+    records: await Promise.all(records.map(([t, id]) => b.header(t, id))),
+  });
+  return { hold, state, everything };
 }

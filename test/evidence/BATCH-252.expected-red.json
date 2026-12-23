@@ -5,7 +5,7 @@
     {
       "name": "value-page-proves-a-hand-over",
       "claim": "A booked unit's transfer is proven on the Inventory value page against its own document grant, as in the posting kernel. The mutant accepts any transfer that says it is one, so a changed grant no longer withholds the costs.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "      WHEN m.effect IN ('transferOut','transferIn') AND a.reviewed ? 'custody' THEN\n        a.operation_id<>m.operation_id OR a.source_entity_id<>m.source_entity_id OR a.source_record_id<>m.source_record_id\n        OR a.source_revision<>m.source_revision OR m.disposition<>'quantityOnly'\n        OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true\n",
       "replacement": "      WHEN m.effect IN ('transferOut','transferIn') AND a.reviewed ? 'custody' THEN\n        false\n",
       "test": {

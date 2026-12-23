@@ -1,16 +1,17 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
+import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
-  canonicalAuthoredProjection,
-  parseNormalizedApplicationPackageJson,
-} from '@north-star/canonical-model';
-import {
+  bookedApproverRoles,
+  bookedConsentId,
   bookedRecordSentences,
+  CONSENT_REVISION_UNREAD,
   draftBookedRecord,
   draftPriceRule,
   ownBookableTypes,
   priceRuleSentences,
   priceRuleTargets,
+  releaseAuthored,
   staffLineReferenceTargets,
   type BookedRecordChoice,
   type CustomizationPatch,
@@ -54,6 +55,14 @@ export interface StaffDesignOffers {
   readonly parties: readonly StaffLineReference[];
   /** Company record types the owner built that can be booked by name. */
   readonly bookable: readonly StaffLineReference[];
+  /** BOOKED-STAGES-1: the actor can read items and locations, so a unit that
+   * is booked may also be stock. */
+  readonly stock?: true;
+  /** BOOKED-STAGES-1: the staff roles that can be named to approve. */
+  readonly roles: readonly {
+    readonly roleKey: string;
+    readonly label: string;
+  }[];
   readonly rules: readonly PriceRuleTarget[];
 }
 
@@ -117,6 +126,8 @@ export function staffDesignDraft(
     readonly write: PostgresCustomizationService['draftStaffPreview'];
     readonly submit?: StaffReviewSubmit;
     readonly withheld?: StaffReviewWithheld;
+    /** BOOKED-STAGES-1: the server's next revision of a contract's consent. */
+    readonly consentRevision?: PostgresCustomizationService['nextConsentRevision'];
   },
 ) {
   return async (
@@ -159,9 +170,7 @@ export function staffDesignDraft(
       'eligible'
     )
       return null;
-    const authored = canonicalAuthoredProjection(
-      definition,
-    ) as unknown as Record<string, unknown>;
+    const authored = releaseAuthored(definition);
     // A type is offered only while the actor can open its picker and page.
     const readable: StaffLineReference[] = [];
     for (const choice of staffLineReferenceTargets(authored)) {
@@ -180,6 +189,10 @@ export function staffDesignDraft(
     const offers: StaffDesignOffers = {
       parties,
       bookable: parties.filter((choice) => own.has(choice.target)),
+      ...(['item', 'location'].every((family) =>
+        readable.some((c) => c.target.endsWith(`:entity.${family}`)),
+      ) && { stock: true as const }),
+      roles: bookedApproverRoles(authored),
       rules: priceRuleTargets(authored, readableIds),
     };
     const entityLabel = paired.label;
@@ -196,7 +209,16 @@ export function staffDesignDraft(
           !offers.bookable.some((c) => c.target === booked.target)
         )
           throw new Error('Choose a listed record type to book.');
-        change = draftBookedRecord(authored, request);
+        if (request.stock && !offers.stock)
+          throw new Error(
+            'Moving stock needs access to items and locations, which you do not have.',
+          );
+        const consent = bookedConsentId(authored, request);
+        const plan = consent
+          ? await drafts.consentRevision?.(consent, 0, context)
+          : undefined;
+        if (consent && !plan) throw new Error(CONSENT_REVISION_UNREAD);
+        change = draftBookedRecord(authored, request, plan?.next);
         sentences = bookedRecordSentences(authored, request);
       } else {
         const { invoice } = request;

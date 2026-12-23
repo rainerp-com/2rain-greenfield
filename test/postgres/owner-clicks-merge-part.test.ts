@@ -1,4 +1,4 @@
-// postgres-suite: postgres-214 (estimate 190 s)
+// postgres-suite: postgres-250 (estimate 220 s)
 /**
  * MERGE-RECORDS-1, slice 1b, clicked: a company with stock accounting bought
  * one part under two numbers. The owner merges the duplicate on its page: the

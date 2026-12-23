@@ -56,6 +56,7 @@ import {
   type UnitTransferRequest,
 } from './inventory-posting-service.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { reservedUnitRefusal } from './reserved-unit-refusal.js';
 import { uuidV5, type LinkedStepState } from './linked-step-runner.js';
 import {
   withIdempotentTransaction,
@@ -1038,6 +1039,14 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       if (error instanceof InventoryPostingError) {
         if (error.code === 'INVENTORY_PERIOD_CLOSED')
           return refused('booking.stockPeriodClosed');
+        // BOOKED-STOCK-1: which order's reservation stands in the way.
+        if (error.code === 'FULFILLMENT_RESERVATION_SHORTAGE')
+          throw await reservedUnitRefusal(
+            this.service.queryGateway,
+            view,
+            subject,
+            error,
+          );
         if (subject.effectiveAt !== null) {
           if (error.code === 'INVENTORY_FORWARD_DATE_REFUSED')
             return refused('booking.effectiveTimeOutsideBound');

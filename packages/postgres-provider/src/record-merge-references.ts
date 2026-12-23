@@ -33,10 +33,22 @@ export interface OpenReference {
  * Review round 3: why a finished record still blocks. `runs`: its time is
  * still charged, next on `day` (null: when it ends). `unbilled`: something is
  * due now. `out` and `booked`: the booking engine holds a live booking.
+ * `time`: clocked time no issued invoice holds. `credit`: goods that went back
+ * to a supplier who still has to credit them. `overBilled`: its time ended,
+ * and the customer is still owed a credit.
  */
 export interface OpenReason {
   readonly kind:
-    'runs' | 'unbilled' | 'out' | 'booked' | 'clock' | 'link' | 'unknown';
+    | 'runs'
+    | 'unbilled'
+    | 'overBilled'
+    | 'out'
+    | 'booked'
+    | 'clock'
+    | 'link'
+    | 'time'
+    | 'credit'
+    | 'unknown';
   readonly day?: string | null;
 }
 

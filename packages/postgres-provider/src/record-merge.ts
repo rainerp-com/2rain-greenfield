@@ -1,9 +1,11 @@
 import type { Pool, PoolClient } from 'pg';
 
 import { canonicalizeAndHash } from '@north-star/canonical-model';
+import type { ChargeSoFar } from '../../canonical-model/src/billing-running-charge.js';
 import { RUNNING_CHARGE_PAGE_LIMIT } from '../../canonical-model/src/surface-list.js';
 import type { V6NormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -13,10 +15,12 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   parsePinnedOperationCatalog,
   requiresIssueReview,
+  type RegisteredCapabilityOperationDefinition,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { documentStockBinding, readDocumentStock } from './document-stock.js';
 import { readMergeCosts } from './document-stock-cost-inputs.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import {
@@ -27,6 +31,7 @@ import {
 } from './inventory-posting-service.js';
 import { uuidV5 } from './linked-step-runner.js';
 import {
+  auditFieldId,
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
@@ -37,7 +42,7 @@ import {
 } from './record-labels.js';
 import type { chargesSoFar } from './charge-so-far.js';
 import { ALIKE_GROUPS, readAlikeGroups } from './record-merge-alike.js';
-import { receivesWithoutBills } from './record-merge-owed.js';
+import { billableTime, receivesWithoutBills } from './record-merge-owed.js';
 import { lockForMerge } from './record-merge-lock.js';
 import {
   eachOnce,
@@ -51,6 +56,7 @@ import {
   type OwnLines,
 } from './record-merge-references.js';
 import {
+  mergedInto,
   readMergeDocuments,
   runMerge,
   standingMerges,
@@ -96,6 +102,7 @@ export type MergeGuard =
   | 'contactAccount'
   | 'connection'
   | 'agreedPrices'
+  | 'fixedAsset'
   | 'stockRight'
   | 'stockReviewed'
   | 'chargesUnread'
@@ -183,7 +190,26 @@ export interface MergePair {
   readonly keepId: string;
 }
 
+/** A part on goods to be put back that was merged into another one. */
+export interface LandingPart {
+  readonly from: string;
+  readonly into: string;
+}
+
 export interface RecordMergeGateway {
+  /**
+   * Goods put back on documents not posted yet that will come in as another
+   * part, because theirs was merged away after the document was made. Only
+   * for records the caller already shows to this person.
+   */
+  landing(
+    view: RequestRuntimeView,
+    documents: readonly {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly company: string | null;
+    }[],
+  ): Promise<ReadonlyMap<string, readonly LandingPart[]>>;
   standing(
     view: RequestRuntimeView,
     entityId: string,
@@ -250,6 +276,7 @@ const GUARDS: Readonly<Record<string, MergeGuard>> = {
   'merge.contactAccount': 'contactAccount',
   'merge.connection': 'connection',
   'merge.agreedPrices': 'agreedPrices',
+  'merge.fixedAsset': 'fixedAsset',
 };
 
 /** The archive's own database guard, asked without archiving. */
@@ -279,12 +306,13 @@ async function databaseGuard(
 }
 
 /**
- * What the booking engine, the clock and the customer links still hold on
- * records that are finished by their stage, asked in one statement of the
- * same database guard the archive runs through.
+ * What the booking engine, the clock, the customer links, clocked time and a
+ * supplier's credit still hold on records that are finished by their stage,
+ * asked in one statement of the same database guard the archive runs through.
  */
 async function liveOn(
   client: PoolClient,
+  release: MergeRelease,
   rows: readonly FamilyRow[],
   /** Its own booking and clock are `databaseGuard`'s to say. */
   duplicateId: string,
@@ -294,11 +322,28 @@ async function liveOn(
     client.query("SELECT set_config('north_star.merging_names',$1,true)", [
       value,
     ]);
+  const names: object[] = rows.map((r) => ({ e: r.entityId, r: r.recordId }));
+  for (const entity of release.storage.entities) {
+    const ids = rows
+      .filter((r) => r.entityId === entity.entityId)
+      .map((r) => r.recordId);
+    if (!ids.length) continue;
+    for (const { text, values, approved } of billableTime(release, entity, ids))
+      for (const row of (await client.query<{ id: string }>(text, values)).rows)
+        names.push({
+          e: entity.entityId,
+          r: row.id,
+          t: approved
+            ? {
+                approved: approved.states,
+                field: auditFieldId(approved.stateFieldId),
+              }
+            : {},
+        });
+  }
   await client.query('SAVEPOINT merge_names');
   try {
-    await name(
-      JSON.stringify(rows.map((r) => ({ e: r.entityId, r: r.recordId }))),
-    );
+    await name(JSON.stringify(names));
     // No record of its own: only the names are asked.
     await client.query(
       "SELECT north_star_internal.require_record_archivable('','00000000-0000-0000-0000-000000000000')",
@@ -318,9 +363,32 @@ async function liveOn(
         readonly why: OpenReason['kind'];
       }[]
     )
-      .filter(({ r, why }) => r !== duplicateId || why === 'link')
+      .filter(
+        ({ r, why }) =>
+          r !== duplicateId || !['out', 'booked', 'clock'].includes(why),
+      )
       .map(({ r, why }) => ({ ...holders.get(r)!, why: [{ kind: why }] }));
   }
+}
+
+/** What the billing engine's answer for a finished record leaves open. */
+export function chargeReasons(
+  cell: ChargeSoFar | undefined,
+): readonly OpenReason[] {
+  // A record it cannot answer for is not finished.
+  if (cell?.status !== 'charge') return [{ kind: 'unknown' }];
+  return [
+    ...(/^0+(?:\.0+)?$/u.test(cell.unbilled)
+      ? []
+      : [{ kind: 'unbilled' as const }]),
+    // Nothing due YET is not billed: time still runs.
+    ...(cell.running
+      ? [{ kind: 'runs' as const, day: cell.running.nextBill }]
+      : // Its time ended: only a credit can take that off now.
+        cell.overBilled
+        ? [{ kind: 'overBilled' as const }]
+        : []),
+  ];
 }
 
 interface MergePlan {
@@ -406,7 +474,7 @@ async function readPlan(
             : []),
           ...(await openReferences(client, release, entity, own.ids)),
           ...named.more,
-          ...(await liveOn(client, finished, pair.duplicateId)),
+          ...(await liveOn(client, release, finished, pair.duplicateId)),
           ...stock!.open,
         ]
       : [],
@@ -705,19 +773,7 @@ export function createRecordMergeGateway(options: {
         continue;
       }
       for (const one of page) {
-        const cell = answer.cells[one.recordId];
-        const why: OpenReason[] =
-          cell?.status !== 'charge'
-            ? [{ kind: 'unknown' }]
-            : [
-                ...(/^0+(?:\.0+)?$/u.test(cell.unbilled)
-                  ? []
-                  : [{ kind: 'unbilled' as const }]),
-                // Nothing due YET is not billed: time still runs.
-                ...(cell.running
-                  ? [{ kind: 'runs' as const, day: cell.running.nextBill }]
-                  : []),
-              ];
+        const why = chargeReasons(answer.cells[one.recordId]);
         if (why.length) open.push({ ...one.holder, why });
       }
     }
@@ -1013,6 +1069,77 @@ export function createRecordMergeGateway(options: {
   };
 
   return Object.freeze({
+    async landing(
+      view: RequestRuntimeView,
+      documents: Parameters<RecordMergeGateway['landing']>[1],
+    ) {
+      const found = new Map<string, readonly LandingPart[]>();
+      const catalog = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      );
+      const returns = new Map(
+        catalog.flatMap((op) => {
+          const posting = DocumentPostingBinding.safeParse(
+            'documentPosting' in op ? op.documentPosting : undefined,
+          );
+          return posting.success &&
+            'effect' in posting.data &&
+            !('custody' in posting.data) &&
+            posting.data.effect === 'return' &&
+            op.effect.kind === 'registeredCapabilityEffect'
+            ? [
+                [
+                  posting.data.header.entity,
+                  op as RegisteredCapabilityOperationDefinition,
+                ] as const,
+              ]
+            : [];
+        }),
+      );
+      for (const { entityId, recordId, company } of documents) {
+        const operation = returns.get(entityId);
+        if (!operation || !company || !UUID.test(recordId)) continue;
+        const { storage } = await options.release(view.release.releaseId);
+        const binding = documentStockBinding(storage, operation);
+        const item = binding.item.target.entityId;
+        const leads = await read(view, async (client) => {
+          const { state, lines } = await withModuleRuntimeRole(client, () =>
+            readDocumentStock(
+              client,
+              trustedContextForRequestRuntimeView(view),
+              binding,
+              company,
+              recordId,
+              false,
+            ),
+          );
+          return state === binding.block.state.to
+            ? new Map<string, string>()
+            : mergedInto(
+                client,
+                storage,
+                item,
+                [...new Set(lines.map((line) => line.itemId))],
+                (run) => withModuleRuntimeRole(client, run),
+              );
+        }).catch((error: unknown) => {
+          // A document that is not complete yet has nothing to land.
+          if (error instanceof InventoryPostingError)
+            return new Map<string, string>();
+          throw error;
+        });
+        if (!leads.size) continue;
+        const names = await labels(view, item, [...leads].flat(), company);
+        found.set(
+          recordId,
+          [...leads].map(([from, into]) => ({
+            from: names.get(from)!,
+            into: names.get(into)!,
+          })),
+        );
+      }
+      return found;
+    },
     async standing(
       view: RequestRuntimeView,
       entityId: string,

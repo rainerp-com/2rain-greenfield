@@ -1,0 +1,250 @@
+{
+  "version": 1,
+  "packet": "BOOKED-STOCK-1",
+  "entries": [
+    {
+      "name": "bs1-booked-unit-shipped",
+      "claim": "A unit that is booked, or out on a booking, is never moved to somebody else. Without the check at commit, a transfer takes it and nobody is told. (A sale is already stopped when it reserves; bs1-reserved-unit-shipped covers its shipment.)",
+      "file": "db/migrations/0255_merged_stock.sql",
+      "original": "  PERFORM north_star_internal.booking_stock_keep(to_jsonb(NEW),coalesce(pg_partition_root(TG_RELID),TG_RELID));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booked-stock.test.ts"],
+        "namePattern": "^(?:a\\ booked\\ unit\\ cannot\\ be\\ shipped\\ to\\ somebody\\ else\\,\\ by\\ a\\ sale\\ or\\ by\\ a\\ slip\\;\\ on\\ hand\\ does\\ not\\ change|a\\ unit\\ out\\ with\\ a\\ customer\\ cannot\\ be\\ shipped\\ from\\ the\\ place\\ where\\ it\\ is\\ out)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stock.test.ts",
+          "name": "a booked unit cannot be shipped to somebody else, by a sale or by a slip; on hand does not change",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-stock.test.ts",
+          "name": "a unit out with a customer cannot be shipped from the place where it is out",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-held-counted-twice",
+      "claim": "A unit is held once however many bookings it has. Counted per booking, stock that is free to take is refused.",
+      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "original": "SELECT count(*) INTO held FROM north_star_internal.booking_stock_held(t,e,r,c,item,place) h;",
+      "replacement": "SELECT count(*) INTO held FROM north_star_internal.booking_stock_held(t,e,r,c,item,place) h JOIN platform.booking_resources d USING (record_id)\n    JOIN platform.booking_commitments f USING (resource_key);",
+      "test": {
+        "files": ["test/postgres/booked-stock.test.ts"],
+        "namePattern": "^(?:one\\ unit\\ with\\ two\\ bookings\\ is\\ held\\ once\\,\\ and\\ the\\ rest\\ of\\ the\\ item\\ stays\\ free)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stock.test.ts",
+          "name": "one unit with two bookings is held once, and the rest of the item stays free",
+          "expected": "INVENTORY_STOCK_BOOKED|freeAfter|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "bs1-booking-overtaken",
+      "claim": "A booking being made at the same moment is never overtaken by a shipment. Without the lock, the shipment does not see it and takes the unit.",
+      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "original": " ORDER BY u.record_id FOR SHARE NOWAIT',",
+      "replacement": "',",
+      "test": {
+        "files": ["test/postgres/booked-stock.test.ts"],
+        "namePattern": "^(?:a\\ booking\\ of\\ the\\ unit\\ being\\ made\\ at\\ this\\ moment\\ is\\ never\\ overtaken\\:\\ \\\"try\\ again\\\"\\,\\ and\\ nothing\\ moves)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stock.test.ts",
+          "name": "a booking of the unit being made at this moment is never overtaken: \"try again\", and nothing moves",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-booked-shown-free",
+      "claim": "What the page calls free to take leaves out what bookings hold.",
+      "file": "packages/canonical-model/src/booked-stock.ts",
+      "original": "const free = onHand - booked - reserved;",
+      "replacement": "const free = onHand - reserved;",
+      "test": {
+        "files": ["test/postgres/booked-stock.test.ts"],
+        "namePattern": "^(?:one\\ unit\\ with\\ two\\ bookings\\ is\\ held\\ once\\,\\ and\\ the\\ rest\\ of\\ the\\ item\\ stays\\ free)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stock.test.ts",
+          "name": "one unit with two bookings is held once, and the rest of the item stays free",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "bs1-empty-link-hides-table",
+      "claim": "A booked unit without an item or a place never takes the figures of the other units away. Counted as held, it makes the whole table unreadable for everybody.",
+      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "original": "\n    WHERE b.item_id IS NOT NULL AND b.location_id IS NOT NULL\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/unit-link-later.test.ts"],
+        "namePattern": "^(?:a\\ type\\ in\\ use\\,\\ whose\\ links\\ may\\ be\\ empty\\,\\ is\\ linked\\ to\\ stock\\ on\\ the\\ Customize\\ screen\\;\\ an\\ empty\\ link\\ is\\ refused\\ before\\ anything\\ is\\ booked\\ out)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-link-later.test.ts",
+          "name": "a type in use, whose links may be empty, is linked to stock on the Customize screen; an empty link is refused before anything is booked out",
+          "expected": "\"status\":\"failed\""
+        }
+      ]
+    },
+    {
+      "name": "bs1-reserved-shown-free",
+      "claim": "What the page calls free to take leaves out what orders reserve.",
+      "file": "packages/canonical-model/src/booked-stock.ts",
+      "original": "const free = onHand - booked - reserved;",
+      "replacement": "const free = onHand - booked;",
+      "test": {
+        "files": ["test/postgres/booked-stock-orders.test.ts"],
+        "namePattern": "^(?:\\\"Free\\ to\\ take\\\"\\ is\\ what\\ a\\ slip\\ can\\ take\\:\\ five\\ on\\ hand\\,\\ one\\ booked\\,\\ four\\ reserved)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stock-orders.test.ts",
+          "name": "\"Free to take\" is what a slip can take: five on hand, one booked, four reserved",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "bs1-promised-stock-taken",
+      "claim": "A slip never takes the last stock that a booking and the orders hold together. Judged one by one, each of them still seems covered.",
+      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "original": "IF NOT s.used AND NOT s.turned AND s.on_hand<s.held+s.reserved",
+      "replacement": "IF false",
+      "test": {
+        "files": ["test/postgres/booked-stock-orders.test.ts"],
+        "namePattern": "^(?:\\\"Free\\ to\\ take\\\"\\ is\\ what\\ a\\ slip\\ can\\ take\\:\\ five\\ on\\ hand\\,\\ one\\ booked\\,\\ four\\ reserved)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stock-orders.test.ts",
+          "name": "\"Free to take\" is what a slip can take: five on hand, one booked, four reserved",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-order-reserves-booked",
+      "claim": "A sales order never reserves a unit a booking holds, or more than would then be free.",
+      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "original": "IF s.held>0 AND NOT s.turned AND s.on_hand-s.reserved<s.held",
+      "replacement": "IF false",
+      "test": {
+        "files": ["test/postgres/booked-stock-orders.test.ts"],
+        "namePattern": "^(?:an\\ order\\ cannot\\ reserve\\ a\\ unit\\ a\\ booking\\ holds\\,\\ or\\ more\\ than\\ would\\ be\\ free)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stock-orders.test.ts",
+          "name": "an order cannot reserve a unit a booking holds, or more than would be free",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-earlier-reservation-ships",
+      "claim": "What an order reserved before the booking still ships. Without this, the booking would stop every one of those shipments.",
+      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "original": "IF NOT s.used AND NOT s.turned AND s.on_hand<s.held+s.reserved",
+      "replacement": "IF NOT s.turned AND s.on_hand<s.held+s.reserved",
+      "test": {
+        "files": ["test/postgres/booked-stock-orders.test.ts"],
+        "namePattern": "^(?:what\\ an\\ order\\ reserved\\ before\\ the\\ booking\\ still\\ ships\\,\\ though\\ more\\ is\\ promised\\ than\\ there\\ is)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stock-orders.test.ts",
+          "name": "what an order reserved before the booking still ships, though more is promised than there is",
+          "expected": "INVENTORY_STOCK_BOOKED"
+        }
+      ]
+    },
+    {
+      "name": "bs1-exchange-billed-twice",
+      "claim": "An exchange never bills both units for the same hour. With the first unit's time not ended at the exchange, the days after it are billed for both units.",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "bands: [{ id: bandId, quantity: bandQuantity, intervals }],",
+      "replacement": "bands: legs.map((leg) => ({\n      id: leg.id,\n      quantity: bandQuantity,\n      intervals: [{ ...interval(leg), end: legs.at(-1)!.end }],\n    })),",
+      "test": {
+        "files": ["test/postgres/billing-exchange.test.ts"],
+        "namePattern": "^(?:a\\ unit\\ exchanged\\ in\\ one\\ booking\\ is\\ billed\\ as\\ one\\ run\\ of\\ time\\;\\ on\\ two\\ records\\ the\\ day\\ of\\ the\\ change\\ is\\ on\\ both)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-exchange.test.ts",
+          "name": "a unit exchanged in one booking is billed as one run of time; on two records the day of the change is on both",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "bs1-record-takes-its-hold",
+      "claim": "An owner-built record takes what it held before the booking, whole or in part. Judged as a new promise, its slip is refused although nothing new is promised.",
+      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "original": "turned:=let_go>0 AND taken+anew<=let_go;",
+      "replacement": "turned:=false;",
+      "test": {
+        "files": ["test/postgres/booked-stock-orders.test.ts"],
+        "namePattern": "^(?:an\\ owner\\-built\\ record\\ takes\\ all\\ it\\ held\\ before\\ the\\ booking\\,\\ though\\ more\\ is\\ promised\\ than\\ there\\ is|an\\ owner\\-built\\ record\\ that\\ holds\\ everything\\ takes\\ a\\ part\\ and\\ keeps\\ the\\ rest\\,\\ never\\ the\\ booked\\ unit\\ itself)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stock-orders.test.ts",
+          "name": "an owner-built record takes all it held before the booking, though more is promised than there is",
+          "expected": "INVENTORY_STOCK_BOOKED"
+        },
+        {
+          "file": "test/postgres/booked-stock-orders.test.ts",
+          "name": "an owner-built record that holds everything takes a part and keeps the rest, never the booked unit itself",
+          "expected": "INVENTORY_STOCK_BOOKED"
+        }
+      ]
+    },
+    {
+      "name": "bs1-grown-hold-judged",
+      "claim": "A hold that grows is judged like any new promise. Excused because an older hold was let go, it promises stock that bookings and orders already hold.",
+      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "original": "turned:=let_go>0 AND taken+anew<=let_go;",
+      "replacement": "turned:=let_go>0;",
+      "test": {
+        "files": ["test/postgres/booked-stock-orders.test.ts"],
+        "namePattern": "^(?:a\\ hold\\ turned\\ into\\ one\\ of\\ the\\ same\\ size\\ or\\ smaller\\ is\\ not\\ judged\\ again\\;\\ one\\ that\\ grows\\ is)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stock-orders.test.ts",
+          "name": "a hold turned into one of the same size or smaller is not judged again; one that grows is",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-reserved-unit-shipped",
+      "claim": "A booked unit is not shipped to an order that reserved it before the booking. Without the check, the shipment takes the unit from under the booking.",
+      "file": "db/migrations/0242_booked_unit_stock.sql",
+      "original": "IF s.on_hand<s.held THEN PERFORM",
+      "replacement": "IF false THEN PERFORM",
+      "test": {
+        "files": ["test/postgres/booked-stock-orders.test.ts"],
+        "namePattern": "^(?:a\\ booked\\ unit\\ is\\ not\\ shipped\\,\\ also\\ when\\ an\\ order\\ reserved\\ it\\ before\\ the\\ booking)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stock-orders.test.ts",
+          "name": "a booked unit is not shipped, also when an order reserved it before the booking",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

@@ -19,6 +19,9 @@ import {
 type Json = Record<string, unknown>;
 
 /** The template locales a consent may be written in (format.locale). */
+/** What a signer signs as when nobody chose the words. */
+export const DEFAULT_SIGNS_AS = 'Authorized representative';
+
 export const CONSENT_LOCALES = ['en-CA', 'en-US', 'fr-CA'] as const;
 
 /**
@@ -369,7 +372,7 @@ export function resolveSignatureSlot(
     signer,
     label,
     signerLabel,
-    capacityLabel: choice.capacityLabel ?? 'Authorized representative',
+    capacityLabel: choice.capacityLabel ?? DEFAULT_SIGNS_AS,
     consentTitle,
     consentText,
     locale: choice.locale ?? template.locale,

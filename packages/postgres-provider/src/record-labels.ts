@@ -156,22 +156,28 @@ async function readLabelRow(
   id: string,
   company: string,
   includeArchived = false,
+  /** SHARED-NAMES-1: a person who may read names only gets just those. */
+  acceptNamesOnly = false,
 ): Promise<SemanticRecordDto | undefined> {
   const scope = query.legalEntityScope;
-  const result = await gateway.invoke(view, {
-    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-    queryId: query.queryId,
-    arguments: {
-      recordId: id,
-      ...(includeArchived ? { includeArchived: true } : {}),
-      ...(scope
-        ? {
-            [scope.operand.parameterId]:
-              scope.cardinality === 'exactlyOne' ? company : [company],
-          }
-        : {}),
+  const result = await gateway.invoke(
+    view,
+    {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId: id,
+        ...(includeArchived ? { includeArchived: true } : {}),
+        ...(scope
+          ? {
+              [scope.operand.parameterId]:
+                scope.cardinality === 'exactlyOne' ? company : [company],
+            }
+          : {}),
+      },
     },
-  });
+    ...(acceptNamesOnly ? [{ acceptNamesOnly }] : []),
+  );
   return result.outcome === 'exact'
     ? result.records.find((r) => r.recordId === id)
     : undefined;
@@ -188,8 +194,18 @@ export async function readRecordLabel(
   includeArchived = false,
 ): Promise<string> {
   try {
+    // SHARED-NAMES-1: only the title and the code are read from the answer,
+    // and `recordLabel` leaves out one that is not there.
     return recordLabel(
-      await readLabelRow(gateway, view, query, id, company, includeArchived),
+      await readLabelRow(
+        gateway,
+        view,
+        query,
+        id,
+        company,
+        includeArchived,
+        true,
+      ),
       fields,
     );
   } catch {

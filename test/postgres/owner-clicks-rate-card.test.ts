@@ -1,6 +1,7 @@
-// postgres-suite: postgres-203 (estimate 250 s)
+// postgres-suite: postgres-232 (estimate 250 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { reading } from '../../packages/canonical-model/src/billing-refusals.js';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
 import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';
 import {
@@ -41,7 +42,6 @@ import {
 // cost more. Only the booking engine's clock is set back, while the late
 // booking is held and confirmed: a hold cannot start in the past. Machines
 // and orders are a test case only (rule 17).
-const REASON = '6 hours: daily rate 100.00, cheaper than 6 x 25.00.';
 const PRICES = [
   ['per hour', '25', 'CAD 25.00'],
   ['per day', '100', 'CAD 100.00'],
@@ -54,6 +54,9 @@ const day = (back: number) => {
   at.setUTCDate(at.getUTCDate() - back);
   return at.toISOString().slice(0, 10);
 };
+/** The rule is priced as one stretch from the hand-over (RATE-START-1), an
+ * hour after the agreed start. */
+const REASON = `6 hours, counted from the hand-over on ${reading('UTC')(day(1))}, 10:00: daily rate 100.00, cheaper than 6 x 25.00.`;
 
 test('RATE-CARD-1: an owner sets hourly, daily, weekly and monthly prices in one rule and bills the cheapest by clicking', async (t) => {
   const clock = phaseClock();

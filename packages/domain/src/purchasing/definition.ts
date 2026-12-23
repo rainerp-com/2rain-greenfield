@@ -1412,6 +1412,14 @@ function receiptFields(ids: PurchasingIds): Array<Record<string, unknown>> {
       true,
     ],
     ['goods_receipt', 'notes', 'Notes', text(1000), true],
+    // LOT-SERIAL-2: the lot or serial number the line brings in, as typed.
+    [
+      'goods_receipt_line',
+      'tracking_number',
+      'Lot or serial number',
+      text(80),
+      true,
+    ],
   ];
   return specs.map(([local, name, label, type, optional], index) =>
     field(

@@ -460,6 +460,12 @@ input::placeholder,textarea::placeholder{color:var(--muted)}
 .form-field__required::after{content:" *" / ""}
 .form-legend{margin:12px 0 0;color:var(--muted);font-size:var(--t-small)}
 .form-field__hint{margin:0;color:var(--muted);font-size:var(--t-small)}
+.form-fill{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+.form-fill__status{color:var(--muted);font-size:var(--t-small)}
+.form-fill[data-dragging]{outline:2px dashed var(--accent);outline-offset:4px}
+.form-fill__mark{justify-self:start;width:auto;min-height:24px;margin-top:4px;padding:0 6px;border:1px solid transparent;border-radius:4px;background:var(--accent-soft);color:var(--accent-text);font-size:var(--t-small)}
+.form-field[data-filled=check] .form-fill__mark{background:var(--attention-soft);color:var(--attention)}
+.form-fill__source{display:block;margin-top:4px;color:var(--muted);font-size:var(--t-small)}
 .error-summary{margin:0 0 14px;padding:12px 14px;border:2px solid var(--blocked);border-radius:var(--r-md);background:var(--sheet);color:var(--ink)}
 .error-summary :is(h2,[role=heading]){margin:0 0 6px;font-weight:700;color:var(--blocked);font-size:15px}
 .error-summary ul{margin:0;padding-left:18px}

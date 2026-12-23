@@ -35,6 +35,49 @@ export const STOCKED_BOOKING_LINKS = Object.freeze({
   outLink: 'Out at',
 });
 
+export type StockLinkNames = Omit<StockedBookingChoice, 'record'>;
+
+/** The booked record type's three required links: its item and two places. */
+export function stockLinkMembers(booked: string, names: StockLinkNames) {
+  const link = (label: string, target: string) => ({
+    kind: 'addLink' as const,
+    entity: booked,
+    label,
+    target: `${booked.split(':')[0]!}:entity.${target}`,
+    required: true,
+  });
+  return [
+    link(names.itemLink, 'item'),
+    link(names.homeLink, 'location'),
+    link(names.outLink, 'location'),
+  ];
+}
+
+/** What Hand over and Return of `slotId` move, over the design as applied so
+ * far; null when a named link is not one the stock form lists. */
+export function slotStockMembers(
+  applied: unknown,
+  slotId: string,
+  names: StockLinkNames,
+) {
+  const targets = slotStockTargets(applied);
+  const target = targets.find((t) => t.slotId === slotId);
+  const [item, home, out] = [names.itemLink, names.homeLink, names.outLink].map(
+    (name) =>
+      [...(target?.items ?? []), ...(target?.locations ?? [])].find(
+        (l) => l.label === name,
+      ),
+  );
+  if (!item || !home || !out) return null;
+  return draftSlotStock(targets, {
+    action: 'linkStock',
+    slotId,
+    item: item.id,
+    location: home.id,
+    outLocation: out.id,
+  });
+}
+
 export function draftStockedBooking(
   authored: unknown,
   label: string,
@@ -76,18 +119,9 @@ export function draftStockedBooking(
     companyAccessIndex: COMPANY_ACCESS_INDEX,
     fields: [{ label: 'Name', type: 'text' as const, required: true }],
   });
-  const link = (name: string, target: string) => ({
-    kind: 'addLink' as const,
-    entity: booked,
-    label: name,
-    target: `${ns}:entity.${target}`,
-    required: true,
-  });
   const patches: CustomizationPatch[] = [
     type(choice.record),
-    link(choice.itemLink, 'item'),
-    link(choice.homeLink, 'location'),
-    link(choice.outLink, 'location'),
+    ...stockLinkMembers(booked, choice),
     type(label),
   ] as CustomizationPatch[];
   const applied = () => {
@@ -127,27 +161,9 @@ export function draftStockedBooking(
     patches.push(resource, slot);
     const roles = applied();
     if (!roles) return null;
-    const targets = slotStockTargets(roles);
-    const target = targets.find((t) => t.slotId === slot.slotId);
-    const [item, home, out] = [
-      choice.itemLink,
-      choice.homeLink,
-      choice.outLink,
-    ].map((name) =>
-      [...(target?.items ?? []), ...(target?.locations ?? [])].find(
-        (l) => l.label === name,
-      ),
-    );
-    if (!item || !home || !out) return null;
-    patches.push(
-      ...draftSlotStock(targets, {
-        action: 'linkStock',
-        slotId: slot.slotId,
-        item: item.id,
-        location: home.id,
-        outLocation: out.id,
-      }),
-    );
+    const stock = slotStockMembers(roles, slot.slotId, choice);
+    if (!stock) return null;
+    patches.push(...stock);
   } catch {
     // Two links of one name, or a name the forms refuse: not a design.
     return null;

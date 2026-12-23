@@ -662,229 +662,327 @@ jobs:
         shard:
           [
             2,
-            4,
             5,
-            6,
             7,
-            189,
             8,
-            9,
             209,
-            10,
             180,
-            11,
             12,
-            13,
             14,
-            15,
             16,
-            17,
             18,
-            194,
             170,
-            19,
             157,
-            165,
             167,
-            201,
             20,
-            177,
             21,
-            22,
             192,
-            217,
             23,
-            169,
             181,
-            190,
             24,
-            25,
             26,
-            27,
             28,
-            29,
             30,
-            31,
             32,
-            161,
             33,
-            34,
             36,
-            37,
             38,
-            39,
             40,
-            41,
             42,
-            43,
             44,
-            45,
             46,
-            47,
             48,
-            49,
             51,
-            52,
             53,
-            54,
             55,
-            56,
             57,
-            58,
             59,
-            60,
             62,
-            63,
             64,
-            65,
             66,
-            67,
             68,
-            69,
             70,
-            71,
             72,
-            73,
             74,
-            75,
             76,
-            78,
             79,
-            80,
             81,
-            82,
             83,
-            84,
             85,
-            86,
             87,
-            88,
             89,
-            90,
             91,
-            92,
             93,
-            94,
             96,
-            150,
             152,
-            158,
             171,
-            176,
-            182,
-            185,
+            179,
             202,
+            211,
+            239,
             35,
-            50,
             97,
-            98,
             99,
-            100,
             101,
-            102,
             103,
-            104,
             105,
-            106,
             107,
-            108,
             109,
-            110,
             111,
-            112,
             113,
-            114,
             115,
-            116,
             117,
-            118,
             119,
-            120,
             121,
-            122,
             123,
-            124,
             126,
-            127,
             128,
-            129,
             130,
-            131,
             132,
-            133,
             134,
-            137,
             138,
-            139,
             140,
-            141,
             3,
-            142,
             136,
-            143,
             164,
-            188,
             200,
-            175,
+            227,
+            261,
             149,
-            151,
             153,
             195,
+            240,
             135,
+            243,
+            166,
+            185,
+            199,
+            145,
+            146,
+            61,
+            186,
+            1,
+            225,
+            95,
+            204,
+            156,
+            160,
+            173,
+            178,
+            191,
+            223,
+            242,
+            198,
+            250,
+            210,
+            264,
+            248,
+            258,
+            244,
+            226,
+            251,
+            212,
+            253,
+            213,
+            218,
+            249,
             219,
+            262,
+            232,
+            245,
+            222,
+            237,
+            247,
+          ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+          fetch-depth: 0
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Check schema drift
+        if: matrix.shard == 1
+        run: corepack pnpm check:schema
+      - name: Build the compiled application for the PostgreSQL production smoke test
+        if: matrix.shard == 61
+        run: corepack pnpm build
+      # CI-SPEED-1: one step runs whichever shard this job is; the shard's
+      # files are its producer's (the `// postgres-suite:` tags).
+      - name: Run PostgreSQL shard ${{ matrix.shard }}
+        run: corepack pnpm test:postgres:${{ matrix.shard }}
+      - name: Run non-C locale determinism probe
+        if: matrix.shard == 1
+        run: corepack pnpm test:locale
+      - name: Retain PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability/postgres-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # BATCH-258: the other half of the shards. One matrix holds at most 256 jobs;
+  # with more, GitHub runs none of them (run 51253024542). Written whole by
+  # `node scripts/regen-shared.mjs` from `postgres` above: edit that one.
+  postgres-b:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL schema and isolation (shard ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # CI-SPEED-1: generated by `node scripts/regen-shared.mjs` from the
+        # `// postgres-suite: postgres-<n> (estimate <s> s)` tags
+        # (scripts/postgres-shards.mjs): every general shard, the longest
+        # estimate first so long jobs start before short ones. The estimates
+        # are hosted seconds (run 50582763592); the earlier per-shard history
+        # is in git.
+        shard:
+          [
+            4,
+            6,
+            189,
+            9,
+            10,
+            11,
+            13,
+            15,
+            17,
+            194,
+            19,
+            165,
+            201,
+            177,
+            22,
+            217,
+            169,
+            190,
+            25,
+            27,
+            29,
+            31,
+            161,
+            34,
+            37,
+            39,
+            41,
+            43,
+            45,
+            47,
+            49,
+            52,
+            54,
+            56,
+            58,
+            60,
+            63,
+            65,
+            67,
+            69,
+            71,
+            73,
+            75,
+            78,
+            80,
+            82,
+            84,
+            86,
+            88,
+            90,
+            92,
+            94,
+            150,
+            158,
+            176,
+            182,
+            203,
+            224,
+            256,
+            50,
+            98,
+            100,
+            102,
+            104,
+            106,
+            108,
+            110,
+            112,
+            114,
+            116,
+            118,
+            120,
+            122,
+            124,
+            127,
+            129,
+            131,
+            133,
+            137,
+            139,
+            141,
+            142,
+            143,
+            188,
+            206,
+            175,
+            125,
+            151,
+            154,
+            205,
+            259,
             162,
             144,
-            166,
             168,
-            179,
             197,
-            145,
+            207,
             77,
-            146,
             147,
-            61,
             172,
-            186,
-            213,
-            1,
+            208,
             148,
             193,
-            95,
             184,
-            156,
+            231,
             159,
-            160,
             163,
-            173,
             174,
-            178,
             183,
-            191,
             196,
-            208,
             187,
-            198,
-            215,
-            155,
-            210,
-            216,
-            206,
-            154,
-            218,
-            207,
-            205,
-            203,
-            212,
+            260,
             220,
-            211,
-            199,
-            204,
-            125,
-            214,
+            155,
             221,
-            222,
-            223,
-            224,
+            228,
+            255,
+            263,
+            214,
+            230,
+            252,
+            241,
+            257,
+            216,
+            233,
+            246,
+            235,
+            229,
+            254,
+            215,
+            238,
+            236,
+            234,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1022,6 +1120,40 @@ jobs:
         with:
           name: reachability-postgres-sales-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/postgres-sales.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # BATCH-257: sales took 24 to 25 of its 30 minutes and was cut off once on a
+  # slow machine (run 51215954029). The Task files and the price picker, about
+  # half of that time, run here.
+  postgres-sales-tasks:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL sales tasks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Run sales task PostgreSQL tests
+        run: corepack pnpm test:postgres:sales-tasks
+      - name: Retain sales task PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-sales-tasks-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability/postgres-sales-tasks.json
           if-no-files-found: error
           retention-days: 7
 
@@ -1163,9 +1295,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Purchasing, receiving and receivables, payables and the order Lists and
-  # pages run beside the Sales and platform specs rather than after them, under
-  # the same bound.
+  # Receiving, receivables and the order Lists and pages run beside the Sales
+  # and platform specs rather than after them, under the same bound.
   # apps/web/playwright.shared.ts decides which job runs a spec, by its file
   # name.
   browser-operations:
@@ -1198,6 +1329,42 @@ jobs:
         with:
           name: reachability-browser-operations-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability/browser-operations.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # BATCH-258: the operations job took 14 to 16.5 of its 20 minutes and was cut
+  # off once on a slow machine (run 51245461750). Purchase orders, supplier
+  # bills and price lists, about half of that time, run here.
+  browser-purchasing:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: Purchasing browser runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Install Chromium
+        uses: ./.github/actions/install-chromium
+      - name: Run purchasing browser tests
+        run: corepack pnpm test:browser:purchasing
+      - name: Retain purchasing browser executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-browser-purchasing-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability/browser-purchasing.json
           if-no-files-found: error
           retention-days: 7
 
@@ -1557,17 +1724,20 @@ jobs:
       - architecture
       - performance
       - postgres
+      - postgres-b
       - postgres-composed
       - postgres-composed-relation-install
       - postgres-composed-advancement
       - postgres-commercial
       - postgres-commercial-2
       - postgres-sales
+      - postgres-sales-tasks
       - postgres-inventory
       - postgres-inventory-counts
       - postgres-inventory-posting
       - browser
       - browser-operations
+      - browser-purchasing
       - browser-inventory
       - browser-surfaces
       - browser-composed

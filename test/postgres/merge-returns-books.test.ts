@@ -1,4 +1,4 @@
-// postgres-suite: postgres-223 (estimate 130 s)
+// postgres-suite: postgres-233 (estimate 130 s)
 /**
  * MERGE-RECORDS-1, review round 3, on PostgreSQL in a company whose stock is
  * in the books: goods that went out as a part that was merged away since come
@@ -13,7 +13,7 @@ import type {
   MergePair,
   RecordMergeAnswer,
 } from '../../packages/postgres-provider/src/record-merge.js';
-import { mergeEffects } from '../../apps/web/src/record-merge.js';
+import { landingWords, mergeEffects } from '../../apps/web/src/record-merge.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { partReturns } from '../helpers/part-return-world.js';
@@ -218,8 +218,51 @@ test('the person reads where the goods come in before they confirm', async () =>
   );
   const plain = await p.reviewBack(slip, []);
   assert.doesNotMatch(plain.review.summary, /merged into/u);
+  const document = {
+    entityId: w.f.fullReturn!.block.header.entity,
+    recordId: (plain.review.input as { recordId: string }).recordId,
+    company: COMPANY,
+  };
+  const landing = async () =>
+    (
+      await w.runtime.entry.run(w.manager, (view) =>
+        w.runtime.recordMerges.landing(view, [document]),
+      )
+    ).get(document.recordId);
+  assert.equal(await landing(), undefined, 'nothing was merged yet');
   await merge(old, kept);
-  const { review } = await p.reviewBack(slip, []);
+  // Read before the merge, pressed after it: the person never read where the
+  // goods go, so nothing moves until they have.
+  const books = await p.reconcile();
+  await assert.rejects(
+    p.confirm(plain),
+    /The reviewed document changed/u,
+    'a confirmation from before the merge brought goods into another part',
+  );
+  assert.deepEqual(
+    [await onHand(old), await onHand(kept), await p.reconcile()],
+    [['0', '0'], ['0', '0'], books],
+  );
+  // Its page and whoever approves it say where they go.
+  assert.deepEqual(await landing(), [{ from: oldName, into: keptName }]);
+  assert.match(
+    landingWords((await landing())!),
+    /was merged into .+ after these goods went out\. When they are put back, they come in as /u,
+  );
+  const again = await w.review(
+    document.recordId,
+    w.f.fullReturn!.operation.operationId,
+  );
+  assert.equal((await p.confirm(again)).outcome, 'succeeded');
+  assert.deepEqual(
+    [await onHand(old), await onHand(kept)],
+    [
+      ['0', '0'],
+      ['2', '1000'],
+    ],
+  );
+  assert.equal(await landing(), undefined, 'a posted return still says it');
+  const { review } = again;
   assert.ok(
     review.summary.includes(
       `${oldName!} comes in as ${keptName!}, the item it was merged into.`,
@@ -266,6 +309,7 @@ test('in the books, no refusal and no preview names a stock adjustment, which su
   assert.deepEqual(seen.laterReturns, {
     land: true,
     refused: true,
+    sendBack: false,
     inBooks: true,
   });
   const said = mergeEffects(seen).filter((effect) =>

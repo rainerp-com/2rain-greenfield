@@ -6,6 +6,7 @@
  * Built through Customize patches for several businesses; no code names one.
  * test/evidence/SIGN-SLOT-CUSTOMIZE-S1.expected-red.json names the controls.
  */
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -882,8 +883,9 @@ test('a retired slot needs the retired-slot reader; an active one keeps its rung
   assert.ok(RETIRED_SIGNATURE_SURFACE_READER > SIGNATURE_SURFACE_READER);
   const c = businesses[0];
   const minimum = (authored: Json) => {
+    // LOT-SERIAL-2: without the later rung the shipped number inputs need.
     const result = compileRental(
-      authored as Parameters<typeof compileRental>[0],
+      withoutNumberInputs(authored) as Parameters<typeof compileRental>[0],
       customPermissionBindings(authored),
     );
     assert.ok(

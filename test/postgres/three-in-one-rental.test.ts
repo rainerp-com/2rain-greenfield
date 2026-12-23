@@ -1,4 +1,4 @@
-// postgres-suite: postgres-205 (estimate 270 s)
+// postgres-suite: postgres-227 (estimate 320 s)
 /**
  * THREE-IN-ONE-1, rental: in its own copy of the configured company, a quote
  * is approved by the person whose role is named for it and by nobody else, a
@@ -20,6 +20,8 @@ import {
   handOver,
   invitePerson,
   issueDraftInvoice,
+  issueFrom,
+  money,
   move,
   newFleetUnit,
   newItem,
@@ -27,11 +29,12 @@ import {
   publishRentalPrices,
   quoteRental,
   setUpCompany,
-  settleDeposit,
   stockOf,
   takeDeposit,
   task,
   trialBalance,
+  twoDays,
+  useDeposit,
   withThreeInOne,
 } from '../helpers/three-in-one.js';
 import { APPROVER_ROLE, CLERK_ROLE } from '../helpers/three-in-one-setup.js';
@@ -42,7 +45,7 @@ test('the same company rents a unit out and back, billed once, its deposit used 
   await withThreeInOne(
     t,
     async (shop) => {
-      const { f, o, mark } = shop;
+      const { f, o, page, mark } = shop;
       let approverPage!: Page;
       let clerkPage!: Page;
       const company = await setUpCompany(shop, []);
@@ -79,9 +82,10 @@ test('the same company rents a unit out and back, billed once, its deposit used 
       // PLACE FOR CONTRACT-DRAFT-1 / SIGNED-MOVE-1: the customer signs the
       // quote here, and the signature makes the move. Until they join, a
       // person presses Agree once the named role has approved.
+      const agreed = twoDays();
       const first = {
         name: 'Rental 1',
-        address: await quoteRental(o, 'Rental 1'),
+        address: await quoteRental(o, 'Rental 1', agreed),
       };
       await publishRentalPrices(o);
       // While the request waits, only the named role is offered Approve: not
@@ -136,7 +140,7 @@ test('the same company rents a unit out and back, billed once, its deposit used 
         await o.visit(first.address);
         assert.match(await o.text(), /Waiting for Alex Approver to decide\./u);
       });
-      const opens = await bookUnit(o, UNIT, first.address);
+      const opens = await bookUnit(o, UNIT, first.address, agreed[1]);
       await takeDeposit(shop, first.name, '300', 'RCPT-000001');
       mark('quoted, approved, booked, deposit held');
       await handOver(o, first.address, opens);
@@ -160,7 +164,16 @@ test('the same company rents a unit out and back, billed once, its deposit used 
       );
       const invoice = await issueDraftInvoice(o, 'Customer A');
       assert.equal(invoice.rows[0]!.at(-2), '50.00');
-      await settleDeposit(shop, invoice.number, 'RCPT-000001', '50.00', '250');
+
+      // The deposit in one press: released, its hold voided, 50 used on the
+      // invoice (CREDIT-PART-1). Then the CAD 250 left is given back.
+      await useDeposit(o, `${invoice.number} · CAD 50.00`, '50.00');
+      await money(o, 'Customer refunds', {
+        name: 'Deposit back',
+        customer: 'Customer A',
+        amount: '250',
+      });
+      await issueFrom(o, page, 'Deposit in · RCPT-000001');
       await o.visit(first.address);
       await move(o, 'Close');
       mark('billed, deposit used and given back');

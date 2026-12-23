@@ -291,8 +291,9 @@ export async function payFromSecondSameNamedCredit(
   await unchanged('the same-pilot retry wrote again');
 
   // A second cash account makes the posting ambiguous, as in a starter
-  // chart with cash and a bank account. The same operator and credit can
-  // still reach review, but no payout can be confirmed until setup is fixed.
+  // chart with cash and a bank account. The person picks one of them before
+  // the review (MONEY-TO-BANK-1): none is chosen for them, nothing is written,
+  // and the review names the picked one.
   const principal = session.actor.principalId;
   await assertSeatedBookkeeper(f.pool, f.realm, principal, f.company);
   const bank = await staffPutAccounts(
@@ -310,23 +311,50 @@ export async function payFromSecondSameNamedCredit(
     { customer },
   );
   const next = await header(refundType, nextId);
-  const refused = await post(
+  const asked = await post(
     { idempotencyKey: randomUUID(), targetIssueSource: second.id },
     next,
   );
-  assert.equal(
-    refused.status,
-    422,
-    'an ambiguous account needs a setup message',
-  );
+  assert.equal(asked.status, 200, 'Unexpected account choice response');
   assert.ok(
-    refused.html.includes('More than one active cash account') &&
-      refused.html.includes('Ask your bookkeeper') &&
-      !refused.html.includes('confirmationGrant') &&
-      !refused.html.includes('northstar.ledger:') &&
-      !refused.html.includes(bank.cash),
-    'expected account guidance without a grant or account IDs',
+    asked.html.includes('data-confirmation-step="choose-cash-account"') &&
+      !asked.html.includes('confirmationGrant') &&
+      !asked.html.includes('northstar.ledger:'),
+    'expected the account choice, without a grant',
   );
+  const accounts = [
+    ...asked.html.matchAll(
+      /<input type="radio" name="cashAccount" value="([^"]+)"([^>]*)>\s*([^<]*)</gu,
+    ),
+  ].map(([, id, more, label]) => ({ id, more, label: label!.trim() }));
+  assert.equal(accounts.length, 2, 'both cash accounts are offered');
+  assert.ok(
+    accounts.every((account) => !account.more!.includes('checked')),
+    'a cash account was chosen for the person',
+  );
+  assert.equal(accounts.find(({ id }) => id === bank.cash)?.label, '1010 Bank');
+  assert.ok(
+    !asked.html.replace(/<[^>]*>/gu, ' ').includes(bank.cash),
+    'the choice showed an account ID',
+  );
+  assert.equal(hidden(asked.html, 'targetIssueSource'), second.id);
   assert.deepEqual(await header(refundType, nextId), next);
-  await unchanged('a refused payout changed the settled records');
+  await unchanged('choosing an account changed the settled records');
+  const picked = await post(
+    {
+      idempotencyKey: hidden(asked.html, 'idempotencyKey')!,
+      targetIssueSource: second.id,
+      cashAccount: bank.cash,
+    },
+    next,
+  );
+  assert.equal(picked.status, 200, 'Unexpected review of the picked account');
+  assert.ok(
+    picked.html.includes('data-confirmation-step="preview"') &&
+      picked.html.includes('1010 Bank'),
+    'the review does not name the picked account',
+  );
+  assert.equal(hidden(picked.html, 'cashAccount'), bank.cash);
+  assert.deepEqual(await header(refundType, nextId), next);
+  await unchanged('a review of the picked account wrote something');
 }

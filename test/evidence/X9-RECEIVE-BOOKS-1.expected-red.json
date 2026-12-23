@@ -41,7 +41,7 @@
     {
       "name": "receipt-books-route",
       "claim": "Require setup for this incoming action on this release.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "IF enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes",
       "replacement": "IF false AND enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "receipt-books-reconcile",
       "claim": "Trace receipt lines independently of matching total balances.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "WHEN m.effect='receive' THEN 'receipt' ELSE m.effect END AS effect",
       "replacement": "ELSE m.effect END AS effect",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "receipt-books-expense",
       "claim": "Keep outbound actions closed until cost of sales is configured.",
-      "file": "db/migrations/0169_document_receipt_books.sql",
+      "file": "db/migrations/0250_document_send_back.sql",
       "original": "AND EXISTS (SELECT FROM platform.stock_cost_of_sales_accounts\n            WHERE (tenant_id,environment_id,company_id)=(t,e,c))",
       "replacement": "AND (true OR EXISTS (SELECT FROM platform.stock_cost_of_sales_accounts\n            WHERE (tenant_id,environment_id,company_id)=(t,e,c)))",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "receipt-books-hold",
       "claim": "Separate closed ledger days from open days.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "THEN held:='ledgerClosed';",
       "replacement": "THEN held:='missingMap';",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "receipt-books-asset",
       "claim": "Post a receipt journal for nonzero lines only.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "IF total=0 THEN",
       "replacement": "IF total>=0 THEN",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "receipt-books-price",
       "claim": "Compare held unit costs to the consumed grant even with unchanged amounts.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "WHERE f.changed_cost OR (f.effect='shipment'",
       "replacement": "WHERE false OR (f.effect='shipment'",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "receipt-books-decision",
       "claim": "Compare held receipt totals with the original accounting decision.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "OR f.actual_receipt GROUP BY",
       "replacement": "OR false GROUP BY",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "receipt-books-rights-quantity",
       "claim": "Reconcile the original receipt quantity on each clearing entitlement.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "r.quantity=f.quantity_delta",
       "replacement": "r.quantity=r.quantity",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "receipt-books-held-mirror",
       "claim": "Flag a receipt outcome that refers to an earlier journal as a mirror.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "o.mirror_of IS NOT NULL OR m.movement_id<>ALL",
       "replacement": "m.movement_id<>ALL",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "receipt-books-held-quantity",
       "claim": "Verify held movement quantity against the confirmed line.",
-      "file": "db/migrations/0238_merged_stock.sql",
+      "file": "db/migrations/0255_merged_stock.sql",
       "original": "AND north_star_internal.stock_receipt_line_matches(a,m)\n            AND north_star_internal.inventory_cost_matches(a,m)",
       "replacement": "AND north_star_internal.inventory_cost_matches(a,m)",
       "test": {

@@ -13,9 +13,11 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   never puts a record, an id or an amount in it;
  * - a Task engine's refusal in words (raise, bill lines, collect, generate
  *   charges: `SEMANTIC_OPERATION_INPUT_INVALID` whose message is a sentence,
- *   not a `family.name` key). Those engines name only the record the person
- *   pressed the Task on, its own lines, the Task's label and fixed limits:
- *   things the person was already shown.
+ *   not a `family.name` key). Those engines name the record the person
+ *   pressed the Task on, the Task's label and fixed limits. Bill and collect
+ *   also name lines, records and amounts, only to a person who may read
+ *   those record types (press-notes.ts of the runtime); anybody else gets a
+ *   sentence without them.
  *
  * - POSTED-FREEZE-1: the freeze of an issued or posted value
  *   (`MODULE_POSTED_VALUE_FROZEN`). The interpreter writes it from one
@@ -48,10 +50,16 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'INVENTORY_STOCK_ACTION_NOT_ENABLED',
   // RETURN-PART-1: more put back than is out. The two quantities it names are
   // the one the person typed and what is out on the slip they are putting back.
+  'INVENTORY_DOCUMENT_RETURN_PLACE',
   'INVENTORY_DOCUMENT_RETURN_QUANTITY',
   // MERGE-RECORDS-1: an item that was merged away. One fixed sentence.
   'INVENTORY_ITEM_MERGED',
   'INVENTORY_RETURN_NOT_CARRIED',
+  // BOOKED-STOCK-1: a booked unit's stock. Three fixed sentences, no record.
+  'INVENTORY_STOCK_BOOKED',
+  // BOOKED-STOCK-1: a unit's Hand over or Return that a reservation stops. It
+  // names an order only as that person's own reads showed it.
+  'INVENTORY_UNIT_RESERVED',
 ]);
 
 export const PROGRESS_EXCEEDED =
@@ -95,6 +103,8 @@ export function plainRefusalSentence(error: unknown): string | null {
     return message;
   if (error.name === 'StaffSessionHeldError' && code === 'STAFF_SESSION_HELD')
     return message;
+  if (error.name === 'NoSpareConnectionError' && code === 'NO_SPARE_CONNECTION')
+    return message;
   if (error.name === 'Error' && code === 'SEMANTIC_OPERATION_INPUT_INVALID')
     return message;
   if (
@@ -111,6 +121,12 @@ export function plainRefusalSentence(error: unknown): string | null {
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'MODULE_NAMED_RECORD_MERGED' ||
       code === 'MODULE_MERGE_STOCK_MOVED')
+  )
+    return message;
+  // BOOKED-STOCK-1: the same fixed sentences, when a record's move holds stock.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'INVENTORY_STOCK_BOOKED'
   )
     return message;
   return null;

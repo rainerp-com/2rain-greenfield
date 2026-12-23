@@ -1,6 +1,7 @@
 import {
   CanonicalModelError,
   HELD_MONEY_ROLE,
+  PRICE_DIFFERENCE_ROLE,
   postedDeliveryPath,
 } from '@north-star/canonical-model';
 import { catalogDefinition } from '../document-generation-draft.js';
@@ -185,11 +186,18 @@ export function declareOpenItemPosting(
   const creditUse = creditRefund(authored, patch, shape);
   // DEPOSIT-HOLD-1: the same rule admits the held-money liability, alone.
   const held = creditUse && defaultRoleId === HELD_MONEY_ROLE;
-  const roles = held
-    ? [HELD_MONEY_ROLE]
-    : creditUse
-      ? [...postingRoles(shape), CASH]
-      : postingRoles(shape);
+  // SUPPLIER-CREDIT-1: a credit for goods sent back books what is between on
+  // Price difference, and no other document may.
+  const goods = list(authored, 'openItems').some(
+    (i) => i.entityId === patch.entity && i.returned !== undefined,
+  );
+  const roles = goods
+    ? [PRICE_DIFFERENCE_ROLE]
+    : held
+      ? [HELD_MONEY_ROLE]
+      : creditUse
+        ? [...postingRoles(shape), CASH]
+        : postingRoles(shape);
   if (
     !allowedRoleIds.includes(defaultRoleId) ||
     new Set(allowedRoleIds).size !== allowedRoleIds.length ||

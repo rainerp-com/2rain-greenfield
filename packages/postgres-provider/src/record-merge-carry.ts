@@ -108,6 +108,24 @@ export const mergeLineDigest = (
     lines,
   }).contentHash;
 
+/** LOT-SERIAL-2: which of these items are kept by lot or serial number. */
+export async function trackedItems(
+  client: PoolClient,
+  entity: StorageTargetPayloadV1['entities'][number],
+  ids: readonly string[],
+): Promise<readonly string[]> {
+  const tracking = entity.columns.find((c) =>
+    c.canonicalFieldId.endsWith(':field.item_tracking'),
+  );
+  if (!tracking) return [];
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT record_id::text AS id FROM north_star_module."${entity.physicalTableName}"
+      WHERE record_id=ANY($1::uuid[]) AND "${tracking.physicalName}"::text ~ '_(batch|unit)$'`,
+    [ids],
+  );
+  return rows.map((row) => row.id);
+}
+
 /** The stock actions with a cost whose every read this person holds, asked of
  * the database; `first` is tried before the others. */
 export async function costedActions(
@@ -203,6 +221,12 @@ export async function planCarry(
   back: CarriedReturn,
 ) {
   const { duplicateId, keepId, company, storage, releaseId } = back;
+  // LOT-SERIAL-2: a merge's pair carries no lot or serial number.
+  const items = storage.entities.find((e) => e.entityId === back.entityId)!;
+  if ((await trackedItems(client, items, [duplicateId, keepId])).length)
+    throw notCarried(
+      'one of the two is kept by lot or serial number, and which number these goods get is not known. Take them in on a document that names the item that stayed.',
+    );
   const pair = { duplicateId, keepId };
   const places = new Map<
     string,

@@ -45,6 +45,11 @@ export const LINE_STOCK_TAKE_IN_OPERATION_READER = 137;
  * writes it is refused below the rung.
  */
 export const LINE_STOCK_HOLD_HISTORY_OPERATION_READER = 140;
+/**
+ * RETURN-PART-2: a runtime below this rung would owe again what a return says
+ * is not sent again, and would put damaged goods where they were taken from.
+ */
+export const LINE_STOCK_RETURN_CHOICE_OPERATION_READER = 156;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -178,6 +183,16 @@ export const LineStockBinding = z.strictObject({
     returnOperation: id,
     /** Return -> record. */
     host: id,
+    /**
+     * RETURN-PART-2: the return's own answer to "Send them again?". What
+     * comes back with `no` is no longer owed; the ordered quantity stays
+     * what it was. No answer reads as `yes`. `closed` is the return line's own
+     * quantity of what that answer closed, written when the return is
+     * confirmed: only what the order still owed then. Every reader takes it.
+     */
+    sendAgain: z
+      .strictObject({ field: id, yes: id, no: id, closed: id })
+      .optional(),
   }),
 });
 export type LineStockBinding = z.infer<typeof LineStockBinding>;
@@ -795,6 +810,19 @@ export function hasLineStock(value: unknown): boolean {
   );
 }
 
+/** RETURN-PART-2: a return answers "Send them again?" or names a place. */
+export function hasLineStockReturnChoices(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock, documentPosting }) =>
+      (record(lineStock) &&
+        record(lineStock.return) &&
+        Object.hasOwn(lineStock.return, 'sendAgain')) ||
+      (record(documentPosting) &&
+        record(documentPosting.lines) &&
+        Object.hasOwn(documentPosting.lines, 'place')),
+  );
+}
+
 export function hasLineStockHold(value: unknown): boolean {
   return rows(value, 'operations').some(
     ({ lineStock }) =>
@@ -1245,6 +1273,51 @@ export function lineStockDeclarationProblem(
       !link(b.return.host, String(returnBlock.header.entity), b.host.entity)
     )
       return fail('lineStock.catalog');
+    // RETURN-PART-2: the answer is the return's own choice of exactly two
+    // options, on a return that states its lines, and never required: a
+    // return confirmed before the design asked has none.
+    const again = b.return.sendAgain;
+    if (again !== undefined) {
+      const choice = fields.find(
+        (f) =>
+          f.fieldId === again.field &&
+          f.lifecycle !== 'retired' &&
+          target(f.entity) === String((returnBlock.header as Row).entity),
+      );
+      const options = rows(choice?.fieldType, 'options').map((o) => o.optionId);
+      if (
+        !record(returnBlock.lines) ||
+        !choice ||
+        choice.presence === 'required' ||
+        again.yes === again.no ||
+        options.length !== 2 ||
+        !options.includes(again.yes) ||
+        !options.includes(again.no)
+      )
+        return fail('lineStock.sendAgain');
+      // What the answer closed is a second quantity of the return's own line,
+      // as exact as the first, and empty until the return is confirmed.
+      const own = returnBlock.lines;
+      const [back, closed] = [own.quantity, again.closed].map((fieldId) =>
+        fields.find(
+          (f) =>
+            f.fieldId === fieldId &&
+            f.lifecycle !== 'retired' &&
+            target(f.entity) === own.entity,
+        ),
+      );
+      if (
+        again.closed === own.quantity ||
+        !closed ||
+        closed.presence === 'required' ||
+        !record(closed.fieldType) ||
+        !record(back?.fieldType) ||
+        closed.fieldType.kind !== 'exactDecimalFieldType' ||
+        closed.fieldType.scale !== back.fieldType.scale ||
+        closed.fieldType.precision !== back.fieldType.precision
+      )
+        return fail('lineStock.sendAgain');
+    }
     // A2: nothing but the draft step enters the slip's or return's Ready
     // state, and nothing but a Discard leaves it by hand. A later extendLifecycle
     // adds a transitionStateEffect operation; it is refused here too.
@@ -1493,6 +1566,44 @@ export function limitedSlipQuantity(
 /** TAKE-QUANTITY-1: the Take step's one optional input beside the record:
  * `[{lineId, quantity}]`. A runtime input, never part of a release. */
 export const LINE_STOCK_QUANTITIES = 'quantities';
+/**
+ * RETURN-PART-2: the Put back step's inputs beside the record and
+ * `quantities` (which then name lines of the slip): whether what comes back is
+ * sent again, and the place for goods that are not to be offered.
+ */
+export const LINE_STOCK_SEND_AGAIN = 'sendAgain';
+export const LINE_STOCK_RETURN_PLACE = 'place';
+export const LINE_STOCK_PUT_BACK_KEYS: readonly string[] = Object.freeze([
+  LINE_STOCK_QUANTITIES,
+  LINE_STOCK_SEND_AGAIN,
+  LINE_STOCK_RETURN_PLACE,
+]);
+/** RETURN-PART-2: what part returns are, for the author and the approver. */
+export const PART_RETURNS_SENTENCE =
+  'Put back asks how many of each line come back, never more than is still out, and whether they are sent again: if not, that much is no longer owed, and the ordered quantity stays as it was. Goods that are not to be offered again can go to a place whose stock is not offered. Putting back credits no bill.';
+
+/** RETURN-PART-2: the button that bills a line whole bills what is ordered,
+ * whatever came back (BILL-TAKEN-1 owns another way of billing). True of a line
+ * that is billed already too, so it tells nobody whether it is. */
+export const billsAsOrdered = (button: string): string =>
+  `\u201c${button}\u201d still bills each line as ordered, whatever came back. If less is to be billed, change the line before billing, or credit the rest afterwards.`;
+
+export const SEND_AGAIN_UNANSWERED =
+  'Say whether these goods are to be sent again.';
+
+/** What can still come back of one slip line: the quantity it took less what
+ * is back. */
+export const stillOutOf = (line: {
+  readonly quantity: string;
+  readonly returned: boolean;
+  readonly returnedQuantity?: string;
+}): string =>
+  line.returned
+    ? '0'
+    : unitsDecimal(
+        decimalUnits(line.quantity) -
+          decimalUnits(line.returnedQuantity ?? '0'),
+      );
 
 /**
  * A quantity a person typed for one line of a slip: that exact quantity, or
@@ -1507,6 +1618,8 @@ export function chosenSlipQuantity(
     readonly limit: string | null;
     /** The decimals the slip stores. */
     readonly scale: number;
+    /** RETURN-PART-2: the same check for what comes back. */
+    readonly back?: true;
   },
 ): { readonly quantity: string } | { readonly problem: string } {
   if (!/^\d{1,20}(?:\.\d{1,30})?$/u.test(typed))
@@ -1526,8 +1639,11 @@ export function chosenSlipQuantity(
   const owed = decimalUnits(bounds.owed);
   if (units > owed)
     return {
-      problem:
-        owed <= 0n
+      problem: bounds.back
+        ? owed <= 0n
+          ? 'everything taken on this line is already back.'
+          : `only ${unitsDecimal(owed)} is still out, not ${unitsDecimal(units)}.`
+        : owed <= 0n
           ? 'nothing is left to take from stock.'
           : `only ${unitsDecimal(owed)} is left to take, not ${unitsDecimal(units)}.`,
     };
@@ -1564,6 +1680,8 @@ export interface LineStockSlipLine {
   readonly returned: boolean;
   /** RETURN-PART-1: what its part returns put back, when it has any. */
   readonly returnedQuantity?: string;
+  /** RETURN-PART-2: what "not sent again" closed of what the order owed. */
+  readonly notAgain?: string;
   readonly hostLineId: string;
   readonly itemId: string;
   readonly quantity: string;
@@ -1611,15 +1729,23 @@ export function lineStockPosition(
 ): LineStockPosition {
   const out = new Map<string, bigint>();
   const strays: LineStockSlipLine[] = [];
+  /** Of a taken line that is not back whole: both uses ask that first. */
   const stillOut = (s: LineStockSlipLine) =>
-    s.slipState !== 'taken' || s.returned
-      ? 0n
-      : decimalUnits(s.quantity) -
-        (s.returnedQuantity === undefined
-          ? 0n
-          : decimalUnits(s.returnedQuantity));
+    decimalUnits(s.quantity) - decimalUnits(s.returnedQuantity ?? '0');
   const current = new Map(lines.map((line) => [line.lineId, line]));
   const waitingSlips = new Map<string, string>();
+  // RETURN-PART-2: per line, what came back and is not sent again.
+  const closed = new Map<string, bigint>();
+  for (const { slipState, notAgain, hostLineId, itemId } of slipLines)
+    if (
+      slipState === 'taken' &&
+      notAgain !== undefined &&
+      current.get(hostLineId)?.itemId === itemId
+    )
+      closed.set(
+        hostLineId,
+        (closed.get(hostLineId) ?? 0n) + decimalUnits(notAgain),
+      );
   for (const slipLine of slipLines) {
     if (slipLine.slipState === 'waiting') {
       waitingSlips.set(slipLine.slipId, slipLine.slipName);
@@ -1647,7 +1773,12 @@ export function lineStockPosition(
     const quantity = line.quantity === null ? 0n : decimalUnits(line.quantity);
     const stockLine = line.itemId !== null && (line.stocked || taken > 0n);
     const wanted = stockLine && quantity > 0n ? quantity : 0n;
-    const outstanding = wanted - taken;
+    // What came back and is not sent again lowers what is owed, never below
+    // nothing: a line lowered afterwards does not ask for goods back.
+    const owed = wanted - taken;
+    const notAgain = closed.get(line.lineId) ?? 0n;
+    const outstanding =
+      owed > 0n ? (owed > notAgain ? owed - notAgain : 0n) : owed;
     const status: LineStockStatus =
       waitingName !== undefined && stockLine
         ? { kind: 'waiting', slipName: waitingName }
@@ -1692,6 +1823,24 @@ export function lineStockPosition(
   };
 }
 
+/**
+ * RETURN-PART-2: what "No, they are no longer owed" closes of a part that is
+ * back, and what a line can keep closed once it is changed.
+ *
+ * Only what the order still owed is closed: 7 taken of 5 ordered with 2 back
+ * owes nothing, so nothing is closed and an order raised to 7 owes 2. A line
+ * lowered afterwards gives up what it had closed beyond what it still orders,
+ * so a raise after a lowering counts in full. `owed` is ordered less out and
+ * less what is closed already; `ordered` is 0 for another item.
+ */
+export const closedByReturn = (back: bigint, owed: bigint): bigint =>
+  owed <= 0n ? 0n : owed < back ? owed : back;
+export const closedAfterEdit = (
+  closed: bigint,
+  ordered: bigint,
+  out: bigint,
+): bigint => closedByReturn(closed, ordered - out);
+
 /** LINE-OWED-1: one stock line of a record, as its page shows it. */
 export interface LineStockFigure {
   readonly lineId: string;
@@ -1706,7 +1855,10 @@ export interface LineStockFigure {
   /** Everything confirmed slips took, what came back included. */
   readonly taken: string;
   readonly putBack: string;
-  /** Ordered less what is out; below zero, that much is to put back. */
+  /** RETURN-PART-2: of what came back, how much is not sent again. */
+  readonly notAgain?: string;
+  /** Ordered less what is out and what is not sent again; below zero, that
+   * much is to put back. */
   readonly owed: string;
   /** What Take prepares unless a person types another quantity. */
   readonly next: string;
@@ -1717,6 +1869,8 @@ export interface LineStockFigure {
    * null when a bill claims the whole line, whatever was taken.
    */
   readonly billed?: string | null;
+  /** RETURN-PART-2: a live bill this person may read bills this line. */
+  readonly onBill?: true;
 }
 /**
  * One line table's figures. `withheld`: a read this person may not make, or
@@ -1730,10 +1884,41 @@ export type LineStockFigures = {
   | {
       readonly status: 'ready';
       readonly lines: readonly LineStockFigure[];
+      /** RETURN-PART-2: the button that bills these lines as ordered. */
+      readonly billsAsOrdered?: string;
       /** A slip or return that waits for a person to confirm it. */
       readonly waiting: string | null;
       /** Stock is out for a line that was removed or changed its item. */
       readonly strays: boolean;
+    }
+);
+
+/** RETURN-PART-2: one line of a confirmed slip, as the slip's page shows it. */
+export interface SlipStockFigure {
+  readonly lineId: string;
+  readonly lineNumber: number;
+  readonly item: string | null;
+  /** LOT-SERIAL-2: the lot or serial this line took, where it names one. */
+  readonly trackingNumber?: string;
+  readonly unit: string | null;
+  readonly taken: string;
+  readonly putBack: string;
+  readonly notAgain?: string;
+  readonly stillOut: string;
+}
+export type SlipStockFigures = {
+  readonly putBackOperationId: string;
+  readonly noun: string;
+  /** The design asks how many come back; otherwise the slip comes back whole. */
+  readonly parts: boolean;
+  /** The list and link of places it may offer for goods set aside. */
+  readonly places: string | null;
+} & (
+  | { readonly status: 'withheld' }
+  | {
+      readonly status: 'ready';
+      readonly lines: readonly SlipStockFigure[];
+      readonly waiting: string | null;
     }
 );
 
@@ -1764,6 +1949,10 @@ export function lineStockFigures(
         decimalUnits(s.returned ? s.quantity : (s.returnedQuantity ?? '0')),
       0n,
     );
+    const notAgain = mine.reduce(
+      (sum, s) => sum + decimalUnits(s.notAgain ?? '0'),
+      0n,
+    );
     return [
       {
         lineId: line.lineId,
@@ -1777,6 +1966,7 @@ export function lineStockFigures(
         ordered: unitsDecimal(decimalUnits(line.quantity ?? '0')),
         taken: unitsDecimal(decimalUnits(p.out) + back),
         putBack: unitsDecimal(back),
+        ...(notAgain > 0n && { notAgain: unitsDecimal(notAgain) }),
         owed: p.outstanding,
         next:
           p.status.kind !== 'toTake'

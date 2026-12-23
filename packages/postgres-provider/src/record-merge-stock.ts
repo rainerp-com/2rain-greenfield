@@ -22,6 +22,7 @@ import {
   mergePairs,
   proposedAt,
   stockInBooks,
+  trackedItems,
   type MergeCostDependencies,
   type MergeStockLine,
 } from './record-merge-carry.js';
@@ -40,6 +41,7 @@ import type { MergeEntity } from './record-merge-state.js';
  */
 export type MergeStockGuard =
   | 'stockUnit'
+  | 'stockNumbered'
   | 'stockNotStocked'
   | 'stockCompanies'
   | 'stockNegative'
@@ -78,6 +80,8 @@ export interface LaterReturns {
   /** Such a slip, in a design where nothing can carry them on, or a built-in
    * receipt or shipment, whose own order line names the old part. */
   readonly refused: boolean;
+  /** Received on a receipt from which this design can send goods back. */
+  readonly sendBack: boolean;
   /** A company with its stock in the books takes no stock adjustment. */
   readonly inBooks: boolean;
 }
@@ -170,18 +174,25 @@ async function returnable(
     reversal: column('reversal_of_movement_id'),
   };
   if (Object.values(names).some((name) => name === undefined))
-    return { land: false, refused: true, inBooks: true };
+    return { land: false, refused: true, sendBack: false, inBooks: true };
   const at = (alias: string, name: string | undefined) =>
     alias + '.' + quoted(name!);
   const id = quoted(movement.recordIdentity.column);
-  const { rows } = await client.query<{ company: string; slip: boolean }>(
+  const { rows } = await client.query<{
+    company: string;
+    slip: boolean;
+    received: boolean;
+  }>(
     [
       'SELECT DISTINCT ' + at('m', names.company) + '::text AS company,',
-      at('m', names.role) + "::text ~ '_issue$' AS slip",
+      at('m', names.role) + "::text ~ '_issue$' AS slip,",
+      at('m', names.role) + "::text ~ '_receive$' AS received",
       'FROM north_star_module.' + quoted(movement.physicalTableName),
       'm WHERE ' + at('m', names.item) + '::text=$1',
       'AND ' + at('m', names.reversal) + ' IS NULL',
-      'AND ' + at('m', names.role) + "::text ~ '_(receipt|shipment|issue)$'",
+      'AND ' +
+        at('m', names.role) +
+        "::text ~ '_(receipt|shipment|issue|receive)$'",
       'AND abs(' + at('m', names.quantity) + ')>coalesce((SELECT',
       'abs(sum(' +
         at('b', names.quantity) +
@@ -191,7 +202,13 @@ async function returnable(
     ].join(' '),
     [itemId],
   );
-  if (!rows.length) return null;
+  const sendBack =
+    rows.some((row) => row.received) &&
+    !!release.storage.documentStock?.operations.some(
+      (op) => op.block.effect === 'sendBack',
+    );
+  const taken = rows.filter((row) => !row.received);
+  if (!taken.length && !sendBack) return null;
   const costed = release.storage.documentStock?.operations.some(
     (op) => op.block.costing === 'movingAverage',
   );
@@ -199,8 +216,9 @@ async function returnable(
   for (const company of new Set(rows.map((row) => row.company)))
     inBooks ||= await stockInBooks(client, company);
   return {
-    land: !!costed && rows.some((row) => row.slip),
-    refused: rows.some((row) => !row.slip || !costed),
+    land: !!costed && taken.some((row) => row.slip),
+    refused: taken.some((row) => !row.slip || !costed),
+    sendBack,
     inBooks,
   };
 }
@@ -280,6 +298,12 @@ export async function readMergeStock(
   if (!duplicate || !keep) return NOTHING;
   // Its old code is about to find the other part: never in another unit.
   if (duplicate.unit !== keep.unit) return refused('stockUnit');
+  // Nor by lot or serial number, with nothing on hand either: goods put back
+  // later could not say which number they are.
+  if (
+    (await trackedItems(client, entity, [pair.duplicateId, pair.keepId])).length
+  )
+    return refused('stockNumbered');
   const { rows: held } = await client.query<{
     company: string;
     location: string;

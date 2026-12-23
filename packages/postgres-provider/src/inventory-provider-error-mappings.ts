@@ -1,4 +1,8 @@
 import {
+  BOOKED_STOCK_REFUSALS,
+  bookedStockRefusal,
+} from './booked-stock-refusal.js';
+import {
   InventoryPostingError,
   translateInventoryPostingError,
 } from './inventory-posting-service.js';
@@ -36,4 +40,26 @@ export const INVENTORY_PROVIDER_ERROR_MAPPINGS = Object.freeze([
       });
     },
   } satisfies ModuleProviderErrorMapping),
+  // BOOKED-STOCK-1: a move that holds stock for its record, refused at commit.
+  ...Object.keys(BOOKED_STOCK_REFUSALS).map((providerMessage) =>
+    Object.freeze({
+      providerMessage,
+      sqlstate: 'P0001',
+      translate(input) {
+        const refusal = bookedStockRefusal({
+          code: input.metadata.sqlstate,
+          detail: input.detail,
+          message: input.providerMessage,
+        });
+        return refusal
+          ? Object.freeze({
+              code: refusal.code,
+              details: refusal.details,
+              message: BOOKED_STOCK_REFUSALS[providerMessage]!,
+              subjectId: input.subjectId,
+            })
+          : null;
+      },
+    } satisfies ModuleProviderErrorMapping),
+  ),
 ] as const);

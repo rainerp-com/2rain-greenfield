@@ -1,0 +1,9 @@
+{
+  "packet": "CONTRACT-DRAFT-1",
+  "rationale": {
+    "unobserved": "A contract may go without a document number (identityFieldId null). The first-party release declares no such template; test/unit/contract-draft.test.ts and test/postgres/contract-draft.test.ts exercise it through the draft, the compiler's refusal for any other document, the installed release, the PDF and a signature."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentTemplateRevisions[].identityFieldId"
+  ]
+}

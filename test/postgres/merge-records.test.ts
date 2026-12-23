@@ -1,4 +1,4 @@
-// postgres-suite: postgres-213 (estimate 110 s)
+// postgres-suite: postgres-213 (estimate 120 s)
 /**
  * MERGE-RECORDS-1, slice 1a on real PostgreSQL, through the served page and
  * the real gateway: one duplicate becomes another, what is unfinished refuses
@@ -327,6 +327,44 @@ test('a chain leads to the last record, and restoring takes a merge back', async
   assert.equal(restored.outcome, 'succeeded');
   assert.deepEqual(await found('item_list', 'MR-40 first'), [b]);
   assert.deepEqual(await found('item_list', 'MR-40 second'), [b]);
+});
+
+test('an asset that is still in the books is not merged away, and a disposed one is history', async () => {
+  const [old, kept] = [await newItem('MR-FA dup'), await newItem('MR-FA')];
+  const pair = { entityId: ITEM, duplicateId: old, keepId: kept };
+  const { tenantId, environmentId } = f.app.runtime.identity;
+  const client = await f.pool.connect();
+  /** Registering an asset is FIXED-ASSETS' own test; this is its stored row. */
+  const store = async (sql: string, values: unknown[]) => {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL session_replication_role='replica'");
+    await client.query(sql, values);
+    await client.query('COMMIT');
+  };
+  try {
+    await store(
+      `INSERT INTO platform.fixed_assets(tenant_id,environment_id,company_id,asset_id,entity_id,record_id,currency_code,
+         cost,residual,in_service,life_months,method,asset_account_id,accumulated_account_id,expense_account_id,disposal_account_id,
+         source_entry_id,source_line_number,registered_by,registered_at)
+       SELECT $1,$2,$3,gen_random_uuid(),$4,$5,'CAD',1000,0,'2026-01-01',12,'straightLine',gen_random_uuid(),gen_random_uuid(),
+         gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),1,gen_random_uuid(),clock_timestamp()`,
+      [tenantId, environmentId, f.scope, ITEM, old],
+    );
+    const seen = await preview(pair);
+    assert.ok(seen.kind === 'preview');
+    assert.deepEqual(seen.guards, ['fixedAsset'], 'its cost would be stranded');
+    assert.equal(seen.confirmation, null);
+    await store(
+      `UPDATE platform.fixed_assets SET disposed_on='2026-06-01',disposal_entry_id=gen_random_uuid(),disposal_proceeds=0,
+         disposal_gain=0,disposed_by=gen_random_uuid() WHERE record_id=$1`,
+      [old],
+    );
+    const after = await preview(pair);
+    assert.ok(after.kind === 'preview');
+    assert.deepEqual(after.guards, []);
+  } finally {
+    client.release();
+  }
 });
 
 test('records of two companies are never merged', async () => {

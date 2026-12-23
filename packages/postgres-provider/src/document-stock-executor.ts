@@ -1,6 +1,11 @@
+import { itemMergedSentence } from './inventory-posting-error.js';
+import { stockInBooks } from './record-merge-carry.js';
 import { mergedInto } from './record-merge-state.js';
 import { readStockCosts } from './document-stock-cost-inputs.js';
 import { display, fraction } from './inventory-valuation.js';
+import { billsAsOrdered } from '../../canonical-model/src/line-stock.js';
+import { frozenLineStockBindings } from './line-stock-guard.js';
+import { asOrderedButton } from './line-stock-position-read.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { type StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
@@ -22,6 +27,7 @@ import {
   approvalRequired,
   documentStockBinding,
   DocumentReferenceChanged,
+  landed,
   readDocumentStock,
   stale,
   unavailable,
@@ -182,18 +188,56 @@ export class DocumentStockExecutor {
     }
     return { image, header: visible };
   }
+  /** MERGE-RECORDS-1: the parts of these goods that were merged away since,
+   * each with the one that stayed. Goods put back land there. Goods that go
+   * back to a supplier, or come in again from one, cannot: their receipt names
+   * the old part, and that is said before anybody confirms. */
+  async #leads(
+    context: Preparation['context'],
+    binding: DocumentStockBinding,
+    company: string,
+    image: DocumentStockImage,
+  ): Promise<ReadonlyMap<string, string>> {
+    if (!image.original) return new Map();
+    return withTrustedRequestTransaction(
+      this.service.pool,
+      context,
+      async (client) => {
+        const leads = await mergedInto(
+          client,
+          this.storage,
+          binding.item.target.entityId,
+          [...new Set(image.lines.map((l) => l.itemId))],
+          (read) => withModuleRuntimeRole(client, read),
+        );
+        if (leads.size && binding.block.effect !== 'return')
+          throw new InventoryPostingError(
+            'INVENTORY_ITEM_MERGED',
+            itemMergedSentence(
+              await stockInBooks(client, company),
+              binding.block.effect === 'sendBack',
+            ),
+          );
+        return leads;
+      },
+    );
+  }
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
     const binding = this.#binding(request.definition);
-    const { image } = await this.#discover(
+    const { image: found, header } = await this.#discover(
       request,
       binding,
       request.company,
       request.recordId,
     );
-    if (image.state !== binding.block.state.from || !image.lines.length)
+    if (found.state !== binding.block.state.from || !found.lines.length)
       return stale();
+    const image = landed(
+      found,
+      await this.#leads(request.context, binding, request.company, found),
+    );
     const reviewCost = async () => {
       const route = this.storage.documentStock;
       if (!route || !('members' in route)) return unavailable();
@@ -213,7 +257,10 @@ export class DocumentStockExecutor {
         item: l.itemId,
         unit: l.unitId,
         quantity:
-          binding.block.effect === 'issue' ? '-' + l.quantity : l.quantity,
+          binding.block.effect === 'issue' ||
+          binding.block.effect === 'sendBack'
+            ? '-' + l.quantity
+            : l.quantity,
         effectiveAt: image.effectiveAt,
         recordedAt,
         sourceType: 'documentStock',
@@ -236,6 +283,7 @@ export class DocumentStockExecutor {
               proposed,
               request.view.release.releaseId,
               image.lines,
+              image.part?.positions,
             ),
           ),
       );
@@ -303,20 +351,8 @@ export class DocumentStockExecutor {
     // MERGE-RECORDS-1: goods of an item that was merged away since come in as
     // the one that stayed; the person reads which before they confirm.
     const carriedSummary = async () => {
-      if (!image.original) return '';
-      const leads = await withTrustedRequestTransaction(
-        this.service.pool,
-        request.context,
-        (client) =>
-          mergedInto(
-            client,
-            this.storage,
-            binding.item.target.entityId,
-            [...new Set(image.lines.map((l) => l.itemId))],
-            (read) => withModuleRuntimeRole(client, read),
-          ),
-      );
-      if (!leads.size) return '';
+      const { leads } = image;
+      if (!leads?.size) return '';
       const kept = await label(binding.item, [...leads.values()]);
       const name = (id: string) =>
         kept.get(id) === UNOPENABLE_RECORD
@@ -332,17 +368,36 @@ export class DocumentStockExecutor {
     // RETURN-PART-1: "Restore 2 of 7 and reverse 10.00 of the original cost of
     // sales": the person confirms the part and its own cents.
     const partSummary = () => {
+      const sendsBack = binding.block.effect === 'sendBack';
+      const takesBack = binding.block.effect === 'takeBack';
+      const verb = sendsBack
+        ? 'Send back'
+        : takesBack
+          ? 'Take in again'
+          : 'Restore';
       const [line, ...more] = image.lines;
       const taken = image.part!.taken;
       const quantity = more.length
         ? 'the quantities listed below'
         : `${line!.quantity} of ${taken[line!.id]!}`;
-      if (!valued?.stockJournal) return `. Restore ${quantity}`;
+      const stays =
+        sendsBack && valued?.left.length
+          ? ` In stock after this: ${valued.left
+              .map(
+                ({ item, figures }) =>
+                  `${items.get(item) ?? UNOPENABLE_RECORD}: ${figures}`,
+              )
+              .join('; ')}.`
+          : '';
+      if (!valued?.stockJournal)
+        return `. ${verb} ${quantity}${stays && '.' + stays}`;
       const cents = new Map<string, { minor: bigint; scale: number }>();
       for (const l of image.lines)
         for (const c of valued.costs[l.id]!.components)
           cents.set(c.currency, {
-            minor: (cents.get(c.currency)?.minor ?? 0n) + BigInt(c.minorDelta),
+            minor:
+              (cents.get(c.currency)?.minor ?? 0n) +
+              (sendsBack ? -BigInt(c.minorDelta) : BigInt(c.minorDelta)),
             scale: c.minorScale,
           });
       const amounts = [...cents].map(
@@ -352,8 +407,57 @@ export class DocumentStockExecutor {
           display(fraction(minor, 10n ** BigInt(scale)), scale),
       );
       if ([...cents.values()].every(({ minor }) => minor === 0n))
-        return `. Restore ${quantity}. Its share of the original cost rounds to zero, so there is no journal entry.`;
+        return `. ${verb} ${quantity}. Its share of the original cost rounds to zero, so there is no journal entry.`;
+      if (sendsBack)
+        return `. Send back ${quantity} at the cost they were received at, ${amounts.join(' and ')}. Credit inventory and debit goods received but not yet billed. ${
+          image.lines.every((l) => l.billed)
+            ? 'The supplier has billed these goods, so they wait as "Returned, credit expected"; this creates no credit.'
+            : image.lines.some((l) => l.billed)
+              ? 'The supplier has billed some of these goods; those wait as "Returned, credit expected". This creates no credit.'
+              : 'The supplier has not billed these goods, so the bill to come covers only what stays.'
+        } In closed books it is refused.${stays}`;
+      if (takesBack)
+        return `. Take in again ${quantity} at the cents they went back at, ${amounts.join(' and ')}. Debit inventory and credit goods received but not yet billed. The supplier's credit is no longer expected for them. In closed books it is refused.`;
       return `. Restore ${quantity} and reverse ${amounts.join(' and ')} of the original cost of sales, on the same accounts and the same record when the take recorded one. Closed books or inactive accounts hold the journal.`;
+    };
+    const numbers = image.lines.some((l) => l.trackingNumber !== undefined);
+    // RETURN-PART-2: what the return itself answered, in the sentence the
+    // person confirms: a place that is not offered, and whether it is owed.
+    const answers = () => {
+      const owner = frozenLineStockBindings(
+        request.view.projections.operation.payload,
+      ).find(
+        ({ binding: b }) =>
+          b.return.returnOperation === request.definition.operationId,
+      )?.binding;
+      const again = owner?.return.sendAgain;
+      const asOrdered =
+        owner && again && header.values[again.field] === again.no
+          ? asOrderedButton(request.view.projections.surface.payload, owner)
+          : undefined;
+      const places = new Set(
+        image.lines.flatMap((l) =>
+          l.returnPlace ? [locations.get(l.returnPlace)!] : [],
+        ),
+      );
+      return [
+        ...(places.size
+          ? [
+              `${image.lines.every((l) => l.returnPlace) ? 'They go' : 'Some go'} to ${[...places].join(' and ')}, whose stock is not offered.`,
+            ]
+          : []),
+        ...(again
+          ? [
+              header.values[again.field] === again.no
+                ? 'They are not sent again: they are no longer owed.'
+                : 'They are owed again until they are sent.',
+              'Nothing is credited: if they were billed, credit the customer separately.',
+              ...(asOrdered === undefined ? [] : [billsAsOrdered(asOrdered)]),
+            ]
+          : []),
+      ]
+        .map((words) => ' ' + words)
+        .join('');
     };
     const original =
       binding.original && image.original
@@ -383,17 +487,32 @@ export class DocumentStockExecutor {
               ? 'Receive stock at actual cost effective '
               : 'Receive stock without a cost effective ') + image.effectiveAt
           : image.original
-            ? `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
+            ? binding.block.effect === 'sendBack'
+              ? `Send goods from ${original ?? UNOPENABLE_RECORD} back to the supplier effective ${image.effectiveAt}`
+              : binding.block.effect === 'takeBack'
+                ? `Take goods of return ${original ?? UNOPENABLE_RECORD} in again effective ${image.effectiveAt}`
+                : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
             : 'Issue stock effective ' + image.effectiveAt) +
         withSentence(
-          image.part ? partSummary() : journalSummary(),
+          image.part
+            ? partSummary().replace(/([^.])$/u, '$1.') + answers()
+            : journalSummary(),
           await carriedSummary(),
         ),
       columns: [
         'Item',
         'Location',
+        ...(numbers ? ['Lot or serial'] : []),
         'Quantity',
-        ...(image.part ? ['Taken'] : []),
+        ...(image.part
+          ? [
+              binding.block.effect === 'sendBack'
+                ? 'Received'
+                : binding.block.effect === 'takeBack'
+                  ? 'Sent back'
+                  : 'Taken',
+            ]
+          : []),
         'Base unit',
         'Cost object',
         ...(binding.price ? ['Unit cost'] : []),
@@ -402,6 +521,7 @@ export class DocumentStockExecutor {
       rows: image.lines.map((l) => [
         items.get(l.itemId)!,
         locations.get(l.locationId)!,
+        ...(numbers ? [l.trackingNumber ?? 'Not tracked'] : []),
         l.quantity,
         ...(image.part ? [image.part.taken[l.id]!] : []),
         l.unitId,
@@ -461,7 +581,22 @@ export class DocumentStockExecutor {
     const company = v.arguments.company,
       record = v.recordId,
       revision = Number(v.expectedRevision);
-    const { image } = await this.#discover(request, binding, company, record);
+    const { image: found } = await this.#discover(
+      request,
+      binding,
+      company,
+      record,
+    );
+    const known = landed(
+      found,
+      await this.#leads(request.context, binding, company, found),
+    );
+    // A posted document answers its own retry, whichever review it was.
+    const image =
+      found.state === binding.block.state.from ||
+      known.digest === v.arguments.lineSetDigest
+        ? known
+        : found;
     if (image.digest !== v.arguments.lineSetDigest) return stale();
     if (typeof v.arguments.costDigest === 'string')
       image.costDigest = v.arguments.costDigest;
@@ -533,6 +668,16 @@ export class DocumentStockExecutor {
           ...(p.binding.block.effect === 'receive' && {
             effect: p.binding.block.effect,
           }),
+          // Goods sent back are a receive with a minus (0250).
+          ...(p.binding.block.effect === 'sendBack' && {
+            effect: 'receive',
+            sendBack: true,
+          }),
+          // Goods of a return that come in again.
+          ...(p.binding.block.effect === 'takeBack' && {
+            effect: 'receive',
+            takeBack: true,
+          }),
           ...(p.image.original
             ? {
                 originalTransaction: p.image.original.transaction,
@@ -596,12 +741,14 @@ export class DocumentStockExecutor {
       });
     const posted = await post(p.image).catch(async (error: unknown) => {
       if (!(error instanceof DocumentReferenceChanged)) throw error;
-      const { image } = await this.#discover(
+      const { image: again } = await this.#discover(
         request,
         p.binding,
         p.company,
         p.record,
       );
+      // The kernel asks again, under its locks, where the goods land.
+      const image = landed(again, p.image.leads ?? new Map());
       if (image.digest !== p.image.digest) return stale();
       return post({
         ...image,

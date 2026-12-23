@@ -1,4 +1,4 @@
-// postgres-suite: postgres-215 (estimate 110 s)
+// postgres-suite: postgres-235 (estimate 110 s)
 /**
  * MERGE-RECORDS-1, slice 1b on real PostgreSQL, in a company without stock
  * accounting: all stock of a duplicate part moves at its exact cost in one
@@ -339,7 +339,7 @@ test('goods that come back under a merged part go on to the one that stayed, at 
   const seen = await ready(pair);
   assert.deepEqual(
     seen.laterReturns,
-    { land: true, refused: true, inBooks: false },
+    { land: true, refused: true, sendBack: false, inBooks: false },
     'the preview says nothing true of later returns',
   );
   assert.equal((await confirm(pair, seen)).kind, 'merged');
