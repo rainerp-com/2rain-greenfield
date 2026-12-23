@@ -341,7 +341,7 @@ test('the review shows every line to the cent and the cost of one unit before an
 
 test('every refusal of the ledger is a sentence', () => {
   const sql = readFileSync(
-    'db/migrations/0256_stock_cost_additions.sql',
+    'db/migrations/0257_stock_cost_additions.sql',
     'utf8',
   );
   const codes = new Set(

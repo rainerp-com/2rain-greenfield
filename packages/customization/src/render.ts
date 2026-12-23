@@ -23,6 +23,10 @@ import {
   otherAmounts,
 } from './priced-bill-copies.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
+import {
+  slotExchangeSentence,
+  slotExchangeTargets,
+} from './booking-slot-exchange.js';
 import { relationLabels } from './relation-labels.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
@@ -649,6 +653,7 @@ export function renderReleaseDiff(input: {
   for (const sentence of stockActionStopSentences(from, to))
     lines.push(sentence);
   for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
+  for (const sentence of slotExchangeSentences(from, to)) lines.push(sentence);
   // BOM-3a: lines that can contain another list (declareStructure).
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // BOM-5: lines that count toward stock planning (declareItemFlow).
@@ -3383,6 +3388,29 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
       );
     }
   return out;
+}
+
+/** UNIT-EXCHANGE-1: a booking role whose booked record can now be exchanged, or
+ * no longer; the approver reads the form's own sentence. */
+function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotExchangeTargets(def)
+        .filter((t) => t.allowed)
+        .map((t) => [t.slotId, t]),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after]
+      .filter(([slotId]) => !before.has(slotId))
+      .map(([, t]) => slotExchangeSentence(t)),
+    ...[...before]
+      .filter(([slotId]) => !after.has(slotId))
+      .map(
+        ([, t]) =>
+          `The ${t.resourceLabel} booked for “${t.role}” on a ${t.ownerLabel} can no longer be exchanged. One that is out stays out, and its return works as before.`,
+      ),
+  ];
 }
 
 /** RETURN-PART-2: the return this take uses states its own lines. */

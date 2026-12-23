@@ -1,7 +1,7 @@
 # MARK-SENT-1 — Anyone who may issue a document can record that it was sent, and nothing issued is forgotten
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51266147224
 Tier Critical (migration `0243_open_item_sends`, 0237 on its own branch; BATCH-257 renumbered it). Branch `packet/MARK-SENT-1`, with `origin/packet/BATCH-254` `66bd5ac12` merged (the merge commit's message names another commit by mistake). No workflow dispatched, no dependency, no new permission.
 
 ## Start (what exists, what was missing, the slice)
