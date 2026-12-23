@@ -493,3 +493,10 @@ Gates and all 11 controls red; a true record; its claim that a record with live 
 
 ## STEPS-2 ROUND 1, CORRECTION (owner's direction, 2026-12-23): finish the round, do NOT widen it
 Point 5, S5: the ruling "a take or bill step may be marked only when there is something to take or bill" is WITHDRAWN. No new option on any step. Say in words, when the step is added and when the press is refused, that a job without parts, or one already billed by hand, cannot be finished by such a list; and name what the person can do instead with the buttons that exist. STEPS-EMPTY-1 and TAKE-AND-BILL-1 are on hold: record them as open, build nothing. If you have already built the option, take it out again. Everything else in the ruling stands: it corrects words, checks and tests of what is there.
+
+## STEPS-2: ACCEPTED at 8e3663f05 (reviews/STEPS-2.md on origin/claude/review-STEPS-2). For its lane, to finish
+1. The control `step-refusal-has-a-way` matches 0 times since your last commit (`if (names.inList && names.press)`): point it at the new line and see it red.
+2. The record: `@@GATES@@` and `@@NOTVERIFIED@@` are unfilled while line 3 says gates green; claim 6 names W8 too.
+3. Words only, if quick: "Or press Write off" says that this button bills nothing either, and names no button the person may not press; a job whose lines are all 0.00 gets a way on; an approver who sees no lines, because the lines table was taken off the page, is told so.
+4. STEPS-TWO-ENTRIES-1 stays recorded, first under "Not verified / limits", with your example (part at cost 12, invoice CAD 21). Do not build it here.
+Batch 263 joins you now. Last commit `fix(STEPS-2): review round 2 done`.
