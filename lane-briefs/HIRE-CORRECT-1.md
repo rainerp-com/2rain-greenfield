@@ -11,3 +11,10 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(HIRE-CORRECT-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration 0294 only if needed; reader 205 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(HIRE-CORRECT-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## Rulings on the design read (21:25Z)
+GO WITH CHANGES (line 1 of claude/review-HIRE-CORRECT-1 says REVISE only because the script knows no other word). Build every numbered change. Migration: the next free number without a gap; the join renumbers. Plus:
+- JOIN ORDER on the same bookings: FEE-28-1, DELIVER-UNIT-1, PAUSE-RENT-1, PRICE-KIND-1, you, CREDIT-AHEAD-1. Slice 1 may join alone and early.
+- The limit of 31 days counts, for a wrong return, from that return; for a wrong hand-over, from that hand-over. Never longer than the books allow today.
+- Until CREDIT-AHEAD-1 decides whether a credit counts as billed: show the credit and the exact amount a person has to bill by hand; never bill nothing in silence.
+- Bookings that share one pair of dates move together or the correction is refused, naming them.
