@@ -47,7 +47,21 @@ Now together, each with its limit written down: step and approval, step and stoc
 - Reader rung 186 and shards 268 and 269 are provisional. `packet/BATCH-259` moved on after the tip merged here.
 - BOOKING-EDGES-1 also adds outcomes to the runner: a step that leaves the record where it is belongs in the catalogue as one more outcome, not beside `notMoved`.
 - `step-actions.test.ts` installs one large world once; splitting it would pay that installation twice.
-@@GATES@@
+
+## Gates
+Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`, Chromium of the machine.
+- typecheck, eslint, prettier, `regen-shared --check`, `expected-red validate` (5675 entries): clean. `preflight`: 17 of 18 steps; the 18th is the lease test below.
+- PostgreSQL on the final code: `step-list` 8/8 (new), `step-actions` 10/10 (new, clicked in Chromium in S9), `linked-step-move` 14/14, @@PG@@.
+- PostgreSQL one commit earlier (after it only the reading of a stored note changed): `linked-step` 14, `linked-step-return` 7, `approved-linked-step` 8, `linked-move-approval` 7, `linked-step-move-controls` 4, `time-clock` 30, `docgen-raise` 27, `docgen-bill` 21, `line-stock` 14, `line-stock-hold` 8, `take-quantity` 9, `hold-writers` 8, `credit-invoice-lines` 1, `workflow-happened-clock` 6, `posting-rule-step` 4; 0 failed.
+- Unit, all 338 files: 0 failed after one fix (a list of the readers of change documents); two files that ran out of memory or time beside other runs passed alone. Integration 29 files: 0 failed.
+- Architecture: 404 passed, 6 failed, the six that ONE-DOOR-1 lists as this sandbox (four need a real `docker ps`, two test a lease that cannot be written); `record-claim-fidelity` 11/11.
+- Controls run red and restored: `steps-refusal-not-passed-over`, `steps-one-lock-order`, `steps-approval-binds-the-list`, `steps-missing-right-never-passed`, `steps-older-runtime-refuses`, `step-actions-draft-as-shown`, `step-actions-refusal-undoes-all`, `step-actions-same-request-once`, `step-actions-review-leaves-nothing`.
+
+## Not verified
+- No live model call: the assistant shares the form's catalogue and draft function.
+- Only the engine actions were clicked in a browser; the list of moves and the Customize form are posted from the rendered page.
+- `step-actions` takes about 300 s here (its installation is about 280 s) and ends at 278 MB, so it uses `LINEAGE_INSTALL_VOLUME`.
+
 ## Test it yourself
 1. Customize, "A move on … also does a step on a linked record". Choose the move that starts a visit, then "Start on the Job". Review, then activate.
 2. Choose the same move again, and add "Clock in" on the Job. The card says "after Start", so you can see the order.

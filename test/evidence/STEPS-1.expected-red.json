@@ -133,7 +133,7 @@
     },
     {
       "name": "step-actions-same-request-once",
-      "claim": "The same request sent twice drafts once: each step runs under a key made from the request. The mutant gives each step a new key; one request then makes two records.",
+      "claim": "The same request sent twice drafts once: each step runs under a key made from the request. The mutant gives each step a new key; one request then makes two records, and a repeated request is refused by its own first slip or bill.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "original": "            const requestKey = attemptIdOf([\n              request.idempotencyKey,\n              step.stepId,\n            ]);\n",
       "replacement": "            const requestKey = randomUUID();\n",
@@ -141,6 +141,16 @@
         "files": ["test/postgres/step-actions.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S1: the review shows both drafts and leaves nothing; one yes makes the slip and the follow-up, and the same request again makes none",
+          "expected": "Parts slip S1/1 is waiting"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S6: finishing the order bills its lines onto one draft; the amounts are read first, and nothing is issued",
+          "expected": "^second"
+        },
         {
           "file": "test/postgres/step-actions.test.ts",
           "name": "S8: the same request sent twice makes one record, where the button would make one at each press",
