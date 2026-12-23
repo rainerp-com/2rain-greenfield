@@ -17,3 +17,12 @@ Migration numbers: take the next free number after the ones on your base, withou
 - An invoice at the START of its period stays refused by the books as today: say it on the page in plain words and offer the next possible day. No change to the books.
 - A changed price or quantity counts from the first period not yet invoiced; months already invoiced never change. A changed price LIST reaches a running agreement only when a person says so on that record.
 - Nothing prepares by itself in the real sign-in: a person presses "Prepare what is due". The scheduled run is built, tested, and stays off.
+
+## RULING after code review round 1 (REVISE at 72e3e6600), 24 December
+Read the whole review: origin/claude/review-REPEAT-BILL-1.
+B1. A changed quantity counts from the first period not yet invoiced; invoiced months never change and are never billed again, by the scheduled run, by "Prepare what is due" AND by Generate charges on the record. Example that must pass: 2 units at 250.00 a month, January and February invoiced, then 3 units: 500, 500, 750, 750, 750, 750. Also: a lower quantity, a change and back again, a change while a draft of the next period lies there (the draft is remade or refused in words, never silently old), a voided February (billed again once, at the quantity that was true for it if it is recorded, else say so on the line), and a record that had a changed quantity goes on being prepared by itself. Keep what each invoiced period was billed at as recorded; do not work it out again from today's quantity. The same must hold for a one-off hire that is billed along the way: if the shared engine does this for every repeated time price, cure it there and prove that recorded designs without a changed quantity bill to the cent as before.
+If the engine cannot do this inside this packet: push STOP(REPEAT-BILL-1) with the reason, and meanwhile make BOTH ways refuse in words; never leave a page that tells a person to press what bills old months twice.
+T1. A test that issues two invoices with one yes, one of them refused: the other result is as ruled and said to the person.
+T2. "Never twice" gets its own controls: one for the lock, one for the request key.
+Then the eight small notes (sentences that are not quite true), gates, controls red and restored, digests, and the record with real results. Take the next free migration number at your head; the join renumbers. FEE-28-1 is accepted: read its billing changes, do not merge it.
+Push fix(REPEAT-BILL-1): round 1, code final.
