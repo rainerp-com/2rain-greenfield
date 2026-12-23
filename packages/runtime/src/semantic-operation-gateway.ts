@@ -1,3 +1,4 @@
+import { readBackWithoutItemCosts } from './item-costs.js';
 import {
   CustodyInput,
   custodyUnavailable,
@@ -108,6 +109,7 @@ import {
 } from './request-runtime-view.js';
 import type { DocumentSendOperationBinding } from '../../canonical-model/src/document-send.js';
 import { documentSendOperations } from './document-send-operations.js';
+import { carryFault } from './operation-fault.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
@@ -725,6 +727,11 @@ export interface LinkedStepPreview {
   readonly moveLines?: readonly LinkedMoveReviewLine[];
   /** Present only when every step can run: the reviewed `linkedSteps`. */
   readonly linkedSteps?: readonly (ReviewedLinkedStep | ReviewedLinkedMove)[];
+  /**
+   * ONE-DOOR-1: the move itself needs an approval and none covers the record
+   * and its step as they are now. No `linkedSteps`, so no token.
+   */
+  readonly needsApproval?: true;
 }
 
 /**
@@ -1414,6 +1421,7 @@ export class SemanticOperationExecutionFailedError extends Error {
     );
     this.sqlState = fault?.sqlState ?? null;
     this.detail = fault?.message ?? null;
+    if (cause !== undefined) carryFault(cause, this);
   }
 }
 
@@ -1665,6 +1673,7 @@ export class SemanticOperationGateway {
       expectedRevision: review.expectedRevision,
       lines: review.lines,
       moveLines: lines,
+      ...(review.needsApproval ? { needsApproval: true as const } : {}),
     };
   }
 
@@ -2300,9 +2309,11 @@ export class SemanticOperationGateway {
     // BATCH-249G: the decisions before this invocation's door share one live
     // read taken after it began, passed to them explicitly; the door ends it
     // (`decisionRead.door()`). A nested invocation never receives it.
-    return withInvocationDecisionRead(view, (decisionRead) =>
+    const result = await withInvocationDecisionRead(view, (decisionRead) =>
       this.#invoke(view, requestInput, invocation, decisionRead),
     );
+    // COST-HIDDEN-1: a stored answer of a retry passes here as well.
+    return readBackWithoutItemCosts(this.currentPolicy, view, result);
   }
 
   /**
@@ -3891,12 +3902,14 @@ export function assertPinnedOperationDefinition(
       (value.effect as { cancels?: unknown }).cancels !== true
     )
       throw invalid('a cancelling move is malformed');
-    // LINKED-STEP S1: a declared step is closed and fully typed; S1 refuses a
-    // step on a move that also needs an approval.
+    // LINKED-STEP S1: a declared step is closed and fully typed. ONE-DOOR-1:
+    // on a move that needs an approval it is part of what is approved; with
+    // values to enter as well it is still refused, as at compile.
     if (
       Object.hasOwn(value.effect, 'linkedSteps') &&
       (!CompiledLinkedSteps.safeParse(value.effect.linkedSteps).success ||
-        Object.hasOwn(value.effect, 'approval'))
+        (isRecord(value.effect.approval) &&
+          Object.hasOwn(value.effect.approval, 'argumentFieldIds')))
     )
       throw invalid('a linked step is malformed');
     // X30-APPROVAL-BLOCK: a declared approval is closed and fully typed; a

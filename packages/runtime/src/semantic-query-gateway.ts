@@ -58,6 +58,7 @@ import {
   QueryReadModelSchema,
   type QueryReadModel,
   sharedNameFieldIds,
+  namesField,
 } from '../../canonical-model/src/index.js';
 import {
   FieldTypeSchema,
@@ -86,6 +87,14 @@ import {
 } from '@north-star/canonical-model';
 
 import type { TrustedRequestContext } from './request-context.js';
+import { calculatedDisplaysForQuery } from './calculated-display.js';
+import {
+  dependentQueryWithoutFields,
+  itemCostFieldIds,
+  mayReadItemCosts,
+  queryWithoutFields,
+  resultWithoutFields,
+} from './item-costs.js';
 import {
   type CurrentPolicyDecision,
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
@@ -254,6 +263,8 @@ export interface SemanticRecordDto {
    * ADR-0094: on-read totals the reader may not read. A total has three
    * states: a value, absent (`null` in `values`), and withheld (named here,
    * absent from `values`). Emitted only when something is withheld.
+   * COST-HIDDEN-1: an item's standard costs are named here as well, for a
+   * person who may not read what items cost, set or not.
    */
   readonly withheldFieldIds?: readonly string[];
 }
@@ -409,6 +420,13 @@ export interface SemanticQueryExecutionContext {
    * record may be read (files, history, totals, a document) never gets one.
    */
   readonly acceptNamesOnly?: true;
+  /**
+   * COST-HIDDEN-1: the item is read to start the price of a line that this
+   * operation writes. A person who may run it is given the standard cost for
+   * that, although they may not see costs elsewhere. Server code only: it is
+   * no part of a request.
+   */
+  readonly itemCostStartsPriceOf?: string;
 }
 
 export interface SemanticQueryExecutionRequest {
@@ -761,7 +779,9 @@ export class SemanticQueryGateway {
       return;
     const group = map.data.body.group;
     if (group?.fieldType !== 'relation') return;
-    const target = registeredQueryFromPinnedView(view, group.queryId);
+    const target = await this.#dependentAsRead(view, group.queryId, [
+      group.titleFieldId,
+    ]);
     if (
       !target ||
       target.queryType !== 'list' ||
@@ -873,6 +893,13 @@ export class SemanticQueryGateway {
   ) {
     assertRequestRuntimeView(view);
     if (!this.executor?.executeGrouped) return null;
+    // COST-HIDDEN-1: a report that reads an item's standard cost, in a column,
+    // a sum, a group or a filter, is withheld whole.
+    if (
+      namesField(report, itemCostFieldIds(view)) &&
+      !(await mayReadItemCosts(this.currentPolicy, view))
+    )
+      return null;
     const collection = reportCollection(report);
     const list = registeredQueryFromPinnedView(view, collection.queryId);
     if (
@@ -1575,6 +1602,29 @@ export class SemanticQueryGateway {
       throw new SemanticQueryPolicyDeniedError(request.queryId, view);
     }
     if (namesOnly) definition = namesOnlyDefinition(definition);
+    // COST-HIDDEN-1: the one place where a query's fields are decided. For a
+    // person who may not read what items cost, the standard costs leave the
+    // query itself, so nothing below can read, search, sort, filter, match or
+    // add them up; the answer names them as withheld.
+    const hidden = await this.#withheldCosts(
+      view,
+      definition,
+      request.arguments,
+      executionContext.itemCostStartsPriceOf,
+    );
+    const withheldFields = answeredFields(view, definition, hidden);
+    if (hidden.size) {
+      const shown = queryWithoutFields(definition, hidden);
+      if (!shown) {
+        await this.#recordDenied(
+          view,
+          request.queryId,
+          queryDecision.policyVersion,
+        );
+        throw new SemanticQueryPolicyDeniedError(request.queryId, view);
+      }
+      definition = shown;
+    }
     // The operand is part of the REQUEST contract, so it is validated before
     // any branch that can return an `unsupported` envelope. Issuance stays
     // below, next to execution. Validating late let a retired or
@@ -1735,6 +1785,7 @@ export class SemanticQueryGateway {
                   parameterId: declaredScope.operand.parameterId,
                 }
               : null,
+            hidden,
           )
         : null;
     if (listQuery && !list) {
@@ -1876,6 +1927,7 @@ export class SemanticQueryGateway {
             this.policyNarrowing !== undefined && this.policyNarrowing !== null,
             legalEntityReadScope?.legalEntityIds,
             this.observePredicateReceipt,
+            hidden,
           )
         : undefined;
     const mapGroupRead =
@@ -1940,7 +1992,7 @@ export class SemanticQueryGateway {
           [intervalSource.relationId],
         ],
       ] as const) {
-        const dep = registeredQueryFromPinnedView(view, queryId);
+        const dep = await this.#dependentAsRead(view, queryId, fieldIds);
         if (
           !dep ||
           !fieldIds.every((id) => dep.selections.some((s) => s.fieldId === id))
@@ -1971,9 +2023,10 @@ export class SemanticQueryGateway {
     let windowAuthority: SemanticQueryExecutionRequest['windowAuthority'];
     if (windowAsk && definition.queryType === 'list' && definition.readModel) {
       const allowed = async (key: string, fields: string[]) => {
-        const dep = registeredQueryFromPinnedView(
+        const dep = await this.#dependentAsRead(
           view,
           definition.readModel!.queries[key]!.targetId,
+          fields,
         );
         if (
           !dep ||
@@ -2109,6 +2162,8 @@ export class SemanticQueryGateway {
     }
     if (namesOnly && result.kind === 'semanticQueryResult')
       return namesOnlyResult(result, sharedNamesOf(definition));
+    if (withheldFields.size && result.kind === 'semanticQueryResult')
+      result = resultWithoutFields(result, withheldFields);
     if (
       result.kind === 'semanticQueryResult' &&
       queryDecision.companyListLegalEntityIds !== undefined
@@ -2116,6 +2171,70 @@ export class SemanticQueryGateway {
       return Object.freeze({ ...result, companyScopeRestricted: true });
     }
     return result;
+  }
+
+  /**
+   * COST-HIDDEN-1: which fields that this request reads are withheld from the
+   * person because they tell what an item costs. The right is asked only when
+   * the query or the request names one.
+   */
+  async #withheldCosts(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredSemanticQueryDefinition,
+    argumentsValue: ImmutableJsonValue,
+    startsPriceOf?: string,
+  ): Promise<ReadonlySet<string>> {
+    const costs = itemCostFieldIds(view);
+    return (namesField(definition, costs) ||
+      namesField(argumentsValue, costs)) &&
+      !(await mayReadItemCosts(this.currentPolicy, view, startsPriceOf))
+      ? costs
+      : new Set();
+  }
+
+  /**
+   * COST-HIDDEN-1: a query that another one reads titles, labels or facts
+   * from (a map's groups, a timeline, a booking window), without what tells an
+   * item's cost to a person who may not read it: a field that is gone is one
+   * the query does not state. The right is asked only when `fieldIds` or the
+   * query's own filter name a cost.
+   */
+  async #dependentAsRead(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    fieldIds: readonly string[],
+  ): Promise<RegisteredQueryDefinition | undefined> {
+    const dependent = registeredQueryFromPinnedView(view, queryId);
+    const costs = itemCostFieldIds(view);
+    if (
+      !dependent ||
+      !namesField(
+        [fieldIds, dependent.filter, dependent.filterPlan ?? null],
+        costs,
+      ) ||
+      (await mayReadItemCosts(this.currentPolicy, view))
+    )
+      return dependent;
+    return dependentQueryWithoutFields(view, queryId, costs);
+  }
+
+  /**
+   * COST-HIDDEN-1: the fields of this list or record that are withheld from
+   * the person. Advisory, like `previewNamesOnly`: a page asks it to know
+   * which columns, filters and form fields to leave out.
+   */
+  async previewWithheldFields(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+  ): Promise<ReadonlySet<string>> {
+    assertRequestRuntimeView(view);
+    const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+    if (!definition) return new Set();
+    return answeredFields(
+      view,
+      definition,
+      await this.#withheldCosts(view, definition, null),
+    );
   }
 
   async #recordDenied(
@@ -2273,13 +2392,15 @@ export async function authorizeDependentRead(
     | 'registeredSemanticDependentReadPolicyInput',
   observePredicateReceipt:
     ((receipt: PredicateKernelReceipt) => void) | undefined,
+  /** COST-HIDDEN-1: fields the reader may not see; a figure of one refuses. */
+  hidden: ReadonlySet<string> = new Set(),
 ): Promise<{
   readonly decision: 'ALLOW' | 'DENY';
   readonly policyVersion: string;
   readonly predicateAccepted: boolean;
   readonly sourceEntityId: string;
 }> {
-  const dependent = registeredQueryFromPinnedView(view, queryId);
+  const dependent = dependentQueryWithoutFields(view, queryId, hidden);
   if (
     !dependent ||
     dependent.lifecycle !== 'active' ||
@@ -2353,6 +2474,7 @@ async function authorizeRollups(
   companies: readonly string[] | undefined,
   observePredicateReceipt:
     ((receipt: PredicateKernelReceipt) => void) | undefined,
+  hidden: ReadonlySet<string>,
 ): Promise<AuthorizedRollups | undefined> {
   if (!definition.rollups?.length) return undefined;
   const authorized: string[] = [];
@@ -2397,6 +2519,11 @@ async function authorizeRollups(
   };
   for (const rollup of definition.rollups) {
     if (narrowed) {
+      withheld.push(rollup.fieldId);
+      continue;
+    }
+    // COST-HIDDEN-1: a total of the costs of the items that name this record.
+    if (namesField(rollup, hidden)) {
       withheld.push(rollup.fieldId);
       continue;
     }
@@ -2574,6 +2701,24 @@ function namesOnlyDefinition(
   });
 }
 
+/** Which of `fieldIds` this query would answer, calculated ones included. */
+function answeredFields(
+  view: IssuedRequestRuntimeView,
+  definition: RegisteredSemanticQueryDefinition,
+  fieldIds: ReadonlySet<string>,
+): ReadonlySet<string> {
+  if (fieldIds.size === 0 || definition.queryType === 'aggregate')
+    return new Set();
+  return new Set(
+    [
+      ...definition.selections.map((selection) => selection.fieldId),
+      ...calculatedDisplaysForQuery(view, definition.queryId).map(
+        ({ declaration }) => declaration.fieldId,
+      ),
+    ].filter((fieldId) => fieldIds.has(fieldId)),
+  );
+}
+
 /** The answer, rebuilt from the shown fields alone, whatever was returned. */
 function namesOnlyResult(
   result: SemanticQueryResultEnvelope,
@@ -2624,7 +2769,11 @@ async function authorizeSharedListProjection(
     readonly members: readonly string[];
     readonly parameterId: string;
   } | null = null,
+  /** COST-HIDDEN-1: fields that no query read here offers this reader. */
+  hidden: ReadonlySet<string> = new Set(),
 ): Promise<AuthorizedSharedListRequest | null> {
+  const listed = (from: IssuedRequestRuntimeView, queryId: string) =>
+    dependentQueryWithoutFields(from, queryId, hidden);
   if (
     query.sumField &&
     !sourceDefinition.listSumFields?.includes(query.sumField)
@@ -2648,7 +2797,7 @@ async function authorizeSharedListProjection(
     };
     for (const role of ['lines', 'done'] as const) {
       const summedRows = query.progress[role];
-      const summed = registeredQueryFromPinnedView(view, summedRows.queryId);
+      const summed = listed(view, summedRows.queryId);
       // Progress sums company rows inside the listed row's own company, so
       // unlike a label it may read a company-scoped list; what it may not read
       // is anything narrower than the whole entity, as its filter would drop.
@@ -2704,10 +2853,7 @@ async function authorizeSharedListProjection(
     const supply = query.progress.supply;
     let supplyEntityIds: Record<string, string> | undefined;
     if (supply) {
-      const lines = registeredQueryFromPinnedView(
-        view,
-        query.progress.lines.queryId,
-      );
+      const lines = listed(view, query.progress.lines.queryId);
       if (
         !lines?.selections.some(
           (selection) => selection.fieldId === supply.itemFieldId,
@@ -2720,7 +2866,7 @@ async function authorizeSharedListProjection(
         );
       supplyEntityIds = {};
       for (const [queryId, read] of sharedListSupplyReads(supply)) {
-        const supplied = registeredQueryFromPinnedView(view, queryId);
+        const supplied = listed(view, queryId);
         if (
           !supplied ||
           supplied.lifecycle !== 'active' ||
@@ -2901,7 +3047,7 @@ async function authorizeSharedListProjection(
                   : [],
               )),
         ] as const) {
-          const dep = registeredQueryFromPinnedView(view, queryId);
+          const dep = listed(view, queryId);
           if (!dep?.legalEntityScope || dep.sourceEntityId !== entity)
             throw new SharedListContractError(
               'LIST_FIELD_NOT_AUTHORIZED',
@@ -2967,6 +3113,7 @@ async function authorizeSharedListProjection(
         scope,
         'registeredSemanticListFiguresPolicyInput',
         observePredicateReceipt,
+        hidden,
       );
       if (authorized.decision === 'DENY') {
         await recordDenied(queryId, authorized.policyVersion);
@@ -2985,10 +3132,7 @@ async function authorizeSharedListProjection(
   }
   const relationLabels = [];
   for (const relation of query.relationLabels) {
-    const targetDefinition = registeredQueryFromPinnedView(
-      view,
-      relation.queryId,
-    );
+    const targetDefinition = listed(view, relation.queryId);
     if (
       !targetDefinition ||
       targetDefinition.lifecycle !== 'active' ||
@@ -3046,10 +3190,7 @@ async function authorizeSharedListProjection(
   }
   const referenceLabels: AuthorizedSharedListReferenceLabel[] = [];
   for (const reference of query.referenceLabels ?? []) {
-    const targetDefinition = registeredQueryFromPinnedView(
-      view,
-      reference.queryId,
-    );
+    const targetDefinition = listed(view, reference.queryId);
     // A label is joined on the target's record id without the target's own
     // company scope, so only a list that shows the whole entity may supply it.
     if (
@@ -3106,10 +3247,7 @@ async function authorizeSharedListProjection(
   let relatedFilter: AuthorizedSharedListRelatedFilter | undefined;
   if (query.relatedFilter) {
     const related = query.relatedFilter;
-    const relatedDefinition = registeredQueryFromPinnedView(
-      view,
-      related.queryId,
-    );
+    const relatedDefinition = listed(view, related.queryId);
     // The existence check reads the related entity as a whole, so its list
     // must be one that shows the whole entity: an admitted Q0 predicate and no
     // company scope. Anything narrower is refused rather than approximated.
@@ -3171,7 +3309,7 @@ async function authorizeSharedListProjection(
   for (const child of query.search.trim() === ''
     ? []
     : (query.searchChildren ?? [])) {
-    const childDefinition = registeredQueryFromPinnedView(view, child.queryId);
+    const childDefinition = listed(view, child.queryId);
     if (
       !childDefinition ||
       childDefinition.lifecycle !== 'active' ||

@@ -12,6 +12,7 @@ export * from './record-additions.js';
 export * from './supplier-return-draft.js';
 export * from './starter.js';
 export * from './rate-price-words.js';
+export * from './early-start-words.js';
 export {
   customerCreditRefundPreview,
   refundReferenceTargets,

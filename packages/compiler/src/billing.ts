@@ -11,6 +11,7 @@ import {
   bindOpenItems,
   draftLinesProblem,
 } from '../../canonical-model/src/open-item.js';
+import { bindProgress } from '../../canonical-model/src/progress.js';
 import { resolveEngineRoleSource } from '../../canonical-model/src/engine-role-source.js';
 import {
   BILLING_PARENT_QUERY_KEY,
@@ -354,7 +355,17 @@ function billingDraftProblem(
   const b = p.bindings!;
   const drafts = b.drafts!;
   const bound = bindOpenItems(def);
-  if (bound.status !== 'bound') return invalid;
+  // TOTALS-KEPT-1: the reason is another block's, so its own words are passed
+  // on instead of blaming the price rule. Counting first: a document that
+  // reads what was received is refused only because counting is.
+  if (bound.status !== 'bound') {
+    const counting = bindProgress(def);
+    if (counting.status !== 'refused') return `${invalid}: ${bound.message}`;
+    const action = def.operations.find(
+      (o) => o.operationId === counting.subjectId,
+    );
+    return `${invalid}: How lines are counted stands in the way, not the price rule. ${action ? `“${String(action.label)}”: ` : ''}${counting.message}`;
+  }
   const item = [...bound.binding.operations.values()].find(
     (binding) =>
       isOpenItemIssue(binding) &&

@@ -1,13 +1,10 @@
 import { standingAuthorityOf } from '@north-star/runtime';
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
-  linkedMoveBypassesRule,
   PostingRuleRefusal,
-  postingRuleRefusalMessage,
-  postingRuleWriteOf,
-  postRuleStep,
   requirePostingRuleUnlocked,
 } from './posting-rule-step.js';
+import { recordMoveAfter } from './record-move-after.js';
 import { requireNotInvoiced } from './docgen-invoiced-guard.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import {
@@ -23,6 +20,7 @@ import {
 } from './line-stock-hold.js';
 import { closesLinesOf, settleEditedLine } from './line-stock-owed.js';
 import { requireAcyclicStructure } from './structure-guard.js';
+import { FOLLOW_UP_OPEN, openFollowUpOfNew } from './due-follow-up.js';
 import {
   METER_READING_REFUSED,
   requireMeterReading,
@@ -33,6 +31,18 @@ import {
   searchKeyServesText,
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
+import { holdNamedRecords, namedRecordIds } from './record-merge-lock.js';
+import { itemMergedSentence } from './inventory-posting-error.js';
+import { stockInBooks } from './record-merge-carry.js';
+import {
+  MERGED_INTO,
+  MERGED_STOCK,
+  activeMerge,
+  carriedOn,
+  finalTargets,
+  readMergeDocuments,
+  standingMerges,
+} from './record-merge-state.js';
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
@@ -283,6 +293,7 @@ import {
   stagedChangeApplication,
   gateChangeApproval,
   requesterNarrowing,
+  withOwnApproval,
 } from './move-approval.js';
 import { assertRecordStateMove } from './record-state-move.js';
 
@@ -449,6 +460,7 @@ import {
   type LinkedStepRun,
 } from './linked-step-runner.js';
 import { documentSendOf } from '../../runtime/src/document-send-operations.js';
+import { carryFault } from '../../runtime/src/operation-fault.js';
 import { isReviewedLinkedMove } from '../../canonical-model/src/linked-step.js';
 import type { LinkedMoveTarget } from '../../runtime/src/semantic-operation-gateway.js';
 
@@ -1973,36 +1985,50 @@ export class PostgresModuleRuntimeInterpreter
       request.context,
       async (client) => {
         const storage = await this.#loadPinnedStorageTarget(client, request);
-        return previewLinkedSteps(
+        // LINKED-STEP-MOVE-2: the very call the confirm makes, undone at
+        // once, so the review and the confirm cannot disagree about which
+        // decision counts and the review never uses one up.
+        const stands = async (
+          definition: RegisteredTransitionOperationDefinition,
+          recordId: string,
+          expectedRevision: number,
+          company: string | null,
+        ) => {
+          await client.query('SAVEPOINT linked_move_approval');
+          const covered = await withModuleRuntimeRole(client, () =>
+            consumeMoveApproval(
+              client,
+              storage,
+              requiredEntity(storage, definition.effect.entity.targetId),
+              {
+                view: request.view,
+                definition,
+                input: { recordId, expectedRevision },
+              },
+              recordId,
+              company,
+            ),
+          );
+          await client.query('ROLLBACK TO SAVEPOINT linked_move_approval');
+          return covered;
+        };
+        const review = await previewLinkedSteps(
           client,
           storage,
           request,
           (run) => withModuleRuntimeRole(client, run),
-          // LINKED-STEP-MOVE-2: the very call the confirm makes, undone at
-          // once, so the review and the confirm cannot disagree about which
-          // decision counts and the review never uses one up.
-          async (target, recordId, expectedRevision, company) => {
-            await client.query('SAVEPOINT linked_move_approval');
-            const stands = await withModuleRuntimeRole(client, () =>
-              consumeMoveApproval(
-                client,
-                storage,
-                requiredEntity(
-                  storage,
-                  target.definition.effect.entity.targetId,
-                ),
-                {
-                  view: request.view,
-                  definition: target.definition,
-                  input: { recordId, expectedRevision },
-                },
-                recordId,
-                company,
-              ),
-            );
-            await client.query('ROLLBACK TO SAVEPOINT linked_move_approval');
-            return stands;
-          },
+          (target, ...record) => stands(target.definition, ...record),
+        );
+        // ONE-DOOR-1: the same question for the move itself.
+        return withOwnApproval(
+          review,
+          !request.definition.effect.approval ||
+            (await stands(
+              request.definition,
+              request.recordId,
+              review.expectedRevision,
+              request.company,
+            )),
         );
       },
     );
@@ -2247,6 +2273,16 @@ export class PostgresModuleRuntimeInterpreter
             selection:
               (TemplateApplicationSelection & { applied: boolean }) | null,
           ) => {
+            // ONE-DOOR-1: what follows the write, built before it.
+            const after = recordMoveAfter({
+              door: 'press',
+              view: request.view,
+              definition: request.definition,
+              entityId: currentEntity.entityId,
+              recordId: parsedInput.recordId,
+              companyOwned: Boolean(currentEntity.legalEntity),
+              verifying: verifier,
+            });
             assertOperationSystemInputStorageContract(
               request.definition,
               currentEntity,
@@ -2508,40 +2544,37 @@ export class PostgresModuleRuntimeInterpreter
                     'A progress edit cannot change a value its lines read.',
                     request.definition.operationId,
                   );
-                const lineChanges =
-                  effectKind === 'updateRecordEffect' ||
-                  effectKind === 'transitionStateEffect'
-                    ? await rederiveHeaderLines(
-                        client,
-                        currentStorage,
-                        request,
-                        prepareMutation,
-                        currentEntity,
-                        input.recordId,
-                        // SANDBOXED-LOGIC-2: a header field a block set is
-                        // re-read by the lines like a typed one.
-                        preparation.input.patch,
-                        verifier,
-                        this.#boundWriteInvariants(currentStorage),
-                      )
-                    : effectKind === 'restoreRecordEffect'
-                      ? await rederiveRestoredLine(
+                const { withChanges } = await after.totals({
+                  lines: () =>
+                    effectKind === 'updateRecordEffect' ||
+                    effectKind === 'transitionStateEffect'
+                      ? rederiveHeaderLines(
                           client,
                           currentStorage,
                           request,
                           prepareMutation,
                           currentEntity,
-                          input,
+                          input.recordId,
+                          // SANDBOXED-LOGIC-2: a header field a block set is
+                          // re-read by the lines like a typed one.
+                          preparation.input.patch,
                           verifier,
                           this.#boundWriteInvariants(currentStorage),
                         )
-                      : [];
-                // UNIVERSAL-CALCULATIONS-2 fix round 3 (1a): a header write
-                // that re-derived its lines re-reads its own totals over them
-                // as now left, in the same transaction, and the read-back is
-                // the row as committed.
-                const ownTotalChanges = lineChanges.length
-                  ? await refreshOwnTotals(
+                      : effectKind === 'restoreRecordEffect'
+                        ? rederiveRestoredLine(
+                            client,
+                            currentStorage,
+                            request,
+                            prepareMutation,
+                            currentEntity,
+                            input,
+                            verifier,
+                            this.#boundWriteInvariants(currentStorage),
+                          )
+                        : Promise.resolve([]),
+                  own: () =>
+                    refreshOwnTotals(
                       client,
                       currentStorage,
                       request,
@@ -2550,53 +2583,43 @@ export class PostgresModuleRuntimeInterpreter
                       input,
                       verifier,
                       this.#boundWriteInvariants(currentStorage),
-                    )
-                  : [];
-                if (ownTotalChanges.length) {
-                  const company =
-                    input.editCompany ?? writerCompany(currentEntity, input);
-                  const record = await loadRawRecord(
-                    client,
-                    currentEntity,
-                    input.recordId,
-                    true,
-                    [],
-                    false,
-                    company,
-                  );
-                  if (!record)
-                    throw failure(
-                      'MODULE_MUTATION_READ_BACK_MISSING',
-                      'successful module mutation had no read-back record',
+                    ),
+                  // The read-back is the row as committed, its own totals too.
+                  ownWritten: async () => {
+                    const company =
+                      input.editCompany ?? writerCompany(currentEntity, input);
+                    const record = await loadRawRecord(
+                      client,
+                      currentEntity,
+                      input.recordId,
+                      true,
+                      [],
+                      false,
+                      company,
                     );
-                  mutationResult = toDto(
-                    currentEntity,
-                    record,
-                    request.readBackDefinition.selections,
-                  );
-                }
-                // UNIVERSAL-CALCULATIONS-2 ruling 3: a line write refreshes
-                // its header's stored formulas over a total of its lines.
-                const totalChanges = await refreshHeaderTotals(
-                  client,
-                  currentStorage,
-                  request,
-                  prepareMutation,
-                  currentEntity,
-                  input,
-                  verifier,
-                  this.#boundWriteInvariants(currentStorage),
-                );
-                const ownChanges = ownTotalChanges.length
-                  ? mergeFieldChanges(preparation.changes, ownTotalChanges)
-                  : preparation.changes;
-                const withTotals =
-                  totalChanges.length || ownTotalChanges.length
-                    ? {
-                        ...preparation,
-                        changes: [...ownChanges, ...totalChanges],
-                      }
-                    : preparation;
+                    if (!record)
+                      throw failure(
+                        'MODULE_MUTATION_READ_BACK_MISSING',
+                        'successful module mutation had no read-back record',
+                      );
+                    mutationResult = toDto(
+                      currentEntity,
+                      record,
+                      request.readBackDefinition.selections,
+                    );
+                  },
+                  header: () =>
+                    refreshHeaderTotals(
+                      client,
+                      currentStorage,
+                      request,
+                      prepareMutation,
+                      currentEntity,
+                      input,
+                      verifier,
+                      this.#boundWriteInvariants(currentStorage),
+                    ),
+                });
 
                 const memberRows: Record<string, string> = {};
                 // X5-DOCGEN N1: the one line-insert path a create's lines take,
@@ -2803,6 +2826,7 @@ export class PostgresModuleRuntimeInterpreter
                   await requireCreatedTotals();
                 }
                 return Object.freeze({
+                  after,
                   memberRows,
                   addresses: requests.filter((r) => !r.value.pin),
                   owner:
@@ -2818,12 +2842,7 @@ export class PostgresModuleRuntimeInterpreter
                   outboxId: ids.outboxId,
                   command: acceptedCommand(
                     { ...request, policyVersion },
-                    lineChanges.length
-                      ? {
-                          ...withTotals,
-                          changes: [...withTotals.changes, ...lineChanges],
-                        }
-                      : withTotals,
+                    withChanges(preparation),
                     ids,
                     // ADR-0073 A1: a write a workflow run commits names the run
                     // as its causation, taken from the run row, never the script.
@@ -2893,50 +2912,14 @@ export class PostgresModuleRuntimeInterpreter
             );
           }
           await raised?.afterCreates?.(client);
-          // POSTING-RULES-1: after the module-role scope has closed, in the
-          // same transaction: a step an approved posting rule names posts
-          // through the kernel, and every other write to a type a rule posts
-          // (or to its lines) meets the kernel's posted-record guard
-          // (orchestrator ruling 2). Release verification arranges records
-          // only.
-          const ruleStep =
-            request.definition.effect.kind === 'transitionStateEffect'
-              ? request.definition.effect.transition.targetId
-              : null;
-          const ruleWrite =
-            currentEntity.legalEntity &&
-            this.#documentNumbers !== 'verificationSentinel'
-              ? postingRuleWriteOf(
-                  request.view.projections.query.payload,
-                  currentEntity.entityId,
-                  ruleStep,
-                )
-              : null;
-          if (ruleWrite)
-            await postRuleStep(
-              client,
-              request.view.release.releaseId,
-              currentEntity.entityId,
-              ruleStep,
-              parsedInput.recordId,
-              ruleWrite,
-            ).catch((error: unknown) => {
-              throw error instanceof PostingRuleRefusal
-                ? failure(
-                    'MODULE_POSTING_RULE_REFUSED',
-                    error.message,
-                    request.definition.operationId,
-                    { reason: error.reason },
-                  )
-                : error;
-            });
-          // LINKED-STEP S1 (A3): after the module-role scope has closed, in
-          // the same transaction: A's UPDATE, its occurrence, then the steps.
+          // ONE-DOOR-1: after the module-role scope has closed, in the same
+          // transaction: the posting rule, then the steps (LINKED-STEP S1, A3).
           // Note §7: A's change document carries each step's outcome (handed
           // over, or already handed over by whom and when), so A's history
           // shows it beside the move.
           let linkedCommands: readonly AcceptedMutationCommand[] = [];
-          if (linkedDefinition && linkedPlan) {
+          const runSteps = async () => {
+            if (!linkedDefinition || !linkedPlan) return;
             const runs = await runLinkedSteps(
               client,
               currentStorage,
@@ -3001,7 +2984,8 @@ export class PostgresModuleRuntimeInterpreter
                 moves,
               ),
             };
-          }
+          };
+          await accepted.after.engines(client, runSteps);
           if (selection)
             await client.query(
               'SELECT platform.finish_record_template_create($1,$2,$3,$4,$5,$6,$7)',
@@ -3036,8 +3020,9 @@ export class PostgresModuleRuntimeInterpreter
             mutationResult: accepted.mutationResult,
             ...(furtherCommands.length > 0 && { furtherCommands }),
             ...(linkedCommands.length ? { linkedCommands } : {}),
-            ...(progress && {
-              afterReceipt: async (connection: PoolClient) => {
+            ...accepted.after.counting(
+              async (connection: PoolClient, guardAgain) => {
+                if (!progress) return;
                 try {
                   if (progress.action === 'floor') {
                     await connection.query(
@@ -3066,24 +3051,7 @@ export class PostgresModuleRuntimeInterpreter
                     // transaction, outside the module role (the shared
                     // preparation's lock already refused a record standing
                     // posted under an active rule).
-                    if (ruleWrite)
-                      await postRuleStep(
-                        connection,
-                        request.view.release.releaseId,
-                        currentEntity.entityId,
-                        null,
-                        parsedInput.recordId,
-                        'edit',
-                      ).catch((error: unknown) => {
-                        throw error instanceof PostingRuleRefusal
-                          ? failure(
-                              'MODULE_POSTING_RULE_REFUSED',
-                              error.message,
-                              request.definition.operationId,
-                              { reason: error.reason },
-                            )
-                          : error;
-                      });
+                    await guardAgain();
                   } else {
                     const sql =
                       progress.action === 'apply'
@@ -3108,7 +3076,7 @@ export class PostgresModuleRuntimeInterpreter
                   );
                 }
               },
-            }),
+            ),
           };
         },
         raised?.serialize ??
@@ -3413,25 +3381,16 @@ export class PostgresModuleRuntimeInterpreter
     // POSTING-RULES-3 (review M-2): the compile refuses a linked step that
     // would skip a posting rule; this is its run-time backstop, so a caller
     // added tomorrow cannot move a ruled record past the kernel unseen.
-    const linkedEffect = request.definition.effect;
-    if (
-      linkedEffect.kind === 'transitionStateEffect' &&
-      linkedMoveBypassesRule(
-        request.view.projections.query.payload,
-        entity.entityId,
-        {
-          transitionId: linkedEffect.transition.targetId,
-          fromStateId: linkedEffect.fromStateId,
-          toStateId: linkedEffect.toStateId,
-        },
-      )
-    )
-      throw failure(
-        'MODULE_POSTING_RULE_REFUSED',
-        postingRuleRefusalMessage('postingRule.linkedStep'),
-        request.definition.operationId,
-        { reason: 'postingRule.linkedStep' },
-      );
+    // ONE-DOOR-1: counting and a step of its own are refused there too.
+    const after = recordMoveAfter({
+      door: 'linkedMove',
+      view: request.view,
+      definition: request.definition,
+      entityId: entity.entityId,
+      recordId,
+      companyOwned: Boolean(entity.legalEntity),
+      verifying: this.#documentNumbers === 'verificationSentinel',
+    });
     assertOperationSystemInputStorageContract(
       request.definition,
       entity,
@@ -3524,19 +3483,21 @@ export class PostgresModuleRuntimeInterpreter
         // press does, every live line reading a header field it changed is
         // re-derived, and then B's own totals over them, with the same
         // changes recorded on B's change document.
-        const lineChanges = await rederiveHeaderLines(
-          client,
-          storage,
-          request,
-          prepare,
-          entity,
-          parsed.recordId,
-          preparation.input.patch,
-          verifier,
-          this.#boundWriteInvariants(storage),
-        );
-        const ownTotalChanges = lineChanges.length
-          ? await refreshOwnTotals(
+        const { withChanges } = await after.totals({
+          lines: () =>
+            rederiveHeaderLines(
+              client,
+              storage,
+              request,
+              prepare,
+              entity,
+              parsed.recordId,
+              preparation.input.patch,
+              verifier,
+              this.#boundWriteInvariants(storage),
+            ),
+          own: () =>
+            refreshOwnTotals(
               client,
               storage,
               request,
@@ -3545,32 +3506,25 @@ export class PostgresModuleRuntimeInterpreter
               parsed,
               verifier,
               this.#boundWriteInvariants(storage),
-            )
-          : [];
-        // CALCULATIONS-JOINT-1: B may be a line. Its state move refreshes
-        // its header's stored formulas over a total of its lines (a total of
-        // the lines in some stages), as the by-hand move does.
-        const totalChanges = await refreshHeaderTotals(
-          client,
-          storage,
-          request,
-          prepare,
-          entity,
-          parsed,
-          verifier,
-          this.#boundWriteInvariants(storage),
-        );
-        const ownChanges = ownTotalChanges.length
-          ? mergeFieldChanges(preparation.changes, ownTotalChanges)
-          : preparation.changes;
+            ),
+          // CALCULATIONS-JOINT-1: B may be a line. Its state move refreshes
+          // its header's stored formulas over a total of its lines (a total
+          // of the lines in some stages), as the by-hand move does.
+          header: () =>
+            refreshHeaderTotals(
+              client,
+              storage,
+              request,
+              prepare,
+              entity,
+              parsed,
+              verifier,
+              this.#boundWriteInvariants(storage),
+            ),
+        });
         return acceptedCommand(
           request,
-          totalChanges.length || ownTotalChanges.length || lineChanges.length
-            ? {
-                ...preparation,
-                changes: [...ownChanges, ...totalChanges, ...lineChanges],
-              }
-            : preparation,
+          withChanges(preparation),
           {
             changeDocumentId: randomUUID(),
             correlationId,
@@ -3592,6 +3546,9 @@ export class PostgresModuleRuntimeInterpreter
         );
       }
     });
+    // ONE-DOOR-1: the same second half as a press: the posted-record guard.
+    // It has nothing to post, count or step (refused above).
+    await after.engines(client);
     await client.query(
       "SELECT set_config('north_star.creation_action', $1, true)",
       [parentAction],
@@ -5564,20 +5521,6 @@ async function refreshOwnTotals(
   );
 }
 
-/** A later change of a field replaces its new state; its old state stays. */
-function mergeFieldChanges(
-  earlier: readonly BusinessFieldChangeInput[],
-  later: readonly BusinessFieldChangeInput[],
-): readonly BusinessFieldChangeInput[] {
-  const out = [...earlier];
-  for (const change of later) {
-    const at = out.findIndex((entry) => entry.fieldId === change.fieldId);
-    if (at < 0) out.push(change);
-    else out[at] = Object.freeze({ ...out[at]!, newState: change.newState });
-  }
-  return out;
-}
-
 /**
  * Ruling 3: one record's stored formulas over its totals, re-read and, when
  * changed, written through its edit action's checks in this transaction.
@@ -7127,6 +7070,27 @@ async function prepareMutationOnClient(
   );
   if (!verifying && entity.legalEntity) {
     const { effect } = request.definition;
+    // SERVICE-DUE-1: an automation waits as the button does: while one
+    // follow-up is open it makes no second one.
+    if (
+      request.channel === 'WORKFLOW' &&
+      effect.kind === 'createRecordEffect'
+    ) {
+      const open = await openFollowUpOfNew(
+        client,
+        storage,
+        request.view.projections.surface.payload,
+        entity.entityId,
+        prepared.input.relations,
+        writerCompany(entity, prepared.input),
+      );
+      if (open)
+        throw failure(
+          FOLLOW_UP_OPEN,
+          `already open: ${open.title || open.id}`,
+          open.id,
+        );
+    }
     // SERVICE-DUE-1: a meter reading never goes backwards without a word.
     await requireMeterReading(
       client,
@@ -7198,6 +7162,52 @@ async function prepareMutationBody(
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   const kind = request.definition.effect.kind;
+  // MERGE-RECORDS-1: both records are locked in id order and what names the
+  // duplicate is judged before this write locks or changes anything.
+  const merge =
+    kind === 'archiveRecordEffect'
+      ? activeMerge(entity.entityId, input.recordId)
+      : undefined;
+  if (merge) {
+    merge.checked = false;
+    await merge.prepare(client, storage);
+    merge.checked = true;
+  }
+  // MERGE-RECORDS-1: a record named by its id in a text field (the built-in
+  // documents) is held against a merge of it, and must not be merged away.
+  if (!verifying) {
+    const merged = await holdNamedRecords(
+      client,
+      storage,
+      namedRecordIds(
+        entity.columns
+          .filter((c) => c.fieldContract.fieldKind === 'textFieldType')
+          .map((c) => input.patch[c.canonicalFieldId]),
+      ),
+      (read) => asTrustedRuntimeLogin(client, read),
+    );
+    if (merged !== null) {
+      // A line that undoes a stock movement must name the item it moved: the
+      // record that stayed is no way out there.
+      const undoes = entity.columns.some(
+        (c) =>
+          c.canonicalFieldId.endsWith('_reversal_of_movement_id') &&
+          !!input.patch[c.canonicalFieldId],
+      );
+      const company = undoes ? writerCompany(entity, input) : null;
+      throw failure(
+        'MODULE_NAMED_RECORD_MERGED',
+        undoes
+          ? itemMergedSentence(
+              !company || (await stockInBooks(client, company)),
+            )
+          : NAMED_RECORD_MERGED,
+        merged,
+      );
+    }
+  }
+  if (kind === 'restoreRecordEffect' && !verifying)
+    await requireNoMergedStock(client, entity, input.recordId);
   // BOM-3a: a list never contains itself. Every edge write (a line created
   // or restored with its Sub-list set, a Sub-list set later, a list
   // restored) is checked here, in this write's transaction, under the
@@ -7828,6 +7838,26 @@ async function prepareMutationBody(
               newState: valueState(kind === 'archiveRecordEffect'),
               oldState: valueState(kind !== 'archiveRecordEffect'),
             }),
+            ...(merge
+              ? [
+                  Object.freeze({
+                    classification: 'INTERNAL' as const,
+                    fieldId: MERGED_INTO,
+                    newState: valueState(merge.into),
+                    oldState: valueState(null),
+                  }),
+                ]
+              : []),
+            ...(merge?.stockTransactionId
+              ? [
+                  Object.freeze({
+                    classification: 'INTERNAL' as const,
+                    fieldId: MERGED_STOCK,
+                    newState: valueState(merge.stockTransactionId),
+                    oldState: valueState(null),
+                  }),
+                ]
+              : []),
           ];
   // Releases already exercised before this rule may have archived empty
   // strings. Clear them in the same statement that makes the row live.
@@ -10285,7 +10315,10 @@ async function setArchiveState(
 ): Promise<void> {
   if (archive) {
     await lockLifecycleRecord(client, entity, input.recordId);
-    await assertNoActiveDependents(client, storage, entity, input.recordId);
+    // MERGE-RECORDS-1: a merge has judged every record that names this one
+    // (finished history stays, anything open refused) in this transaction.
+    if (!activeMerge(entity.entityId, input.recordId)?.checked)
+      await assertNoActiveDependents(client, storage, entity, input.recordId);
   } else {
     await assertRestorableRelations(client, storage, entity, input.recordId);
   }
@@ -10306,6 +10339,35 @@ async function setArchiveState(
     values,
   );
   requireMutation(result.rowCount);
+}
+
+/** Names no record: the person sees the old name on the page they pressed. */
+const NAMED_RECORD_MERGED =
+  'This names a record that was merged into another one. Nothing was saved. Choose the record that stayed: a search for the old name or code finds it.';
+
+/** A merge that moved stock cannot be taken back by restoring the record. */
+async function requireNoMergedStock(
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+): Promise<void> {
+  const documents = await asTrustedRuntimeLogin(client, () =>
+    readMergeDocuments(client, entity.entityId, recordId),
+  );
+  const [merged] = await standingMerges(client, entity, documents);
+  if (
+    merged &&
+    (merged.stockTransactionId !== null ||
+      // Goods that came back since went on to the record that stayed.
+      (await asTrustedRuntimeLogin(client, () =>
+        carriedOn(client, entity.entityId, recordId, merged.revision),
+      )))
+  )
+    throw failure(
+      'MODULE_MERGE_STOCK_MOVED',
+      'This record was merged and its stock moved to the record that stayed, so it cannot be restored.',
+      recordId,
+    );
 }
 
 async function lockLifecycleRecord(
@@ -10791,6 +10853,9 @@ async function executeQueryOnClient(
           list.query.sending
             ? notSentPlan(request.view, entity, definition)
             : null,
+          list.query.search.trim() === ''
+            ? undefined
+            : await mergedRecords(client, entity),
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -14498,6 +14563,60 @@ function searchPredicate(
   return terms.length === 0 ? 'false' : `(${terms.join(' OR ')})`;
 }
 
+/**
+ * MERGE-RECORDS-1: words that match a merged duplicate (its old code, name or
+ * alias) find the record that stayed. Read once, from the few merged rows.
+ */
+function mergedSearchPredicate(
+  entity: StorageEntity,
+  selectedColumns: ReadonlyArray<StorageEntity['columns'][number]>,
+  sourceAlias: string,
+  searchChildren: readonly SearchChildPlan[],
+  readScope: VerifiedLegalEntityReadScope | null,
+  text: string,
+  matchMode: 'exact' | 'prefix' | 'substring',
+  merged: ReadonlyMap<string, string>,
+  values: unknown[],
+): string {
+  const alias = 'table_merged';
+  const sources = parameter(values, [...merged.keys()]);
+  const targets = parameter(values, [...merged.values()]);
+  const scope = legalEntityReadScopeJoinConjunction(
+    entity,
+    readScope,
+    values,
+    alias,
+  );
+  return `${qualified(sourceAlias, entity.recordIdentity.column)} IN (
+        SELECT merge_pair.target FROM unnest(${sources}::uuid[], ${targets}::uuid[]) AS merge_pair(source, target)
+          JOIN north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}
+            ON ${qualified(alias, entity.recordIdentity.column)} = merge_pair.source
+         WHERE ${searchPredicate(
+           entity,
+           selectedColumns,
+           alias,
+           [],
+           searchChildren,
+           readScope,
+           text,
+           matchMode,
+           values,
+         )}${scope})`;
+}
+
+/** Every merged duplicate of this type with the live record it leads to. */
+async function mergedRecords(
+  client: PoolClient,
+  entity: StorageEntity,
+): Promise<ReadonlyMap<string, string>> {
+  // The role switch must reach the server, never a snapshot's memo.
+  const direct = unmemoised(client);
+  const documents = await asTrustedRuntimeLogin(direct, () =>
+    readMergeDocuments(direct, entity.entityId),
+  );
+  return finalTargets(await standingMerges(client, entity, documents));
+}
+
 function withinSearchKeyCut(
   entity: StorageEntity,
   physicalName: string,
@@ -14561,6 +14680,7 @@ async function listSharedRecords(
   searchChildren: readonly SearchChildPlan[] | null = null,
   storage: StorageTargetPayloadV1 | null = null,
   notSent: NotSentPlan | null = null,
+  merged: ReadonlyMap<string, string> = new Map(),
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -14612,18 +14732,31 @@ async function listSharedRecords(
     sourceAlias,
   );
   if (list.query.search.trim() !== '') {
+    const own = searchPredicate(
+      entity,
+      selectedColumns,
+      sourceAlias,
+      relationPlans,
+      searchChildren ?? [],
+      readScope,
+      list.query.search,
+      list.query.matchMode,
+      values,
+    );
     predicates.push(
-      searchPredicate(
-        entity,
-        selectedColumns,
-        sourceAlias,
-        relationPlans,
-        searchChildren ?? [],
-        readScope,
-        list.query.search,
-        list.query.matchMode,
-        values,
-      ),
+      merged.size === 0
+        ? own
+        : `(${own} OR ${mergedSearchPredicate(
+            entity,
+            selectedColumns,
+            sourceAlias,
+            searchChildren ?? [],
+            readScope,
+            list.query.search,
+            list.query.matchMode,
+            merged,
+            values,
+          )})`,
     );
   }
   appendQueryFilterPredicates(
@@ -15464,6 +15597,50 @@ async function matchResolveRecords(
   const recordsById = new Map<string, RawRecord>();
   for (const record of [...identifierMatches, ...advisoryMatches]) {
     recordsById.set(record.recordId, record);
+  }
+  // MERGE-RECORDS-1: a code or name that only a merged duplicate had names the
+  // record that stayed, never the archived one.
+  if (recordsById.size === 0 && !includeArchived) {
+    const merged = await mergedRecords(client, entity);
+    if (merged.size > 0) {
+      const lead = async (authority: 'advisory' | 'identifier') => {
+        const found = new Map<string, RawRecord>();
+        for (const old of await exactFoldedMatches(
+          client,
+          entity,
+          columnsFor(authority),
+          text,
+          true,
+          merged.size + limit,
+          filterPlans,
+          readScope,
+        )) {
+          const target = merged.get(old.recordId);
+          const kept =
+            target === undefined
+              ? null
+              : await loadScopedRawRecord(
+                  client,
+                  entity,
+                  target,
+                  false,
+                  filterPlans,
+                  readScope,
+                );
+          if (kept) found.set(kept.recordId, kept);
+        }
+        return [...found.values()];
+      };
+      const byCode = await lead('identifier');
+      const byName = await lead('advisory');
+      for (const record of [...byCode, ...byName])
+        recordsById.set(record.recordId, record);
+      return {
+        advisoryMatchCount: byName.length,
+        identifierMatchCount: byCode.length,
+        records: [...recordsById.values()].slice(0, limit),
+      };
+    }
   }
   return {
     advisoryMatchCount: advisoryMatches.length,
@@ -18890,12 +19067,15 @@ function providerBoundaryFailure(
 /** X5-DOCGEN-3 (I2): a refusal of one raised record, prefixed by its line. */
 function namedLineFailure(label: string | undefined, error: unknown): unknown {
   if (!label || !(error instanceof ModuleRuntimeInterpreterError)) return error;
-  return failure(
-    error.code,
-    `${label}: ${error.message}`,
-    error.subjectId,
-    error.details,
-    error.providerMetadata,
+  return carryFault(
+    error,
+    failure(
+      error.code,
+      `${label}: ${error.message}`,
+      error.subjectId,
+      error.details,
+      error.providerMetadata,
+    ),
   );
 }
 
@@ -18967,14 +19147,17 @@ function unregisteredProviderFailure(
   subjectId: string,
 ): ModuleRuntimeInterpreterError {
   const metadata = providerErrorMetadata(error);
-  return failure(
-    'MODULE_PROVIDER_FAILURE',
-    metadata
-      ? `module provider rejected the operation (sqlstate=${metadata.sqlstate} relation=${metadata.relationName ?? 'unknown'} constraint=${metadata.constraintName ?? 'unknown'} column=${metadata.columnName ?? 'unknown'})`
-      : 'module provider rejected the operation',
-    subjectId,
-    Object.freeze({}),
-    metadata,
+  return carryFault(
+    error,
+    failure(
+      'MODULE_PROVIDER_FAILURE',
+      metadata
+        ? `module provider rejected the operation (sqlstate=${metadata.sqlstate} relation=${metadata.relationName ?? 'unknown'} constraint=${metadata.constraintName ?? 'unknown'} column=${metadata.columnName ?? 'unknown'})`
+        : 'module provider rejected the operation',
+      subjectId,
+      Object.freeze({}),
+      metadata,
+    ),
   );
 }
 

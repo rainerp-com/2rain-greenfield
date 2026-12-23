@@ -42,6 +42,7 @@ import {
   ModuleRuntimeInterpreterError,
   PostgresModuleRuntimeInterpreter,
 } from './module-runtime-interpreter.js';
+import { FOLLOW_UP_OPEN } from './due-follow-up.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
@@ -50,6 +51,7 @@ import {
   sha256,
   WorkflowPermanentEffectFailure,
   WorkflowEffectRefusal,
+  WorkflowEffectSkipped,
   WorkflowRemedyRefused,
   type WorkflowGateway,
   type WorkflowRunPin,
@@ -393,6 +395,11 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
               ? 'run-not-runnable'
               : 'current-policy-refused',
         );
+      if (
+        error instanceof ModuleRuntimeInterpreterError &&
+        error.code === FOLLOW_UP_OPEN
+      )
+        throw new WorkflowEffectSkipped(error.message);
       if (
         call.kind === 'operation' &&
         (error instanceof MalformedSemanticOperationRequestError ||

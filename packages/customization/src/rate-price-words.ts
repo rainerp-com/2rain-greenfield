@@ -257,10 +257,13 @@ export function timeChargeWords(
     readonly now: string;
     readonly planned?: string;
   },
+  /** EARLY-OUT-1: what is said first, whatever else has room. */
+  lead = '',
 ): string | null {
-  if ((planPriceUnits(plan)?.length ?? 0) < 2) return null;
+  const alone = lead || null;
+  if ((planPriceUnits(plan)?.length ?? 0) < 2) return alone;
   const last = windows.at(-1);
-  if (!last || !/^[1-9]\d*$/u.test(last.quantity)) return null;
+  if (!last || !/^[1-9]\d*$/u.test(last.quantity)) return alone;
   const units = BigInt(last.quantity);
   const sum = (rows: readonly RatedTime[]) =>
     rows.reduce((total, row) => total + BigInt(row.cents), 0n);
@@ -321,6 +324,7 @@ export function timeChargeWords(
   for (const [most, why, then] of tellings) {
     const untold = Math.max(0, windows.length - most);
     const words =
+      (lead && `${lead} `) +
       early +
       each +
       [
@@ -340,7 +344,7 @@ export function timeChargeWords(
       then;
     if (words.length <= BILLING_LINE_WORDS_LIMIT) return words;
   }
-  return early.trim() || null;
+  return [lead, early.trim()].filter(Boolean).join(' ') || null;
 }
 
 /** The calendar day an instant falls on in the plan's zone. */

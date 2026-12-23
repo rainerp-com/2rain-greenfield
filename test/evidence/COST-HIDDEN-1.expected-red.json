@@ -1,0 +1,251 @@
+{
+  "version": 1,
+  "packet": "COST-HIDDEN-1",
+  "entries": [
+    {
+      "name": "cost-hidden-every-read",
+      "claim": "Every read that “Inventory value” is worked out from is asked. Were item read alone enough, whoever reads items would read the cost, as before.",
+      "file": "packages/runtime/src/item-costs.ts",
+      "original": "    reads.set(read.permissionId, read.queryId);",
+      "replacement": "    if (!read.permissionId) reads.set(read.permissionId, read.queryId);",
+      "test": {
+        "files": ["test/postgres/item-cost-hidden.test.ts"],
+        "namePattern": "an item’s standard cost is shown only to a person who may read what items cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "without inventory_movement_read no read holds it",
+          "expected": "item_standard_cost_cad"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "without goods_receipt_read no read holds it",
+          "expected": "item_standard_cost_cad"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "without goods_receipt_line_read no read holds it",
+          "expected": "item_standard_cost_cad"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "without vendor_bill_read no read holds it",
+          "expected": "item_standard_cost_cad"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "without vendor_bill_line_read no read holds it",
+          "expected": "item_standard_cost_cad"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "without purchase_order_read no read holds it",
+          "expected": "item_standard_cost_cad"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "without purchase_order_line_read no read holds it",
+          "expected": "item_standard_cost_cad"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "every list, search and pick leaves it out",
+          "expected": "expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "no sort, filter, search or label tells it",
+          "expected": "sorted"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "the pages leave it out and say so once",
+          "expected": "7"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "a write returns no figure, nor does its retry",
+          "expected": "first"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "saving the form never clears it",
+          "expected": "7"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "it starts a purchase line’s price only for who may write the line",
+          "expected": "falsy"
+        },
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "the reads count only together, in one company",
+          "expected": "falsy"
+        }
+      ]
+    },
+    {
+      "name": "cost-hidden-same-company",
+      "claim": "The reads count only when one same company has them all: half in one company and half in another shows “Inventory value” nowhere.",
+      "file": "packages/runtime/src/item-costs.ts",
+      "original": "companies = companies?.filter((id) => here.includes(id)) ?? here;",
+      "replacement": "companies = here;",
+      "test": {
+        "files": ["test/postgres/item-cost-hidden.test.ts"],
+        "namePattern": "an item’s standard cost is shown only to a person who may read what items cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "the reads count only together, in one company",
+          "expected": "falsy"
+        }
+      ]
+    },
+    {
+      "name": "cost-hidden-not-asked",
+      "claim": "The cost leaves the query, not only the answer: were it left in, a sort, a filter or a search would tell the figure.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      definition = shown;\n    }\n    // The operand is part",
+      "replacement": "      void shown;\n    }\n    // The operand is part",
+      "test": {
+        "files": ["test/postgres/item-cost-hidden.test.ts"],
+        "namePattern": "an item’s standard cost is shown only to a person who may read what items cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "no sort, filter, search or label tells it",
+          "expected": "sorted"
+        }
+      ]
+    },
+    {
+      "name": "cost-hidden-named-by-a-link",
+      "claim": "Another type's list cannot name the item by its cost.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "    dependentQueryWithoutFields(from, queryId, hidden);",
+      "replacement": "    dependentQueryWithoutFields(from, queryId, new Set());",
+      "test": {
+        "files": ["test/postgres/item-cost-hidden.test.ts"],
+        "namePattern": "an item’s standard cost is shown only to a person who may read what items cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "no sort, filter, search or label tells it",
+          "expected": "named by a link"
+        }
+      ]
+    },
+    {
+      "name": "cost-hidden-after-a-write",
+      "claim": "An operation returns the item it wrote under its own permission, which shows nobody a cost.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    return readBackWithoutItemCosts(this.currentPolicy, view, result);",
+      "replacement": "    return result;",
+      "test": {
+        "files": ["test/postgres/item-cost-hidden.test.ts"],
+        "namePattern": "an item’s standard cost is shown only to a person who may read what items cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "a write returns no figure, nor does its retry",
+          "expected": "first"
+        }
+      ]
+    },
+    {
+      "name": "cost-hidden-form-keeps-it",
+      "claim": "The edit form does not offer a figure it cannot show: an empty box would clear the stored cost when the form is saved.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "if (selected.surfaceRole === 'form' && !stored) return selection;",
+      "replacement": "if (selected.surfaceRole === 'form') return selection;",
+      "test": {
+        "files": ["test/postgres/item-cost-hidden.test.ts"],
+        "namePattern": "an item’s standard cost is shown only to a person who may read what items cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "saving the form never clears it",
+          "expected": "item_standard_cost"
+        }
+      ]
+    },
+    {
+      "name": "cost-hidden-price-by-its-writer",
+      "claim": "Only a person who may write the purchase line gets the price it starts from.",
+      "file": "packages/runtime/src/item-costs.ts",
+      "original": "  return writes !== null && held(new Map([[writes, startsPriceOf]]));",
+      "replacement": "  return writes !== '';",
+      "test": {
+        "files": ["test/postgres/item-cost-hidden.test.ts"],
+        "namePattern": "an item’s standard cost is shown only to a person who may read what items cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-cost-hidden.test.ts",
+          "name": "it starts a purchase line’s price only for who may write the line",
+          "expected": "falsy"
+        }
+      ]
+    },
+    {
+      "name": "cost-hidden-in-reports",
+      "claim": "A report that sums an item's cost is withheld whole without the cost reads: its own grants do not say who may read costs.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      !(await mayReadItemCosts(this.currentPolicy, view))\n    )\n      return null;",
+      "replacement": "      (await mayReadItemCosts(this.currentPolicy, view)) === null\n    )\n      return null;",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"],
+        "namePattern": "a report that sums an item’s standard cost"
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "a report that sums an item’s standard cost needs every read of what items cost",
+          "expected": "the cost was summed"
+        }
+      ]
+    },
+    {
+      "name": "cost-hidden-narrowed-list",
+      "claim": "A list its author narrowed by a cost is not asked: which items it holds would tell the figure.",
+      "file": "packages/runtime/src/item-costs.ts",
+      "original": "    namesField([definition.filter, definition.filterPlan ?? null], hidden)",
+      "replacement": "    namesField([], hidden)",
+      "test": {
+        "files": ["test/unit/item-costs.test.ts"],
+        "namePattern": "a query loses the costs it reads"
+      },
+      "kills": [
+        {
+          "file": "test/unit/item-costs.test.ts",
+          "name": "a query loses the costs it reads, and one that only a cost defines is not asked",
+          "expected": "null"
+        }
+      ]
+    },
+    {
+      "name": "cost-hidden-saved-list",
+      "claim": "A saved list narrowed by the cost goes whole: without its filter it would show every item under a name that says otherwise.",
+      "file": "apps/web/src/withheld-fields.ts",
+      "original": "      whole([filters, before ?? null]) &&",
+      "replacement": "      whole([before ?? null]) &&",
+      "test": {
+        "files": ["test/unit/item-costs.test.ts"],
+        "namePattern": "a page loses the columns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/item-costs.test.ts",
+          "name": "a page loses the columns, orders, filters and saved lists that ask for a cost",
+          "expected": "dear"
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 # SUPPLIER-CREDIT-1 — Goods go back to the supplier, and the supplier's credit clears them
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51294385989
 
 Branch `packet/SUPPLIER-CREDIT-1` on `packet/BATCH-254`, merged to its last commit. Design: `docs/design-notes/SUPPLIER-CREDIT.md`.
 

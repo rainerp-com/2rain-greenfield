@@ -25,6 +25,7 @@ import {
   SHARED_NAMES_PERMISSION_ID,
   SHARED_NAMES_RESOURCE_ID,
   hasSharedName,
+  ITEM_COST_POLICY_INPUT_KIND,
 } from '@north-star/canonical-model';
 import type { Pool, PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
@@ -432,6 +433,21 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       const membershipsOf = (rows: readonly GrantRow[]) =>
         liveRows(rows).map((row) => row.legal_entity_id?.toLowerCase() ?? null);
       const memberships = membershipsOf(result.rows);
+      // COST-HIDDEN-1: an item's cost is one figure for every company, so the
+      // question names none and a refusal says where this read is held. Only
+      // companies the decision itself would allow by name are listed.
+      const askedOfCosts =
+        isRecord(input) &&
+        input.kind === ITEM_COST_POLICY_INPUT_KIND &&
+        scope.legalEntityIds.length === 0;
+      const heldIn = (ids: readonly (string | null)[]) =>
+        askedOfCosts
+          ? {
+              heldLegalEntityIds: Object.freeze(
+                [...new Set(ids.filter((id) => id !== null))].sort(),
+              ),
+            }
+          : {};
       if (agent) {
         if (!client)
           throw new CurrentPolicyBindingError(
@@ -490,6 +506,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
           decisionVersion: CURRENT_POLICY_DECISION_VERSION,
           policyVersion: version,
+          ...(allowed ? {} : heldIn(both ? [company] : [])),
         });
       }
       if (standing) {
@@ -520,14 +537,33 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         );
         const company = standing.companyId.toLowerCase();
         const holder = membershipsOf(rows);
+        // DAILY-STEP: a record that belongs to no company may be read, never
+        // written, and only by the rule a person is held to: a membership
+        // without a company. A type one company owns is refused by its storage
+        // when no company is named. The list of companies stays closed.
+        const sharedRead =
+          scope.legalEntityIds.length === 0 &&
+          binding.action === 'read' &&
+          isRecord(input) &&
+          input.kind !== 'semanticOperationEligibilityPolicyInput' &&
+          reusableReadDecision(input) &&
+          binding.resourceId !== COMPANY_LIST_QUERY.sourceEntityId &&
+          holder.includes(null);
+        // The person holds it and whoever does the work may use it: in every
+        // company, or in the run's own.
+        const everywhere =
+          rows.every((row) => !row.executor_is_ai) ||
+          memberships.includes(null);
+        const held =
+          holder.length > 0 && (everywhere || memberships.includes(company));
         const allowed =
-          holder.length > 0 &&
-          (rows.every((row) => !row.executor_is_ai) ||
-            memberships.includes(null) ||
-            memberships.includes(company)) &&
+          held &&
+          (everywhere || !sharedRead) &&
           // A decision that names no company is never taken for a run, except
-          // the gateway's own door, which grants nothing by itself.
+          // the gateway's own door, which grants nothing by itself, and a read
+          // of a shared record.
           (binding.scopeMode === 'membershipOnly' ||
+            sharedRead ||
             (scope.legalEntityIds.length > 0 &&
               scope.legalEntityIds.every(
                 (id) => id.toLowerCase() === company,
@@ -536,6 +572,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
           decisionVersion: CURRENT_POLICY_DECISION_VERSION,
           policyVersion: version,
+          ...(allowed ? {} : heldIn(held ? [company] : [])),
         });
       }
       const global = memberships.includes(null);
@@ -595,6 +632,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         decisionVersion: CURRENT_POLICY_DECISION_VERSION,
         policyVersion: version,
         ...(namesOnly ? { namesOnly: true as const } : {}),
+        ...(allowed ? {} : heldIn(memberships)),
       });
     };
     if (sharedGrants) {
@@ -784,6 +822,7 @@ const REUSABLE_READ_DECISION_KINDS: ReadonlySet<string> = new Set([
   'legalEntityReadScopePolicyInput',
   // ADR-0094: a get's on-read total, read under its lines' list query.
   'registeredSemanticDependentReadPolicyInput',
+  ITEM_COST_POLICY_INPUT_KIND,
   'registeredSemanticListFiguresPolicyInput',
   'registeredSemanticListProgressPolicyInput',
   'registeredSemanticListReferencePolicyInput',
