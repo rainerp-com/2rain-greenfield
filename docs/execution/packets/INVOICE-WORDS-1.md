@@ -1,8 +1,8 @@
 # INVOICE-WORDS-1 — An invoice drafted from other records says what is billed, and a person may correct those words
 
-Status: IN PROGRESS (review round 4: gates of the joined tree still running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 @@RC@@ (BILL-TAKEN-1 included) and packet/BATCH-260 bbdf07244. Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung **184**: 180 is FREIGHT-COST-1's and 181 to 183 RETURN-CREDIT-1's, as joined in batch 261. Shards as the script packs them.
+Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 44688576d (its review round 5 done; BILL-TAKEN-1 included) and packet/BATCH-260 bbdf07244. Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung **184**: 180 is FREIGHT-COST-1's and 181 to 183 RETURN-CREDIT-1's, as joined in batch 261. Shards as the script packs them.
 
 ## What existed, what was missing, what this builds
 - Existed: a drafted line carried text only from a declared `copy`, which neither the Customize form nor the AI drafter could declare; Bill time and rated charges wrote their own. Issue compared only the line's revision, so any edit was refused, by its key alone.
@@ -38,38 +38,36 @@ Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 @@RC@@ (BILL-TAKEN-1 i
 
 ## Review round 4 (ACCEPT of part 1 at c20747de6; the join reads right), a finishing lane, no new behaviour
 - The order of reasons at Issue is confirmed: what a person did to the invoice, then a stage, then a source that moved. Two tests more in `bill-stages`: a line edited by hand, and a changed customer, each together with a cancelled order, read on the page and followed to an issued invoice. The product needed no change.
+- **Found by the architecture suite, which no earlier round ran whole:** two lists did not know this packet. The map of blocks (`test/helpers/block-pairs.ts`) now names what the words of a button connect, and `draftNameFieldId` is a reviewed part of the language (`decisions/INVOICE-WORDS-1.json`). Both would have been red on GitHub.
 
 ## Decisions, one line each
-- Only buttons with words name their drafts, so older designs, and "Bill what was taken", behave as before.
-- Two texts named alike are suggested as words only when one is the first text of its line; two "Serial" fields are not.
-- A field one button copies into is a claim for every button of that invoice type.
-- `docgen-time.ts`: the length limit of the time text was always 240; it now uses the field's real length.
+- Only buttons with words name their drafts, so older designs, and "Bill what was taken", behave as before. Two texts named alike are suggested as words only when one is the first text of its line; two "Serial" fields are not.
+- A field one button copies into is a claim for every button of that invoice type. `docgen-time.ts`: the length limit of the time text was always 240; it now uses the field's real length.
 
 ## Not done, listed
-- A line with corrected words that was taken off by hand comes back with the button's words, unsaid.
-- A copied serial "007" that becomes "7" counts as the same when words are kept (`keepTypedWords`); Issue tells them apart.
+- A line with corrected words that was taken off by hand comes back with the button's words, unsaid. A copied serial "007" that becomes "7" counts as the same when words are kept (`keepTypedWords`); Issue tells them apart.
 - Bill time names the first and last day only: a middle day that moves keeps the words. Where a button does write words, a typed addition that only another text of the record contradicts stays.
-- Words stay when only the header of the billed row, or the name of the product it links to, was changed: the billed row is what is compared.
-- Drafts of Bill time, Generate charges and Bill what was taken still have no name before their number.
+- Words stay when only the header of the billed row, or the name of the product it links to, was changed: the billed row is what is compared. Drafts of Bill time, Generate charges and Bill what was taken still have no name before their number.
 - The customer and currency of an invoice cannot be changed on the pages: the test of that refusal writes the customer in the database.
 - An earned day that stands on the record's header, not its line, is not compared when words are kept. "Type the words on the draft" is still said for a line whose typed words were kept.
-- Two bookings on one hire, the first cancelled after the draft, at the same quantity: the words about it stay (a follow-up).
-- A booking for a class that gets its unit after the draft reads as another unit: words quoted, not lost. Two items of one name and no code are not told apart by Bill lines and Collect.
+- Two bookings on one hire, the first cancelled after the draft, at the same quantity: the words about it stay (a follow-up). A booking for a class that gets its unit after the draft reads as another unit: words quoted, not lost. Two items of one name and no code are not told apart by Bill lines and Collect.
 
 ## Controls (`test/evidence/INVOICE-WORDS-1.expected-red.json`, 29)
-- **Round 4, on the joined tree:** @@CONTROLS@@
+- **Round 4, on the joined tree:** 16 of 16 red for their own reason and restored: `-stage-before-change`, `-corrected-still-drafted`, `-line-named-to-readers-only`, `-amount-is-a-claim`, `-every-revision-told`, `-removed-line-said`, `-rule-reads-it`, `-sentence-on-the-page`, `-reader-rung`, `-field-filled-once`, `-fresh-when-the-button-says-another`, `-a-copy-is-a-claim`, `-name-in-its-own-field`; `bls-refusal-reason-hidden`, `taken-line-total-listed`, `s3b-issue-fence`. All 5,908 controls of the tree validate.
 - Round 3's lane ran the same ones red on the join, `s3b-issue-fence` excepted; the last one first showed that a test of Collect leaned on another's records: two tests now bill a customer of their own.
 - Rounds 2 and 3, red and restored: `-rates-name-nothing`, `-exchanged-unit`, `-another-link`, `-slip-names-nothing`, `-silent-button-cannot-tell`, `-taken-line-by-its-slip`, `-taken-off-said-truly`, `-stage-is-no-change`, `-list-says-the-notes`, `-unique-name-not-given`, `-correction-not-lost`, `-carried-words-still-typed`, `-other-numbers-same-amount`, `-unreadable-name`, `-corrected-is-not-touched`, `-kept-for-the-same-claim-only`. Each control has now run red at least once.
 
 ## Gates of round 4, on the joined tree (sandbox PostgreSQL 16 en_US.UTF-8, Node 22.22.2)
-@@GATES@@
+- PostgreSQL, 21 files, 168 tests, 0 failed: `invoice-words` 19, `-rates` 1, `-charges` 1, `-link` 1, `-other-link` 1; `bill-stages` 22, `merge-owed` 6, `merge-credits-owed` 1; `bill-taken` 23, `-credits` 12, `-credits-walk` 2, `-drafts` 1; `time-billing` 12, `-invoice-type` 1; `ready-to-bill` 13, `-refusals` 8; `billing-drafts` 8, `docgen-bill` 21, `return-credit-one-draft` 9, `-rest-whole` 5; clicked `owner-clicks-bill-stages` 1. They ran at bb7b3d8df or before it; since then only shard numbers, records and the two lists above changed.
+- Unit 1 to 3: 1,208, 1,186 and 1,350 passed, 0 failed. Walkthroughs 482, compiler 237 (1 skipped), integration 475 (2 skipped), 0 failed.
+- Architecture: 412 of 421 in the whole run; with the two lists put right, three more pass, run again by themselves. The six left need a real Docker or a user who is not root; the same six are red on packet/RETURN-CREDIT-1 without this packet.
+- `tsc`, eslint and prettier on touched files, `regen-shared --check`: clean.
 - **Round 3's lane, on the join 24c500730:** 51 PostgreSQL files, 269 tests passed, 3 clicked files red. `owner-clicks-sale` and `-unit-exchange` met a 15 s page timeout beside other runs; alone on a8b9b9fc1 both are green. `owner-clicks-add-boxes` was red on plain packet/BATCH-260 bbdf07244 too; corrected there in 19e9d2733, which is not in this branch. Agent and compiler: 351 passed.
 - **Not run:** hosted CI, the full matrix. The gates of rounds 1 to 3, part 1, are in this file's history.
 
 ## The join (review round 3, part 2)
 - **Migration:** this branch's copy `0255_supplied_quantity_claims.sql` is deleted; RETURN-CREDIT-1's 0261 is the one. Database snapshots are RETURN-CREDIT-1's, unchanged.
-- **Which refusal speaks at Issue** (`#suppliedFence`, `LINE_REFUSAL_ORDER`): all lines are looked at first. What a person did to the invoice (a value edited, a line taken off, the customer) comes first; then a stage that is not billed, for Collect too, named with the way back, to who may read such records; then a source that moved. Booking cursors are compared last, because a refused one can end the transaction. BILL-LINES-STAGE-1's words about the stage and the cancellation follow the sentence; a stage is said once, by the words that name the record. The assistant says the same sentence.
-- `asDrafted` gets the real `suppliedClaims`: a line with corrected words still stands on its draft for Cancel, the unbilled list and Issue.
+- **Which refusal speaks at Issue** (`#suppliedFence`, `LINE_REFUSAL_ORDER`): all lines are looked at first. What a person did to the invoice (a value edited, a line taken off, the customer) comes first; then a stage that is not billed, for Collect too, named with the way back, to who may read such records; then a source that moved. Booking cursors are compared last, because a refused one can end the transaction. BILL-LINES-STAGE-1's words about the stage and the cancellation follow the sentence; a stage is said once, by the words that name the record. The assistant says the same sentence. `asDrafted` gets the real `suppliedClaims`: a line with corrected words still stands on its draft for Cancel, the unbilled list and Issue.
 - **A merge against a press**, on two connections and in both orders, both waiting for the customer: no circle; the press drafts, the merge asks to be looked at again (`merge-owed`). `lineBillingMember` takes `{ total, states, words }`; `draftLineBilling` the stages, then the words.
 - Two controls re-pointed at moved text: `bls-refusal-reason-hidden`, `taken-line-total-listed`; `bill-stages`' test of a line taken off by hand expects this packet's sentence, as BATCH-260-NOTES rules.
 - **For the integrator:** a write that raises a billed line's revision without a change document (a refresh of stored totals) makes Issue refuse corrected words, and costs typed ones, quoted, where the button names nothing. Look at the readers by hand at the join in 261: no git conflict shows two alike.
