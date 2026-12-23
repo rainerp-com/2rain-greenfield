@@ -218,6 +218,11 @@
         },
         {
           "file": "test/postgres/credit-ahead-amounts.test.ts",
+          "name": "credited by hand before: only the rest, and never billed again",
+          "expected": "the credit by hand was billed again"
+        },
+        {
+          "file": "test/postgres/credit-ahead-amounts.test.ts",
           "name": "credited, then the return turns out later: the difference is billed, and earlier: the rest is credited",
           "expected": "Total CAD 112"
         }
