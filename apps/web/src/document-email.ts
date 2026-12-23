@@ -220,6 +220,7 @@ export function renderEmailPanel(input: {
 }): string {
   const { emails } = input;
   if (!input.sendable && !emails?.length) return '';
+  const unsigned = emails?.some(({ outcome }) => outcome === 'signature');
   const waiting = emails?.some(
     ({ outcome }) => outcome === 'waiting' || outcome === 'handing',
   );
@@ -232,7 +233,10 @@ export function renderEmailPanel(input: {
         : waiting
           ? '<p>The last email is still on its way. You can send another when it is known what became of it.</p>'
           : `<form method="post" action="${escapeHtml(input.path)}">${hidden({ emailAction: 'prepare', expectedRevision: input.revision, ...(input.statement && { statement: input.statement.id }) })}<button type="submit">${DOCUMENT_EMAIL_LABEL}</button></form><p>You read the address, the words and the PDF first. ${escapeHtml(input.sender.nothingLeaves ?? 'It goes only after your yes.')}</p>`;
-  return `<section class="panel" aria-label="Email" data-document-email><h2>Email${input.statement ? ` · ${escapeHtml(input.statement.label)}` : ''}</h2>${offer}${emails?.length ? `<ul>${emails.map(emailLine).join('')}</ul>` : ''}</section>`;
+  const sign = unsigned
+    ? '<p data-email-signature><strong>Your yes is recorded, and nothing has gone yet.</strong> Open Decisions, choose “Send a document by email” and sign it with your passkey within the hour.</p>'
+    : '';
+  return `<section class="panel" aria-label="Email" data-document-email><h2>Email${input.statement ? ` · ${escapeHtml(input.statement.label)}` : ''}</h2>${sign}${offer}${emails?.length ? `<ul>${emails.map(emailLine).join('')}</ul>` : ''}</section>`;
 }
 
 /** What the person has to know before the yes, on both pages. */

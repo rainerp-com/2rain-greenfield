@@ -97,6 +97,12 @@ export const quoteTypes = () => [
       { label: 'Accept', from: 'Offered', to: 'Accepted' },
     ],
   },
+  // Its lines can still change once it is offered.
+  {
+    kind: 'extendLifecycle',
+    entity: EMAIL.quote,
+    editableIn: ['Draft', 'Offered'],
+  },
   pdfLayout(
     'custom_quote',
     'custom_quote_pdf',

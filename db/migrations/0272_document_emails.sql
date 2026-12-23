@@ -71,6 +71,17 @@ CREATE TABLE platform.document_email_events (
   CHECK ((state = 'handing') = (answer_by IS NOT NULL) AND (state = 'handing') = (ticket IS NOT NULL)),
   CHECK (state NOT IN ('stopped','notSent','unknown') OR reason IS NOT NULL)
 );
+-- Where people sign in, a yes on the page is not enough for what leaves the
+-- company (ADR-0088): the same person signs it with a passkey, and only then
+-- it waits for the worker. One signature for one email.
+CREATE TABLE platform.document_email_signatures (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
+  message_id uuid NOT NULL,
+  proof_id uuid NOT NULL UNIQUE REFERENCES platform.staff_decision_proofs,
+  signed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (tenant_id,environment_id,message_id),
+  FOREIGN KEY (tenant_id,environment_id,message_id) REFERENCES platform.document_emails
+);
 -- What a pass of the worker looks for, however long the history grows.
 CREATE TABLE platform.document_email_queue (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
@@ -84,6 +95,8 @@ ALTER TABLE platform.document_emails ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.document_emails FORCE ROW LEVEL SECURITY;
 ALTER TABLE platform.document_email_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.document_email_events FORCE ROW LEVEL SECURITY;
+ALTER TABLE platform.document_email_signatures ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.document_email_signatures FORCE ROW LEVEL SECURITY;
 ALTER TABLE platform.document_email_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.document_email_queue FORCE ROW LEVEL SECURITY;
 CREATE POLICY scoped_document_emails ON platform.document_emails USING (
@@ -92,16 +105,22 @@ CREATE POLICY scoped_document_emails ON platform.document_emails USING (
 CREATE POLICY scoped_document_email_events ON platform.document_email_events USING (
   tenant_id = nullif(current_setting('north_star.tenant_id',true),'')::uuid AND
   environment_id = nullif(current_setting('north_star.environment_id',true),'')::uuid);
+CREATE POLICY scoped_document_email_signatures ON platform.document_email_signatures USING (
+  tenant_id = nullif(current_setting('north_star.tenant_id',true),'')::uuid AND
+  environment_id = nullif(current_setting('north_star.environment_id',true),'')::uuid);
 CREATE POLICY scoped_document_email_queue ON platform.document_email_queue USING (
   tenant_id = nullif(current_setting('north_star.tenant_id',true),'')::uuid AND
   environment_id = nullif(current_setting('north_star.environment_id',true),'')::uuid);
 -- No table grant to anyone: only the functions below touch them.
-REVOKE ALL ON platform.document_emails, platform.document_email_events, platform.document_email_queue FROM PUBLIC;
+REVOKE ALL ON platform.document_emails, platform.document_email_events, platform.document_email_signatures,
+  platform.document_email_queue FROM PUBLIC;
 
 CREATE FUNCTION north_star_internal.document_email_immutable() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   RAISE EXCEPTION 'openItem.emailImmutable'; END $$;
 CREATE TRIGGER document_emails_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.document_emails
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.document_email_immutable();
+CREATE TRIGGER document_email_signatures_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.document_email_signatures
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.document_email_immutable();
 CREATE TRIGGER document_email_events_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.document_email_events
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.document_email_immutable();
@@ -186,6 +205,11 @@ DECLARE party jsonb := target->'party'; BEGIN
     CASE WHEN party->>'company' IS NULL THEN '' ELSE format(' AND %I = $4',party->>'company') END)
     INTO found,address USING t,e,customer,own_company;
   found := coalesce(found,false); END $$;
+
+-- A store people sign in to: there each email needs its passkey.
+CREATE FUNCTION north_star_internal.email_needs_signature() RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = 'pilot') $$;
 
 -- The send that stands on a document now; 0: none.
 CREATE FUNCTION north_star_internal.document_standing_send(t uuid,e uuid,entity text,record uuid,
@@ -288,9 +312,67 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       version.version_id,version.digest,version.file_name,args->>'sender',(email->>'issued')::boolean AND NOT statement,
       (args->'reminder'->>'days')::integer,(args->'reminder'->>'owed')::numeric,
       g.principal_id,g.human_id,person,coalesce(company_day,(clock_timestamp() AT TIME ZONE 'UTC')::date),company_day IS NOT NULL,g.invocation_id);
-  INSERT INTO platform.document_email_queue VALUES (t,e,message,clock_timestamp());
+  -- Signed first, where people sign in (document_email_consume).
+  IF NOT north_star_internal.email_needs_signature() THEN
+    INSERT INTO platform.document_email_queue VALUES (t,e,message,clock_timestamp()); END IF;
   RETURN jsonb_build_object('messageId',message,'emailNo',sent_before+1,'revision',doc.revision,
     'versionId',version.version_id); END $$;
+
+-- An approved email that still waits for its passkey: the newest of its
+-- document, for an hour. After that the person starts again.
+CREATE FUNCTION north_star_internal.document_email_signable(m platform.document_emails) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT north_star_internal.email_needs_signature() AND m.approved_at > clock_timestamp() - interval '1 hour'
+    AND NOT EXISTS (SELECT FROM platform.document_email_signatures s
+      WHERE (s.tenant_id,s.environment_id,s.message_id)=(m.tenant_id,m.environment_id,m.message_id))
+    AND NOT EXISTS (SELECT FROM platform.document_emails n
+      WHERE (n.tenant_id,n.environment_id,n.entity_id,n.record_id)=(m.tenant_id,m.environment_id,m.entity_id,m.record_id)
+        AND n.email_no > m.email_no) $$;
+
+-- The passkey decision (0092): only the person who said yes on the page, who
+-- may still send this document, signs exactly this address, these words and
+-- this file, once. Nothing else about the email can be decided there.
+CREATE FUNCTION north_star_internal.document_email_authority(t uuid,e uuid,p uuid,company uuid,kind text,answer text,ids uuid[])
+RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE m platform.document_emails; live uuid; target jsonb; BEGIN
+  SELECT * INTO m FROM platform.document_emails x
+    WHERE (x.tenant_id,x.environment_id,x.message_id,x.company_id,x.approved_by)=(t,e,ids[1],company,p);
+  IF NOT FOUND THEN RETURN false; END IF;
+  SELECT a.release_id INTO live FROM platform.active_release_pointers a WHERE (a.tenant_id,a.environment_id)=(t,e);
+  target := north_star_internal.document_email_target(t,e,live,regexp_replace(m.operation_id,'\.send_email$',''));
+  RETURN target IS NOT NULL
+    AND north_star_internal.time_holds(t,e,p,company,target->>'permission',target->>'resource',target->'excluded'); END $$;
+CREATE FUNCTION north_star_internal.document_email_terms(t uuid,e uuid,p uuid,company uuid,kind text,answer text,target uuid)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE m platform.document_emails; BEGIN
+  SELECT * INTO m FROM platform.document_emails x
+    WHERE (x.tenant_id,x.environment_id,x.message_id,x.company_id,x.approved_by)=(t,e,target,company,p) FOR UPDATE;
+  IF NOT FOUND OR NOT north_star_internal.document_email_signable(m) THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('label','Send '||m.file_name||' to '||m.to_address,'to',m.to_address,'subject',m.subject,'words',m.words,
+    'file',m.file_name,'fileDigest',m.digest,'email',m.message_id,'document',m.record_id,'mailService',m.sender); END $$;
+CREATE FUNCTION north_star_internal.document_email_consume(proof platform.staff_decision_proofs,facts jsonb) RETURNS text
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF proof.outcome IS DISTINCT FROM 'send' THEN RAISE EXCEPTION 'decision scope refused'; END IF;
+  INSERT INTO platform.document_email_signatures (tenant_id,environment_id,message_id,proof_id)
+    VALUES (proof.tenant_id,proof.environment_id,proof.target_ids[1],proof.proof_id);
+  INSERT INTO platform.document_email_queue VALUES (proof.tenant_id,proof.environment_id,proof.target_ids[1],clock_timestamp());
+  RETURN 'complete'; END $$;
+CREATE FUNCTION north_star_internal.document_email_choices(t uuid,e uuid) RETURNS TABLE (id uuid,company uuid,created_at timestamptz)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT m.message_id,m.company_id,m.approved_at FROM platform.document_emails m
+    WHERE (m.tenant_id,m.environment_id)=(t,e) AND m.approved_at > clock_timestamp() - interval '1 hour'
+      AND north_star_internal.document_email_signable(m) ORDER BY m.approved_at DESC,m.message_id LIMIT 64 $$;
+CREATE INDEX document_emails_approved ON platform.document_emails (tenant_id,environment_id,approved_at);
+INSERT INTO platform.staff_decision_kinds(kind,outcomes,company_mode,max_targets,authority_function,label,display_order,
+    terms_reader,consume_function,choices_reader)
+  VALUES ('documentEmail','{send}','required',1,'document_email_authority','Send a document by email',20,
+    'document_email_terms','document_email_consume','document_email_choices');
+
+-- Decisions names this kind only where the live app sends documents by email.
+CREATE FUNCTION platform.document_email_offered(t uuid,e uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e)
+    AND north_star_internal.booking_projection(t,e,p.release_id,'operationCatalogPayload') ? 'documentEmails') $$;
 
 -- The worker's one step, on one message of the trusted scope; null: nothing is
 -- due. A waiting message is checked again behind the document's lock and then
@@ -319,7 +401,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- The release that is live now, held until this commit: a rollback waits.
   SELECT p.release_id INTO live FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e) FOR SHARE;
   target := north_star_internal.document_email_target(t,e,live,regexp_replace(m.operation_id,'\.send_email$',''));
-  IF with_sender IS DISTINCT FROM m.sender THEN why := 'senderChanged';
+  IF north_star_internal.email_needs_signature() AND NOT EXISTS (SELECT FROM platform.document_email_signatures s
+      WHERE (s.tenant_id,s.environment_id,s.message_id)=(t,e,due)) THEN why := 'notSigned';
+  ELSIF with_sender IS DISTINCT FROM m.sender THEN why := 'senderChanged';
   ELSIF target IS NULL THEN why := 'notOffered';
   ELSE
     SELECT * INTO doc FROM north_star_internal.document_email_document(t,e,target,m.record_id);
@@ -437,7 +521,10 @@ CREATE FUNCTION platform.document_emails_of(entity text,companies uuid[],records
 RETURNS TABLE (record_id uuid,message_id uuid,email_no integer,outcome text,reason text,approved_on text,approved_by text,
   reminder integer,file_name text,to_address text,subject text,words text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT m.record_id,m.message_id,m.email_no,coalesce(v.state,'waiting'),v.reason,
+  SELECT m.record_id,m.message_id,m.email_no,coalesce(v.state,CASE
+        WHEN EXISTS (SELECT FROM platform.document_email_queue q
+          WHERE (q.tenant_id,q.environment_id,q.message_id)=(m.tenant_id,m.environment_id,m.message_id)) THEN 'waiting'
+        WHEN north_star_internal.document_email_signable(m) THEN 'signature' ELSE 'lapsed' END),v.reason,
       m.approved_on || CASE WHEN m.own_day THEN '' ELSE ' (UTC)' END,m.approved_by_name,m.reminder_days,m.file_name,m.to_address,m.subject,m.words
     FROM platform.document_emails m
     LEFT JOIN LATERAL (SELECT x.state,x.reason FROM platform.document_email_events x
@@ -455,7 +542,14 @@ REVOKE ALL ON FUNCTION north_star_internal.document_email_target(uuid,uuid,uuid,
 REVOKE ALL ON FUNCTION north_star_internal.document_email_document(uuid,uuid,jsonb,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.document_email_customer(uuid,uuid,jsonb,uuid,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.document_standing_send(uuid,uuid,text,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.email_needs_signature() FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.document_email_signable(platform.document_emails) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.document_email_authority(uuid,uuid,uuid,uuid,text,text,uuid[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.document_email_terms(uuid,uuid,uuid,uuid,text,text,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.document_email_consume(platform.staff_decision_proofs,jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.document_email_choices(uuid,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.document_reminded(uuid,uuid,text,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform.document_email_offered(uuid,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.document_email_reminders(text,uuid,integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.document_email_apply(uuid,uuid,jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.document_email_next(text,integer) FROM PUBLIC;
@@ -463,6 +557,7 @@ REVOKE ALL ON FUNCTION platform.document_email_answer(uuid,uuid,text,text,text) 
 REVOKE ALL ON FUNCTION platform.document_email_statement(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.document_emails_of(text,uuid[],uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.document_email_apply(uuid,uuid,jsonb) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.document_email_offered(uuid,uuid) TO north_star_identity;
 GRANT EXECUTE ON FUNCTION platform.document_email_reminders(text,uuid,integer) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.document_email_statement(uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.document_emails_of(text,uuid[],uuid[]) TO north_star_runtime;

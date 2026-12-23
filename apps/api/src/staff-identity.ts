@@ -743,13 +743,15 @@ export class StaffIdentity {
   }
   async decisionKinds() {
     // SCHED-3A: scheduled work is switched off, so no page offers its decision.
+    // SEND-MAIL-1: an app that has not added "Send by email" does not see it.
     return (
       await this.pool.query<{
         kind: string;
         outcomes: string[];
         label: string;
       }>(
-        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' ORDER BY display_order,kind",
+        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) ORDER BY display_order,kind",
+        [this.realm.tenantId, this.realm.environmentId],
       )
     ).rows;
   }

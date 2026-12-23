@@ -4593,8 +4593,8 @@ async function remindersPage(
     if (!record) continue;
     const customer = record.relationLabels?.[link];
     const customerScope = customerQuery?.legalEntityScope;
-    const own =
-      customer?.recordId && customerQuery && email.addressFieldId
+    const read =
+      customer?.recordId && customerQuery
         ? await gateways.queryGateway
             .invoke(view, {
               schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -4610,10 +4610,13 @@ async function remindersPage(
               },
             })
             .then(
-              (read) => read.records[0]?.values[email.addressFieldId!],
-              () => null,
+              ({ records }) => records[0]?.values,
+              () => undefined,
             )
-        : null;
+        : undefined;
+    const own = email.addressFieldId && read?.[email.addressFieldId];
+    const name =
+      email.counterpartyNameFieldId && read?.[email.counterpartyNameFieldId];
     const shown = (fieldId: string | undefined) => {
       const value = fieldId && record.values[fieldId];
       return fieldId && value
@@ -4622,7 +4625,7 @@ async function remindersPage(
     };
     rows.push({
       name: shown(email.names.number) || 'Document',
-      customer: customer?.label ?? null,
+      customer: typeof name === 'string' ? name : null,
       owed: shown(email.reminders.balanceFieldId),
       due: shown(email.reminders.dueDateFieldId),
       late,

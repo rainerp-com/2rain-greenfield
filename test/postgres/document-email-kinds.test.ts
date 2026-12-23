@@ -13,6 +13,7 @@ import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.
 import { COMPANY } from '../agent/agent-world.js';
 import { EMAIL, quoteEmail } from '../helpers/document-email-changes.js';
 import { creditEmail, noteEmail } from '../helpers/document-email-fixture.js';
+import { openSigner } from '../helpers/document-email-signer.js';
 import { openEmailWorld, testSender } from '../helpers/document-email-world.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
 import {
@@ -343,6 +344,84 @@ test(
               assert.equal((await w.send(w.path('fee_note', id))).status, 303);
               await w.work(sender);
               assert.equal(handed.length, 1);
+            },
+          );
+
+          await t.test(
+            'where people sign in, the yes waits for the same person’s passkey, on exactly those terms',
+            async () => {
+              const own = await w.account('Signed', 'signed@here.test');
+              const id = await w.issuedNote(own, 'Signed');
+              const at = w.path('fee_note', id);
+              await pool.query(
+                "INSERT INTO north_star_internal.staff_store_mode(mode) VALUES('pilot') ON CONFLICT DO NOTHING",
+              );
+              await pool.query(
+                "UPDATE north_star_internal.staff_store_mode SET mode='pilot'",
+              );
+              const { sender, handed } = testSender();
+              const signer = await openSigner(connection, pool, w.scope);
+              try {
+                assert.equal((await w.send(at)).status, 303);
+                await w.work(sender);
+                assert.deepEqual(
+                  handed,
+                  [],
+                  'an email went out before it was signed with a passkey',
+                );
+                assert.match(
+                  (await w.page(at)).html,
+                  /Your yes is recorded, and nothing has gone yet/u,
+                );
+                const [email] = await w.outbox(id);
+                assert.ok(
+                  (await signer.kinds()).includes('documentEmail'),
+                  'Decisions does not offer it',
+                );
+                const terms = await signer.review(COMPANY, email!.id);
+                assert.deepEqual(
+                  [terms.to, terms.subject, terms.words, terms.fileDigest],
+                  [email!.to, email!.subject, email!.words, email!.digest],
+                );
+                const other = await openSigner(connection, pool, [
+                  w.scope[0]!,
+                  w.scope[1]!,
+                  randomUUID(),
+                ]);
+                try {
+                  await assert.rejects(
+                    other.review(COMPANY, email!.id),
+                    /decision/u,
+                    'somebody else signs an email this person approved',
+                  );
+                } finally {
+                  await other.close();
+                }
+                await signer.sign(COMPANY, email!.id);
+                await assert.rejects(signer.sign(COMPANY, email!.id));
+                await w.work(sender);
+                await w.work(sender);
+                assert.equal(handed.length, 1);
+                assert.equal(handed[0]!.messageId, email!.id);
+                // Approved again and never signed: replaced by the next yes.
+                assert.equal((await w.send(at)).status, 303);
+                assert.equal((await w.send(at)).status, 303);
+                const [, second, third] = await w.outbox(id);
+                await assert.rejects(signer.review(COMPANY, second!.id));
+                await signer.review(COMPANY, third!.id);
+                await w.move('fee_note', id, 'void');
+                await signer.sign(COMPANY, third!.id);
+                await w.work(sender);
+                assert.equal(handed.length, 1);
+                assert.deepEqual((await w.outbox(id))[2]!.events, [
+                  'stopped:documentStage',
+                ]);
+              } finally {
+                await signer.close();
+                await pool.query(
+                  "UPDATE north_star_internal.staff_store_mode SET mode='demo'",
+                );
+              }
             },
           );
         } finally {

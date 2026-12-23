@@ -458,6 +458,8 @@ export const emailSaidDigest = (
 
 /** What became of one email. */
 export const EMAIL_OUTCOMES = Object.freeze({
+  signature: 'Waiting for your passkey',
+  lapsed: 'Not signed in time, nothing was sent',
   waiting: 'Waiting to be handed over',
   handing: 'Being handed over',
   sent: 'Sent',
@@ -471,6 +473,7 @@ export type EmailOutcome = keyof typeof EMAIL_OUTCOMES;
 export const EMAIL_REASONS: Readonly<Record<string, string>> = Object.freeze({
   noMailService: 'Not sent: no mail service is set up.',
   refusedByService: 'The mail service refused it.',
+  notSigned: 'It was not signed with a passkey.',
   senderChanged:
     'It was approved while another mail service, or none, was set up. Send it again if it should go now.',
   markedSent:
