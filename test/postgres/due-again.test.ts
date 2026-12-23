@@ -302,6 +302,16 @@ test(
           w.press('custom_reading_archive', fresh),
           refusedWith(/Without this reading/u),
         );
+        // Putting one back is asked like writing it.
+        const n = await machine('Put back');
+        await read(n, plusDays(today, -10), '100');
+        const high = await read(n, plusDays(today, -8), '300');
+        const away = await w.press('custom_reading_archive', high);
+        await read(n, plusDays(today, -6), '200');
+        await assert.rejects(
+          w.press('custom_reading_restore', away),
+          refusedWith(/later reading of Hours is lower/u),
+        );
       });
 
       await t.test(
