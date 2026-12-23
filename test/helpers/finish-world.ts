@@ -23,7 +23,10 @@ import {
   partForRecordBooks,
   withBills,
 } from './part-for-record-books.js';
-import { partForRecordWorld } from './part-for-record-world.js';
+import {
+  partForRecordWorld,
+  type PartForRecordWorld,
+} from './part-for-record-world.js';
 
 /**
  * MAKE-STOCK-1: jobs that make something: parts taken from stock at cost, a
@@ -66,8 +69,8 @@ export const finishBase = (application?: unknown): Json =>
     entity: entity(OUTSIDE),
   });
 
-export const finishDesign = (application?: unknown): Json => {
-  const costed = finishBase(application);
+/** The box in Customize, on such a design. */
+export const finishChange = (costed: Json) => {
   const change = draftRecordAdditions(costed, entity(JOB), {
     finishedGoods: {
       label: CHOICE.label,
@@ -76,7 +79,12 @@ export const finishDesign = (application?: unknown): Json => {
     },
   });
   assert.ok(change, 'finished goods are not offered');
-  return changed(costed, change);
+  return change;
+};
+
+export const finishDesign = (application?: unknown): Json => {
+  const costed = finishBase(application);
+  return changed(costed, finishChange(costed));
 };
 
 export type Part = readonly [item: string, needed: string];
@@ -87,7 +95,17 @@ export async function finishWorld(
   pool: Pool,
   authored: Json = finishDesign(),
 ) {
-  const w = await partForRecordWorld(authored, slug, connection, pool);
+  return finishSteps(
+    await partForRecordWorld(authored, slug, connection, pool),
+    pool,
+  );
+}
+
+/** The same steps in a business that is already open. */
+export async function finishSteps<W extends PartForRecordWorld>(
+  w: W,
+  pool: Pool,
+) {
   const b = await partForRecordBooks(w, pool);
   await b.books.enable(IDS.finish);
   await b.books.enable(IDS.undoFinish);
@@ -248,15 +266,19 @@ export async function finishWorld(
   const outside = (job: string, amount: string) =>
     b.issue(OUTSIDE, { item: 'Outside work' }, { job }, amount);
   /** One transaction of the database as the person who works here. */
-  const person = await w.runtime.entry.run(w.manager, (view) =>
-    Promise.resolve([
-      view.tenantId,
-      view.environmentId,
-      view.principalId,
-      view.release.releaseId,
-    ]),
-  );
-  const scoped = async <T>(run: (db: PoolClient) => Promise<T>) => {
+  const asPerson = () =>
+    w.runtime.entry.run(w.manager, (view) =>
+      Promise.resolve([
+        view.tenantId,
+        view.environmentId,
+        view.principalId,
+        view.release.releaseId,
+      ]),
+    );
+  const scoped = async <T>(
+    run: (db: PoolClient, release: string) => Promise<T>,
+  ) => {
+    const person = await asPerson();
     const db = await pool.connect();
     try {
       await db.query('BEGIN');
@@ -264,7 +286,7 @@ export async function finishWorld(
         "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
         person.slice(0, 3),
       );
-      const result = await run(db);
+      const result = await run(db, person[3]!);
       await db.query('COMMIT');
       return result;
     } catch (error) {
@@ -281,13 +303,13 @@ export async function finishWorld(
     document: string,
     line = 0,
   ) =>
-    scoped(async (db) => {
+    scoped(async (db, release) => {
       const { rows } = await db.query<{ id: string }>(
         'SELECT movement_id::text AS id FROM platform.inventory_movement_facts WHERE source_record_id=$1 ORDER BY quantity_delta DESC',
         [document],
       );
       const of = [
-        person[3],
+        release,
         COMPANY,
         entity(OUTSIDE),
         bill,
@@ -308,7 +330,7 @@ export async function finishWorld(
       await db.query(
         'SELECT north_star_internal.stock_cost_add($1,$2,$3,$4,$5,$6,$7,$8)',
         [
-          person[3],
+          release,
           'test:operation.add',
           ...of.slice(1),
           plan.digest,
@@ -330,7 +352,7 @@ export async function finishWorld(
   };
   /** That bill, void: the exact mirror of its entry, as its page writes it. */
   const voidBill = (id: string) =>
-    scoped(async (db) => {
+    scoped(async (db, release) => {
       const { rows } = await db.query<{ entry: string; day: string }>(
         "SELECT entry_id AS entry,accounting_date::text AS day FROM platform.ledger_entries WHERE record_id=$1 AND reason_code='openItem.issue'",
         [id],
@@ -338,7 +360,7 @@ export async function finishWorld(
       await db.query(
         `SELECT north_star_internal.ledger_write_entry($1,$2,'posting',$3,'CAD',NULL,$4,$5)`,
         [
-          person[3],
+          release,
           COMPANY,
           JSON.stringify({ civil: rows[0]!.day }),
           JSON.stringify({

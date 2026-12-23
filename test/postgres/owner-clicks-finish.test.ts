@@ -111,7 +111,7 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
         const added = await saveAndSend(
           o,
           'Finished goods',
-          'Finished goods and Finish undone: new record types and 9 more changes',
+          'Finished goods and Finish undone: new record types and 17 more changes',
         );
         await goLive(added, 'Finished goods', [
           /to put what one "Jobs" made into stock at what it cost/u,

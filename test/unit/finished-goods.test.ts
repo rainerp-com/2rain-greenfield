@@ -20,6 +20,7 @@ import {
   customizationTargets,
   CustomizationPatchSchema,
   DRAFT_CUSTOMIZATION_TOOL,
+  draftLinkedStep,
   draftPatchFromRequest,
   draftRecordAdditions,
   preparePatchForRecording,
@@ -28,7 +29,12 @@ import {
   savedRecordAdditions,
   staffLineReferenceTargets,
 } from '../../packages/customization/src/index.js';
-import { finishBase, finishDesign, IDS } from '../helpers/finish-world.js';
+import {
+  finishBase,
+  finishDesign,
+  FINISHED,
+  IDS,
+} from '../helpers/finish-world.js';
 import {
   changed,
   entity,
@@ -139,6 +145,29 @@ test('MAKE-STOCK-1: a forged binding is refused', () => {
     ['no right to add cost', (g: Json) => (g.addCost = IDS.finish)],
   ] as const)
     assert.equal(forged(edit as never), 'gathers', what);
+});
+
+test('MAKE-STOCK-1: no step list finishes goods beside another posting', () => {
+  // One finish is one entry, confirmed by itself. A move that takes the parts
+  // and finishes in one press would post two: it is not offered as a step, and
+  // the compiler refuses it by rule M8 (linked-step-move.test.ts).
+  const targets =
+    customizationTargets(normalizeApplicationPackage(made) as never)
+      .linkedSteps ?? [];
+  const jobs = targets.find((t) => t.entityId === entity(JOB));
+  assert.ok(jobs, 'jobs list no step at all');
+  for (const id of [IDS.finish, IDS.undoFinish]) {
+    assert.ok(!JSON.stringify(targets).includes(id), `${id} is a step`);
+    assert.throws(
+      () =>
+        draftLinkedStep(targets, {
+          entity: entity(JOB),
+          action: jobs.moves[0]!.action,
+          operation: id,
+        }),
+      /Choose one of the listed steps of Jobs/u,
+    );
+  }
 });
 
 test('MAKE-STOCK-1: the approver reads whose cost it is and which rights it asks', () => {
