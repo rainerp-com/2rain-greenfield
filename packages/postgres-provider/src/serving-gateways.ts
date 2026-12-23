@@ -251,6 +251,8 @@ export function composeServingGateways(
             reviewedInput:
               operationMediation.reviewedInput.bind(operationMediation),
             approvalPool: options.approvalPool,
+            storageTargetHash: async (releaseId) =>
+              (await servingFor(releaseId)).storageTargetHash,
           },
         }),
       },

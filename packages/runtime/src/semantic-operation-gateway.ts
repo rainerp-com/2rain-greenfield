@@ -141,6 +141,7 @@ import {
   type IssuedFacts,
   type LinkedStepRefusal,
   isReviewedLinkedAction,
+  linkableBooking,
   postsWhatItMakes,
   ReviewedLinkedSteps,
   type ReviewedLinkedAction,
@@ -533,6 +534,15 @@ export interface SemanticOperationExecutionRequest {
    * the opening step named, so a trusted entry other than the page makes it. */
   readonly namedFirstMove?: true;
   /**
+   * DELIVER-UNIT-1: the person's own right to the stock operation of a step
+   * whose unit is stock, in the record's company, at this press's epoch.
+   */
+  readonly authorizeLinkedStock?: (
+    stockOperationId: string,
+    company: string,
+    epoch: string,
+  ) => Promise<'allow' | 'deny' | 'epoch'>;
+  /**
    * LINKED-STEP-MOVE (note §3.3): the decision a by-hand press of B's move
    * makes -- boundary and B's move permission in B's company -- accepted only
    * when both ALLOW at `epoch` (A's decision epoch). Gateway-supplied.
@@ -879,6 +889,15 @@ export function moveLinkedStepWhere(
   );
 }
 
+/** DELIVER-UNIT-1: what a hand-over or return step moves in stock, and the
+ * released read a person's own grant opens each named record with. */
+export interface LinkedStepStock extends UnitStockMove {
+  /** The stock operation, whose own right the person needs. */
+  readonly operationId: string;
+  /** The unit's own number, when its item is followed by one. */
+  readonly number?: string;
+}
+
 /** One step's read-only review: what the person sees above the button. */
 export interface LinkedStepReviewLine {
   readonly stepId: string;
@@ -911,6 +930,11 @@ export interface LinkedStepReviewLine {
   readonly returnedBy?: string | null;
   readonly returnedByName?: string | null;
   readonly returnedAt?: string | null;
+  /** DELIVER-UNIT-1: only for a unit that is stock; null when it left before
+   * its role moved stock, so its return moves none. */
+  readonly stock?: LinkedStepStock | null;
+  /** The booking's own code for why it is refused, which has its sentence. */
+  readonly engineCode?: string;
 }
 
 /**
@@ -2012,7 +2036,11 @@ export class SemanticOperationGateway {
       company,
       linkedMoveTargets,
     });
-    let review = await this.#reviewLinkedMoves(view, previewed, company);
+    let review = await this.#reviewLinkedStock(
+      view,
+      await this.#reviewLinkedMoves(view, previewed, company),
+      company,
+    );
     if (denied) return { review, denied };
     const inputOf = (
       told: LinkedStepPreview,
@@ -2247,6 +2275,44 @@ export class SemanticOperationGateway {
       ...(review.order ? { order: review.order } : {}),
       ...(review.needsApproval ? { needsApproval: true as const } : {}),
     };
+  }
+
+  /**
+   * DELIVER-UNIT-1: handing over never comes to mean "may move stock" (ruling
+   * K1, amendment C): the person needs the stock operation's own right too, or
+   * reads that they do not have it, and gets no token.
+   */
+  async #reviewLinkedStock(
+    view: IssuedRequestRuntimeView,
+    review: LinkedStepPreview,
+    company: string,
+  ): Promise<LinkedStepPreview> {
+    let blocked = false;
+    const lines: LinkedStepReviewLine[] = [];
+    for (const line of review.lines) {
+      const may =
+        !line.stock ||
+        (await this.previewTaskEligibility(
+          view,
+          [line.stock.operationId],
+          company,
+        )) === 'eligible';
+      blocked ||= !may;
+      lines.push(
+        may
+          ? line
+          : {
+              ...line,
+              stock: null,
+              outcome: 'permission',
+              engineCode: 'booking.stockNotPermitted',
+            },
+      );
+    }
+    if (!blocked) return review;
+    const { linkedSteps, ...told } = review;
+    void linkedSteps;
+    return { ...told, lines };
   }
 
   /** Amendment 5: the viewer's read of B, as the by-hand read-back's. */
@@ -2633,6 +2699,31 @@ export class SemanticOperationGateway {
     )
       return 'deny';
     return this.#authorizeBoth(view, target, input, company, epoch);
+  }
+
+  /** DELIVER-UNIT-1: only the stock operation a step's own booking names. */
+  async #authorizeLinkedStock(
+    view: IssuedRequestRuntimeView,
+    steps: readonly CompiledLinkedStep[],
+    stockOperationId: string,
+    company: string,
+    epoch: string,
+  ): Promise<'allow' | 'deny' | 'epoch'> {
+    const catalog = readPinnedOperationCatalog(view);
+    return steps.some(
+      ({ operationId }) =>
+        linkableBooking(
+          catalog.find((op) => op.operationId === operationId) as never,
+        )?.stockOperationId === stockOperationId,
+    )
+      ? this.#authorizeUnitStock(
+          view,
+          stockOperationId,
+          { legalEntityId: company },
+          company,
+          epoch,
+        )
+      : 'deny';
   }
 
   /** The boundary and the operation's own permission in one company, accepted
@@ -4436,6 +4527,22 @@ export class SemanticOperationGateway {
             parentGuards: parentGuardsFromCatalog(operationCatalog),
             ...(declaresLinkedStep(definition) && request.confirmationGrant
               ? { confirmationGrant: request.confirmationGrant }
+              : {}),
+            ...(declaresLinkedStep(definition)
+              ? {
+                  authorizeLinkedStock: (
+                    stockOperationId: string,
+                    company: string,
+                    epoch: string,
+                  ) =>
+                    this.#authorizeLinkedStock(
+                      view,
+                      definition.effect.linkedSteps,
+                      stockOperationId,
+                      company,
+                      epoch,
+                    ),
+                }
               : {}),
             ...(declaresLinkedStep(definition) &&
             definition.effect.linkedSteps.some(

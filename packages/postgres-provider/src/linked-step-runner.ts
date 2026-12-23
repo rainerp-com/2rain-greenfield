@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { Pool, PoolClient } from 'pg';
 
 import {
@@ -12,6 +13,7 @@ import {
   type ReviewedLinkedAction,
   type ReviewedStep,
   type ReviewedLinkedMove,
+  type ReviewedLinkedStep,
 } from '../../canonical-model/src/linked-step.js';
 import {
   outcomeActs,
@@ -34,8 +36,23 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
-import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import { stepRequestId } from '../../runtime/src/step-actions.js';
 import { buildBookingCommand } from './booking-capability-executor.js';
+import { CustodyBookingRefused } from './document-stock-custody.js';
+import {
+  postStepStock,
+  readStepStock,
+  reviewedStock,
+  stepStockOperation,
+  StepStockRefused,
+  stockAsReviewed,
+  stockToShow,
+} from './linked-step-stock.js';
+import type { UnitStockRelease } from './unit-stock-transfer.js';
 import { linkedMoveBypassesRule } from './posting-rule-step.js';
 import { RECORD_STILL_HAS } from './record-finish.js';
 import {
@@ -69,6 +86,9 @@ export interface LinkedStepAuthority {
   readonly verify: SemanticOperationMediationAuthority['assertConfirmationGrant'];
   readonly reviewedInput: SemanticOperationMediationAuthority['reviewedInput'];
   readonly approvalPool: Pool;
+  /** DELIVER-UNIT-1: the content hash of a release's storage plan, which the
+   * stock kernel compares with the one the release persisted. */
+  readonly storageTargetHash?: (releaseId: string) => Promise<string>;
 }
 
 /** The channels a person confirms a linked step through (note Q10). */
@@ -831,7 +851,7 @@ async function reviewBookingStep(
   step: CompiledLinkedStep,
   a: StepReviewAt,
 ): Promise<StepReviewed> {
-  const { client, request } = read;
+  const { client, request, storage, withModuleRole } = read;
   const base = reviewBase(step, a.target);
   let state: LinkedStepState;
   try {
@@ -876,6 +896,34 @@ async function reviewBookingStep(
         }
       : {}),
   };
+  // DELIVER-UNIT-1: the unit of this role is stock: what would move with it is
+  // read here, told and bound. Nothing moves where nothing is done.
+  const stockOperation = stepStockOperation(request.view, step);
+  const unitId = line.resourceRecordId;
+  let stock: Awaited<ReturnType<typeof readStepStock>> = null;
+  if (stockOperation && isRunnable(outcome) && outcomeActs(outcome)) {
+    if (!booking || !unitId) return { line: { ...line, outcome: 'refused' } };
+    const target = storage as unknown as StorageTargetPayloadV1;
+    try {
+      stock = await withModuleRole(() =>
+        readStepStock(client, target, request, stockOperation, {
+          company: a.company!,
+          unitId,
+          bookingId: booking.bookingId,
+          revision: booking.revision,
+          phase: outcome === 'return' ? 'back' : 'out',
+        }),
+      );
+    } catch (error) {
+      if (!(error instanceof CustodyBookingRefused)) throw error;
+      return {
+        line: { ...line, outcome: 'refused', engineCode: error.reason },
+      };
+    }
+    const shown = stock && stockToShow(target, stock);
+    if (stock && !shown) return { line: { ...line, outcome: 'refused' } };
+    Object.assign(line, { stock: shown });
+  }
   return {
     line,
     ...(isRunnable(outcome) && booking
@@ -887,6 +935,7 @@ async function reviewBookingStep(
             bookingId: booking.bookingId,
             bookingRevision: booking.revision,
             expect: outcome,
+            ...(stock ? { stock: reviewedStock(stock) } : {}),
           },
         }
       : {}),
@@ -1206,6 +1255,8 @@ export interface PreparedLinkedStep {
   readonly reviewed: ReviewedStep;
   /** handOver / return only: the derived booking request key, grant id and command. */
   readonly requestKey?: string;
+  /** DELIVER-UNIT-1: the derived grant of its stock operation. */
+  readonly stockGrantId?: string;
   readonly grantId?: string;
   readonly command?: Record<string, ImmutableJsonValue>;
 }
@@ -1314,11 +1365,16 @@ export async function prepareLinkedSteps(
       reviewed.targetRecordId,
       reviewed.targetRevision,
     );
+    const stockGrantId = uuidV5(
+      grantId,
+      `${request.idempotencyKey}\u0000${step.stepId}\u0000stock`,
+    );
     if (attempt?.mode === 'rehearsal') {
       steps.push({
         compiled: step,
         reviewed,
         requestKey: keys.requestKey,
+        stockGrantId,
         command,
       });
       continue;
@@ -1345,6 +1401,7 @@ export async function prepareLinkedSteps(
       reviewed,
       requestKey: keys.requestKey,
       grantId: keys.grantId,
+      stockGrantId,
       command,
     });
   }
@@ -1766,6 +1823,113 @@ export async function checkReviewedRevisions(
   }
 }
 
+/** DELIVER-UNIT-1: what the interpreter hands the runner for a unit that is
+ * stock. */
+export interface LinkedStockHooks {
+  readonly release: UnitStockRelease;
+  /** A policy decision on this write's connection (`LinkedMoveHooks`). */
+  readonly onWriteClient: LinkedMoveHooks['onWriteClient'];
+  /** The correlation of the press, which its stock carries too. */
+  readonly correlationId: string;
+}
+
+/**
+ * DELIVER-UNIT-1: the hand-over or return of a unit that is stock, through the
+ * posting kernel, which applies the booking itself. False: this step moves no
+ * stock, and the booking engine is called alone. What moves is read again under
+ * the stock locks and compared with what the person read; the right to move
+ * stock is the pressing person's own, asked at this press's policy epoch, which
+ * the kernel then locks and compares.
+ */
+async function runStepStock(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  prepared: PreparedLinkedStep,
+  reviewed: ReviewedLinkedStep,
+  human: string,
+  company: string,
+  unitId: string | null,
+  actor: TrustedActorEnvelope,
+  policyVersion: string,
+  withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+  hooks: LinkedStockHooks | null,
+): Promise<boolean> {
+  const { compiled: step } = prepared;
+  const operation = stepStockOperation(request.view, step);
+  const refuse = (
+    reason: LinkedStepRefusal,
+    code: string | null,
+    message?: string | null,
+  ) =>
+    new LinkedStepRefusalError(reason, step.stepId, code, {
+      operationId: step.operationId,
+      ...(message ? { message } : {}),
+    });
+  if (!operation) {
+    if (reviewed.stock) throw refuse('stale', 'booking.stockReviewChanged');
+    return false;
+  }
+  if (!hooks || !unitId || !prepared.requestKey || !prepared.stockGrantId)
+    throw refuse('refused', 'booking.stockTransferRequired');
+  let now: Awaited<ReturnType<typeof readStepStock>>;
+  try {
+    now = await withModuleRole(() =>
+      readStepStock(client, hooks.release.storage, request, operation, {
+        company,
+        unitId,
+        bookingId: reviewed.bookingId,
+        revision: reviewed.bookingRevision,
+        phase: reviewed.expect === 'return' ? 'back' : 'out',
+      }),
+    );
+  } catch (error) {
+    if (!(error instanceof CustodyBookingRefused)) throw error;
+    throw refuse('refused', error.reason);
+  }
+  if (!stockAsReviewed(now, reviewed.stock))
+    throw refuse('stale', 'booking.stockReviewChanged');
+  // A Return of a unit that left before its role moved stock.
+  if (!now) return false;
+  const authorize = request.authorizeLinkedStock;
+  const decision = authorize
+    ? await hooks.onWriteClient(() =>
+        authorize(operation, company, policyVersion),
+      )
+    : 'deny';
+  if (decision === 'epoch') throw refuse('tryAgain', 'booking.tryAgain');
+  if (decision !== 'allow')
+    throw refuse('permission', 'booking.stockNotPermitted');
+  const requestId = stepRequestId(request.idempotencyKey, step.stepId);
+  try {
+    await postStepStock(hooks.release, now, request, {
+      host: { client, requestId, correlationId: hooks.correlationId },
+      human,
+      grantId: prepared.stockGrantId,
+      requestKey: prepared.requestKey,
+      operationId: step.operationId,
+      command: prepared.command!,
+      actor,
+      bookingActor: {
+        ...actor.actor,
+        ...(prepared.grantId === undefined
+          ? {}
+          : { approvalGrantId: prepared.grantId }),
+        requestId,
+        channel: request.channel,
+        policyVersion,
+      },
+      policyVersion,
+      evaluatorVersion: SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
+    });
+  } catch (error) {
+    if (!(error instanceof StepStockRefused)) throw error;
+    throw error.reason
+      ? refuse(refusalForEngineCode(error.reason), error.reason)
+      : refuse('rule', null, error.sentence);
+  }
+  return true;
+}
+
 /**
  * In A's transaction, after the module-role scope has closed (note §3.4, A3):
  * A's UPDATE and its occurrence are written; B is re-derived from A's stored
@@ -1783,6 +1947,9 @@ export async function runLinkedSteps(
   actor: TrustedActorEnvelope,
   policyVersion: string,
   withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+  /** DELIVER-UNIT-1: how the stock of a unit that is stock is posted; null
+   * where this runtime posts none (then such a step is refused). */
+  stock: LinkedStockHooks | null = null,
 ): Promise<readonly LinkedStepRun[]> {
   const runs: LinkedStepRun[] = [];
   const recordId = (request.input as { recordId: string }).recordId;
@@ -1850,7 +2017,22 @@ export async function runLinkedSteps(
     if (!state.mayHandOver)
       throw new LinkedStepRefusalError('permission', step.stepId);
     // The step calls the engine (hand-over, return); the others record only.
-    if (outcomeActs(reviewed.expect)) {
+    const stocked =
+      outcomeActs(reviewed.expect) &&
+      (await runStepStock(
+        client,
+        request,
+        prepared,
+        reviewed,
+        plan.human,
+        movedCompany,
+        state.live?.resourceId ?? null,
+        actor,
+        policyVersion,
+        withModuleRole,
+        stock,
+      ));
+    if (!stocked && outcomeActs(reviewed.expect)) {
       let answer: { refused?: string };
       try {
         const response = await client.query<{ result: { refused?: string } }>(

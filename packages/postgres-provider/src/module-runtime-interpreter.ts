@@ -517,6 +517,10 @@ import {
   type LinkedStepRun,
 } from './linked-step-runner.js';
 import {
+  stepStockIdentities,
+  stepStockOperation,
+} from './linked-step-stock.js';
+import {
   isReviewedLinkedAction,
   postsWhatItMakes,
   isReviewedLinkedMove,
@@ -2667,6 +2671,16 @@ export class PostgresModuleRuntimeInterpreter
           recordWriterAttempt(this.pool, request.context),
         )
       : null;
+    // DELIVER-UNIT-1: what the stock kernel compares its release with, asked
+    // before the transaction, and only when a step's unit is stock.
+    const stockHash =
+      linkedPlan?.steps.some(
+        ({ compiled }) => stepStockOperation(request.view, compiled) !== null,
+      ) && this.#linkedSteps?.storageTargetHash
+        ? await this.#linkedSteps.storageTargetHash(
+            request.view.release.releaseId,
+          )
+        : null;
     // STEPS-1 (c): the gateway runs the engine actions in the transaction of
     // the whole list. Without one they would be left out in silence.
     const ownAttempt = recordWriterAttempt(this.pool, request.context);
@@ -3495,6 +3509,22 @@ export class PostgresModuleRuntimeInterpreter
                     actor,
                     policyVersion,
                     underModule,
+                    stockHash === null
+                      ? null
+                      : {
+                          release: {
+                            pool: this.pool,
+                            approvalPool: this.#linkedSteps!.approvalPool,
+                            releaseId: request.view.release.releaseId,
+                            releaseContentHash:
+                              request.view.release.contentHash,
+                            storage: currentStorage,
+                            storageTargetContentHash: stockHash,
+                            currentInstant: () => new Date().toISOString(),
+                          },
+                          onWriteClient: hooks.onWriteClient,
+                          correlationId: parent.correlationId,
+                        },
                   )),
                 );
             linkedCommands = moves.flatMap((move) =>
@@ -3897,8 +3927,21 @@ export class PostgresModuleRuntimeInterpreter
     >[],
   ): Promise<void> {
     const storage = await this.#loadPinnedStorageTarget(client, request);
-    await withModuleRuntimeRole(client, () =>
-      lineStockHoldIdentities(
+    await withModuleRuntimeRole(client, async () => {
+      // DELIVER-UNIT-1: and the stock of each unit the list hands over or takes
+      // back, which its posting locks before anything else by hand.
+      const own = steps.some(({ reviewed }) => 'stock' in reviewed)
+        ? await readActionTarget(
+            client,
+            storage,
+            {
+              stepId: steps[0]!.compiled.stepId,
+              targetEntityId: request.definition.effect.entity.targetId,
+            },
+            recordId,
+          )
+        : null;
+      return lineStockHoldIdentities(
         client,
         storage,
         request.view.projections.operation.payload,
@@ -3930,8 +3973,11 @@ export class PostgresModuleRuntimeInterpreter
               ]
             : [],
         ),
-      ),
-    );
+        own?.company
+          ? stepStockIdentities(request.context, own.company, steps)
+          : [],
+      );
+    });
   }
 
   /**

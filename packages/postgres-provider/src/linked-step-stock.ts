@@ -1,0 +1,306 @@
+/**
+ * DELIVER-UNIT-1: the stock half of a linked step that hands over or takes back
+ * a unit that is stock. The unit is the booking's, never the pressed record's;
+ * the kernel (`postUnitTransfer`) applies the booking and writes the movements,
+ * as the booking's own button has it do, inside the pressed record's
+ * transaction. This file reads what moves, compares it with what the person
+ * reviewed, and says a refusal in words.
+ */
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import type { PoolClient } from 'pg';
+
+import {
+  linkableBooking,
+  type CompiledLinkedStep,
+  type ReviewedLinkedStep,
+} from '../../canonical-model/src/linked-step.js';
+import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
+import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  type LinkedStepPreviewRequest,
+  type LinkedStepStock,
+  type SemanticOperationExecutionRequest,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  custodyBinding,
+  readCustodyImage,
+  type CustodyBinding,
+  type CustodyImage,
+  type CustodySubject,
+} from './document-stock-custody.js';
+import { InventoryPostingError } from './inventory-posting-error.js';
+import type { ScopedStockIdentityV1 } from './stock-serializer.js';
+import {
+  attestedUnitTransfer,
+  stockTransactionEntity,
+  unitStockKernel,
+  unitStockLeg,
+  unitStockRefusal,
+  unitStockSubject,
+  type UnitStockRelease,
+  type UnitTransferHost,
+} from './unit-stock-transfer.js';
+
+type View = LinkedStepPreviewRequest['view'];
+type ReviewedStock = NonNullable<ReviewedLinkedStep['stock']>;
+
+/** The stock operation this step's unit moves with, or null: from the pinned
+ * release, so a review that says nothing of stock is caught. */
+export function stepStockOperation(
+  view: View,
+  step: Pick<CompiledLinkedStep, 'operationId'>,
+): string | null {
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(({ operationId }) => operationId === step.operationId);
+  return (
+    (operation && linkableBooking(operation as never)?.stockOperationId) ?? null
+  );
+}
+
+export interface StepStock {
+  readonly binding: CustodyBinding;
+  readonly subject: CustodySubject;
+  readonly image: CustodyImage;
+}
+
+/**
+ * What the step moves now: the unit that booking has, its item, both places
+ * and its own number. Null: a Return of a unit that left before its role moved
+ * stock. Raises the booking's own codes for a unit that says too little
+ * (`CustodyBookingRefused`). Under the module role.
+ */
+export async function readStepStock(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: Pick<LinkedStepPreviewRequest, 'context'>,
+  stockOperationId: string,
+  booked: {
+    readonly company: string;
+    readonly unitId: string;
+    readonly bookingId: string;
+    readonly revision: number;
+    readonly phase: 'out' | 'back';
+  },
+): Promise<StepStock | null> {
+  const transaction = stockTransactionEntity(storage);
+  if (!transaction) throw new Error('This release stores no stock.');
+  const binding = custodyBinding(storage, stockOperationId);
+  const { company, unitId, bookingId, revision, phase } = booked;
+  const subject = unitStockSubject(binding, transaction, {
+    company,
+    unitId,
+    bookingId,
+    phase,
+    // The step records the moment of the confirmation, as its hand-over does.
+    effectiveAt: null,
+    leg:
+      phase === 'out'
+        ? null
+        : ((await unitStockLeg(
+            client,
+            request.context,
+            binding,
+            transaction,
+            company,
+            bookingId,
+            revision,
+          )) ?? null),
+  });
+  const image = await readCustodyImage(
+    client,
+    request.context,
+    binding,
+    subject,
+  );
+  return image && { binding, subject, image };
+}
+
+/** What the reviewed token binds of it. */
+export const reviewedStock = ({
+  subject,
+  image,
+}: StepStock): ReviewedStock => ({
+  unitId: subject.unitId,
+  itemId: image.line.itemId,
+  fromLocationId: image.line.fromLocationId,
+  toLocationId: image.line.toLocationId,
+  ...(image.line.trackingNumber !== undefined
+    ? { number: image.line.trackingNumber }
+    : {}),
+});
+
+/** Is what moves now what the person read? */
+export const stockAsReviewed = (
+  now: StepStock | null,
+  read: ReviewedStock | undefined,
+): boolean => {
+  if (!now || !read) return !now && !read;
+  const mine = reviewedStock(now);
+  return (
+    mine.unitId === read.unitId &&
+    mine.itemId === read.itemId &&
+    mine.fromLocationId === read.fromLocationId &&
+    mine.toLocationId === read.toLocationId &&
+    mine.number === read.number
+  );
+};
+
+/** What the page names, each under the person's own read of it. */
+export function stockToShow(
+  storage: StorageTargetPayloadV1,
+  { binding, image: { line } }: StepStock,
+): LinkedStepStock | null {
+  const reads = storage.documentStock?.operations.find(
+    ({ operationId }) => operationId === binding.operationId,
+  )?.reads;
+  const named = (entityId: string, recordId: string) => {
+    const queryId = reads?.find((read) => read.entityId === entityId)?.queryId;
+    return queryId ? { entityId, queryId, recordId } : null;
+  };
+  const item = named(binding.item.entity.entityId, line.itemId);
+  const from = named(binding.location.entity.entityId, line.fromLocationId);
+  const to = named(binding.outLocation.entity.entityId, line.toLocationId);
+  return item && from && to
+    ? {
+        operationId: binding.operationId,
+        quantity: line.quantity,
+        unit: line.unitId,
+        item,
+        from,
+        to,
+        ...(line.trackingNumber !== undefined
+          ? { number: line.trackingNumber }
+          : {}),
+      }
+    : null;
+}
+
+/**
+ * The stock of every unit the list moves, for the one sorted lock plan the
+ * press takes before any row (ruling K1; `#lockListStock`). By what the person
+ * reviewed: a step whose stock differs by then is refused before it posts.
+ */
+export const stepStockIdentities = (
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  company: string,
+  steps: readonly { readonly reviewed: object }[],
+): readonly ScopedStockIdentityV1[] =>
+  steps.flatMap(({ reviewed }) => {
+    const stock = (reviewed as { readonly stock?: ReviewedStock }).stock;
+    return stock
+      ? [stock.fromLocationId, stock.toLocationId].map((locationId) => ({
+          tenantId: scope.tenantId.toLowerCase(),
+          environmentId: scope.environmentId.toLowerCase(),
+          legalEntityId: company.toLowerCase(),
+          itemId: stock.itemId.toLowerCase(),
+          locationId: locationId.toLowerCase(),
+        }))
+      : [];
+  });
+
+/** A refusal of the stock half: its code, or its own sentence. */
+export class StepStockRefused extends Error {
+  override readonly name = 'StepStockRefused';
+  constructor(
+    readonly reason: string | null,
+    /** Set where the booking's codes have no words for it. */
+    readonly sentence: string | null,
+    cause: unknown,
+  ) {
+    super(reason ?? sentence ?? 'stock', { cause });
+  }
+}
+
+const NOT_THERE: Readonly<Record<'out' | 'back', string>> = {
+  out: 'This unit is not in stock at the place it should leave from, so nothing was done. Move its stock there, or correct where the unit is kept, then try again.',
+  back: 'This unit is not in stock at the place it is out at, so nothing was done. Move its stock back there first, then try again.',
+};
+
+/** Posts one step's transfer with its booking, on the press's connection. */
+export async function postStepStock(
+  release: UnitStockRelease,
+  { binding, subject, image }: StepStock,
+  request: Pick<
+    SemanticOperationExecutionRequest,
+    'view' | 'context' | 'channel'
+  >,
+  press: {
+    readonly host: UnitTransferHost;
+    readonly human: string;
+    readonly grantId: string;
+    readonly requestKey: string;
+    readonly operationId: string;
+    readonly command: Readonly<Record<string, ImmutableJsonValue>>;
+    readonly actor: TrustedActorEnvelope;
+    /** The booking engine's own copy of the actor, with its grant. */
+    readonly bookingActor: Readonly<Record<string, unknown>>;
+    readonly policyVersion: string;
+    readonly evaluatorVersion: string;
+  },
+): Promise<void> {
+  const { client } = press.host;
+  const { rows } = await client.query<{ wait: string; action: string }>(
+    `SELECT current_setting('lock_timeout') AS wait,
+            coalesce(current_setting('north_star.creation_action',true),'') AS action`,
+  );
+  try {
+    await unitStockKernel(release, binding).postUnitTransfer(
+      request.context,
+      press.actor,
+      await attestedUnitTransfer(
+        release,
+        binding,
+        { subject, image },
+        {
+          context: request.context,
+          view: request.view,
+          channel: request.channel,
+          human: press.human,
+          grantId: press.grantId,
+          requestKey: press.requestKey,
+          booking: {
+            operationId: press.operationId,
+            command: press.command,
+            actor: press.bookingActor,
+          },
+          authorization: {
+            decision: 'ALLOW',
+            evaluatorVersion: press.evaluatorVersion,
+            policyVersion: press.policyVersion,
+          },
+        },
+      ),
+      press.host,
+    );
+  } catch (error) {
+    // The whole press goes back with it, so nothing is put right here.
+    const reason = unitStockRefusal(error, false);
+    if (reason) throw new StepStockRefused(reason, null, error);
+    if (error instanceof InventoryPostingError)
+      switch (error.code) {
+        case 'INVENTORY_STOCK_NEGATIVE':
+          throw new StepStockRefused(null, NOT_THERE[subject.phase], error);
+        case 'FULFILLMENT_RESERVATION_SHORTAGE':
+          throw new StepStockRefused(
+            null,
+            `This unit cannot be ${subject.phase === 'out' ? 'handed over' : 'returned'} yet: its stock there is reserved for an order. Nothing was moved. Release that reservation first, then try again.`,
+            error,
+          );
+        case 'INVENTORY_FORWARD_DATE_REFUSED':
+          throw new StepStockRefused('booking.tryAgain', null, error);
+        default:
+          if (error.details.reason === 'beforeBooks')
+            throw new StepStockRefused('booking.beforeBooksStart', null, error);
+      }
+    throw error;
+  }
+  // What the press writes after this is its own again.
+  await client.query(
+    `SELECT set_config('lock_timeout',$1,true),
+            set_config('north_star.creation_action',$2,true),
+            set_config('north_star.request_id',$3,true)`,
+    [rows[0]!.wait, rows[0]!.action, request.context.requestId],
+  );
+}

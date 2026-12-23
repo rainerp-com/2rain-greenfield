@@ -873,8 +873,10 @@ export async function lineStockHoldIdentities(
     readonly takeOperationId: string;
     readonly hostId: string;
   }[] = [],
+  /** DELIVER-UNIT-1: the stock of the units its steps move, in the same plan. */
+  units: readonly ScopedStockIdentityV1[] = [],
 ): Promise<void> {
-  const identities: ScopedStockIdentityV1[] = [];
+  const identities: ScopedStockIdentityV1[] = [...units];
   for (const write of writes) {
     // PART-FOR-JOB-1: a line that can hold less after its write.
     if (

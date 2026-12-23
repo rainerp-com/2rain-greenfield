@@ -46,6 +46,7 @@ import {
   type CustodyPhase,
   type CustodySubject,
 } from './document-stock-custody.js';
+import type { UnitTransferHost } from './unit-stock-transfer.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import {
@@ -1373,12 +1374,22 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actor: TrustedActorEnvelope,
     request: UnitTransferRequest,
+    /**
+     * DELIVER-UNIT-1: a linked step's transaction, which its caller opened,
+     * commits and rolls back. The caller locked this stock before any row.
+     */
+    host?: UnitTransferHost,
   ): Promise<InventoryPostingResultV1 & { booking: CustodyBookingResult }> {
     const posted = await this.#post(
       context,
       actor,
       request,
       this.#unitPosting(request),
+      undefined,
+      host && {
+        client: host.client,
+        as: { requestId: host.requestId, correlationId: host.correlationId },
+      },
     );
     return posted.booking
       ? { ...posted, booking: posted.booking }
@@ -1438,8 +1449,8 @@ export class PostgresInventoryPostingService {
         await this.#post(context, actor, back, postings[1]!, undefined, {
           client,
           identities,
-          after: {
-            booking,
+          booking,
+          as: {
             requestId: back.idempotencyKey,
             correlationId: posted.trust.correlationId,
           },
@@ -1925,18 +1936,18 @@ export class PostgresInventoryPostingService {
     approval?: LegacyStockApproval,
     /**
      * UNIT-EXCHANGE-1: a transaction the caller opened, commits and rolls back,
-     * and the stock it locks. `after`: the posting before this one of the same
-     * action. Its booking event is applied already, and one outbox batch names
-     * what one request created (0070), so this one is a request of its own, as
-     * each row of a record writer is, under the same correlation.
+     * and the stock it locks. `booking`: the event the posting before this one
+     * of the same action applied. `as`: one outbox batch names what one request
+     * created (0070), so this one is a request of its own, as each row of a
+     * record writer is, under the same correlation.
      * MERGE-RECORDS-1: what is carried on after a return joins the return's
      * transaction, and locks its own stock.
      */
     joined?: {
       readonly client: PoolClient;
       readonly identities?: readonly ReturnType<typeof stockIdentity>[];
-      readonly after?: {
-        readonly booking: CustodyBookingResult;
+      readonly booking?: CustodyBookingResult;
+      readonly as?: {
         readonly requestId: string;
         readonly correlationId: string;
       };
@@ -2026,10 +2037,10 @@ export class PostgresInventoryPostingService {
             : [];
         }),
       ]);
-      if (joined?.after)
+      if (joined?.as)
         await client.query(
           "SELECT set_config('north_star.request_id',$1,true)",
-          [joined.after.requestId],
+          [joined.as.requestId],
         );
       await acquirePostingRequestKeyLock(
         client,
@@ -2179,7 +2190,7 @@ export class PostgresInventoryPostingService {
         // Ruling K1, amendment A: the booking engine runs BEFORE the kernel
         // takes the policy epoch or any module row, so its own order (diary,
         // then owner and unit rows) is the only order anyone takes them in.
-        booking = joined?.after?.booking ?? (await applyUnitBooking(client, u));
+        booking = joined?.booking ?? (await applyUnitBooking(client, u));
         await lockReviewedStockPolicy(
           client,
           context,
@@ -3130,7 +3141,7 @@ export class PostgresInventoryPostingService {
       await resetModuleRole(client);
       const ids = {
         ...mintEvidenceIds(this.mintUuid),
-        ...(joined?.after && { correlationId: joined.after.correlationId }),
+        ...(joined?.as && { correlationId: joined.as.correlationId }),
       };
       const resultWithoutTrust = {
         capabilityId: this.registration.capabilityId,
@@ -3219,9 +3230,7 @@ export class PostgresInventoryPostingService {
       }
       const trust = await persistAcceptedEvidence(
         client,
-        joined?.after
-          ? { ...context, requestId: joined.after.requestId }
-          : context,
+        joined?.as ? { ...context, requestId: joined.as.requestId } : context,
         actorEnvelope.actor,
         posting,
         this.registration,
