@@ -770,7 +770,7 @@ export interface LinkedActionReviewLine {
   readonly refusal?: unknown;
 }
 
-/** STEPS-1 (c): a draft an action step made, inside the list's transaction. */
+/** STEPS-1 (c): a draft an action step made, read while the list runs. */
 export interface StepDraft {
   readonly stepId: string;
   /** The record type it made, or added lines to; null: it drafts nothing. */
@@ -2391,7 +2391,7 @@ export class SemanticOperationGateway {
     invocation: TrustedSemanticOperationInvocation,
   ): Promise<SemanticOperationResultEnvelope> {
     assertRequestRuntimeView(view);
-    // STEPS-1 (c): a list with an engine action is one transaction around the
+    // STEPS-1 (c): a list with an engine action is one commit around the
     // ordinary door of each.
     const listed = this.#actionListOf(view, requestInput);
     return listed
@@ -2416,7 +2416,14 @@ export class SemanticOperationGateway {
 
   /** The pinned move this request presses, when its list has an action. */
   #actionListOf(view: IssuedRequestRuntimeView, requestInput: unknown) {
-    const definition = readPinnedOperationCatalog(view).find(
+    let catalog: readonly RegisteredOperationDefinition[];
+    try {
+      catalog = readPinnedOperationCatalog(view);
+    } catch {
+      // A malformed catalog is refused by the ordinary door, after its policy.
+      return null;
+    }
+    const definition = catalog.find(
       (op) =>
         isRecord(requestInput) && op.operationId === requestInput.operationId,
     );

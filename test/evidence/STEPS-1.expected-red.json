@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "packet": "STEPS-1",
+  "entries": [
+    {
+      "name": "steps-refusal-not-passed-over",
+      "claim": "A step that refuses undoes every step before it, unless the owner marked that very step. The mutant passes over the refusal of any step; the visit is then sent out and the delivery completed without the job.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      if (mayPass && passes(reason)) {\n",
+      "replacement": "      if (passes(reason)) {\n        if (!mayPass) return undone(reason);\n",
+      "test": {
+        "files": ["test/postgres/step-list.test.ts"],
+        "namePattern": "^(?:L2: the third step refuses, so nothing happened, and its rule speaks)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-list.test.ts",
+          "name": "L2: the third step refuses, so nothing happened, and its rule speaks",
+          "expected": "a refused list left a step done"
+        }
+      ]
+    },
+    {
+      "name": "steps-one-lock-order",
+      "claim": "A list takes all its locks in one order before it writes. The mutant takes none first; the list then holds the visit while it waits for the job, and a list in the opposite order holds the job and waits for the visit.",
+      "file": "packages/postgres-provider/src/step-locks.ts",
+      "original": "  for (const { entityId, recordId } of ordered.rows)\n",
+      "replacement": "  for (const { entityId, recordId } of ordered.rows.slice(0, 0))\n",
+      "test": {
+        "files": ["test/postgres/step-list.test.ts"],
+        "namePattern": "^(?:L4: the locks of a list are taken in one order, whatever the owner’s order)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-list.test.ts",
+          "name": "L4: the locks of a list are taken in one order, whatever the owner’s order",
+          "expected": "the list held the visit while it waited for the job"
+        }
+      ]
+    },
+    {
+      "name": "steps-approval-binds-the-list",
+      "claim": "An approval covers the whole list, in order. The mutant binds the first step only; an approval given while the action did one step then runs two.",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "      ...(steps.length ? { linkedSteps: steps } : {}),\n",
+      "replacement": "      ...(steps.length ? { linkedSteps: steps.slice(0, 1) } : {}),\n",
+      "test": {
+        "files": ["test/postgres/step-list.test.ts"],
+        "namePattern": "^(?:L6: an approval given for another list runs nothing; one for this list runs all of it, and a refused list keeps it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-list.test.ts",
+          "name": "L6: an approval given for another list runs nothing; one for this list runs all of it, and a refused list keeps it",
+          "expected": "an approval for one step ran two"
+        }
+      ]
+    },
+    {
+      "name": "steps-missing-right-never-passed",
+      "claim": "A step that may stay undone is passed over for the other record’s own rules only. The mutant passes over a missing right too; the check is then completed by a person who may not start the job.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (decision === 'deny') throw refuse('permission');\n",
+      "replacement": "  if (decision === 'deny') {\n    if (step.whenRefused) return undone('permission');\n    throw refuse('permission');\n  }\n",
+      "test": {
+        "files": ["test/postgres/step-list.test.ts"],
+        "namePattern": "^(?:L8: without the right to one step nothing happens, also when that step may stay undone)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-list.test.ts",
+          "name": "L8: without the right to one step nothing happens, also when that step may stay undone",
+          "expected": "a missing right was passed over"
+        }
+      ]
+    },
+    {
+      "name": "steps-older-runtime-refuses",
+      "claim": "A runtime that reads one step only refuses a design with a list; it would drop the rest in silence.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "    declared.push(LINKED_STEP_LIST_OPERATION_READER);\n",
+      "replacement": "    declared.push(LINKED_STEP_OPERATION_READER);\n",
+      "test": {
+        "files": ["test/unit/step-list.test.ts"],
+        "namePattern": "^(?:a list keeps the owner’s order, its first step keeps its ID, and rides rung 186)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-list.test.ts",
+          "name": "a list keeps the owner’s order, its first step keeps its ID, and rides rung 186",
+          "expected": "an older runtime would read a design with a list"
+        }
+      ]
+    },
+    {
+      "name": "step-actions-draft-as-shown",
+      "claim": "What is drafted is what the person read before the yes. The mutant does not compare; a line raised after the review then puts five on the slip where two were shown.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "            else if (draft.digest !== told.shown)\n",
+      "replacement": "            else if (draft.digest === told.stepId)\n",
+      "test": {
+        "files": ["test/postgres/step-actions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S3: a draft that would come out another way than the person read is not made",
+          "expected": "the slip took what nobody was shown"
+        }
+      ]
+    },
+    {
+      "name": "step-actions-refusal-undoes-all",
+      "claim": "An engine action that refuses, or that the person may not do, undoes the action and every step. The mutant goes on; the job then moves and a follow-up stands without its slip, and a slip without its follow-up.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "            } catch (error) {\n              throw new StepActionRefusal(\n",
+      "replacement": "            } catch (error) {\n              if (!rehearse) continue;\n              throw new StepActionRefusal(\n",
+      "test": {
+        "files": ["test/postgres/step-actions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S2: the last step refuses, so there is no slip and the job has not moved; the review says it before the yes",
+          "expected": "the action went on without its last step"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S7: without the right to one step nothing happens, and the review says so",
+          "expected": "the action went on without the right to one step"
+        }
+      ]
+    },
+    {
+      "name": "step-actions-same-request-once",
+      "claim": "The same request sent twice drafts once: each step runs under a key made from the request. The mutant gives each step a new key; one request then makes two records.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "            const requestKey = attemptIdOf([\n              request.idempotencyKey,\n              step.stepId,\n            ]);\n",
+      "replacement": "            const requestKey = randomUUID();\n",
+      "test": {
+        "files": ["test/postgres/step-actions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S8: the same request sent twice makes one record, where the button would make one at each press",
+          "expected": "one request made two records"
+        }
+      ]
+    },
+    {
+      "name": "step-actions-review-leaves-nothing",
+      "claim": "The review runs the list and undoes it. The mutant commits it; pressing the action then makes the slip before anybody said yes.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "  return runRecordWriterAttempt(\n    'rehearsal',\n    pool,\n    context,\n    attemptId,\n    () => work(),\n",
+      "replacement": "  return runRecordWriterAttempt(\n    'commit',\n    pool,\n    context,\n    attemptId,\n    () => work(),\n",
+      "test": {
+        "files": ["test/postgres/step-actions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S1: the review shows both drafts and leaves nothing; one yes makes the slip and the follow-up, and the same request again makes none",
+          "expected": "the review made a slip"
+        }
+      ]
+    }
+  ]
+}
