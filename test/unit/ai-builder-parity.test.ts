@@ -27,6 +27,11 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import {
+  logicBlockForm,
+  logicBlockFromForm,
+} from '../../packages/customization/src/logic-block-draft.js';
+import { RENTAL_CHARGE } from '../helpers/logic-block-fixture.js';
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
@@ -1316,11 +1321,20 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     status: { exception: true },
   },
   'screen saveListView': { kind: 'saveListView', status: { member: true } },
-  // SANDBOXED-LOGIC-1: the calculation form and the drafter both emit the
-  // `saveLogicBlock` member itself (its bytes: test/unit/logic-block.test.ts).
+  // SANDBOXED-LOGIC-1: the calculation form and the drafter emit the same
+  // bytes. COMPANY-RULES-1: both through the calculation's schema, which knows
+  // no company rule, so the drafter's input is not the member's own schema.
   'screen saveLogicBlock': {
     kind: 'saveLogicBlock',
-    status: { member: true },
+    status: {
+      measured: async () => ({
+        builder: logicBlockFromForm(logicBlockForm(RENTAL_CHARGE)),
+        ai: await aiPatch(linkFixture.targets, 'saveLogicBlock', {
+          kind: 'saveLogicBlock',
+          block: RENTAL_CHARGE,
+        }),
+      }),
+    },
   },
   'screen setTimeClockRules': {
     kind: 'setTimeClockRules',
@@ -1603,12 +1617,14 @@ test('every change kind is in the matrix, a no-builder kind, or a frozen excepti
   assert.deepEqual(missing, []);
 });
 
-test('the six drafter exceptions are frozen, and the matrix exceptions are among them', () => {
+test('the seven drafter exceptions are frozen, and the matrix exceptions are among them', () => {
   assert.deepEqual(Object.keys(DRAFTER_EXCEPTIONS).sort(), [
     'addTimeEntries',
     'addWorkLog',
     'declareItemFlow',
     'declareOpenItemCarryIn',
+    // COMPANY-RULES-1: until slice 4 the platform team takes a rule off.
+    'removeCompanyRule',
     'retireSignatureSlot',
     'setTimeClockRules',
   ]);
