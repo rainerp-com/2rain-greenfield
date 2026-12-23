@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Lane 2026-12-23, `packet/READ-RIGHT-1` from `origin/packet/ONE-DOOR-1` `d391197d1`; `packet/BATCH-260` `6164924a7` merged. Critical by subject (rights to read, approvals). No migration, permission, grant, change kind, dependency or reader rung (182 not used: no compiled byte changes). Shard numbers provisional.
+Lane 2026-12-23, `packet/READ-RIGHT-1` from `origin/packet/ONE-DOOR-1` `d391197d1`; `packet/BATCH-260` `ac019821d` merged. Critical by subject (rights to read, approvals). No migration, permission, grant, change kind, dependency or reader rung (182 not used: no compiled byte changes). Shard numbers provisional.
 
 ## Start (what exists, what is missing, the slice)
 - `record-read-state.ts` asked an approver's read of the action's own read-back, else of the FIRST single-record query of the type. A calendar of booked units gives a type a second one, `<type>_booking_detail`, which asks the bookings right and stands first in the compiled catalog.
@@ -55,10 +55,13 @@ Left, and why (the list above is changed to the one function):
 - `read-right-never-guessed`: the first query where there is no answer → unit.
 - `read-right-stored-release-opens`: one compiler pick put back → the live release refuses to open. (Replaces `read-right-ledger-read`, whose claim was the defect.)
 - `read-right-role-names-readable`: the author's read not asked → the type is named to them.
-- Older: `form-only-readable-types` (APPROVAL-FORM-2) red again on the joined tree; `rc2-invoice-permission` (RUNNING-CHARGE-2) before the review, running again.
+- Older: red again on the joined tree: `form-only-readable-types` (APPROVAL-FORM-2), `rc2-invoice-permission` (RUNNING-CHARGE-2).
 
 ## Gates
-Running on the joined tree; results follow in the last commit.
+- typecheck, the production build, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (5750 entries): clean.
+- PostgreSQL 16 through `fake-docker.sh`, Node 22.22.2, run on the merge of `6164924a7` (only two test files of the batch are newer): `approver-reads` 3/3, `staff-approval-draft` 1/1, `approved-linked-step` 8/8, `named-approver` 6/6, `by-name-narrows-holders` 1/1, `purchase-approvals` 1/1, `linked-move-approval` 7/7, `x30-approval-block` 30/30, `approval-composes` 11/11, `charge-so-far` 8/8, `ready-to-bill` 10/10, `workflow-record-created-approval` 1/1, `shared-names` 9/9, `merge-records` 15/15, `merge-owed` 5/5, `supplier-credit` 14/14, `supplier-credit-edges` 6/6, `guard-move` 7/7, `ledger-cost-objects` 8/8, `ledger-dimensions` 13/13, `line-fill` 1/1, `staff-assistant-record` 1/1 (a 15 s click timed out beside eight other suites; alone it passes, as on the batch).
+- Unit: the 76 files that touch approvals, titles, charges or lists, 1268/1268. Compiler 244/244 (the two time budgets failed beside other runs, alone 7/7). Agent 109/109, web contracts 92/92.
+- Architecture: 6 tests fail, the same six as on the untouched batch (a real `docker ps`, and a lease that cannot be recorded). `approver-reads` moved to a lighter shard, because the joined one was over its budget.
 
 ## Not verified
 - No click in a browser. The page is rendered and the decision sent through the same gateway.
