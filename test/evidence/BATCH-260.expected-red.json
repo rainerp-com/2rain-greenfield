@@ -88,6 +88,11 @@
           "file": "test/postgres/merge-running-time.test.ts",
           "name": "a contract that was billed too much and then cancelled still has to be credited",
           "expected": "a cancelled contract hides the credit its customer is owed"
+        },
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a contract that was billed too much is finished once the credit is given, cancelled or closed",
+          "expected": "overBilled"
         }
       ]
     },
