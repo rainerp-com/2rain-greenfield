@@ -254,7 +254,7 @@
     },
     {
       "name": "rs1-other-form-billed-anew",
-      "claim": "A rule rolled back and made again under its own name, as one stretch or as month by month, refuses a record whose time its earlier form billed (silent harm: 210.00 drafted a second time for a week that is already billed).",
+      "claim": "A rule rolled back and made again under its own name, as one stretch or as month by month, refuses a record whose time its earlier form billed, and says which invoice is in the way (harm when it was written: 210.00 drafted a second time for a week that is already billed; since EARLY-OUT-1 the prices of a moved start are carried, so without this check both cases still stop, with a sentence that names no invoice).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
       "original": "    throw formUnknown(\n      plan.id,",
       "replacement": "    void formUnknown(\n      plan.id,",
@@ -270,7 +270,7 @@
         {
           "file": "test/postgres/rate-rule-remade.test.ts",
           "name": "made again as one stretch, the start an hour later: refused in words, nothing drafted",
-          "expected": "was priced anew"
+          "expected": "billed under an earlier form of this rule"
         },
         {
           "file": "test/postgres/rate-rule-remade.test.ts",
@@ -280,7 +280,7 @@
         {
           "file": "test/postgres/rate-rule-remade.test.ts",
           "name": "made again as month by month, the start an hour later: refused in words, nothing drafted",
-          "expected": "was priced anew"
+          "expected": "billed under an earlier form of this rule"
         }
       ]
     }

@@ -60,7 +60,7 @@ Branch `packet/EARLY-OUT-1` from `packet/BATCH-256` 38bb5b898 (its final tip, me
 - **DAILY-STEP**: ask the review what is due, never the agreed start.
 
 ## Controls (`test/evidence/EARLY-OUT-1.expected-red.json`; CONTROLS_HERE)
-`eo1-hour-before-start-charged`, `eo2-start-not-moved`, `eo2-refusals-left-out`, `eo3-old-rule-clamped`, `eo4-no-choice-becomes-a-choice`, `eo5-moved-months-priced-anew`, `eo6-old-reader-admits`, `eo7-approver-not-told`, `eo8-rule-remade-with-other-start`, `eo9-start-not-kept-with-line`, `eo10-line-silent`, `eo11-only-the-first-start-carried`, `eo12-agreed-start-edited-prices-anew`, `eo13-billed-period-loses-its-checkpoint`, `eo14-two-prices-guessed`, `eo15-early-hours-untold`. Re-pointed: `rs1-other-form-billed-anew`.
+`eo1-hour-before-start-charged`, `eo2-start-not-moved`, `eo2-refusals-left-out`, `eo3-old-rule-clamped`, `eo4-no-choice-becomes-a-choice`, `eo5-moved-months-priced-anew`, `eo6-old-reader-admits`, `eo7-approver-not-told`, `eo8-rule-remade-with-other-start`, `eo9-start-not-kept-with-line`, `eo10-line-silent`, `eo11-only-the-first-start-carried`, `eo12-agreed-start-edited-prices-anew`, `eo13-billed-period-loses-its-checkpoint`, `eo14-two-prices-guessed`, `eo15-early-hours-untold`. Re-pointed: `rs1-other-form-billed-anew`; without its check a moved start is now refused too (the carried price list is not the new rule's), so its claim says that.
 
 ## Gates (round 1)
 GATES_HERE
