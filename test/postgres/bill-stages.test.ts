@@ -586,7 +586,13 @@ test('a cancelled record: a line changed after it was drafted goes from the draf
   assert.ok(documentId);
   await s.move(JOB, job, 'cancel');
   await changeLines(x, job);
-  const pressed: Pressed = await x.press(JOB, job, LINES);
+  const pressed: Pressed = await x
+    .press(JOB, job, LINES)
+    .catch((error: unknown) =>
+      assert.fail(
+        `a changed line stays on a draft that Issue refuses: ${String(error)}`,
+      ),
+    );
   assert.deepEqual(
     [pressed.drafted, pressed.withdrawn],
     [0, 1],
