@@ -40,3 +40,6 @@
 3. The step limit is 4 in 262 and 6 in STEPS-2: keep 6. In 262 a move may have no fixed end stage: run the list's order rules with such a move.
 4. HAS-NOW-1 must not refuse Finish for a clock the same list stops; HOLDS-HOME-1's and 262's stock lock code: run the three hold controls again.
 5. Test taking off a field step and a posting step against 262's "opened record" removal.
+
+## 262 is accepted at 813d56cfa
+Two small cures follow there ("two small cures, code final"): merge them. A new refusal code that carries a sentence goes into `WORDED`, `refusalForMoveCode` and the page's list in one commit. After any new PostgreSQL file: `scripts/pack-postgres-shards.mjs`, then `scripts/regen-shared.mjs` (261 went red on it).
