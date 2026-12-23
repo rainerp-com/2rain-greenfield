@@ -140,7 +140,7 @@
       "name": "priced-supply-refused-line-kept",
       "claim": "A line that cannot be billed again stays on its draft invoice, so the invoice never issues without it.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "if (blocked && row.kept) {",
+      "original": "if (blocked && row.kept && !row.returned) {",
       "replacement": "if (!blocked && row.kept) {",
       "test": {
         "files": ["test/postgres/priced-supply.test.ts"],

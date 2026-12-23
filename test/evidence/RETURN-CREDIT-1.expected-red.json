@@ -371,6 +371,78 @@
           "expected": "the page tells a person without the right about the bill"
         }
       ]
+    },
+    {
+      "name": "return-credit-bill-of-another-slip",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Where each slip is billed by itself, goods are credited on the bill of the slip they came back of.",
+      "original": "const bySlip = lines.some((line) => line.out !== undefined);",
+      "replacement": "const bySlip = lines.some((line) => line.out === -1n);",
+      "test": {
+        "files": ["test/unit/return-credit.test.ts"],
+        "namePattern": "^a line billed by its slip is credited for what came back of that slip$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/return-credit.test.ts",
+          "name": "a line billed by its slip is credited for what came back of that slip",
+          "expected": "the bill of another slip was credited"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-used-amount-on-billing",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "The billing page and press never ask to void an amount that lowered a credit already.",
+      "original": "    used.add(credit);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/return-credit-slips.test.ts"],
+        "namePattern": "^what came back is credited on the bill of its own slip$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-slips.test.ts",
+          "name": "an amount that was used is not asked for again",
+          "expected": "took back 4.00 without saying how many"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-nothing-beside-a-credit",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "claim": "\"Nothing was credited\" never stands beside a live credit of that bill.",
+      "original": "    for (const row of rows) found.add(row.bill);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/return-credit.test.ts"],
+        "namePattern": "^billed goods that came back are credited once, for what they were billed at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit.test.ts",
+          "name": "billed goods that came back are credited once, for what they were billed at",
+          "expected": "the page says that nothing was credited beside a live credit"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-draft-that-cannot-be-issued",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A draft line whose own goods came back never holds up the correction of an older bill.",
+      "original": "if (blocked && row.kept && !row.returned) {",
+      "replacement": "if (blocked && row.kept) {",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"],
+        "namePattern": "^BILL-TAKEN-1: a credited quantity is billable again only when it is sent again$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a refused press takes off a draft whose own goods came back",
+          "expected": "came back, so no more of this line is billed yet"
+        }
+      ]
     }
   ]
 }

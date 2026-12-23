@@ -827,9 +827,9 @@ async function typedCredits(
 ): Promise<readonly PressSentence[]> {
   const found: {
     readonly day: string;
-    readonly id: string;
-    readonly words: string;
-    readonly about: readonly string[];
+    readonly item: OpenItemTypeBinding;
+    readonly currency: string;
+    readonly note: Row;
   }[] = [];
   const invoiceType = r.binding.credit.credits.invoice.entityId;
   const asked = new Map<
@@ -870,55 +870,61 @@ async function typedCredits(
            AND (${at(item.stateFieldId)} <> $7 OR ${at(item.posting!.documentDateFieldId)} >= $8::date)`,
         [party, currency, liveOf(item), item.states.settled, day],
       );
-      for (const note of notes) {
-        const used: string[] = [];
-        const about = new Set([item.entityId]);
-        for (const use of r.binding.uses) {
-          if (use.source.entityId !== item.entityId) continue;
-          const rows = await r.rows(
-            use.application.entityId,
-            { target: use.application.targetRelationId },
-            (at) =>
-              `${at(use.application.sourceRelationId)} = $4::uuid AND archived_at IS NULL`,
-            [note.id],
-          );
-          if (!rows.length) continue;
-          const how = creditUsedFor(use.target);
-          if (how !== 'invoice') {
-            used.push(
-              how === 'paidBack' ? 'was paid back' : 'is held for a record',
-            );
-            continue;
-          }
-          about.add(use.target.entityId);
-          const targets = await r.rows(
-            use.target.entityId,
-            { number: use.target.numberFieldId },
-            () => 'record_id = ANY($4::uuid[])',
-            [rows.map((row) => row.target)],
-            'ORDER BY 1',
-          );
-          const own = (id: string | null) =>
-            use.target.entityId === invoiceType &&
-            drafts.some((d) => d.invoiceId === id);
-          used.push(
-            `was used on ${list(targets.map((t) => `${t.number ?? 'an invoice'}${own(t.id ?? null) ? ' itself' : ''}`))}`,
-          );
-        }
-        found.push({
-          day: note.day ?? '',
-          id: note.id!,
-          words: `${note.number ?? 'A credit note'} of ${currency} ${centsText(cents(note.total ?? null))}, ${note.day ?? 'no date'}, ${used.length ? list(used) : 'is not used yet'}. It may already be for these goods.`,
-          about: [...about],
-        });
-      }
+      for (const note of notes)
+        found.push({ day: note.day ?? '', item, currency, note });
     }
   }
-  found.sort((a, b) => b.day.localeCompare(a.day) || a.id.localeCompare(b.id));
+  found.sort(
+    (a, b) =>
+      b.day.localeCompare(a.day) || a.note.id!.localeCompare(b.note.id!),
+  );
+  // Where each was used is read only for those that are named.
+  const named: { readonly words: string; readonly about: readonly string[] }[] =
+    [];
+  for (const { item, currency, note } of found.slice(0, NAMED_CREDITS)) {
+    const used: string[] = [];
+    const about = new Set([item.entityId]);
+    for (const use of r.binding.uses) {
+      if (use.source.entityId !== item.entityId) continue;
+      const rows = await r.rows(
+        use.application.entityId,
+        { target: use.application.targetRelationId },
+        (at) =>
+          `${at(use.application.sourceRelationId)} = $4::uuid AND archived_at IS NULL`,
+        [note.id],
+      );
+      if (!rows.length) continue;
+      const how = creditUsedFor(use.target);
+      if (how !== 'invoice') {
+        used.push(
+          how === 'paidBack' ? 'was paid back' : 'is held for a record',
+        );
+        continue;
+      }
+      about.add(use.target.entityId);
+      const targets = await r.rows(
+        use.target.entityId,
+        { number: use.target.numberFieldId },
+        () => 'record_id = ANY($4::uuid[])',
+        [rows.map((row) => row.target)],
+        'ORDER BY 1',
+      );
+      const own = (id: string | null) =>
+        use.target.entityId === invoiceType &&
+        drafts.some((d) => d.invoiceId === id);
+      used.push(
+        `was used on ${list(targets.map((t) => `${t.number ?? 'an invoice'}${own(t.id ?? null) ? ' itself' : ''}`))}`,
+      );
+    }
+    named.push({
+      words: `${note.number ?? 'A credit note'} of ${currency} ${centsText(cents(note.total ?? null))}, ${note.day ?? 'no date'}, ${used.length ? list(used) : 'is not used yet'}. It may already be for these goods.`,
+      about: [...about],
+    });
+  }
   const plain =
     'This customer has another credit note that you may not read. It may already be for these goods: ask someone who may read it.';
   return [
-    ...found.slice(0, NAMED_CREDITS).map((one) => ({
+    ...named.map((one) => ({
       text: one.words,
       plain,
       about: one.about,
@@ -928,7 +934,7 @@ async function typedCredits(
           {
             text: `This customer has ${String(found.length - NAMED_CREDITS)} older credit notes that are not named here.`,
             plain,
-            about: [...new Set(found.flatMap((one) => one.about))],
+            about: [...new Set(found.map((one) => one.item.entityId))],
           },
         ]
       : []),

@@ -169,6 +169,30 @@ test('goods that were sent again are on the bill they were on', () => {
   assert.deepEqual(due('2', [billed('10', 10000)], '5'), [[2000n, 2000]]);
 });
 
+test('a line billed by its slip is credited for what came back of that slip', () => {
+  const slip = (line: BilledLine, out: string) => ({ ...line, out: u(out) });
+  // 3 of slip 2 are the newest bill, all out; 5 of the 7 of slip 1 are out.
+  const [newest, first] = [billed('3', 1500), billed('7', 3500)];
+  const two = worked('2', [slip(newest, '3'), slip(first, '5')], '8');
+  assert.deepEqual(
+    two.due.map((d) => [d.invoiceId, d.quantity / ONE, Number(d.cents)]),
+    [[first.invoiceId, 2n, 1000]],
+    'the bill of another slip was credited',
+  );
+  // The 2 left again on a slip that is not billed yet: 7 out, 7 billed.
+  assert.deepEqual(due('2', [slip(first, '5')], '7'), [[2000n, 1000]]);
+  assert.equal(worked('2', [slip(first, '5')], '7').outAgain, 0n);
+  // Credited before, also while they were still out: nothing more.
+  assert.deepEqual(
+    due('2', [slip(billed('7', 3500, ['2', 1000]), '5')], '5'),
+    [],
+  );
+  assert.deepEqual(
+    due('0', [slip(billed('7', 3500, ['2', 1000]), '7')], '7'),
+    [],
+  );
+});
+
 test('a line whose billed quantity is not known is left alone', () => {
   assert.deepEqual(
     returnedCredits({ returned: u('1'), out: 0n }, [

@@ -130,6 +130,14 @@ test('billed goods that came back are credited once, for what they were billed a
         'goods were credited a second time',
       );
 
+      // To a person without the button's own words.
+      const unassisted = (await w.pageNotes(order.id)).join(' ');
+      assert.match(
+        unassisted,
+        /Line 1 is on a bill, and goods of it came back\. A credit note takes back something of that bill already: read it before you credit more\./u,
+        'the page says that nothing was credited beside a live credit',
+      );
+
       // 252.00 billed, 108.00 credited: 4 stay with the customer at 36.00.
       assert.equal((await b.header(BILL, invoice.id)).balance, '144');
       assert.deepEqual(await b.net(), { receivable: 14400, revenue: -14400 });
