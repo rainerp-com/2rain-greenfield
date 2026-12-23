@@ -21,8 +21,8 @@ import { edgesRelease, edgesWorld } from '../helpers/booking-edges-world.js';
 import { onPoolOfOne } from '../helpers/pool-of-one.js';
 import {
   CHECKS,
+  checksAbout,
   LABELS,
-  linkOf,
   withChecks,
 } from '../helpers/returned-unit-exchange.js';
 
@@ -109,17 +109,12 @@ for (const type of HIRES)
     assert.deepEqual(await now(second), [last]);
     // Each unit that came back has one check in the database, not two.
     assert.deepEqual(
-      (await checksOf(w, type, `Hire ${code}`))
-        .map((row) => row.recordId)
-        .sort(),
-      [check, last].sort(),
-    );
-    assert.deepEqual(
       [
-        await linkOf(w, CHECK, check, 'loader'),
-        await linkOf(w, CHECK, last, 'loader'),
+        await checksAbout(w, CHECK, first),
+        await checksAbout(w, CHECK, second),
+        await checksAbout(w, CHECK, third),
       ],
-      [first, second],
+      [[check], [last], []],
     );
     // It counts only while the check's own link names that very unit.
     assert.match(

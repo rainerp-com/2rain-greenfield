@@ -428,4 +428,24 @@ test('for whom, dated when and due when; and each refusal says what to do', asyn
       }
     },
   );
+
+  await t.test(
+    'W9: a button the person may not press is not named by the refusal',
+    async () => {
+      const { id } = await newOrder('W9', [], parts);
+      assert.match((await s.page(id)).text, /Or press “Write off”/u);
+      await s.revoke('custom_work_order_action_write_off');
+      const { text } = await s.page(id);
+      assert.doesNotMatch(
+        text,
+        /press “Write off”/u,
+        'it sends the person to a button they may not press',
+      );
+      assert.match(
+        text,
+        /No other action that you may press leads to the stage of “Finish”/u,
+      );
+      assert.equal((await left('W9', id)).stage, 'open');
+    },
+  );
 });
