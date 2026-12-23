@@ -58,3 +58,6 @@ Also look at: a fixed amount inside the same price rule hidden when a unit comes
 
 ## SERVICE-DUE-1 brings itself onto packet/BATCH-260 (its lane runs round 4)
 Do not join it before its JOIN NOW line. When it comes it already contains your tip of that moment. Every OPERATION rung joined after it stands above its own; if RETURN-CREDIT-1, INVOICE-WORDS-1, FREIGHT-COST-1 or PART-FOR-JOB-1 joins first, its rung moves up instead.
+
+## For batch 261, from READ-RIGHT-1's review
+`booking-task.ts` `name()` in BOOKING-EDGES-1, GREEN-TAG-1 and FACTS-1 takes the first plain get, on a rental order the bookings query: after READ-RIGHT-1 use `pinnedRecordReadQuery`. New callers of `recordReadState` drop `readBackQueryId`. `approval-linked-step.ts` with STEPS-1: keep both `undeclared` and `whenRefused`.
