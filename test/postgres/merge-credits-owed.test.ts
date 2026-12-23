@@ -21,6 +21,8 @@ import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
 const ns = 'northstar.app:';
 
 test('a merge names the credit its customer is still owed', async () => {
+  // A confirmation is held by the server that issued it.
+  let sticky = false;
   await withStaffBrowser(
     async (f) => {
       const session = await passkeyPlanningSession(f);
@@ -51,14 +53,25 @@ test('a merge names the credit its customer is still owed', async () => {
           line.includes('came back'),
         );
       };
-      /** The form of the page as it was shown. */
-      const shownForm = async () => {
+      /** The page is read, `meanwhile` happens, then Merge is pressed. */
+      const confirmed = async (meanwhile?: () => Promise<unknown>) => {
+        sticky = true;
         const { html } = await session.visit(page);
-        return new URLSearchParams(
-          [...html.matchAll(/name="(merge\w+)" value="([^"]*)"/gu)].map(
-            ([, name, value]) => [name!, value!],
-          ),
+        const [own] = html
+          .match(/<form\b.*?<\/form>/gsu)!
+          .filter((one) => one.includes('name="mergeToken"'));
+        const form = new URLSearchParams(
+          [...own!.matchAll(/<input\b[^>]*>/gu)].map(([input]) => [
+            /name="([^"]*)"/u.exec(input)![1]!,
+            /value="([^"]*)"/u.exec(input)?.[1] ?? '',
+          ]),
         );
+        sticky = false;
+        await meanwhile?.();
+        sticky = true;
+        const answer = await session.visit(page, form);
+        sticky = false;
+        return answer;
       };
       const kit = await w.item('KIT-6', '100');
       /** 7 at 5.00 taken, billed and paid; `back` of them came back; closed. */
@@ -97,12 +110,10 @@ test('a merge names the credit its customer is still owed', async () => {
         'a customer who is owed a credit is merged away without a word',
       );
       // Goods that come back between the page and the yes are read first.
-      const form = await shownForm();
-      await kept.put('1');
-      const late = await session.visit(page, form);
+      const late = await confirmed(() => kept.put('1'));
       assert.ok(
         late.html.includes('data-merge-refused="changed"'),
-        `a credit that came up meanwhile was not shown: ${late.html}`,
+        `a credit that came up meanwhile was not shown: ${String(late.status)}`,
       );
       assert.match(
         (await said())[0]!,
@@ -127,13 +138,17 @@ test('a merge names the credit its customer is still owed', async () => {
         `${ns}entity.${CREDIT}`,
       ]);
       assert.equal((await b.header(BILL, kept.bill.id)).balance, '0');
+      await w.voided(CREDIT, draft!.id);
       // It is no refusal: merged, no credit can be drafted for it, as said, and
       // it can again once it is restored.
-      const merged = await session.visit(page, await shownForm());
-      assert.doesNotMatch(merged.html, /data-merge-(?:refused|blocked)/u);
+      const merged = await confirmed();
+      assert.ok(
+        merged.html.includes('data-merged'),
+        `the merge was refused: ${String(merged.status)}`,
+      );
       await assert.rejects(
         w.draftCredit(kept.id),
-        /merged into/u,
+        /cannot accept active dependents/u,
         'the merge says something about later credits that is not true',
       );
       await w.done(
@@ -144,7 +159,6 @@ test('a merge names the credit its customer is still owed', async () => {
       );
       assert.equal((await w.preview(kept.id))?.kind, 'preview');
       // Who may not read the bills reads which order, and no figure.
-      await w.voided(CREDIT, draft!.id);
       await unseatOwner(f.pool, f.realm, `${ns}permission.${BILL}_lines_read`);
       const [withheld] = await said();
       assert.ok(withheld);
@@ -154,6 +168,10 @@ test('a merge names the credit its customer is still owed', async () => {
         'an amount was told to a person who may not read the bill',
       );
     },
-    { drafts: true, initial: slipCreditInitial(true) },
+    {
+      drafts: true,
+      initial: slipCreditInitial(true),
+      sticky: () => sticky,
+    },
   );
 });
