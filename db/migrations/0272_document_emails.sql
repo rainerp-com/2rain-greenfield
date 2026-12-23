@@ -126,6 +126,9 @@ CREATE TRIGGER document_email_signatures_immutable BEFORE UPDATE OR DELETE OR TR
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.document_email_immutable();
 CREATE TRIGGER document_email_events_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.document_email_events
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.document_email_immutable();
+-- Whoever writes the row: a robot is never the person of a yes (0245).
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id,approved_by ON platform.document_emails
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id','approved_by');
 
 -- One address and nothing else (document-email.ts holds the same rule).
 CREATE FUNCTION north_star_internal.is_email_address(said text) RETURNS boolean

@@ -174602,6 +174602,15 @@
     },
     {
       "schema": "platform",
+      "relation": "document_emails",
+      "name": "standing_never_a_person",
+      "definition": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id, approved_by ON platform.document_emails FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id', 'approved_by')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
       "relation": "document_match_evaluations",
       "name": "document_match_evaluation_immutable",
       "definition": "CREATE TRIGGER document_match_evaluation_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON platform.document_match_evaluations FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.document_match_evaluation_immutable()",
