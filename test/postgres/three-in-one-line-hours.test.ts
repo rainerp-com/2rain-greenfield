@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 250 s)
+// postgres-suite: postgres-301 (estimate 250 s)
 /**
  * LINE-HOST-1 on the configured company: a job whose work lines take stock,
  * can book a unit and have a clock of their own beside the job's clock. The
