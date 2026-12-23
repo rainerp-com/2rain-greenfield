@@ -168,7 +168,7 @@ test('K3: two lists that make two numbered records in opposite order: no deadloc
     assert.deepEqual(
       answers.map(({ outcome }) => outcome),
       ['done', 'done'],
-      JSON.stringify(answers),
+      `lists that number records waited for each other: ${JSON.stringify(answers)}`,
     );
   }
   /** Pressed one after the other while somebody numbers a sale. */
