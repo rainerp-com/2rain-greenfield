@@ -37,3 +37,6 @@ Numbers promised: SERVICE-DUE-1 reader 163, shards 266 to 268; PART-FOR-JOB-1 re
 - EXCHANGE-STAGE-1 (moving the unit that came back to a stage of its own) is a later packet, on the stored holds.
 
 ## UNIT-EXCHANGE-1: final head e1192d9a0 (final gate counts and batch 257's test fixes over 2976baa94). Merge it once more.
+
+## BLOCK-GAPS-1 cfdb2affa: ACCEPT. JOIN LAST, after every other piece
+Docs, one architecture test and its data; no product code. Its test asks for the pairs of every new kind and choice: answer them in `test/helpers/block-pairs.ts` for what this batch joins (UNIT-EXCHANGE-1, COST-HIDDEN-1, MERGE-RECORDS-1, BOOKED-NUMBER-1, BILL-TAKEN-1 with RETURN-CREDIT-1), truthfully, from each packet's record; correct a cited text that moved. Never widen the test to let something through.
