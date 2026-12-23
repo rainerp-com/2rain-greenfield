@@ -249,41 +249,49 @@ test(
               database,
               user: 'north_star_runtime',
             });
-            // A clock that jumps past the page's time after the first row.
-            let asked = 0;
-            const reader = chargesSoFar(
-              runtime,
-              app.runtime.queryGateway,
-              () => (++asked > 2 ? 60_000 : 0),
-            );
-            const cells = await app.runtime.entry.run(
-              { headers: { cookie: 'northstar-demo-actor=manager' } },
-              async (view) => {
-                const answer = await reader.read(view, {
-                  quoteQueryId: reader.quoteFor(
-                    view,
-                    'northstar.app:entity.custom_hires',
-                  )!,
-                  records: await Promise.all(
-                    three.map(async ({ recordId }) => ({
-                      recordId,
-                      revision: (await world.read(HIRES.local, recordId))
-                        .revision,
-                    })),
-                  ),
-                  company: COMPANY,
-                  due: true,
-                });
-                assert.ok(answer.status === 'read');
-                return answer.cells;
-              },
-            );
-            await runtime.end();
-            const later = three.filter(({ recordId }) => {
-              const cell = cells[recordId]!;
-              return cell.status === 'refused' && cell.kind === 'later';
-            });
+            /** A clock that jumps past the page's time after some looks. */
+            const after = async (looks: number) => {
+              let asked = 0;
+              const reader = chargesSoFar(
+                runtime,
+                app.runtime.queryGateway,
+                () => (++asked > looks ? 60_000 : 0),
+              );
+              return app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                async (view) => {
+                  const answer = await reader.read(view, {
+                    quoteQueryId: reader.quoteFor(
+                      view,
+                      'northstar.app:entity.custom_hires',
+                    )!,
+                    records: await Promise.all(
+                      three.map(async ({ recordId }) => ({
+                        recordId,
+                        revision: (await world.read(HIRES.local, recordId))
+                          .revision,
+                      })),
+                    ),
+                    company: COMPANY,
+                    due: true,
+                  });
+                  assert.ok(answer.status === 'read');
+                  return answer.cells;
+                },
+              );
+            };
+            const leftOf = (cells: Awaited<ReturnType<typeof after>>) =>
+              three.filter(({ recordId }) => {
+                const cell = cells[recordId]!;
+                return cell.status === 'refused' && cell.kind === 'later';
+              });
+            const cells = await after(2);
+            const later = leftOf(cells);
             assert.equal(later.length, 2, JSON.stringify(cells));
+            // The time is used up before the first row: one is done all the
+            // same, so that asking again always gets further.
+            assert.equal(leftOf(await after(1)).length, 2);
+            await runtime.end();
             const url = readyUrl();
             url.searchParams.set(
               'rest',
