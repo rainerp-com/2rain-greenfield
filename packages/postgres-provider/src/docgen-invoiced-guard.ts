@@ -211,6 +211,11 @@ export async function requireNotInvoiced(
  * that moves a record's stage by itself meets `billedStageRefusal`. A void
  * writes the invoice, never the record, so nothing is let past.
  */
+interface StageMove {
+  readonly fromStateId: string;
+  readonly toStateId: string;
+}
+
 export interface CollectedWrite {
   readonly effectKind: string;
   readonly entityId: string;
@@ -221,8 +226,8 @@ export interface CollectedWrite {
   readonly relations: Readonly<Record<string, unknown>>;
   /** The link a set-link write changes. */
   readonly linkSet: string | undefined;
-  /** The state a move goes to. */
-  readonly toStateId: string | undefined;
+  /** The stages a move goes from and to. */
+  readonly stage: StageMove | undefined;
   readonly label: (id: string) => string | undefined;
   /** Whether the person who writes may open this list in this company. */
   readonly mayOpen: (queryId: string, company: string) => Promise<boolean>;
@@ -232,6 +237,10 @@ interface Collected {
   readonly ids: ReadonlySet<string>;
   readonly states: ReadonlySet<string>;
 }
+/** A record already past its billed stages (billed there before the design or
+ * this rule changed) goes on freely: it leaves nothing. */
+const leavesBilled = ({ states }: Collected, move: StageMove): boolean =>
+  states.has(move.fromStateId) && !states.has(move.toStateId);
 const collectedOf = new WeakMap<object, Map<string, Collected | null>>();
 
 /** What Collect reads of a record type, over every button that collects it. */
@@ -405,11 +414,7 @@ export async function requireCollectedUnchanged(
     const id = await changedOf(client, storage, collected, write);
     if (id !== null)
       what = `“${write.label(id) ?? 'This value'}” cannot change`;
-    else if (
-      write.toStateId !== undefined &&
-      !collected.states.has(write.toStateId)
-    )
-      what = LEAVES;
+    else if (write.stage && leavesBilled(collected, write.stage)) what = LEAVES;
     else return;
   }
   const named = await invoiceNamed(
@@ -430,14 +435,10 @@ export async function requireCollectedUnchanged(
 export async function billedStageRefusal(
   client: PoolClient,
   surfacePayload: unknown,
-  move: {
-    readonly entityId: string;
-    readonly recordId: string;
-    readonly toStateId: string;
-  },
+  move: StageMove & { readonly entityId: string; readonly recordId: string },
 ): Promise<{ readonly code: string; readonly message: string } | null> {
   const collected = collectedFrom(surfacePayload, move.entityId);
-  if (!collected || collected.states.has(move.toStateId)) return null;
+  if (!collected || !leavesBilled(collected, move)) return null;
   const lines = await invoicedLines(client, move.entityId, move.recordId);
   return lines.some((row) => row.issued)
     ? { code: INVOICED, message: invoicedWords(LEAVES, null) }

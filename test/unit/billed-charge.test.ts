@@ -159,7 +159,7 @@ const archive = (client: PoolClient, surface: unknown) =>
       columns: () => ({}),
       relations: {},
       linkSet: undefined,
-      toStateId: undefined,
+      stage: undefined,
       label: () => undefined,
       mayOpen: () => Promise.resolve(false),
     },
@@ -190,7 +190,7 @@ test('a person who may not open invoices is told what to do, without the number,
 });
 
 test('an engine that moves a stage by itself is refused by the single state writer check, and may move to another billed stage', async () => {
-  const move = (toStateId: string) =>
+  const move = (toStateId: string, fromStateId = 'northstar.app:state.done') =>
     assertRecordStateMove(
       issuedLine(),
       {
@@ -208,13 +208,14 @@ test('an engine that moves a stage by itself is refused by the single state writ
       {
         entityId,
         stateFieldId: field('state'),
-        fromStateId: 'northstar.app:state.done',
+        fromStateId,
         toStateId,
         recordId: '00000000-0000-4000-8000-000000000001',
         legalEntityId: '00000000-0000-4000-8000-000000000002',
       },
     );
   await move('northstar.app:state.done');
+  await move('northstar.app:state.stored', 'northstar.app:state.filed');
   await assert.rejects(move('northstar.app:state.reversed'), (error: Error) => {
     assert.equal(
       plainRefusalSentence(error),
