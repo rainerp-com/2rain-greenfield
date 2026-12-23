@@ -15,3 +15,17 @@ RESERVED FOR THE OWNER: new accounts, tax, rights.
 CONTROLS for each lock class left out of the plan, for the tripwire outside a plan, and for the second entry's own balance check. ADR-0093 gets a dated amendment line; the guarantees document the new row.
 NUMBERS: migration 0275 (leave 0270 to 0274 to batch 263), no reader. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push the code alone as `fix(LEDGER-ENTRIES-1): code final`; the review starts there. Then gates, all controls red, record.
+
+# DESIGN READ of 6d3d3d75b: GO WITH CHANGES (reviews/LEDGER-ENTRIES-1.md on origin/claude/review-LEDGER-ENTRIES-1). Ruled 2026-12-23
+Your two choices stand: the company's books row locked whole; two kinds of entry only. All seven changes are accepted:
+1. **Rows a step only NAMES.** "Bill lines" locks the customer, "Make a record" every record it links to, items included, both after the plan today. The named customers and records are locked with the list's records, the named items go into the plan. (Ann's list holds item A, the period and the books; Bob takes item B at cost and waits for the period; Ann's follow-up names item B: a deadlock.)
+2. **One company only.** A plan over two companies is refused in words. Neither known case needs two; list it as LEDGER-ENTRIES-2.
+3. **Read the lines again once the rows are locked;** a new item or place = nothing happens, "try again".
+4. Complete the table of callers: void, carry-in, the hosted card page, release of a held stock entry, part return, transactions that take the books row without an entry (the check at commit of every stock movement), 0262's origin keys in Issue.
+5. The kernel refuses a planned invoice that bills a quantity TAKEN, until a plan covers its origin keys (TAKE-AND-BILL-1 stays on hold).
+6. State and enforce: the lock strength of item and period rows; the DEBIT side is checked (credit notes and receipts use the same reason word); an uncovered entry in a planned transaction is always refused, also when the marker setting was cleared.
+7. **Count entries, not posting steps.** A company without stock in its books needs no plan for take plus issue, and a review never holds the books row against others. Customize's warning stays for take plus a credit note, and for an action whose record has its own posting rule.
+Also: the plan waits a BOUNDED time for the books row, then "try again", nothing written; the hand press of Issue that loses against a list reads "try again" too; settle by reading whether two document types can share one number series, and lock the series accordingly.
+TEST FIRST: the two examples of point 1 with the real list and a real slip; a general probe that after its plan a list waits for NOBODY; the list against a costed slip, a receipt, a transfer, freight, Issue by hand, Void, Close and the stock period. Your kernel test plans no items yet: item rows, the period row and the stock entry need their own proof, each lock class its own control.
+WHO COMES NEXT: a unit out of stock at cost plus an issued invoice with rent and a price on it, in one press (LOST-UNIT-1). Keep the entry point usable for a standard operation of the platform AND for a list of steps, equally, and say in the guarantees how each calls it.
+Push the code alone as `fix(LEDGER-ENTRIES-1): code final`.
