@@ -82,7 +82,7 @@ test(
             const before = await c.balances();
             assert.match(
               (await g.sendBack(b, '10')) ?? 'sent back',
-              /Undo it on its bill first, send the goods back, then add it again\./u,
+              /Or, if no stock left since that cost was added, undo it on its bill first and then send the goods back\./u,
             );
             assert.deepEqual(await c.balances(), before);
             // The way out, to its end.
@@ -142,6 +142,62 @@ test(
           },
         );
 
+        await t.test(
+          'an undo leaves no day since worth less than nothing, whatever came later',
+          async () => {
+            const [first, back, later] = [
+              await c.dayFrom(-6),
+              await c.dayFrom(-5),
+              await c.dayFrom(-3),
+            ];
+            /** 20 for 160.00, 10 taken, 100.00 of freight of which 50.00 stays, 8 back for 120.00: 2 worth 10.00. */
+            const hole = async () => {
+              const item = await p.newItem();
+              const at = await c.moment(first);
+              const a = await g.arrive(item, '10', '1', at);
+              const b = await g.arrive(item, '10', '15', at);
+              await p.take(item, '10', at);
+              const bill = await c.bill(10_000, first);
+              const added = await c.add(bill, all(a.movement, '100'));
+              assert.equal(added.plan.stocked, '5000');
+              assert.equal(
+                await g.sendBack(b, '8', await c.moment(back)),
+                null,
+              );
+              assert.deepEqual(await g.holds(item), ['2', '1000']);
+              return { item, a, bill, added };
+            };
+            const refused = async (
+              { item, bill, added }: Awaited<ReturnType<typeof hole>>,
+              why: string,
+            ) => {
+              const before = await c.balances();
+              await assert.rejects(
+                c.undo(bill, added.id),
+                /stockCost\.undoLeavesLess/u,
+                why,
+              );
+              assert.deepEqual(await c.balances(), before);
+              assert.ok((await c.lowestOf(item)) >= 0);
+            };
+            // 80.00 of new goods two days later: 90.00 now, but 10.00 until then.
+            const goods = await hole();
+            await g.arrive(goods.item, '10', '8', await c.moment(later));
+            assert.deepEqual(await g.holds(goods.item), ['12', '9000']);
+            await refused(goods, 'later goods hid the days before them');
+            // A second cost with a later day: 55.00 now, but 10.00 until then.
+            const cost = await hole();
+            const second = await c.add(
+              await c.bill(9000, later),
+              all(cost.a.movement, '90'),
+            );
+            assert.equal(second.plan.stocked, '4500');
+            assert.deepEqual(await g.holds(cost.item), ['2', '5500']);
+            await refused(cost, 'a later cost hid the days before it');
+            await p.agrees('after undos of days gone by');
+          },
+        );
+
         await t.test('the added cents count for what may go back', async () => {
           const { item, a, b } = await two();
           await c.add(await c.bill(10_000), all(a.movement, '100'));
@@ -151,16 +207,118 @@ test(
           // 260.00 less 195.00 less 32.00.
           assert.deepEqual(await g.holds(item), ['1', '3300']);
           await p.agrees('after goods went back beside a cost');
-          // The rest of that arrival is not offered; the arrival with the cost waits for its undo.
+          // The rest of that arrival is not offered.
           await assert.rejects(
             c.plan(await c.bill(100), all(b.movement, '1')),
             /stockCost\.receiptUnavailable/u,
           );
+          // The last one does not go back and leave the cost on nothing; it goes out at what stock holds.
           assert.match(
             (await g.sendBack(a, '1')) ?? 'sent back',
-            /A later cost was added to these goods/u,
+            /take the goods out as used goods, at the value stock holds for them, and enter the supplier credit as an ordinary credit note\./u,
           );
+          const before = await c.balances();
+          await p.take(item, '1');
+          await c.creditNote(800);
+          assert.deepEqual(await g.holds(item), ['0', '0']);
+          assert.deepEqual(await c.balances(), {
+            ...before,
+            stock: before.stock - 3300,
+            sales: before.sales + 3300,
+            freight: before.freight - 800,
+            owed: before.owed + 800,
+          });
+          await p.agrees('after the way out');
         });
+
+        await t.test(
+          'goods that carry a cost go back while others stay, and the cost stays with those',
+          async () => {
+            const item = await p.newItem();
+            const a = await g.arrive(item, '10', '8');
+            const bill = await c.bill(1200);
+            const added = await c.add(bill, all(a.movement, '12'));
+            await p.take(item, '2');
+            // 92.00 less 18.40.
+            assert.deepEqual(await g.holds(item), ['8', '7360']);
+            const before = await c.balances();
+            const drafted = await g.draftBack(a, '3');
+            assert.match(
+              (await w.runtime.entry.run(w.manager, (view) =>
+                w.runtime.taskInputReview.operationNotice!(
+                  view,
+                  w.ns + 'operation.goods_receipt_return',
+                  drafted.recordId,
+                  COMPANY,
+                ),
+              )) ?? 'nothing said',
+              /^Part \d+: after this return CAD 9\.60 of cost added later, such as freight, stays on the 5 still in stock\.$/u,
+            );
+            assert.equal(await g.sendBack(a, '3'), null);
+            // Three at their own 8.00: 9.60 of freight is on the five that stay.
+            assert.deepEqual(await g.holds(item), ['5', '4960']);
+            assert.deepEqual(await c.balances(), {
+              ...before,
+              stock: before.stock - 2400,
+              clearing: before.clearing + 2400,
+            });
+            await assert.rejects(c.undo(bill, added.id), /stockLeftSince/u);
+            await p.take(item, '5');
+            assert.deepEqual(await g.holds(item), ['0', '0']);
+            await p.agrees('after goods with a cost went back');
+          },
+        );
+
+        await t.test(
+          'goods with a cost that went back do not stop its undo when the rest is worth it',
+          async () => {
+            const item = await p.newItem();
+            const a = await g.arrive(item, '10', '8');
+            const bill = await c.bill(1200);
+            const before = await c.balances();
+            const added = await c.add(bill, all(a.movement, '12'));
+            assert.equal(await g.sendBack(a, '3'), null);
+            assert.deepEqual(await g.holds(item), ['7', '6800']);
+            await c.undo(bill, added.id);
+            assert.deepEqual(await g.holds(item), ['7', '5600']);
+            assert.deepEqual(await c.balances(), {
+              ...before,
+              stock: before.stock - 2400,
+              clearing: before.clearing + 2400,
+            });
+            await p.agrees('after an undo of goods partly back');
+          },
+        );
+
+        await t.test(
+          'an arrival with a cost is not void once goods left, and its way out ends right',
+          async () => {
+            const { item, a } = await two();
+            const bill = await c.bill(1200);
+            const added = await c.add(bill, all(a.movement, '12'));
+            // 172.00 less 17.20.
+            await p.take(item, '2');
+            await assert.rejects(c.undo(bill, added.id), /stockLeftSince/u);
+            const before = await c.balances();
+            assert.match(
+              (await g.takeBack(a)) ?? 'taken back',
+              /A later cost was added to these goods, so this arrival cannot be taken back as it is\. Take the goods out as used goods, at the value stock holds for them, and enter the supplier credit as an ordinary credit note\./u,
+            );
+            assert.deepEqual(await c.balances(), before);
+            // Ten of 18 go out at 86.00; the supplier gives 80.00.
+            await p.take(item, '10');
+            await c.creditNote(8000);
+            assert.deepEqual(await c.balances(), {
+              ...before,
+              stock: before.stock - 8600,
+              sales: before.sales + 8600,
+              freight: before.freight - 8000,
+              owed: before.owed + 8000,
+            });
+            assert.deepEqual(await g.holds(item), ['8', '6880']);
+            await p.agrees('after an arrival that was not void');
+          },
+        );
 
         await t.test(
           'goods do not go back before the day of a cost they would carry',
@@ -229,12 +387,18 @@ test(
             ];
             const a = await g.arrive(old, '10', '8');
             await g.settle(a);
-            await c.add(await c.bill(1200), all(a.movement, '12'));
+            const bill = await c.bill(1200);
+            const added = await c.add(bill, all(a.movement, '12'));
             // 4 of 10 at 92.00.
             const slip = await p.take(old, '4');
             const before = await c.balances();
             await g.merge(old, kept);
             assert.deepEqual(await c.balances(), before);
+            await assert.rejects(
+              c.undo(bill, added.id),
+              /stockCost\.mergedSince/u,
+              'what was merged was said to have left',
+            );
             assert.deepEqual(
               [await g.holds(old), await g.holds(kept)],
               [
@@ -271,7 +435,7 @@ test(
             const job = await w.createHeader();
             const entity = w.f.block.header.entity;
             const bill = await c.bill([{ cents: 1200, entity, record: job }]);
-            await c.add(bill, all(a.movement, '12'));
+            const added = await c.add(bill, all(a.movement, '12'));
             /** One person's answers while one read is taken from all their roles. */
             const without = <T>(
               permission: string | null,
@@ -375,6 +539,43 @@ test(
               [await split(false), await split(true)],
               [true, false],
             );
+            // Every read held, but in another company only: nothing of a cost in this one is told, and
+            // the code that binds what was shown is not made from what was withheld.
+            const undoing = await p.take(item, '1');
+            await p.putBack(undoing);
+            const elsewhere = await p.scoped(async (db) => {
+              const ask = async () =>
+                (
+                  await db.query<{ right: boolean; told: boolean }>(
+                    `SELECT north_star_internal.stock_cost_right($1,$2) AS right,north_star_internal.stock_cost_told($1,$2,$3) AS told`,
+                    [COMPANY, c.released, added.id],
+                  )
+                ).rows[0]!;
+              await db.query('SAVEPOINT whole');
+              const here = await ask();
+              await db.query(
+                "UPDATE platform.current_policy_memberships SET legal_entity_id=$1 WHERE principal_id=current_setting('north_star.principal_id')::uuid AND revoked_at IS NULL",
+                [randomUUID()],
+              );
+              const there = await ask();
+              await db.query('ROLLBACK TO SAVEPOINT whole');
+              return [here, there];
+            });
+            assert.deepEqual(elsewhere, [
+              { right: true, told: true },
+              { right: true, told: false },
+            ]);
+            const bound = await p.scoped(
+              async (db) =>
+                (
+                  await db.query<{ same: boolean }>(
+                    `SELECT v->>'digest'=encode(sha256(convert_to((v-'digest'-'stocked')::text,'UTF8')),'hex') AS same
+                       FROM north_star_internal.stock_cost_undo_plan($1,$2,$3,$4) v`,
+                    [COMPANY, BILL_TYPE, bill, added.id],
+                  )
+                ).rows[0]!.same,
+            );
+            assert.ok(bound, 'the code was made from a withheld figure');
             // The same person at the page that shows what items cost.
             const page = inventoryValueReader({ ...w, item });
             const both = async () => ({

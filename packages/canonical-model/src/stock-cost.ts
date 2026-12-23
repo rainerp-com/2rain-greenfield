@@ -140,6 +140,14 @@ export function stockCostDeclarationProblem(
   return null;
 }
 
+/** The way out that is open even after stock left: no act on the cost is needed. */
+const USED_GOODS =
+  'take the goods out as used goods, at the value stock holds for them, and enter the supplier credit as an ordinary credit note';
+
+/** What a page says before goods go back: how much of a later cost stays, on how many. */
+export const laterCostStays = (amount: string, units: string) =>
+  `${amount} of cost added later, such as freight, stays on the ${units} still in stock`;
+
 const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   noStockBooks:
     'This company does not keep its stock in the books, so a cost cannot be added to stock here. Set up stock accounting first.',
@@ -167,14 +175,14 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   alreadyUndone: 'This cost was already taken out of stock.',
   stockLeftSince:
     'Stock of these items left after this cost was added, and took its part of the cost with it. Take those goods back first, or leave the cost as it is.',
+  mergedSince:
+    'Stock of these items was merged into another item after this cost was added, and the cost went with it. It cannot be taken out on its own any more. Leave the cost as it is.',
   undoLeavesLess:
-    'Goods of these items went back to the supplier after this cost was added. Without the cost, what is left would be worth less than nothing. Take those goods in again first, or leave the cost as it is.',
+    'Goods of these items went back to the supplier after this cost was added. Without the cost, what was left of them would be worth less than nothing, now or on a day since. Leave the cost as it is, or take those goods in again first where that is possible.',
   sourceInUse:
-    'A cost of this bill was added to stock. Undo that first, then void the bill.',
-  returnLeavesCost:
-    'A cost added later, such as freight, stands on goods of this item. Sending this quantity back at the cost of its receipt would leave that cost on goods that are no longer there. Undo it on its bill first, send the goods back, then add it again. If stock left with a part of it since, send back fewer, or take the goods out as used goods, at the value stock holds for them, and enter the supplier credit as an ordinary credit note.',
-  receiptHasCost:
-    'A later cost was added to these goods. Undo it on its bill first, then take the arrival back.',
+    'A cost of this bill was added to stock. Undo that first, then void the bill. If that is refused, leave this bill as it is and enter what the supplier gives back as an ordinary credit note.',
+  returnLeavesCost: `A cost added later, such as freight, stands on goods of this item. Sending this quantity back at the cost of its receipt would leave that cost on goods that are no longer there. Send back fewer, or ${USED_GOODS}. Or, if no stock left since that cost was added, undo it on its bill first and then send the goods back.`,
+  receiptHasCost: `A later cost was added to these goods, so this arrival cannot be taken back as it is. ${USED_GOODS[0]!.toUpperCase()}${USED_GOODS.slice(1)}. Or, if no stock left since that cost was added, undo it on its bill first, then take the arrival back.`,
 });
 
 /**
