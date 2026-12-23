@@ -2,6 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Lane 2026-12-23, `packet/STEPS-2` from `packet/STEPS-1` f3ceabec9 with `packet/BATCH-260` 22f2e7c9f merged. Tier: Critical (money, stock, books). No permission, grant, change kind, AI exception, dependency or migration. Operation reader 191 and PostgreSQL shards 276 to 281 are provisional.
+Round 1 (REVISE at d48884b07, `reviews/STEPS-2.md` on `origin/claude/review-STEPS-2`): B1, B2, S1 to S5 closed below; S6 to S8 listed.
 
 ## OPEN, for the owner and the orchestrator: STEPS-TWO-ENTRIES-1
 **Where a company keeps its stock in the books, one press cannot take the parts at cost AND issue the invoice.** The journal takes one entry in a transaction (`ledger.oneEntryPerTransaction`; ADR-0093, the order of locks, "Corrected 2026-11-26"), and a list is one transaction. Found in round 1 by the first test with costed stock; the review's reading did not meet it. Nothing wrong is posted: the review of the action refuses each time. Customize warns the owner and the approver of the change, and the page says why and what to do (L1). It works for parts counted by quantity only, and for a company without stock in its books. The cure is in the posting kernel (every lock before the counter for the whole transaction, then the one-entry check), which this packet may not touch.
@@ -17,21 +18,21 @@ Lane 2026-12-23, `packet/STEPS-2` from `packet/STEPS-1` f3ceabec9 with `packet/B
 3. The yes binds what was read: total, tax, accounts, parts, customer, document date, due date, the company's day and the whole posted record. One moved since: nothing happens, and the page names what changed (P3, B2, W1).
 4. For whom, dated when and due when is told before the yes, "No due date" when blank, an earlier month and a passed due date in words (W1, W2). The approver reads the same, and the invoice's lines, only with the right to read them (W6).
 5. An approval covers the figures and holds for the company's day it was asked; asker and approver read that. A date moved since is asked again (A3, W6).
-6. Each refusal of Issue in a list says what to do, and each sentence was followed until the job was Done: no date (W3, W7), closed period (B3), inactive account and missing tax account (B7), nothing new to bill (W4), two entries (L1).
+6. Each refusal of Issue in a list says what to do, and each sentence was followed until the job was Done: no date (W3, W7), closed period (B3), inactive account and missing tax account (B7), nothing new to bill (W4), nothing to take (W8), two entries (L1).
 7. A list that issues without dating the invoice is saved with a warning, and the form offers the date step, ticked.
 8. "How to undo it" goes by the press's own request and what still stands of it: a job finished another way claims nothing, a void invoice and returned parts are left out (W5).
-9. No step sets an amount, a quantity, a currency, a tax code, an account, a unit or a number the application gives.
+9. No step sets an amount, a quantity, a currency, a tax code, an account, a unit or a number the application gives. This check is of steps no live design can hold yet (rung 191), so nothing that is live becomes refused.
 10. Only a person on the page confirms such a list (P5). An older runtime refuses the design.
 
 ## Decisions
 - S2 of the review named the customer's key. Issue by hand takes that key only for a credit that names an invoice; for an invoice the two locks that crossed are the number series and the journal counter (L2, red first). Both sides now take a key for the series before the books; a list also takes the customer's for such a credit.
 - The date warning is no refusal (ruled): a draft may be dated by hand.
-- The customer, dates and lines are read through the person's own reads; who may not open the customer or the lines cannot approve.
+- The customer, dates and lines are read through the person's own reads; who may not open the customer or the lines cannot approve, and who may not read the lines cannot ask. Round 1 found that the decision itself did not ask this, only the page; it does now.
 
 ## Listed (follow-ups)
 - **STEPS-TWO-ENTRIES-1**: above.
-- **STEPS-EMPTY-1**: "only when there is something to take or bill". STEPS-1's "only when it can" is for moves: it needs a savepoint, which a posting step may not have, and a step after it that also stands down. Until then the form says that such a record cannot be moved by the action.
-- **TAKE-AND-BILL-1**: "bills exactly what it took" is NOT here; the bill uses the line's amount. It needs BILL-TAKEN-1's `$taken` key and its lines in `step-locks.ts`, and the test "takes 3, bills 3, the next Bill bills nothing". 262 refuses it in words: keep that.
+- **STEPS-EMPTY-1**, on hold (owner's direction, 2026-12-23; nothing built): a step "only when there is something to take or bill". STEPS-1's "only when it can" does not carry it: that is a savepoint, which a posting step may not have. Instead the form says that such a record cannot be moved by the action, and the refusal names what to undo and the button that leads to the same stage without the step.
+- **TAKE-AND-BILL-1**, on hold (the same): "bills exactly what it took" is NOT here; the bill uses the line's amount. It needs BILL-TAKEN-1's `$taken` key and its lines in `step-locks.ts`, and the test "takes 3, bills 3, the next Bill bills nothing". 262 refuses it in words: keep that.
 - S6: another automatic number on the posted record changes at each press; a record made by somebody else in between reads as "changed".
 - S7: the hint of Issue's page about a stopped source record is not in the list's review; the engine still refuses.
 - S8: each review leaves one unusable approval row for the slip and one for the invoice (P1): bound to a transaction that cannot commit.
