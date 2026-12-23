@@ -16,6 +16,7 @@ import {
   entity,
   field,
   JOB,
+  ORDER,
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
@@ -193,6 +194,43 @@ test(
             // Another quantity is another question; the same one is a yes.
             assert.match(await outcome(save(bob, '2')), /^ORDERED_FOR_EXTRA/u);
             assert.equal(await outcome(save(bob)), 'succeeded');
+          });
+
+          await t.test('two order lines raised for one line', async () => {
+            const clip = await w.item('CLIP');
+            const j = await w.job('Raised', [[clip, '3']]);
+            const lines: string[] = [];
+            for (const name of ['Raise Ann', 'Raise Bob'])
+              lines.push(
+                (
+                  await w.orderLine(
+                    (await w.order(name, [], true)).recordId,
+                    1,
+                    clip,
+                    '1',
+                    j.lines[0]!,
+                  )
+                ).recordId,
+              );
+            // One of them can bring 2 of the 3 beside the other's 1, not both.
+            const raise = (line: string, revision = 1) =>
+              w.world.invoke(`${ORDER}_lines_update`, {
+                recordId: line,
+                expectedRevision: revision,
+                patch: { [field(`${ORDER}_lines_requested`)]: '2' },
+              });
+            const { ended } = await inOrder(
+              EVIDENCE,
+              () => raise(lines[0]!),
+              () => raise(lines[1]!),
+            );
+            assert.equal(ended[0], 'succeeded');
+            assert.match(
+              ended[1]!,
+              /^ORDERED_FOR_EXTRA/u,
+              'two raised orders for one line did not see each other',
+            );
+            assert.equal(await outcome(raise(lines[1]!)), 'succeeded');
           });
 
           await t.test('one held part is let go', async () => {

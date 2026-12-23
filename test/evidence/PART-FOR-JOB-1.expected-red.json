@@ -110,6 +110,11 @@
         },
         {
           "file": "test/postgres/part-for-record-pages.test.ts",
+          "name": "only what still fits counts for a line",
+          "expected": "an order of another part or for another place counts for the line"
+        },
+        {
+          "file": "test/postgres/part-for-record-pages.test.ts",
           "name": "what a person may not read is not told",
           "expected": "a figure the person may not read is shown"
         }
@@ -225,13 +230,18 @@
           "file": "test/postgres/part-for-record-races.test.ts",
           "name": "two order lines for one line",
           "expected": "the same part was ordered twice without a word"
+        },
+        {
+          "file": "test/postgres/part-for-record-races.test.ts",
+          "name": "two order lines raised for one line",
+          "expected": "two raised orders for one line did not see each other"
         }
       ]
     },
     {
       "name": "ordered-for-line-lock",
       "file": "packages/postgres-provider/src/ordered-for-asked.ts",
-      "claim": "Two people who order for one line at one moment run one after the other: without that line's lock neither would see the other's order.",
+      "claim": "Two people who raise what they order for one line at one moment run one after the other: without that line's lock neither would see the other. (Two new order lines already wait on the company's row.)",
       "original": "      WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid\n      FOR NO KEY UPDATE`,",
       "replacement": "      WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid`,",
       "test": {
@@ -241,8 +251,8 @@
       "kills": [
         {
           "file": "test/postgres/part-for-record-races.test.ts",
-          "name": "two order lines for one line",
-          "expected": "the same part was ordered twice without a word"
+          "name": "two order lines raised for one line",
+          "expected": "two raised orders for one line did not see each other"
         }
       ]
     },
