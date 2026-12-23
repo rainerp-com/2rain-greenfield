@@ -11,12 +11,7 @@ import test from 'node:test';
 
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { f, ids, NAMES, op, q } from '../agent/arrange.js';
-import {
-  nameOf,
-  NOTE,
-  UPDATE,
-  withDailyRunWorld,
-} from '../helpers/daily-step-run.js';
+import { nameOf, NOTE, withDailyRunWorld } from '../helpers/daily-step-run.js';
 
 test('the daily run works through the application’s own gateways, in its company, once per record', async (t) => {
   await withDailyRunWorld('daily-step-run', 4, async (w) => {

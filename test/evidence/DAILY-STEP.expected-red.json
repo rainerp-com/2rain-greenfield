@@ -615,7 +615,7 @@
       "name": "daily-step-write-holds-the-item",
       "claim": "While an item's write is under way nobody else claims or ends it.",
       "file": "db/migrations/0248_daily_items.sql",
-      "original": "    PERFORM 1 FROM platform.daily_items i WHERE (i.tenant_id, i.environment_id, i.item_id::text)\n      = (a.tenant_id, a.environment_id, substr(work, 6)) FOR SHARE; END IF;",
+      "original": "    PERFORM 1 FROM platform.daily_items i WHERE (i.tenant_id, i.environment_id, i.item_id)\n      = (a.tenant_id, a.environment_id, north_star_internal.daily_item_named(work)) FOR SHARE; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
         "files": ["test/postgres/daily-step.test.ts"],

@@ -104,6 +104,13 @@ CREATE TRIGGER daily_items_no_delete BEFORE DELETE ON platform.daily_items
 CREATE TRIGGER daily_items_no_truncate BEFORE TRUNCATE ON platform.daily_items
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.schedule_no_delete();
 
+-- The item a leased work names, found by its index however many have been finished.
+-- Null, and so nobody's, for anything that names no item.
+CREATE FUNCTION north_star_internal.daily_item_named(work text) RETURNS uuid
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN work ~ '^item:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN substr(work, 6)::uuid END
+$$;
+
 -- 0245's question keeps its text under a name of its own; the one question in front of
 -- it now knows two kinds of work. An item is leased while it is claimed under the
 -- current token, not expired, listed under this very authority, not told to stop, and
@@ -117,12 +124,12 @@ RETURNS boolean LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp 
   IF hold THEN
     PERFORM 1 FROM platform.schedules s WHERE (s.tenant_id, s.environment_id, s.company_id, s.schedule_id)
       = (a.tenant_id, a.environment_id, a.company_id, a.schedule_id) FOR SHARE;
-    PERFORM 1 FROM platform.daily_items i WHERE (i.tenant_id, i.environment_id, i.item_id::text)
-      = (a.tenant_id, a.environment_id, substr(work, 6)) FOR SHARE; END IF;
+    PERFORM 1 FROM platform.daily_items i WHERE (i.tenant_id, i.environment_id, i.item_id)
+      = (a.tenant_id, a.environment_id, north_star_internal.daily_item_named(work)) FOR SHARE; END IF;
   RETURN EXISTS (SELECT FROM platform.daily_items i
     JOIN platform.schedules s USING (tenant_id, environment_id, company_id, schedule_id)
     WHERE (i.tenant_id, i.environment_id, i.company_id, i.schedule_id) = (a.tenant_id, a.environment_id, a.company_id, a.schedule_id)
-      AND i.item_id::text = substr(work, 6)
+      AND i.item_id = north_star_internal.daily_item_named(work)
       AND i.authority_id = a.authority_id
       AND i.state = 'claimed' AND i.lease_token = token
       AND i.stop_on_expiry IS NULL
@@ -134,7 +141,7 @@ RETURNS boolean LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp 
 CREATE FUNCTION north_star_internal.standing_step_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF NOT EXISTS (SELECT FROM platform.daily_items i WHERE (i.tenant_id, i.environment_id, i.step) = (NEW.tenant_id, NEW.environment_id, NEW.action_id)
-      AND i.item_id::text = substr(current_setting('north_star.standing_work', true), 6))
+      AND i.item_id = north_star_internal.daily_item_named(current_setting('north_star.standing_work', true)))
     THEN RAISE EXCEPTION 'standing.otherStep'; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER standing_step_guard BEFORE INSERT ON platform.trust_action_invocations FOR EACH ROW
@@ -147,7 +154,7 @@ CREATE FUNCTION north_star_internal.standing_receipt_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF NOT EXISTS (SELECT FROM platform.daily_items i
       WHERE (i.tenant_id, i.environment_id, i.step, i.request_key) = (NEW.tenant_id, NEW.environment_id, NEW.action_id, NEW.idempotency_key)
-      AND i.item_id::text = substr(current_setting('north_star.standing_work', true), 6))
+      AND i.item_id = north_star_internal.daily_item_named(current_setting('north_star.standing_work', true)))
     THEN RAISE EXCEPTION 'standing.otherRequest'; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER standing_receipt_guard BEFORE INSERT ON platform.semantic_operation_receipts FOR EACH ROW
