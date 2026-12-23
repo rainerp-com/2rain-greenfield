@@ -2,8 +2,10 @@
  * GREEN-TAG-1 (review B1): a record type with lines is edited in its first
  * stage only, unless its owner opened further stages (`editableIn`). What was
  * approved, posted, or signed or decided by a customer is never edited
- * afterwards, so a type with opened stages has none of the four, whichever
- * was designed first. Asked where a change is composed and by the compiler.
+ * afterwards, a line of the record as little as the record itself, so a type
+ * with opened stages has none of the four, on itself or on its lines,
+ * whichever was designed first. Asked where a change is composed and by the
+ * compiler.
  */
 import { guardRefusesState } from './document-posting.js';
 
@@ -52,25 +54,55 @@ function openedStages(
   return [...opened].filter((state) => state !== first);
 }
 
+const labelOf = (revision: unknown, entityId: string) =>
+  String(
+    rows(revision, 'entities').find((e) => e.entityId === entityId)?.label ??
+      entityId,
+  );
+
+/** The line tables of a type, and the line tables of those. */
+function linesOf(revision: unknown, entityId: string): string[] {
+  const own = [entityId];
+  const children = rows(revision, 'relations').filter(
+    (r) => r.ownership === 'parentScopedChild',
+  );
+  for (const parent of own)
+    for (const r of children) {
+      const line = target(r.sourceEntity);
+      if (target(r.targetEntity) === parent && !own.includes(line))
+        own.push(line);
+    }
+  return own.slice(1);
+}
+
 /** What of a type is settled for good, named as its owner would take it away. */
 function settledBy(
   revision: unknown,
   entityId: string,
   lines: readonly string[],
-  machine: Json,
 ): string | null {
   const own = [entityId, ...lines];
-  const approved = rows(machine, 'transitions').find((t) => t.approval);
-  if (approved) return `the approval of “${String(approved.label)}”`;
+  // A line is edited wherever its record is, so what was approved of a line is
+  // settled as the record's own approval is, and named by its line table.
+  const machines = rows(revision, 'stateMachines').filter(live);
+  for (const type of own)
+    for (const machine of machines.filter((m) => target(m.entity) === type)) {
+      const approved = rows(machine, 'transitions').find((t) => t.approval);
+      if (approved)
+        return `the approval of “${String(approved.label)}”${type === entityId ? '' : ` on its ${labelOf(revision, type)}`}`;
+    }
   const operations = rows(revision, 'operations').filter(live);
-  if (
-    operations.some(
-      (op) =>
-        op.changeApproval &&
-        own.includes(target((op.effect as Json | undefined)?.entity)),
+  for (const type of own)
+    if (
+      operations.some(
+        (op) =>
+          op.changeApproval &&
+          target((op.effect as Json | undefined)?.entity) === type,
+      )
     )
-  )
-    return 'the approval of its edits';
+      return type === entityId
+        ? 'the approval of its edits'
+        : `the approval of edits of its ${labelOf(revision, type)}`;
   // An ended rule still stands for what it posted.
   if (
     operations.some((op) =>
@@ -126,13 +158,7 @@ export function openedStagesProblem(
       (opening && opening.entityId !== entityId)
     )
       continue;
-    const lines = rows(revision, 'relations')
-      .filter(
-        (r) =>
-          r.ownership === 'parentScopedChild' &&
-          target(r.targetEntity) === entityId,
-      )
-      .map((r) => target(r.sourceEntity));
+    const lines = linesOf(revision, entityId);
     if (!lines.length) continue;
     const opened = [
       ...new Set([
@@ -140,13 +166,9 @@ export function openedStagesProblem(
         ...(opening?.stateIds ?? []),
       ]),
     ];
-    const settled =
-      opened.length && settledBy(revision, entityId, lines, machine);
+    const settled = opened.length && settledBy(revision, entityId, lines);
     if (!settled) continue;
-    const label = String(
-      rows(revision, 'entities').find((e) => e.entityId === entityId)?.label ??
-        entityId,
-    );
+    const label = labelOf(revision, entityId);
     const stages = rows(machine, 'states')
       .filter((s) => opened.includes(String(s.stateId)))
       .map((s) => `“${String(s.label)}”`);

@@ -15,6 +15,9 @@ import {
   CustomizationPatchSchema,
   customPermissionBindings,
   customizationTargets,
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  DRAFT_CUSTOMIZATION_TOOL,
+  draftPatchFromRequest,
 } from '../../packages/customization/src/index.js';
 import {
   compileOpenItems,
@@ -90,6 +93,21 @@ const move = (local: string) => at(`operation.custom_quotes_action_${local}`);
 
 const ends = (type: string, stage: string, settled: string) =>
   `What was approved, posted, signed or decided is never edited afterwards, so ${type} cannot have both editing while it is “${stage}” and ${settled}: take one of the two away.`;
+/** Round 2: a line is edited wherever its record is, so what is approved of
+ * a line settles it as much. Quotes whose lines have stages of their own. */
+const quoteLines = at('entity.custom_quotes_lines');
+const lineApproval = {
+  kind: 'requireApproval',
+  entity: quoteLines,
+  action: 'Agree',
+};
+const staged = applied(quote, {
+  kind: 'declareLifecycle',
+  entity: quoteLines,
+  initial: 'Open',
+  states: [{ label: 'Open' }, { label: 'Agreed' }],
+  transitions: [{ label: 'Agree', from: 'Open', to: 'Agreed' }],
+});
 const cases: readonly {
   readonly name: string;
   readonly over: Row;
@@ -163,6 +181,29 @@ const cases: readonly {
     }),
     settled: 'the customer link “Send to the customer”',
   },
+  {
+    name: 'a move of a line that needs an approval',
+    over: staged,
+    type: quotes,
+    label: 'Quotes',
+    stage: 'Offered',
+    settles: lineApproval,
+    settled: 'the approval of “Agree” on its Lines',
+  },
+  {
+    name: 'edits of a line that need an approval',
+    over: staged,
+    type: quotes,
+    label: 'Quotes',
+    stage: 'Offered',
+    settles: {
+      kind: 'requireApproval',
+      entity: quoteLines,
+      changes: true,
+      whileIn: ['Agreed'],
+    },
+    settled: 'the approval of edits of its Lines',
+  },
 ];
 for (const c of cases)
   test(`${c.name} and further stages for editing refuse each other in both orders`, () => {
@@ -190,6 +231,48 @@ test('taking the one away lets the other in; a document the customer only reads 
   assert.equal(said(off, open(quotes, 'Offered')), 'accepted');
   const opened = applied(quote, open(quotes, 'Offered'));
   assert.equal(said(opened, link(opened, {})), 'accepted');
+});
+
+test('the assistant’s draft of an approval on a line is judged the same, alone and in a change set', async () => {
+  const opened = applied(staged, open(quotes, 'Offered'));
+  const answers = [
+    {
+      name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['requireApproval'] },
+    },
+    { name: DRAFT_CUSTOMIZATION_TOOL, input: lineApproval },
+  ];
+  const drafted = await draftPatchFromRequest(
+    {
+      modelId: 'opened-stages-scripted',
+      next() {
+        const answer = answers.shift();
+        return Promise.resolve({
+          text: '',
+          toolCalls: answer ? [{ id: 'c' + answer.name, ...answer }] : [],
+        });
+      },
+    },
+    'Agreeing a line needs an approval',
+    customizationTargets(normalized(opened) as never),
+  );
+  assert.ok(
+    'status' in drafted && drafted.status === 'parsed',
+    JSON.stringify(drafted).slice(0, 600),
+  );
+  const sentence = ends(
+    'Quotes',
+    'Offered',
+    'the approval of “Agree” on its Lines',
+  );
+  assert.equal(said(opened, drafted.patch), sentence);
+  assert.equal(
+    said(staged, {
+      kind: 'changeSet',
+      patches: [drafted.patch, open(quotes, 'Offered')],
+    }).includes(sentence),
+    true,
+  );
 });
 
 test('the compiler refuses a release with both, however it was composed', () => {
@@ -234,7 +317,29 @@ test('the compiler refuses a release with both, however it was composed', () => 
       sentence('the customer signature “Customer signature”'),
     ),
   );
+  // The approval of a line, and of a line under a line: no form makes the
+  // second, so the definition says it.
+  const agreed = applied(staged, lineApproval);
+  const onLines = 'the approval of “Agree” on its Lines';
+  assert.ok(
+    rules(widened(agreed)).includes(sentence(onLines)),
+    'a release in which an approved line can be edited was accepted',
+  );
+  const nested = widened(agreed);
+  const parent = (nested.relations as Row[]).find(
+    (r) =>
+      r.ownership === 'parentScopedChild' &&
+      (r.sourceEntity as Row).targetId === quoteLines,
+  )!;
+  const between = at('entity.custom_quotes_groups');
+  (nested.relations as Row[]).push({
+    ...structuredClone(parent),
+    relationId: at('relation.custom_quotes_groups_parent'),
+    sourceEntity: { ...(parent.sourceEntity as Row), targetId: between },
+  });
+  parent.targetEntity = { ...(parent.targetEntity as Row), targetId: between };
+  assert.equal(openedStagesProblem(nested)?.rule, sentence(onLines));
   // Neither alone is refused by this rule.
-  for (const fine of [approved, widened(quote)])
+  for (const fine of [approved, agreed, widened(quote), widened(staged)])
     assert.deepEqual(rules(fine), []);
 });
