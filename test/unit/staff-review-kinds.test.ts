@@ -84,6 +84,19 @@ test('an opened kind is admitted, a closed member closes the whole set, and a cl
     false,
     'a button that starts a workflow is an automation',
   );
+  const documents = openedKinds(['addDocumentField']);
+  for (const [type, open] of [
+    ['pdf', true],
+    ['signature', false],
+  ] as const)
+    assert.equal(
+      everyKindOpened(
+        { kind: 'addDocumentField', type } as unknown as CustomizationPatch,
+        documents,
+      ),
+      open,
+      type,
+    );
 });
 
 test('the command refuses without a named ruling, an unknown kind and a closed kind, before it opens a database', async () => {

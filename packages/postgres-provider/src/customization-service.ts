@@ -4730,11 +4730,13 @@ export class PostgresCustomizationService {
           savedRecordAdditions(authored, stored) !== undefined ||
           matchesLinkedDocument(authored, stored));
       if (!readyForm) {
-        // SIGNIN-KINDS-1 (S2): any other set only when every kind in it is
-        // open for this customer, and a named approver may read what they
-        // approve, as the draft asked.
+        // SIGNIN-KINDS-1 (S2): any other set, or a kind that is not on the
+        // list by itself, only when every kind in it is open for this
+        // customer, and a named approver may read what they approve, as the
+        // draft asked.
         if (
-          stored.kind === 'changeSet' &&
+          (stored.kind === 'changeSet' ||
+            !staffReviewAdmits(record, openedKinds(null))) &&
           (!everyKindOpened(stored, opened) ||
             newNamedApproverProblem(parentDefinition, candidateDefinition))
         )

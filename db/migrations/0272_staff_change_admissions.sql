@@ -52,13 +52,14 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 $$;
 
 -- Whether one single change is of a kind opened in the table, and not one that
--- is never opened, whatever the table says. A button that starts a workflow is
--- an automation, whichever kind carries it.
+-- is never opened, whatever the table says. Two shapes of open kinds stay closed
+-- with the owner's Q4: a button that starts a workflow, and a signature slot.
 CREATE FUNCTION north_star_internal.staff_member_opened(opened text[],member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT coalesce(member->>'kind'=ANY(opened)
     AND NOT north_star_internal.staff_kind_never_opened(member->>'kind')
-    AND member->'target'->>'kind' IS DISTINCT FROM 'workflowStart', false)
+    AND member->'target'->>'kind' IS DISTINCT FROM 'workflowStart'
+    AND (member->>'kind'='addDocumentField' AND member->>'type'='signature') IS NOT TRUE, false)
 $$;
 
 -- Whether every kind in a change was opened: never a set with one closed member.

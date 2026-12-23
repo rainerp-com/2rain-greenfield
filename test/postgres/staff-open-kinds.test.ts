@@ -230,6 +230,28 @@ test('which changes may be sent for review is one list that only the installer w
         [{}, false],
       ] as const)
         assert.equal(await member(value), admitted, JSON.stringify(value));
+      for (const [value, open] of [
+        [{ kind: 'addDocumentField', type: 'pdf' }, true],
+        [{ kind: 'addDocumentField', type: 'signature' }, false],
+        [{ kind: 'addPopupActionRevision', target: { kind: 'task' } }, true],
+        [
+          { kind: 'addPopupActionRevision', target: { kind: 'workflowStart' } },
+          false,
+        ],
+        [{ kind: 'saveLogicBlock' }, false],
+        [{ kind: 'addMetricCard' }, false],
+      ] as const)
+        assert.equal(
+          await one<boolean>(
+            'north_star_internal.staff_member_opened($1::text[],$2::jsonb)',
+            [
+              ['addDocumentField', 'addPopupActionRevision', 'saveLogicBlock'],
+              JSON.stringify(value),
+            ],
+          ),
+          open,
+          'what the owner keeps closed: ' + JSON.stringify(value),
+        );
       for (const patches of [[], null, [{ kind: 'changeSet', patches: [] }]])
         assert.equal(
           await one<boolean>(

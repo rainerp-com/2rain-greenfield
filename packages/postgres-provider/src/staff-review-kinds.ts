@@ -1,4 +1,7 @@
-import type { CustomizationPatch } from '../../customization/src/patch.js';
+import type {
+  CustomizationPatch,
+  SingleCustomizationPatch,
+} from '../../customization/src/patch.js';
 
 /**
  * SIGNIN-KINDS-1: which changes a signed-in person may send for review. The
@@ -152,6 +155,13 @@ export function staffReviewAdmits(
   return !!base && (base.includes(record.kind) || opened.has(record.kind));
 }
 
+/** Shapes of open kinds that stay closed with the owner's Q4: a button that
+ * starts a workflow, and a signature slot. The database holds the same two. */
+const closedShape = (member: SingleCustomizationPatch): boolean =>
+  (member.kind === 'addPopupActionRevision' &&
+    member.target.kind === 'workflowStart') ||
+  (member.kind === 'addDocumentField' && member.type === 'signature');
+
 /** Whether every kind in a change was opened; one closed member closes a set. */
 export function everyKindOpened(
   change: CustomizationPatch,
@@ -160,15 +170,7 @@ export function everyKindOpened(
   const members = change.kind === 'changeSet' ? change.patches : [change];
   return (
     members.length > 0 &&
-    members.every(
-      (member) =>
-        opened.has(member.kind) &&
-        // A button that starts a workflow is an automation (Q4).
-        !(
-          member.kind === 'addPopupActionRevision' &&
-          member.target.kind === 'workflowStart'
-        ),
-    )
+    members.every((member) => opened.has(member.kind) && !closedShape(member))
   );
 }
 
