@@ -146,7 +146,10 @@ test(
           const { operationGateway, operationMediation, entry } = app.runtime;
           const as = { headers: { cookie: manager } };
           const customer = seededId('Alpine Office Supply');
-          const day = new Date().toISOString().slice(0, 10);
+          // The company's day: in its evening the UTC day is already tomorrow.
+          const day = new Intl.DateTimeFormat('sv-SE', {
+            timeZone: 'America/Edmonton',
+          }).format(new Date());
           const create = async (
             type: string,
             values: Record<string, string>,
