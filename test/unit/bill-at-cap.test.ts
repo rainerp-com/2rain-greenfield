@@ -176,34 +176,6 @@ test('a corrected hand-over: nothing before the period ends, then only the diffe
   );
 });
 
-// RATE-START-1's review round 1 (2026-12-22): a corrected hand-over opens the
-// stretch at another moment, and its price was chosen anew. The bill made early
-// rests on that price being fixed. Until that fix is merged this is expected
-// to fail; then the mark goes and it must pass.
-test(
-  'a hand-over corrected after the early bill, a dearer price published in between: nothing is billed twice',
-  { todo: 'waits for the fix of RATE-START-1, review round 1' },
-  () => {
-    const { prior } = press(hire(), agreed + 20 * DAY);
-    const dearer = { hour: 50, day: 200, week: 800, fourWeek: 2000 };
-    for (const effective of [agreed - 30 * DAY, agreed + DAY])
-      for (const later of [10 * MINUTE, 2 * DAY])
-        for (const asOf of [21 * DAY, 28 * DAY])
-          assert.equal(
-            press(
-              hire({
-                out: agreed + later,
-                repriced: { at: effective, prices: dearer },
-              }),
-              agreed + asOf,
-              prior,
-            ).cents,
-            0n,
-            'the corrected hire is priced anew and billed again',
-          );
-  },
-);
-
 test('the evidence says why, and a replay from it proves it again', () => {
   const { result } = press(hire(), agreed + 20 * DAY);
   assert.ok(result.status === 'due');

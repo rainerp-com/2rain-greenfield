@@ -130,6 +130,7 @@ export const reachabilityProducers = [
     'test/unit/stock-action-meaning.test.ts',
     'test/unit/rate-start.test.ts',
     'test/unit/bill-at-cap.test.ts',
+    'test/unit/bill-at-cap-corrected.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
