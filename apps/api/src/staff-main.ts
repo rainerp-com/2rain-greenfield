@@ -513,16 +513,29 @@ async function main() {
             { storageReviews: draftingSetting === 'on' },
           )
         : undefined;
+    // SIGNIN-PAGE-1: the Customize page, off unless the deployment asks.
+    const { staffAssistantSetting, staffCustomizeSetting } =
+      await import('./staff-customize.js');
+    const customizing = staffCustomizeSetting(
+      process.env.STAFF_ERP_CUSTOMIZE,
+      Boolean(drafts),
+    );
     // AI-NEW-RECORD-1: off unless the deployment asks for it and holds a key.
-    const assistantSetting = process.env.STAFF_ERP_ASSISTANT ?? 'off';
-    check(assistantSetting === 'on' || assistantSetting === 'off');
+    const assistant = staffAssistantSetting(
+      process.env.STAFF_ERP_ASSISTANT,
+      customizing,
+    );
     const assistantModel =
-      drafts && assistantSetting === 'on'
+      drafts && assistant.model
         ? await (await import('./staff-assistant.js')).staffAssistantModel()
         : undefined;
     const app = await createPilotApplication({
       ...(drafts && { drafting: drafts.drafting }),
       ...(assistantModel && { assistantModel }),
+      ...(drafts &&
+        customizing && {
+          customize: { ...drafts.customize, describes: assistant.changes },
+        }),
       realm,
       // This server installs no additional per-query filters.
       queryPolicyNarrowing: 'none',

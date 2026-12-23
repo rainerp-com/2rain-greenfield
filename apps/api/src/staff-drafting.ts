@@ -14,6 +14,7 @@ import {
   check,
   type StaffRealm,
 } from './staff-protocol.js';
+import type { StaffCustomizeSource } from './staff-customize.js';
 import type { readStaffRelease } from './staff-publisher.js';
 
 /** The drafting methods the ERP listener composes (STAFF-DRAFTS-1). */
@@ -43,8 +44,8 @@ export interface StaffDrafting {
 /** Ruling 4: one draft compile at a time in the web process, a short queue. */
 export const STAFF_DRAFT_QUEUE_LIMIT = 4;
 
-const BUSY: DraftOutcome = Object.freeze({
-  status: 'refused',
+const BUSY = Object.freeze({
+  status: 'refused' as const,
   code: 'CUSTOMIZE_DRAFT_BUSY',
   message: 'Several changes are being previewed right now. Try again shortly.',
 });
@@ -102,7 +103,12 @@ export async function openStaffDraftingService(
    * that add storage out of Send for review (`STAFF_ERP_DRAFTING=no-storage`).
    */
   options: { readonly storageReviews?: boolean } = {},
-): Promise<{ drafting: StaffDrafting; close(): Promise<void> }> {
+): Promise<{
+  drafting: StaffDrafting;
+  /** SIGNIN-PAGE-1: what the signed-in Customize page reads and drafts by. */
+  customize: StaffCustomizeSource;
+  close(): Promise<void>;
+}> {
   const runtimePool = survivePoolClientErrors(
     new pg.Pool({ connectionString: runtimeDatabaseUrl, max: 3 }),
   );
@@ -166,6 +172,18 @@ export async function openStaffDraftingService(
     };
     return {
       drafting: Object.freeze(drafting),
+      customize: Object.freeze<StaffCustomizeSource>({
+        status: (...args) => service.status(...args),
+        targets: (...args) => service.targets(...args),
+        reviewChange: (...args) =>
+          compile<Awaited<ReturnType<StaffCustomizeSource['reviewChange']>>>(
+            () => service.reviewChange(...args),
+            () => BUSY,
+          ),
+        // Only its compile waits in the queue (its scope drafts by
+        // `draftByAi`); a model's answer never holds the queue up.
+        draftFromRequest: (...args) => service.draftFromRequest(...args),
+      }),
       close: () => {
         headStart.stop();
         return runtimePool.end();

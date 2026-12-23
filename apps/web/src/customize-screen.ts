@@ -449,6 +449,8 @@ type DraftOutcome =
       readonly reuse?: readonly ReuseReport[];
       /** CONTRACT-DRAFT-1: what the assistant filled in unasked, in words. */
       readonly assumed?: readonly string[];
+      /** SIGNIN-PAGE-1: only from the signed-in server. */
+      readonly review?: CustomizeReviewOffer;
       readonly status: 'drafted';
     }
   | {
@@ -555,6 +557,31 @@ export interface CustomizeScreenResponse {
 type CustomizeScreenSubmission = Readonly<Record<string, string>>;
 type LoadTargets = () => Promise<CustomizationTargets>;
 
+/** SIGNIN-PAGE-1: what may follow a saved change in the signed-in server. */
+export type CustomizeReviewOffer =
+  | { readonly token: string }
+  /** The sentence shown in place of "Send for review". */
+  | { readonly withheld: string };
+
+/** SIGNIN-PAGE-1: the signed-in server's part of the screen. */
+export interface CustomizeReview {
+  /** The kinds a form may be offered for; every other form is left out. */
+  readonly kinds: readonly string[];
+  /** One plain sentence beside "Describe a change": where the words go. */
+  readonly describeNote?: string;
+  /** Ask for an independent review of a change this person was shown. */
+  send(token: string): Promise<void>;
+  /** Where the person's own recent requests stand; null: unread just now. */
+  requests(): Promise<
+    | readonly {
+        readonly label: string;
+        readonly status: string;
+        readonly sentence: string;
+      }[]
+    | null
+  >;
+}
+
 /**
  * The Customize screen (CUSTOMIZE slice 3): the same loop as the command line
  * -- describe a change, read its plain diff, Approve,
@@ -566,12 +593,19 @@ type LoadTargets = () => Promise<CustomizationTargets>;
  * archetype (filed).
  */
 export interface CustomizeScreenService {
-  activate(patchId: string): Promise<ActivationOutcome>;
+  /**
+   * SIGNIN-PAGE-1: Approve, Activate, Recover and Roll back exist only where
+   * the composition hands them in (the local demo). In the signed-in server
+   * they are absent: no button is drawn and no posted action answers.
+   */
+  activate?(patchId: string): Promise<ActivationOutcome>;
+  /** SIGNIN-PAGE-1: the signed-in server sends a change for review instead. */
+  readonly review?: CustomizeReview;
   reviewWorkflow?(
     patchId: string,
     actor?: TrustedRequestContext,
   ): Promise<DraftOutcome>;
-  approve(patchId: string, reviewedDigest?: string): Promise<ApprovalOutcome>;
+  approve?(patchId: string, reviewedDigest?: string): Promise<ApprovalOutcome>;
   /** A drafted set again: its effects, member sections and sharing report. */
   reviewChange?(
     patchId: string,
@@ -582,11 +616,16 @@ export interface CustomizeScreenService {
     input: unknown,
     actor?: TrustedRequestContext,
   ): Promise<readonly ReuseProposal[]>;
+  /**
+   * SIGNIN-PAGE-1: the person is a required argument on every draft (a call
+   * that leaves it out does not compile), so no draft is recorded under the
+   * server's own identity by omission.
+   */
   draft(
     input: unknown,
     channel: 'visualBuilder' | 'conversationalAi',
-    signal?: AbortSignal,
-    actor?: TrustedRequestContext,
+    signal: AbortSignal | undefined,
+    actor: TrustedRequestContext | undefined,
   ): Promise<DraftOutcome>;
   /** SIGN-SLOT-CUSTOMIZE S2/S3 (§5.4): invitations a publish would end. */
   liveSignInvitationCount?(
@@ -595,32 +634,32 @@ export interface CustomizeScreenService {
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.3): retire a signature slot and its links. */
   draftSlotRetire?(
     fieldId: string,
-    signal?: AbortSignal,
-    actor?: TrustedRequestContext,
+    signal: AbortSignal | undefined,
+    actor: TrustedRequestContext | undefined,
   ): Promise<DraftOutcome>;
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.2): Change consent wording. */
   draftConsentChange?(
     value: unknown,
-    signal?: AbortSignal,
-    actor?: TrustedRequestContext,
+    signal: AbortSignal | undefined,
+    actor: TrustedRequestContext | undefined,
   ): Promise<DraftOutcome>;
   /** SIGN-SLOT-CUSTOMIZE S3: a signature slot and its sign link, one change. */
   draftSignatureSlot?(
     value: unknown,
-    signal?: AbortSignal,
-    actor?: TrustedRequestContext,
+    signal: AbortSignal | undefined,
+    actor: TrustedRequestContext | undefined,
   ): Promise<DraftOutcome>;
   /** Present once AI drafting is composed: plain English to one typed patch. */
   draftFromRequest?(
     request: string,
-    signal?: AbortSignal,
-    actor?: TrustedRequestContext,
+    signal: AbortSignal | undefined,
+    actor: TrustedRequestContext | undefined,
   ): Promise<DraftOutcome>;
-  recover(
+  recover?(
     mode: 'reverify' | 'revert',
     expected: { attemptId: string; fence: string },
   ): Promise<ActivationOutcome>;
-  rollback(
+  rollback?(
     expectedReleaseId: string,
     expectedFence: string,
     /**
@@ -659,11 +698,17 @@ export async function renderCustomizeScreen(
   actor?: TrustedRequestContext,
 ): Promise<CustomizeScreenResponse> {
   const page = renderPage.bind(null, stylesheetHref);
-  const drafted = renderDraft.bind(null, page);
+  const drafted = renderDraft.bind(null, page, !!service.approve);
   const failure = renderFailure.bind(null, page);
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const loadTargets = () => service.targets(actor);
   try {
+    // SIGNIN-PAGE-1: an editor opened by address meets the same list.
+    const closed =
+      !submission && service.review
+        ? closedEditor(url.searchParams, service.review.kinds)
+        : null;
+    if (closed) return failure(closed, 'CUSTOMIZE_KIND_NOT_OPEN');
     if (!submission) {
       if (activating.has(service))
         return page(
@@ -913,6 +958,8 @@ export async function renderCustomizeScreen(
                       patches: members,
                     }) as CustomizationPatch,
                 'visualBuilder',
+                undefined,
+                actor,
               ),
             );
           }
@@ -936,7 +983,12 @@ export async function renderCustomizeScreen(
               : []),
           ];
           return drafted(
-            await service.draft(offer.change, 'visualBuilder'),
+            await service.draft(
+              offer.change,
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
             `<section class="panel" aria-label="Time entries preview"><ul>${words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></section>`,
           );
         }
@@ -955,7 +1007,7 @@ export async function renderCustomizeScreen(
               `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(fill)}</p>${backLink()}`,
             );
           return drafted(
-            await service.draft(fill.member, 'visualBuilder'),
+            await service.draft(fill.member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Fill preview"><ul>${fill.sentences
               .map((w) => `<li>${escapeHtml(w)}</li>`)
               .join('')}</ul></section>`,
@@ -1033,6 +1085,8 @@ export async function renderCustomizeScreen(
                 choices,
               },
               'visualBuilder',
+              undefined,
+              actor,
             ),
             `<section class="panel" aria-label="Work log preview"><ul>${[
               ...workLogSentences(offer.label, rules),
@@ -1651,6 +1705,8 @@ export async function renderCustomizeScreen(
                   ...(message ? { message } : {}),
                 },
                 'visualBuilder',
+                undefined,
+                actor,
               ),
               `<section class="panel" aria-label="Rule on an action preview"><ul>${words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></section>`,
             );
@@ -1666,6 +1722,8 @@ export async function renderCustomizeScreen(
                   ...(warn ? { otherwise: 'warn' } : {}),
                 },
                 'visualBuilder',
+                undefined,
+                actor,
               ),
             );
           // GREEN-TAG-1: the record's own lines, parts and clocks.
@@ -1682,6 +1740,8 @@ export async function renderCustomizeScreen(
                   ...(warn ? { otherwise: 'warn' } : {}),
                 },
                 'visualBuilder',
+                undefined,
+                actor,
               ),
             );
           const link = target?.linkedLifecycles.find(
@@ -1713,6 +1773,8 @@ export async function renderCustomizeScreen(
                   ...(message ? { message } : {}),
                 },
                 'visualBuilder',
+                undefined,
+                actor,
               ),
             );
           const words = [
@@ -1738,6 +1800,8 @@ export async function renderCustomizeScreen(
                 ...(message ? { message } : {}),
               },
               'visualBuilder',
+              undefined,
+              actor,
             ),
             `<section class="panel" aria-label="Rule on an action preview"><ul>${words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></section>`,
           );
@@ -1776,6 +1840,8 @@ export async function renderCustomizeScreen(
                 ? members[0]!
                 : { kind: 'changeSet', patches: members },
               'visualBuilder',
+              undefined,
+              actor,
             ),
           );
         }
@@ -1828,6 +1894,8 @@ export async function renderCustomizeScreen(
                 ? members[0]!
                 : { kind: 'changeSet', patches: members },
               'visualBuilder',
+              undefined,
+              actor,
             ),
           );
         }
@@ -2047,6 +2115,8 @@ export async function renderCustomizeScreen(
             await service.draft(
               draftTimeClockRules(namespace, choices),
               'visualBuilder',
+              undefined,
+              actor,
             ),
             `<section class="panel" aria-label="Time rules preview"><p>${escapeHtml(timeClockRulesSentence(choices))}</p></section>`,
           );
@@ -2055,7 +2125,7 @@ export async function renderCustomizeScreen(
           const targets = (await loadTargets()).timelines ?? [];
           const { target, revision } = timelineSubmission(targets, submission);
           return drafted(
-            await service.draft(revision, 'visualBuilder'),
+            await service.draft(revision, 'visualBuilder', undefined, actor),
             timelinePreview(target, revision),
           );
         }
@@ -2066,7 +2136,7 @@ export async function renderCustomizeScreen(
             (t) => t.frame.listSurfaceId === revision.body.listSurfaceId,
           )!;
           return drafted(
-            await service.draft(revision, 'visualBuilder'),
+            await service.draft(revision, 'visualBuilder', undefined, actor),
             calendarPreview(target, revision),
           );
         }
@@ -2114,6 +2184,8 @@ export async function renderCustomizeScreen(
                 submission,
               ),
               'visualBuilder',
+              undefined,
+              actor,
             ),
           );
         if (submission.kind === 'declareCustomerLink')
@@ -2140,6 +2212,8 @@ export async function renderCustomizeScreen(
                 },
               ),
               'visualBuilder',
+              undefined,
+              actor,
             ),
           );
         // SHARED-RECORD-TYPE-1 (owner ruling 1): a record type whose name
@@ -2279,7 +2353,16 @@ export async function renderCustomizeScreen(
         return drafted(
           await service.reviewWorkflow(String(submission.patchId), actor),
         );
+      case 'sendReview':
+        if (!service.review) return failure(NOT_AN_ACTION);
+        await service.review.send(String(submission.reviewToken ?? ''));
+        return page(
+          'Sent for review',
+          `${pageHeading('Sent for review', 'Nothing is live yet')}<p role="status">Your change was sent. It goes live after it is approved on Decisions.</p>${reviewRequests(await service.review.requests())}${backLink()}`,
+          'data-customize-result="sent"',
+        );
       case 'approve': {
+        if (!service.approve) return failure(NOT_AN_ACTION);
         const approved = await service.approve(
           String(submission.patchId),
           submission.reviewedDigest,
@@ -2290,6 +2373,7 @@ export async function renderCustomizeScreen(
         );
       }
       case 'activate': {
+        if (!service.activate) return failure(NOT_AN_ACTION);
         activating.set(service, (activating.get(service) ?? 0) + 1);
         try {
           await service.activate(String(submission.patchId));
@@ -2306,6 +2390,7 @@ export async function renderCustomizeScreen(
       }
       case 'reverify':
       case 'revert':
+        if (!service.recover) return failure(NOT_AN_ACTION);
         if (!submission.attemptId || !submission.fence)
           return failure(
             'Open Customize again to review the failed activation.',
@@ -2319,6 +2404,7 @@ export async function renderCustomizeScreen(
           `${pageHeading(submission.action === 'revert' ? 'Previous release restored and verified' : 'Activation verified')}<p>Inventory posting can resume.</p>${backLink()}`,
         );
       case 'rollback':
+        if (!service.rollback) return failure(NOT_AN_ACTION);
         if (!submission.releaseId || !submission.fence)
           return failure(
             'Open Customize again to review the live release before rolling back.',
@@ -2330,7 +2416,7 @@ export async function renderCustomizeScreen(
           'data-customize-result="rolledBack"',
         );
       default:
-        return failure('That is not something this screen can do.');
+        return failure(NOT_AN_ACTION);
     }
   } catch (error) {
     const code =
@@ -2387,6 +2473,13 @@ async function overview(
   actor?: TrustedRequestContext,
 ): Promise<string> {
   const status = await service.status(actor);
+  if (service.review)
+    return signedInOverview(
+      service,
+      service.review,
+      status,
+      await loadTargets(),
+    );
   if (status.failedActivation)
     return [
       pageHeading('Activation verification failed'),
@@ -2621,9 +2714,7 @@ function overviewGroups(
           <button>Review customer link</button></fieldset></form>`,
         ),
         ...(targets.templateBindings ?? []).map(bindingForm),
-        targets.reports?.length
-          ? `<form method="get"><fieldset class="panel"><legend>Reports</legend><input type="hidden" name="customize" value=""><label>Record type <select name="report">${targets.reports.map((t) => `<option value="${escapeHtml(t.source.listSurfaceId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label> <button class="primary-action">Add report</button></fieldset></form>`
-          : '',
+        reportPicker(targets),
       ].join(''),
     },
     {
@@ -2634,6 +2725,183 @@ function overviewGroups(
         timeRulesForm(targets),
     },
   ].filter(({ content }) => content);
+}
+
+function reportPicker(targets: CustomizationTargets): string {
+  return targets.reports?.length
+    ? `<form method="get"><fieldset class="panel"><legend>Reports</legend><input type="hidden" name="customize" value=""><label>Record type <select name="report">${targets.reports.map((t) => `<option value="${escapeHtml(t.source.listSurfaceId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label> <button class="primary-action">Add report</button></fieldset></form>`
+    : '';
+}
+
+/** Said of an unknown action, and of one this server does not have. */
+const NOT_AN_ACTION = 'That is not something this screen can do.';
+const KIND_NOT_OPEN = 'This kind of change is not open here yet.';
+
+/**
+ * SIGNIN-PAGE-1: the editors reached by address, with the kind each drafts.
+ * One that is not listed is not served in the signed-in server.
+ */
+const EDITOR_KINDS: Readonly<Record<string, string>> = Object.freeze({
+  arrange: 'arrangeLayout',
+  board: 'addBoardViewRevision',
+  calculatedDisplay: 'addCalculatedDisplayField',
+  calendar: 'addCalendarViewRevision',
+  documentTemplate: 'addDocumentTemplateRevision',
+  formula: 'addDerivedValue',
+  layout: 'addLayoutRevision',
+  map: 'addMapViewRevision',
+  metric: 'addMetricCard',
+  popup: 'addPopupActionRevision',
+  report: 'addReportRevision',
+  saveView: 'saveListView',
+  stageTotal: 'addDerivedValue',
+  timeline: 'addTimelineViewRevision',
+  validation: 'addValidation',
+});
+/** What only refines an editor listed above. */
+const EDITOR_DETAILS: ReadonlySet<string> = new Set([
+  'button',
+  'editBoard',
+  'editCalendar',
+  'editMap',
+  'editReport',
+  'editTimeline',
+  'revision',
+]);
+
+/** Why the address opens nothing here, or null when it may be opened. */
+function closedEditor(
+  params: URLSearchParams,
+  kinds: readonly string[],
+): string | null {
+  for (const [name, value] of params) {
+    if (name === 'customize' || EDITOR_DETAILS.has(name)) continue;
+    // "Add view" sends its list and the view to add to it.
+    const editor =
+      name === 'viewType' ? value : name === 'viewList' ? undefined : name;
+    if (editor === undefined) {
+      if (params.has('viewType')) continue;
+      return KIND_NOT_OPEN;
+    }
+    const kind = Object.hasOwn(EDITOR_KINDS, editor)
+      ? EDITOR_KINDS[editor]!
+      : undefined;
+    if (!kind || !kinds.includes(kind)) return KIND_NOT_OPEN;
+  }
+  return null;
+}
+
+/**
+ * SIGNIN-PAGE-1: the forms the signed-in page offers, by the kind each one
+ * drafts. A kind without a row has no form here, open or not; opening one
+ * adds its row with its accepted and its refused case.
+ */
+export const SIGNED_IN_FORMS: Readonly<
+  Record<string, (targets: CustomizationTargets) => string>
+> = Object.freeze({
+  addField: (targets) =>
+    targets.recordTypes.length
+      ? addFieldForm(
+          targets.recordTypes
+            .map(
+              (entity) =>
+                `<option value="${escapeHtml(entity.entityId)}">${escapeHtml(entity.label)}</option>`,
+            )
+            .join(''),
+          false,
+        )
+      : '',
+  addMetricCard: metricPicker,
+  addReportRevision: reportPicker,
+  arrangeLayout: arrangePicker,
+  saveListView: savedViewPicker,
+});
+
+/** What may follow a saved change: send it, or why it cannot be sent. */
+function reviewOffer(offer: CustomizeReviewOffer | undefined): string {
+  if (!offer) return '';
+  return 'token' in offer
+    ? button('sendReview', 'Send for review', { reviewToken: offer.token })
+    : `<p data-review-withheld>${escapeHtml(offer.withheld)}</p>`;
+}
+
+function reviewRequests(
+  requests: Awaited<ReturnType<CustomizeReview['requests']>>,
+): string {
+  if (requests && !requests.length) return '';
+  return `<section class="panel" data-review-requests><h2>Your review requests</h2>${
+    requests
+      ? `<ul>${requests.map((one) => `<li data-review-request="${escapeHtml(one.status)}"><strong>${escapeHtml(one.label)}</strong>: ${escapeHtml(one.sentence)}</li>`).join('')}</ul>`
+      : '<p>Your review requests could not be read just now.</p>'
+  }</section>`;
+}
+
+/**
+ * SIGNIN-PAGE-1: the page a signed-in author opens. It shows their own saved
+ * changes, their own requests and the forms of the kinds that are open;
+ * approving and making live happen on Decisions and in the staff worker.
+ */
+async function signedInOverview(
+  service: CustomizeScreenService,
+  review: CustomizeReview,
+  status: CustomizationStatus,
+  targets: CustomizationTargets,
+): Promise<string> {
+  const rows = status.patches
+    .slice()
+    .reverse()
+    .map((patch) => ({
+      attributes: `data-patch-id="${escapeHtml(patch.patchId)}" data-patch-state="${escapeHtml(patch.state)}"`,
+      cells: [
+        escapeHtml(describe(patch)),
+        {
+          live: 'Live',
+          approved: 'Approved, going live',
+          drafted: 'Saved, not live',
+          stale: 'Out of date. Draft it again',
+        }[patch.state],
+        `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
+        patch.state === 'drafted' && service.reviewChange
+          ? button('reviewChange', 'Open', { patchId: patch.patchId })
+          : '',
+      ],
+    }));
+  const forms = review.kinds
+    .filter((kind) => Object.hasOwn(SIGNED_IN_FORMS, kind))
+    .map((kind) => SIGNED_IN_FORMS[kind]!(targets))
+    .join('');
+  const count = status.activeChain.length;
+  return [
+    pageHeading('Customize this application'),
+    `<section class="panel" data-customize-live><h2>What is live</h2><p>${
+      status.historyUnavailable
+        ? 'The verified release is live. Its customization history is unavailable.'
+        : count
+          ? `${String(count)} change${count === 1 ? '' : 's'} on top of the standard application.`
+          : 'The standard application, with no customizations.'
+    }</p></section>`,
+    reviewRequests(await review.requests()),
+    `<section class="panel" data-customize-changes><h2>Your changes</h2>${
+      rows.length
+        ? customizeTable(['Change', 'State', 'Saved', ''], rows)
+        : '<p>You have saved no changes yet.</p>'
+    }</section>`,
+    `<section class="customize-editors"><h2>Describe a change</h2><p>A saved change goes live only after it is sent for review and approved. Record types with lines, staff roles and approvals have their own forms: open a record and choose Customize.</p>${askForm(service)}${forms}</section>`,
+  ].join('');
+}
+
+/** SIGNIN-PAGE-1: a signed-in person who may not author changes. */
+export function renderCustomizeUnavailable(
+  stylesheetHref: string,
+): CustomizeScreenResponse {
+  return renderPage(
+    stylesheetHref,
+    'Customize',
+    pageHeading('Customize is not available to you') +
+      '<p data-customize-refusal="CUSTOMIZE_AUTHOR_REQUIRED">Only a person who may change this application can open this page. Ask the owner.</p>',
+    'data-customize-result="refused"',
+    403,
+  );
 }
 
 function renderLiveWorkflow(workflow: LiveWorkflow): string {
@@ -2659,7 +2927,8 @@ function renderLiveWorkflow(workflow: LiveWorkflow): string {
 
 function askForm(service: CustomizeScreenService): string {
   if (!service.draftFromRequest) return '';
-  return `<form method="post" data-customize-form="ask"><fieldset class="panel"><legend>Ask in plain English</legend><label>What should change?<textarea name="request" rows="3" cols="60" required placeholder="Add an Equipment record with name, serial number, purchase date and a status"></textarea></label><input type="hidden" name="action" value="ask"><p><button class="primary-action" type="submit">Draft it</button></p></fieldset></form>`;
+  const note = service.review?.describeNote;
+  return `<form method="post" data-customize-form="ask"><fieldset class="panel"><legend>Ask in plain English</legend>${note ? `<p class="hint" data-customize-describe-note>${escapeHtml(note)}</p>` : ''}<label>What should change?<textarea name="request" rows="3" cols="60" required placeholder="Add an Equipment record with name, serial number, purchase date and a status"></textarea></label><input type="hidden" name="action" value="ask"><p><button class="primary-action" type="submit">Draft it</button></p></fieldset></form>`;
 }
 
 function customizeTable(
@@ -2898,10 +3167,17 @@ function fieldForm(targets: CustomizationTargets): string {
     journalCostObjectForms(targets) +
     costObjectForm(targets) +
     postingForms(targets) +
+    addFieldForm(options)
+  );
+}
+
+/** `several` is false where the rows of one form cannot go in one change. */
+function addFieldForm(options: string, several = true): string {
+  return (
     `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label>` +
     // The field picker's "Pick from" label sits on its own line: the web
     // layer's no-SQL scan reads a <select> and a later "from" on one line as SQL.
-    ` <label>Pick from <select name="field_1_pickFrom"><option value="">(typed text)</option>${options}</select></label><p class="hint">For a text field on a sales or purchase order that holds another record, such as a supplier: people choose that record by name.</p> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><details><summary>Add more fields to this record type</summary><p class="hint">Review and activate all the fields together. Leave unused rows blank.</p>${fieldRows('additional')}</details><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft fields</button></p></fieldset></form>`
+    ` <label>Pick from <select name="field_1_pickFrom"><option value="">(typed text)</option>${options}</select></label><p class="hint">For a text field on a sales or purchase order that holds another record, such as a supplier: people choose that record by name.</p> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label>${several ? `<details><summary>Add more fields to this record type</summary><p class="hint">Review and activate all the fields together. Leave unused rows blank.</p>${fieldRows('additional')}</details>` : ''}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft fields</button></p></fieldset></form>`
   );
 }
 
@@ -3980,6 +4256,8 @@ export function patchFromForm(
 
 function renderDraft(
   page: RenderPage,
+  /** SIGNIN-PAGE-1: false where no Approve exists. */
+  approves: boolean,
   outcome: DraftOutcome,
   preview = '',
 ): CustomizeScreenResponse {
@@ -4006,7 +4284,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${approves ? button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) }) : reviewOffer(outcome.review)}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }

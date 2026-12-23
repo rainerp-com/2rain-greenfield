@@ -93,6 +93,7 @@ import {
   type CustomizationRefusalCode as PatchRefusalCode,
   type DraftCheckResult,
   type DraftingModel,
+  type DraftingOptions,
   type CustomizationTargets,
   type ChangeSetPreview,
   type CustomizationPatch,
@@ -548,7 +549,7 @@ export const STAFF_REVIEW_REQUESTS_PER_PASS = 2;
 export { STAFF_REVIEW_REQUEST_CHANNEL } from './staff-worker-wake.js';
 
 /** The kinds a staff review admits today, by channel (vertical A). */
-const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
+export const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
   Object.freeze({
     visualBuilder: Object.freeze([
       'addField',
@@ -1021,6 +1022,18 @@ function publishedReports(candidate: ParsedRelease, patch: CustomizationPatch) {
   return (catalog.groupedReports ?? []).filter((report) =>
     ids.has(report.revision.reportId),
   );
+}
+
+/**
+ * SIGNIN-PAGE-1: "Describe a change" for a signed-in person. The model reads
+ * only the names `targets` keeps, is offered only `kinds`, and what it
+ * proposes is saved only through `draft`, which checks the kind again.
+ */
+export interface StaffDescribeScope {
+  readonly model: () => Promise<DraftingModel>;
+  readonly kinds: NonNullable<DraftingOptions<never>['kinds']>;
+  readonly targets: (listed: CustomizationTargets) => CustomizationTargets;
+  readonly draft: (change: CustomizationPatch) => Promise<DraftOutcome>;
 }
 
 export interface PatchRecord {
@@ -2517,8 +2530,11 @@ export class PostgresCustomizationService {
     actor?: TrustedRequestContext,
     /** BUILDER-REFUND-CHOICE-LIVE-1: a signed-in staff request only. */
     guided?: StaffGuidedDraftContext,
+    /** SIGNIN-PAGE-1: the signed-in page's narrower request. */
+    scope?: StaffDescribeScope,
   ): Promise<DraftOutcome> {
-    if (!this.options.draftingModel) {
+    const draftingModel = scope?.model ?? this.options.draftingModel;
+    if (!draftingModel) {
       return Object.freeze({
         code: 'CUSTOMIZE_AI_NOT_CONFIGURED',
         message:
@@ -2528,7 +2544,7 @@ export class PostgresCustomizationService {
     }
     let model: DraftingModel;
     try {
-      model = await this.options.draftingModel();
+      model = await draftingModel();
     } catch (error) {
       return Object.freeze({
         code: 'CUSTOMIZE_AI_NOT_CONFIGURED',
@@ -2560,7 +2576,9 @@ export class PostgresCustomizationService {
           !query.readModel,
       )
       .map(({ queryId }) => queryId);
-    const { targets, definition } = await this.#targetsAndDefinition(actor);
+    const { targets: listed, definition } =
+      await this.#targetsAndDefinition(actor);
+    const targets = scope ? scope.targets(listed) : listed;
     const refund = await this.#guidedRefund(actor, guided, definition);
     // The draft, its compile and its verification are one loop: a draft the
     // compiler or the workflow verifier refuses goes back to the model with
@@ -2572,7 +2590,16 @@ export class PostgresCustomizationService {
     ): Promise<DraftCheckResult<DraftOutcome>> => {
       signal?.throwIfAborted();
       let outcome: DraftOutcome;
-      if (drafted.status === 'workflowDraft') {
+      if (scope) {
+        outcome =
+          drafted.status === 'parsed'
+            ? await scope.draft(drafted.patch)
+            : {
+                status: 'unsupported',
+                missingCapability: 'workflows',
+                message: 'Workflows cannot be described here.',
+              };
+      } else if (drafted.status === 'workflowDraft') {
         const { workflow, body, fixtures } = drafted.draft;
         const bundle = {
           body,
@@ -2679,7 +2706,7 @@ export class PostgresCustomizationService {
       request,
       {
         ...targets,
-        ...(operations.length
+        ...(operations.length && !scope
           ? {
               workflowSdk: generateWorkflowSdk(view, { queries, operations })
                 .declarations,
@@ -2736,6 +2763,7 @@ export class PostgresCustomizationService {
       {
         check,
         definition,
+        ...(scope && { kinds: scope.kinds }),
         ...(refund && {
           refundReadable: refund.readable,
           supplierReadable: refund.suppliers,

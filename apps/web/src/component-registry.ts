@@ -575,6 +575,8 @@ export type SurfaceDataRenderState =
       readonly creditsWaiting?: CreditsWaiting | 'unread';
       readonly customizeHref?: string;
       readonly fieldPreview?: {
+        /** SIGNIN-PAGE-1: the whole Customize page is served here. */
+        readonly page?: true;
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
         readonly assistant?: {
           readonly request?: string;
@@ -4166,7 +4168,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '</section>'
         : '';
       const settings =
-        '<p class="panel"><a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a></p>';
+        '<p class="panel">' +
+        (data.fieldPreview.page
+          ? '<a href="/?customize">All your changes</a> · '
+          : '') +
+        '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a></p>';
       const givenUp = stopped.length
         ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
           stopped

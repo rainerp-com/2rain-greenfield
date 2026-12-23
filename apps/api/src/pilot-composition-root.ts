@@ -1,4 +1,8 @@
 import type { StaffDrafting } from './staff-drafting.js';
+import {
+  staffCustomize,
+  type StaffCustomizeSource,
+} from './staff-customize.js';
 import { readFileSync } from 'node:fs';
 import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
 import {
@@ -146,6 +150,12 @@ export async function createPilotApplication(options: {
    * the signed-in Builder. Absent (the default), the Builder does not offer it.
    */
   assistantModel?: Parameters<typeof staffFieldPreview>[3];
+  /**
+   * SIGNIN-PAGE-1: the Customize page for signed-in authors, beside
+   * `drafting`. Absent (the default), `/?customize` is not served.
+   * `describes` also offers "Describe a change" by `assistantModel`.
+   */
+  customize?: StaffCustomizeSource & { readonly describes?: boolean };
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -322,6 +332,8 @@ export async function createPilotApplication(options: {
         ...(options.drafting && {
           starterInvite: staffStarterInvite(pool, STARTERS),
         }),
+        ...(options.customize &&
+          options.drafting && { customizePage: true as const }),
         fieldPreview: staffFieldPreview(
           pool,
           queryGateway,
@@ -431,7 +443,21 @@ export async function createPilotApplication(options: {
         applicationExtension: COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION,
       },
       null,
-      undefined,
+      options.customize && options.drafting
+        ? staffCustomize(
+            pool,
+            queryGateway,
+            options.drafting,
+            options.customize,
+            {
+              key: options.rateKey,
+              ...(options.customize.describes &&
+                options.assistantModel && {
+                  describe: options.assistantModel,
+                }),
+            },
+          )
+        : undefined,
       {
         ...(documents ? { documents } : {}),
         ...(options.formFill
