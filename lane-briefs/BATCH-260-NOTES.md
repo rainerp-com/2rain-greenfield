@@ -255,3 +255,6 @@ Push 1 and 2 ALONE first as `fix(BATCH-262): two small cures, code final`; the p
    c. The control `books-retire-at-once` (run 51383232355) "failed for a different reason than the one declared": read its log and correct the declaration or the test, never by a wider text.
    d. The reachability job and the gate fell with these; look at reachability again on your next run.
 ORDER: code and tests of points 1 to 5 in ONE push, `fix(BATCH-261): the red of the full run cured, code final`; then the record.
+
+## BATCH 262: GREEN-TAG-1 has finished at 3d7da4140
+Since f5dab30ea only its record, the shard lists and test files changed, no program code. Merge it before your record, and pack the shards again. Then look at 261's fifth point (the robot guard on every column that records a person): does any table of 0263 to 0268 need the same?
