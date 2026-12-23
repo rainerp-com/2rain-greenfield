@@ -14,6 +14,7 @@ import {
   documentMatchTargets,
 } from './document-match-targets.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { WorkPlanOffer } from './work-plan-revision.js';
 import type { MeterReadingOffer } from './change-kinds/add-meter-reading.js';
 import type { DueOffer } from './change-kinds/declare-due.js';
 import type { StockCostsOffer } from './change-kinds/declare-stock-costs.js';
@@ -357,6 +358,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly workPlans?: readonly WorkPlanOffer[];
   readonly meterReadingOffers?: readonly MeterReadingOffer[];
   readonly dueOffers?: readonly DueOffer[];
   readonly stockCostsOffers?: readonly StockCostsOffer[];

@@ -1,0 +1,48 @@
+import { refusal } from '../apply/shared.js';
+import {
+  WorkPlanDraft,
+  applyWorkPlanRevision,
+  draftWorkPlan,
+  workPlanMessage,
+  workPlanOffers,
+} from '../work-plan-revision.js';
+import { defineChangeKind } from './descriptor.js';
+
+/** SHOP-PLAN-1: the work of a type planned day by day on one resource. */
+export const workPlanKind = defineChangeKind({
+  kind: 'addWorkPlan',
+  upgrade: true,
+  boardRevision: true,
+  replayBlockingId: { expected: (patch) => patch.revisionId },
+  refusal: {
+    code: 'CUSTOMIZE_WORK_PLAN_INVALID',
+    repairable: true,
+    rules: [
+      'A work plan needs a record type with a List, stages, a number field for its hours and one single link to a machine or person whose working days and hours are set. A record type has one work plan. Each stage means one thing at most: at least one means done, and at least one means agreed or started.',
+    ],
+  },
+  targets: { key: 'workPlans', offers: workPlanOffers },
+  apply: (authored, patch, { previous, board }) => {
+    const problem = applyWorkPlanRevision(
+      authored,
+      patch,
+      previous,
+      board.check,
+    );
+    return problem
+      ? refusal('CUSTOMIZE_WORK_PLAN_INVALID', workPlanMessage(problem))
+      : null;
+  },
+  drafter: {
+    input: WorkPlanDraft,
+    guidance:
+      'Plan open work day by day from the hours it needs and the hours each machine or person has: when each piece starts and ends, what is late. Choose the record type by entity ID; relationId is the listed link to the machine or person (one with hasHours), neededFieldId a listed number of hours. Optional, only when the owner names them: afterRelationId (the work it waits for), earliestFieldId, fixedFieldId, dueFieldId, priorityFieldId (1 first), sinceFieldId (the date its age is counted from), resourceHoursFieldId (hours a day kept on the machine or person). Put listed stage IDs under quoted, agreed, started and done; leave out a stage that is none of these, such as cancelled. If no link hasHours, the working days and hours of that record type come first (declareResourceBlock with a plan). Naming an existing plan (surface) changes it; lifecycle retired removes it. It stores no dates, posts nothing and adds no permissions.',
+    toMembers: ({ input, definitionAfter, prior }) => {
+      const after = definitionAfter?.(prior);
+      if (!after)
+        throw new Error('A work plan is drafted against the published app.');
+      return [draftWorkPlan(workPlanOffers(after), input)];
+    },
+  },
+  builder: { reviewLabel: (label) => `Work plan “${label}”` },
+});

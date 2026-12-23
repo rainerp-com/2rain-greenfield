@@ -156,6 +156,7 @@ export const BLOCKS = {
       'addCalendarViewRevision',
       'addCalendarResourceRowsRevision',
       'addTimelineViewRevision',
+      'addWorkPlan',
       'addRecordTemplateBindingRevision',
       'addReportRevision',
       'addMeasureRevision',

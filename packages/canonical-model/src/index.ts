@@ -9,6 +9,8 @@ export * from './cancel-effects.js';
 export * from './time-totals.js';
 export * from './calendar-view.js';
 export * from './resource-timeline.js';
+export * from './work-plan.js';
+export * from './work-plan-binding.js';
 export * from './unique-scope.js';
 export * from './record-template.js';
 export * from './layout.js';
