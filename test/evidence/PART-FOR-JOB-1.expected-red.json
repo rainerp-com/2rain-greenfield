@@ -78,8 +78,8 @@
       "name": "same-shelf-offered-twice",
       "file": "packages/canonical-model/src/ordered-for.ts",
       "claim": "The same free stock covers one line only: were it not used up, two lines short of 3 with 4 free would order nothing, and one could not be filled.",
-      "original": "    if (line.shelf !== null) left.set(line.shelf, here - used);\n",
-      "replacement": "    if (line.shelf !== null) left.set(line.shelf, here);\n",
+      "original": "    if (shelf !== null) left.set(shelf, here - used);\n",
+      "replacement": "    if (shelf !== null) left.set(shelf, here);\n",
       "test": {
         "files": ["test/unit/part-for-record.test.ts"],
         "namePattern": "^PART-FOR-JOB-1: still to order never counts one thing twice$"
@@ -201,8 +201,8 @@
       "name": "lowered-hold-outside-stock-lock",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
       "claim": "A line that holds less is written under the stock lock every slip takes first, both ways round: without it the two would count one place at once.",
-      "original": "  if (!cols || !holdsArrivalsFor(catalog, write.entityId)) return;",
-      "replacement": "  if (!cols || holdsArrivalsFor(catalog, write.entityId)) return;",
+      "original": "  const cols = holdColumns(target);\n  if (!cols) return;\n  const { rows } = await client.query<{\n    company: string;\n    item: string;\n    location: string;",
+      "replacement": "  const cols = holdColumns(target);\n  if (!cols || by === 'line') return;\n  const { rows } = await client.query<{\n    company: string;\n    item: string;\n    location: string;",
       "test": {
         "files": ["test/postgres/part-for-record-races.test.ts"],
         "namePattern": "^PART-FOR-JOB-1: two people at one moment never hold or order one thing twice$"
@@ -365,8 +365,8 @@
       "name": "order-of-another-part-counts",
       "file": "packages/postgres-provider/src/ordered-for-facts.ts",
       "claim": "An order line counts for a line only while it brings what the line asks for: were the item not compared, the right part would never be ordered.",
-      "original": "      : row.item !== mine.item\n",
-      "replacement": "      : row.item !== mine.item && row.item === null\n",
+      "original": "  if (ordered.item !== line.item) return 'item';",
+      "replacement": "  if (ordered.item !== line.item && ordered.item === null) return 'item';",
       "test": {
         "files": ["test/postgres/part-for-record-pages.test.ts"],
         "namePattern": "^PART-FOR-JOB-1: a record says what was ordered for it and offers what is still short$"
@@ -435,6 +435,96 @@
           "file": "test/postgres/part-for-record-clicks.test.ts",
           "name": "PART-FOR-JOB-1: a second order for the same need is asked about before it is saved",
           "expected": "is saved without a word"
+        }
+      ]
+    },
+    {
+      "name": "not-stocked-line-called-covered",
+      "file": "packages/postgres-provider/src/ordered-for-facts.ts",
+      "claim": "A line whose item is not kept in stock owes what no order brought yet: were it told to owe nothing, the buyer would read that it needs no more, take it off the order, and the record would go without.",
+      "original": "        owed: fromStock\n          ? at",
+      "replacement": "        owed: fromStock || needed\n          ? at",
+      "test": {
+        "files": ["test/postgres/part-for-record-pages.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: a record says what was ordered for it and offers what is still short$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-pages.test.ts",
+          "name": "a line that is not kept in stock",
+          "expected": "a line that nothing covers is called covered"
+        }
+      ]
+    },
+    {
+      "name": "form-counts-stored-figure",
+      "file": "packages/canonical-model/src/ordered-for.ts",
+      "claim": "A form is judged by the order as it will be saved: were the stored quantity of its lines counted beside the new one, replacing 3 by 3 would read as 6.",
+      "original": "        ...before.filter(([id]) => !formLines.has(id)),",
+      "replacement": "        ...before.map(([id, n]): [string, bigint] => [\n          formLines.has(id) ? `stored ${id}` : id,\n          n,\n        ]),",
+      "test": {
+        "files": ["test/unit/part-for-record.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: a form is asked about by the order as it will be saved, and saved after one yes$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-for-record.test.ts",
+          "name": "PART-FOR-JOB-1: a form is asked about by the order as it will be saved, and saved after one yes",
+          "expected": "the form counts what the order will not have"
+        }
+      ]
+    },
+    {
+      "name": "one-yes-for-every-write",
+      "file": "packages/canonical-model/src/ordered-for.ts",
+      "claim": "One yes is enough: the lines are written one after the other, so each write's own figures are agreed with it; were only the last ones, a part of the order would be saved and the rest refused.",
+      "original": "    steps: walk(new Map(before)),",
+      "replacement": "    steps: walk(new Map(before)).slice(1),",
+      "test": {
+        "files": ["test/unit/part-for-record.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: a form is asked about by the order as it will be saved, and saved after one yes$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-for-record.test.ts",
+          "name": "PART-FOR-JOB-1: a form is asked about by the order as it will be saved, and saved after one yes",
+          "expected": "the form counts what the order will not have"
+        }
+      ]
+    },
+    {
+      "name": "header-edit-outside-stock-lock",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "An edit of a record that calculates its lines again takes the stock they hold before the record's row, as a receipt does: the other way round the two would wait for each other.",
+      "original": "            request.definition.inputContract?.headerDependents?.some(\n              ({ lineEntityId }) =>\n                holdsArrivalsFor(",
+      "replacement": "            request.definition.inputContract?.headerDependents?.some(\n              ({ lineEntityId }) =>\n                !holdsArrivalsFor(",
+      "test": {
+        "files": ["test/postgres/part-for-record-races.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: two people at one moment never hold or order one thing twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-races.test.ts",
+          "name": "a record is edited beside its receipt",
+          "expected": "the receipt has the stock and waits for the record, which the edit has"
+        }
+      ]
+    },
+    {
+      "name": "partly-saved-not-said",
+      "file": "apps/web/src/document-editor.ts",
+      "claim": "When a write refuses a line after others were saved, the page names what is saved and what is not: without it a buyer would think that nothing was, and order it all again.",
+      "original": "                    buffer.notice += extra\n",
+      "replacement": "                    buffer.notice += extra && !completed.length\n",
+      "test": {
+        "files": ["test/postgres/part-for-record-form.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: an order is asked about as it will be saved, and saved after one yes$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-form.test.ts",
+          "name": "PART-FOR-JOB-1: an order is asked about as it will be saved, and saved after one yes",
+          "expected": "the page does not say what is saved and what is not"
         }
       ]
     }

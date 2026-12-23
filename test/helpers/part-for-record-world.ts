@@ -245,6 +245,7 @@ async function partForRecordSteps(
     name: string,
     parts: readonly (readonly [string, string])[],
     draft = false,
+    description = 'Part',
   ) => {
     const { recordId } = await world.create(
       JOB,
@@ -257,7 +258,7 @@ async function partForRecordSteps(
         (
           await world.create(
             `${JOB}_lines`,
-            { line_number: String(k + 1), description: 'Part', needed },
+            { line_number: String(k + 1), description, needed },
             { parent: recordId, product: productId },
           )
         ).recordId,

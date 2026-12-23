@@ -409,14 +409,14 @@ test(
               supplyWords(await page(j.recordId))?.notes ?? null;
             const says = async (order: { recordId: string }) =>
               (await purposes(order.recordId)).map(([, , said]) => said);
-            // Nobody said yet that it is bought: it can be own work.
-            assert.deepEqual(await row(j.recordId), [['3', '0', '0']]);
-            assert.equal(await words(), null);
             assert.deepEqual(
               await beyond('3'),
               { extras: [], keys: [] },
               'a line that nothing covers is called covered',
             );
+            // Nobody said yet that it is bought: it can be own work.
+            assert.deepEqual(await row(j.recordId), [['3', '0', '0']]);
+            assert.equal(await words(), null);
             // The write itself (the line's own form, the assistant) agrees.
             const first = await w.order('PO-30', [
               { item: weld, quantity: '3', for: j.lines[0]! },
