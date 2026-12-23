@@ -599,11 +599,22 @@ test(
           [['90', '10']],
           'Net is billed after its rebate',
         );
-        // Billing Amount, which the owner chose, bills 100.00 without it.
+        // Billing Amount, which the owner chose, bills 100.00 without it: on
+        // another order, for a line stands on one invoice of any type.
+        await assert.rejects(
+          async () =>
+            press(
+              'mixed_order',
+              'short_invoice',
+              await revised('mixed_order', listed),
+            ),
+          /already/u,
+          'a line on a priced invoice is not billed again on a short one',
+        );
         const whole = await press(
           'mixed_order',
           'short_invoice',
-          await revised('mixed_order', listed),
+          await order('mixed_order', [{ ...line, rebate_percent: '10' }]),
         );
         assert.deepEqual(await now('short_invoice', whole.documentId), [
           ['100', null],
