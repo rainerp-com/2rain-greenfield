@@ -314,6 +314,14 @@ const checks: Step = {
           ['Damaged', 'Being checked', 'Damaged'],
         ],
       ),
+      // What is found is written down while the check goes on.
+      {
+        kind: 'extendLifecycle',
+        entity: entity(CHECK),
+        states: [],
+        transitions: [],
+        editableIn: ['Being checked'],
+      },
       alsoMoves(CHECK, 'Start check', 'pump', `${PUMP}_action_take_to_check`),
       alsoMoves(CHECK, 'In order', 'pump', `${PUMP}_action_release`),
     ]),
@@ -425,6 +433,12 @@ const meterOrWhy = {
     required(field(`${CHECK}_why_no_meter_reading`)),
   ],
 };
+const onHold = {
+  schemaVersion: V,
+  kind: 'path',
+  relationIds: [relation(`${HIRE}_customer`)],
+  fieldId: field('custom_party_on_hold'),
+};
 const rules: readonly Step[] = [
   {
     name: 'A customer can be on hold',
@@ -478,29 +492,22 @@ const rules: readonly Step[] = [
   rule(
     'hire_customer_on_hold',
     HIRE,
-    ['action_agree'],
+    ['action_agree', 'action_reopen'],
     'name',
     'This customer is on hold.',
-    {
+    both(required(field(`${HIRE}_name`)), {
       schemaVersion: V,
-      kind: 'not',
-      term: {
+      // True only: a customer whose box is still empty is refused as well, so
+      // the box is answered for every customer first (the list says so).
+      kind: 'comparison',
+      operator: 'equal',
+      left: onHold,
+      right: {
         schemaVersion: V,
-        kind: 'comparison',
-        operator: 'equal',
-        left: {
-          schemaVersion: V,
-          kind: 'path',
-          relationIds: [relation(`${HIRE}_customer`)],
-          fieldId: field('custom_party_on_hold'),
-        },
-        right: {
-          schemaVersion: V,
-          kind: 'literal',
-          scalar: { kind: 'boolean', value: true },
-        },
+        kind: 'literal',
+        scalar: { kind: 'boolean', value: false },
       },
-    },
+    }),
   ),
 ];
 export const guard = (
