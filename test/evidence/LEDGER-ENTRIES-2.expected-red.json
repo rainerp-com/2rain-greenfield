@@ -1,0 +1,534 @@
+{
+  "version": 1,
+  "packet": "LEDGER-ENTRIES-2",
+  "entries": [
+    {
+      "name": "mirror-not-named",
+      "claim": "A plan of undos accepts only the entries it named. The mutant accepts the void of another invoice, whose rows nobody locked.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "AND original = ANY (plan.mirrors) AND",
+      "replacement": "AND",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K5: the plan accepts the undos it names and nothing else: another invoice, a new invoice, another kind, one undone already, a second or a late plan",
+          "expected": "another invoice"
+        }
+      ]
+    },
+    {
+      "name": "mirror-of-another-document",
+      "claim": "An undo is accepted only for the document whose entry it mirrors. The mutant lets one record be voided against the entry of another.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "        AND (x.source_type_id, x.record_id) = (provenance->>'sourceTypeId', (provenance->>'recordId')::uuid)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K5: the plan accepts the undos it names and nothing else: another invoice, a new invoice, another kind, one undone already, a second or a late plan",
+          "expected": "another record under this entry"
+        }
+      ]
+    },
+    {
+      "name": "mirrored-once",
+      "claim": "An entry with a stored undo is not mirrored again. The mutant accepts a second void of the same entry.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": " AND NOT north_star_internal.ledger_mirror_stored(x)\n    FROM",
+      "replacement": "\n    FROM",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K5: the plan accepts the undos it names and nothing else: another invoice, a new invoice, another kind, one undone already, a second or a late plan",
+          "expected": "an entry is mirrored twice"
+        }
+      ]
+    },
+    {
+      "name": "mirror-goods-of-another-slip",
+      "claim": "What comes back must be the named slip's own movements. The mutant takes the return of another slip for it.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "                = (m.tenant_id, m.environment_id, m.company_id, m.reversal_of_movement_id, x.record_id)))",
+      "replacement": "                = (m.tenant_id, m.environment_id, m.company_id, m.reversal_of_movement_id, o.transaction_id)))",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K5: the plan accepts the undos it names and nothing else: another invoice, a new invoice, another kind, one undone already, a second or a late plan",
+          "expected": "the goods of another slip"
+        }
+      ]
+    },
+    {
+      "name": "mirror-of-another-kind",
+      "claim": "Only the void and the whole put-back are planned kinds. The mutant accepts any other undo of a named entry.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "      ELSE false END AND NOT",
+      "replacement": "      ELSE true END AND NOT",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K5: the plan accepts the undos it names and nothing else: another invoice, a new invoice, another kind, one undone already, a second or a late plan",
+          "expected": "a carry-in"
+        }
+      ]
+    },
+    {
+      "name": "mirror-both-or-neither",
+      "claim": "At commit every named entry has its posted undo. The mutant lets the invoice be voided while the goods stay out.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "  IF posted <> cardinality(NEW.mirrors) THEN",
+      "replacement": "  IF posted > cardinality(NEW.mirrors) THEN",
+      "test": {
+        "files": ["test/postgres/mirror-undo.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo.test.ts",
+          "name": "U4: only one of the two is undone after the door: the commit refuses it, and nothing stays",
+          "expected": "void"
+        }
+      ]
+    },
+    {
+      "name": "mirror-one-day",
+      "claim": "All undos of one press have one day, the day of the press. The mutant takes the cost back on another day than the revenue.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "  IF cardinality(days) <> 1 OR",
+      "replacement": "  IF cardinality(days) = 0 AND",
+      "test": {
+        "files": ["test/postgres/mirror-undo.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo.test.ts",
+          "name": "U0: the put-back carries another day than today: refused at commit, nothing stays; with the moment of the press it is done",
+          "expected": "two days in one undo"
+        }
+      ]
+    },
+    {
+      "name": "mirror-inactive-account",
+      "claim": "A put-back that could only be held refuses the press before anything is written. The mutant finds it at commit, without the reason.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "    IF inactive IS NOT NULL THEN",
+      "replacement": "    IF false THEN",
+      "test": {
+        "files": ["test/postgres/mirror-undo.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo.test.ts",
+          "name": "U9: the account of the cost is not active: the put-back could only be held, so the whole press is refused before anything is written; alone it is still held",
+          "expected": "ledger\\.mirrorAccountInactive"
+        }
+      ]
+    },
+    {
+      "name": "mirror-closed-day",
+      "claim": "A closed day ends the press at the door. The mutant starts the undo and is stopped inside it.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "    IF closed >= north_star_internal.ledger_business_day(company, clock_timestamp()) THEN",
+      "replacement": "    IF false THEN",
+      "test": {
+        "files": ["test/postgres/mirror-undo.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo.test.ts",
+          "name": "U5: a payment, a credit, a closed period, an undo by hand in between: refused in the words of the single undo, nothing half done",
+          "expected": "closed, and the undo went on"
+        }
+      ]
+    },
+    {
+      "name": "mirror-released-slip",
+      "claim": "A slip whose entry was held is undone against the entry of its release. The mutant finds no entry, so the two undos are refused for ever.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "coalesce(o.entry_id, r.entry_id)",
+      "replacement": "o.entry_id",
+      "test": {
+        "files": ["test/postgres/mirror-undo.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo.test.ts",
+          "name": "U11: a slip whose entry was held: while it is held the press is refused as the put-back alone is; released, its entry is mirrored like any other",
+          "expected": "oneEntryPerTransaction|STORAGE_REJECTED"
+        }
+      ]
+    },
+    {
+      "name": "mirror-invoice-not-asked",
+      "claim": "The door asks for the invoice without waiting. The mutant goes on to the books and waits for them there, where the holder may wait for the books.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "' FOR NO KEY UPDATE NOWAIT', doc.party",
+      "replacement": "'', doc.party",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K1.2: the caller did not lock the invoice, and somebody has it: “try again” at once, nothing is undone",
+          "expected": "the invoice"
+        },
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
+          "expected": "the invoice can be shared"
+        }
+      ]
+    },
+    {
+      "name": "mirror-customer-key-not-asked",
+      "claim": "The door asks for the customer’s key without waiting. The mutant goes on to the books and waits for them there, where the holder may wait for the books.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "      IF NOT pg_try_advisory_xact_lock(",
+      "replacement": "      IF false AND NOT pg_try_advisory_xact_lock(",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K1.1: the caller did not lock the customer’s key, and somebody has it: “try again” at once, nothing is undone",
+          "expected": "the customer’s key"
+        },
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
+          "expected": "the customer’s key is free"
+        }
+      ]
+    },
+    {
+      "name": "mirror-supplied-not-asked",
+      "claim": "The door asks for the supplied lines without waiting. The mutant goes on to the books and waits for them there, where the holder may wait for the books.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": " ORDER BY s.line_id FOR NO KEY UPDATE NOWAIT",
+      "replacement": " ORDER BY s.line_id",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K1.3: the caller did not lock the lines the invoice was supplied with, as Void by hand holds them before the customer’s key, and somebody has it: “try again” at once, nothing is undone",
+          "expected": "the lines the invoice was supplied with"
+        }
+      ]
+    },
+    {
+      "name": "mirror-recognition-not-asked",
+      "claim": "The door asks for the recognition rows without waiting. The mutant goes on to the books and waits for them there, where the holder may wait for the books.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "ORDER BY s.schedule_id FOR UPDATE NOWAIT",
+      "replacement": "ORDER BY s.schedule_id",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K1.4: the caller did not lock the months over which the invoice is recognized, and somebody has it: “try again” at once, nothing is undone",
+          "expected": "the months over which"
+        }
+      ]
+    },
+    {
+      "name": "mirror-place-not-asked",
+      "claim": "The door asks for the place the unit goes back to without waiting. The mutant goes on to the books and waits for them there, where the holder may wait for the books.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": " ORDER BY record_id FOR SHARE NOWAIT) l'",
+      "replacement": " ORDER BY record_id) l'",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K1.5: the caller did not lock the place the unit goes back to, and somebody has it: “try again” at once, nothing is undone",
+          "expected": "the place the unit goes back to"
+        },
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "mirror-stock-key-not-asked",
+      "claim": "The door asks whether the stock keys of the goods are held. The mutant waits for them after the books.",
+      "file": "packages/postgres-provider/src/entry-plan.ts",
+      "original": "  if (!held)\n    throw Object.assign(new Error('ledger.planBusy')",
+      "replacement": "  if (rows.length < 0 && !held)\n    throw Object.assign(new Error('ledger.planBusy')",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K1.6: the caller did not lock the stock of the unit in its place, and somebody has it: “try again” at once, nothing is undone",
+          "expected": "the stock of the unit in its place"
+        }
+      ]
+    },
+    {
+      "name": "mirror-series-left-out",
+      "claim": "The number series of the invoice is held before the books. The mutant leaves it free.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "      PERFORM pg_advisory_xact_lock(hashtextextended(series, 0)); END LOOP;",
+      "replacement": "      NULL; END LOOP;",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K2.1: beside Issue by hand, which has the number series: he goes on to the books, then both entries are mirrored",
+          "expected": "never waited"
+        },
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
+          "expected": "the number series is free"
+        }
+      ]
+    },
+    {
+      "name": "mirror-original-left-out",
+      "claim": "The original entries are held before the books. The mutant leaves them to another undo.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "      ORDER BY x.entry_id FOR NO KEY UPDATE;",
+      "replacement": "      ORDER BY x.entry_id;",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K2.2: beside another undo, which has the original entry: he goes on to the books, then both entries are mirrored",
+          "expected": "never waited"
+        },
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
+          "expected": "the original entry can be shared"
+        }
+      ]
+    },
+    {
+      "name": "mirror-item-left-out",
+      "claim": "The item rows are held before the books. The mutant meets who adds freight to the item behind them, and the database ends one of the two.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "ORDER BY record_id FOR NO KEY UPDATE) i', item_table)",
+      "replacement": "ORDER BY record_id) i', item_table)",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K2.3: beside freight or a slip, which has the unit’s own row: he goes on to the books, then both entries are mirrored",
+          "expected": "never waited|deadlock|55P03|done"
+        },
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
+          "expected": "the item can be shared"
+        }
+      ]
+    },
+    {
+      "name": "mirror-item-shared",
+      "claim": "The item rows are held alone. Shared, two undos of one item go on together and stop each other.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "ORDER BY record_id FOR NO KEY UPDATE) i', item_table)",
+      "replacement": "ORDER BY record_id FOR SHARE) i', item_table)",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
+          "expected": "the item can be shared"
+        }
+      ]
+    },
+    {
+      "name": "mirror-period-left-out",
+      "claim": "The stock period is held before the books. The mutant meets another slip behind them.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "' AND archived_at IS NULL FOR NO KEY UPDATE) p', period_table)",
+      "replacement": "' AND archived_at IS NULL) p', period_table)",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K2.4: beside a slip of another part, which has the stock period: he goes on to the books, then both entries are mirrored",
+          "expected": "never waited|deadlock|55P03|done"
+        },
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
+          "expected": "the stock period can be shared"
+        }
+      ]
+    },
+    {
+      "name": "mirror-books-shared",
+      "claim": "The books row is held alone. Shared, two undos go on together and wait for each other at the counter.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "(t, e, company) FOR NO KEY UPDATE;\n    -- What 0258",
+      "replacement": "(t, e, company) FOR SHARE;\n    -- What 0258",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
+          "expected": "the books can be shared"
+        }
+      ]
+    },
+    {
+      "name": "mirror-second-plan",
+      "claim": "A second plan that names more is refused: it would take locks out of order. The mutant says nothing and holds nothing for it.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "AND (stored.company_id IS NOT NULL\n      OR",
+      "replacement": "AND (false\n      OR",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K5: the plan accepts the undos it names and nothing else: another invoice, a new invoice, another kind, one undone already, a second or a late plan",
+          "expected": "a wider plan"
+        }
+      ]
+    },
+    {
+      "name": "mirror-after-hidden-entry",
+      "claim": "A plan after an entry is refused also when the marker setting was cleared. The mutant takes its locks behind the counter.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "AND n.last_number > 0 AND n.xmin = pg_current_xact_id()::xid",
+      "replacement": "AND n.last_number < 0",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K5: the plan accepts the undos it names and nothing else: another invoice, a new invoice, another kind, one undone already, a second or a late plan",
+          "expected": "after an entry whose marker was cleared"
+        }
+      ]
+    },
+    {
+      "name": "mirror-credit-note",
+      "claim": "Only an entry with the receivable on the debit side is a customer's invoice. The mutant plans the void of a credit note, which locks more.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "          (EXISTS (SELECT FROM platform.ledger_lines l WHERE",
+      "replacement": "          (d.entry_id IS NOT NULL OR EXISTS (SELECT FROM platform.ledger_lines l WHERE",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K5: the plan accepts the undos it names and nothing else: another invoice, a new invoice, another kind, one undone already, a second or a late plan",
+          "expected": "a credit note"
+        }
+      ]
+    },
+    {
+      "name": "mirror-supplier-bill",
+      "claim": "An entry with a payable is no customer's invoice. The mutant plans the void of a supplier's bill, whose clearing rows nobody locked.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "            AND NOT EXISTS (SELECT FROM platform.ledger_lines l WHERE (l.tenant_id, l.environment_id, l.entry_id, l.role_id)\n              = (t, e, d.entry_id, 'northstar.ledger:role.payable'))",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K5: the plan accepts the undos it names and nothing else: another invoice, a new invoice, another kind, one undone already, a second or a late plan",
+          "expected": "a supplier’s bill"
+        }
+      ]
+    },
+    {
+      "name": "mirror-slip-only",
+      "claim": "Only a slip is put back in a plan. The mutant takes a put-back for one.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "SELECT bool_and(m.effect = 'issue')",
+      "replacement": "SELECT bool_and(m.effect <> '')",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K5: the plan accepts the undos it names and nothing else: another invoice, a new invoice, another kind, one undone already, a second or a late plan",
+          "expected": "a put-back of a put-back"
+        }
+      ]
+    },
+    {
+      "name": "mirror-other-company",
+      "claim": "Documents of another company than the plan's are refused by name. The mutant finds nothing of them and says nothing.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "m.company_id <> company) THEN RAISE EXCEPTION 'ledger.planOneCompany'; END IF;",
+      "replacement": "m.company_id <> company) THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K5: the plan accepts the undos it names and nothing else: another invoice, a new invoice, another kind, one undone already, a second or a late plan",
+          "expected": "another company"
+        }
+      ]
+    },
+    {
+      "name": "mirror-merged-part",
+      "claim": "Goods of a part that was merged away land on the part that stays, so its row and stock key are of the plan. The mutant leaves them out.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "(north_star_internal.inventory_merged_into($1, $2, $5, $6, m.item_id))",
+      "replacement": "(NULL::uuid)",
+      "test": {
+        "files": ["test/postgres/mirror-undo-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mirror-undo-locks.test.ts",
+          "name": "K6: what the plan holds until the end, and how firmly: nobody can post beside it, and who only reads the place can go on",
+          "expected": "the part that stays is not in the plan"
+        }
+      ]
+    }
+  ]
+}
