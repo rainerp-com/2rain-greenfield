@@ -98,7 +98,11 @@ const words = (from: Row, to: Row) =>
 
 test('a change drafted before the choice existed shows the total nowhere, keeps every surface byte, and the approver now reads so', () => {
   const old = applied(base, total());
-  assert.equal(canonicalize(old.surfaces), canonicalize(base.surfaces));
+  assert.equal(
+    canonicalize(old.surfaces),
+    canonicalize(base.surfaces),
+    'an old change replays to other bytes',
+  );
   assert.match(
     words(base, old),
     /“Order total” is shown on no page and in no list yet/u,

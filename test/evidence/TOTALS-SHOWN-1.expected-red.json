@@ -7,7 +7,7 @@
       "claim": "A change drafted before the choice existed replays to the bytes it always had: were a missing choice read as both places, a live design would replay to another release than the one approved.",
       "file": "packages/customization/src/apply/derived-value.ts",
       "original": "    if ('showOn' in value && value.showOn?.length)\n",
-      "replacement": "    if ('showOn' in value && !value.showOn)\n      placeTotal(authored, patch.entity, { fieldId, label }, ['page', 'list']);\n    if ('showOn' in value && value.showOn?.length)\n",
+      "replacement": "    if (!('showOn' in value))\n      placeTotal(authored, patch.entity, { fieldId, label }, ['page', 'list']);\n    if ('showOn' in value && value.showOn?.length)\n",
       "test": {
         "files": ["test/unit/totals-shown.test.ts"],
         "namePattern": "^a change drafted before the choice existed shows the total nowhere, keeps every surface byte, and the approver now reads so$"
@@ -16,7 +16,7 @@
         {
           "file": "test/unit/totals-shown.test.ts",
           "name": "a change drafted before the choice existed shows the total nowhere, keeps every surface byte, and the approver now reads so",
-          "expected": "custom_rental_contract_order_total"
+          "expected": "an old change replays to other bytes"
         }
       ]
     },
