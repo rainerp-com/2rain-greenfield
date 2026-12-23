@@ -720,7 +720,8 @@ function postedLifecycleProblem(
  * UNIT-STOCK-1 (ruling K1, slice 1): a stock transfer rides one tracked unit
  * role. Its Hand over and Return name it back, both records are the same
  * company's, and nothing else on the role can hand the unit over, exchange it
- * or rewrite its use without the stock engine.
+ * or rewrite its use without the stock engine. Its one Exchange, if it has one,
+ * names the same stock operation (UNIT-EXCHANGE-1).
  */
 function stockTransferProblem(
   pkg: Pkg,
@@ -758,11 +759,23 @@ function stockTransferProblem(
       return 'A unit whose stock moves is booked by a record of one company.';
   }
   const slot = active.filter((o) => bookingOf(o)?.slotId === b.custody.slotId);
+  /** The stock operation a booking operation runs with, if it names one. */
+  const movedBy = (o: Operation) => {
+    const booking = bookingOf(o);
+    return booking?.bindingVersion === 'booking.fulfilment/v1'
+      ? booking.stock?.operationId
+      : undefined;
+  };
+  if (slot.filter((o) => bookingOf(o)!.operation === 'swap').length > 1)
+    return 'A role whose unit is stock has one Exchange.';
   if (
-    slot.some((o) =>
-      ['swap', 'changeQuantity', 'correctActuals', 'recordExisting'].includes(
-        bookingOf(o)!.operation,
-      ),
+    slot.some(
+      (o) =>
+        ['changeQuantity', 'correctActuals', 'recordExisting'].includes(
+          bookingOf(o)!.operation,
+        ) ||
+        (bookingOf(o)!.operation === 'swap' &&
+          movedBy(o) !== operation.operationId),
     )
   )
     return 'A role whose unit is stock cannot exchange a unit, change its quantity, correct its use or import a booking.';

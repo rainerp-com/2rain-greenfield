@@ -5,9 +5,9 @@
     {
       "name": "unit-stock-pairing",
       "claim": "(a) A hand-over that moves no stock cannot commit from any door. Without the deferred check, the booking engine called alone (what a linked step does) commits the unit as out while it is still counted on the shelf.",
-      "file": "db/migrations/0221_unit_stock_custody.sql",
-      "original": "THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF;",
-      "replacement": "THEN NULL; END IF;",
+      "file": "db/migrations/0248_unit_exchange.sql",
+      "original": "north_star_internal.booking_stock_matches(a,NEW,'out')) THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF;",
+      "replacement": "north_star_internal.booking_stock_matches(a,NEW,'out')) THEN NULL; END IF;",
       "test": {
         "files": ["test/postgres/unit-stock-custody.test.ts"],
         "namePattern": "^(?:no\\ other\\ door\\ commits\\ half\\ of\\ it\\:\\ a\\ booking\\ event\\ without\\ its\\ transfer)$"
@@ -77,7 +77,7 @@
     {
       "name": "unit-stock-company",
       "claim": "(e) The transfer that satisfies a booking is in the unit's own company. Without this equality a transfer is accepted while the unit belongs to another company.",
-      "file": "db/migrations/0224_unit_stock_books.sql",
+      "file": "db/migrations/0248_unit_exchange.sql",
       "original": "AND (d.entity_id,d.record_id,d.company_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id,a.company_id))",
       "replacement": "AND (d.entity_id,d.record_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id))",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "unit-stock-owner-company",
       "claim": "(e) The transfer that satisfies a booking is in the booking record's own company. Without this equality a transfer is accepted while the record that booked the unit belongs to another company.",
-      "file": "db/migrations/0224_unit_stock_books.sql",
+      "file": "db/migrations/0248_unit_exchange.sql",
       "original": "AND (d.entity_id,d.record_id,d.company_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id,a.company_id))",
       "replacement": "AND (d.entity_id,d.record_id,d.company_id)=(a.source_entity_id,a.source_record_id,a.company_id))",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "unit-stock-transfer-alone",
       "claim": "A stock transfer whose booking event is missing cannot commit, even with a genuine receipt, audit document and movements. Without the booking branch of the receipt check it is accepted.",
-      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "file": "db/migrations/0248_unit_exchange.sql",
       "original": "AND north_star_internal.booking_stock_matches(NEW,h,NEW.reviewed#>>'{custody,phase}'))\n      ELSE EXISTS",
       "replacement": "AND north_star_internal.booking_stock_matches(NEW,h,NEW.reviewed#>>'{custody,phase}')) OR true\n      ELSE EXISTS",
       "test": {
