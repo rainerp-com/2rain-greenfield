@@ -588,9 +588,9 @@ function reviewCharges(
   while (
     !early &&
     cycle &&
-    isPaused(use) &&
     // CREDIT-AHEAD-1: such a rule says itself what it gives back, and when.
     !hasBillingUnusedTimeCredit(plan) &&
+    isPaused(use) &&
     takesBack(quote) &&
     !addsToBills(quote)
   ) {

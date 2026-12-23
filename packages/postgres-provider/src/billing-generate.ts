@@ -1045,7 +1045,7 @@ export async function reviewChargeBinding(
       );
     const over =
       overBilled || unused ? [] : tooHighAtTheEnd(reviewed.evidence, due);
-    let settled = over.length > 0;
+    let settled = unused !== undefined || over.length > 0;
     for (const line of over)
       settled &&=
         -BigInt(line.differenceCents) <=
@@ -1056,7 +1056,6 @@ export async function reviewChargeBinding(
     // A re-reviewed cycle is already checkpointed (fix 1).
     const closed =
       !overBilled &&
-      !unused &&
       !settled &&
       !('waits' in outcome) &&
       !!due?.cycle &&
@@ -1083,7 +1082,7 @@ export async function reviewChargeBinding(
         // Not known: the line then covers every day of its total.
         owed: (o.days && reviewed.owed) || (() => null),
       },
-      settled || waits || overBilled !== undefined || unused !== undefined,
+      settled || waits || overBilled !== undefined,
     );
     if (set.status === 'refused') refused('billing.negativeDifference');
     return {
