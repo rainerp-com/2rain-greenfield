@@ -1,14 +1,17 @@
 /**
- * COMBINED-BUSINESS-1, rental: what its two operating shards share. Each
+ * COMBINED-BUSINESS-1, rental: what its three operating shards share. Each
  * installs the combined business for itself and raises one rental order:
  * combined-business-rental-approval names the quote's approver, and
  * combined-business-rental books the unit out and back (BATCH-254 split them,
- * because together they ran close to the test's own limit on GitHub).
+ * because together they ran close to the test's own limit on GitHub);
+ * combined-business-rental-role publishes the approver's role (BATCH-260, for
+ * the same reason).
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import { DATE_TIME_VALUE_VERSION } from '../../packages/canonical-model/src/date-time-field.js';
+import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { ids } from '../agent/arrange.js';
@@ -20,6 +23,30 @@ type CombinedWorld = Parameters<Parameters<typeof withCombinedBusiness>[2]>[0];
 const fld = (local: string) => `${NS}:field.custom_${local}`;
 export const ORDER = 'custom_rental_order';
 const APPROVE = `${NS}:operation.${ORDER}_action_approve`;
+/** The "Rental desk" role: combined-business-rental-role publishes it, the approval file starts with it. */
+export const APPROVE_RIGHT = `${NS}:permission.${ORDER}_approve_approve`;
+export const RENTAL_DESK = {
+  kind: 'saveStaffRole',
+  role: {
+    roleKey: 'rental-desk',
+    label: 'Rental desk',
+    applicationPermissions: [APPROVE_RIGHT, `${NS}:permission.${ORDER}_read`],
+  },
+} as CustomizationPatch;
+
+/** The owner's Customize path: draft, an independent approval, go live. */
+export async function publishChange(
+  { customize }: CombinedWorld,
+  change: CustomizationPatch,
+) {
+  const drafted = await customize.draft(change, 'visualBuilder');
+  assert.equal(drafted.status, 'drafted', JSON.stringify(drafted));
+  const patchId = (drafted as { patchId: string }).patchId;
+  await customize.approve(patchId);
+  const live = await customize.activate(patchId);
+  assert.equal(live.status, 'activated', JSON.stringify(live));
+}
+
 export const EMPLOYEE = { actor: 'buyer' as const };
 
 /** Wall-clock minutes in the company's business calendar (America/Edmonton). */
