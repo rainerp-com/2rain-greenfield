@@ -134,12 +134,12 @@ test('E4: without an approval the serving login books nothing: in a review’s t
   const revision = await w.revisionOf('visit', visit);
   /** The Return itself, by the login, with no approval named. */
   const tried: unknown[] = [];
-  const attempt = (rehearse: boolean) =>
+  const attempt = (mode: 'rehearsal' | 'commit' | null) =>
     w.time.asRuntimeWrite('manager', async (client, view) => {
-      if (rehearse)
+      if (mode)
         await client.query(
           'SELECT platform.begin_record_writer_attempt($1,$2)',
-          [randomUUID(), 'rehearsal'],
+          [randomUUID(), mode],
         );
       const { rows: epoch } = await client.query<{ epoch: string }>(
         'SELECT platform.lock_current_policy_epoch($1,$2) AS epoch',
@@ -170,13 +170,15 @@ test('E4: without an approval the serving login books nothing: in a review’s t
       );
       tried.push(rows[0]!.result.state);
     });
+  // Neither in an ordinary transaction, nor in the one of a confirmed list.
+  for (const mode of [null, 'commit'] as const)
+    await assert.rejects(
+      attempt(mode),
+      /booking\.approvalRequired/u,
+      'a booking was written without an approval',
+    );
   await assert.rejects(
-    attempt(false),
-    /booking\.approvalRequired/u,
-    'a booking was written without an approval',
-  );
-  await assert.rejects(
-    attempt(true),
+    attempt('rehearsal'),
     /import\.rehearsalCannotCommit/u,
     'a rehearsed booking was kept',
   );

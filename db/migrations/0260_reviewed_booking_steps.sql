@@ -17,14 +17,15 @@ DECLARE prior numeric := north_star_internal.booking_module_writes(); answer jso
   -- STEPS-1: a person's own review, in its own rehearsal, without an approval.
   IF actor->>'approvalGrantId' IS NULL AND actor->>'channel'='UI' AND actor#>>'{executionPrincipal,kind}'='HUMAN' THEN
     SELECT m.* INTO trial FROM platform.record_writer_attempts m
-      WHERE m.transaction_id=pg_current_xact_id_if_assigned() AND m.mode='rehearsal'
+      WHERE m.transaction_id=pg_current_xact_id_if_assigned()
+        AND m.mode='rehearsal'
         AND (m.tenant_id,m.environment_id,m.principal_id)=(north_star_internal.trusted_tenant_id(),
           north_star_internal.trusted_environment_id(),nullif(current_setting('north_star.principal_id',true),'')::uuid);
     IF FOUND THEN
       INSERT INTO platform.booking_approval_grants (grant_id,tenant_id,environment_id,principal_id,human_id,release_id,
           fence,operation_id,request_key,input,channel,grant_mode,attempt_id,attempt_bound)
         VALUES (attempted,trial.tenant_id,trial.environment_id,trial.principal_id,trial.principal_id,r,
-          expected_fence,action,key,booking_apply.input,'UI','rehearsal',trial.attempt_id,true);
+          expected_fence,action,key,booking_apply.input,'UI',trial.mode,trial.attempt_id,true);
       actor := actor || jsonb_build_object('approvalGrantId',attempted); END IF; END IF;
   answer := north_star_internal.booking_apply(r,expected_fence,action,key,input,actor);
   IF north_star_internal.booking_module_writes() <> prior THEN RAISE EXCEPTION 'booking.unexpectedModuleWrite'; END IF;

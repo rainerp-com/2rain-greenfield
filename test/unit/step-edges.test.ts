@@ -126,7 +126,7 @@ test('a button is not a step where the list has moved the linked record out of i
       {
         take: {
           when: 'button',
-          in: ['northstar.app:state.custom_repair_order_open'],
+          inStates: ['northstar.app:state.custom_repair_order_open'],
         },
       },
     ),
