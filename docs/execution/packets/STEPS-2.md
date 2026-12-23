@@ -6,6 +6,7 @@ Lane 2026-12-23, `packet/STEPS-2` from `packet/STEPS-1` f3ceabec9 with `packet/B
 Round 1 (REVISE at d48884b07, `reviews/STEPS-2.md` on `origin/claude/review-STEPS-2`): B1, B2, S1 to S5 closed below; S6 to S8 listed.
 
 ## OPEN, for the owner and the orchestrator: STEPS-TWO-ENTRIES-1
+_Closed by LEDGER-ENTRIES-1 (2026-12-23): a list does both. What follows was true until then._
 **Where a company keeps its stock in the books, one press cannot take the parts at cost AND issue the invoice.** The journal takes one entry in a transaction (`ledger.oneEntryPerTransaction`; ADR-0093, the order of locks, "Corrected 2026-11-26"), and a list is one transaction. Found in round 1 by the first test with costed stock; the review's reading did not meet it. Nothing wrong is posted: the review of the action refuses each time. Customize warns the owner and the approver of the change, and the page says why and what to do (L1). It works for parts counted by quantity only, and for a company without stock in its books. The cure is in the posting kernel (every lock before the counter for the whole transaction, then the one-entry check), which this packet may not touch.
 
 ## Start (what exists, what is missing, the slice)

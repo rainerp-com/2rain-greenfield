@@ -1053,8 +1053,8 @@ export function issuedFacts(
 
 /**
  * STEPS-2: whether a posting step writes a journal entry where the company
- * keeps books: a slip at its cost, an invoice of a type that posts. The journal
- * takes one entry in a transaction (ADR-0093), and a list is one transaction.
+ * keeps books: a slip at its cost, an invoice of a type that posts. A list is
+ * one transaction; `stepEntryPlanned` says which entries go together in one.
  */
 export function stepWritesEntry(
   revision: unknown,
