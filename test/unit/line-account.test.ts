@@ -9,7 +9,11 @@ import {
   type AccountSlipLine,
   type LineAccount,
 } from '../../packages/canonical-model/src/line-account.js';
-import { decimalUnits } from '../../packages/canonical-model/src/line-stock.js';
+import {
+  decimalUnits,
+  lineStockFigures,
+} from '../../packages/canonical-model/src/line-stock.js';
+import { returnedCredits } from '../../packages/canonical-model/src/return-credit.js';
 
 /** QUANTITY-1: the account by hand figures, then over generated histories. */
 const line = (more: object = {}) => ({
@@ -321,4 +325,85 @@ test('whatever happened: out = billed - credited - overBilled + kept + toBill', 
     );
   }
   assert.equal(met.size, 3, 'each kind of difference was met');
+});
+
+test('the credit button proposes exactly what is over-billed', () => {
+  let state = 5;
+  const below = (n: number) => {
+    state = (Math.imul(state ^ (state >>> 15), 2_246_822_519) + 11) >>> 0;
+    return ((state ^ (state >>> 13)) >>> 0) % n;
+  };
+  const units = (n: number) => decimalUnits(String(n));
+  let met = 0;
+  for (let k = 0; k < 3000; k += 1) {
+    const slips = Array.from({ length: 1 + below(3) }, (_, n) => {
+      const taken = 1 + below(6);
+      const billed = below(4) > 0;
+      return {
+        id: `S${String(n)}`,
+        taken,
+        back: below(taken + 1),
+        billed,
+        credited: billed && below(3) === 0 ? 1 + below(taken) : 0,
+      };
+    });
+    const a = account({
+      slipLines: slips.map((s) => slip(s.id, String(s.taken), String(s.back))),
+      claims: slips
+        .filter((s) => s.billed)
+        .map((s) =>
+          bill(
+            s.id,
+            String(s.taken),
+            s.credited ? [[String(s.credited), String(s.credited * 500)]] : [],
+          ),
+        ),
+    });
+    const button = returnedCredits(
+      {
+        returned: units(slips.reduce((n, s) => n + s.back, 0)),
+        out: units(slips.reduce((n, s) => n + s.taken - s.back, 0)),
+      },
+      slips
+        .filter((s) => s.billed)
+        .map((s) => ({
+          lineId: s.id,
+          invoiceId: s.id,
+          quantity: units(s.taken),
+          cents: BigInt(s.taken * 500),
+          out: units(s.taken - s.back),
+          credits: s.credited
+            ? [
+                {
+                  quantity: units(s.credited),
+                  cents: BigInt(s.credited * 500),
+                  issued: '2026-01-01',
+                },
+              ]
+            : [],
+        })),
+    );
+    assert.ok(button.status === 'known');
+    const due = button.due.reduce((n, one) => n + one.quantity, 0n);
+    if (due > 0n) met += 1;
+    assert.equal(
+      due,
+      decimalUnits(a.overBilled.quantity!),
+      JSON.stringify(slips),
+    );
+  }
+  assert.ok(met > 500);
+});
+
+test('FINDING: 6 EA were taken, then the line was changed to 10 BOX', () => {
+  const box = {
+    ...line({ unit: 'BOX' }),
+    item: 'Kit',
+    lineUnit: 'BOX',
+    limit: null,
+  };
+  const slipLines = [slip('A', '6')];
+  // The page and Take say 4: a number of no unit. Not switched here.
+  assert.equal(lineStockFigures([box], slipLines)[0]!.owed, '4');
+  assert.equal(account({ lines: [box], slipLines }).toTake.quantity, null);
 });
