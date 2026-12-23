@@ -109,7 +109,8 @@ test(
             'the quantity changes after January and February were invoiced: said in words, nothing billed again',
             async () => {
               const [, february] = await p.standing(on.recordId);
-              await books.issue(february!, '2026-03-01', '500');
+              assert.ok(february, 'February has no draft to issue');
+              await books.issue(february, '2026-03-01', '500');
               const done = await world.invoke(`${UNITS.local}_update`, {
                 recordId: on.recordId,
                 expectedRevision: (await world.read(UNITS.local, on.recordId))
@@ -141,7 +142,7 @@ test(
               await next.elapsed(since('2026-02-01'));
               await p.run(scheduleId);
               assert.deepEqual(await p.standing(next.recordId), []);
-              assert.equal((await cents()).length, 2);
+              assert.equal((await cents()).length, 2, 'what stood is gone');
               const { rows } = await pool.query<{ outcome: unknown }>(
                 'SELECT outcome FROM platform.schedule_occurrences WHERE schedule_id=$1 ORDER BY occurrence_key DESC LIMIT 1',
                 [scheduleId],

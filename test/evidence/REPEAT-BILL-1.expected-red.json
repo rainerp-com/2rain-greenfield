@@ -211,6 +211,16 @@
         },
         {
           "file": "test/postgres/prepared-bills-release.test.ts",
+          "name": "the quantity changes after January and February were invoiced: said in words, nothing billed again",
+          "expected": "February has no draft to issue"
+        },
+        {
+          "file": "test/postgres/prepared-bills-release.test.ts",
+          "name": "taken off: the run refuses in words and drafts nothing; what stands stays",
+          "expected": "what stood is gone"
+        },
+        {
+          "file": "test/postgres/prepared-bills-release.test.ts",
           "name": "rolled back to the release before: it is prepared again, at the same price",
           "expected": "the price is lost after a rollback"
         }
