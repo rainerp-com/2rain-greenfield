@@ -167,6 +167,8 @@ import {
   type TaskJournalGateway,
   reviewPairs,
   stepDraftPages,
+  stepFiguresHtml,
+  stepUndoHtml,
   resolveFormFillTarget as resolveCompositionFillTarget,
 } from './surface-composition.js';
 import {
@@ -258,12 +260,7 @@ import {
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
-import {
-  setFieldNames,
-  stepActionLine,
-  stepFiguresHtml,
-  stepUndoHtml,
-} from './step-actions.js';
+import { setFieldNames, stepActionLine } from './step-actions.js';
 import { pressNotes } from './press-notes.js';
 import {
   moveDeclaresLinkedStep,

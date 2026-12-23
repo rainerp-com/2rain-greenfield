@@ -2,7 +2,6 @@ import type {
   LinkedActionReviewLine,
   RegisteredOperationDefinition,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
-import { postsItsRecord } from '../../../packages/canonical-model/src/linked-step.js';
 import type { StepActionKind } from '../../../packages/canonical-model/src/step-catalog.js';
 import { sameRecord } from './linked-step-review.js';
 import { plainRefusalSentence } from './plain-refusals.js';
@@ -145,77 +144,4 @@ export function stepActionLine(
     case 'clockOut':
       return `This will also clock you out of ${target}${line.clockedInAt ? `, where you are clocked in since ${minute(line.clockedInAt)}` : ''}, without a note. To add a note, clock out on the record instead.`;
   }
-}
-
-/**
- * STEPS-2 (b), (c): under the sentences, the table each posting step's own
- * button shows: the same rows, so nothing is left for the person to look up.
- */
-export function stepFiguresHtml(
-  lines: readonly LinkedActionReviewLine[],
-  nameOf: (operationId: string) => string,
-  table: (
-    columns: readonly string[],
-    rows: readonly (readonly string[])[],
-  ) => string,
-): string {
-  return lines
-    .flatMap(({ figures, operationId, stepId }) =>
-      figures?.rows.length
-        ? [
-            `<section data-step-figures="${escapeText(stepId)}"><h2>${escapeText(nameOf(operationId))}: what is posted</h2>${table(figures.columns, figures.rows)}</section>`,
-          ]
-        : [],
-    )
-    .join('');
-}
-const escapeText = (value: string) =>
-  value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-
-/**
- * STEPS-2: a finished record says how what its action posted is undone: each
- * step by its own button, the last one first, which is the order the engines
- * allow. Nothing undoes a whole list at once.
- */
-export function stepUndoHtml(
-  catalog: readonly RegisteredOperationDefinition[],
-  entityId: string,
-  stateId: string | null | undefined,
-  typeLabel: (entityId: string) => string,
-): string {
-  const told = catalog.flatMap(({ effect, label, lifecycle }) => {
-    if (
-      effect.kind !== 'transitionStateEffect' ||
-      lifecycle !== 'active' ||
-      effect.entity.targetId !== entityId ||
-      effect.toStateId !== stateId
-    )
-      return [];
-    const undo = (effect.linkedSteps ?? [])
-      .filter(postsItsRecord)
-      .toReversed()
-      .map((step) => {
-        const type = typeLabel(step.targetEntityId);
-        return catalog.some(
-          (op) =>
-            op.operationId === step.operationId &&
-            'openItem' in op &&
-            op.openItem !== undefined,
-        )
-          ? `Void the ${type} it issued, on the page of that ${type.toLowerCase()}, or credit it.`
-          : `Put the parts back, from the ${type.toLowerCase()} it took.`;
-      });
-    return undo.length
-      ? [
-          `<p>${escapeText(`“${label ?? 'This action'}” also posted. No button undoes all of it at once. Undo it step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${escapeText(words)}</li>`).join('')}</ol>`,
-        ]
-      : [];
-  });
-  return told.length
-    ? `<section class="linked-step-runs" data-step-undo aria-label="How to undo it"><h2>How to undo it</h2>${told.join('')}</section>`
-    : '';
 }

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-278 (estimate 110 s)
+// postgres-suite: postgres-278 (estimate 150 s)
 /**
  * STEPS-2: an approval of an action that posts covers the figures. Whoever
  * approves reads exactly what is posted, and only where they may read it; when

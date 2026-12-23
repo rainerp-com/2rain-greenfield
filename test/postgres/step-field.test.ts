@@ -1,4 +1,4 @@
-// postgres-suite: postgres-276 (estimate 60 s)
+// postgres-suite: postgres-276 (estimate 150 s)
 /**
  * STEPS-2 (a): an action sets a field first, then does the rest of its list.
  * The person reads the value before the yes; the press writes exactly that,
