@@ -145,6 +145,11 @@
           "file": "test/postgres/due-again.test.ts",
           "name": "a day the order cannot tell is refused",
           "expected": "a day nobody can order was counted"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a reading too high on the finished job",
+          "expected": "120 - 900 is below zero"
         }
       ]
     },
