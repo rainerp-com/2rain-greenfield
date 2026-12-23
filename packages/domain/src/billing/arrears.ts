@@ -209,10 +209,7 @@ function reachedPeriod(
     end =
       evidence.serviceEnd === null ? Infinity : instant(evidence.serviceEnd);
   const calendar = new BillingCalendar(anchor, evidence.zone);
-  // Not handed over yet: nothing runs, and nothing is wrong either.
-  const idle =
-    use !== undefined &&
-    engagementsWithUse(use.snapshot, use.subjectId).length === 0;
+  const idle = isIdle(use);
   const rated: BillingQuoteEvidence = {
     ...evidence,
     owed: 'priceReached',
@@ -236,16 +233,24 @@ function reachedPeriod(
   if (asOf <= anchor || end <= asOf) return found(null);
   const ahead = periodsOf(reach, null);
   const at = ahead.findIndex((o) => asOf < o.fullEnd);
-  // Billed past this period's end before its time was corrected: all of it is
-  // compared with the period those bills reach to, never with a shorter one.
+  // Reviewed past this period's end before its time was corrected: bills that
+  // reach further are compared with the period they reach to, never with a
+  // shorter one, unless the period now running adds to them already.
   const billedTo = ahead.findIndex((o) => settled <= o.fullEnd);
-  const running = () =>
-    rate(ahead.slice(billedTo < 0 ? -1 : Math.max(at, billedTo)));
+  const running = () => {
+    const past = billedTo < 0 ? ahead.length - 1 : billedTo;
+    const now = past > at ? rate(ahead.slice(at, past)) : null;
+    return now?.quote && addsToBills(now.quote)
+      ? now
+      : rate(ahead.slice(Math.max(at, past)));
+  };
   return settled < ahead[at]!.start
     ? found(null, running)
     : found(running(), running);
 
   function rate(periods: ReturnType<typeof periodsOf>): Reached | Waits | null {
+    // Billed past the end of the service: no period runs any more.
+    if (periods[0]!.start >= end) return null;
     const start = iso(periods[0]!.start);
     let reached: Reached | null = null;
     // The rule's days can end inside a block: when the price of the whole
@@ -308,6 +313,74 @@ export function reviewArrearsCharges(
       term && minimumTermEnd(evidence, term),
     );
   }
+  if (!hasBillingPriceReached(plan))
+    return reviewCharges(plan, evidence, use, options);
+  // Before the review, which moves the evidence to the period it rates.
+  const now = structuredClone(evidence);
+  const review = reviewCharges(plan, evidence, use, options);
+  // A bill that adds something, or nothing, is no more than the time until now
+  // costs, so only the others are worked out once more.
+  if (review.status === 'due' && !takesBack(review.quote)) return review;
+  const over = overBilledCents(plan, now, use);
+  // Nothing is billed until the time costs more, whenever that may be.
+  return over > 0n
+    ? { ...review, next: undefined, overBilledCents: String(over) }
+    : review;
+}
+
+/**
+ * BILL-AT-CAP-1, review round 2: how much more the live bills charge than the
+ * time until the review costs. An early bill is the price of the time so far,
+ * so only time corrected since can make it more. Billing goes on, and the
+ * next bills are smaller by it; it must never go unsaid.
+ */
+function overBilledCents(
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+): bigint {
+  const billed = evidence.allocations.reduce(
+    (sum, a) => sum + BigInt(a.allocatedCents) + BigInt(a.reservedCents),
+    0n,
+  );
+  if (billed <= 0n) return 0n;
+  const through = Math.min(
+    instant(evidence.asOf),
+    evidence.serviceEnd === null ? Infinity : instant(evidence.serviceEnd),
+  );
+  // Not begun, or not handed over any more: the time costs nothing.
+  if (through <= instant(evidence.anchor) || isIdle(use)) return billed;
+  try {
+    const { lines } = quoteBillingCycle(
+      plan,
+      {
+        ...evidence,
+        periodStart: evidence.anchor,
+        ...(use &&
+          serviceUseCoverage(
+            use,
+            plan.serviceUnit,
+            evidence.asOf,
+            evidence.serviceEnd,
+          )),
+      },
+      iso(through),
+    );
+    return lines.reduce((sum, line) => {
+      const difference = BigInt(line.differenceCents);
+      return difference < 0n ? sum - difference : sum;
+    }, 0n);
+  } catch (error) {
+    throw withIssuedStart(error, use?.issuedFrom);
+  }
+}
+
+function reviewCharges(
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+  options: { readonly checkpoint?: boolean } | undefined,
+) {
   // The service end is current here (actual use moved it above).
   const early = hasBillingPriceReached(plan)
     ? reachedPeriod(plan, evidence, use)
@@ -329,6 +402,7 @@ export function reviewArrearsCharges(
   }
   const next = reached && { next: reached.next };
   let cycle = dueArrearsCycle(plan, evidence, options, early?.periodsOf);
+  if (early && !cycle) cycle = unbilledPeriod(early.periodsOf);
   const timed = plan.components.some(
     (c) => isAdvanceFee(c) || isAdvanceTime(c),
   );
@@ -356,15 +430,6 @@ export function reviewArrearsCharges(
       ),
     );
   // With no closed cycle the arrears prefix is empty: only advance is rated.
-  // Fix round 2 R3: an unmatched issued charge names the issued start
-  // when Generate knows it.
-  const rate = (end: string) => {
-    try {
-      return quoteBillingCycle(plan, evidence, end);
-    } catch (error) {
-      throw withIssuedStart(error, use?.issuedFrom);
-    }
-  };
   let quote = rate(cycle?.end ?? evidence.periodStart);
   // BILL-AT-CAP-1: time corrected after a bill can make an ended period cost
   // less than all the bills until now, which paid for later time too. They
@@ -398,8 +463,54 @@ export function reviewArrearsCharges(
   return timed
     ? { status: 'due' as const, cycle, advance, quote, quoteDigest }
     : { status: 'due' as const, cycle, quote, quoteDigest, ...next };
+
+  // Fix round 2 R3: an unmatched issued charge names the issued start
+  // when Generate knows it.
+  function rate(end: string, of = evidence) {
+    try {
+      return quoteBillingCycle(plan, of, end);
+    } catch (error) {
+      throw withIssuedStart(error, use?.issuedFrom);
+    }
+  }
+  /** Review round 2: a period that ended and is not billed although a review
+   * went past it: the draft it stood on was withdrawn after a correction, or
+   * its invoice voided. The first whose time costs more than the live bills. */
+  function unbilledPeriod(periodsOf: PeriodsOf) {
+    const end =
+      evidence.serviceEnd === null ? null : instant(evidence.serviceEnd);
+    const through = Math.min(instant(evidence.asOf), end ?? Infinity);
+    if (through <= instant(evidence.anchor) || isIdle(use)) return null;
+    const ended = periodsOf(through, end).filter((o) => o.closed);
+    const adds = (o: Occurrence) => {
+      const of = {
+        ...evidence,
+        periodStart: iso(o.start),
+        ...(use &&
+          serviceUseCoverage(
+            use,
+            plan.serviceUnit,
+            iso(o.end),
+            evidence.serviceEnd,
+          )),
+      };
+      return addsToBills(rate(iso(o.end), of));
+    };
+    const last = ended.at(-1);
+    if (!last || !adds(last)) return null;
+    const first = ended.find(adds)!;
+    evidence.periodStart = iso(first.start);
+    return { start: evidence.periodStart, end: iso(first.end) };
+  }
 }
 
+/** Not handed over (any more): nothing runs, and nothing is wrong either. */
+const isIdle = (use: ServiceUseInput | undefined) =>
+  use !== undefined &&
+  engagementsWithUse(use.snapshot, use.subjectId).length === 0;
+
+const addsToBills = (quote: ReturnType<typeof quoteBillingCycle>) =>
+  quote.lines.some((line) => BigInt(line.differenceCents) > 0n);
 const takesBack = (quote: ReturnType<typeof quoteBillingCycle>) =>
   quote.lines.some((line) => BigInt(line.differenceCents) < 0n);
 

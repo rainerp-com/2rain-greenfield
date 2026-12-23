@@ -10,6 +10,7 @@ import {
   type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
 import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
+import { committedIntervalId } from '../../packages/domain/src/billing/service-use.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 
 export const HOUR = 3_600_000;
@@ -60,7 +61,12 @@ export interface Use {
   readonly back: number;
   readonly schedule?: Schedule;
   readonly eachPeriod?: boolean;
-  /** Paused time inside the time out, each by its two instants. */
+  /** The agreed end when it still counts after an earlier return: by itself
+   * (a rule without an early-return choice), or with all the time until it
+   * charged (`charged`, "Charge until the agreed end"). */
+  readonly until?: { readonly at: number; readonly charged: boolean };
+  /** Paused time inside the time out, each by its two instants; an endless
+   * one still goes on. */
   readonly pauses?: readonly (readonly [number, number])[];
   /** New prices from this moment on. */
   readonly repriced?: { readonly at: number; readonly prices: Prices };
@@ -71,7 +77,8 @@ type Review = Extract<
 >;
 export interface Prior {
   readonly cents: bigint;
-  readonly occurrence: string;
+  /** Absent when nothing drafted for the hire is live. */
+  readonly occurrence?: string | undefined;
   readonly periodStart: string;
   readonly pins: Review['quote']['terms'];
   /** The opening whose prices live lines were charged at. */
@@ -101,6 +108,7 @@ export function review(use: Use, asOf: number, prior?: Prior) {
     publishedAt: '2023-01-02T00:00:00.000Z',
   });
   const open = use.back > asOf;
+  const end = use.until ? Math.max(use.back, use.until.at) : use.back;
   const evidence = {
     schemaVersion: 'northstar.billing-quote-evidence/v1',
     tenantId: '00000000-0000-4000-8000-000000000001',
@@ -117,7 +125,7 @@ export function review(use: Use, asOf: number, prior?: Prior) {
     zone: ZONE,
     anchor: iso(use.agreed),
     periodStart: prior?.periodStart ?? iso(use.agreed),
-    serviceEnd: open ? null : iso(use.back),
+    serviceEnd: open ? null : iso(end),
     asOf: iso(asOf),
     basis: 'actual',
     bands: [
@@ -131,6 +139,17 @@ export function review(use: Use, asOf: number, prior?: Prior) {
             start: iso(use.out),
             end: open ? null : iso(use.back),
           },
+          // As `serviceUseCoverage` states the time held after a return.
+          ...(!open && use.until?.charged && end > use.back
+            ? [
+                {
+                  id: committedIntervalId('b'),
+                  revision: '1',
+                  start: iso(use.back),
+                  end: iso(end),
+                },
+              ]
+            : []),
         ],
       },
     ],
@@ -138,7 +157,7 @@ export function review(use: Use, asOf: number, prior?: Prior) {
       id: `p${String(k)}`,
       revision: '1',
       start: iso(from),
-      end: iso(to),
+      end: to === Infinity ? null : iso(to),
     })),
     usage: [],
     tables: [
@@ -148,7 +167,7 @@ export function review(use: Use, asOf: number, prior?: Prior) {
         : []),
     ],
     assignments: [],
-    allocations: prior
+    allocations: prior?.occurrence
       ? [
           {
             componentId: 'time_rates',
@@ -158,7 +177,7 @@ export function review(use: Use, asOf: number, prior?: Prior) {
           },
         ]
       : [],
-    ...(prior && { termPins: prior.pins }),
+    ...(prior?.pins.length && { termPins: prior.pins }),
     ...(prior?.pricedAt && { pricedAt: prior.pricedAt }),
   } satisfies BillingQuoteEvidence;
   return reviewArrearsCharges(plan, evidence, undefined, {

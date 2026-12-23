@@ -132,6 +132,7 @@ export const reachabilityProducers = [
     'test/unit/bill-at-cap.test.ts',
     'test/unit/bill-at-cap-corrected.test.ts',
     'test/unit/rate-start-search.test.ts',
+    'test/unit/bill-at-cap-drafts.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -335,6 +336,7 @@ export const reachabilityProducers = [
     'test/unit/ready-to-bill.test.ts',
     'test/unit/bill-at-cap-late.test.ts',
     'test/unit/rate-other-form.test.ts',
+    'test/unit/bill-at-cap-over.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -264,14 +264,19 @@ export type BillingChargeSet =
  * the positive differences only: a negative difference is a credit (s4a),
  * never a negative line, so it refuses the whole Generate and stays visible.
  * Nothing positive and no closed cycle means nothing is written.
+ * BILL-AT-CAP-1: `overBilled` says the review states itself how much too much
+ * is billed. That is shown and nothing is refused, so other charges go on.
  */
 export function chargeSetOf(
   lines: readonly BillingQuoteLine[],
   closedCycle: boolean,
   coverage: BillingCoverage,
   current: BillingSourceFence,
+  overBilled = false,
 ): BillingChargeSet {
-  const negative = lines.filter((line) => BigInt(line.differenceCents) < 0n);
+  const negative = overBilled
+    ? []
+    : lines.filter((line) => BigInt(line.differenceCents) < 0n);
   if (negative.length)
     return {
       status: 'refused',
@@ -324,7 +329,7 @@ export function chargeSetOf(
       taxClassification: line.taxClassification,
     });
   }
-  if (!drafted.length && !closedCycle && !stale.length)
+  if (!drafted.length && (!closedCycle || overBilled) && !stale.length)
     return { status: 'nothingDue' };
   return {
     status: 'draft',
