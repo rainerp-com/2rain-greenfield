@@ -26,7 +26,10 @@ import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runt
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { projectionPayload } from '../compiler/helpers.js';
-import { firstPartyAuthored, migrationsDirectory } from './customization-fixture.js';
+import {
+  firstPartyAuthored,
+  migrationsDirectory,
+} from './customization-fixture.js';
 import { rentalApplication } from './line-totals-fixture.js';
 
 /**
@@ -101,7 +104,11 @@ export function withoutOrderingFor(): Json {
   const orders = drafted(reopened, 'Orders', {
     linesLabel: 'Entries',
     valueLabel: 'Requested',
-    columns: [{ label: 'Unit', format: 'shortCode' }],
+    columns: [
+      { label: 'Unit', format: 'shortCode' },
+      { label: 'Unit rate', format: 'exactDecimal' },
+      { label: 'Amount', format: 'money' },
+    ],
     headerReference: { label: 'Supplier', target: entity('party') },
     reference: product,
     stock: 'supply',
@@ -278,12 +285,13 @@ export async function partForRecordWorld(
       readonly item: string;
       readonly quantity: string;
       readonly for?: string;
+      readonly rate?: string;
     }[],
     draft = false,
   ) => {
     const { recordId } = await world.create(
       ORDER,
-      { name },
+      { name, currency: 'CAD' },
       { supplier, location: main },
     );
     const lines: string[] = [];
@@ -297,6 +305,8 @@ export async function partForRecordWorld(
               description: 'Entry',
               requested: entry.quantity,
               unit: 'EA',
+              unit_rate: entry.rate ?? '1',
+              amount: String(Number(entry.quantity) * Number(entry.rate ?? 1)),
             },
             {
               parent: recordId,

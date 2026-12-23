@@ -14,14 +14,11 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
   draftReceiptPayable,
   openDocument,
 } from '../../packages/customization/src/linked-document-draft.js';
-import { COMPANY } from '../agent/agent-world.js';
-import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { enrolBuilderBooks } from '../helpers/builder-stock-books.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -32,8 +29,10 @@ import {
   changed,
   companyDay,
   entity,
+  field,
   JOB,
   ns,
+  ORDER,
   partForRecordWorld,
   relation,
   withOrderingFor,
@@ -50,6 +49,10 @@ function withBills(): Json {
     account: entity('party'),
     product: entity('item'),
     prefix: 'SB',
+    comparison: {
+      orderAccountRelationId: relation(`${ORDER}_supplier`),
+      orderUnitPriceFieldId: field(`${ORDER}_lines_unit_rate`),
+    },
   });
   assert.ok(billed, 'the bill of an arrival is not offered');
   const base = changed(withOrderingFor(), billed);
@@ -146,7 +149,7 @@ test(
           );
           assert.deepEqual(await ledger(), { 1200: '20.00', 2100: '-20.00' });
           const order = await w.order('Order 1', [
-            { item: part, quantity: '2', for: job.lines[0]! },
+            { item: part, quantity: '2', for: job.lines[0]!, rate: '16' },
           ]);
           const truck = await w.arrival('Truck 1', order.recordId, [
             { item: part, quantity: '2', origin: order.lines[0]!, cost: '16' },
@@ -176,31 +179,13 @@ test(
               { name: 'Bill', currency: 'CAD', document_date: companyDay() },
               { supplier: w.supplier },
             );
-            const line = await w.world.create(
+            await w.world.create(
               `${type}_lines`,
               { line_number: '1', amount: total, ...values },
               { parent: recordId, ...links },
             );
-            const operation = `${type}_action_issue`;
-            const { postingDigest } = await previewPosting(
-              pool,
-              w.world,
-              operation,
-              recordId,
-            );
-            w.succeeded(
-              await w.world.invoke(operation, {
-                recordId,
-                expectedRevision: (await w.world.read(type, recordId)).revision,
-                arguments: {
-                  total,
-                  postingDigest,
-                  lineSetDigest: openItemLineSetDigest([
-                    { recordId: line.recordId, revision: line.revision },
-                  ]),
-                },
-              }),
-            );
+            // Reviewed and confirmed as the page does it.
+            await w.posted(`${ns}operation.${type}_action_issue`, recordId);
           };
           const arrived = (
             await w.world.list(`${ns}query.${ARRIVAL}_lines_list`, {

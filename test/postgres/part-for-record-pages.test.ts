@@ -23,6 +23,7 @@ import {
   relation,
   withOrderingFor,
 } from '../helpers/part-for-record-world.js';
+import { orderedForRead } from '../../packages/postgres-provider/src/ordered-for-read.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 
 test(
@@ -118,9 +119,33 @@ test(
                 l.values[field(`${ORDER}_lines_description`)],
               ]),
               [
-                [1, '1', job.lines[0], pump, '1', 'EA', 'Sample PUMP for Job 1'],
-                [2, '1', job.lines[1], pump, '1', 'EA', 'Sample PUMP for Job 1'],
-                [3, '4', job.lines[2], seal, '4', 'EA', 'Sample SEAL for Job 1'],
+                [
+                  1,
+                  '1',
+                  job.lines[0],
+                  pump,
+                  '1',
+                  'EA',
+                  'Sample PUMP for Job 1',
+                ],
+                [
+                  2,
+                  '1',
+                  job.lines[1],
+                  pump,
+                  '1',
+                  'EA',
+                  'Sample PUMP for Job 1',
+                ],
+                [
+                  3,
+                  '4',
+                  job.lines[2],
+                  seal,
+                  '4',
+                  'EA',
+                  'Sample SEAL for Job 1',
+                ],
               ],
               'the order starts with something other than what is short',
             );
@@ -243,17 +268,79 @@ test(
             assert.equal(await offer(gone.recordId), null);
           });
 
-          await t.test('nothing for a record that cannot be ordered for', async () => {
-            assert.equal(
+          await t.test('what a person may not read is not told', async () => {
+            const j = await w.job('Job 5', [[seal, '6']]);
+            const o = await w.order('Order 5', [
+              { item: seal, quantity: '1', for: j.lines[0]! },
+            ]);
+            const denying = (...hidden: string[]) =>
+              orderedForRead(
+                {
+                  invoke: (view, request) =>
+                    hidden.includes((request as { queryId: string }).queryId)
+                      ? Promise.reject(new Error('denied'))
+                      : w.runtime.queryGateway.invoke(view, request),
+                  previewEligibility: (view, queryId, company) =>
+                    hidden.includes(queryId)
+                      ? Promise.resolve('denied' as never)
+                      : w.runtime.queryGateway.previewEligibility(
+                          view,
+                          queryId,
+                          company,
+                        ),
+                },
+                pool,
+              );
+            const query = (local: string) => `northstar.app:query.${local}`;
+            const job = { entityId: entity(JOB), recordId: j.recordId };
+            const ordered = { entityId: entity(ORDER), recordId: o.recordId };
+            // No right to stock figures: no hold and no shelf, and said so.
+            const blind = await as((view) =>
+              denying(query('reservation_list')).forRecord(view, COMPANY, job),
+            );
+            assert.ok(blind?.status === 'ready');
+            assert.equal(blind.shelfRead, false);
+            assert.deepEqual(
+              blind.lines.map((l) => [l.held, l.toOrder]),
+              [[null, '5']],
+              'a figure the person may not read is shown',
+            );
+            // No right to orders: nothing about them, not "none".
+            assert.deepEqual(
               await as((view) =>
-                orderedFor.forRecord(view, COMPANY, {
-                  entityId: entity('item'),
-                  recordId: pump,
-                }),
+                denying(query(`${ORDER}_get`)).forRecord(view, COMPANY, job),
               ),
-              null,
+              {
+                orderEntityId: entity(ORDER),
+                offered: false,
+                status: 'withheld',
+              },
+            );
+            // No right to jobs: the order says so and names nobody.
+            const hidden = await as((view) =>
+              denying(query(`${JOB}_get`)).forOrder(view, COMPANY, ordered),
+            );
+            assert.ok(hidden?.status === 'ready');
+            assert.deepEqual(
+              hidden.lines.map((l) => [l.record, l.says]),
+              [[null, { kind: 'hidden' }]],
             );
           });
+
+          await t.test(
+            'nothing for a record that cannot be ordered for',
+            async () => {
+              assert.equal(
+                await as((view) =>
+                  orderedFor.forRecord(view, COMPANY, {
+                    entityId: entity('item'),
+                    recordId: pump,
+                  }),
+                ),
+                null,
+              );
+            },
+          );
         } finally {
           await w.runtime.close();
         }

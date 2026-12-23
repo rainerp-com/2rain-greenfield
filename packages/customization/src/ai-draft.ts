@@ -2803,6 +2803,13 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       )
     )
       return invalid('selection: invoice uses a listed amount and customer.');
+    if (
+      boxes.orderedOn &&
+      !offer.orderedOn?.choices.some(
+        (c) => c.recordType === boxes.orderedOn?.recordType,
+      )
+    )
+      return invalid('selection: orderedOn uses a listed order type.');
     // The same builder as the Customize form, so the saved proposal opens in
     // it and the reviewed change is the form's change.
     const change = draftRecordAdditions(

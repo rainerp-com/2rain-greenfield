@@ -1339,9 +1339,7 @@ async function arrivalsFor(
   // One order for every receipt: two of them never lock two records crosswise.
   return found
     .filter(({ receiptLineId }) => named.get(receiptLineId) === 1)
-    .sort((a, b) =>
-      a.hostId < b.hostId ? -1 : a.hostId > b.hostId ? 1 : 0,
-    );
+    .sort((a, b) => (a.hostId < b.hostId ? -1 : a.hostId > b.hostId ? 1 : 0));
 }
 
 /** PART-FOR-JOB-1: the records a receipt brings something in for, locked in
@@ -1578,9 +1576,9 @@ export async function settleArrivedHolds(
     );
     const hostId = locked.rows[0]?.id;
     if (hostId === undefined) continue;
-    const mine = (
-      await liveHolds(client, cols, scope, company, hostId)
-    ).filter((h) => h.line === lineId && h.state === cols.active);
+    const mine = (await liveHolds(client, cols, scope, company, hostId)).filter(
+      (h) => h.line === lineId && h.state === cols.active,
+    );
     if (!mine.length) continue;
     const { label, lines } = await readLines(
       client,

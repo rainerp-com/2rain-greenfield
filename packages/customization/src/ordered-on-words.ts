@@ -22,7 +22,9 @@ export function orderedOnSentence(
   },
 ): string {
   const label = (id: string) =>
-    String(rows(source, 'entities').find((e) => e.entityId === id)?.label ?? id);
+    String(
+      rows(source, 'entities').find((e) => e.entityId === id)?.label ?? id,
+    );
   const states = rows(source, 'stateMachines').flatMap((m) =>
     rows(m, 'states'),
   );

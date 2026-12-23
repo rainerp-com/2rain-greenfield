@@ -519,10 +519,23 @@ function orderedOnOffer(
 
 /** The offers with only the customers this author can read now. */
 export function readableAdditionOffers(
-  offers: RecordAdditionOffers | null,
+  given: RecordAdditionOffers | null,
   readable: readonly { readonly target: string }[],
 ): RecordAdditionOffers | null {
-  if (!offers || offers.invoice.state !== 'offered') return offers;
+  if (!given) return given;
+  // PART-FOR-JOB-1: an order type is named only to an author who can read it.
+  const orders = given.orderedOn?.choices.filter((c) =>
+    readable.some((r) => r.target === c.recordType),
+  );
+  const { orderedOn, ...others } = given;
+  const offers: RecordAdditionOffers =
+    orderedOn?.state !== 'offered' ||
+    orders?.length === orderedOn.choices.length
+      ? given
+      : orders?.length
+        ? { ...others, orderedOn: { ...orderedOn, choices: orders } }
+        : others;
+  if (offers.invoice.state !== 'offered') return offers;
   const choices = offers.invoice.choices.filter((c) =>
     readable.some((r) => r.target === c.party),
   );
@@ -695,8 +708,8 @@ export function savedRecordAdditions(
           : ordered?.kind === 'declareLineStock'
             ? ordered.recordType
             : bill?.kind === 'declareDocumentGeneration'
-            ? bill.source
-            : undefined;
+              ? bill.source
+              : undefined;
   if (!entityId) return undefined;
   const boxes: RecordAdditions = {
     ...(time && { timeEntries: true as const }),

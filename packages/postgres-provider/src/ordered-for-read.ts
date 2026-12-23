@@ -679,7 +679,9 @@ export function orderedForRead(queries: Queries, pool: Pool) {
       if (!first) return [];
       const base = {
         lineId: row.recordId,
-        lineNumber: Number(cell(row, fieldOf(order.lineEntityId, 'line_number'))),
+        lineNumber: Number(
+          cell(row, fieldOf(order.lineEntityId, 'line_number')),
+        ),
         item: linked(row, order.item)?.label ?? null,
       };
       if (named.length > 1)
@@ -746,5 +748,4 @@ export function orderedForRead(queries: Queries, pool: Pool) {
           : { kind: 'waits' },
     };
   }
-
 }

@@ -139,65 +139,71 @@ test(
             );
           });
 
-          await t.test('a cancelled job lets go, and gets no more', async () => {
-            const belt = await w.item('BELT');
-            const j = await w.job('Cancelled', [[belt, '5']]);
-            const o = await w.order('Order X', [
-              { item: belt, quantity: '5', for: j.lines[0]! },
-            ]);
-            const truck = (name: string, quantity: string) =>
-              w.arrival(name, o.recordId, [
-                { item: belt, quantity, origin: o.lines[0]!, cost: '7' },
+          await t.test(
+            'a cancelled job lets go, and gets no more',
+            async () => {
+              const belt = await w.item('BELT');
+              const j = await w.job('Cancelled', [[belt, '5']]);
+              const o = await w.order('Order X', [
+                { item: belt, quantity: '5', for: j.lines[0]! },
               ]);
-            await w.receive(await truck('Truck X1', '2'));
-            assert.equal(await w.heldFor(j.lines[0]!), 2);
-            const late = await truck('Truck X2', '3');
-            await w.move(JOB, j.recordId, 'cancel');
-            assert.equal(
-              await w.heldFor(j.lines[0]!),
-              0,
-              'a cancelled job still holds its part',
-            );
-            await w.receive(late);
-            assert.equal(
-              await w.heldFor(j.lines[0]!),
-              0,
-              'a part was held for a cancelled job',
-            );
-            // All five are free: another job takes them.
-            const next = await w.job('Next', [[belt, '5']]);
-            await w.confirmTake(await w.takeSlip(next.recordId));
-          });
+              const truck = (name: string, quantity: string) =>
+                w.arrival(name, o.recordId, [
+                  { item: belt, quantity, origin: o.lines[0]!, cost: '7' },
+                ]);
+              await w.receive(await truck('Truck X1', '2'));
+              assert.equal(await w.heldFor(j.lines[0]!), 2);
+              const late = await truck('Truck X2', '3');
+              await w.move(JOB, j.recordId, 'cancel');
+              assert.equal(
+                await w.heldFor(j.lines[0]!),
+                0,
+                'a cancelled job still holds its part',
+              );
+              await w.receive(late);
+              assert.equal(
+                await w.heldFor(j.lines[0]!),
+                0,
+                'a part was held for a cancelled job',
+              );
+              // All five are free: another job takes them.
+              const next = await w.job('Next', [[belt, '5']]);
+              await w.confirmTake(await w.takeSlip(next.recordId));
+            },
+          );
 
-          await t.test('another item or another place is not held', async () => {
-            const [cap, lid] = [await w.item('CAP'), await w.item('LID')];
-            const yard = await w.place('YARD');
-            const j = await w.job('Mixed', [
-              [cap, '2'],
-              [cap, '2'],
-            ]);
-            const o = await w.order('Order M', [
-              { item: lid, quantity: '2', for: j.lines[0]! },
-              { item: cap, quantity: '2', for: j.lines[1]! },
-            ]);
-            await w.receive(
-              await w.arrival('Truck M', o.recordId, [
-                { item: lid, quantity: '2', origin: o.lines[0]!, cost: '1' },
-                {
-                  item: cap,
-                  quantity: '2',
-                  origin: o.lines[1]!,
-                  cost: '1',
-                  at: yard,
-                },
-              ]),
-            );
-            assert.deepEqual(
-              [await w.heldFor(j.lines[0]!), await w.heldFor(j.lines[1]!)],
-              [0, 0],
-              'something the line cannot take is held for it',
-            );
-          });
+          await t.test(
+            'another item or another place is not held',
+            async () => {
+              const [cap, lid] = [await w.item('CAP'), await w.item('LID')];
+              const yard = await w.place('YARD');
+              const j = await w.job('Mixed', [
+                [cap, '2'],
+                [cap, '2'],
+              ]);
+              const o = await w.order('Order M', [
+                { item: lid, quantity: '2', for: j.lines[0]! },
+                { item: cap, quantity: '2', for: j.lines[1]! },
+              ]);
+              await w.receive(
+                await w.arrival('Truck M', o.recordId, [
+                  { item: lid, quantity: '2', origin: o.lines[0]!, cost: '1' },
+                  {
+                    item: cap,
+                    quantity: '2',
+                    origin: o.lines[1]!,
+                    cost: '1',
+                    at: yard,
+                  },
+                ]),
+              );
+              assert.deepEqual(
+                [await w.heldFor(j.lines[0]!), await w.heldFor(j.lines[1]!)],
+                [0, 0],
+                'something the line cannot take is held for it',
+              );
+            },
+          );
 
           await t.test('cancel and receive at the same moment', async () => {
             const hose = await w.item('HOSE');

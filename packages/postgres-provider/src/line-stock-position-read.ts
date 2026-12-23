@@ -63,7 +63,10 @@ export function cell(row: SemanticRecordDto, fieldId: string): string | null {
   return value === null || value === undefined ? null : String(value);
 }
 /** A fact that is only words beside a figure: null when it is not readable. */
-export const readable = (row: SemanticRecordDto, fieldId: string): string | null => {
+export const readable = (
+  row: SemanticRecordDto,
+  fieldId: string,
+): string | null => {
   const value = row.withheldFieldIds?.includes(fieldId)
     ? null
     : row.values[fieldId];
