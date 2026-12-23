@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { pressNotes } from '../../apps/web/src/press-notes.js';
-import { rel } from '../helpers/line-stock-fixture.js';
+import { clicksOn } from '../helpers/happened-world.js';
 import { STATE } from '../helpers/line-stock-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -272,6 +272,41 @@ test('an action also makes drafts and runs the person’s own clock', async (t) 
         );
 
         await t.test(
+          'S9: by clicking: the person presses Parts used, reads both drafts and confirms once',
+          async () => {
+            const id = await job('S9');
+            const { o, close: shut } = await clicksOn(w.app.baseUrl);
+            try {
+              await o.home();
+              await o.sidebar('Repair order');
+              await o.open('S9');
+              await o.press('Parts used');
+              const read = await o.text();
+              assert.match(read, /1\. This will also make a Follow up/u);
+              assert.match(read, /2\. This will also prepare a slip/u);
+              assert.match(
+                read,
+                /All of it is done together, or none of it\./u,
+              );
+              assert.deepEqual(await w.slips(id), []);
+              await o.press('Confirm Parts used');
+              const done = await o.text();
+              assert.match(done, /Parts used complete\./u);
+              assert.match(done, /“Make follow up” was done with it\./u);
+              assert.equal((await w.slips(id)).length, 1);
+              assert.equal((await s.followUps(id)).length, 1);
+              o.assertClean('while the list runs');
+            } catch (error) {
+              (error as Error).message +=
+                '\n' + o.trace().slice(-8).join('\n') + '\n' + (await o.text());
+              throw error;
+            } finally {
+              await shut();
+            }
+          },
+        );
+
+        await t.test(
           'S7: without the right to one step nothing happens, and the review says so',
           async () => {
             const id = await job('S7');
@@ -299,7 +334,10 @@ test('an action also makes drafts and runs the person’s own clock', async (t) 
             assert.equal(again.review.actionLines?.[0]?.outcome, 'permission');
           },
         );
-        assert.ok(rel('follow_up_job'));
+        const { rows } = await pool.query<{ size: string }>(
+          'SELECT pg_database_size(current_database())::text AS size',
+        );
+        t.diagnostic('database bytes at the end: ' + rows[0]!.size);
       } finally {
         await w.close();
       }
