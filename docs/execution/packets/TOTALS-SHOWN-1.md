@@ -1,7 +1,7 @@
 # TOTALS-SHOWN-1 — A total an owner adds is seen: on the record page and in the list
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 260; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51396513331
 Branch `packet/TOTALS-SHOWN-1` from `packet/TOTALS-KEPT-1` 41dcffd8d; `packet/BATCH-260` ac019821d is merged. No migration, permission, role, grant, change kind, dependency or AI exception. One surface reader rung, **175** (187 in the lane; batch 260 numbered it) (`SHOWN_TOTAL_SURFACE_READER`), above the highest of any family on 260 (173). No Critical path of AGENTS.md §4; `release-repository.ts` gains one floor check.
 
 ## Review round 1 (REVISE at 77d69a1bd): what was found and what changed

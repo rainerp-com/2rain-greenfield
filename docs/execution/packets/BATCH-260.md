@@ -1,7 +1,7 @@
 # BATCH-260 — totals that stay and are seen, one door for a move, the stages that are billed, a part bought for a job
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (all five pieces joined; full CI green)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51396513331
 Branch `packet/BATCH-260` from `origin/packet/BATCH-259` `eb86cf374`, merged again at `9a92a6bd8`, and at `a5ee243ea`, `e9122469b` and its final `dd48d652d` by the second lane, then `origin/main` `3a53ad4e0`, which holds batch 259 and brought no other change. Join review: ACCEPT at `b98c2059f`, which holds for `6fb46e93d`; what came after it is said below. Integrator lane: no new feature. Critical by content: totals (money), what an approval covers, what is billed, which duplicate may be merged away, what arrives and is held for a record. One migration (0260: three new functions and a trigger that reads). No permission, role, grant, change kind, dependency or AI exception. Stops: none.
 
 ## Merges, each its own commit
@@ -54,7 +54,7 @@ The second lane's, on the joined tree:
 - A list that shows totals reads each row whole (above): read only what the list shows, if a page of cost objects has to be faster. `check:language-coverage` needs a whole run's token and is left to CI.
 
 ## Not verified
-Full CI and hosted times. The controls not named as run here. Issue of a draft with collected records is tested in words only. What each piece's own record lists.
+On GitHub: the full run of line 4 and every new or re-pointed control (102, runs 51351232657, 51358814550 and 51371941924; four needed a corrected list or browser path first). Issue of a draft with collected records is tested in words only. What each piece's own record lists.
 
 ## For the owner, two sentences each
 - **Totals that stay.** A total on rentals, units or goods receipts now keeps working after you add a price rule or let them move stock; before, it was refused. A total can still not count invoices or the stock books.

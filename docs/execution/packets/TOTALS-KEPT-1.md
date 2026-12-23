@@ -1,7 +1,7 @@
 # TOTALS-KEPT-1 — A total stays when a price rule, a booked unit's stock move or a receipt is added
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 260; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51396513331
 Branch `packet/TOTALS-KEPT-1` from `packet/BATCH-258` 18f22d472. No migration, permission, role, grant, change kind, dependency, reader rung or AI exception. Critical by content (a wrong total is money); no Critical path of AGENTS.md §4 is touched.
 
 ## Start
