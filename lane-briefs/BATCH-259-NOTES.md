@@ -1,0 +1,8 @@
+# BATCH-259: join notes (the integrator's list; a piece joins only when its line says JOIN NOW)
+Base: the final packet/BATCH-258. Reviews: reviews/<ID>.md on origin/claude/review-<ID>; read the join chapters of each.
+Order: DAILY-STEP; BOOKING-EDGES-1; GREEN-TAG-1; UNIT-EXCHANGE-1 (if 258 did not take it); EARLY-OUT-1; MERGE-RECORDS-1; then SERVICE-DUE-1, PART-FOR-JOB-1, BILL-TAKEN-1, RETURN-CREDIT-1, INVOICE-WORDS-1, BOOKED-NUMBER-1, FREIGHT-COST-1, COST-HIDDEN-1, BILL-LINES-STAGE-1 as they are accepted. If more than eight are ready, stop at eight and say so.
+Numbers promised: SERVICE-DUE-1 reader 163, shards 266 to 268; PART-FOR-JOB-1 reader 164, shards 269 to 272; EARLY-OUT-1 reader 165, shards from 273. Migrations: next free from 0254 in the order of joining. Never more than 250 shards in one GitHub matrix.
+- **DAILY-STEP 2e40b1989: ACCEPT (round 2). JOIN NOW** (into 259). It is switched off and stays off: nothing in the join may start, name or offer it. Migration 0248 becomes the next free one (also in 27 lines of its control file, `daily-work.test.ts:156`, `expected-red-live-target.test.ts:830`). With the join: the fault codes EHOSTUNREACH, ENETUNREACH, EAI_AGAIN, ENOTFOUND, 28P01 and 25006 are faults, never "The app refused this step" (`operation-fault.ts`, a unit test); the pools of the run's host get keepAlive and a query timeout. Six files of lists conflict: regenerate. Counts: 325 tables, CLASSIFIED again.
+- BOOKING-EDGES-1: not yet (round 5 is being built). GREEN-TAG-1: after it, by its own lane (ruling THE OPENED RECORD TAKES THE UNIT OVER, ROUND-254.md).
+- MERGE-RECORDS-1: accepted; its own lane brings it onto the final 258 first (ROUND 4 in ROUND-254.md).
+- EARLY-OUT-1: its lane merges 258 itself (ROUND 2 in ROUND-254.md).
