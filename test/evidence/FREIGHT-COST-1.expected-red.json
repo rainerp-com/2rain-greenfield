@@ -934,6 +934,23 @@
           "expected": "the code was made from a withheld figure"
         }
       ]
+    },
+    {
+      "name": "late-cost-void-counts-cost",
+      "claim": "What stays after an arrival is void is judged with the added cents: freight that left with sold goods never stops it.",
+      "file": "db/migrations/0257_stock_cost_additions.sql",
+      "original": "OR z.added+z.minor<0 OR (z.units=0 AND z.added+z.minor<>0); END IF;",
+      "replacement": "OR z.minor<0 OR (z.units=0 AND z.minor<>0); END IF;",
+      "test": {
+        "files": ["test/postgres/stock-cost-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-cost-back.test.ts",
+          "name": "a wrong arrival is void after freight left with sold goods",
+          "expected": "freight that left with sold goods stopped the void of a wrong arrival"
+        }
+      ]
     }
   ]
 }

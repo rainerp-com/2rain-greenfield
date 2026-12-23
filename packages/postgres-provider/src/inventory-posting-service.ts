@@ -1,6 +1,9 @@
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
-import { RETURN_VALUE_SENTENCE } from './document-stock-back-cost.js';
+import {
+  RETURN_VALUE_SENTENCE,
+  VOID_VALUE_SENTENCE,
+} from './document-stock-back-cost.js';
 import { readStockCosts } from './document-stock-cost-inputs.js';
 import type { FrozenCost } from './document-stock-cost.js';
 import type { CostMovement } from './inventory-valuation.js';
@@ -13133,6 +13136,7 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
   'stockCost.returnLeavesCost': stockCostSentence(
     'stockCost.returnLeavesCost',
   )!,
+  'stockCost.voidLeavesCost': stockCostSentence('stockCost.voidLeavesCost')!,
   'billClaim.liveSettlement':
     'Void the bills linked to this receipt before reversing it.',
   'stockAccounting.beforeBooks':
@@ -13154,6 +13158,7 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
   'stockAccounting.returnClosed':
     'The books are closed for this day. Choose a day in an open period; nothing was changed.',
   'stockAccounting.returnValue': RETURN_VALUE_SENTENCE,
+  'stockAccounting.voidValue': VOID_VALUE_SENTENCE,
   'stockAccounting.returnBeforeBooks':
     'This arrival was received before stock was kept in the books.',
   'stockAccounting.returnOrderLine':

@@ -182,6 +182,7 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   sourceInUse:
     'A cost of this bill was added to stock. Undo that first, then void the bill. If that is refused, leave this bill as it is and enter what the supplier gives back as an ordinary credit note.',
   returnLeavesCost: `A cost added later, such as freight, stands on goods of this item. Sending this quantity back at the cost of its receipt would leave that cost on goods that are no longer there. Send back fewer, or ${USED_GOODS}. Or, if no stock left since that cost was added, undo it on its bill first and then send the goods back.`,
+  voidLeavesCost: `A cost was added later to goods of this item, such as freight. Taking this arrival back would leave a value, or leave that cost on goods that are no longer there. ${USED_GOODS[0]!.toUpperCase()}${USED_GOODS.slice(1)}. If you may not do that, ask a person who may. Or, if no stock left since that cost was added, undo it on its bill first, then take the arrival back.`,
   receiptHasCost: `A later cost was added to these goods, so this arrival cannot be taken back as it is. ${USED_GOODS[0]!.toUpperCase()}${USED_GOODS.slice(1)}. Or, if no stock left since that cost was added, undo it on its bill first, then take the arrival back.`,
 });
 

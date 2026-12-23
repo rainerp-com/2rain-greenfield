@@ -370,6 +370,15 @@ const GONE = {
   stock_book_merge: [
     "OR (SELECT (coalesce(sum(k.minor_delta),0),coalesce(sum(m.quantity_delta) FILTER (WHERE m.disposition='complete'),0))=(0,0)",
   ],
+  // Its last look at what stays, and the declarations: `carries` is new.
+  stock_books_receive_whole: [
+    'original uuid; source platform.stock_accounting_outcomes; held text; entry uuid; ids uuid[]',
+    'IF NOT shipping AND EXISTS (',
+    'SELECT FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k',
+    'GROUP BY m.item_id HAVING sum(m.quantity_delta)<0 OR sum(k.minor_delta)<0',
+    'OR (sum(m.quantity_delta)=0 AND sum(k.minor_delta)<>0))',
+    "THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF",
+  ],
   stock_books_send_back: [
     'plan jsonb; legs jsonb; prov jsonb; total bigint; ids uuid[]; entry uuid; digest text; claim uuid; BEGIN',
     'IF NOT taking AND EXISTS (SELECT FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k',
@@ -407,7 +416,13 @@ test('a function stated again for the added cents keeps every clause of its last
     bodies(mine)
       .filter(({ again }) => again)
       .map(({ name, body }) => {
-        const live = earlier.filter((one) => one.name === name).at(-1);
+        // 0248 only renamed this one; its body is 0164's.
+        const born = name.replace(/_receive_whole$/u, '_receive');
+        const live = earlier
+          .filter(
+            (one) => one.name === born && !one.body.includes('receive_whole'),
+          )
+          .at(-1);
         assert.ok(live, `${name} replaces nothing`);
         const now = new Set(lines(body));
         return [name, lines(live.body).filter((line) => !now.has(line))];

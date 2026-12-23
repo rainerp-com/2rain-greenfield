@@ -48,9 +48,6 @@ const decimal = (units: bigint) =>
 const LEAVES =
   /counts from|later cost was added|on goods that are no longer there|before reversing the receipt/u;
 
-const OWN_CENTS =
-  /on goods that are no longer there|Enter the actual unit cost and one known currency/u;
-
 test(
   'stock value, cost of sales, clearing, expense and payables stay equal to an independent model over a random order',
   { timeout: 600_000 },
@@ -116,8 +113,6 @@ test(
           }
           return null;
         };
-        /** Later costs that went into each item, net of undos: the rest of its cents are the goods' own. */
-        const later = items.map(() => 0n);
         const counts: Record<string, number> = {};
         const count = (name: string) => {
           counts[name] = (counts[name] ?? 0) + 1;
@@ -205,10 +200,7 @@ test(
           const stocked = parts.reduce((sum, x) => sum + x.stocked, 0n);
           books.sales += amount - stocked;
           books.freight -= amount;
-          for (const part of parts) {
-            stock(part.line.item, day, part.stocked);
-            later[part.line.item]! += part.stocked;
-          }
+          for (const part of parts) stock(part.line.item, day, part.stocked);
           bill.left -= amount;
           added.push({
             bill,
@@ -234,20 +226,6 @@ test(
           const { model } = items[line.item]!;
           const cents = model.leaving(line.model, part);
           const refusal = await run();
-          // The rule receipts had before later costs (0164) sums the goods' own cents only: it refuses a void
-          // that the whole value could bear, never the other way round. Listed in the packet's record.
-          const own = model.cents - later[line.item]!;
-          if (
-            whole &&
-            allowed &&
-            !tooEarly(line.item) &&
-            !carries(line) &&
-            !model.sound(model.onHand - part, own - cents)
-          ) {
-            assert.match(refusal ?? `${name} went through`, OWN_CENTS);
-            count(name + 'OwnCents');
-            return true;
-          }
           if (
             !allowed ||
             tooEarly(line.item) ||
@@ -463,10 +441,8 @@ test(
               items[part.line.item]!.model.cents -= part.stocked;
             books.sales -= one.amount - stocked;
             books.freight += one.amount;
-            for (const part of inStock) {
+            for (const part of inStock)
               stock(part.line.item, day, -part.stocked);
-              later[part.line.item]! -= part.stocked;
-            }
             one.bill.left += one.amount;
             return true;
           },

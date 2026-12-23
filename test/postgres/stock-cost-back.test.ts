@@ -120,6 +120,76 @@ test(
         );
 
         await t.test(
+          'a wrong arrival is void after freight left with sold goods',
+          async () => {
+            const item = await p.newItem();
+            const right = await g.arrive(item, '10', '8');
+            await c.add(await c.bill(1200), all(right.movement, '12'));
+            const sold = await c.balances();
+            await p.take(item, '10');
+            assert.deepEqual(await g.holds(item), ['0', '0']);
+            const before = await c.balances();
+            assert.equal(before.sales - sold.sales, 9200);
+            const wrong = await g.arrive(item, '10', '8');
+            assert.equal(
+              await g.takeBack(wrong),
+              null,
+              'freight that left with sold goods stopped the void of a wrong arrival',
+            );
+            assert.deepEqual(await g.holds(item), ['0', '0']);
+            assert.deepEqual(await c.balances(), before);
+            // The same with goods on the shelf: 2 of 10, freight on each delivery.
+            for (let month = 0; month < 3; month++) {
+              const next = await g.arrive(item, month ? '10' : '12', '8');
+              await c.add(await c.bill(1200), all(next.movement, '12'));
+              await p.take(item, '10');
+            }
+            // 108.00 less 90.00 leaves 18.00 on 2; 110.00 on 12 less 91.67 leaves 18.33; 110.33 less 91.94.
+            assert.deepEqual(await g.holds(item), ['2', '1839']);
+            const shelf = await c.balances();
+            assert.equal(
+              await g.takeBack(await g.arrive(item, '10', '8')),
+              null,
+            );
+            assert.deepEqual(await g.holds(item), ['2', '1839']);
+            assert.deepEqual(await c.balances(), shelf);
+            await p.agrees('after wrong arrivals were void');
+          },
+        );
+
+        await t.test(
+          'a void that would leave less than nothing says so, and its way out ends right',
+          async () => {
+            const item = await p.newItem();
+            await g.arrive(item, '10', '2');
+            const dear = await g.arrive(item, '10', '20');
+            await p.take(item, '10');
+            // 220.00 less 110.00, 30.00 more, 120.00 back: 20.00 on 14.
+            const wrong = await g.arrive(item, '10', '3');
+            assert.equal(await g.sendBack(dear, '6'), null);
+            assert.deepEqual(await g.holds(item), ['14', '2000']);
+            const before = await c.balances();
+            assert.match(
+              (await g.takeBack(wrong)) ?? 'taken back',
+              /Taking this arrival back at its own cost would leave a value on goods that are no longer there, or less than nothing on goods that are\. Take the goods out as used goods, at the value stock holds for them, and enter the supplier credit as an ordinary credit note/u,
+            );
+            assert.deepEqual(await c.balances(), before);
+            // Ten of 14 go out at 14.29; the supplier gives 30.00.
+            await p.take(item, '10');
+            await c.creditNote(3000);
+            assert.deepEqual(await g.holds(item), ['4', '571']);
+            assert.deepEqual(await c.balances(), {
+              ...before,
+              stock: before.stock - 1429,
+              sales: before.sales + 1429,
+              freight: before.freight - 3000,
+              owed: before.owed + 3000,
+            });
+            await p.agrees('after an arrival below its value');
+          },
+        );
+
+        await t.test(
           'an undo never leaves the rest worth less than nothing',
           async () => {
             const item = await p.newItem();
