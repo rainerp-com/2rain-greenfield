@@ -1,7 +1,7 @@
 # QUANTITY-1 — One account of a line: asked, booked, taken, put back, billed, credited, still to take, bill and order
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 263; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51454478342
 Branch `packet/QUANTITY-1` from `packet/RETURN-CREDIT-1` 10ebcf0f2, `packet/BATCH-261` merged up to 37cbea706 (all five pieces). Critical by subject (money). It READS: no migration, reader, grant, permission, change kind, AI exception or dependency.
 
 ## Start

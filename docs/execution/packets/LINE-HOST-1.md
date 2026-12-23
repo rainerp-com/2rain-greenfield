@@ -1,7 +1,7 @@
 # LINE-HOST-1 — people clock in and keep a log on one line of a record, and the record shows the hours of its lines
 
-Status: PARTIAL ((a), (b) and (c) built on 261 and 262, gates run; (d) rides batch 263)
-CI tier: pending full
+Status: BUILT (joined by batch 263; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51454478342
 Branch `packet/LINE-HOST-1` from `packet/BATCH-261` b6ec2c682; the first lane merged `packet/BATCH-262` 4b62de237 (all four pieces). Critical by subject (hours that go missing are money not billed). No migration, permission kind, role, grant, Customize change kind, AI exception or dependency. Query reader 192 (provisional: above 191, the highest of any family). PostgreSQL shards of its own (provisional).
 
 ## Start

@@ -1,7 +1,7 @@
 # HAS-NOW-1 — One place says who has what now, and a record does not finish while it still has something
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 263; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51454478342
 Branch `packet/HAS-NOW-1` from `packet/BOOKING-EDGES-1` 7e3381ce8 with `packet/BATCH-260` 19e9d2733 merged in, and BOOKING-EDGES-1 again at e471bc070 (round 9 done), BATCH-260 at 8799e4bee. Critical by path: migration 0269. No permission, role, table grant, EXECUTE grant, Customize change kind, AI exception, dependency or reader rung added.
 
 ## Start
