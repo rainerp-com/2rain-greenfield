@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/DAILY-STEP` on `packet/BATCH-257` `1c2619665`. Access: Critical. Migration **0254** (0248 in the lane), shard 265 (258 in the lane): numbered by batch 259.
+Branch `packet/DAILY-STEP` on `packet/BATCH-257` `1c2619665`. Access: Critical. Migration **0255** (0248 in the lane), shard 265 (258 in the lane): numbered by batch 259.
 
 **What it builds.** One table (`platform.daily_items`), two contracts (`DueReader`, `DailyStep`), a run that only lists, a drain, and a host nothing starts. **Left out:** a real reader or step, a page, several steps per record, billing.
 

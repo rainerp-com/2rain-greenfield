@@ -115,9 +115,16 @@ import {
   readOpenAccountsAsk,
   type OpenAccountsPageGateway,
 } from './open-accounts.js';
+import {
+  landingWords,
+  readRecordMergeAsk,
+  type LandingPart,
+  type RecordMergePageGateway,
+} from './record-merge.js';
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
 import { reportQueryId } from '../../../packages/canonical-model/src/declared-report.js';
+import { DocumentPostingBinding } from '../../../packages/canonical-model/src/document-posting.js';
 import type { RegisteredReport } from '../../../packages/canonical-model/src/declared-report.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import {
@@ -282,7 +289,9 @@ import {
   findRelatedSurface,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
+  mergedNoticeHtml,
   openAccountsBody,
+  recordMergeBody,
   openItemAccountsHtml,
   statementAccountActionsHtml,
   renderDocumentSection,
@@ -1034,6 +1043,8 @@ export interface SurfaceRuntimeGateways {
   readonly timeClock?: TimeClockPageGateway;
   /** AGEING-STATEMENTS-1: who owes what at a day, and one account. */
   readonly openAccounts?: OpenAccountsPageGateway;
+  /** MERGE-RECORDS-1: one duplicate record becomes another. */
+  readonly recordMerges?: RecordMergePageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
   readonly hostedCards?: HostedCardGateway;
@@ -11820,6 +11831,268 @@ export async function renderOpenAccounts(
   });
 }
 
+/** The record page of one record, for the merge page's links. */
+function mergeRecordLink(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  company: string | null,
+) {
+  return (entityId: string, recordId: string, archived = false) => {
+    const target = surfaces.find(
+      (s) =>
+        s.surfaceRole === 'record' &&
+        s.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, s) === entityId,
+    );
+    return target
+      ? surfaceHref(target, recordId, archived, {
+          view,
+          ...(company ? { legalEntitySelection: [company] } : {}),
+        })
+      : null;
+  };
+}
+
+const MERGE_CHOICES = 20;
+
+/** Live records of the duplicate's type that match, as the List names them. */
+async function mergeChoices(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateway: SemanticQueryGateway,
+  entityId: string,
+  duplicateId: string,
+  company: string | null,
+  search: string,
+) {
+  const list = namedListFor(view, entityId);
+  if (!list) return [];
+  const { nameField, query } = list;
+  const scope = query.legalEntityScope;
+  const { records } = requireSharedListResult(
+    await gateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        includeArchived: false,
+        ...(scope && company
+          ? {
+              [scope.operand.parameterId]:
+                scope.cardinality === 'exactlyOne' ? company : [company],
+            }
+          : {}),
+        list: {
+          schemaVersion: SHARED_LIST_QUERY_VERSION,
+          cursor: null,
+          pageSize: Math.min(MERGE_CHOICES, query.maximumResultCount),
+          search,
+          matchMode: 'substring',
+          sort: [{ fieldId: nameField, direction: 'ascending' }],
+          relationLabels: [],
+        },
+      },
+    }),
+  );
+  return records
+    .filter((record) => !record.archived && record.recordId !== duplicateId)
+    .map((record) => {
+      const shown = (field: string) => {
+        const value = record.displayValues?.[field] ?? record.values[field];
+        return typeof value === 'string' &&
+          value.trim() &&
+          !record.withheldFieldIds?.includes(field)
+          ? value.trim()
+          : null;
+      };
+      return {
+        recordId: record.recordId,
+        name: shown(nameField) ?? 'Name not shown',
+        detail: query.selections
+          .map(({ fieldId }) => fieldId)
+          .filter(
+            (field) =>
+              field !== nameField && /_(?:number|code|sku|name)$/u.test(field),
+          )
+          .flatMap((field) => shown(field) ?? [])
+          .join(' · ')
+          .slice(0, 120),
+      };
+    });
+}
+
+/** MERGE-RECORDS-1: `?merge=<record>&type=<type>`, and its confirmation. */
+export async function renderRecordMerge(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<SurfaceRuntimeGateways, 'recordMerges' | 'queryGateway'>,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readRecordMergeAsk(url);
+  const merges = gateways.recordMerges;
+  if (!ask || !merges || (submission && !ask.keepId))
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const pair = ask.keepId
+    ? {
+        entityId: ask.entityId,
+        duplicateId: ask.duplicateId,
+        keepId: ask.keepId,
+      }
+    : null;
+  const answer = !pair
+    ? null
+    : submission
+      ? await merges.confirm(view as never, {
+          ...pair,
+          token: submission.mergeToken ?? '',
+          digest: submission.mergeDigest ?? '',
+          stockToken: submission.mergeStockToken ?? null,
+          requestKey: submission.mergeKey ?? '',
+        })
+      : await merges.preview(view as never, pair);
+  const standing = pair
+    ? null
+    : await merges.standing(view as never, ask.entityId, ask.duplicateId);
+  const company =
+    answer && answer.kind !== 'refused'
+      ? answer.company
+      : (standing?.company ?? null);
+  const found = standing?.mayMerge
+    ? await mergeChoices(
+        view,
+        gateways.queryGateway,
+        ask.entityId,
+        ask.duplicateId,
+        company,
+        ask.search,
+      )
+    : [];
+  const link = mergeRecordLink(view, selection.surfaces, company);
+  const gone =
+    answer?.kind === 'merged' ? answer.duplicate.recordId : undefined;
+  const { title, html } = recordMergeBody(
+    ask,
+    standing,
+    answer,
+    found,
+    (entityId, recordId) => link(entityId, recordId, recordId === gone),
+    randomUUID(),
+  );
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel record-merge">${html}</section>`,
+      null,
+      false,
+      null,
+      title,
+    ),
+    statusCode:
+      answer?.kind === 'refused'
+        ? answer.reason === 'notFound' || answer.reason === 'unavailable'
+          ? 404
+          : answer.reason === 'notAllowed'
+            ? 403
+            : 409
+        : !pair && !standing
+          ? 404
+          : 200,
+  });
+}
+
+/** MERGE-RECORDS-1: does this page show one record of a type whose goods are
+ * put back? Asked of the page's own view, so no other page reads anything. */
+export function returnShown(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+): { entityId: string; recordId: string; company: string | null } | null {
+  const recordId = url.searchParams.get('record');
+  if (!recordId) return null;
+  const returns = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).flatMap((op) => {
+    const posting = DocumentPostingBinding.safeParse(
+      'documentPosting' in op ? op.documentPosting : undefined,
+    );
+    return posting.success &&
+      'effect' in posting.data &&
+      !('custody' in posting.data) &&
+      posting.data.effect === 'return'
+      ? [posting.data.header.entity]
+      : [];
+  });
+  if (!returns.length) return null;
+  const selection = selectSurface(view, url.href);
+  if ('statusCode' in selection || selection.selected.surfaceRole !== 'record')
+    return null;
+  const entityId = surfaceSourceEntityId(view, selection.selected);
+  if (!entityId || !returns.includes(entityId)) return null;
+  const query = registeredSemanticQueryFromPinnedView(
+    view,
+    selection.selected.dataSourceQueryId,
+  );
+  return {
+    entityId,
+    recordId,
+    company: query?.legalEntityScope
+      ? url.searchParams.get(query.legalEntityScope.operand.parameterId)
+      : null,
+  };
+}
+
+/** The page of goods to be put back says as what they come in. */
+export async function withLandingNotice(
+  view: RuntimeViewContract.RequestRuntimeView,
+  page: SurfaceRuntimeResponse,
+  shown: NonNullable<ReturnType<typeof returnShown>>,
+  merges: RecordMergePageGateway,
+): Promise<SurfaceRuntimeResponse> {
+  const at = page.html.search(/<main\b[^>]*>/u);
+  if (page.statusCode !== 200 || at < 0) return page;
+  const parts = (await merges.landing(view as never, [shown])).get(
+    shown.recordId,
+  );
+  if (!parts?.length) return page;
+  const start = page.html.indexOf('>', at) + 1;
+  return {
+    ...page,
+    html: `${page.html.slice(0, start)}<p class="panel" role="status" data-lands-as>${escapeHtml(landingWords(parts))}</p>${page.html.slice(start)}`,
+  };
+}
+
+/** An archived record's page says where its duplicate went. */
+export async function withMergedNotice(
+  view: RuntimeViewContract.RequestRuntimeView,
+  page: SurfaceRuntimeResponse,
+  url: URL,
+  merges: RecordMergePageGateway,
+): Promise<SurfaceRuntimeResponse> {
+  const recordId = url.searchParams.get('record');
+  const at = page.html.search(/<main\b[^>]*>/u);
+  if (page.statusCode !== 200 || !recordId || at < 0) return page;
+  const selection = selectSurface(view, url.href);
+  if ('statusCode' in selection || selection.selected.surfaceRole !== 'record')
+    return page;
+  const entityId = surfaceSourceEntityId(view, selection.selected);
+  if (!entityId) return page;
+  const standing = await merges
+    .standing(view as never, entityId, recordId)
+    .catch(() => null);
+  if (!standing?.into) return page;
+  const link = mergeRecordLink(view, selection.surfaces, standing.company);
+  const start = page.html.indexOf('>', at) + 1;
+  return {
+    ...page,
+    html:
+      page.html.slice(0, start) +
+      mergedNoticeHtml(standing, (id) => link(entityId, id)) +
+      page.html.slice(start),
+  };
+}
+
 /** The companies this person may open; none when they may not list them. */
 async function openAccountsCompanies(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -11884,6 +12157,8 @@ export function renderRecordApprovals(
   outcome: string | { readonly receivedQuantity: string } | null,
   /** BOOKING-EDGES-1: the warnings of a waiting move, by approval. */
   warnings: ReadonlyMap<string, string> = new Map(),
+  /** MERGE-RECORDS-1: goods to be put back that come in as another part. */
+  landing: ReadonlyMap<string, readonly LandingPart[]> = new Map(),
 ): SurfaceRuntimeResponse {
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
@@ -11937,7 +12212,7 @@ export function renderRecordApprovals(
         request.approver && !request.viewerMayDecide
           ? ''
           : recordApprovalForm(operations, request);
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${warnings.has(request.approvalId) ? `<p role="alert" data-move-warning>${escapeHtml(warnings.get(request.approvalId)!)}</p>` : ''}${recordApprovalDecider(request)}${form}</article>`;
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${warnings.has(request.approvalId) ? `<p role="alert" data-move-warning>${escapeHtml(warnings.get(request.approvalId)!)}</p>` : ''}${landing.has(request.recordId) ? `<p data-lands-as>${escapeHtml(landingWords(landing.get(request.recordId)!))}</p>` : ''}${recordApprovalDecider(request)}${form}</article>`;
     })
     .join('');
   const message =

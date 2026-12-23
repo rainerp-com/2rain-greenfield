@@ -1,6 +1,6 @@
 /**
  * DAILY-STEP: the PostgreSQL side of `daily-work.ts` (migration
- * `0254_daily_items.sql`) and the host that would carry it.
+ * `0255_daily_items.sql`) and the host that would carry it.
  *
  * Switched off. No product code builds a `DailyWork`, calls `startDailyRun` or
  * sets `NORTH_STAR_DAILY_RUN`. Even when switched on, the host refuses to start in

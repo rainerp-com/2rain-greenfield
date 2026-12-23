@@ -1,0 +1,215 @@
+{
+  "version": 1,
+  "packet": "BOOKED-NUMBER-1",
+  "entries": [
+    {
+      "name": "bn1-booked-number-leaves",
+      "claim": "With D-1 and D-2 in the yard and D-2 booked, D-2 does not leave by any movement. Without the check of the number, the count alone is satisfied by D-1 and the booked unit is gone.",
+      "file": "db/migrations/0259_booked_unit_number.sql",
+      "original": "IF n IS NOT NULL THEN PERFORM north_star_internal.booking_number_keep",
+      "replacement": "IF false THEN PERFORM north_star_internal.booking_number_keep",
+      "test": {
+        "files": ["test/postgres/booked-number.test.ts"],
+        "namePattern": "^BOOKED-NUMBER-1"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 ways: a transfer and an adjustment take D-1, never the booked D-2",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 ship: what an order reserved before the booking does not take the booked number",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 supplier: D-2 does not go back to the supplier while it is booked, D-1 does",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 job: a job on its own slip takes D-1, never the booked D-2",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 out: while D-2 is out it is not taken there under its number, whatever it is called now",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 free: a cancelled booking, another unit in its place, or another number on the unit frees D-2",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 several: every unit that is booked keeps its number, and only those",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 lot: a booked unit of a lot keeps one of it; the rest may go, less what orders reserve",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 at once: one books D-2 while another ships it; exactly one gets it and nothing is stuck",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 names: who may not read the record is told it exists, who may not read bookings gets no name",
+          "expected": "a booked number left"
+        }
+      ]
+    },
+    {
+      "name": "bn1-booked-number-reserved",
+      "claim": "An order never reserves the very number a booking keeps. Without the check, the order is promised D-2 because D-1 satisfies the count.",
+      "file": "db/migrations/0259_booked_unit_number.sql",
+      "original": "IF s.held>0 AND NOT s.turned AND north_star_internal.stock_number_key(made.number)<>'' THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/booked-number.test.ts"],
+        "namePattern": "^BOOKED-NUMBER-1"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 reserve: an order reserves D-1, never the booked D-2",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bn1-present-name-of-a-unit-out",
+      "claim": "A unit that is out is kept under the number its hand-over moved. Judged by what it is called now, a renamed unit can be taken from where it is out.",
+      "file": "db/migrations/0259_booked_unit_number.sql",
+      "original": "    WHERE h.is_out) o WHERE o.number<>'' AND (wanted IS NULL OR o.number=wanted);\n  FOR link IN SELECT value FROM jsonb_array_elements(north_star_internal.booked_stock_plan(t,e,r)->'links') WHERE value->'numbers'<>'[]' LOOP\n    RETURN QUERY EXECUTE format('WITH named AS MATERIALIZED (SELECT DISTINCT u.record_id,k.number FROM north_star_module.%1$I u\n          CROSS JOIN LATERAL (SELECT north_star_internal.stock_number_key(typed) FROM unnest(ARRAY[%4$s]) typed) k(number)\n          WHERE (u.tenant_id,u.environment_id,u.legal_entity_id)=($1,$2,$3) AND ($6 IS NULL OR (u.%2$I,u.%3$I)=($6,$7))\n            AND k.number<>'''' AND ($8 IS NULL OR k.number=$8))\n        SELECT h.entity_id,h.record_id,h.item_id,h.location_id,false,n.number FROM named n\n        JOIN north_star_internal.booking_stock_held($1,$2,$4,$3,$6,$7) h ON h.record_id=n.record_id WHERE NOT h.is_out AND h.entity_id=$5'",
+      "replacement": "    WHERE false) o WHERE o.number<>'' AND (wanted IS NULL OR o.number=wanted);\n  FOR link IN SELECT value FROM jsonb_array_elements(north_star_internal.booked_stock_plan(t,e,r)->'links') WHERE value->'numbers'<>'[]' LOOP\n    RETURN QUERY EXECUTE format('WITH named AS MATERIALIZED (SELECT DISTINCT u.record_id,k.number FROM north_star_module.%1$I u\n          CROSS JOIN LATERAL (SELECT north_star_internal.stock_number_key(typed) FROM unnest(ARRAY[%4$s]) typed) k(number)\n          WHERE (u.tenant_id,u.environment_id,u.legal_entity_id)=($1,$2,$3)\n            AND k.number<>'''' AND ($8 IS NULL OR k.number=$8))\n        SELECT h.entity_id,h.record_id,h.item_id,h.location_id,false,n.number FROM named n\n        JOIN north_star_internal.booking_stock_held($1,$2,$4,$3,$6,$7) h ON h.record_id=n.record_id WHERE h.entity_id=$5'",
+      "test": {
+        "files": ["test/postgres/booked-number.test.ts"],
+        "namePattern": "^BOOKED-NUMBER-1"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 out: while D-2 is out it is not taken there under its number, whatever it is called now",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bn1-lot-kept-beside-orders",
+      "claim": "What is left of a lot covers its booked unit and what orders reserve of it, together. Judged one by one, each still seems covered and the last of the lot leaves.",
+      "file": "db/migrations/0259_booked_unit_number.sql",
+      "original": "IF orders AND k->>'number' IS NOT NULL THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/booked-number.test.ts"],
+        "namePattern": "^BOOKED-NUMBER-1"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 reserve: an order reserves D-1, never the booked D-2",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 lot: a booked unit of a lot keeps one of it; the rest may go, less what orders reserve",
+          "expected": "Missing expected rejection|number itself is judged"
+        }
+      ]
+    },
+    {
+      "name": "bn1-key-keeps-case",
+      "claim": "A booked unit called d-2 keeps stock number D-2. With another canonical form in SQL than in the ledger, its number is silently not found.",
+      "file": "db/migrations/0259_booked_unit_number.sql",
+      "original": "normalize(upper(btrim(",
+      "replacement": "normalize((btrim(",
+      "test": {
+        "files": ["test/postgres/booked-number-key.test.ts"],
+        "namePattern": "same key of a number"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-number-key.test.ts",
+          "name": "SQL and TypeScript make the same key of a number: case, width, combining marks, spaces, empty",
+          "expected": "a number has two canonical forms"
+        }
+      ]
+    },
+    {
+      "name": "bn1-booked-number-offered",
+      "claim": "A list of numbers to choose from leaves out what a booking keeps.",
+      "file": "packages/postgres-provider/src/stock-numbers-read.ts",
+      "original": "free.set(number, free.get(number)! - fulfillmentQuantity('1'));",
+      "replacement": "free.set(number, free.get(number)!);",
+      "test": {
+        "files": ["test/postgres/booked-number.test.ts"],
+        "namePattern": "^BOOKED-NUMBER-1"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 pages: the sale lists D-1 only, says why D-2 is not there, and sells D-1",
+          "expected": "The input did not match"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 names: who may not read the record is told it exists, who may not read bookings gets no name",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 clicks: receive D-1 and D-2, book D-2, try to sell it, sell D-1, hand D-2 over, take it back",
+          "expected": "no reason given|offered for sale|did not match"
+        }
+      ]
+    },
+    {
+      "name": "bn1-work-told-without-right",
+      "claim": "Which record a unit is booked for is told only to a person who may read that type of record.",
+      "file": "db/migrations/0259_booked_unit_number.sql",
+      "original": "CASE WHEN EXISTS (SELECT FROM platform.current_policy_memberships m",
+      "replacement": "CASE WHEN true OR EXISTS (SELECT FROM platform.current_policy_memberships m",
+      "test": {
+        "files": ["test/postgres/booked-number.test.ts"],
+        "namePattern": "^BOOKED-NUMBER-1"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-number.test.ts",
+          "name": "BOOKED-NUMBER-1 names: who may not read the record is told it exists, who may not read bookings gets no name",
+          "expected": "told without the right to read it"
+        }
+      ]
+    },
+    {
+      "name": "bn1-unread-bookings-stop-the-list",
+      "claim": "A list of numbers never fails because the bookings of a type cannot be read.",
+      "file": "packages/postgres-provider/src/booked-stock-read.ts",
+      "original": "if (isUnanswered(error)) unknown.add(entityId);",
+      "replacement": "if (error === unknown) unknown.add(entityId);",
+      "test": {
+        "files": ["test/postgres/booked-number-unread.test.ts"],
+        "namePattern": "^BOOKED-NUMBER-1"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-number-unread.test.ts",
+          "name": "BOOKED-NUMBER-1 unread ship: the numbers are listed, the page says bookings were not checked, D-2 is refused",
+          "expected": "no taskToken"
+        },
+        {
+          "file": "test/postgres/booked-number-unread.test.ts",
+          "name": "BOOKED-NUMBER-1 unread forms: Take and Reserve open too",
+          "expected": "Take does not open"
+        }
+      ]
+    }
+  ]
+}

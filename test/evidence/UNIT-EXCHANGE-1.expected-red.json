@@ -5,7 +5,7 @@
     {
       "name": "ue1-exchange-without-stock",
       "claim": "No door commits an exchange that moved no stock. Without the unit in the pairing check, the booking engine called alone changes who has which unit while stock keeps counting the first one out.",
-      "file": "db/migrations/0255_unit_exchange.sql",
+      "file": "db/migrations/0254_unit_exchange.sql",
       "original": "IF was AND now_out AND same THEN RETURN NULL; END IF;",
       "replacement": "IF was AND now_out THEN RETURN NULL; END IF;",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "ue1-first-still-shown-out",
       "claim": "Only the unit that is out now is held at its out place. Without the leg, stock the first unit gave back stays held where it no longer is.",
-      "file": "db/migrations/0255_unit_exchange.sql",
+      "file": "db/migrations/0254_unit_exchange.sql",
       "original": "      AND NOT EXISTS (SELECT FROM platform.inventory_document_grants b WHERE b.consumed_at IS NOT NULL AND b.reviewed ? 'custody'\n        AND (b.tenant_id,b.environment_id,b.reviewed#>>'{custody,bookingId}',b.reviewed#>>'{custody,phase}',coalesce(b.reviewed#>>'{custody,leg}',''))=\n          (a.tenant_id,a.environment_id,f.booking_id::text,'back',coalesce(a.reviewed#>>'{custody,leg}','')))\n",
       "replacement": "",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "ue1-unit-named-without-right",
       "claim": "A record that had a unit is named only to somebody who may open it. Without the grant in the read, anyone who may see availability learns which record it was.",
-      "file": "db/migrations/0255_unit_exchange.sql",
+      "file": "db/migrations/0254_unit_exchange.sql",
       "original": "\n      AND (g.permission_id,g.resource_id)=(body#>>'{binding,ownerReadPermission}',o.entity_id) LIMIT 1))",
       "replacement": "\n      OR true LIMIT 1))",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "ue1-return-without-stock",
       "claim": "No door ends a booking whose unit is out as stock without bringing it back. Without the way-back half of the pairing check, the booking engine called alone returns a unit that stock goes on counting as out.",
-      "file": "db/migrations/0255_unit_exchange.sql",
+      "file": "db/migrations/0254_unit_exchange.sql",
       "original": "booking_stock_matches(a,NEW,'back')) THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF; END IF;",
       "replacement": "booking_stock_matches(a,NEW,'back')) THEN NULL; END IF; END IF;",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "ue1-out-leg-not-compared",
       "claim": "A way out belongs to the exchange that made it. Without the leg, a transfer reviewed for one exchange counts for another one of the same booking.",
-      "file": "db/migrations/0255_unit_exchange.sql",
+      "file": "db/migrations/0254_unit_exchange.sql",
       "original": "(phase='back' OR (a.reviewed#>>'{custody,leg}') IS NOT DISTINCT FROM CASE WHEN h.before_fact->>'state'='inUse' THEN h.revision::text END)",
       "replacement": "true",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "ue1-back-leg-not-compared",
       "claim": "A unit comes back on the leg it went out on. Without the leg, its transfer can close another leg and leave its own open for ever.",
-      "file": "db/migrations/0255_unit_exchange.sql",
+      "file": "db/migrations/0254_unit_exchange.sql",
       "original": "        AND (sent.reviewed#>>'{custody,leg}') IS NOT DISTINCT FROM (a.reviewed#>>'{custody,leg}')\n",
       "replacement": "",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "ue1-other-item-unlocked",
       "claim": "The item of the unit that goes out is locked with the records, in their one order. Left out, a change of that item runs beside the exchange, and two writers can wait for each other.",
-      "file": "db/migrations/0255_unit_exchange.sql",
+      "file": "db/migrations/0254_unit_exchange.sql",
       "original": "ARRAY[target,CASE WHEN command='swap' THEN (input->>'replacementResourceId')::uuid END]",
       "replacement": "ARRAY[target]",
       "test": {
@@ -257,7 +257,7 @@
     {
       "name": "ue1-record-names-unseen-unit",
       "claim": "The page of the record names a unit it had only to a person who may open that unit. Without the check its identity is given to anybody who may open the record.",
-      "file": "db/migrations/0255_unit_exchange.sql",
+      "file": "db/migrations/0254_unit_exchange.sql",
       "original": "        north_star_internal.booking_live_resource(to_jsonb(f)||jsonb_build_object('resource_key',u.resource_key)),",
       "replacement": "        (SELECT d.record_id FROM platform.booking_resources d WHERE d.resource_key=u.resource_key),",
       "test": {

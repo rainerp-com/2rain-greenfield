@@ -12,7 +12,11 @@ import type {
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
 import { slotExchangeSentence } from '../../../packages/customization/src/booking-slot-exchange.js';
-import { bookedStockWords } from './booked-stock.js';
+import {
+  bookedStockWords,
+  unitNumberField,
+  unitNumberNote,
+} from './booked-stock.js';
 import {
   invoicedWords,
   linkedFiguresWords,
@@ -46,6 +50,18 @@ import {
   type OpenAccountsAnswer,
   type OpenItemStatement,
 } from '../../../packages/canonical-model/src/open-item-history.js';
+import {
+  mergeDay,
+  mergeEffects,
+  mergeReason,
+  RECORD_MERGE_GUARDS,
+  RECORD_MERGE_REFUSALS,
+  recordMergeHref,
+  type MergeSide,
+  type RecordMergeAnswer,
+  type RecordMergeAsk,
+  type RecordMergeStanding,
+} from './record-merge.js';
 import {
   currencyName,
   groupedAmount,
@@ -241,6 +257,7 @@ import {
   invoiceKey,
   alsoControl,
   EACH_PERIOD_CONTROL,
+  EARLY_START_CONTROL,
   staffDesignControls,
   type StaffDesignOffers,
   type StaffDesignScreen,
@@ -264,6 +281,10 @@ import {
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from '../../../packages/customization/src/pricing-window-words.js';
+import {
+  EARLY_STARTS,
+  EARLY_START_WORDS,
+} from '../../../packages/customization/src/early-start-words.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 
 export interface SurfaceRelationPickerOption {
@@ -2496,6 +2517,7 @@ function bookedRecordForm(
       values.designBooked,
     )}</select></label>` +
     `<label>Name of what is booked<input name="designBookedLabel" maxlength="80" value="${escapeHtml(values.designBookedLabel ?? '')}"></label>` +
+    `<label><input type="checkbox" name="designExchange" value="1"${values.designExchange ? ' checked' : ''}> ${EXCHANGE_BOX}</label>` +
     `<label>Stages<select name="designStages">${designOptions(
       [
         ['', 'No stages'],
@@ -2554,7 +2576,6 @@ function bookedRecordForm(
       ['Name', 'Currency', 'Starts at', 'Ends at'],
       values,
     ) +
-    `<label><input type="checkbox" name="designExchange" value="1"${values.designExchange ? ' checked' : ''}> ${EXCHANGE_BOX}</label>` +
     '<button type="submit">Preview booking record</button></form>'
   );
 }
@@ -2611,6 +2632,9 @@ function priceRuleForm(
       ? `<label>If it comes back early (actual time only)<select name="designEarly">${designOptions(
           EARLY_RETURNS.map((key) => [key, EARLY_RETURN_WORDS[key]]),
           values.designEarly,
+        )}</select></label><label>When it goes out earlier than agreed (actual time only)<select name="${EARLY_START_CONTROL}">${designOptions(
+          EARLY_STARTS.map((key) => [key, EARLY_START_WORDS[key]]),
+          values[EARLY_START_CONTROL] ?? 'agreedStart',
         )}</select></label>`
       : '<input type="hidden" name="designEarly" value="actualEnd">') +
     `<label>When it is billed<select name="designSchedule">${designOptions(
@@ -4759,7 +4783,12 @@ function renderCommandBar(context: SurfaceComponentContext): string {
           : overflow;
       destination.push(renderCapabilityCommand(context, record!, command));
     }
-    overflow.push(record ? renderLifecycleForm(context, record) : '', menu);
+    overflow.push(
+      record
+        ? renderLifecycleForm(context, record) + mergeLink(context, record)
+        : '',
+      menu,
+    );
     const otherActions = overflow.join('');
     const more = otherActions + technical;
     const controls =
@@ -6098,7 +6127,23 @@ function renderLifecycleOverflow(
 ): string {
   const lifecycleForm = renderLifecycleForm(context, record);
   return lifecycleForm || extra
-    ? `<details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${lifecycleForm}${extra}</div></details>`
+    ? `<details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${lifecycleForm}${mergeLink(context, record)}${extra}</div></details>`
+    : '';
+}
+
+/** MERGE-RECORDS-1: beside Archive, for a record type a person can edit. */
+function mergeLink(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto,
+): string {
+  return !record.archived &&
+    surfaceSupportsRuntimeIntent(
+      context.view,
+      context.surface,
+      context.surfaces ?? [],
+      'archive',
+    )
+    ? `<a class="secondary-action" data-merge-duplicate href="${escapeHtml(recordMergeHref({ entityId: record.entityId, duplicateId: record.recordId }))}">Merge duplicate</a>`
     : '';
 }
 
@@ -6597,6 +6642,7 @@ function renderFormFields(
     labelOf,
   );
   const fillable = new Set(fillableIds);
+  const numberField = unitNumberField(context.view, surfaceEntityId(context));
   const fieldsById = new Map(
     (surface.fields ?? []).map((field) => [field.fieldId, field]),
   );
@@ -6668,7 +6714,9 @@ function renderFormFields(
       // line the control points at. The hint's text is the field definition's
       // `help`, which the canonical model does not carry yet (owed).
       const domId = `form-field-${String(index)}`;
-      const hint = fieldHint(declared);
+      const hint =
+        fieldHint(declared) ??
+        (fieldId === numberField ? unitNumberNote(label) : undefined);
       const hintId = `${domId}-hint`;
       const errorId = `${domId}-error`;
       const refused = invalid.has(fieldId);
@@ -8682,6 +8730,148 @@ export function openAccountsBody(
     title,
     html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}`,
   };
+}
+
+/** MERGE-RECORDS-1: the record page's one line about a merged duplicate. */
+export function mergedNoticeHtml(
+  standing: RecordMergeStanding,
+  link: (recordId: string) => string | null,
+): string {
+  const { into } = standing;
+  if (!into) return '';
+  const href = link(into.recordId);
+  const name = href
+    ? `<a href="${escapeHtml(href)}">${escapeHtml(into.label)}</a>`
+    : escapeHtml(into.label);
+  return `<p class="panel" role="status" data-merged-into="${escapeHtml(into.recordId)}">Merged into ${name} on ${escapeHtml(mergeDay(into.at))}. ${into.stockMoved ? 'Its stock moved there, so it cannot be restored.' : 'Restoring it takes the merge back.'}</p>`;
+}
+
+const mergeSideHtml = (
+  side: MergeSide,
+  link: (entityId: string, recordId: string) => string | null,
+  entityId: string,
+) => {
+  const href = link(entityId, side.recordId);
+  return href
+    ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
+    : escapeHtml(side.label);
+};
+
+/** MERGE-RECORDS-1: choose the record that stays, preview, confirm, done. */
+export function recordMergeBody(
+  ask: RecordMergeAsk,
+  standing: RecordMergeStanding | null,
+  answer: RecordMergeAnswer | null,
+  found: readonly {
+    readonly recordId: string;
+    readonly name: string;
+    readonly detail: string;
+  }[],
+  link: (entityId: string, recordId: string) => string | null,
+  requestKey: string,
+): { readonly title: string; readonly html: string } {
+  const title = 'Merge duplicate';
+  const page = (html: string) => ({
+    title,
+    html: `<header><h1>${title}</h1></header>${html}`,
+  });
+  const again = `<p><a href="${escapeHtml(recordMergeHref(ask))}">Choose another record</a></p>`;
+  if (answer?.kind === 'refused')
+    return page(
+      `<p role="alert" data-merge-refused="${escapeHtml(answer.reason)}">${escapeHtml(RECORD_MERGE_REFUSALS[answer.reason] ?? RECORD_MERGE_REFUSALS.unavailable!)}</p>${answer.reason === 'changed' ? `<p><a href="${escapeHtml(recordMergeHref(ask))}">Preview again</a></p>` : again}`,
+    );
+  if (answer?.kind === 'merged')
+    return page(
+      `<p role="status" data-merged>${mergeSideHtml(answer.duplicate, link, ask.entityId)} was merged into ${mergeSideHtml(answer.keep, link, ask.entityId)}.${answer.stockMoved ? ' Its stock moved with it.' : ''}</p>`,
+    );
+  if (answer?.kind === 'preview') {
+    const { duplicate, keep } = answer;
+    const sides = `<dl class="record-fields"><div><dt>Goes away</dt><dd>${mergeSideHtml(duplicate, link, ask.entityId)}</dd></div><div><dt>Stays</dt><dd>${mergeSideHtml(keep, link, ask.entityId)}</dd></div></dl>`;
+    const other = `<p><a href="${escapeHtml(recordMergeHref({ entityId: ask.entityId, duplicateId: keep.recordId, keepId: duplicate.recordId }))}">Keep ${escapeHtml(duplicate.label)} instead</a></p>`;
+    if (!answer.confirmation) {
+      const groups = answer.blockers
+        .map((group) => {
+          const more = group.count - group.shown.length;
+          const names = group.shown.map(
+            (one) =>
+              mergeSideHtml(one, link, group.entityId) +
+              (one.why?.length ? ` (${escapeHtml(mergeReason(one.why))})` : ''),
+          );
+          if (more > 0)
+            names.push(
+              `${String(more)} more${group.shown.length < Math.min(5, group.count) ? ' (some you cannot open)' : ''}`,
+            );
+          return `<li data-merge-blocker="${escapeHtml(group.entityId)}"><strong>${escapeHtml(group.typeLabel)}</strong>: ${names.join(', ')}</li>`;
+        })
+        .join('');
+      const guards = answer.guards
+        .map(
+          (guard) =>
+            `<li data-merge-guard="${escapeHtml(guard)}">${escapeHtml(RECORD_MERGE_GUARDS[guard] ?? 'Something else still uses it.')}</li>`,
+        )
+        .join('');
+      return page(
+        `${sides}<p role="alert" data-merge-blocked>${escapeHtml(duplicate.label)} cannot be merged yet: something on these is not finished, or not billed, paid or returned yet. Finish them first, or change them to name ${escapeHtml(keep.label)}:</p><ul>${groups}${guards}</ul>${other}${again}`,
+      );
+    }
+    return page(
+      `${sides}<h2>What happens</h2><ul data-merge-effects>${mergeEffects(
+        answer,
+      )
+        .map((effect) => `<li>${escapeHtml(effect)}</li>`)
+        .join(
+          '',
+        )}</ul><form method="post" action="${escapeHtml(recordMergeHref(ask))}"><input type="hidden" name="mergeToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="mergeDigest" value="${escapeHtml(answer.confirmation.digest)}">${answer.confirmation.stockToken ? `<input type="hidden" name="mergeStockToken" value="${escapeHtml(answer.confirmation.stockToken)}">` : ''}<input type="hidden" name="mergeKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Merge</button></form>${other}${again}`,
+    );
+  }
+  if (!standing)
+    return page(
+      `<p role="alert" data-merge-refused="notFound">${escapeHtml(RECORD_MERGE_REFUSALS.notFound!)}</p>`,
+    );
+  const from = standing.from.length
+    ? `<h2>Merged into this record</h2><ul data-merged-from>${standing.from.map((one) => `<li>${escapeHtml(one.label)} on ${escapeHtml(mergeDay(one.at))}</li>`).join('')}</ul>`
+    : '';
+  const self = mergeSideHtml(standing.record, link, ask.entityId);
+  if (!standing.mayMerge)
+    return page(
+      `<p>${self}</p><p role="alert" data-merge-refused="${standing.into ? 'mergedElsewhere' : standing.record.archived ? 'archived' : 'notAllowed'}">${escapeHtml(RECORD_MERGE_REFUSALS[standing.into ? 'mergedElsewhere' : standing.record.archived ? 'archived' : 'notAllowed']!)}</p>${from}`,
+    );
+  const results = found.length
+    ? `<ul data-merge-choices>${found.map((one) => `<li><a href="${escapeHtml(recordMergeHref({ ...ask, keepId: one.recordId }))}">${escapeHtml(one.name)}</a>${one.detail ? ` <span>${escapeHtml(one.detail)}</span>` : ''}</li>`).join('')}</ul>`
+    : `<p>No other record matches.</p>`;
+  return page(
+    `<p>${self} is the duplicate. Which record should stay?</p><form method="get" action="/"><input type="hidden" name="merge" value="${escapeHtml(ask.duplicateId)}"><input type="hidden" name="type" value="${escapeHtml(ask.entityId)}"><label>Search by name or code <input type="search" name="find" maxlength="64" value="${escapeHtml(ask.search)}"></label> <button type="submit" class="secondary-action">Search</button></form>${results}${mergeAlikeHtml(ask, standing.alike)}${from}`,
+  );
+}
+
+/** Probable duplicates: names or codes equal but for how they are written. */
+function mergeAlikeHtml(
+  ask: RecordMergeAsk,
+  groups: RecordMergeStanding['alike'],
+): string {
+  if (!groups.length) return '';
+  const own = groups.find((group) =>
+    group.some((one) => one.recordId === ask.duplicateId),
+  );
+  const others = groups.filter((group) => group !== own);
+  const pick = (duplicateId: string, keep: MergeSide) =>
+    `<a href="${escapeHtml(recordMergeHref({ entityId: ask.entityId, duplicateId, keepId: keep.recordId }))}">${escapeHtml(keep.label)}</a>`;
+  return [
+    own
+      ? `<h2>Almost the same name or code</h2><ul data-merge-alike>${own
+          .filter((one) => one.recordId !== ask.duplicateId)
+          .map((one) => `<li>${pick(ask.duplicateId, one)}</li>`)
+          .join('')}</ul>`
+      : '',
+    others.length
+      ? `<h2>Other probable duplicates</h2><p>Their names or codes differ only by capitals, spaces, punctuation or a word such as Inc. Choose the one that should stay. At most ten groups are shown.</p><ul data-merge-probable>${others
+          .map(
+            (group) =>
+              `<li>${group.map((one, at) => pick(group[at === 0 ? 1 : 0]!.recordId, one)).join(' or ')}</li>`,
+          )
+          .join('')}</ul>`
+      : '',
+  ].join('');
 }
 
 export function groupedReportHtml(

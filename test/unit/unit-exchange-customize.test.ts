@@ -466,3 +466,30 @@ test('BATCH-259: a booked record with stock, stages and amounts can allow the ex
     ...choice,
   });
 });
+
+test('BATCH-258: one form makes stages, stock and the exchange together, and reads them back', () => {
+  const choice = {
+    label: 'Long hires',
+    customer: { target: `${ns}entity.party`, label: 'Customer' },
+    booked: { newLabel: 'Machines' },
+    stock: {
+      itemLink: 'Stock item',
+      homeLink: 'Kept at',
+      outLink: 'Out at',
+    },
+    stages: true as const,
+    exchange: true as const,
+  };
+  const change = preparePatchForRecording(draftBookedRecord(base, choice));
+  assert.ok(matchesBookedRecord(base, change), 'the saved change is not ours');
+  const app = apply([change]);
+  const moves = (app.operations as Authored[]).filter(
+    (o) => o.booking?.slotId === `${ns}slot.custom_long_hires_machines`,
+  );
+  const exchange = moves.find((o) => o.booking.operation === 'swap')!;
+  const start = moves.find((o) => o.booking.operation === 'start')!;
+  // It moves the stock the hand-over moves.
+  assert.ok(start.booking.stock);
+  assert.deepEqual(exchange.booking.stock, start.booking.stock);
+  assert.ok(release(app));
+});

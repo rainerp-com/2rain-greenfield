@@ -5,7 +5,7 @@
     {
       "name": "unit-stock-neutral-decision",
       "claim": "A hand-over in a company with stock accounting never commits undecided. With no outcome written at all, the database refuses the movement at commit.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "INSERT INTO platform.stock_accounting_outcomes(tenant_id,environment_id,company_id,transaction_id,disposition)\n      VALUES(t,e,c,tx,'neutralTransfer');",
       "replacement": "NULL;",
       "test": {
@@ -23,9 +23,9 @@
     {
       "name": "unit-stock-books-company",
       "claim": "A transfer's grant opens only its own company's books. Without the company, a grant of another company is taken here.",
-      "file": "db/migrations/0224_unit_stock_books.sql",
-      "original": "WHERE (a.tenant_id,a.environment_id,a.company_id,a.grant_id)=(t,e,c,g)\n        AND",
-      "replacement": "WHERE (a.tenant_id,a.environment_id,a.grant_id)=(t,e,g)\n        AND",
+      "file": "db/migrations/0258_merged_stock.sql",
+      "original": "WHERE (a.tenant_id,a.environment_id,a.company_id,a.grant_id)=(t,e,c,g)\n        AND a.principal_id=nullif(current_setting('north_star.principal_id',true),'')::uuid\n        AND a.consumed_at IS NULL AND a.reviewed ? 'custody'",
+      "replacement": "WHERE (a.tenant_id,a.environment_id,a.grant_id)=(t,e,g)\n        AND a.principal_id=nullif(current_setting('north_star.principal_id',true),'')::uuid\n        AND a.consumed_at IS NULL AND a.reviewed ? 'custody'",
       "test": {
         "files": ["test/postgres/unit-stock-books.test.ts"],
         "namePattern": "^(?:a\\ transfer\\ in\\ these\\ books\\ needs\\ its\\ own\\ reviewed\\ grant\\,\\ in\\ this\\ company)$"
@@ -41,9 +41,9 @@
     {
       "name": "unit-stock-books-transfer-only",
       "claim": "Only an operation the release declares as a transfer may move stock with no value. Without that, a grant for a take that skips its cost is taken as neutral.",
-      "file": "db/migrations/0224_unit_stock_books.sql",
-      "original": "AND v->>'operationId'=a.operation_id AND v#>>'{block,effect}'='transfer')\n    THEN",
-      "replacement": "AND v->>'operationId'=a.operation_id)\n    THEN",
+      "file": "db/migrations/0258_merged_stock.sql",
+      "original": "AND v->>'operationId'=a.operation_id AND v#>>'{block,effect}'='transfer')\n    AND NOT EXISTS",
+      "replacement": "AND v->>'operationId'=a.operation_id)\n    AND NOT EXISTS",
       "test": {
         "files": ["test/postgres/unit-stock-books.test.ts"],
         "namePattern": "^(?:a\\ transfer\\ in\\ these\\ books\\ needs\\ its\\ own\\ reviewed\\ grant\\,\\ in\\ this\\ company)$"
@@ -203,7 +203,7 @@
     {
       "name": "unit-stock-instant-compared",
       "claim": "The database itself compares the instant of the stock with the booking's. Without the comparison a transfer at another instant is taken for the booking's.",
-      "file": "db/migrations/0255_unit_exchange.sql",
+      "file": "db/migrations/0254_unit_exchange.sql",
       "original": "bool_and(m.effective_at=date_trunc('milliseconds',h.effective_at))",
       "replacement": "bool_and(m.effective_at IS NOT NULL)",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "unit-stock-before-books",
       "claim": "No unit moves in the books on a day before they start, as no location transfer does. Without the check the hand-over is written there.",
-      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "file": "db/migrations/0258_merged_stock.sql",
       "original": "bool_and(north_star_internal.ledger_business_day(c,m.effective_at)>=l.books_start)",
       "replacement": "bool_and(l.books_start IS NOT NULL)",
       "test": {

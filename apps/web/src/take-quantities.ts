@@ -12,6 +12,7 @@ import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/seman
 import type { ImmutableJsonValue } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
+  bookingsNote,
   moreNumbers,
   notFree,
   NUMBERS_WITHHELD,
@@ -215,6 +216,8 @@ export async function offerTakeQuantities(
       notes.push(`${name}: ${NUMBERS_WITHHELD}`);
       return [];
     }
+    const unchecked = bookingsNote(stock.onHand);
+    if (unchecked) notes.push(`${name}: ${unchecked}`);
     const listed = stock.onHand.rows.filter(({ free }) => free !== '0');
     if (!listed.length) {
       notes.push(

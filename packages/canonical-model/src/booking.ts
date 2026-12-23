@@ -82,9 +82,9 @@ export const BOOKING_RELEASE_OPERATION_READER = 131;
  * the calendar or past the capacity silently. */
 export const BOOKING_PLAN_OPERATION_READER = 132;
 /** UNIT-EXCHANGE-1: an Exchange that also moves stock needs a runtime that
- * posts both units' transfers with it (migration 0255); an older one would
+ * posts both units' transfers with it (migration 0254); an older one would
  * send the booking alone, which the pairing check refuses at commit. */
-export const BOOKING_EXCHANGE_OPERATION_READER = 171;
+export const BOOKING_EXCHANGE_OPERATION_READER = 163;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
   'hold',

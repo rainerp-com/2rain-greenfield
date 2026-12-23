@@ -262,7 +262,7 @@ async function refuseUnauditedRunWrite(
   before: ReadonlyMap<string, number>,
 ): Promise<void> {
   // The usual answers without reading every table: it wrote nothing at all, or
-  // its accepted write is on record (0254 `standing_write_recorded`).
+  // its accepted write is on record (0255 `standing_write_recorded`).
   const { rows } = await client.query<{ settled: boolean; counted: boolean }>(
     `SELECT pg_catalog.pg_current_xact_id_if_assigned() IS NULL
          OR coalesce(current_setting('north_star.standing_recorded', true), '') = 'yes' AS settled,

@@ -1,5 +1,5 @@
 /**
- * DAILY-STEP (docs/design-notes/BILL-RUN.md §4; migration `0254_daily_items.sql`):
+ * DAILY-STEP (docs/design-notes/BILL-RUN.md §4; migration `0255_daily_items.sql`):
  * the generic block "every day, for each record where X is due, do Y".
  *
  * X is a `DueReader`: given a company, a civil day in the company's zone and a

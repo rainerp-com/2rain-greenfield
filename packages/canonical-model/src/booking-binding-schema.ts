@@ -325,7 +325,7 @@ const bookingExchange = z.object({
   uses: z.array(z.object({ ...use, resourceId: z.string().nullable() })),
 });
 export type BookingExchange = z.infer<typeof bookingExchange>;
-/** The same from a unit's side, beside its availability (0255). */
+/** The same from a unit's side, beside its availability (0254). */
 export const UnitExchangesAnswer = z.object({
   zone: z.string().nullable().optional(),
   exchanged: z
