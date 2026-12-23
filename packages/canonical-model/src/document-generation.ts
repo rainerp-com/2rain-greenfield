@@ -156,7 +156,7 @@ export const DOCGEN_TIME_SURFACE_READER = 150;
  * button says what each line is for (`words`); a runtime that cannot parse it
  * refuses it, so no line is drafted without the words its owner chose.
  */
-export const DOCGEN_WORDS_SURFACE_READER = 179;
+export const DOCGEN_WORDS_SURFACE_READER = 184;
 /**
  * RETURN-CREDIT-1: surface manifest reader rung of a release declaring a
  * `credit` generation; a runtime that cannot parse it refuses it.

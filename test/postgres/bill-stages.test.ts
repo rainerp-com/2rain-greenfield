@@ -925,6 +925,96 @@ test('INVOICE-WORDS-1: of several reasons the refusal of Issue says the true one
   assert.equal((await s.issue(documentId!, '50')).outcome, 'succeeded');
 });
 
+/** An order of two lines, drafted, and cancelled after a person changed it. */
+const changedThenCancelled = async (
+  x: Awaited<ReturnType<typeof open>>,
+  name: string,
+  change: (documentId: string) => Promise<unknown>,
+) => {
+  const { s } = x;
+  const order = await x.order(name, ['20', '30']);
+  await s.move(ORDER, order, 'open');
+  const { documentId } = await x.press(ORDER, order, ORDER_LINES);
+  assert.ok(documentId);
+  await x.dated(documentId);
+  await change(documentId);
+  await s.move(ORDER, order, 'cancel');
+  return {
+    order,
+    documentId,
+    waits: `${name} is Cancelled; bill it once it is Open or Closed. Press “Reopen” first. This draft cannot be issued before that.`,
+    said: (total: string) =>
+      s.issue(documentId, total).then(
+        ({ outcome }) => outcome as string,
+        (error: unknown) => String((error as { sentence?: string }).sentence),
+      ),
+  };
+};
+
+test('INVOICE-WORDS-1: a line edited by hand is said before the stage of its record', async () => {
+  const x = await shop();
+  const { s } = x;
+  const amount = field(`${BILL}_lines_amount`);
+  const { order, documentId, waits, said } = await changedThenCancelled(
+    x,
+    'Order E',
+    async (invoice) => {
+      const line = (await x.linesOf(`${BILL}_lines`, invoice)).find(
+        ({ values }) => Number(values[amount]) === 20,
+      )!;
+      await s.invoke(`${BILL}_lines_update`, {
+        recordId: line.recordId,
+        expectedRevision: await s.revisionOf(`${BILL}_lines`, line.recordId),
+        patch: { [amount]: '21' },
+      });
+    },
+  );
+  const edited =
+    '“Part 1” was changed by hand after it was drafted (Amount), and that is part of what it bills. Use “Bill order” again to put back what is billed.';
+  assert.equal(await said('51'), edited);
+  const page = await x.issued(documentId);
+  assert.ok(
+    page.includes(`not done ${edited} ${waits}`),
+    `the refusal does not say what stopped it first: ${page.slice(0, 900)}`,
+  );
+  // Followed to its end: reopened, billed again, issued as the order says.
+  await s.move(ORDER, order, 'reopen');
+  assert.equal((await x.press(ORDER, order, ORDER_LINES)).drafted, 1);
+  assert.equal((await s.issue(documentId, '50')).outcome, 'succeeded');
+});
+
+test('INVOICE-WORDS-1: a changed customer is said before the stage of its record', async () => {
+  const x = await shop();
+  const { s } = x;
+  const other = await s.made('party', { number: 'C-78', name: 'Account B' });
+  /** Written by the test: no page changes the customer of an invoice. */
+  const customerIs = (invoice: string, customer: string) =>
+    s.w.admin.query(
+      `UPDATE north_star_module.${physicalNameFor('table', `${NS}:entity.${BILL}`)}
+          SET ${physicalNameFor('column', `${NS}:relation.${BILL}_customer/target-record-id`)}=$3, revision=revision+1
+        WHERE tenant_id=$1 AND record_id=$2`,
+      [s.w.tenant, invoice, customer],
+    );
+  const { order, documentId, waits, said } = await changedThenCancelled(
+    x,
+    'Order H',
+    (invoice) => customerIs(invoice, other),
+  );
+  const header =
+    /^The customer or the currency of this invoice is not the one “Part [12]” was billed for\. Put the earlier customer and currency back, then issue it\.$/u;
+  const first = await said('50');
+  assert.match(first, header);
+  const page = await x.issued(documentId);
+  assert.ok(
+    page.includes(`not done ${first} ${waits}`),
+    `the refusal does not say what stopped it first: ${page.slice(0, 900)}`,
+  );
+  // Followed to its end.
+  await customerIs(documentId, s.customer);
+  await s.move(ORDER, order, 'reopen');
+  assert.equal((await s.issue(documentId, '50')).outcome, 'succeeded');
+});
+
 test('INVOICE-WORDS-1: a line with corrected words still stands on its draft', async () => {
   const x = await shop();
   const { s } = x;
