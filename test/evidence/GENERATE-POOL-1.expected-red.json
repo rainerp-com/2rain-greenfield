@@ -5,11 +5,23 @@
     {
       "name": "gp1-second-connection",
       "claim": "Generate charges asks the pool for nothing while its own transaction is open: every read of its quote is made on the connection it holds.",
-      "file": "packages/postgres-provider/src/request-context.ts",
-      "original": "  return lent?.pool === pool && lent.context === context\n",
-      "replacement": "  return lent && lent.pool !== lent.pool\n",
-      "test": { "files": ["test/postgres/generate-pool.test.ts"] },
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "                await readsOnHeldConnection(ctx.pool, r.context, client, () =>\n",
+      "replacement": "                await readsOnHeldConnection({} as Pool, r.context, client, () =>\n",
+      "test": {
+        "files": ["test/postgres/generate-pool.test.ts"]
+      },
       "kills": [
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "different records, one moment",
+          "expected": "Many people are saving at once"
+        },
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "signed-in people, one moment",
+          "expected": "Many people are saving at once"
+        },
         {
           "file": "test/postgres/generate-pool.test.ts",
           "name": "one press on a pool of one connection",
@@ -23,7 +35,9 @@
       "file": "packages/postgres-provider/src/request-context.ts",
       "original": "  if (!held) return pool.connect();\n",
       "replacement": "  if (!held || held) return pool.connect();\n",
-      "test": { "files": ["test/postgres/generate-pool.test.ts"] },
+      "test": {
+        "files": ["test/postgres/generate-pool.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/generate-pool.test.ts",
@@ -38,7 +52,9 @@
       "file": "packages/postgres-provider/src/request-context.ts",
       "original": "      await verifyHeldStaffSession(client, context);\n      return await lentConnections.run(\n",
       "replacement": "      return await lentConnections.run(\n",
-      "test": { "files": ["test/postgres/generate-pool.test.ts"] },
+      "test": {
+        "files": ["test/postgres/generate-pool.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/generate-pool.test.ts",
@@ -53,7 +69,9 @@
       "file": "packages/postgres-provider/src/request-context.ts",
       "original": "        'ROLLBACK TO SAVEPOINT held_read; RELEASE SAVEPOINT held_read',\n",
       "replacement": "        'RELEASE SAVEPOINT held_read',\n",
-      "test": { "files": ["test/postgres/generate-pool.test.ts"] },
+      "test": {
+        "files": ["test/postgres/generate-pool.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/generate-pool.test.ts",
@@ -68,7 +86,9 @@
       "file": "packages/postgres-provider/src/customization-service.ts",
       "original": "    const { rows } = await admin.query<{ units: string }>(\n",
       "replacement": "    const { rows } = await this.#full().adminPool.query<{ units: string }>(\n",
-      "test": { "files": ["test/postgres/approve-together.test.ts"] },
+      "test": {
+        "files": ["test/postgres/approve-together.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/approve-together.test.ts",
