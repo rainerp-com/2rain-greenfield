@@ -400,14 +400,14 @@ test('for whom, dated when and due when; and each refusal says what to do', asyn
       assert.match((await s.page(none.id)).text, /Or press “Write off”/u);
       await s.revoke('custom_work_order_action_write_off');
       const { text } = await s.page(none.id);
-      assert.match(
-        text,
-        /left to take from stock\. .*No other action that you may press leads to the stage of “Finish”: ask whoever may change the application/u,
-      );
       assert.doesNotMatch(
         text,
         /press “Write off”/u,
         'a button this person may not press is named',
+      );
+      assert.match(
+        text,
+        /left to take from stock\. .*No other action that you may press leads to the stage of “Finish”: ask whoever may change the application/u,
       );
     },
   );

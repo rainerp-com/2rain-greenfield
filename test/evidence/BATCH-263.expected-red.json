@@ -137,7 +137,7 @@
       "name": "batch-263-undo-asked-of-every-record",
       "claim": "A page of a record whose actions post nothing pays nothing for \"How to undo it\". The mutant leaves the page's one read for it on every record.",
       "file": "packages/postgres-provider/src/serving-gateways.ts",
-      "original": "    if (!gateway.recordsPostByStep(args[0], args[1])) return [];\n",
+      "original": "    if (!recordsPostByStep(args[0], args[1])) return [];\n",
       "replacement": "",
       "test": {
         "files": ["test/performance/page-budget.test.ts"],

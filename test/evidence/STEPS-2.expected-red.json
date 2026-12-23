@@ -369,6 +369,11 @@
         },
         {
           "file": "test/postgres/step-posting.test.ts",
+          "name": "BATCH-263: after such a press the one count of a line and its page agree: all is taken, nothing is left to take, and the line is billed whole",
+          "expected": "linkedStep\\.stale"
+        },
+        {
+          "file": "test/postgres/step-posting.test.ts",
           "name": "P2: two people finish two jobs over the last parts: one gets them, the other is told, and nothing of theirs stays",
           "expected": "linkedStep\\.stale"
         },
