@@ -29,14 +29,8 @@ import {
   savedRecordAdditions,
   staffLineReferenceTargets,
 } from '../../packages/customization/src/index.js';
+import { finishBase, finishDesign, IDS } from '../helpers/finish-world.js';
 import {
-  finishBase,
-  finishDesign,
-  FINISHED,
-  IDS,
-} from '../helpers/finish-world.js';
-import {
-  changed,
   entity,
   JOB,
   ns,

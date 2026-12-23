@@ -291,7 +291,6 @@ export function receiveLifecycleStock(
     targetId,
     schemaVersion: version,
   });
-  const operations = list(authored, 'operations');
   if (!editOnlyDrafts(authored, header, stateField))
     return invalid('Choose a document with standard draft editing.');
   const permissionId = id('permission', 'action_receive_stock');

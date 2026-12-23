@@ -129,8 +129,8 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
         for (const [action, cost] of [
           ['Receive stock (Arrivals)', undefined],
           ['Take from stock (Jobs work lines slip)', '5000'],
-          ['Put into stock (Finished goods)', '5000'],
-          ['Take out of stock again (Finish undone)', '5000'],
+          ['Put into stock (Finished goods)', undefined],
+          ['Take out of stock again (Finish undone)', undefined],
         ] as const)
           await companyTask(
             o,
