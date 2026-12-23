@@ -985,6 +985,15 @@ const compositionInputPresentation = z.discriminatedUnion('kind', [
       .optional(),
   }),
   z.strictObject({ kind: z.literal('derived'), column: compositionTaskColumn }),
+  // LOT-SERIAL-2: one row's lot or serial numbers (stock-numbers.ts). They add
+  // up to the row's `quantity` input; typed without a `location`, chosen from
+  // what is on hand there with one.
+  z.strictObject({
+    kind: z.literal('stockNumbers'),
+    quantity: CanonicalIdSchema,
+    item: compositionValue,
+    location: compositionValue.optional(),
+  }),
 ]);
 /**
  * Which records a picker may offer: those an active record of another entity

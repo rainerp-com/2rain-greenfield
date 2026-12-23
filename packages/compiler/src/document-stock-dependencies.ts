@@ -238,7 +238,7 @@ export function documentStockDependencies(
             reads: [
               b.header.entity,
               ...new Set(
-                Object.values(b.roles).map(
+                [b.roles.item, b.roles.location, b.roles.outLocation].map(
                   (id) => relation(id)?.targetEntity.targetId,
                 ),
               ),

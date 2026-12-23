@@ -5,6 +5,7 @@
  * through the parent relation. Each refusal that guards a silent harm (the
  * wrong customer, a shifted instant, a read that leaves the record) stays.
  */
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -135,7 +136,9 @@ const withLineRoles = (
 
 test('G1: a tenant-built agreement bills on its customer link and logical date-times, and its lines read them from the header', () => {
   const { authored, bindings } = roleBindingAuthored();
-  const { payload, floor } = surfaceOf(compileRoleBinding(authored, bindings));
+  const { payload, floor } = surfaceOf(
+    compileRoleBinding(withoutNumberInputs(authored), bindings),
+  );
   const parent = { relationId: PARENT, queryId: query('agreement_get') };
   assert.deepEqual(payload.billingRoleSources, [
     {
@@ -210,7 +213,9 @@ test('G1: a plan reading every role as a stored value of its record keeps its by
   authored.dateTimeFields = undefined;
   delete authored.dateTimeFields;
   const before = compileRatePlan(plan).digest;
-  const { payload, floor } = surfaceOf(compileRoleBinding(authored, bindings));
+  const { payload, floor } = surfaceOf(
+    compileRoleBinding(withoutNumberInputs(authored), bindings),
+  );
   assert.equal('billingRoleSources' in payload, false);
   assert.ok(floor < BILLING_ROLE_SOURCE_READER, String(floor));
   assert.ok(
@@ -367,7 +372,9 @@ test('G1: a period meter reads its reading instants as logical date-times, as st
     openingInstantFieldId: READ_FROM,
     closingInstantFieldId: READ_TO,
   };
-  const { payload } = surfaceOf(compileRoleBinding(authored, bindings));
+  const { payload } = surfaceOf(
+    compileRoleBinding(withoutNumberInputs(authored), bindings),
+  );
   const roles = (
     payload.billingRoleSources as { roles: Record<string, unknown> }[]
   )[0]!.roles;

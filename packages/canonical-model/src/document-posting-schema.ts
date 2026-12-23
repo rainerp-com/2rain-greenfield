@@ -57,7 +57,13 @@ const stockTransfer = z.strictObject({
   effect: z.literal('transfer'),
   costing: z.literal('quantityOnly'),
   header: z.strictObject({ entity: id }),
-  roles: z.strictObject({ item: id, location: id, outLocation: id }),
+  roles: z.strictObject({
+    item: id,
+    location: id,
+    outLocation: id,
+    /** LOT-SERIAL-2: the unit's own number, a text field of the unit. */
+    trackingNumber: id.optional(),
+  }),
   options: z.strictObject({}),
   custody: z.strictObject({ slotId: id, out: id, back: id }),
 });
@@ -129,6 +135,9 @@ export const DocumentPostingBinding = z.union([
       /** The return line's required link to the line it puts back. */
       originalLine: id,
       quantity: id,
+      /** RETURN-PART-2: the return line's optional link to another place, one
+       * whose stock is not offered. Empty: where it was taken from. */
+      place: id.optional(),
     }),
   }),
   // A fresh inflow is independent of any prior issue. Quantity-only is
@@ -146,7 +155,9 @@ export const DocumentPostingBinding = z.union([
     costing: z.literal('actual'),
     roles: roleMap.refine(
       (roles) =>
-        Object.keys(roles).length === 8 &&
+        // LOT-SERIAL-2: the line's lot or serial number is the one optional role.
+        Object.keys(roles).length ===
+          (Object.hasOwn(roles, 'trackingNumber') ? 9 : 8) &&
         [
           'effectiveAt',
           'quantity',

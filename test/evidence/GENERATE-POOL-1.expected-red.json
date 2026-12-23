@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "packet": "GENERATE-POOL-1",
+  "entries": [
+    {
+      "name": "gp1-second-connection",
+      "claim": "Generate charges asks the pool for nothing while its own transaction is open: every read of its quote is made on the connection it holds.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "                await readsOnHeldConnection(ctx.pool, r.context, client, () =>\n",
+      "replacement": "                await readsOnHeldConnection({} as Pool, r.context, client, () =>\n",
+      "test": {
+        "files": ["test/postgres/generate-pool.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "different records, one moment",
+          "expected": "Many people are saving at once"
+        },
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "signed-in people, one moment",
+          "expected": "Many people are saving at once"
+        },
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "one press on a pool of one connection",
+          "expected": "Many people are saving at once"
+        },
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "an AI employee presses on a pool of one",
+          "expected": "Many people are saving at once"
+        }
+      ]
+    },
+    {
+      "name": "gp1-wait-without-end",
+      "claim": "A second connection that is truly needed is waited for five seconds, never for ever.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "  if (!held) return pool.connect();\n",
+      "replacement": "  if (!held || held) return pool.connect();\n",
+      "test": {
+        "files": ["test/postgres/generate-pool.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "a second connection is waited for, not for ever",
+          "expected": "six saves that ask twice stood still"
+        },
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "a read on the held connection keeps nothing",
+          "expected": "hours added up in a held transaction stood still"
+        }
+      ]
+    },
+    {
+      "name": "gp1-ended-session-drafts",
+      "claim": "A read on the held connection still checks the signed-in person's session (silent harm: a session that ended while the press waited drafts charges).",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "      await verifyHeldStaffSession(client, context);\n      return await lentConnections.run(\n",
+      "replacement": "      return await lentConnections.run(\n",
+      "test": {
+        "files": ["test/postgres/generate-pool.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "a session that ends inside the press",
+          "expected": "an expired session still drafted charges"
+        }
+      ]
+    },
+    {
+      "name": "gp1-read-keeps-its-locks",
+      "claim": "A read on the held connection ends like a transaction of its own: its row locks, its settings and anything it wrote end with it.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "        'ROLLBACK TO SAVEPOINT held_read; RELEASE SAVEPOINT held_read',\n",
+      "replacement": "        'RELEASE SAVEPOINT held_read',\n",
+      "test": {
+        "files": ["test/postgres/generate-pool.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "a read on the held connection keeps nothing",
+          "expected": "a read kept its row locks after it ended"
+        }
+      ]
+    },
+    {
+      "name": "gp1-approval-asks-elsewhere",
+      "claim": "An approval asks nothing of the admin pool while it holds the release lock: a second approver, queued on that lock, may hold its last connection.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    const { rows } = await admin.query<{ units: string }>(\n",
+      "replacement": "    const { rows } = await this.#full().adminPool.query<{ units: string }>(\n",
+      "test": {
+        "files": ["test/postgres/approve-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approve-together.test.ts",
+          "name": "two approvals at one moment both finish",
+          "expected": "Approving a change stood still"
+        }
+      ]
+    }
+  ]
+}

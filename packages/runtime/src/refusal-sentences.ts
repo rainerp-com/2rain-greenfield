@@ -1,3 +1,4 @@
+import { DOCUMENT_SEND_REFUSALS } from '../../canonical-model/src/document-send.js';
 import {
   BOOKING_OWNER_CANCELLED,
   CANCEL_EFFECT_SENTENCES,
@@ -273,6 +274,17 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} does not say where it is when it is out. Nothing was changed. It can be handed over once that link to a Location is filled in.`,
       returnsToEntry: false,
     },
+    // LOT-SERIAL-2: its item is followed by number, and the unit has none.
+    'booking.stockNumberNotLinked': {
+      sentence: (w) =>
+        `The item of ${w.unit} is followed by lot or serial number, and this app does not say which field of it is its own number. Nothing was changed. Ask whoever changes the app to choose that field under “Stock moved” in Customize.`,
+      returnsToEntry: false,
+    },
+    'booking.stockNumberEmpty': {
+      sentence: (w) =>
+        `The item of ${w.unit} is followed by lot or serial number, and ${w.unit} has no number of its own. Nothing was changed. Fill it in first.`,
+      returnsToEntry: false,
+    },
     'booking.stockTransferRequired': {
       sentence: (w) =>
         `${w.unit} is stock, and this step would not have moved its stock. Nothing was changed. Use Hand over or Return on the booking.`,
@@ -445,7 +457,8 @@ export function personFacingRefusal(
     );
     return found ? { code, sentence: found.sentence, details } : null;
   }
-  return null;
+  const send = DOCUMENT_SEND_REFUSALS[code];
+  return send ? { code, sentence: send, details } : null;
 }
 
 /** The verb a booking operation reads as in a sentence. */

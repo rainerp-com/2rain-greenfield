@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { UNIQUE_SCOPE_SURFACE_READER } from '../../packages/canonical-model/src/unique-scope.js';
@@ -173,7 +174,8 @@ test('the compiler uses exact scope columns and a partial index, and replays ind
   );
   const response = await compileInSandbox({
     acknowledgement: acknowledgementForBase(base),
-    base,
+    // LOT-SERIAL-2: without the later rung the shipped number inputs need.
+    base: withoutNumberInputs(base),
     tip: serializeRelease(
       parseCompiledApplication(
         readCompiledRelease('apps/web/release/app.compiled'),

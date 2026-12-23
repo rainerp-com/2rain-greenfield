@@ -14,6 +14,7 @@ import {
   type PricedKind,
 } from './line-pricing-fixture.js';
 import { rentalApplication } from './line-totals-fixture.js';
+import { withoutNumberInputs } from './without-line-numbers.js';
 
 /**
  * PRICED-SUPPLY-1: orders whose lines Bill puts onto invoices, all made of
@@ -301,7 +302,12 @@ export function supplyAuthored(members: readonly unknown[] = supplyButtons()) {
 }
 
 /** `more`: other Customize changes installed beside the supply types. */
-export function supplyApplication(more: readonly unknown[] = []) {
-  const authored = supplyAuthored([...supplyButtons(), ...more]);
+export function supplyApplication(
+  more: readonly unknown[] = [],
+  /** LOT-SERIAL-2: without its later reader rung, to measure this one's. */
+  numbers = true,
+) {
+  const made = supplyAuthored([...supplyButtons(), ...more]);
+  const authored = numbers ? made : withoutNumberInputs(made);
   return rentalApplication(authored, customPermissionBindings(authored));
 }

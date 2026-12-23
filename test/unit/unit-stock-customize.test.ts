@@ -52,6 +52,8 @@ const [unit, visit, errand] = ['tool', 'visit', 'errand'].map(
 ) as [string, string, string];
 const at = (name: string) => `${ns}relation.custom_tool_${name}`;
 const [item, home, away] = [at('stock_item'), at('kept_at'), at('out_at')];
+/** LOT-SERIAL-2: its own number is its name, unless another field is chosen. */
+const NAME = `${ns}field.custom_tool_name`;
 const SLOT = `${ns}slot.custom_visit_tool`;
 const MOVE = `${ns}operation.custom_visit_tool_move_stock`;
 
@@ -170,7 +172,7 @@ test('a linked role declares its own stock operation and permission, and compile
     effect: 'transfer',
     costing: 'quantityOnly',
     header: { entity: unit },
-    roles: { item, location: home, outLocation: away },
+    roles: { item, location: home, outLocation: away, trackingNumber: NAME },
     options: {},
     custody: { slotId: SLOT, out: start, back },
   });
@@ -190,6 +192,7 @@ test('changing the links, removing them and making them again', () => {
     item,
     location: home,
     outLocation: away,
+    trackingNumber: NAME,
   });
   const swapped = [
     ...linked,
@@ -199,6 +202,7 @@ test('changing the links, removing them and making them again', () => {
     item,
     location: away,
     outLocation: home,
+    trackingNumber: NAME,
   });
   assert.match(
     refusal([...linked, ...draftSlotStock(targets, LINK)]),
@@ -548,6 +552,7 @@ test('the Builder design "Bookings that move stock" makes the whole booking, com
     item,
     location: home,
     outLocation: away,
+    trackingNumber: NAME,
   });
   // Signed as drafted, and nothing else: another place, a dropped stock
   // setting or an extra member is not this design.

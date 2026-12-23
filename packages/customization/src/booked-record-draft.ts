@@ -26,6 +26,7 @@ import {
   PRICE_LENGTH_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
+import { oncePerRelease } from './release-authored.js';
 
 /**
  * RENTAL-FORMS-1: two choices a signed-in owner makes by clicking, each
@@ -323,19 +324,20 @@ export function priceRuleTargets(
 ): readonly PriceRuleTarget[] {
   // The binding's own catalog lists record types once a plan exists, so a
   // plan that is never saved stands in for the one the rule will add.
-  const probe = {
-    ...(authored as Json),
-    billingPlans: [
-      ...(((authored as Json).billingPlans as Json[] | undefined) ?? []),
-      pricePlan({
-        name: 'Offered price',
-        unit: 'day',
-        schedule: 'end',
-        currency: 'CAD',
-      }),
-    ],
-  };
-  const offered = ratePlanBindingTargets(probe);
+  const offered = oncePerRelease(authored, 'priceRuleOffers', () =>
+    ratePlanBindingTargets({
+      ...(authored as Json),
+      billingPlans: [
+        ...(((authored as Json).billingPlans as Json[] | undefined) ?? []),
+        pricePlan({
+          name: 'Offered price',
+          unit: 'day',
+          schedule: 'end',
+          currency: 'CAD',
+        }),
+      ],
+    }),
+  );
   return offered.billedTypes
     .filter((t) => readable.has(t.entityId))
     .map((t) => {

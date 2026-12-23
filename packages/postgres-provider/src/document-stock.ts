@@ -13,6 +13,13 @@ import {
 import { recordTransitions } from './record-creation-occurrences.js';
 import { chooseReturnLines } from './document-stock-part-return.js';
 
+/** LOT-SERIAL-2: a line that names no number carries none; its bytes, and so
+ * the reviewed digest, stay what they were. */
+const numbered = (value: string | null | undefined) =>
+  value === null || value === undefined || value.trim() === ''
+    ? {}
+    : { trackingNumber: value };
+
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Relation = StorageTargetPayloadV1['relations'][number];
 const q = escapeIdentifier;
@@ -120,6 +127,7 @@ export function documentStockBinding(
           parent: relation(block.lines.relation),
           originalLine: relation(block.lines.originalLine),
           quantity: column(entity(block.lines.entity), block.lines.quantity),
+          ...(block.lines.place && { place: link(block.lines.place) }),
         },
       }),
     dependencies,
@@ -133,6 +141,13 @@ export function documentStockBinding(
     effective: column(header, block.roles.effectiveAt),
     quantity: column(line, issue.roles.quantity),
     unit: column(line, issue.roles.unit),
+    // LOT-SERIAL-2: a return never reads a number from a page. It puts back
+    // the number its original movement took.
+    ...(original
+      ? movementNumber(storage)
+      : issue.roles.trackingNumber !== undefined && {
+          number: column(line, issue.roles.trackingNumber),
+        }),
     ...(block.costing === 'actual' && {
       price: {
         unitCost: column(line, block.roles.unitCost),
@@ -140,6 +155,14 @@ export function documentStockBinding(
       },
     }),
   };
+}
+/** Where the release's movements keep their lot or serial number, if they do. */
+function movementNumber(storage: StorageTargetPayloadV1) {
+  const movement = storage.entities.find((e) => e.factStorage);
+  const number = movement?.columns.find((c) =>
+    c.canonicalFieldId?.endsWith(':field.inventory_movement_tracking_number'),
+  )?.physicalName;
+  return movement && number ? { movementNumber: { movement, number } } : {};
 }
 interface BoundLink {
   rel: Relation;
@@ -160,6 +183,8 @@ export interface DocumentStockBinding {
     parent: Relation;
     originalLine: Relation;
     quantity: string;
+    /** RETURN-PART-2: a line's own optional place for what comes back. */
+    place?: BoundLink;
   };
   header: Entity;
   line: Entity;
@@ -171,6 +196,9 @@ export interface DocumentStockBinding {
   effective: string;
   quantity: string;
   unit: string;
+  /** LOT-SERIAL-2: the line's lot or serial number, when the type has one. */
+  number?: string;
+  movementNumber?: { movement: Entity; number: string };
   price?: { unitCost: string; currency: string };
 }
 export interface DocumentStockLine {
@@ -182,6 +210,11 @@ export interface DocumentStockLine {
   unitId: string;
   quantity: string;
   originalMovementId?: string;
+  /** LOT-SERIAL-2: as typed on the line, or as the original movement keeps it. */
+  trackingNumber?: string;
+  /** RETURN-PART-2: the place this line names instead of the original one; it
+   * is `locationId` then. */
+  returnPlace?: string;
   unitCost?: string;
   currency?: string;
 }
@@ -202,6 +235,35 @@ export interface DocumentStockImage {
     lines: readonly { id: string; revision: string }[];
   };
   references: string;
+}
+/** The one status whose stock is offered; every other one holds it back. */
+const OFFERED_STATUS = 'location_status_usable';
+/** Goods that come back to another place must not be offered from there. */
+export async function requireHeldBackPlace(
+  client: PoolClient,
+  ctx: Pick<TrustedRequestContext, 'tenantId' | 'environmentId'>,
+  company: string,
+  target: Entity,
+  place: string,
+) {
+  const ns = target.entityId.split(':')[0]!;
+  const status = target.columns.find(
+    (c) => c.canonicalFieldId === ns + ':field.location_status',
+  )?.physicalName;
+  if (!status) return unavailable();
+  const { rows } = await client.query<{ status: string | null }>(
+    `SELECT ${q(status)}::text AS status FROM ${table(target)}
+      WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) AND archived_at IS NULL
+        ${target.legalEntity ? 'AND ' + q(target.legalEntity.column) + '=$4' : 'AND $4::uuid IS NOT NULL'}`,
+    [ctx.tenantId, ctx.environmentId, place, company],
+  );
+  const row = rows[0];
+  if (!row) return unavailable();
+  if (row.status === null || row.status === ns + ':option.' + OFFERED_STATUS)
+    throw new InventoryPostingError(
+      'INVENTORY_DOCUMENT_RETURN_PLACE',
+      'Stock in this place is offered again. Choose a place that is in quarantine, damaged or otherwise not usable, or leave the place empty.',
+    );
 }
 function targetJoin(
   e: Entity,
@@ -274,6 +336,7 @@ export async function readDocumentStock(
     client.query<DocumentStockLine & { witnesses: string }>(
       `SELECT l.record_id AS id,l.revision::text,i.record_id AS "itemId",p.record_id AS "locationId",c.record_id AS "costId",
        l.${q(b.unit)} AS "unitId",trim_scale(l.${q(b.quantity)})::text AS quantity,
+       ${b.number ? 'l.' + q(b.number) + ' AS "trackingNumber",' : ''}
        ${b.price ? 'trim_scale(l.' + q(b.price.unitCost) + ')::text AS "unitCost",h.' + q(b.price.currency) + ' AS currency,' : ''}
        jsonb_build_array(i.revision,p.revision,c.revision)::text AS witnesses
      FROM ${table(b.header)} h JOIN ${table(b.line)} l ON
@@ -286,6 +349,13 @@ export async function readDocumentStock(
       scope,
     );
   const original = b.original;
+  // RETURN-PART-2: the place this return's own line names for the slip line.
+  const own = b.part;
+  const named = own?.place
+    ? `LEFT JOIN LATERAL (SELECT r.${q(own.place.rel.relationColumn.physicalName)} AS place FROM ${table(own.line)} r
+        WHERE (r.tenant_id,r.environment_id,r.legal_entity_id,r.${q(own.parent.relationColumn.physicalName)},r.${q(own.originalLine.relationColumn.physicalName)})=($1,$2,$3,$9,f.source_line_id)
+          AND r.archived_at IS NULL ORDER BY r.record_id LIMIT 1) named ON true`
+    : '';
   const result = original
     ? await client.query<
         DocumentStockLine & {
@@ -294,6 +364,7 @@ export async function readDocumentStock(
           originalRevision: string;
           returned: string | null;
           own: string | null;
+          returnPlace: string | null;
         }
       >(
         `WITH basis AS (SELECT * FROM jsonb_to_recordset(north_star_internal.inventory_return_basis($5,$3,$4,$9)) f(
@@ -303,15 +374,18 @@ export async function readDocumentStock(
     SELECT f.source_line_id AS id, f.source_revision::text AS revision, f.movement_id AS "originalMovementId", f.transaction_id AS transaction,
       h.revision::text AS "originalRevision", i.record_id AS "itemId",p.record_id AS "locationId",c.record_id AS "costId",
       f.base_unit_id AS "unitId",trim_scale(-f.quantity_delta)::text AS quantity,
-      trim_scale(f.returned_quantity)::text AS returned,trim_scale(f.own_quantity)::text AS own,
+      ${b.movementNumber ? 'm.' + q(b.movementNumber.number) + ' AS "trackingNumber",' : ''}
+      trim_scale(f.returned_quantity)::text AS returned,trim_scale(f.own_quantity)::text AS own, ${named ? 'named.place' : 'NULL'} AS "returnPlace",
       jsonb_build_array(i.revision,p.revision,c.revision,l.revision)::text AS witnesses
     FROM basis f JOIN ${table(original.link.target)} h ON
       (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=($1,$2,$3,$4)
       AND h.archived_at IS NULL AND h.${q(original.state)}=$6
     LEFT JOIN ${table(b.line)} l ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.record_id)=(h.tenant_id,h.environment_id,h.legal_entity_id,f.source_line_id)
       AND f.source_line_entity_id=$7
+    ${b.movementNumber ? `LEFT JOIN ${table(b.movementNumber.movement)} m ON (m.tenant_id,m.environment_id,m.record_id)=(h.tenant_id,h.environment_id,f.movement_id)` : ''}
+    ${named}
     ${targetJoin(b.item.target, 'i', 'f.item_id', true)}
-    ${targetJoin(b.location.target, 'p', 'f.location_id', true)}
+    ${targetJoin(b.location.target, 'p', named ? 'coalesce(named.place,f.location_id)' : 'f.location_id', true)}
     ${targetJoin(b.cost.target, 'c', 'f.cost_object_record_id', true)} AND f.cost_object_entity_id=$8
     ORDER BY f.movement_id`,
         [
@@ -370,6 +444,17 @@ export async function readDocumentStock(
     )
   )
     return unavailable();
+  if (b.part?.place && h.state === b.block.state.from)
+    for (const place of new Set(
+      rows.flatMap((r) => ('returnPlace' in r && r.returnPlace) || []),
+    ))
+      await requireHeldBackPlace(
+        client,
+        ctx,
+        company,
+        b.part.place.target,
+        place,
+      );
   const lines = rows.map(
     ({
       id,
@@ -382,6 +467,8 @@ export async function readDocumentStock(
       unitCost,
       currency,
       originalMovementId,
+      trackingNumber,
+      ...stated
     }) => ({
       ...(b.price
         ? {
@@ -390,6 +477,10 @@ export async function readDocumentStock(
           }
         : {}),
       ...(originalMovementId ? { originalMovementId } : {}),
+      ...numbered(trackingNumber),
+      ...('returnPlace' in stated && stated.returnPlace
+        ? { returnPlace: stated.returnPlace }
+        : {}),
       id,
       revision,
       itemId,

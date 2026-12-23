@@ -38,6 +38,7 @@ import {
   tip,
   type Authored,
 } from '../helpers/line-stock-fixture.js';
+import { withoutLineNumbers } from '../helpers/without-line-numbers.js';
 
 type Row = Record<string, unknown>;
 const rows = (a: Authored, key: string) => (a[key] ?? []) as Row[];
@@ -84,7 +85,7 @@ test('the take names its own record as the cost line’s record, and needs its r
   );
   assert.equal(declaresStockCostObject(to), true);
   assert.equal(
-    postingOperationReaderFloors(to)[0],
+    postingOperationReaderFloors(withoutLineNumbers(to))[0],
     STOCK_COST_OBJECT_OPERATION_READER,
     'a runtime that drops the record could serve this release',
   );
