@@ -50,6 +50,11 @@ export const LINE_STOCK_HOLD_HISTORY_OPERATION_READER = 140;
  * is not sent again, and would put damaged goods where they were taken from.
  */
 export const LINE_STOCK_RETURN_CHOICE_OPERATION_READER = 156;
+/**
+ * PART-FOR-JOB-1: a runtime below this rung would leave what arrives for a
+ * record's line free for anybody, and would never let such a hold go.
+ */
+export const LINE_STOCK_ORDERED_ON_OPERATION_READER = 174;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -169,6 +174,25 @@ export const LineStockBinding = z.strictObject({
       .strictObject({
         takeStates: z.array(id).max(64),
         holdMoves: z.array(id).max(64),
+      })
+      .optional(),
+    /**
+     * PART-FOR-JOB-1: these lines can be bought for. `relation` is the link
+     * by which another record type's line (an order's) names the line of this
+     * record it is bought for, `expected` a date of that order. What a
+     * confirmed receipt brings in for such a line is held for it while the
+     * record is at one of `arrivalStates`, and let go by `releaseMoves`; both
+     * are derived (`lineStockArrivals`) and compile derives them again.
+     * `keptReleases` are the moves that ended the record before a way back was
+     * added: they still let go. Absent when there is none.
+     */
+    orderedOn: z
+      .strictObject({
+        relation: id,
+        expected: id.optional(),
+        arrivalStates: z.array(id).min(1).max(64),
+        releaseMoves: z.array(id).max(64),
+        keptReleases: z.array(id).min(1).max(64).optional(),
       })
       .optional(),
   }),
@@ -312,6 +336,64 @@ export function lineStockEndingMoves(
         .map((m) => m.id),
     ),
   ].sort();
+}
+
+/**
+ * PART-FOR-JOB-1: where goods that arrive for a record's line are held for it
+ * and which moves let that hold go. Released by every move that ends or
+ * cancels the record and by every move the owner declared as a release, so no
+ * hold outlives its record. Held at every step a move still leaves, except
+ * the ones a release leads to: there the record has said it needs nothing. A
+ * record that starts again (its first step) can hold again.
+ */
+export function lineStockArrivals(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  declaredReleases: readonly string[] = [],
+): { readonly arrivalStates: string[]; readonly releaseMoves: string[] } {
+  const moves = lifecycleMoves(machine, operations);
+  const releaseMoves = [
+    ...new Set([
+      ...lineStockEndingMoves(machine, operations),
+      ...lineStockCancellingMoves(machine, operations),
+      ...declaredReleases,
+    ]),
+  ].sort();
+  const initial = record(machine) ? target(machine.initialState) : undefined;
+  const entered = new Set(
+    moves.filter((m) => releaseMoves.includes(m.id)).map((m) => m.to),
+  );
+  const arrivalStates = [
+    ...new Set(
+      moves.flatMap(({ from }) =>
+        from !== undefined && (from === initial || !entered.has(from))
+          ? [from]
+          : [],
+      ),
+    ),
+  ].sort();
+  return { arrivalStates, releaseMoves };
+}
+
+/**
+ * PART-FOR-JOB-1: of the moves that ended the record before a change, those
+ * that no longer do: a way back does not make them stop letting go. The hold
+ * is made again only by a later arrival or a move that holds. Sorted; only
+ * moves that still exist and are not releases without this.
+ */
+export function lineStockKeptReleases(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  declaredReleases: readonly string[],
+  ended: readonly string[],
+): string[] {
+  const moves = new Set(lifecycleMoves(machine, operations).map((m) => m.id));
+  const derived = new Set(
+    lineStockArrivals(machine, operations, declaredReleases).releaseMoves,
+  );
+  return [...new Set(ended)]
+    .filter((m) => moves.has(m) && !derived.has(m))
+    .sort();
 }
 
 /**
@@ -823,6 +905,16 @@ export function hasLineStockReturnChoices(value: unknown): boolean {
   );
 }
 
+/** PART-FOR-JOB-1: lines that an order's line can be bought for. */
+export function hasLineStockOrderedOn(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      Object.hasOwn(lineStock.host, 'orderedOn'),
+  );
+}
+
 export function hasLineStockHold(value: unknown): boolean {
   return rows(value, 'operations').some(
     ({ lineStock }) =>
@@ -870,6 +962,8 @@ export function customerDecisionStaffOnly(
     if (
       named(host, ['reopenMoves']) ||
       named(host.hold, ['placeMoves', 'releaseMoves', 'approvedMoves']) ||
+      // PART-FOR-JOB-1: these let go what arrived for the record.
+      named(host.orderedOn, ['releaseMoves']) ||
       // HOLD-WRITERS-1 fix (review B1): a slip is readied only in a take
       // step and every staff move out of one refuses while it waits, so a
       // leave move counts only when it starts in a take step. A record that
@@ -1528,6 +1622,52 @@ export function lineStockDeclarationProblem(
         takeStates,
       );
       if (inFlight) return fail(inFlight);
+    }
+    // PART-FOR-JOB-1: the link comes from the lines of another company-owned
+    // record type to exactly these lines, the date is that record's own, and
+    // both derived lists are what the lifecycle says now.
+    if (b.host.orderedOn !== undefined) {
+      const on = b.host.orderedOn;
+      // A hold is the record's: one lines table of a record type holds.
+      if (b.host.hold === undefined && holdingRecords.has(b.host.entity))
+        return fail(LINE_STOCK_SECOND_HOLD);
+      holdingRecords.add(b.host.entity);
+      const from = relation(on.relation);
+      const orderLine = target(from?.sourceEntity);
+      const orderLines = relations.find(
+        (r) =>
+          active(r) &&
+          r.ownership === 'parentScopedChild' &&
+          target(r.sourceEntity) === orderLine,
+      );
+      const order = target(orderLines?.targetEntity);
+      const expected = fields.find((f) => f.fieldId === on.expected);
+      const kept = on.keptReleases ?? [];
+      const declared = b.host.hold?.releaseMoves ?? [];
+      const derived = lineStockArrivals(machine, operations, [
+        ...declared,
+        ...kept,
+      ]);
+      if (
+        orderLine === undefined ||
+        order === undefined ||
+        order === b.host.entity ||
+        entity(order)?.companyOwnership !== 'entityOwned' ||
+        !link(on.relation, orderLine, b.host.lineEntity) ||
+        (on.expected !== undefined &&
+          (!active(expected) ||
+            target(expected.entity) !== order ||
+            !record(expected.fieldType) ||
+            expected.fieldType.kind !== 'dateFieldType')) ||
+        JSON.stringify(kept) !==
+          JSON.stringify(
+            lineStockKeptReleases(machine, operations, declared, kept),
+          ) ||
+        JSON.stringify(on.arrivalStates) !==
+          JSON.stringify(derived.arrivalStates) ||
+        JSON.stringify(on.releaseMoves) !== JSON.stringify(derived.releaseMoves)
+      )
+        return fail('lineStock.orderedOn');
     }
     // APPROVAL-COMPOSES-1: the take states are states of this record's own
     // lifecycle, and the leave moves are exactly every move out of them.

@@ -1,3 +1,5 @@
+import type { OrderedForGateway } from './ordered-for.js';
+import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
@@ -797,6 +799,8 @@ export interface SurfaceRuntimeGateways {
   readonly raisedFrom?: RaisedFromGateway;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines?: UnbilledLinesGateway;
+  /** PART-FOR-JOB-1: ordered for a record, and what an order's lines are for. */
+  readonly orderedFor?: OrderedForGateway;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures?: LinkedFiguresGateway;
   /** BOOKED-STOCK-1: what bookings hold of one item, or of every item. */
@@ -1182,6 +1186,63 @@ async function besideMargin(
   return {
     ...(invoiced && { invoiced }),
     ...(linkedFigures?.types.length && { linkedFigures }),
+  };
+}
+
+/** PART-FOR-JOB-1: offered only to somebody who may make such an order and its
+ * lines here; saving it is decided again by those very rights. */
+async function mayMakeOrder(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  orderEntityId: string,
+  company: string,
+): Promise<boolean> {
+  const create = (entityId: string) =>
+    entityId.replace(':entity.', ':operation.') + '_create';
+  return gateways.operationGateway
+    .previewEligibility(
+      view,
+      [create(orderEntityId), create(orderEntityId + '_lines')],
+      company,
+    )
+    .then(
+      (answer) => answer === 'eligible',
+      () => false,
+    );
+}
+
+/** What the page offers beside the figures: an order only to somebody who may
+ * make one, "Let go" only to somebody who may release a reservation. */
+async function supplyForPerson(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  supply: RecordSupply,
+  company: string,
+): Promise<RecordSupply> {
+  const offered =
+    supply.offered &&
+    (await mayMakeOrder(view, gateways, supply.orderEntityId, company));
+  if (supply.status !== 'ready') return { ...supply, offered };
+  const lets =
+    supply.lines.some((line) => line.letGo.length) &&
+    (await gateways.operationGateway
+      .previewTaskEligibility(
+        view,
+        [
+          `${supply.orderEntityId.split(':')[0]!}:operation.reservation_release`,
+        ],
+        company,
+      )
+      .then(
+        (answer) => answer === 'eligible',
+        () => false,
+      ));
+  return {
+    ...supply,
+    offered,
+    lines: lets
+      ? supply.lines
+      : supply.lines.map((line) => ({ ...line, letGo: [] })),
   };
 }
 
@@ -2335,6 +2396,34 @@ async function renderSurfaceRuntimeWithDataInContext(
             .slipStockPosition?.(view, compositionScope, data.records[0]!)
             .catch(() => null);
           if (slipPosition) data = { ...data, slipPosition };
+        }
+        if (
+          gateways.orderedFor &&
+          compositionScope &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const page = data.records[0]!;
+          const [supply, purposes] = await Promise.all([
+            gateways.orderedFor
+              .forRecord(view, compositionScope, page)
+              .catch(() => null),
+            gateways.orderedFor
+              .forOrder(view, compositionScope, page)
+              .catch(() => null),
+          ]);
+          data = {
+            ...data,
+            ...(supply && {
+              supply: await supplyForPerson(
+                view,
+                gateways,
+                supply,
+                compositionScope,
+              ),
+            }),
+            ...(purposes && { purposes }),
+          };
         }
         if (
           compositionScope &&
@@ -6412,7 +6501,7 @@ async function submitSurfaceRuntimeIntentInContext(
       if (plainSentence)
         return {
           statusCode: 422,
-          html: `<main role="alert" data-plain-refusal><h1>${escapeHtml(operation.label)}: not done</h1><p>${escapeHtml(plainSentence)}</p></main>`,
+          html: plainRefusalPage(`${operation.label}: not done`, plainSentence),
         };
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
@@ -7017,7 +7106,12 @@ async function submitSurfaceRuntimeIntentInContext(
     if (plainSentence)
       return {
         statusCode: 422,
-        html: `<main role="alert" data-plain-refusal><h1>${ledgerRefusalSentence(error) ? 'Not posted' : `${escapeHtml(operation.label)}: not done`}</h1><p>${escapeHtml(plainSentence)}</p></main>`,
+        html: plainRefusalPage(
+          ledgerRefusalSentence(error)
+            ? 'Not posted'
+            : `${operation.label}: not done`,
+          plainSentence,
+        ),
       };
     // TASKS-SURVIVE-1 S0: a review drawn by another server, or before a
     // restart, says so and offers a fresh review with what was typed.
@@ -11770,6 +11864,11 @@ function printDocumentPage(
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone print-page"><main class="print-shell" data-release-id="${escapeHtml(view.release.releaseId)}" data-release-content-hash="${escapeHtml(view.release.contentHash)}" data-pointer-fence="${view.pointer.fence}">${body}</main></body></html>`,
     statusCode,
   });
+}
+
+/** A refusal said in words, as a page of its own like every other refusal. */
+function plainRefusalPage(title: string, sentence: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p></main></body></html>`;
 }
 
 export function renderApplicationDiagnostic(
