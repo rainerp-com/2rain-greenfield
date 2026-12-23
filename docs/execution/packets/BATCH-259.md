@@ -1,7 +1,7 @@
 # BATCH-259 — finished pieces joined onto batch 258
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (all seven pieces joined; full CI green)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51330596446
 Branch `packet/BATCH-259` from `origin/packet/BATCH-258` `41284b110`, merged again up to its final `e85cc7644`. Integrator lane: no new feature. Critical: migrations 0255 to 0259 (the daily list, switched off; the clock's event; merged records and their stock; the number a booked unit keeps), who may read what items cost, and what an early hand-over is charged. DAILY-STEP lets the worker login execute nine functions by name, as its review accepted. No other role or grant change. Join review: ACCEPT at `eb86cf374`. Stops: none.
 
 ## Merges, each its own commit
@@ -47,8 +47,11 @@ Branch `packet/BATCH-259` from `origin/packet/BATCH-258` `41284b110`, merged aga
 - **Re-pointed.** TIME-CLOCK-1 (all 18 that name 0256). ORDER-SHIPMENT-BOOKS-1 (11: ship-books-line-order, -half-up, -final-cent, -quantity, -movement-role, -release-day, -zeroed, -pool, -held, -tied, -specific). X9-RECEIVE-BOOKS-1 (9: receipt-books-route, -reconcile, -hold, -asset, -price, -decision, -rights-quantity, -held-mirror, -held-quantity). BOOKED-STOCK-1 (5: bs1-booked-unit-shipped, -promised-stock-taken, -order-reserves-booked, -earlier-reservation-ships, -reserved-unit-shipped). INV-BOOKS-RECEIVE (5: books-reconcile-names-cent, -company, -entitlement-amount, -clearing-account, books-cost-order). BUILDER-ISSUE-BOOKS-1 (4: document-books-setup, -retire, -cost, -mirror). UNIT-STOCK-2 (4: unit-stock-neutral-decision, -books-company, -books-transfer-only, -before-books). UNIT-STOCK-1 (3: unit-stock-transfer-alone, -book-history, -history-proof). RETURN-PART-1 (3: return-part-not-a-receipt, -receipt-in-use, -whole-unchanged). X22-S1B-RAILS (3: x22-movement-anchor, -movement-outcome, -transfer-fact-values). X9-RECEIVE-1 (3: document-receive-review, -plan, -sign). One each: value-page-proves-a-hand-over, value-page-one-action-vouches, booking-archive-check-unscoped, booking-class-archive-member, rs1-other-form-billed-anew, stock-setup-release-key, x9-terminal-source, wf1-g1-posting-stock-before-staff-session.
 - **Run here, red and restored (67):** all 6 of BATCH-259, both of BLOCK-GAPS-1, all 21 of EARLY-OUT-1, 11 of RATE-START-1 and 21 of BILL-AT-CAP-1 (as EARLY-OUT-1's notes ask), cost-hidden-in-reports, daily-step-order, -off-by-default, -gateway-carries-the-class, -commit-census, wf1-g1-posting-stock-before-staff-session. **Not run here:** the rest, also `bs1-hours-not-warned`, the 35 of MERGE-RECORDS-1 and the 12 of BOOKED-NUMBER-1, of which its review wants to see every one red.
 
-## Not verified
-Full CI and hosted times. The controls not marked as run here. The browser spec suites (`apps/web/test/browser`). `daily-step-faults` on GitHub's image (it changes server settings). What each piece's own record lists.
+## Hosted
+- Full CI green on `e9122469b` (305 jobs, line 4). The run before it (51320762579) had one red: `owner-clicks-contract-money` expected BOOKED-STAGES-1's older sentence; the price form offers "Charge from the agreed start" first since EARLY-OUT-1, and the page says so. Test corrected.
+- Controls: runs 51319452417 and 51330522497. Two of BOOKED-NUMBER-1 (`bn1-booked-number-leaves`, `bn1-present-name-of-a-unit-out`) also stop the later exchange test; their lists name it now, and both ran green again.
+
+## Not verified The browser spec suites (`apps/web/test/browser`). `daily-step-faults` on GitHub's image (it changes server settings). What each piece's own record lists.
 
 ## For the owner, two sentences each
 - **What items cost.** Somebody who may read items but not what they were bought for no longer sees the standard cost, on any page, list, report or file; a line says that it is not shown. No role that the installer gives loses it; a field of your own that copies the cost still shows it.
