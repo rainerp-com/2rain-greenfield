@@ -13,3 +13,9 @@ NUMBERS: migration 0278 only if needed; reader 195 only if needed. New PostgreSQ
 Push early and often. Push the code alone as `fix(PAUSE-RENT-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
 
 SECOND SLICE (added 21:00Z, same money, one design): the rent STOPS before the unit is back. The customer calls on day 10: "done with it, fetch it"; the truck comes on day 13. A person records "rent stops" (now, or planned for a date) on the hire; no rent from then on; the unit stays out, cannot be booked, and is still with the customer until Return; the return check opens at Return, not before. A planned stop may be moved or taken back until it is billed; if the customer goes on using it, the rent starts again. Finish pauses first and push them as their own slice.
+
+## Rulings on the design read (21:20Z)
+GO WITH CHANGES (line 1 of claude/review-PAUSE-RENT-1 says REVISE only because the script knows no other word). Build every numbered change, plus:
+- Change 3: stopping rent beside "charged to the agreed end" is REFUSED in words. Change 4: a pause beside hours billed by meter readings asks for a reading at its start and at its end; without them it is refused, never dropped from the bill. Change 5: the exchange offers "works again" for the unit that leaves, and the new unit's rent runs.
+- Changes 1 and 2: one place decides whether a paused day was already given back (by the next bill, by a credit); a day is given back once, and a pause taken back later is billed again once or the page says exactly which amount a person must bill.
+- JOIN ORDER: FEE-28-1, then you, then CREDIT-AHEAD-1. Merge packet/FEE-28-1 when its code is final (one conflict: `chargeReasons` in billing-generate.ts). Migration: the next free number without a gap; the join renumbers.
