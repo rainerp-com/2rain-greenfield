@@ -222,8 +222,8 @@
       "name": "sets-one-closed-member",
       "claim": "Release that should be refused: one closed member closes the whole set in the worker.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    members.every(\n",
-      "replacement": "    members.some(\n",
+      "original": "    members.every((member) => opened.has(member.kind) && !closedShape(member))\n",
+      "replacement": "    members.some((member) => opened.has(member.kind) && !closedShape(member))\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"],
         "namePattern": "an opened kind is admitted, a closed member closes the whole set, and a closed kind stays closed"
