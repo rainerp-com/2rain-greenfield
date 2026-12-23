@@ -308,7 +308,11 @@ test('an owner orders a part for a job by clicking and the job gets it', async (
         );
         clock.mark('cancelled, taken and costed');
 
-        assert.deepEqual(await stockMovements(f), [
+        // Both lines of one receipt are of one moment: no order among them.
+        const moves = (await stockMovements(f)).toSorted(
+          (a, b) => Number(b.quantity) - Number(a.quantity),
+        );
+        assert.deepEqual(moves, [
           { record: arrival, quantity: '3', value: '7.5' },
           { record: arrival, quantity: '2', value: '5' },
           { record: slip, quantity: '-3', value: '-7.5' },
