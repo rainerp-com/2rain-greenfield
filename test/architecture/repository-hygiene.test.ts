@@ -301,6 +301,8 @@ const suiteDefinitions = [
       'test/unit/record-additions.test.ts',
       'test/unit/record-fact-values.test.ts',
       'test/unit/record-facts.test.ts',
+      'test/unit/record-finish-lists.test.ts',
+      'test/unit/record-finish.test.ts',
       'test/unit/record-hold-model.test.ts',
       'test/unit/record-import-csv.test.ts',
       'test/unit/record-import-task.test.ts',

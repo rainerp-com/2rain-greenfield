@@ -56,6 +56,7 @@ import {
   liveMoveSteps,
   stepEdge,
 } from './linked-step.js';
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import { stepDoes } from '../../canonical-model/src/record-hold.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
@@ -182,6 +183,12 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly openItems?:
     | readonly {
         readonly entityId: string;
+        readonly states?: {
+          readonly machineId: string;
+          readonly open: string;
+          readonly partiallySettled: string;
+          readonly settled: string;
+        };
         readonly returned?:
           | {
               readonly returnRelationId: string;
@@ -2988,6 +2995,7 @@ function moveMeaningSentences(
     else if (!cancels && was === undefined && looksLikeCancellation(label))
       lines.push(MOVE_KIND_SENTENCES.suggest(label));
   }
+  lines.push(...reopenedEndSentences(from, to, entityLabel));
   // The holds the change re-declares: a release move it adds.
   const releasesOf = (definition: DiffDefinition) => {
     const found = new Map<string, readonly string[]>();
@@ -3020,6 +3028,86 @@ function moveMeaningSentences(
       );
   }
   return lines;
+}
+
+/**
+ * HAS-NOW-1: a record waits with its last action until what it has is given
+ * back. An action that now leads on from such a last stage takes that away, so
+ * the approver reads it, for a type whose records can have something: a booked
+ * record, a person's clock, a record a linked step takes. An engine leads on
+ * as well: a posting of the record, and money applied to it or taken back.
+ */
+function reopenedEndSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  entityLabel: (entityId: string) => string,
+): string[] {
+  const machines = (of: DiffDefinition) => (of.stateMachines ?? []) as Json[];
+  const moves = (machine: Json) => (machine.transitions ?? []) as Json[];
+  const stage = (ref: unknown) => String((ref as Json).targetId);
+  const entityOf = (machine: Json) => stage(machine.entity);
+  const canHave = (machine: Json) =>
+    moves(machine).some(
+      (move) => ((move.linkedSteps ?? []) as Json[]).length > 0,
+    ) ||
+    ((to.operations ?? []) as Json[]).some(
+      (op) =>
+        op.lifecycle !== 'retired' &&
+        ((op.booking as Json | undefined)?.ownerEntity === entityOf(machine) ||
+          (op.timeClock as Json | undefined)?.entityId === entityOf(machine)),
+    );
+  return machines(to).flatMap((machine) => {
+    const old = machines(from).find((m) => m.machineId === machine.machineId);
+    if (!old || !canHave(machine)) return [];
+    return ((old.states ?? []) as Json[]).flatMap((state) => {
+      const leaving = (of: Json, all: DiffDefinition) => [
+        ...new Set([
+          ...moves(of)
+            .filter((move) => stage(move.fromState) === state.stateId)
+            .map((move) => String(move.label)),
+          ...engineActionsFrom(all, of, String(state.stateId)),
+        ]),
+      ];
+      const on = leaving(machine, to);
+      if (leaving(old, from).length || !on.length) return [];
+      const label = String(state.label);
+      return [
+        `${on.join(' and ')} ${on.length === 1 ? 'leads' : 'lead'} on from ${label}, so ${label} is no longer the end of a ${entityLabel(entityOf(machine))}. An action that leads to ${label} then no longer waits until bookings are returned, people have clocked out and other records are given back. An action marked as cancelling still waits for bookings and clocks.`,
+      ];
+    });
+  });
+}
+
+/** The actions by which an engine moves a record out of this stage. */
+function engineActionsFrom(
+  of: DiffDefinition,
+  machine: Json,
+  stateId: string,
+): string[] {
+  const posts = ((of.operations ?? []) as Json[])
+    .filter((operation) => operation.documentPosting)
+    // An authored operation names its lifecycle only once it is retired.
+    .map((operation): Json => ({ lifecycle: 'active', ...operation }));
+  const posting = new Set(
+    engineTransitionMoves({ operations: posts })
+      .filter(
+        (move) =>
+          move.recordTypeId === String((machine.entity as Json).targetId) &&
+          move.from === stateId,
+      )
+      .map((move) => move.operationId),
+  );
+  const money = (of.openItems ?? []).some(
+    ({ states: on }) =>
+      on?.machineId === machine.machineId &&
+      [on?.open, on?.partiallySettled, on?.settled].includes(stateId),
+  );
+  return [
+    ...posts
+      .filter((operation) => posting.has(String(operation.operationId)))
+      .map((operation) => String(operation.label)),
+    ...(money ? ['Applying money or taking it back'] : []),
+  ];
 }
 
 /** What naming a staff role as the approver means; the booked record's form

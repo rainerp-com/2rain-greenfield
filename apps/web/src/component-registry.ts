@@ -1,3 +1,10 @@
+import {
+  hasWords,
+  waitingWords,
+  whoHasWords,
+  type HasNowLine,
+  type HasNowPanel,
+} from '../../../packages/canonical-model/src/has-now-words.js';
 import type { BillStage } from '../../../packages/canonical-model/src/bill-stages.js';
 import {
   BILL_STAGES_HINT,
@@ -538,6 +545,8 @@ export type SurfaceDataRenderState =
       /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
       readonly supply?: RecordSupply;
       readonly purposes?: OrderPurposes;
+      /** HAS-NOW-1: who has this record now, and what it still has. */
+      readonly hasNow?: HasNowPanel;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
       readonly linkedFigures?: LinkedFigures;
       /** SERVICE-DUE-1: what is due on, or about, this record. */
@@ -5444,6 +5453,29 @@ export function renderSupply(context: SurfaceComponentContext): string {
   }</section>`;
 }
 
+/** HAS-NOW-1: who has this record now, and what this record still has. */
+export function renderHasNow(context: SurfaceComponentContext): string {
+  const now =
+    context.data?.status === 'READY' ? context.data.hasNow : undefined;
+  if (!now) return '';
+  const said = (line: HasNowLine, words: { name: string; rest: string }) => {
+    const page = line.other && recordPageOf(context, line.other.entityId);
+    return `<p>${
+      page
+        ? `<a href="${escapeHtml(surfaceHref(page, line.other!.recordId, false, context))}">${escapeHtml(words.name)}</a>`
+        : escapeHtml(words.name)
+    }${escapeHtml(words.rest)}</p>`;
+  };
+  const waiting = waitingWords(now.waiting);
+  const who = now.who.length
+    ? `<section class="panel" data-who-has><h2>Who has it now</h2>${now.who.map((line) => said(line, whoHasWords(line))).join('')}${waiting ? `<p>${escapeHtml(waiting)}</p>` : ''}</section>`
+    : '';
+  const has = now.has.length
+    ? `<section class="panel" data-still-has><h2>What this record has now</h2>${now.has.map((line) => said(line, hasWords(line))).join('')}</section>`
+    : '';
+  return who + has;
+}
+
 /** PART-FOR-JOB-1: which record each line of this order is bought for. */
 export function renderPurposes(context: SurfaceComponentContext): string {
   const purposes =
@@ -6033,6 +6065,7 @@ function renderSections(context: SurfaceComponentContext): string {
         ) +
         renderReturnCredit(context) +
         renderSupply(context) +
+        renderHasNow(context) +
         renderPurposes(context) +
         renderSlipPosition(context.data.slipPosition) +
         renderChargeSources(context.data.chargeSources) +

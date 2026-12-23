@@ -324,6 +324,7 @@ import {
   type RecordHolder,
 } from './record-holds.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
+import { ownClockOuts } from './record-finish.js';
 import { factCatalogs } from './record-facts.js';
 import { recordFactReads } from '../../canonical-model/src/record-fact.js';
 import type { OpenedRecordHost } from '../../runtime/src/opened-record-run.js';
@@ -11160,6 +11161,10 @@ async function unmetConditionsOf(
       recordId,
       company,
       subject: (await names.own(entityId, recordId)) || names.type(entityId),
+      stops: ownClockOuts(
+        parsePinnedOperationCatalog(view.projections.operation.payload),
+        definition,
+      ),
     },
     conditions,
     names,

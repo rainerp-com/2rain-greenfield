@@ -751,9 +751,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'time',
       'together',
-      'A clock still running on a finished or cancelled record is said in its Time list and in the person’s own. Limit: it stops nothing and is not ended by itself; people can still clock in there.',
-      'packages/canonical-model/src/record-fact.ts',
-      'Still running on a finished record',
+      'An action after which no other leads on, or one marked as cancelling, waits until everybody has clocked out; a clock open longer than the business flags stops nothing and is named on the page. Limit: people can still clock in on a record that is closed already; only an archived one refuses.',
+      T + 'has-now.test.ts',
+      'a hire with a running clock does not close or get called off; clocked out, it does',
     ],
     [
       'paper',

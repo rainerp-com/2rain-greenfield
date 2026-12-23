@@ -1,3 +1,4 @@
+import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
@@ -828,6 +829,12 @@ export interface SurfaceRuntimeGateways {
   readonly unbilledLines?: UnbilledLinesGateway;
   /** PART-FOR-JOB-1: ordered for a record, and what an order's lines are for. */
   readonly orderedFor?: OrderedForGateway;
+  /** HAS-NOW-1: who has a record now, and what it still has. */
+  readonly whoHas?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+    record: { readonly entityId: string; readonly recordId: string },
+  ) => Promise<HasNowPanel | null>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures?: LinkedFiguresGateway;
   /** BOOKED-STOCK-1: what bookings hold of one item, or of every item. */
@@ -2451,6 +2458,18 @@ async function renderSurfaceRuntimeWithDataInContext(
             .slipStockPosition?.(view, compositionScope, data.records[0]!)
             .catch(() => null);
           if (slipPosition) data = { ...data, slipPosition };
+        }
+        if (
+          gateways.whoHas &&
+          compositionScope &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const { entityId, recordId } = data.records[0]!;
+          const hasNow = await gateways
+            .whoHas(view, compositionScope, { entityId, recordId })
+            .catch(() => null);
+          if (hasNow) data = { ...data, hasNow };
         }
         if (
           gateways.orderedFor &&

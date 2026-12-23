@@ -1,4 +1,4 @@
-// postgres-suite: postgres-276 (estimate 200 s)
+// postgres-suite: postgres-300 (estimate 200 s)
 /**
  * PART-FOR-JOB-1 on PostgreSQL: the cost of what is bought for a record
  * reaches it once. By hand:

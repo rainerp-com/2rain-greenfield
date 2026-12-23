@@ -22,6 +22,9 @@
  *   Archive is refused for every live booking already
  *   (`require_record_archivable`, migration 0088).
  *
+ * - HAS-NOW-1: a move that ends the record while it still has something
+ *   (`record-finish.ts`).
+ *
  * `assertGatedWrite` is the same rule for a field a change approval gates
  * (X18): while the header is in one of the approval's states, a capability
  * writes the field only as it declared, within its bound.
@@ -45,6 +48,7 @@ import {
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
+import { finishRefusal } from './record-finish.js';
 
 /** The operation writing, and the release it runs under. */
 export interface StateWriter {
@@ -163,6 +167,9 @@ export async function assertRecordStateMove(
   // booking it must give back is open. After the approval check, so a person
   // with no approval learns of that first.
   await requireBookingsReleased(client, view, writer, move);
+  // HAS-NOW-1: and it does not finish while it still has something, whichever
+  // block handed it over. One question, after the owner's own booking rule.
+  await requireNothingOut(client, view, writer, move);
 }
 
 /**
@@ -243,6 +250,39 @@ async function requireBookingsReleased(
       !guard.states.includes(move.toStateId),
   );
   if (!guards.length && !cancelling) return;
+  const blocked = await openBookings(client, view, move, cancelling !== null);
+  const roles = blocked.open;
+  if (roles.length)
+    throw new ModuleRuntimeInterpreterError(
+      MOVE_BOOKINGS_OPEN,
+      CANCEL_EFFECT_SENTENCES.bookingsOpen(
+        moveLabel(
+          cancelling ??
+            (writer.effect.kind === 'transitionStateEffect' ? writer : null),
+        ),
+        roles.map((b) => ({
+          role: roleName(catalog, b.entityId, b.slotId),
+          state: b.state,
+        })),
+        blocked.named,
+      ),
+      writer.operationId,
+      Object.freeze({
+        reason: 'bookingReleaseRequired',
+        slotId: roles[0]!.slotId,
+        slotIds: [...new Set(roles.map((role) => role.slotId))].join(','),
+      }),
+    );
+}
+
+/** The record's bookings a move must wait for; `all`: every open one of the
+ * record and its lines, else those of the roles due on this move. */
+async function openBookings(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  move: RecordStateMove,
+  all: boolean,
+) {
   const read = await client.query<{
     blocked: {
       open: { slotId: string; entityId: string; state: OpenBooking['state'] }[];
@@ -256,33 +296,55 @@ async function requireBookingsReleased(
       move.recordId,
       move.stateFieldId,
       move.toStateId,
-      cancelling !== null,
+      all,
       view.principalId,
       move.legalEntityId,
       JSON.stringify(bookingSeePermissions(view.projections.query.payload)),
     ],
   );
-  const roles = read.rows[0]?.blocked.open ?? [];
-  if (roles.length)
-    throw new ModuleRuntimeInterpreterError(
-      MOVE_BOOKINGS_OPEN,
-      CANCEL_EFFECT_SENTENCES.bookingsOpen(
-        moveLabel(
-          cancelling ??
-            (writer.effect.kind === 'transitionStateEffect' ? writer : null),
-        ),
-        roles.map((b) => ({
-          role: roleName(catalog, b.entityId, b.slotId),
-          state: b.state,
+  const blocked = read.rows[0]?.blocked;
+  return { open: blocked?.open ?? [], named: blocked?.named === true };
+}
+
+/** HAS-NOW-1: the finishing record's one question (`record-finish.ts`). */
+async function requireNothingOut(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  writer: RegisteredOperationDefinition,
+  move: RecordStateMove,
+): Promise<void> {
+  const catalog = catalogOf(view);
+  const cancelling = cancellingMove(catalog, writer, move);
+  const refusal = await finishRefusal(client, {
+    releaseId: view.release.releaseId,
+    catalog,
+    writer,
+    cancelling: cancelling !== null,
+    move,
+    label: moveLabel(cancelling ?? writer),
+    bookings: async () => {
+      const { open, named } = await openBookings(client, view, move, true);
+      return {
+        named,
+        open: open.map((one) => ({
+          ...one,
+          role: roleName(catalog, one.entityId, one.slotId),
         })),
-        read.rows[0]!.blocked.named === true,
-      ),
+      };
+    },
+  });
+  if (refusal)
+    throw new ModuleRuntimeInterpreterError(
+      refusal.code,
+      refusal.message,
       writer.operationId,
-      Object.freeze({
-        reason: 'bookingReleaseRequired',
-        slotId: roles[0]!.slotId,
-        slotIds: [...new Set(roles.map((role) => role.slotId))].join(','),
-      }),
+      refusal.slotIds
+        ? Object.freeze({
+            reason: 'bookingReleaseRequired',
+            slotId: refusal.slotIds[0]!,
+            slotIds: refusal.slotIds.join(','),
+          })
+        : undefined,
     );
 }
 
