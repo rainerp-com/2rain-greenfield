@@ -1068,6 +1068,11 @@ still has an active account, the approver role, the right to the operation and t
 the record in that company. Otherwise the run is suspended with
 `approval-no-longer-stands`. A run that never asked keeps the unattended rules above.
 
+A person whose own entry started the run, directly or through another workflow, may say
+yes to its step only while nobody else can (the owner's rule of 2026-12-20). The
+database asks this when the yes is used. A yes that no longer applies is recorded as not
+applied, with its reason. Only a create can be signed, because a run performs nothing else.
+
 The kind is closed by an empty table, `staff_workflow_decision_openings`. The runtime,
 worker, identity and verifier logins cannot write it, and no installer command does.
 
