@@ -1123,6 +1123,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
       `.changes @> '[{"fieldId":"mergedInto"}]'::jsonb`,
       // Whether a record was merged at all: no value comes back.
       `.changes @> '[{"fieldId":"mergedInto"}]'::jsonb`,
+      // Whether goods that came back went on from it: no value comes back.
+      '.changes @> $4::jsonb LIMIT 1`,',
     ],
     'a merge reads a change document’s values elsewhere',
   );
