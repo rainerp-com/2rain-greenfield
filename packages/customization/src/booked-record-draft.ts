@@ -1331,7 +1331,6 @@ export function priceRuleSentences(
     ...(choice.percentages?.length
       ? [
           `Beside the time it charges ${choice.percentages.length === 1 ? 'a percentage' : 'percentages'} of it: ${percentageIds(choice).map(bindingWords).join(', ')}. ${PERCENTAGES_WORDS}`,
-          PERCENTAGES_REMADE_WORDS,
         ]
       : []),
     fee
@@ -1346,7 +1345,9 @@ export function priceRuleSentences(
         ]
       : []),
     `When it is billed: ${PRICE_SCHEDULE_WORDS[choice.schedule].toLowerCase()}. Days are counted in ${choice.zone.trim()}.`,
-    ...(choice.schedule === 'days28Reached' ? [PRICE_REACHED_WORDS] : []),
+    ...(choice.schedule === 'days28Reached'
+      ? [PRICE_REACHED_WORDS, PERCENTAGES_REMADE_WORDS]
+      : []),
     'newLabel' in choice.invoice
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,

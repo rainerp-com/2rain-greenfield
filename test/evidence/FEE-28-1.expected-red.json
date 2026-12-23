@@ -111,6 +111,28 @@
           "expected": "a percentage takes the tax code of its time"
         }
       ]
+    },
+    {
+      "name": "fee28-old-percentage-holds-the-draft",
+      "claim": "A draft never sent is made anew whole when its rule is made again with other percentages: time and every percentage of the rule as it is now (without it the old percentage stands on the draft and nothing can be billed, or an invoice nobody sent has to be voided).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            otherForm.includes(line) || periodKind(line.occurrence) === 'time',",
+      "replacement": "            otherForm.includes(line),",
+      "test": {
+        "files": ["test/postgres/reached-percentages-remade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/reached-percentages-remade.test.ts",
+          "name": "made again with one more percentage: a draft that has one is made anew, all together",
+          "expected": "."
+        },
+        {
+          "file": "test/postgres/reached-percentages-remade.test.ts",
+          "name": "made again without it: a draft that has one is made anew, the time alone",
+          "expected": "."
+        }
+      ]
     }
   ]
 }

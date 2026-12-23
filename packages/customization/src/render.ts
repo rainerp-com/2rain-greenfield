@@ -619,7 +619,9 @@ export function renderReleaseDiff(input: {
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
         terms =
-          (hasBillingPriceReached(plan) ? `${PRICE_REACHED_WORDS} ` : '') +
+          (hasBillingPriceReached(plan)
+            ? `${PRICE_REACHED_WORDS} ${PERCENTAGES_REMADE_WORDS} `
+            : '') +
           `Best price across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. Tail policy ${c.partialTime}.` +
           (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
@@ -644,7 +646,7 @@ export function renderReleaseDiff(input: {
                 ? ` Minimum term ${c.minimumTerm.count} ${c.minimumTerm.period} from the agreed start.`
                 : '');
       } else if (c.kind === 'percentage') {
-        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.${hasBillingPriceReached(plan) ? ` It is billed on the same invoice as that charge: worked out on all of it since the start, rounded to the cent, less what is billed already.${sameIncome(plan, c) ? ' It counts as the same income as that charge.' : ''} ${PERCENTAGES_REMADE_WORDS}` : ''}`;
+        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.${hasBillingPriceReached(plan) ? ` It is billed on the same invoice as that charge: worked out on all of it since the start, rounded to the cent, less what is billed already.${sameIncome(plan, c) ? ' It counts as the same income as that charge.' : ''}` : ''}`;
       } else {
         const basis = c.allowanceBasis;
         const allowance =
@@ -2608,11 +2610,6 @@ function humanKind(kind: string): string {
     .replace(/[A-Z]/gu, (c) => ` ${c.toLowerCase()}`);
 }
 
-/**
- * BILLING-BINDINGS 1a (design §3.2): what a binding bills, the actions it
- * adds, the invoice fields it makes optional, who can use the actions (the
- * staff roles holding all permissions) and that a person confirms each.
- */
 /** FEE-28-1: whether a percentage is posted to the income its base is. */
 function sameIncome(
   plan: BillingPlan,
@@ -2624,6 +2621,11 @@ function sameIncome(
   return drafts !== undefined && role(id) === role(base.componentId);
 }
 
+/**
+ * BILLING-BINDINGS 1a (design §3.2): what a binding bills, the actions it
+ * adds, the invoice fields it makes optional, who can use the actions (the
+ * staff roles holding all permissions) and that a person confirms each.
+ */
 function billingBindingSentence(
   from: DiffDefinition,
   to: DiffDefinition,
