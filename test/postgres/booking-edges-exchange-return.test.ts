@@ -9,7 +9,9 @@
  * the owner's own rules on that action say, before the yes.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test, { after } from 'node:test';
+import pg from 'pg';
 
 import { NS } from '../agent/agent-world.js';
 import * as customization from '../../packages/customization/src/index.js';
@@ -26,6 +28,13 @@ import {
   pageOf,
 } from '../helpers/booking-edges-world.js';
 import { composeThreeInOne } from '../helpers/three-in-one-setup.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { manager } from '../helpers/booking-slot-ui-world.js';
+import { linkedStepSummary } from '../../apps/web/src/linked-step-review.js';
+import {
+  nameRecordApprovals,
+  renderRecordApprovals,
+} from '../../apps/web/src/surface-runtime.js';
 
 type Patch = customization.CustomizationPatch;
 const entity = (type: string) => `${NS}:entity.${type}`;
@@ -113,6 +122,8 @@ function changes(): Patch[] {
       ['Close', 'Checking', 'Closed'],
       ['Wash', 'On hire', 'Washing'],
       ['Finish', 'Washing', 'Closed'],
+      ['Sign off', 'On hire', 'Checking'],
+      ['Settle', 'Checking', 'Closed'],
     ],
   );
   const link = (from: string, label: string, to: string) => ({
@@ -128,6 +139,11 @@ function changes(): Patch[] {
       entity: entity(TRAILER),
       action: 'Hold for check',
     },
+    ...['Sign off', 'Settle'].map((action) => ({
+      kind: 'requireApproval',
+      entity: entity(RENT),
+      action,
+    })),
     ...PAPERS.map((label) => link(TRAILER, label, PAPER)),
     link(RENT, 'Loader', TRAILER),
   );
@@ -197,6 +213,8 @@ function changes(): Patch[] {
         ['Close', 'checked'],
         ['Wash', 'take_to_cleaning', true],
         ['Finish', 'cleaned'],
+        ['Sign off', 'take_to_check', true],
+        ['Settle', 'checked'],
       ] as const
     ).map(([action, move, keeps]) => ({
       kind: 'addLinkedStep',
@@ -486,3 +504,140 @@ for (const [code, link, said] of [
     assert.equal(await w.state(TRAILER, second), 'available');
     assert.equal((await holds(w, first)).at(-1)!.until, null);
   });
+
+/**
+ * BATCH-262, with ONE-DOOR-1: an action of the rent that needs an approval.
+ * The person who decides reads the loader the rent has now and what becomes of
+ * it; an approval covers that loader and no other.
+ */
+const buyer = { headers: { cookie: 'northstar-demo-actor=buyer' } };
+let mayDecide = false;
+async function letBuyerDecide(w: Edges) {
+  if (mayDecide) return;
+  mayDecide = true;
+  const admin = new pg.Pool({ connectionString: w.world.databaseUrl });
+  try {
+    const [tenant, environment, principal] = await w.world.runtime.entry.run(
+      buyer,
+      async (v) => [v.tenantId, v.environmentId, v.principalId],
+    );
+    const role = randomUUID();
+    await admin.query(
+      `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
+       VALUES ($1,$2,$3,'rent-approver')`,
+      [tenant, environment, role],
+    );
+    for (const [right, type] of [
+      [`${RENT}_approve_sign_off`, RENT],
+      [`${RENT}_approve_settle`, RENT],
+      [`${RENT}_read`, RENT],
+      [`${TRAILER}_read`, TRAILER],
+    ] as const)
+      await admin.query(
+        `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+         VALUES ($1,$2,$3,$4,$5)`,
+        [tenant, environment, role, `${NS}:permission.${right}`, entity(type)],
+      );
+    await admin.query(
+      `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [tenant, environment, randomUUID(), principal, role, COMPANY],
+    );
+  } finally {
+    await admin.end();
+  }
+}
+/** Asks for the action, answers what the approver reads, and says yes. */
+async function askAndApprove(w: Edges, rent: string, action: string) {
+  await letBuyerDecide(w);
+  const approvals = w.world.runtime.recordApprovals;
+  const { revision } = await w.world.read(RENT, rent);
+  const asked = await w.world.runtime.entry.run(manager, (view) =>
+    approvals.submit(
+      view,
+      op(`${RENT}_action_${action}`),
+      { recordId: rent, expectedRevision: revision },
+      COMPANY,
+    ),
+  );
+  return w.world.runtime.entry.run(buyer, async (view) => {
+    const named = await nameRecordApprovals(
+      view,
+      w.world.runtime,
+      (await approvals.worklist(view)).filter((r) => r.approvalId === asked),
+    );
+    const { html } = renderRecordApprovals(view, named, null);
+    assert.equal(
+      await approvals.decide(view, asked, 'APPROVED', 'Checked'),
+      'decided',
+    );
+    return html.replaceAll('&#39;', "'");
+  });
+}
+
+test('an approval after an exchange: the approver reads the loader the rent has, and a yes for the first does not move the second', async () => {
+  const w = await shared();
+  const [first, second] = await trailers(w, 'Q');
+  const rent = await started(w, 'Q', first);
+  const before = await askAndApprove(w, rent.id, 'sign_off');
+  assert.match(before, /“Take to check” on \w+ Loader Q1, from Out to/u);
+  assert.match(before, /After it this record still has \w+ Loader Q1,/u);
+  assert.ok((await w.review(RENT, rent.id, 'sign_off')).grant);
+
+  await rent.exchange(second);
+  const stale = await w.review(RENT, rent.id, 'sign_off');
+  assert.equal(
+    stale.review.needsApproval,
+    true,
+    'the yes for the first loader covers the second',
+  );
+  assert.equal(stale.grant, undefined);
+  const now = await askAndApprove(w, rent.id, 'sign_off');
+  assert.match(
+    now,
+    /“Take to check” on \w+ Loader Q2, from Out to/u,
+    'the approver read of the loader the rent gave back',
+  );
+  assert.deepEqual(await rent.act('sign_off'), [second, 'move']);
+  assert.equal(await w.state(TRAILER, second), 'awaiting_check');
+  assert.equal(await w.state(TRAILER, first), 'out');
+
+  const last = await askAndApprove(w, rent.id, 'settle');
+  assert.match(last, /After it this record no longer has \w+ Loader Q2\./u);
+  assert.deepEqual(await rent.act('settle'), [second, 'move']);
+  assert.equal(await w.state(TRAILER, second), 'available');
+});
+
+test('an approved action whose step cannot be done as approved is refused in words, with the approval and without', async () => {
+  const w = await shared();
+  const [first] = await trailers(w, 'R');
+  const rent = await started(w, 'R', first);
+  await w.move(TRAILER, first, 'take_to_repair');
+  const read = async () => {
+    const reviewed = await w.review(RENT, rent.id, 'sign_off');
+    assert.equal(
+      reviewed.grant,
+      undefined,
+      'an approved action left the loader where it was not approved to stay',
+    );
+    assert.equal(reviewed.review.needsApproval, undefined);
+    assert.equal(reviewed.review.moveLines?.[0]?.outcome, 'notAsApproved');
+    return linkedStepSummary(
+      reviewed.review,
+      () => assert.fail('no booking line'),
+      () => ({
+        step: 'Take to check',
+        target: 'Trailer',
+        targetName: 'R1',
+        state: (id) => String(id).split(`${TRAILER}_`).at(-1)!,
+      }),
+    ).text;
+  };
+  const words =
+    'This action needs an approval, and what is approved is that Trailer R1 goes from out to awaiting_check (Take to check). It is in_repair now. Bring it to out first, or ask whoever manages Customize to take the approval off this action.';
+  assert.equal(await read(), words);
+  await askAndApprove(w, rent.id, 'sign_off');
+  assert.equal(await read(), words);
+  // The same action without an approval goes on, as it always did.
+  assert.deepEqual(await rent.act('end'), [first, 'goesOn']);
+});

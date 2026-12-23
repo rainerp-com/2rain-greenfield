@@ -11,8 +11,18 @@ import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.j
 import type { ApprovalLinkedStep } from '../../runtime/src/approval-linked-step.js';
 import { recordReadState } from '../../runtime/src/record-read-state.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
-import type { RegisteredOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
-import { readLinkedRecord } from './linked-step-runner.js';
+import {
+  parsePinnedOperationCatalog,
+  type RegisteredOperationDefinition,
+  type RegisteredTransitionOperationDefinition,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  takesAnew,
+  type StepDoes,
+} from '../../canonical-model/src/record-hold.js';
+import { moveTargetNow, readLinkedRecord } from './linked-step-runner.js';
+import type { BoundStep } from './move-approval.js';
+import { stepOf } from './record-holds.js';
 
 /** The compiled steps of an approved move; empty for every other operation. */
 export function approvedSteps(
@@ -22,6 +32,94 @@ export function approvedSteps(
     definition.effect.approval
     ? (definition.effect.linkedSteps ?? [])
     : [];
+}
+
+interface StepNow {
+  readonly step: CompiledLinkedStep;
+  readonly source: Awaited<ReturnType<typeof readLinkedRecord>>;
+  /** What the step does to the booked record; `other` for any other step. */
+  readonly does: StepDoes;
+  /** Whether it takes that record anew. */
+  readonly takes: boolean;
+}
+
+/**
+ * The approved steps with the record each is about now: the one the link
+ * names, or the one an exchange gave the record since (`moveTargetNow`), as
+ * the step itself finds it. Under the module role.
+ */
+async function stepsNow(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  definition: RegisteredTransitionOperationDefinition,
+  recordId: string,
+): Promise<readonly StepNow[]> {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const now: StepNow[] = [];
+  for (const step of approvedSteps(definition)) {
+    const source = await readLinkedRecord(
+      client,
+      storage,
+      definition.effect.entity.targetId,
+      step,
+      recordId,
+    );
+    const move =
+      step.operationKind === 'move'
+        ? catalog.find(
+            (one): one is RegisteredTransitionOperationDefinition =>
+              one.operationId === step.operationId &&
+              one.effect.kind === 'transitionStateEffect',
+          )
+        : undefined;
+    if (!move) {
+      now.push({ step, source, does: 'other', takes: false });
+      continue;
+    }
+    const { does, stopped } = stepOf(
+      catalog,
+      definition,
+      step.relationId,
+      move.effect,
+    );
+    if (does !== 'other' && source?.target)
+      source.target = await moveTargetNow(
+        client,
+        view,
+        definition,
+        step,
+        { definition: move },
+        recordId,
+        source.target,
+      );
+    now.push({
+      step,
+      source,
+      does,
+      takes: takesAnew(does, move.effect.fromStateId, stopped),
+    });
+  }
+  return now;
+}
+
+/** What an approval is bound to of each step, as the records are now. */
+export async function boundSteps(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  definition: RegisteredTransitionOperationDefinition,
+  recordId: string,
+): Promise<readonly BoundStep[]> {
+  if (!approvedSteps(definition).length) return [];
+  return (await stepsNow(client, storage, view, definition, recordId)).map(
+    ({ step, source, does }) =>
+      does === 'other'
+        ? step
+        : { ...step, does, about: source?.target ?? null },
+  );
 }
 
 export async function approvalLinkedSteps(
@@ -39,20 +137,20 @@ export async function approvalLinkedSteps(
   const effect = definition.effect;
   if (!steps.length || effect.kind !== 'transitionStateEffect') return [];
   const told: ApprovalLinkedStep[] = [];
-  for (const step of steps) {
+  const found = await read((client, storage) =>
+    stepsNow(
+      client,
+      storage,
+      view,
+      definition as RegisteredTransitionOperationDefinition,
+      record.recordId,
+    ),
+  );
+  for (const { step, source, does, takes } of found) {
     const design = {
       operationId: step.operationId,
       targetEntityId: step.targetEntityId,
     };
-    const source = await read((client, storage) =>
-      readLinkedRecord(
-        client,
-        storage,
-        effect.entity.targetId,
-        step,
-        record.recordId,
-      ),
-    );
     if (!source || source.company !== record.companyId) {
       told.push({ ...design, access: 'unavailable' });
       continue;
@@ -72,6 +170,9 @@ export async function approvalLinkedSteps(
       ...design,
       access,
       ...(access === 'read' ? { targetRecordId: source.target } : {}),
+      ...(access === 'read' && does !== 'other'
+        ? { does: takes ? ('takes' as const) : does }
+        : {}),
     });
   }
   return told;

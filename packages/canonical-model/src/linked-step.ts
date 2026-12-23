@@ -73,6 +73,9 @@ export const LINKED_STEP_REFUSALS = [
   // LINKED-STEP-MOVE-2: B's move declares an approval, and no standing
   // decision covers B exactly as it is now.
   'needsApproval',
+  // BATCH-262: A's move needs an approval, which covers this step as designed;
+  // as B stands, the step would leave B there or move it another way.
+  'notAsApproved',
 ] as const;
 export type LinkedStepRefusal = (typeof LINKED_STEP_REFUSALS)[number];
 

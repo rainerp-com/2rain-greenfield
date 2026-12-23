@@ -91,6 +91,7 @@ export function linkedStepLine(
     case 'wrongState':
     case 'rule':
     case 'needsApproval':
+    case 'notAsApproved':
       return `${cap(targetRef(names))} could not be ${returning ? 'returned' : 'handed over'}.`;
   }
 }
@@ -180,6 +181,12 @@ export function linkedMoveLine(
       return `The linked ${names.target.toLowerCase()} can't be found.`;
     case 'needsApproval':
       return `${cap(b)} needs an approval before ${step}, and none covers it as it is now. Ask for approval of ${step} on the ${names.target.toLowerCase()}, then come back and confirm.`;
+    case 'notAsApproved':
+      return `This action needs an approval, and what is approved is that ${b} goes from ${from} to ${to} (${step}). ${
+        line.heldBy?.length
+          ? `It can't: ${stillHeldBy(names.heldBy ?? [null])}. Finish that first`
+          : `It is ${names.state(line.currentStateId)} now. Bring it to ${from} first`
+      }, or ask whoever manages Customize to take the approval off this action.`;
     case 'rule':
       return `${cap(b)} can't be moved to ${to} (${step}).`;
     default:

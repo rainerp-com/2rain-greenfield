@@ -471,14 +471,23 @@ export function moveStepOn(
   }
 }
 
+/** ONE-DOOR-1 with BOOKING-EDGES-1: an approval of A's move covers the step as
+ * designed, so on such a move B goes the step's own way or nowhere is said. */
+const notAsApproved = (
+  source: RegisteredTransitionOperationDefinition,
+  now: { readonly outcome: string; readonly other?: unknown },
+): boolean =>
+  source.effect.approval !== undefined &&
+  (staysWhereItIs(now.outcome) || now.other !== undefined);
+
 /** The record this step moves: the one A's link names, or, once A's booking
  * exchanged that one, the one A has now (`unitNow`). */
-async function moveTargetNow(
+export async function moveTargetNow(
   client: PoolClient,
   view: LinkedStepPreviewRequest['view'],
   source: RegisteredTransitionOperationDefinition,
   step: CompiledLinkedStep,
-  target: LinkedMoveTarget | undefined,
+  target: Pick<LinkedMoveTarget, 'definition'> | undefined,
   sourceId: string,
   linkedId: string,
 ): Promise<string> {
@@ -695,6 +704,15 @@ export async function previewLinkedSteps(
         b.state,
         request.recordId,
       );
+      if (notAsApproved(definition, done)) {
+        moveLines.push({
+          ...moveLine('notAsApproved', b.state),
+          ...(done.outcome === 'stillHeld' && done.heldBy
+            ? { heldBy: done.heldBy }
+            : {}),
+        });
+        continue;
+      }
       const outcome =
         done.outcome === 'move' &&
         !done.other &&
@@ -1083,6 +1101,7 @@ export async function runLinkedMove(
     b.state,
     recordId,
   );
+  if (notAsApproved(definition, now)) throw refuse('notAsApproved');
   const moves =
     reviewed.operationId === undefined
       ? target

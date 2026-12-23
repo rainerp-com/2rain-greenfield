@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "BATCH-262",
+  "entries": [
+    {
+      "name": "batch-262-approver-reads-signed-unit",
+      "claim": "Whoever approves reads and may read the record the step moves. The mutant names the one the link was signed for; after an exchange the approver says yes to a loader that is not moved.",
+      "file": "packages/postgres-provider/src/approval-linked-step.ts",
+      "original": "if (does !== 'other' && source?.target)",
+      "replacement": "if (does === 'other' && source?.target)",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "^(?:an approval after an exchange: the approver reads the loader the rent has, and a yes for the first does not move the second)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "an approval after an exchange: the approver reads the loader the rent has, and a yes for the first does not move the second",
+          "expected": "the approver read of the loader the rent gave back"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-approval-covers-any-unit",
+      "claim": "A yes covers one loader. The mutant binds the design of the step alone; after an exchange the yes for the first loader moves the second.",
+      "file": "packages/postgres-provider/src/approval-linked-step.ts",
+      "original": "        ? step\n        : { ...step, does, about: source?.target ?? null },",
+      "replacement": "        ? step\n        : step,",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "^(?:an approval after an exchange: the approver reads the loader the rent has, and a yes for the first does not move the second)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "an approval after an exchange: the approver reads the loader the rent has, and a yes for the first does not move the second",
+          "expected": "the yes for the first loader covers the second"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-approved-step-leaves-it",
+      "claim": "An approved action does its step as approved or says why not. The mutant lets it go on and leave the loader where it is.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  source.effect.approval !== undefined &&\n  (staysWhereItIs",
+      "replacement": "  source.effect.approval === null &&\n  (staysWhereItIs",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "^(?:an approved action whose step cannot be done as approved is refused in words, with the approval and without)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "an approved action whose step cannot be done as approved is refused in words, with the approval and without",
+          "expected": "an approved action left the loader where it was not approved to stay"
+        }
+      ]
+    }
+  ]
+}

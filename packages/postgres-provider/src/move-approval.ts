@@ -37,7 +37,8 @@ import type {
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { operationRoleNarrowing } from './current-policy.js';
-import { approvedSteps } from './approval-linked-step.js';
+import { boundSteps } from './approval-linked-step.js';
+import type { StepDoes } from '../../canonical-model/src/record-hold.js';
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
 import type { LinkedStepPreview } from '../../runtime/src/semantic-operation-gateway.js';
 
@@ -216,6 +217,17 @@ export async function rowImage(
 }
 
 /**
+ * BOOKING-EDGES-1: a step that takes a bookable record or lets it go is bound
+ * with what it does and the record it is about now, which an exchange changes
+ * without a change of the record that is approved. Every other step keeps its
+ * bytes (`approval-linked-step.ts`).
+ */
+export type BoundStep = CompiledLinkedStep & {
+  readonly does?: Exclude<StepDoes, 'other'>;
+  readonly about?: string | null;
+};
+
+/**
  * X2: what a decision is bound to besides the record: the operation and the
  * reviewed arguments. A move's arguments are its input without the record id
  * and revision (the image binds those); a staged change's are its whole input,
@@ -231,7 +243,7 @@ export function approvalArgumentsDigest(
    * `linkedSteps` input is the presser's own review (the linked record's
    * revision and outcome), checked by the step itself, so it is not bound.
    */
-  steps: readonly CompiledLinkedStep[] = [],
+  steps: readonly BoundStep[] = [],
 ): string {
   const value =
     input && typeof input === 'object' && !Array.isArray(input)
@@ -344,7 +356,13 @@ export async function consumeMoveApproval(
         'move',
         request.input,
         request.resolvedDateTimes,
-        approvedSteps(request.definition),
+        await boundSteps(
+          client,
+          storage,
+          request.view,
+          request.definition,
+          recordId,
+        ),
       ),
       request.view.release.releaseId,
       request.view.pointer.fence,
@@ -508,7 +526,9 @@ export function withOwnApproval(
   review: LinkedStepPreview,
   stands: boolean,
 ): LinkedStepPreview {
-  if (stands) return review;
+  // An approval would not help: the step cannot be done as it is approved.
+  if (stands || review.moveLines?.some((l) => l.outcome === 'notAsApproved'))
+    return review;
   const { linkedSteps, ...told } = review;
   void linkedSteps;
   return { ...told, needsApproval: true };

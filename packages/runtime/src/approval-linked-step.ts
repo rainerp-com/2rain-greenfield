@@ -20,6 +20,8 @@ export interface ApprovalLinkedStep {
   readonly targetRecordId?: string;
   /** Its display name under the reader's own read, when it has one. */
   readonly name?: string;
+  /** BOOKING-EDGES-1, only when `read`: who has the linked record after it. */
+  readonly does?: 'takes' | 'keeps' | 'lets';
 }
 
 /** Whether these steps leave the reader free to approve. */
@@ -75,5 +77,12 @@ export function approvalStepSentence(
     effect?.kind === 'transitionStateEffect'
       ? `, from ${words.state(effect.fromStateId)} to ${words.state(effect.toStateId)}`
       : '';
-  return `This action also does ${does} on ${target} ${step.name ?? step.targetRecordId}${from}, in the same confirmation: both are done, or neither. Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
+  const linked = `${target} ${step.name ?? step.targetRecordId}`;
+  const has =
+    step.does === undefined
+      ? ''
+      : step.does === 'lets'
+        ? ` After it this record no longer has ${linked}.`
+        : ` After it this record ${step.does === 'takes' ? 'has' : 'still has'} ${linked}, and nobody can book it until it is let go.`;
+  return `This action also does ${does} on ${linked}${from}, in the same confirmation: both are done, or neither.${has} Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
 }
