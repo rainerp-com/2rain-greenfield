@@ -328,7 +328,7 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         await nothingNew('after a return');
         assert.match(
           await o.text(),
-          /7 EA taken on Order 1\/1 is billed on CB-000001, but 7 of it came back\. Void CB-000001 to correct it\./u,
+          /7 EA taken on Order 1\/1 is billed on CB-000001, but 7 of it came back\. Void CB-000001\./u,
           'the bill of returned goods is not named',
         );
         await owes(['10', '10', '7', '7', '10'], 'after the return');
