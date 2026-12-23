@@ -550,9 +550,11 @@ export function renderReleaseDiff(input: {
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
         terms =
-          `Best price across ${offers} in each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow} window. Tail policy ${c.partialTime}.` +
+          `Best price across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. Tail policy ${c.partialTime}.` +
+          (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
-          (plan.pricingWindow === 'month' || plan.pricingWindow === 'fourWeek')
+            (plan.pricingWindow === 'month' ||
+              plan.pricingWindow === 'fourWeek'))
             ? ` ${PRICING_WINDOW_WORDS[plan.pricingWindow]}`
             : '') +
           (c.cap ? ` Cap at “${c.cap}”.` : '') +

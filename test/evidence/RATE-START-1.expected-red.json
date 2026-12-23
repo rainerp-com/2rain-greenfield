@@ -1,0 +1,256 @@
+{
+  "version": 1,
+  "packet": "RATE-START-1",
+  "entries": [
+    {
+      "name": "rs1-months-from-agreed-start",
+      "claim": "The time is one stretch, not months counted from the agreed start (silent harm: three weeks collected 19 days late billed 1,400.00 instead of 1,000.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "  const term =\n    plan.pricingWindow === 'serviceTerm' && opening !== undefined\n      ? new BillingCalendar(\n          opening,\n          e.zone,\n          pinned && { ...pinned, boundaries: pinned.pricing ?? [] },\n        )\n      : null;\n  const rating = term ?? calendar;\n  const windowsThrough = (end: number) =>\n    plan.pricingWindow !== 'serviceTerm'\n      ? pricingWindows(calendar, plan.pricingWindow, end, serviceEnd)\n",
+      "replacement": "  const term =\n    plan.pricingWindow === 'serviceTerm' && opening === Number.MIN_VALUE\n      ? new BillingCalendar(\n          opening,\n          e.zone,\n          pinned && { ...pinned, boundaries: pinned.pricing ?? [] },\n        )\n      : null;\n  const rating = term ?? calendar;\n  const windowsThrough = (end: number) =>\n    !term\n      ? pricingWindows(\n          calendar,\n          plan.pricingWindow === 'serviceTerm' ? 'month' : plan.pricingWindow,\n          end,\n          serviceEnd,\n        )\n",
+      "test": {
+        "files": ["test/unit/rate-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the owner’s examples: a late hand-over costs what the same time costs on time",
+          "expected": "counted from the agreed start"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the evidence names the start that was used, and a replay from it gives the same bytes",
+          "expected": "1 !== 0"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the prices of the day the time begins stay to its end; month by month a new price arrives",
+          "expected": "440000 !== 270000"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the words say which start was used",
+          "expected": "3 weeks: monthly rate 1,000\\.00"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the one stretch combines with minimums, a cap, pauses, other combinations and allowances",
+          "expected": "Minimum duration exceeds the pricing window"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "a corrected hand-over keeps the prices that were billed, whatever was published since",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "rs1-stretch-opens-at-agreed-start",
+      "claim": "The stretch begins at the first charged moment, whose day decides the prices and the month lengths (silent harm: a late hand-over billed at the prices of the agreed day).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "    : coverage.active[0]?.start;\n",
+      "replacement": "    : coverage.active.length\n      ? anchor\n      : undefined;\n",
+      "test": {
+        "files": ["test/unit/rate-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the evidence names the start that was used, and a replay from it gives the same bytes",
+          "expected": "2026-05-04T15:00:00\\.000Z"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the prices of the day the time begins stay to its end; month by month a new price arrives",
+          "expected": "260000 !== 520000"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the words say which start was used",
+          "expected": "counted from the agreed start on 4 May, 09:00"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the one stretch combines with minimums, a cap, pauses, other combinations and allowances",
+          "expected": "kind: 'agreedStart'"
+        }
+      ]
+    },
+    {
+      "name": "rs1-one-price-moved-too",
+      "claim": "A rule with one price keeps its plan, its window and its bills (silent harm: approved and replayed one-price rules billed at other amounts).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "  units.length > 1 && !eachPeriod\n    ? 'serviceTerm'",
+      "replacement": "  units.length > 0 && !eachPeriod\n    ? 'serviceTerm'",
+      "test": {
+        "files": ["test/unit/rate-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "one price keeps its plan and its months, and older plans their reader",
+          "expected": "a rule with one price was moved too"
+        }
+      ]
+    },
+    {
+      "name": "rs1-pieces-counted-anew",
+      "claim": "Bills made one after another add up to the one bill of the whole time (silent harm: each weekly bill counted from its own start, so the month price is never reached).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "    : coverage.active[0]?.start;\n",
+      "replacement": "    : coverage.active.find((span) => span.end > periodStart) && Math.max(periodStart, coverage.active[0]!.start);\n",
+      "test": {
+        "files": ["test/unit/rate-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "three weekly bills and a monthly one add up to the whole",
+          "expected": "a bill took back what an earlier one charged"
+        }
+      ]
+    },
+    {
+      "name": "rs1-month-keeps-first-length",
+      "claim": "A month in the stretch runs from the day it begins to the same date of the next month (silent harm: a month that begins in March priced as 28 days).",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "calendar.monthLength(dates[dayAt(pos)]!)",
+      "replacement": "calendar.monthLength(dates[dayAt(pos)]! * 0)",
+      "test": {
+        "files": ["test/unit/rate-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the owner’s examples: a late hand-over costs what the same time costs on time",
+          "expected": "a cheaper combination exists"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the one stretch combines with minimums, a cap, pauses, other combinations and allowances",
+          "expected": "230000 !== 200000"
+        }
+      ]
+    },
+    {
+      "name": "rs1-old-reader-admits",
+      "claim": "A release with such a rule asks for the reader that knows it (silent harm: a release activated on a program that cannot price it).",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "  return isRecord(plan) && plan.pricingWindow === 'serviceTerm';",
+      "replacement": "  return isRecord(plan) && plan.pricingWindow === 'never';",
+      "test": {
+        "files": ["test/unit/rate-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "one price keeps its plan and its months, and older plans their reader",
+          "expected": "30 !== 153"
+        }
+      ]
+    },
+    {
+      "name": "rs1-words-name-other-start",
+      "claim": "The sentence beside a charge names the start that was used (silent harm: an invoice line that says another start than the amount was counted from).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "        at: iso(term.start),\n        kind:",
+      "replacement": "        at: iso(anchor),\n        kind:",
+      "test": {
+        "files": ["test/unit/rate-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the words say which start was used",
+          "expected": "hand-over on 4 May, 09:00"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the one stretch combines with minimums, a cap, pauses, other combinations and allowances",
+          "expected": "2026-02-25T16:00:00\\.000Z"
+        }
+      ]
+    },
+    {
+      "name": "rs1-dearer-cover-wins",
+      "claim": "The search of the one stretch keeps the cheapest way to every day (silent harm: a hire charged a dearer combination than its prices allow).",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "  const cost = a.price.compare(b.price) || a.count - b.count;",
+      "replacement": "  const cost = b.price.compare(a.price) || a.count - b.count;",
+      "test": {
+        "files": ["test/unit/rate-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the owner’s examples: a late hand-over costs what the same time costs on time",
+          "expected": "167500 !== 160000"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the words say which start was used",
+          "expected": "cheaper than 3 x 400\\.00 \\+ 3 x 25\\.00"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "the one stretch combines with minimums, a cap, pauses, other combinations and allowances",
+          "expected": "100000 !== 40000"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "a corrected hand-over keeps the prices that were billed, whatever was published since",
+          "expected": "147500 !== 140000"
+        }
+      ]
+    },
+    {
+      "name": "rs1-moved-start-picks-new-prices",
+      "claim": "Time that is billed keeps the prices of its bill when the hand-over is corrected (silent harm: ten minutes' correction drafts 1,000.00 more for three weeks already billed, at prices published since).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "term && (e.pricedAt ? instant(e.pricedAt) : term.start)",
+      "replacement": "term && (e.pricedAt === '' ? instant(e.pricedAt) : term.start)",
+      "test": {
+        "files": ["test/unit/rate-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "a corrected hand-over keeps the prices that were billed, whatever was published since",
+          "expected": "a corrected hand-over charged the billed time at other prices"
+        }
+      ]
+    },
+    {
+      "name": "rs1-billed-prices-not-kept",
+      "claim": "Generate charges keeps with each drafted time line which prices it was charged at, and the next review reads it (silent harm: the page asks for billed time again at new prices).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  return pricedAt ? { ...current, pricedAt } : current;",
+      "replacement": "  return pricedAt === '' ? { ...current, pricedAt } : current;",
+      "test": {
+        "files": ["test/postgres/rate-start-corrections.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-start-corrections.test.ts",
+          "name": "issued, then handed over ten minutes later: nothing more",
+          "expected": "asks for the billed time again at the new prices"
+        },
+        {
+          "file": "test/postgres/rate-start-corrections.test.ts",
+          "name": "issued, then handed over ten minutes earlier: nothing more",
+          "expected": "asks for the billed time again at the new prices"
+        },
+        {
+          "file": "test/postgres/rate-start-corrections.test.ts",
+          "name": "more time after the correction is charged at the prices that were billed",
+          "expected": "not charged at the prices of the bill before it"
+        },
+        {
+          "file": "test/postgres/rate-start-corrections.test.ts",
+          "name": "lower prices since, and a hand-over days later: still nothing to credit",
+          "expected": "that needs a credit"
+        }
+      ]
+    }
+  ]
+}

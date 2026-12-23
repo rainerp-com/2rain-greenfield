@@ -6,6 +6,7 @@ import {
   type AuthoredBillingPlan,
   type BillingRateTable,
 } from '../../canonical-model/src/billing.js';
+import { reading } from '../../canonical-model/src/billing-refusals.js';
 import {
   BillingRoleBindingsSchema,
   runtimeBillingRoles,
@@ -89,6 +90,11 @@ export interface RatedTime {
   readonly billed: Cover | null;
   /** Every price this window could choose from, by its period. */
   readonly rates: Readonly<Partial<Record<TimePriceUnit, string>>>;
+  /** The moment one continuous stretch was counted from (`serviceTerm`). */
+  readonly from?: {
+    readonly at: string;
+    readonly kind: 'agreedStart' | 'handOver' | 'firstCharged';
+  };
 }
 interface Cover {
   readonly blocks: readonly PricedBlock[];
@@ -135,10 +141,16 @@ function lengthWords(
   return [...whole, ...rest].join(' ') || 'No time';
 }
 
+const COUNTED_FROM = {
+  agreedStart: 'the agreed start on ',
+  handOver: 'the hand-over on ',
+  firstCharged: '',
+} as const;
 function windowWords(
   window: RatedTime,
   monthly: boolean,
   why: boolean,
+  zone: string | undefined,
 ): string {
   const used = blockGroups(window.blocks)
     .map(
@@ -153,7 +165,12 @@ function windowWords(
           .map(({ count, rate }) => `${String(count)} x ${rate}`)
           .join(' + ')}`
       : '';
-  return `${lengthWords(window, monthly)}: ${used}${dearer}`;
+  const { from } = window;
+  const counted =
+    from && zone
+      ? `, counted from ${COUNTED_FROM[from.kind]}${reading(zone, true)(from.at)}`
+      : '';
+  return `${lengthWords(window, monthly)}${counted}: ${used}${dearer}`;
 }
 
 /** How much of a long charge is told: this many pricing periods one by one,
@@ -188,7 +205,10 @@ export function timeChargeWords(
   const units = BigInt(last.quantity);
   const sum = (rows: readonly RatedTime[]) =>
     rows.reduce((total, row) => total + BigInt(row.cents), 0n);
-  const monthly = (plan.pricingWindow ?? 'month') === 'month';
+  const stretch = plan.pricingWindow === 'serviceTerm';
+  const monthly = stretch
+    ? last.rates.month !== undefined
+    : (plan.pricingWindow ?? 'month') === 'month';
   const before = BigInt(billed.before),
     now = BigInt(billed.now),
     planned = BigInt(billed.planned ?? '0');
@@ -229,7 +249,16 @@ export function timeChargeWords(
         (unit) => window.rates[unit] !== windows[k - 1]!.rates[unit],
       ),
   );
-  for (const [most, why] of TELLINGS) {
+  // One stretch has no earlier part to sum, so a long one leaves out why this
+  // bill is smaller before it says nothing.
+  const tellings = stretch
+    ? ([
+        [1, true, after],
+        [1, false, after],
+        [1, false, before > 0n ? ` ${part(' of it')}.` : ''],
+      ] as const)
+    : TELLINGS.map(([most, why]) => [most, why, after] as const);
+  for (const [most, why, then] of tellings) {
     const untold = Math.max(0, windows.length - most);
     const words =
       each +
@@ -243,11 +272,11 @@ export function timeChargeWords(
           .slice(untold)
           .map(
             (w, k) =>
-              `${repriced[untold + k] ? 'at new prices, ' : ''}${windowWords(w, monthly, why)}`,
+              `${repriced[untold + k] ? 'at new prices, ' : ''}${windowWords(w, monthly, why, plan.bindings?.agreedInterval?.zone)}`,
           ),
       ].join('; then ') +
       '.' +
-      after;
+      then;
     if (words.length <= BILLING_LINE_WORDS_LIMIT) return words;
   }
   return null;

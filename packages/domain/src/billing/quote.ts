@@ -26,14 +26,17 @@ import {
 } from './calendar.js';
 import {
   capValue,
+  continuousMonths,
   durationFloor,
   priceCover,
   timeline,
   type CoverBlock,
+  type MonthDays,
 } from './cover.js';
 import { decimal, Fraction, integer, one, zero } from './fraction.js';
 import {
   bindingTerm,
+  continuousWindow,
   occurrences,
   openedOccurrences,
   owedAdvanceOccurrences,
@@ -259,6 +262,12 @@ export interface RatedWindow {
   readonly billed: RatedCover | null;
   /** Every price this window chose from, by its period. */
   readonly rates: Readonly<Partial<Record<BillingPeriod, string>>>;
+  /** Only under the continuous window (`serviceTerm`): the moment it was
+   * counted from, and what that moment is. */
+  readonly from?: {
+    readonly at: string;
+    readonly kind: 'agreedStart' | 'handOver' | 'firstCharged';
+  };
 }
 export interface RatedCover {
   readonly blocks: readonly RatedBlock[];
@@ -280,6 +289,7 @@ function ratedWindow(
   segments: ReturnType<typeof timeline>,
   before: ReturnType<typeof timeline>,
   monthDays: number,
+  lengths: MonthDays,
   values: Readonly<Record<string, string>>,
   cover: ReturnType<typeof priceCover>,
 ): RatedWindow {
@@ -303,7 +313,7 @@ function ratedWindow(
     if (!part.length || !Object.keys(rates).length) return null;
     const { blocks, price } = priceCover(
       part,
-      monthDays,
+      lengths,
       { ...component, rates },
       values,
       { remaining: 100000 },
@@ -504,12 +514,54 @@ function calculate(
   }
   const calendar = new BillingCalendar(anchor, e.zone, pinned),
     coverage = deriveCoverage(e, anchor, through);
-  const windows = pricingWindows(
-    calendar,
-    plan.pricingWindow,
-    through,
-    serviceEnd,
-  );
+  // `serviceTerm`: one window from the first charged moment, on a calendar of
+  // its own that starts there. Invoice cycles stay on the service calendar.
+  // Advance time charges from the agreed start whatever the use.
+  const opening = plan.components.some(isAdvanceTime)
+    ? anchor
+    : coverage.active[0]?.start;
+  const term =
+    plan.pricingWindow === 'serviceTerm' && opening !== undefined
+      ? new BillingCalendar(
+          opening,
+          e.zone,
+          pinned && { ...pinned, boundaries: pinned.pricing ?? [] },
+        )
+      : null;
+  const rating = term ?? calendar;
+  const windowsThrough = (end: number) =>
+    plan.pricingWindow !== 'serviceTerm'
+      ? pricingWindows(calendar, plan.pricingWindow, end, serviceEnd)
+      : term
+        ? continuousWindow(term, end, serviceEnd)
+        : [];
+  const windows = windowsThrough(through);
+  // The prices of the window: those of its opening, or those that already
+  // billed a part of it, also when a correction moved the opening since.
+  if (e.pricedAt && plan.pricingWindow !== 'serviceTerm')
+    throw new Error('Only a continuous pricing window keeps billed prices');
+  const pricedAt = term && (e.pricedAt ? instant(e.pricedAt) : term.start);
+  if (e.pricedAt && !termPins.has(instant(e.pricedAt)))
+    throw new Error('Billed prices require their pinned billing terms');
+  const windowTerms = (at: number) => terms(pricedAt ?? at);
+  const countedFrom: RatedWindow['from'] = term
+    ? {
+        at: iso(term.start),
+        kind:
+          e.basis === 'actual' &&
+          e.bands.some((b) =>
+            b.intervals.some(
+              (s) =>
+                s.id !== committedIntervalId(b.id) &&
+                instant(s.start) === term.start,
+            ),
+          )
+            ? 'handOver'
+            : term.start === anchor
+              ? 'agreedStart'
+              : 'firstCharged',
+      }
+    : undefined;
   const prices = new Map<number, ReturnType<typeof selectTable>>();
   function terms(at: number) {
     let selection = prices.get(at);
@@ -739,9 +791,7 @@ function calculate(
       throw new Error('Advance time requires one commercial quantity');
     const timeThrough = ahead ? Math.max(through, advancedThrough) : through;
     const timeWindows =
-      timeThrough > through
-        ? pricingWindows(calendar, plan.pricingWindow, timeThrough, serviceEnd)
-        : windows;
+      timeThrough > through ? windowsThrough(timeThrough) : windows;
     for (const band of coverage.bands) {
       const active = ahead
         ? union([...band.active, { start: anchor, end: advancedThrough }])
@@ -758,20 +808,23 @@ function calculate(
         opening: number | null = null;
       const trace = [];
       for (const w of timeWindows) {
-        const segments = timeline(calendar, w.day, w.next, active);
+        const segments = timeline(rating, w.day, w.next, active);
         if (!segments.length) continue;
-        const t = terms(w.start).table,
+        const t = windowTerms(w.start).table,
           values = t.values;
-        const cover = priceCover(segments, w.monthDays, c, values, budget);
+        const lengths = term
+          ? continuousMonths(term, w.next, active)
+          : w.monthDays;
+        const cover = priceCover(segments, lengths, c, values, budget);
         if (explained && choosesRates(c))
-          ratedWindows.push(
-            ratedWindow(
+          ratedWindows.push({
+            ...ratedWindow(
               c,
               band,
               segments,
               w.start < periodStart && periodStart < w.end
                 ? timeline(
-                    calendar,
+                    rating,
                     w.day,
                     w.next,
                     active
@@ -783,18 +836,20 @@ function calculate(
                   )
                 : [],
               w.monthDays,
+              lengths,
               values,
               cover,
             ),
-          );
+            ...(countedFrom && { from: countedFrom }),
+          });
         const cap = capValue(c, values);
         const floor: Fraction =
           c.minimumScope === 'perEnrollment' && enrollmentFloor !== null
             ? zero
             : durationFloor(
-                calendar,
+                rating,
                 w.day,
-                w.next,
+                term ? null : w.next,
                 w.monthDays,
                 c,
                 values,
@@ -804,7 +859,7 @@ function calculate(
         if (enrollmentFloor === null) {
           enrollmentFloor = cap ? floor.min(cap) : floor;
           floorKept = keep;
-          opening = w.start;
+          opening = pricedAt ?? w.start;
         }
         const gross =
           c.minimumScope === 'perPricingWindow'
@@ -1102,7 +1157,9 @@ function calculate(
           });
           continue;
         }
-        const t = terms(o.start).table;
+        const t = (basis.kind === 'perCycle' ? terms : windowTerms)(
+          o.start,
+        ).table;
         // Beside readings, the allowance accrues with billed time over the
         // whole period (ruling 2026-11-28): a cycle clipped at the return
         // keeps the floor billed past it, and held time earns its hours. The
@@ -1214,6 +1271,7 @@ function calculate(
       zone: e.zone,
       zoneData: pinned?.zoneData ?? process.versions.tz!,
       boundaries: calendar.boundaries,
+      ...(term && { pricing: term.boundaries }),
     },
     terms: [...termPins.entries()]
       .sort(([a], [b]) => a - b)
@@ -1225,6 +1283,7 @@ function calculate(
     inputDigest: digest({ plan, evidence: e }),
     resultDigest: digest(result),
     ...(ratedWindows.length && { timeWindows: ratedWindows }),
+    ...(pricedAt !== null && { pricedAt: iso(pricedAt) }),
   };
 }
 function prorate(ms: number, o: Occurrence, policy: 'none' | 'activeCoverage') {

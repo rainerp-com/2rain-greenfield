@@ -135,6 +135,7 @@ export const reachabilityProducers = [
     'test/unit/credit-invoice-lines.test.ts',
     'test/unit/customize-open.test.ts',
     'test/unit/booked-stock.test.ts',
+    'test/unit/rate-start-search.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -345,6 +346,8 @@ export const reachabilityProducers = [
     'test/unit/bank-deposit-review.test.ts',
     'test/unit/billing-cover-orders.test.ts',
     'test/unit/time-billing.test.ts',
+    'test/unit/rate-start-lengths.test.ts',
+    'test/unit/rate-start.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -58,6 +58,10 @@ export interface BillingSourceFence {
   /** For a billed line: its parent (G1 note b: the record ID AND revision). */
   readonly parent?:
     { readonly recordId: string; readonly revision: number } | undefined;
+  /** RATE-START-1: on a drafted time line of a continuous window, the opening
+   * of the pinned prices it was charged at. Kept with the line, never
+   * compared: a line does not go stale by it. */
+  readonly pricedAt?: string | undefined;
 }
 
 export interface BillingCoverageLine {
@@ -175,6 +179,13 @@ export function coverageEvidence(
     )
       periodStart = set.cycleEnd;
   }
+  // Time already billed keeps its prices when the first charged moment is
+  // corrected (ADR-0083: under the original rates). An issued line decides; a
+  // draft that is still current was charged at the same prices.
+  const pricedAt = (
+    live.find((l) => l.issued && l.fence.pricedAt) ??
+    live.find((l) => l.fence.pricedAt)
+  )?.fence.pricedAt;
   const cents = new Map<string, bigint>();
   for (const line of live) {
     const k = key(line.componentId, line.occurrence);
@@ -198,11 +209,13 @@ export function coverageEvidence(
     stale: stale.map((line) => line.lineId).sort(),
     termPins,
     customerId,
+    ...(pricedAt && { pricedAt }),
   });
   return {
     periodStart,
     allocations,
     termPins,
+    pricedAt,
     stale: stale.map((line) => line.lineId).sort(),
     revision: coverage.revision,
     digest: stateDigest,
