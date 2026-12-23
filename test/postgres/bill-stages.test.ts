@@ -298,7 +298,10 @@ test('a draft made before the cancellation stays, Issue names the record, and wh
   const issuing = async () => x.confirming(BILL, documentId!, 'issue');
   assert.doesNotMatch(await issuing(), /made before that/u);
   await s.move(JOB, job, 'cancel');
-  await x.pressed(JOB, job, LINES);
+  assert.match(
+    await x.pressed(JOB, job, LINES),
+    /Job D1 is Cancelled: nothing more is billed\./u,
+  );
   assert.equal(await suppliedLive(x, job), 1, 'the press took a draft line');
   const { rows } = await s.w.admin.query<{ day: string }>(
     'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
@@ -315,7 +318,10 @@ test('a draft made before the cancellation stays, Issue names the record, and wh
     'Issue does not name the cancelled record',
   );
   assert.equal((await s.issue(documentId!, '45')).outcome, 'succeeded');
-  await x.pressed(JOB, job, LINES);
+  assert.match(
+    await x.pressed(JOB, job, LINES),
+    /Job D1 is Cancelled: nothing more is billed\./u,
+  );
   assert.equal(await suppliedLive(x, job), 1, 'what was issued is not billed');
 });
 
