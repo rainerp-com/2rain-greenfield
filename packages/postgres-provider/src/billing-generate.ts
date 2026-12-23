@@ -732,6 +732,19 @@ const reasonKey = (line: {
   readonly occurrence: string;
 }) => JSON.stringify([line.componentId, line.occurrence]);
 
+/** The fence a drafted line keeps: time of a continuous window also keeps the
+ * opening of the prices it was charged at. */
+function lineFence(
+  { plan, due, current }: Pick<ReviewedBinding, 'plan' | 'due' | 'current'>,
+  componentId: string,
+): BillingSourceFence {
+  const pricedAt =
+    plan.components.find((c) => c.id === componentId)?.kind === 'time'
+      ? due?.quote.pricedAt
+      : undefined;
+  return pricedAt ? { ...current, pricedAt } : current;
+}
+
 type ReviewedBinding = Omit<
   Awaited<ReturnType<typeof reviewChargeBinding>>,
   'against'
@@ -763,7 +776,7 @@ function mergedPins({
  * Generate would write nothing, so nothing more is due. Never stored.
  */
 export function coverageAfter(review: ReviewedBinding): BillingCoverage | null {
-  const { coverage, set, closed, due, current, customerId } = review;
+  const { coverage, set, closed, due, customerId } = review;
   if (set.status !== 'draft') return null;
   const chargeSetId = `next:${String(coverage.chargeSets.length)}`;
   const withdrawn = new Set(set.withdraw);
@@ -790,7 +803,7 @@ export function coverageAfter(review: ReviewedBinding): BillingCoverage | null {
         cents: line.cents,
         issued: false,
         released: false,
-        fence: current,
+        fence: lineFence(review, line.componentId),
       })),
     ],
   };
@@ -1412,7 +1425,7 @@ function generateExecutor(
                     cents: line.cents,
                     currency: line.currency,
                     taxClassification: line.taxClassification,
-                    fence: current,
+                    fence: lineFence({ plan, due, current }, line.componentId),
                   })),
                 };
               },

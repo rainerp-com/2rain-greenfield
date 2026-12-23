@@ -1,4 +1,4 @@
-// postgres-suite: postgres-223 (estimate 200 s)
+// postgres-suite: postgres-224 (estimate 200 s)
 /**
  * BILL-AT-CAP-1 on PostgreSQL, "Ready to bill": the page beside the list of a
  * record type a price rule bills. It names what is due on 25 records at a

@@ -102,6 +102,7 @@ test('a later return and a corrected hand-over are rated again as a whole', () =
         occurrence: line.occurrence,
         periodStart: line.servicePeriodEnd,
         pins: quote.terms,
+        pricedAt: quote.pricedAt,
       };
       for (const corrected of [
         { ...first, back: first.back + 11 * DAY },
@@ -162,6 +163,87 @@ test('the prices of the day the time begins stay to its end; month by month a ne
   // Prices that start between the agreed start and the hand-over count.
   const early = { ...use.repriced, at: agreed + HOUR };
   assert.equal(total({ ...use, repriced: early }), 2 * total(use));
+});
+
+test('a corrected hand-over keeps the prices that were billed, whatever was published since', () => {
+  const agreed = at('2026-05-04T09:00');
+  const billed = {
+    prices: FOUR,
+    agreed,
+    out: agreed + HOUR,
+    back: agreed + HOUR + 21 * DAY,
+  };
+  const first = atOnce(billed);
+  const line = first.lines[0]!;
+  const prior: Prior = {
+    cents: BigInt(line.entitlementCents),
+    occurrence: line.occurrence,
+    periodStart: line.servicePeriodEnd,
+    pins: first.terms,
+    pricedAt: first.pricedAt,
+  };
+  assert.equal(prior.cents, 100000n);
+  for (const factor of [2, 0.5])
+    for (const [moved, longer, cents] of [
+      [10 * 60_000, 0, 100000],
+      [-10 * 60_000, 0, 100000],
+      [3 * DAY, 0, 100000],
+      // More time at the prices that were billed: a month and a week.
+      [HOUR, 17 * DAY, 140000],
+    ] as const) {
+      const corrected = {
+        ...billed,
+        out: billed.out + moved,
+        back: billed.back + longer,
+        // New prices with an earlier “Applies from”, published after the bill.
+        repriced: {
+          at: agreed - 3 * DAY,
+          prices: Object.fromEntries(
+            Object.entries(FOUR).map(([unit, price]) => [unit, price * factor]),
+          ),
+        },
+      };
+      const again = review(corrected, corrected.back + DAY, prior);
+      assert.ok(again.status === 'due');
+      const now = again.quote.lines[0]!;
+      assert.equal(
+        Number(now.entitlementCents),
+        cents,
+        'a corrected hand-over charged the billed time at other prices',
+      );
+      assert.equal(now.differenceCents, String(cents - 100000));
+      assert.equal(again.quote.pricedAt, first.pricedAt);
+      const stored = JSON.parse(
+        JSON.stringify(again.quote),
+      ) as typeof again.quote;
+      assert.equal(
+        replayBillingQuote(stored).resultDigest,
+        again.quote.resultDigest,
+      );
+      // Nothing billed: the prices of the corrected day.
+      const fresh = atOnce(corrected);
+      assert.equal(Number(fresh.lines[0]!.entitlementCents), cents * factor);
+      // Without the pin it names, the evidence is refused.
+      assert.throws(
+        () =>
+          review(corrected, corrected.back + DAY, {
+            ...prior,
+            pins: prior.pins.map((pin) => ({
+              ...pin,
+              opening: new Date(agreed - DAY).toISOString(),
+            })),
+          }),
+        /Billed prices require their pinned billing terms/u,
+      );
+    }
+  assert.throws(
+    () =>
+      review({ ...billed, eachPeriod: true }, billed.back + DAY, {
+        ...prior,
+        cents: 0n,
+      }),
+    /Only a continuous pricing window keeps billed prices/u,
+  );
 });
 
 test('one price keeps its plan and its months, and older plans their reader', () => {

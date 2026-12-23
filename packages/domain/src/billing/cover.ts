@@ -407,22 +407,23 @@ function order(a: Reach, b: Reach) {
     if (a.counts[i] !== b.counts[i]) return b.counts[i]! - a.counts[i]!;
   return 0;
 }
-/** How much further one of two ways must stand to stop the other, when hours
- * and months are offered: a started hour is a smaller part of a day of 25
- * hours than of 24, so a lead of a few minutes can be lost again. */
-const hourLead = integer(hourMs / 10);
-/** The most started hours a cheapest cover needs: as many as cost a day are
- * replaced by one day, taken where the first of them is missed, which is the
- * better order too, so the best cover never has them. Not used when they
- * nearly fill a day, which on a clock change has 23 hours. */
+/** The most started hours a cheapest cover needs. As many as cost a day are
+ * replaced by one day at the end, which reaches as far and is the better
+ * order too, so the best cover never has them. Only while they fit in the
+ * shortest day of the time: dearer days are for the search itself. */
 function mostHours(
+  segments: readonly Segment[],
   component: TimeComponent,
   values: Readonly<Record<string, string>>,
 ) {
   const { hour, day } = component.rates;
   if (!hour || !day) return Infinity;
   const [price, whole] = [decimal(values[hour]!), decimal(values[day]!)];
-  for (let count = 1; count <= 22; count++)
+  const shortest = segments
+    .map((s) => s.dayLength)
+    .reduce((a, b) => a.min(b))
+    .over(integer(hourMs));
+  for (let count = 1; integer(count).compare(shortest) <= 0; count++)
     if (price.times(integer(count)).compare(whole) >= 0) return count - 1;
   return Infinity;
 }
@@ -431,10 +432,10 @@ function mostHours(
  * walks the charged days forward. Of two ways to stand on the same charged
  * day, the one that is further and costs no more can take the same blocks as
  * the other and ends no earlier: hours, days and weeks keep their order, and
- * so do months, whose length is that of the day they begin on. Only a started
- * hour can part the two at midnight; the further one then takes it after the
- * month, which `hourLead` makes room for. So only the ways that are further
- * or cheaper go on.
+ * so do months, whose length is that of the day they begin on. So only the
+ * ways that are further or cheaper go on. All the hours of a way
+ * (`mostHours`) fit in one day, so none of them carries it over midnight and
+ * into a month of another length.
  */
 export function continuousCover(
   segments: readonly Segment[],
@@ -463,22 +464,15 @@ export function continuousCover(
   const sameOnly =
     hours &&
     offers.some((o) => prorates(component, o.period, o === offers.at(-1)));
-  const hourMost = sameOnly ? Infinity : mostHours(component, values);
-  // Hours that cost less than days all the time need no room: the way that
-  // would be missed is at most one such hour cheaper, for a few minutes of
-  // return times, and keeping it would outgrow the step limit in two years.
-  const lead =
-    component.rates.month && Number.isFinite(hourMost) ? hourLead : zero;
+  const hourMost = sameOnly ? Infinity : mostHours(segments, component, values);
   days.set(0, [start]);
   const last = months.dayAt(end);
   let finished: Reach | null = null;
   for (let day = 0; day <= last; day++) {
-    for (;;) {
-      const open = days.get(day);
-      if (!open?.length) break;
-      // The nearest cursor first: a started hour can stay within the day.
-      const at = open.reduce((a, b) => (b.pos.compare(a.pos) < 0 ? b : a));
-      open.splice(open.indexOf(at), 1);
+    // Further ways cost more, nearest first: a started hour can stay within
+    // the day and joins those still open.
+    const open = days.get(day) ?? [];
+    for (let at = open.shift(); at; at = open.shift()) {
       if (--budget.remaining < 0)
         throw new Error('Billing cover state limit exceeded');
       for (const offer of offers) {
@@ -497,19 +491,23 @@ export function continuousCover(
         onWay?.(next.pos, total);
         const finishes = next.pos.compare(end) === 0;
         const to = finishes ? -1 : months.dayAt(next.pos);
-        const others = days.get(to) ?? [];
-        // Far enough ahead of this way, or on the same place.
-        const ahead = others.length ? next.pos.plus(lead) : zero;
-        const ends = (o: Reach) =>
-          (!sameOnly && o.pos.compare(ahead) >= 0) ||
-          o.pos.compare(next.pos) === 0;
+        let others = days.get(to);
+        if (!others) days.set(to, (others = []));
+        // The nearest way that is as far or further: the cheapest of those.
+        let k = 0;
+        for (let high = others.length; k < high;) {
+          const middle = (k + high) >> 1;
+          if (others[middle]!.pos.compare(next.pos) < 0) k = middle + 1;
+          else high = middle;
+        }
+        const same = others[k]?.pos.compare(next.pos) === 0;
+        const ahead = finishes
+          ? finished
+          : sameOnly && !same
+            ? null
+            : others[k];
         // Most ways are dearer than one already found: no way is made of them.
-        if (
-          finishes
-            ? finished && finished.price.compare(total) < 0
-            : others.some((o) => o.price.compare(total) < 0 && ends(o))
-        )
-          continue;
+        if (ahead && ahead.price.compare(total) < 0) continue;
         const counts = [...at.counts];
         counts[offer.i] = counts[offer.i]! + 1;
         const reach: Reach = {
@@ -520,21 +518,15 @@ export function continuousCover(
           block: { period: offer.period, covered: next.fraction, price },
           from: at,
         };
+        if (ahead && order(ahead, reach) <= 0) continue;
         if (finishes) {
-          if (!finished || order(reach, finished) < 0) finished = reach;
+          finished = reach;
           continue;
         }
-        if (others.some((o) => order(o, reach) <= 0 && ends(o))) continue;
-        const behind = next.pos.minus(lead);
-        days.set(to, [
-          ...others.filter(
-            (o) =>
-              order(o, reach) < 0 ||
-              ((sameOnly || o.pos.compare(behind) > 0) &&
-                o.pos.compare(next.pos) !== 0),
-          ),
-          reach,
-        ]);
+        let first = k;
+        while (!sameOnly && first && order(others[first - 1]!, reach) >= 0)
+          first--;
+        others.splice(first, k - first + (same ? 1 : 0), reach);
       }
     }
     days.delete(day);

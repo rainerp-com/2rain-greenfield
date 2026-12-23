@@ -1,7 +1,7 @@
 # APPROVAL-FORM-2 — an approval of a move goes live by clicking
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51171528792
 Lane 2026-12-22, `packet/APPROVAL-FORM-2`, holding APPROVAL-FORM-1, OWNER-REPAIR-1, BATCH-253 (`3fe4ec9f6`) and older-controls-254. Design: `designs/APPROVAL-ADMIT-1.md`, section 4, slices 1 to 3. Critical: migrations 0235 and 0236 (numbers of BATCH-254).
 
 ## Review round 1 (`reviews/APPROVAL-FORM-2.md` and `-1.md`, both ACCEPT with fixes)

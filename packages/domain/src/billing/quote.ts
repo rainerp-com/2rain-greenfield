@@ -558,6 +558,14 @@ function calculate(
         ? continuousWindow(term, end, serviceEnd)
         : [];
   const windows = windowsThrough(through);
+  // The prices of the window: those of its opening, or those that already
+  // billed a part of it, also when a correction moved the opening since.
+  if (e.pricedAt && plan.pricingWindow !== 'serviceTerm')
+    throw new Error('Only a continuous pricing window keeps billed prices');
+  const pricedAt = term && (e.pricedAt ? instant(e.pricedAt) : term.start);
+  if (e.pricedAt && !termPins.has(instant(e.pricedAt)))
+    throw new Error('Billed prices require their pinned billing terms');
+  const windowTerms = (at: number) => terms(pricedAt ?? at);
   const countedFrom: RatedWindow['from'] = term
     ? {
         at: iso(term.start),
@@ -888,7 +896,7 @@ function calculate(
       for (const w of timeWindows) {
         const segments = timeline(rating, w.day, w.next, active);
         if (!segments.length) continue;
-        const t = terms(w.start).table,
+        const t = windowTerms(w.start).table,
           values = t.values;
         const lengths = term
           ? continuousMonths(term, w.next, active)
@@ -945,7 +953,7 @@ function calculate(
         if (enrollmentFloor === null) {
           enrollmentFloor = cap ? floor.min(cap) : floor;
           floorKept = keep;
-          opening = w.start;
+          opening = pricedAt ?? w.start;
         }
         const gross =
           c.minimumScope === 'perPricingWindow'
@@ -1261,7 +1269,9 @@ function calculate(
           });
           continue;
         }
-        const t = terms(o.start).table;
+        const t = (basis.kind === 'perCycle' ? terms : windowTerms)(
+          o.start,
+        ).table;
         // Beside readings, the allowance accrues with billed time over the
         // whole period (ruling 2026-11-28): a cycle clipped at the return
         // keeps the floor billed past it, and held time earns its hours. The
@@ -1385,6 +1395,7 @@ function calculate(
     inputDigest: digest({ plan, evidence: e }),
     resultDigest: digest(result),
     ...(ratedWindows.length && { timeWindows: ratedWindows }),
+    ...(pricedAt !== null && { pricedAt: iso(pricedAt) }),
   };
 }
 function prorate(ms: number, o: Occurrence, policy: 'none' | 'activeCoverage') {

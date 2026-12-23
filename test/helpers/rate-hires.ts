@@ -26,8 +26,10 @@ import {
   type PriceRuleChoice,
   type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
+import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { previewPosting } from './billing-drafts-world.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 
 type Row = Record<string, unknown>;
@@ -49,6 +51,8 @@ export interface HireRule {
   readonly rule: string;
   readonly units: readonly TimePriceUnit[];
   readonly prices: readonly string[];
+  /** Month by month from the agreed start, whatever the other rules are. */
+  readonly eachPeriod?: boolean;
 }
 /** Billed for its agreed time, times the units it states. */
 export const UNITS = { local: 'custom_unit_orders', tools: '' } as const;
@@ -160,7 +164,7 @@ async function openHires(
         name: type.rule,
         unit: type.units[0]!,
         also: type.units.slice(1),
-        eachPeriod,
+        eachPeriod: type.eachPeriod ?? eachPeriod,
         schedule: type.schedule,
         currency: 'CAD',
         customer: `${NS}relation.${type.local}_customer`,
@@ -492,6 +496,98 @@ async function openHires(
       };
       /** Elapsed time since the agreed start, on the test's clock. */
       const elapsed = (ms: number) => clock(instant(starts) + ms);
+      /**
+       * The recorded use corrected by so much, by the booking kernel's own
+       * functions: the form that makes these record types offers no action
+       * for it, so no page can be asked.
+       */
+      const correct = async (moved: { start?: number; end?: number }) => {
+        await clock(Date.now());
+        await pool.query(
+          `DO $$ DECLARE prior platform.booking_commitments; fact platform.booking_commitments;
+             ev platform.booking_use_revisions; seen platform.booking_receipts; i platform.trust_action_invocations; at_time timestamptz := now(); BEGIN
+             SELECT f.* INTO STRICT prior FROM platform.booking_commitments f
+               JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.record_id='${recordId}';
+             SELECT b.* INTO STRICT seen FROM platform.booking_receipts b JOIN platform.booking_history h USING (tenant_id,environment_id,receipt_id)
+               WHERE h.booking_id=prior.booking_id AND h.revision=prior.revision;
+             SELECT * INTO STRICT i FROM platform.trust_action_invocations v WHERE v.invocation_id=seen.receipt_id;
+             UPDATE platform.booking_commitments SET revision=revision+1 WHERE booking_id=prior.booking_id RETURNING * INTO STRICT fact;
+             FOR ev IN SELECT * FROM north_star_internal.booking_current_evidence(prior) WHERE evidence_kind IN ('use','assignment') LOOP
+               ev.effective_start := ev.effective_start + interval '${String(moved.start ?? 0)} milliseconds';
+               ev.effective_end := ev.effective_end + interval '${String(moved.end ?? 0)} milliseconds';
+               PERFORM north_star_internal.booking_write_evidence(fact,ev,at_time); END LOOP;
+             PERFORM north_star_internal.booking_record_change(prior,fact,seen.release_id,jsonb_build_object(
+                 'executionPrincipal',jsonb_build_object('kind',i.execution_principal_kind,'principalId',i.execution_principal_id),
+                 'subject',jsonb_build_object('kind',i.subject_principal_kind,'principalId',i.subject_principal_id),
+                 'initiatingHumanId',i.initiating_human_id,'approvingHumanId',i.approving_human_id,'cause',i.causation_id,
+                 'requestId',i.request_id,'channel',i.channel,'policyVersion',i.policy_version),seen.operation_id,
+               gen_random_uuid(),seen.input,'corrected',at_time,at_time); END $$`,
+        );
+      };
+      /** The invoice this hire was last billed on. */
+      const invoice = async () =>
+        (
+          await pool.query<{ id: string }>(
+            `SELECT document_id::text AS id FROM platform.billing_charge_sets
+              WHERE service_record=$1 AND document_id IS NOT NULL ORDER BY created_at DESC LIMIT 1`,
+            [recordId],
+          )
+        ).rows[0]!.id;
+      const issue = async () => {
+        const id = await invoice();
+        const total = (await lines()).reduce((all, l) => all + +l.cents, 0);
+        // The company's business day, never the UTC date.
+        const { tenantId, environmentId } = app.runtime.identity;
+        const today = (
+          await pool.query<{ day: string }>(
+            'SELECT north_star_internal.business_day($1,$2,$3,now())::text AS day',
+            [tenantId, environmentId, COMPANY],
+          )
+        ).rows[0]!.day;
+        const dated = await world.invoke('custom_hire_invoice_update', {
+          recordId: id,
+          expectedRevision: (await world.read('custom_hire_invoice', id))
+            .revision,
+          patch: {
+            [`${NS}field.custom_hire_invoice_document_date`]: today,
+          },
+        });
+        assert.equal(dated.outcome, 'succeeded', JSON.stringify(dated));
+        const drafted = await Promise.all(
+          (await lines()).map(({ line }) =>
+            world.read('custom_hire_invoice_lines', line),
+          ),
+        );
+        const issued = await world.invoke('custom_hire_invoice_action_issue', {
+          recordId: id,
+          expectedRevision: dated.readBack!.revision,
+          arguments: {
+            total: (total / 100).toFixed(2).replace(/\.?0+$/u, ''),
+            postingDigest: (
+              await previewPosting(
+                pool,
+                world,
+                'custom_hire_invoice_action_issue',
+                id,
+              )
+            ).postingDigest,
+            lineSetDigest: openItemLineSetDigest(
+              drafted.map(({ recordId, revision }) => ({ recordId, revision })),
+            ),
+          },
+        });
+        assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
+      };
+      const voidInvoice = async () => {
+        const id = await invoice();
+        const done = await world.invoke('custom_hire_invoice_action_void', {
+          recordId: id,
+          expectedRevision: (await world.read('custom_hire_invoice', id))
+            .revision,
+          arguments: {},
+        });
+        assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+      };
       return {
         recordId,
         get,
@@ -503,6 +599,9 @@ async function openHires(
         generate,
         lines,
         reasons,
+        correct,
+        issue,
+        voidInvoice,
       };
     };
     type Hire = Awaited<ReturnType<typeof hire>>;
@@ -510,6 +609,7 @@ async function openHires(
       on: Hire,
       amounts: readonly string[],
       kind?: 'own',
+      from = '2026-01-01',
     ) => {
       const form = controls(
         await on.get(true),
@@ -521,7 +621,7 @@ async function openHires(
         ...Object.fromEntries(
           amounts.map((amount, k) => [`priceAmount${String(k)}`, amount]),
         ),
-        priceFrom: '2026-01-01',
+        priceFrom: from,
       });
     };
     const tables = async () =>

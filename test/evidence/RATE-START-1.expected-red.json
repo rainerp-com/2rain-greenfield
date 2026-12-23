@@ -36,6 +36,11 @@
           "file": "test/unit/rate-start.test.ts",
           "name": "the one stretch combines with minimums, a cap, pauses, other combinations and allowances",
           "expected": "Minimum duration exceeds the pricing window"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "a corrected hand-over keeps the prices that were billed, whatever was published since",
+          "expected": "Missing expected exception"
         }
       ]
     },
@@ -190,6 +195,60 @@
           "file": "test/unit/rate-start.test.ts",
           "name": "the one stretch combines with minimums, a cap, pauses, other combinations and allowances",
           "expected": "100000 !== 40000"
+        },
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "a corrected hand-over keeps the prices that were billed, whatever was published since",
+          "expected": "147500 !== 140000"
+        }
+      ]
+    },
+    {
+      "name": "rs1-moved-start-picks-new-prices",
+      "claim": "Time that is billed keeps the prices of its bill when the hand-over is corrected (silent harm: ten minutes' correction drafts 1,000.00 more for three weeks already billed, at prices published since).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "term && (e.pricedAt ? instant(e.pricedAt) : term.start)",
+      "replacement": "term && (e.pricedAt === '' ? instant(e.pricedAt) : term.start)",
+      "test": {
+        "files": ["test/unit/rate-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-start.test.ts",
+          "name": "a corrected hand-over keeps the prices that were billed, whatever was published since",
+          "expected": "a corrected hand-over charged the billed time at other prices"
+        }
+      ]
+    },
+    {
+      "name": "rs1-billed-prices-not-kept",
+      "claim": "Generate charges keeps with each drafted time line which prices it was charged at, and the next review reads it (silent harm: the page asks for billed time again at new prices).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  return pricedAt ? { ...current, pricedAt } : current;",
+      "replacement": "  return pricedAt === '' ? { ...current, pricedAt } : current;",
+      "test": {
+        "files": ["test/postgres/rate-start-corrections.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-start-corrections.test.ts",
+          "name": "issued, then handed over ten minutes later: nothing more",
+          "expected": "asks for the billed time again at the new prices"
+        },
+        {
+          "file": "test/postgres/rate-start-corrections.test.ts",
+          "name": "issued, then handed over ten minutes earlier: nothing more",
+          "expected": "asks for the billed time again at the new prices"
+        },
+        {
+          "file": "test/postgres/rate-start-corrections.test.ts",
+          "name": "more time after the correction is charged at the prices that were billed",
+          "expected": "not charged at the prices of the bill before it"
+        },
+        {
+          "file": "test/postgres/rate-start-corrections.test.ts",
+          "name": "lower prices since, and a hand-over days later: still nothing to credit",
+          "expected": "that needs a credit"
         }
       ]
     }

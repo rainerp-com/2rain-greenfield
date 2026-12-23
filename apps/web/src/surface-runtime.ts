@@ -583,6 +583,7 @@ export interface RatePriceGateway {
     readonly assignmentOperationId: string;
     readonly termsFieldId: string;
     readonly slots: readonly { readonly id: string; readonly label: string }[];
+    readonly reaches: string | null;
   }[];
   published(
     view: RuntimeViewContract.RequestRuntimeView,
@@ -9122,11 +9123,11 @@ async function ratePricePanel(
         }`
       : '';
     sections.push(
-      `<section data-price-rule><h3>${escapeHtml(plan.planId)}</h3>${history}${everyone}${customer}${ownForms}</section>`,
+      `<section data-price-rule><h3>${escapeHtml(plan.planId)}</h3>${history}${plan.reaches && published?.length ? `<p data-price-reach>${escapeHtml(plan.reaches)}</p>` : ''}${everyone}${customer}${ownForms}</section>`,
     );
   }
   return (
-    '<section class="panel" aria-label="Prices"><h2>Prices</h2><p>These prices are used for every record of this type in this company, not only this one. A customer can have their own price or a price list instead. A published price is never changed. Publish a new one to follow it.</p><p>“Applies from” is compared with the day the billed time opens, not with each day in it. Time that opened before that day keeps the earlier price until its next pricing period opens: each month, unless the rule says otherwise. A once-only price goes by the start or end it is charged at.</p>' +
+    '<section class="panel" aria-label="Prices"><h2>Prices</h2><p>These prices are used for every record of this type in this company, not only this one. A customer can have their own price or a price list instead. A published price is never changed. Publish a new one to follow it.</p><p>“Applies from” is compared with the day the billed time opens, not with each day in it. Under its prices each rule says when a new one reaches time that is already charged. A once-only price goes by the start or end it is charged at.</p>' +
     sections.join('') +
     '</section>'
   );
@@ -9135,6 +9136,9 @@ async function ratePricePanel(
 const UNREAD_CUSTOMER_PRICES =
   'The prices for this record’s customer could not be read, or you may not see them.';
 
+/** When a published price reaches time that is already charged. */
+const reachWords = (plan: Pick<RatePricePlan, 'reaches'>) =>
+  plan.reaches ? ` ${plan.reaches}` : '';
 const priceNotes = (row: { readonly notes?: readonly string[] }) =>
   (row.notes ?? []).map((note) => ` ${note}`).join('');
 
@@ -9143,11 +9147,12 @@ const priceNotes = (row: { readonly notes?: readonly string[] }) =>
  * published from a later day takes over on that day, which is said too.
  */
 const basePriceReview = (
-  planId: string,
+  plan: Pick<RatePricePlan, 'planId' | 'reaches'>,
   row: RatePriceRow | null,
   published: readonly RatePriceRow[] | null,
 ) => {
   if (!row) return null;
+  const { planId } = plan;
   // Latest first, so the last later day is the next one, and the first row
   // of that day is the one in force.
   const day = published?.filter((other) => other.from > row.from).at(-1)?.from;
@@ -9158,7 +9163,7 @@ const basePriceReview = (
       ? ''
       : ' The prices already published could not be read, so one of them may take over on a later day.';
   return {
-    summary: `Publish ${row.prices.join(', ')} for ${planId}, from ${row.from}?${then} It is used for every record of this type in this company. It cannot be changed afterwards, only followed by a new price. Issued charges stay as they are.${priceNotes(row)}`,
+    summary: `Publish ${row.prices.join(', ')} for ${planId}, from ${row.from}?${then} It is used for every record of this type in this company. It cannot be changed afterwards, only followed by a new price.${reachWords(plan)} Issued charges stay as they are.${priceNotes(row)}`,
     columns: ['Price rule', 'Price', 'Applies from'],
     rows: [[planId, row.prices.join(', '), row.from]],
   };
@@ -9176,6 +9181,7 @@ export function customerPriceReview(
   row: ReturnType<RatePriceGateway['storedScoped']>,
   own: CustomerRatePrices,
   stored: unknown,
+  reaches: string | null = null,
 ) {
   if (
     !row ||
@@ -9188,8 +9194,7 @@ export function customerPriceReview(
   const price = row.prices.join(', ');
   const list = `price list ${row.list ?? ''}`;
   const { words: after, lastDay } = own.after(stored);
-  const always =
-    'It cannot be changed afterwards, only followed by a new one. Periods already charged keep their price.';
+  const always = `It cannot be changed afterwards, only followed by a new one.${reachWords({ reaches })} Periods already charged keep their price.`;
   const has = own.lists.includes(row.list ?? '');
   const summary =
     kind === 'own'
@@ -9363,6 +9368,7 @@ async function submitRatePrice(
               storedFor(kind, text),
               now,
               text,
+              plan.reaches,
             ),
             now,
           ) !== priceShown
@@ -9438,7 +9444,7 @@ async function submitRatePrice(
     const shown =
       kind === 'base'
         ? basePriceReview(
-            plan.planId,
+            plan,
             gateway.stored(view, route.get.queryId, plan.planId, stored),
             await gateway
               .published(view, route.get.queryId, plan.planId, company)
@@ -9450,6 +9456,7 @@ async function submitRatePrice(
             storedFor(kind, stored),
             own!,
             stored,
+            plan.reaches,
           );
     if (!shown) return stale();
     const input = { recordId, expectedRevision: record.revision };

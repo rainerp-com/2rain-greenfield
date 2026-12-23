@@ -14,6 +14,7 @@ import {
   billingEvidenceQuery,
   hasBillingMeterReadings,
   hasBillingRules,
+  hasBillingServiceTerm,
   hasBillingAdvanceTime,
   hasBillingAmountDiscount,
   hasBillingPricing,
@@ -184,6 +185,8 @@ export interface BillingPriorCoverage {
   readonly periodStart: string;
   readonly allocations: BillingQuoteEvidence['allocations'];
   readonly termPins: NonNullable<BillingQuoteEvidence['termPins']>;
+  /** RATE-START-1: the opening whose prices live time lines were charged at. */
+  readonly pricedAt?: string | undefined;
 }
 
 type ReadModelRequest = Parameters<SemanticQueryReadModelExecutor>[0];
@@ -485,6 +488,8 @@ async function reviewService(
       assignments,
       allocations: prior?.allocations ?? [],
       ...(prior?.termPins.length && { termPins: prior.termPins }),
+      ...(prior?.pricedAt &&
+        hasBillingServiceTerm(plan) && { pricedAt: prior.pricedAt }),
     });
     const target = definition.readModel?.resultFields.explanation;
     if (!target) throw new Error('Missing quote explanation binding');
