@@ -14,6 +14,8 @@ export interface StockNumberOnHand {
   readonly number: string;
   /** On hand here and not held; zero when it is here but kept. */
   readonly free: string;
+  /** The booking that keeps an asked number: "is booked for ... from ...". */
+  readonly booked?: string;
 }
 
 /** The first numbers free at a place, every asked one, and the true total. */
@@ -205,14 +207,19 @@ export function notFree(
   const free = new Map(
     onHand.rows.map((row) => [row.number, plainDecimal(row.free) ?? '0']),
   );
+  const booked = new Map(onHand.rows.map((row) => [row.number, row.booked]));
   for (const entry of entries) {
-    const left = free.get(canonicalStockTrackingNumber(entry.number));
+    const key = canonicalStockTrackingNumber(entry.number);
+    const left = free.get(key);
+    const why = booked.get(key);
     if (left === undefined)
       return `Number ${entry.number} is not on hand here.`;
+    if (left === '0' && why)
+      return `Number ${entry.number} ${why}, so it cannot be taken here.`;
     if (left === '0')
       return `Number ${entry.number} is here, but it is kept for something else.`;
     if (scaled18(entry.quantity) > scaled18(left))
-      return `Only ${left} of ${entry.number} can be taken here.`;
+      return `Only ${left} of ${entry.number} can be taken here.${why ? ` Some of it ${why}.` : ''}`;
   }
   return null;
 }

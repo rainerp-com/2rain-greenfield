@@ -14,6 +14,7 @@ import {
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import { LISTED_STOCK_NUMBERS } from '../../canonical-model/src/stock-numbers.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
+import { bookedNumbersRead } from './booked-stock-read.js';
 import { storageOf } from './charge-so-far.js';
 import {
   canonicalNumber,
@@ -47,6 +48,8 @@ export interface StockNumberOnHand {
   readonly number: string;
   /** Zero for a number asked for by name that is here but kept for something. */
   readonly free: string;
+  /** What booking keeps it, of an asked number: "is booked for ... from ...". */
+  readonly booked?: string;
 }
 
 /** The first numbers free at a place, every asked one, and how many are free. */
@@ -118,6 +121,7 @@ export function stockNumbersRead(
   pool: Pool,
   queries: Pick<SemanticQueryGateway, 'invoke'>,
 ) {
+  const bookings = bookedNumbersRead(queries);
   const read = {
     /**
      * The lines of one record that take stock: how each line's item is
@@ -232,6 +236,25 @@ export function stockNumbersRead(
       const m = (name: string) =>
         q(fulfillmentColumn(movement, `inventory_movement_${name}`));
       const context = trustedContextForRequestRuntimeView(view);
+      // BOOKED-NUMBER-1: what the reader may see that a booking keeps here.
+      const booked = await bookings.at(
+        view,
+        where.company,
+        where.itemId,
+        where.locationId,
+      );
+      const asked = new Set(
+        (where.asked ?? []).map((number) =>
+          canonicalStockTrackingNumber(number),
+        ),
+      );
+      const keptFor = new Map<string, string>();
+      for (const held of booked)
+        if (asked.has(held.number) && !keptFor.has(held.number))
+          keptFor.set(
+            held.number,
+            await bookings.words(view, where.company, held),
+          );
       return moduleRead(pool, view, async (client) => {
         const { rows } = await client.query<{ number: string; held: string }>(
           `SELECT ${m('tracking_number')} AS number, sum(${m('quantity_delta')})::text AS held
@@ -304,12 +327,10 @@ export function stockNumbersRead(
               );
           }
         }
+        for (const { number } of booked)
+          if (free.has(number))
+            free.set(number, free.get(number)! - fulfillmentQuantity('1'));
         const open = [...free].filter(([, quantity]) => quantity > 0n);
-        const asked = new Set(
-          (where.asked ?? []).map((number) =>
-            canonicalStockTrackingNumber(number),
-          ),
-        );
         const listed = open.slice(0, LISTED_STOCK_NUMBERS);
         const shown = new Set(listed.map(([number]) => number));
         return {
@@ -322,6 +343,7 @@ export function stockNumbersRead(
           ].map(([number, quantity]) => ({
             number,
             free: fulfillmentDecimal(quantity > 0n ? quantity : 0n),
+            ...(keptFor.has(number) && { booked: keptFor.get(number)! }),
           })),
         };
       });

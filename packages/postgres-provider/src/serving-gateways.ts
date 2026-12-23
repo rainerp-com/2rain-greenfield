@@ -35,6 +35,7 @@ import {
   TIME_ENTRIES_READ_CAPABILITY,
   WORK_LOG_READ_CAPABILITY,
 } from '@north-star/canonical-model';
+import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
@@ -954,7 +955,9 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     // The release is routed first, outside the invocation's turn: a sibling
     // read may be loading it, and the turn must not wait on that load.
     const gateway = await this.#gateway(args[0]);
-    return withoutReadSnapshot(() => gateway.invoke(...args));
+    return withoutReadSnapshot(() =>
+      this.#naming(args[0], gateway.invoke(...args)),
+    );
   }
 
   /** CREDIT-PART-1: several confirmed operations, routed as one. */
@@ -962,7 +965,25 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['invokeTogether']>
   ): ReturnType<SemanticOperationGateway['invokeTogether']> {
     const gateway = await this.#gateway(args[0]);
-    return withoutReadSnapshot(() => gateway.invokeTogether(...args));
+    return withoutReadSnapshot(() =>
+      this.#naming(args[0], gateway.invokeTogether(...args)),
+    );
+  }
+
+  /** BOOKED-NUMBER-1: a booked number's refusal says which booking keeps it. */
+  async #naming<T>(view: unknown, pressed: Promise<T>): Promise<T> {
+    try {
+      return await pressed;
+    } catch (error) {
+      const releaseId = viewReleaseId(view);
+      throw releaseId
+        ? await namingBookedNumber(
+            (await routed(this.#route(releaseId))).queryGateway,
+            view as RequestRuntimeView,
+            error,
+          )
+        : error;
+    }
   }
 
   async #gateway(view: unknown): Promise<SemanticOperationGateway> {

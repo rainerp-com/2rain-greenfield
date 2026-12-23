@@ -9,7 +9,7 @@
  * database, in one read however many units there are.
  *
  * It decides nothing: the database refuses the movement itself
- * (`booking_stock_keep`, migration 0242).
+ * (`booking_stock_keep`, migration 0246).
  */
 import { BOOKING_AVAILABILITY_BINDING } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -41,6 +41,8 @@ import { isStockAvailabilityBinding } from './fulfillment-read-model.js';
 const MOST_PLACES = 50;
 /** Units one page names; the others are counted beside them. */
 const MOST_NAMES = 100;
+/** Shown in a sentence with a fixed limit, whatever the record is called. */
+const LONGEST_NAME = 60;
 const DAY = 86_400_000;
 
 const unavailable = (): never => {
@@ -53,7 +55,17 @@ const isDenied = (error: unknown): boolean =>
 const queryOf = (entityId: string, verb: 'get' | 'list') =>
   `${entityId.replace(':entity.', ':query.')}_${verb}`;
 
-/** `booking_stock_shown` (0242): totals of one type in one company. */
+const HeldNumber = z.object({
+  /** In its canonical form, as movements store it. */
+  number: z.string().min(1),
+  recordId: z.uuid(),
+  out: z.boolean(),
+  /** Since when, in the wall time of the calendar it was booked in. */
+  from: z.string().optional(),
+  /** The booked-for record, only for a person who may read its type. */
+  work: z.object({ entityId: z.string(), recordId: z.uuid() }).optional(),
+});
+/** `booking_stock_shown` (0242, 0246): totals of one type in one company. */
 const Held = z.object({
   stock: z.object({
     places: z.array(
@@ -62,6 +74,7 @@ const Held = z.object({
         locationId: z.uuid(),
         count: z.int().positive(),
         units: z.array(z.object({ recordId: z.uuid(), out: z.boolean() })),
+        numbers: z.array(HeldNumber).optional(),
       }),
     ),
     uncounted: z.array(
@@ -138,6 +151,158 @@ function balancesOf(view: RequestRuntimeView, ns: string) {
   };
 }
 
+/** One record, or the first page of a list, of one company, as this person. */
+function readsOf(
+  queries: Pick<SemanticQueryGateway, 'invoke'>,
+  view: RequestRuntimeView,
+  company: string,
+) {
+  const scoped = (queryId: string): Record<string, ImmutableJsonValue> => {
+    const scope = registeredSemanticQueryFromPinnedView(
+      view,
+      queryId,
+    )?.legalEntityScope;
+    if (!scope) return {};
+    return {
+      [scope.operand.parameterId]:
+        scope.cardinality === 'exactlyOne' ? company : [company],
+    };
+  };
+  const one = async (
+    queryId: string,
+    recordId: string,
+    more: Record<string, ImmutableJsonValue> = {},
+  ): Promise<SemanticRecordDto> => {
+    const read = await queries.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: { ...scoped(queryId), recordId, ...more },
+    });
+    return read.outcome === 'exact' && read.records.length === 1
+      ? read.records[0]!
+      : unavailable();
+  };
+  /** The first page of a list; `whole` refuses one that has a second. */
+  const list = async (
+    queryId: string,
+    whole: boolean,
+    fields?: readonly { fieldId: string; value: string }[],
+  ) => {
+    const read = requireSharedListResult<SemanticRecordDto>(
+      await queries.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId,
+        arguments: {
+          ...scoped(queryId),
+          includeArchived: false,
+          list: {
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            cursor: null,
+            matchMode: 'substring',
+            pageSize: 100,
+            search: '',
+            sort: [],
+            relationLabels: [],
+            ...(fields && { fieldFilters: fields }),
+          },
+        },
+      }),
+    );
+    const { fieldFilters, hasMore } = read.listCoverage;
+    // A narrowing the read did not apply would count another item's stock.
+    if (
+      (whole && hasMore) ||
+      fields?.some(
+        (asked) =>
+          !fieldFilters?.some(
+            (applied) =>
+              applied.fieldId === asked.fieldId &&
+              applied.value === asked.value,
+          ),
+      )
+    )
+      return unavailable();
+    return read.records;
+  };
+  return { one, list };
+}
+
+/** What bookings hold of one type in one company, or null when it has no unit. */
+async function heldOf(
+  { one, list }: ReturnType<typeof readsOf>,
+  view: RequestRuntimeView,
+  entityId: string,
+  now: number,
+) {
+  // Any one unit of the company: the answer's totals cover them all.
+  const [unit] = await list(queryOf(entityId, 'list'), false);
+  if (!unit) return null;
+  const { queryId, metric } = availabilityOf(view, entityId);
+  const answer = await one(queryId, unit.recordId, {
+    availability: {
+      from: new Date(now).toISOString(),
+      until: new Date(now + DAY).toISOString(),
+    },
+  });
+  return Held.parse(answer.values[metric]).stock;
+}
+
+/** BOOKED-NUMBER-1: a booked unit's own lot or serial number at a place. */
+export type BookedNumber = z.infer<typeof HeldNumber>;
+
+/**
+ * The booked numbers of one item at one place, and the words for the booking
+ * that keeps one, all through this person's own reads. None when they may not
+ * read bookings: the database then refuses the movement itself.
+ */
+export function bookedNumbersRead(
+  queries: Pick<SemanticQueryGateway, 'invoke'>,
+  clock: () => number = Date.now,
+) {
+  return {
+    async at(
+      view: RequestRuntimeView,
+      company: string,
+      itemId: string,
+      locationId: string,
+    ): Promise<readonly BookedNumber[]> {
+      const reads = readsOf(queries, view, company);
+      const found: BookedNumber[] = [];
+      for (const entityId of unitTypes(view).keys())
+        try {
+          const stock = await heldOf(reads, view, entityId, clock());
+          for (const place of stock?.places ?? [])
+            if (place.itemId === itemId && place.locationId === locationId)
+              found.push(...(place.numbers ?? []));
+        } catch (error) {
+          if (!isDenied(error)) throw error;
+        }
+      return found;
+    },
+    /** "is booked for Visit 12 from 2026-12-23 09:00". */
+    async words(
+      view: RequestRuntimeView,
+      company: string,
+      { out, from, work }: BookedNumber,
+    ): Promise<string> {
+      const record =
+        work &&
+        (await readsOf(queries, view, company)
+          .one(queryOf(work.entityId, 'get'), work.recordId)
+          .catch(() => null));
+      const field = work?.entityId.replace(':entity.', ':field.');
+      const name = String(
+        record?.values[`${field!}_name`] ??
+          record?.values[`${field!}_number`] ??
+          '',
+      ).trim();
+      return `is ${out ? 'out on a booking' : 'booked'} for ${
+        name.slice(0, LONGEST_NAME) || 'a record you may not see'
+      }${from ? ` from ${from}` : ''}`;
+    },
+  };
+}
+
 export function bookedStockRead(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
   clock: () => number = Date.now,
@@ -163,74 +328,8 @@ export function bookedStockRead(
     itemId: string | null,
     types: ReadonlyMap<string, string>,
   ): Promise<BookedStock> {
-    const scoped = (queryId: string): Record<string, ImmutableJsonValue> => {
-      const scope = registeredSemanticQueryFromPinnedView(
-        view,
-        queryId,
-      )?.legalEntityScope;
-      if (!scope) return {};
-      return {
-        [scope.operand.parameterId]:
-          scope.cardinality === 'exactlyOne' ? company : [company],
-      };
-    };
-    const one = async (
-      queryId: string,
-      recordId: string,
-      more: Record<string, ImmutableJsonValue> = {},
-    ): Promise<SemanticRecordDto> => {
-      const read = await queries.invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId,
-        arguments: { ...scoped(queryId), recordId, ...more },
-      });
-      return read.outcome === 'exact' && read.records.length === 1
-        ? read.records[0]!
-        : unavailable();
-    };
-    /** The first page of a list; `whole` refuses one that has a second. */
-    const list = async (
-      queryId: string,
-      whole: boolean,
-      fields?: readonly { fieldId: string; value: string }[],
-    ) => {
-      const read = requireSharedListResult<SemanticRecordDto>(
-        await queries.invoke(view, {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId,
-          arguments: {
-            ...scoped(queryId),
-            includeArchived: false,
-            list: {
-              schemaVersion: SHARED_LIST_QUERY_VERSION,
-              cursor: null,
-              matchMode: 'substring',
-              pageSize: 100,
-              search: '',
-              sort: [],
-              relationLabels: [],
-              ...(fields && { fieldFilters: fields }),
-            },
-          },
-        }),
-      );
-      const { fieldFilters, hasMore } = read.listCoverage;
-      // A narrowing the read did not apply would count another item's stock.
-      if (
-        (whole && hasMore) ||
-        fields?.some(
-          (asked) =>
-            !fieldFilters?.some(
-              (applied) =>
-                applied.fieldId === asked.fieldId &&
-                applied.value === asked.value,
-            ),
-        )
-      )
-        return unavailable();
-      return read.records;
-    };
-
+    const reads = readsOf(queries, view, company);
+    const { one, list } = reads;
     type Unit = { entityId: string; recordId: string; out: boolean };
     const places = new Map<
       string,
@@ -238,17 +337,8 @@ export function bookedStockRead(
     >();
     const uncounted = { count: 0, units: [] as Unit[] };
     for (const entityId of types.keys()) {
-      // Any one unit of the company: the answer's totals cover them all.
-      const [unit] = await list(queryOf(entityId, 'list'), false);
-      if (!unit) continue;
-      const { queryId, metric } = availabilityOf(view, entityId);
-      const answer = await one(queryId, unit.recordId, {
-        availability: {
-          from: new Date(clock()).toISOString(),
-          until: new Date(clock() + DAY).toISOString(),
-        },
-      });
-      const { stock } = Held.parse(answer.values[metric]);
+      const stock = await heldOf(reads, view, entityId, clock());
+      if (!stock) continue;
       for (const held of stock.places) {
         if (itemId !== null && held.itemId !== itemId) continue;
         const key = `${held.itemId}/${held.locationId}`;
