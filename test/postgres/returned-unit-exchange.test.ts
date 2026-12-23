@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 
 import { NS } from '../agent/agent-world.js';
-import { booked, holds } from '../helpers/booking-edges-exchange.js';
+import { bookedOut, booked, holds } from '../helpers/booking-edges-exchange.js';
 import {
   BOOKS,
   HIRES,
@@ -22,6 +22,7 @@ import { onPoolOfOne } from '../helpers/pool-of-one.js';
 import {
   CHECKS,
   LABELS,
+  linkOf,
   withChecks,
 } from '../helpers/returned-unit-exchange.js';
 
@@ -82,6 +83,12 @@ for (const type of HIRES)
       [await now(first), await now(second)],
       [[check], [hire.id]],
     );
+    // One hire has it in two ways, by the exchange and by the hand-over; the
+    // one that came back is nobody's by a booking.
+    assert.deepEqual(
+      [await bookedOut(w, first), await bookedOut(w, second)],
+      [[], [hire.id]],
+    );
     assert.match(
       (await said(w.move(UNIT, first, 'checked'))) ?? 'free',
       new RegExp(`${LABELS[type]} Hire ${code} still holds it`, 'u'),
@@ -100,6 +107,20 @@ for (const type of HIRES)
     const last = (await w.confirm(type, 'end', reviewed)).opened!.recordId;
     assert.equal(await w.state(UNIT, second), 'awaiting_check');
     assert.deepEqual(await now(second), [last]);
+    // Each unit that came back has one check in the database, not two.
+    assert.deepEqual(
+      (await checksOf(w, type, `Hire ${code}`))
+        .map((row) => row.recordId)
+        .sort(),
+      [check, last].sort(),
+    );
+    assert.deepEqual(
+      [
+        await linkOf(w, CHECK, check, 'loader'),
+        await linkOf(w, CHECK, last, 'loader'),
+      ],
+      [first, second],
+    );
     // It counts only while the check's own link names that very unit.
     assert.match(
       (await said(w.move(UNIT, second, 'checked'))) ?? 'free',
