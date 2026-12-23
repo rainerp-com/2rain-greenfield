@@ -131,6 +131,12 @@ import {
   type SlotExchangeTarget,
 } from '../../../packages/customization/src/booking-slot-exchange.js';
 import {
+  draftSlotPause,
+  slotPauseSentence,
+  slotPauseStopSentence,
+  type SlotPauseTarget,
+} from '../../../packages/customization/src/booking-slot-pause.js';
+import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogMessage,
@@ -322,6 +328,7 @@ interface CustomizationTargets {
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
   readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
   readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
+  readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -1572,6 +1579,24 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.downTimeAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotPause((await loadTargets()).bookingSlotDownTime ?? [], {
+                action:
+                  submission.downTimeAction === 'stopDownTime'
+                    ? 'stopDownTime'
+                    : 'recordDownTime',
+                slotId: String(submission.slotId ?? ''),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -2561,6 +2586,7 @@ function overviewGroups(
         bookingSlotStockForms(targets.bookingSlotStock ?? []),
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
+        bookingSlotPauseForms(targets.bookingSlotDownTime ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourceStatusForms(targets.bookingRules?.blocks ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
@@ -4260,6 +4286,10 @@ function describe(patch: PatchSummary): string {
         return choices.exchange
           ? 'The booked record can be exchanged for another'
           : 'The booked record can no longer be exchanged';
+      if (choices && 'downTime' in choices)
+        return choices.downTime
+          ? 'Time the booked record did not work can be recorded, and is not charged'
+          : 'Time the booked record did not work can no longer be recorded';
       return choices && 'stock' in choices
         ? choices.stock
           ? 'Hand over and Return move stock'
@@ -7331,6 +7361,31 @@ function bookingSlotExchangeForms(
             slotExchangeSentence(t),
             'Review exchange',
           );
+    })
+    .join('');
+}
+
+/** PAUSE-RENT-1: whether it is recorded when a role's booked record is down. */
+function bookingSlotPauseForms(targets: readonly SlotPauseTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      if (!t.recorded && t.problem)
+        return `<fieldset class="panel"><legend>Down time of ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const [action, legend, words, button] = t.recorded
+        ? ([
+            'stopDownTime',
+            `Stop recording down time of ${name}`,
+            slotPauseStopSentence(t),
+            'Review removal',
+          ] as const)
+        : ([
+            'recordDownTime',
+            `Down time of ${name}`,
+            slotPauseSentence(t),
+            'Review down time',
+          ] as const);
+      return `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="downTimeAction" value="${action}"><button>${button}</button></fieldset></form>`;
     })
     .join('');
 }

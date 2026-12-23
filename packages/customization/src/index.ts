@@ -127,6 +127,15 @@ export {
   type SlotExchangeTarget,
 } from './booking-slot-exchange.js';
 export {
+  SLOT_PAUSE_SENTENCES,
+  draftSlotPause,
+  slotPauseIds,
+  slotPauseRevision,
+  slotPauseSentence,
+  slotPauseTargets,
+  type SlotPauseTarget,
+} from './booking-slot-pause.js';
+export {
   BOOKING_SLOT_REFUSALS,
   availabilityIds,
   bookableResourceTargets,

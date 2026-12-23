@@ -13,6 +13,11 @@
  * - T6: plain sentences for booking refusals; marked rows return the Task to
  *   its entry step keeping the inputs.
  */
+import {
+  exchangeWhileDown,
+  pauseNotice,
+  pauseValue,
+} from './booking-pauses.js';
 import { stateLabelFromId } from './linked-step-review.js';
 import {
   offsetLabel,
@@ -29,6 +34,7 @@ import {
   BookingIntervalValue,
   ResourceAvailabilityAnswer,
   type BookingExchange,
+  type BookingPauses,
   type LiveBooking,
   type ResourceAvailability,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
@@ -75,6 +81,8 @@ export type LiveBookings =
       readonly titles: ReadonlyMap<string, string>;
       /** UNIT-EXCHANGE-1: its bookings that were exchanged, live or over. */
       readonly exchanged?: readonly BookingExchange[];
+      /** PAUSE-RENT-1: by role that records them, when it did not work. */
+      readonly pauses?: ReadonlyMap<string, BookingPauses>;
     }
   | { readonly status: 'unavailable'; readonly cause: BookingReadCause };
 
@@ -290,6 +298,9 @@ export async function loadLiveBookings(
       slots: live,
       titles,
       ...(answer.exchanged && { exchanged: answer.exchanged }),
+      ...(answer.pauses && {
+        pauses: new Map(answer.pauses.map((one) => [one.slotId, one])),
+      }),
     };
   } catch (error) {
     return { status: 'unavailable', cause: bookingReadCause(error) };
@@ -468,6 +479,14 @@ export function bookingValue(
 ): string | number | null {
   if (!bookings || bookings.status !== 'ready')
     throw new Error('The bookings read is unavailable.');
+  switch (field) {
+    case 'pauseState':
+    case 'pausedBookingId':
+    case 'pausedRevision':
+    case 'lastPauseId':
+    case 'lastPauseRevision':
+      return pauseValue(bookings.pauses?.get(slotId), field);
+  }
   const booking = bookings.slots.get(slotId);
   if (field === 'state')
     return booking ? (booking.groupId ? 'group' : booking.state) : null;
@@ -766,8 +785,13 @@ export async function exchangeReview(
   });
   const operationId = action.steps[0]?.operation.targetId;
   if ('refusal' in words || !operationId) return words;
+  // PAUSE-RENT-1: a booking that is marked as down stays so.
+  const down = out
+    ? exchangeWhileDown(bookings.pauses?.get(slotId), bookings.zone)
+    : [];
   const stage = await stageOf(operationId, booking.bookingId, other);
-  if (!stage) return words;
+  if (!stage)
+    return down.length ? { ...words, lines: [...words.lines, ...down] } : words;
   const said = exchangeStageWords(
     stage,
     bookings.titles.get(booking.bookingId) ?? 'The first one',
@@ -779,7 +803,7 @@ export async function exchangeReview(
   return 'refusal' in said
     ? said
     : {
-        lines: [...words.lines, said.line],
+        lines: [...words.lines, ...down, said.line],
         ...(stage.warnings ? { warnings: stage.warnings } : {}),
       };
 }
@@ -1007,13 +1031,20 @@ export function bookingNotices(
   owner: string,
   /** BOOKING-EDGES-1: reads a value of the page's own record. */
   value: (fieldId: string) => unknown = () => null,
+  now = Date.now(),
 ): readonly { readonly kind: string; readonly sentence: string }[] {
   if (!usesBookingValues(composition)) return [];
   if (!bookings || bookings.status !== 'ready') {
     const cause = bookings?.cause ?? 'failed';
     return [{ kind: cause, sentence: bookingReadSentence(cause, owner) }];
   }
-  return [...bookings.slots.values()].flatMap((b) => {
+  // PAUSE-RENT-1: when it did not work, also after it came back.
+  const down = [...(bookings.pauses ?? [])].flatMap(([slotId, of]) => {
+    const said = pauseNotice(of, bookings.zone, now);
+    const role = slotBinding(view, slotId)?.roleLabel ?? 'This role';
+    return said ? [{ kind: 'downTime', sentence: `${role}: ${said}` }] : [];
+  });
+  const others = [...bookings.slots.values()].flatMap((b) => {
     const role = slotBinding(view, b.slotId)?.roleLabel ?? 'This role';
     if (b.groupId)
       return [
@@ -1043,6 +1074,7 @@ export function bookingNotices(
       },
     ];
   });
+  return [...others, ...down];
 }
 
 // ---- BOOKING-EDGES-1 (N3): the hours the record itself says ----
@@ -1301,6 +1333,7 @@ export interface StepBooking {
   readonly bindingVersion?: string;
   readonly kind?: string;
   readonly operation?: string;
+  readonly corrects?: string;
 }
 export function firstStepBooking(
   view: RequestRuntimeView,
@@ -1317,7 +1350,7 @@ export function firstStepBooking(
  * carries the note a late record needs. */
 export interface StatableMove {
   readonly stepId: string;
-  readonly operation: 'start' | 'return' | 'swap';
+  readonly operation: 'start' | 'return' | 'swap' | 'pause' | 'resume';
   readonly noteInputId: string;
 }
 /**
@@ -1342,6 +1375,9 @@ export function statableMove(
     booking.kind !== 'class' &&
     (booking.operation === 'start' ||
       booking.operation === 'return' ||
+      // PAUSE-RENT-1: when it stopped working, and when it worked again.
+      booking.operation === 'pause' ||
+      booking.operation === 'resume' ||
       (booking.operation === 'swap' && state === 'inUse')) &&
     note?.source === 'input' &&
     !bound('effectiveAt')
@@ -1416,8 +1452,14 @@ export function whenWords(
     start: 'Handed over',
     return: 'Came back',
     swap: 'Exchanged',
+    pause: 'Down',
+    resume: 'Works again',
   }[operation];
   if (!instant || !zone) return `${verb} at the moment this is confirmed.`;
+  return `${verb} ${momentWords(instant, zone)}.`;
+}
+/** "on Tuesday 5 May 2026 at 09:00 (America/Denver)", from the instant. */
+export function momentWords(instant: string, zone: string): string {
   const at = zoned(instant, zone);
   const day = new Intl.DateTimeFormat('en-GB', {
     timeZone: zone,
@@ -1434,7 +1476,7 @@ export function whenWords(
     const one = resolveTypedEntry(civil, zone, o);
     return one.status === 'resolved' && one.instant === instant;
   });
-  return `${verb} on ${day} at ${at.slice(11)}${which === undefined ? '' : ` ${offsetLabel(which)}`} (${zone}).`;
+  return `on ${day} at ${at.slice(11)}${which === undefined ? '' : ` ${offsetLabel(which)}`} (${zone})`;
 }
 
 /** How a reviewed interval reads: both wall times, offsets when chosen, the zone by name. */

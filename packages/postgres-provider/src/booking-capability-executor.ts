@@ -94,7 +94,7 @@ const callKeys = {
   start: evidenceArgs,
   return: [...evidenceArgs, 'returnedQuantity'],
   swap: [...evidenceArgs, 'replacementResourceId'],
-  pause: [...evidenceArgs, 'pauseReason'],
+  pause: [...evidenceArgs, 'pauseReason', 'until'],
   resume: evidenceArgs,
   noShow: ['bookingId', 'bookingRevision', 'reason'],
   changeQuantity: ['bookingId', 'bookingRevision', 'quantity'],

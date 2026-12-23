@@ -43,6 +43,10 @@ import {
   isRequiredLink,
   resolveEngineRoleSource,
 } from '../../../canonical-model/src/engine-role-source.js';
+import {
+  pausesUnseenBy,
+  recordsPauses,
+} from '../../../canonical-model/src/billing-pauses.js';
 import { canonicalZone } from '../../../canonical-model/src/date-time-field.js';
 import {
   otherCurrency,
@@ -594,6 +598,14 @@ export function bindRatePlan(
         }
       : { kind: 'agreedInterval' },
   };
+  // PAUSE-RENT-1: a type that records down time is not billed past it.
+  if (
+    recordsPauses(work, patch.billedType) &&
+    pausesUnseenBy(work, patch.billedType).includes(patch.plan.id)
+  )
+    return invalid(
+      `A ${billedLabel} records when its booked record did not work, and that time is not charged. This rule would charge it by the agreed dates or in advance. Bill it from the hand-over to the return.`,
+    );
   const requirements = rows(work, 'capabilityRequirements');
   const require = (capabilityId: string, effects: string[]) => {
     if (!requirements.some((c) => c.capabilityId === capabilityId))

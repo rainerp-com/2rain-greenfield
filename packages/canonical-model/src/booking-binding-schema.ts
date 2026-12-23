@@ -144,6 +144,9 @@ const fulfilment = commitment.extend({
    * (UNIT-EXCHANGE-1). The declared stock operation (documentStock/v6) that
    * moves the unit's stock in the same transaction, under its own permission. */
   stock: z.strictObject({ operationId: id }).optional(),
+  /** PAUSE-RENT-1: on `correctActuals` only. It takes back a pause and nothing
+   * else, so a role whose units are stock may have it too. */
+  corrects: z.literal('pause').optional(),
 });
 const kit = commitment.extend({
   bindingVersion: z.literal('booking.kit/v1'),
@@ -325,6 +328,23 @@ const bookingExchange = z.object({
   uses: z.array(z.object({ ...use, resourceId: z.string().nullable() })),
 });
 export type BookingExchange = z.infer<typeof bookingExchange>;
+/** PAUSE-RENT-1: the pauses of the booking of one role, in order. */
+const bookingPauses = z.object({
+  slotId: z.string(),
+  bookingId: z.string(),
+  revision: z.number().int().positive(),
+  state: z.enum(['inUse', 'returned']),
+  times: z.array(
+    z.object({
+      id: z.string(),
+      revision: z.number().int().positive(),
+      start: z.string(),
+      end: z.string().nullable(),
+      reason: z.string(),
+    }),
+  ),
+});
+export type BookingPauses = z.infer<typeof bookingPauses>;
 /** The same from a unit's side, beside its availability (0254). */
 export const UnitExchangesAnswer = z.object({
   zone: z.string().nullable().optional(),
@@ -351,6 +371,9 @@ export const BookingOwnerLiveSchema = z.object({
   bookings: z.array(liveBooking),
   /** Only when a booking of this record was exchanged, live or over. */
   exchanged: z.array(bookingExchange).optional(),
+  /** PAUSE-RENT-1: by role that records them, the booking that is out or came
+   * back last, with its pauses. Absent when no role of this record does. */
+  pauses: z.array(bookingPauses).optional(),
 });
 
 /** BOOKING-SLOT-UI T1: the interval value a Task input binds whole. */

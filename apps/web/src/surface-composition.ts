@@ -157,6 +157,7 @@ import {
   usesBookingValues,
   WHEN_AT,
   WHEN_OFFSET,
+  momentWords,
   whenWords,
 } from './booking-task.js';
 import {
@@ -164,6 +165,13 @@ import {
   unitExchangeNote,
   type ExchangeNote,
 } from './booking-exchanges.js';
+import {
+  isPauseTask,
+  pauseProblem,
+  pauseReviewLines,
+  UNTIL_AT,
+  UNTIL_OFFSET,
+} from './booking-pauses.js';
 import {
   moveRefusalOf,
   validationRefusalForOperation,
@@ -3899,7 +3907,14 @@ interface TaskSession {
     readonly exchange?: readonly string[];
     /** BOOKING-TIMES-1: the one instant the booking and its stock take, and
      * the words it was confirmed in. */
-    readonly when?: { readonly instant: string | null; readonly words: string };
+    readonly when?: {
+      readonly instant: string | null;
+      readonly words: string;
+      /** PAUSE-RENT-1: until when it did not work, when that was stated. */
+      readonly until?: string;
+    };
+    /** PAUSE-RENT-1: what an entry of down time does, as it was shown. */
+    readonly downTime?: readonly string[];
     /** The rows the plan includes, in order, with their canonical values. */
     readonly rows: readonly string[];
     readonly rowInputs: Readonly<
@@ -3914,6 +3929,8 @@ interface TaskSession {
   } | null;
   /** BOOKING-TIMES-1: when it happened, as typed. */
   when?: { readonly at: string; readonly offset: string };
+  /** PAUSE-RENT-1: the same for until when it did not work. */
+  until?: { readonly at: string; readonly offset: string };
   receipt: string | null;
   /** PRICED-SUPPLY-1: what the Task's presses returned as they committed. */
   presses?: ImmutableJsonValue[];
@@ -5520,7 +5537,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -5577,6 +5594,16 @@ async function submitTaskStage(
     actionBookingState(current.data.bookings, current.action),
   );
   let whenProblem = '';
+  let untilProblem = '';
+  /** PAUSE-RENT-1: the pauses this Task is about, as the page read them. */
+  const pausesOf = () => {
+    const slot = isPauseTask(current.action)
+      ? actionBookingSlot(current.action)
+      : null;
+    return slot && current.data.bookings?.status === 'ready'
+      ? current.data.bookings.pauses?.get(slot)
+      : undefined;
+  };
   /** The unit a booking sentence names: the booking's, or the one chosen. */
   const bookingUnitWords = (slot: string) => {
     // An exchange is refused because of the other unit, so it is named.
@@ -5877,6 +5904,7 @@ async function submitTaskStage(
         collected[input.inputId] = read.entries[0]?.number ?? '';
     }
     let statedAt: string | null = null;
+    let statedUntil: string | null = null;
     if (move) {
       const typed = (name: string) => (submission[name] ?? '').trim();
       current.when = { at: typed(WHEN_AT), offset: typed(WHEN_OFFSET) };
@@ -5887,6 +5915,27 @@ async function submitTaskStage(
       );
       if (outcome.kind === 'value') statedAt = outcome.instant;
       else if (outcome.kind === 'problem') whenProblem = outcome.problem;
+      if (move.operation === 'pause') {
+        current.until = { at: typed(UNTIL_AT), offset: typed(UNTIL_OFFSET) };
+        const until = resolveWhen(
+          current.until.at,
+          current.until.offset,
+          bookingZone(current.data),
+        );
+        if (until.kind === 'value') statedUntil = until.instant;
+        else if (until.kind === 'problem') untilProblem = until.problem;
+        if (!whenProblem && !untilProblem) {
+          const problem = pauseProblem(
+            pausesOf(),
+            statedAt,
+            statedUntil,
+            bookingZone(current.data),
+            Date.now(),
+          );
+          if (problem?.at === 'from') whenProblem = problem.sentence;
+          else if (problem) untilProblem = problem.sentence;
+        }
+      }
       // Said before the engine does: a time already past needs its note.
       if (
         statedAt &&
@@ -5998,7 +6047,13 @@ async function submitTaskStage(
       if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
     const inputs = Object.freeze(collected);
     const referenceLabels: Record<string, string> = { ...inputs };
-    if (fieldErrors.size || rowErrors.size || rowsError || whenProblem)
+    if (
+      fieldErrors.size ||
+      rowErrors.size ||
+      rowsError ||
+      whenProblem ||
+      untilProblem
+    )
       error = 'Complete the required inputs.';
     try {
       for (const input of current.action.inputs.filter(
@@ -6363,12 +6418,25 @@ async function submitTaskStage(
           ? {
               when: {
                 instant: statedAt,
-                words: whenWords(
+                words: `${whenWords(
                   move.operation,
                   statedAt,
                   bookingZone(current.data),
-                ),
+                )}${statedUntil ? ` Works again ${momentWords(statedUntil, bookingZone(current.data) ?? 'UTC')}.` : ''}`,
+                ...(statedUntil && { until: statedUntil }),
               },
+            }
+          : {}),
+        ...(isPauseTask(current.action)
+          ? {
+              downTime: pauseReviewLines(
+                firstStepBooking(view, current.action)?.operation,
+                firstStepBooking(view, current.action)?.corrects,
+                pausesOf(),
+                { from: statedAt, until: statedUntil },
+                bookingZone(current.data),
+                Date.now(),
+              ),
             }
           : {}),
         presentation,
@@ -6560,6 +6628,12 @@ async function submitTaskStage(
         object.arguments = {
           ...(object.arguments as Record<string, ImmutableJsonValue>),
           effectiveAt: statedAt,
+        };
+      const until = current.prepared?.when?.until;
+      if (until && move?.stepId === step.stepId)
+        object.arguments = {
+          ...(object.arguments as Record<string, ImmutableJsonValue>),
+          until,
         };
       const quantities = takeQuantities(current.action, values);
       if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;
@@ -7314,6 +7388,17 @@ async function submitTaskStage(
           whenProblem,
           focus(whenProblem),
         ),
+        ...(move.operation === 'pause'
+          ? [
+              renderWhenInput(
+                'until',
+                current.until ?? { at: '', offset: '' },
+                bookingZone(current.data),
+                untilProblem,
+                focus(untilProblem),
+              ),
+            ]
+          : []),
       );
     // A multi-row Task's rows: one line each, its figures for context and an
     // input for each value asked per row, named with the line it belongs to.
@@ -7402,7 +7487,7 @@ function referenceOptions(
 
 /** BOOKING-TIMES-1: one optional time, the zone named under it. */
 function renderWhenInput(
-  operation: 'start' | 'return' | 'swap',
+  operation: 'start' | 'return' | 'swap' | 'pause' | 'resume' | 'until',
   typed: { readonly at: string; readonly offset: string },
   zone: string | null,
   problem: string,
@@ -7412,16 +7497,23 @@ function renderWhenInput(
     start: 'When it was handed over',
     return: 'When it came back',
     swap: 'When they were exchanged',
+    pause: 'Since when it did not work',
+    resume: 'When it worked again',
+    until: 'Until when it did not work',
   }[operation];
-  const errorId = `${WHEN_AT}-error`;
+  const until = operation === 'until';
+  const [atName, offsetName] = until
+    ? [UNTIL_AT, UNTIL_OFFSET]
+    : [WHEN_AT, WHEN_OFFSET];
+  const errorId = `${atName}-error`;
   const offsets = repeatedOffsets(typed.at, zone);
   const invalid = problem
     ? ` aria-invalid="true" aria-describedby="${errorId}"${focus ? ' data-task-initial-focus autofocus' : ''}`
     : '';
   const which = offsets.length
-    ? `<label class="field">Which ${h(typed.at.slice(11, 16))}?<select name="${WHEN_OFFSET}" required><option value="">Choose the offset</option>${offsets.map((o) => `<option value="${String(o)}"${typed.offset === String(o) ? ' selected' : ''}>${h(offsetLabel(o))}</option>`).join('')}</select></label>`
+    ? `<label class="field">Which ${h(typed.at.slice(11, 16))}?<select name="${offsetName}" required><option value="">Choose the offset</option>${offsets.map((o) => `<option value="${String(o)}"${typed.offset === String(o) ? ' selected' : ''}>${h(offsetLabel(o))}</option>`).join('')}</select></label>`
     : '';
-  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${WHEN_AT}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">Leave this empty if it happens now.${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''} An earlier time needs a note.</small></div>`;
+  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${atName}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">${until ? 'Leave this empty if it still does not work.' : `Leave this empty if it happens now.${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''} An earlier time needs a note.`}</small></div>`;
 }
 
 /** T1's control. */
