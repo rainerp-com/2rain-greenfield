@@ -258,3 +258,6 @@ ORDER: code and tests of points 1 to 5 in ONE push, `fix(BATCH-261): the red of 
 
 ## BATCH 262: GREEN-TAG-1 has finished at 3d7da4140
 Since f5dab30ea only its record, the shard lists and test files changed, no program code. Merge it before your record, and pack the shards again. Then look at 261's fifth point (the robot guard on every column that records a person): does any table of 0263 to 0268 need the same?
+
+## BATCH 261, point 6 (goes with points 1 to 5)
+The control `invoice-words-corrected-is-not-touched` (run 51383232355) also "failed for a different reason than the one declared", in "INVOICE-WORDS-1: another quantity and the next period in one press: the list quotes the words that went". It may belong to the same change of titles and texts as `bc9-list-writes-over-a-person`. Read the log, correct the declaration to the message the mutation really gives, or the test if the message is a crash. About 56 controls of that run are still waiting: look once more before your push.
