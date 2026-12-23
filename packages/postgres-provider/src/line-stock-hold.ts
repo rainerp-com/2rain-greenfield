@@ -768,6 +768,14 @@ function identitiesOf(
   );
 }
 
+/** The one place a hold takes the stock identity locks: all of them at once. */
+async function takeIdentities(
+  client: PoolClient,
+  identities: readonly ScopedStockIdentityV1[],
+): Promise<void> {
+  if (identities.length) await acquireStockIdentityLocks(client, identities);
+}
+
 async function lockIdentities(
   client: PoolClient,
   scope: Scope,
@@ -775,7 +783,7 @@ async function lockIdentities(
   lines: readonly HoldLine[],
 ): Promise<void> {
   const identities = identitiesOf(scope, company, lines);
-  if (identities.length) await acquireStockIdentityLocks(client, identities);
+  await takeIdentities(client, identities);
 }
 
 /**
@@ -914,7 +922,7 @@ export async function lineStockHoldIdentities(
       }
     }
   }
-  if (identities.length) await acquireStockIdentityLocks(client, identities);
+  await takeIdentities(client, identities);
 }
 
 /**
@@ -962,7 +970,7 @@ async function lockHeld(
   scope: Scope,
 ): Promise<void> {
   const identities = await heldIdentities(client, target, by, id, scope);
-  if (identities.length) await acquireStockIdentityLocks(client, identities);
+  await takeIdentities(client, identities);
 }
 
 /**
