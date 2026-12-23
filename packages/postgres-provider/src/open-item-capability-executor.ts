@@ -1043,6 +1043,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             binding.bindingVersion === 'openItem.void/v1'
           ? binding.item.entityId
           : binding.source.entityId;
+    // Asked before the write opens: one request never holds two connections.
+    const told =
+      binding.bindingVersion === 'openItem.void/v1' && binding.item.credits
+        ? await readableRecordTypes(
+            request.view,
+            this.context.queryGateway,
+            prepared.company,
+            returnCreditBindings(request.view.projections).flatMap((b) =>
+              b.credit.credits.creditors.flatMap((c) => [
+                c.entityId,
+                c.lines.entityId,
+              ]),
+            ),
+          )
+        : new Set<string>();
     const trust = await new PostgresTrustService(
       this.context.pool,
     ).executeIdempotentAcceptedMutation<{
@@ -1148,6 +1163,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                       binding,
                       grant,
                       moves,
+                      told,
                     )
                   : await this.#unapply(
                       client,
@@ -3335,6 +3351,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     binding: Bound<'openItem.void/v1'>,
     grant: string,
     moves: ItemMove[],
+    /** The credit types this person may read, for a refusal that names one. */
+    told: ReadonlySet<string>,
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
@@ -3356,7 +3374,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         ...credited,
         creditVoidProblem,
       ))
-        if (problem !== null) return refused(problem);
+        if (problem !== null) return refused(sayFor([problem], told)[0]!.text);
     }
     // A voided item's supplied lines are released (their supplier bills that
     // coverage again on current evidence, BILLING-1 s3b), as the serving

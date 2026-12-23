@@ -2,7 +2,12 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
-import type { AmountCredit } from '../../canonical-model/src/taken-billing-words.js';
+import { decimalUnits } from '../../canonical-model/src/line-stock.js';
+import { openAmounts } from '../../canonical-model/src/return-credit.js';
+import {
+  plainDecimal,
+  type AmountCredit,
+} from '../../canonical-model/src/taken-billing-words.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -102,11 +107,68 @@ export const creditTypesOf = (operationPayload: unknown) =>
     ({ item }) => item.credits !== undefined,
   );
 
-/** One credit without a quantity, as `open_item_supplied_by_key_prefix` has it. */
-export interface UnmeasuredCredit {
+/** One live credit of a bill line, as `open_item_supplied_by_key_prefix` has it. */
+export interface ClaimCredit {
   readonly credit: string;
   readonly amountMinor: string;
+  /** Null: an amount whose goods nobody stated. */
+  readonly quantity: string | null;
+  /** When it was issued, as text that sorts. */
+  readonly at: string;
 }
+
+/** The claims of ONE record line as the lines of its bills, for the one rule
+ * about credits without a quantity (`loweredCredits`). */
+const billedLines = (claims: readonly CreditedRow[]) =>
+  claims.map(({ line_id, quantity, amount_minor, credits }) => ({
+    lineId: line_id,
+    invoiceId: '',
+    quantity: quantity === null ? null : decimalUnits(plainDecimal(quantity)),
+    cents: BigInt(amount_minor ?? '0'),
+    credits: credits.map((c) => ({
+      stored: c,
+      quantity:
+        c.quantity === null ? null : decimalUnits(plainDecimal(c.quantity)),
+      cents: BigInt(c.amountMinor),
+      issued: c.at,
+    })),
+  }));
+export interface CreditedRow {
+  readonly line_id: string;
+  readonly quantity: string | null;
+  readonly amount_minor: string | null;
+  readonly credits: readonly ClaimCredit[];
+}
+
+/**
+ * The amounts without a quantity on one bill line that are still open: `open`
+ * lowered no credit yet, `partly` lowered one and has the rest left. `claims`:
+ * every live claim on the same record line, because an amount counts for that.
+ */
+export function openCredits(
+  row: CreditedRow,
+  claims: readonly CreditedRow[],
+): {
+  readonly open: readonly ClaimCredit[];
+  readonly partly: readonly ClaimCredit[];
+} {
+  const here = openAmounts(billedLines(claims)).filter(({ credit }) =>
+    row.credits.includes(credit.stored),
+  );
+  return {
+    open: here.filter((c) => !c.used).map(({ credit }) => credit.stored),
+    partly: here
+      .filter((c) => c.used && c.left > 0n)
+      .map(({ credit, left }) => ({
+        ...credit.stored,
+        amountMinor: left.toString(),
+      })),
+  };
+}
+
+/** Those of them that name no quantity. */
+export const unmeasuredOf = ({ credits }: Pick<CreditedRow, 'credits'>) =>
+  credits.filter((c) => c.quantity === null);
 
 /**
  * The numbers of those credits, looked up only in the kinds of credit note in
@@ -117,7 +179,7 @@ export async function creditNumbers(
   storage: StorageTargetPayloadV1,
   types: readonly OpenItemIssueBinding[],
   scope: Scope,
-  credits: readonly UnmeasuredCredit[],
+  credits: readonly Pick<ClaimCredit, 'credit'>[],
 ): Promise<ReadonlyMap<string, string>> {
   const numbers = new Map<string, string>();
   if (!credits.length) return numbers;
@@ -187,7 +249,7 @@ export async function creditedBillLines(
 
 /** The credits of one bill line, in the words of `amountCreditSentence`. */
 export const amountsOf = (
-  credits: readonly UnmeasuredCredit[],
+  credits: readonly ClaimCredit[],
   numbers: ReadonlyMap<string, string>,
 ): readonly AmountCredit[] => {
   const sums = new Map<string, bigint>();

@@ -1003,8 +1003,8 @@
       "name": "taken-amount-credit-settled-first",
       "file": "packages/canonical-model/src/taken-billing-words.ts",
       "claim": "While a credit without a quantity stands on a bill line nobody is asked for more credit: with \"2 more\" the customer is credited twice for the same goods.",
-      "original": "  return credit.amounts.length\n",
-      "replacement": "  return !credit\n",
+      "original": "  if (credit.amounts.length)\n    return amountCreditSentence(",
+      "replacement": "  if (!credit)\n    return amountCreditSentence(",
       "test": {
         "files": [
           "test/postgres/bill-taken-credits.test.ts",

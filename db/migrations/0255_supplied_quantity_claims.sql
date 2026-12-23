@@ -316,8 +316,10 @@ DECLARE plan jsonb; over record; BEGIN
   RETURN plan || jsonb_build_object('postingDigest', encode(sha256(convert_to(plan::text, 'UTF8')), 'hex')); END $$;
 
 -- 0159's reader of a supplier's rows, now with the claim and what credits took
--- back of it ("credited_unmeasured": each live credit of the line without a
--- quantity, with its amount). PostgreSQL cannot
+-- back of it ("credits": each live credit of the line, the oldest first, with
+-- its quantity, null where none was given, its amount and when it was issued,
+-- so that one rule in the application says which of them lowered which).
+-- PostgreSQL cannot
 -- add result columns in place, so the function is replaced and 0159's one
 -- grant (EXECUTE, to the same role) is stated again.
 DROP FUNCTION platform.open_item_supplied_by_key_prefix(text, uuid, text);
@@ -325,16 +327,18 @@ CREATE FUNCTION platform.open_item_supplied_by_key_prefix(supplier text, company
 RETURNS TABLE(line_id uuid, item_id uuid, line_revision bigint, supply_key text, counterparty_id uuid, currency text,
   sources jsonb, header_fence jsonb, hold jsonb, declaration_digest text, earned_through date, issued boolean,
   released boolean, quantity_line_id uuid, origin_line_id uuid, quantity numeric, amount_minor bigint,
-  credited numeric, credited_minor bigint, credited_unmeasured jsonb)
+  credited numeric, credited_minor bigint, credits jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT s.line_id, s.item_id, s.line_revision, s.supply_key, s.counterparty_id, s.currency, s.sources, s.header_fence,
          s.hold, s.declaration_digest, s.earned_through, s.issued_at IS NOT NULL, s.released_at IS NOT NULL,
          s.quantity_line_id, s.origin_line_id, s.quantity, s.amount_minor,
-         north_star_internal.open_item_credited(s.line_id), c.amount_minor, c.unmeasured
+         north_star_internal.open_item_credited(s.line_id), c.amount_minor, c.credits
     FROM platform.open_item_supplied_lines s
     CROSS JOIN LATERAL (SELECT coalesce(sum(q.amount_minor) FILTER (WHERE q.quantity IS NOT NULL), 0)::bigint AS amount_minor,
-          coalesce(jsonb_agg(jsonb_build_object('credit', q.credit_id, 'amountMinor', q.amount_minor::text)
-            ORDER BY q.credited_at, q.credit_line_id) FILTER (WHERE q.quantity IS NULL), '[]') AS unmeasured
+          coalesce(jsonb_agg(jsonb_build_object('credit', q.credit_id, 'amountMinor', q.amount_minor::text,
+              'quantity', trim_scale(q.quantity)::text,
+              'at', to_char(q.credited_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US'))
+            ORDER BY q.credited_at, q.credit_line_id), '[]') AS credits
         FROM platform.open_item_credited_claims q
         WHERE (q.tenant_id, q.environment_id, q.line_id) = (s.tenant_id, s.environment_id, s.line_id) AND q.released_at IS NULL) c
     WHERE (s.tenant_id, s.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())

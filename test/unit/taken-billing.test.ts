@@ -895,6 +895,23 @@ test('a credit without a quantity is settled first; nobody is asked for more', (
     }),
     'CN-1 took back 10.00 and CN-2 took back 0.50 without saying how many. If they were for these goods, void them and give them again with the quantity 2. If they were only a price reduction, credit the 2 by quantity.',
   );
+  // Part of it lowered a credit already: the next one is lower by the rest.
+  const partly = { ...one, amounts: [] };
+  assert.equal(
+    billAdvice('CB-1', '1', {
+      ...partly,
+      partly: [{ number: 'CN-1', cents: 400n }],
+    }),
+    'Credit 1 more of it by quantity, less the 4.00 that CN-1 still gave back before, or void the credit first, then the bill.',
+    'more credit is asked for beside an amount that is not used up',
+  );
+  assert.equal(
+    billAdvice('CB-1', '1', {
+      ...partly,
+      partly: [{ number: null, cents: null }],
+    }),
+    'Credit 1 more of it by quantity, less what another credit note gave back before, or void the credit first, then the bill.',
+  );
   // No credit note here can name a quantity: only the void is left.
   assert.equal(
     billAdvice('CB-1', '2', { ...one, offered: false }),

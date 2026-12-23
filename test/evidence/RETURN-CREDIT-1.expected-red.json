@@ -281,7 +281,7 @@
       "name": "return-credit-voided-under-another",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "claim": "A credit without a quantity is not voided while another credit stands lowered by it.",
-      "original": "if (problem !== null) return refused(problem);",
+      "original": "if (problem !== null) return refused(sayFor([problem], told)[0]!.text);",
       "replacement": "if (problem !== null) continue;",
       "test": {
         "files": ["test/postgres/return-credit-money.test.ts"],
@@ -394,8 +394,8 @@
       "name": "return-credit-used-amount-on-billing",
       "file": "packages/canonical-model/src/return-credit.ts",
       "claim": "The billing page and press never ask to void an amount that lowered a credit already.",
-      "original": "    used.add(credit);\n",
-      "replacement": "",
+      "original": "used: used > 0n };",
+      "replacement": "used: false };",
       "test": {
         "files": ["test/postgres/return-credit-slips.test.ts"],
         "namePattern": "^what came back is credited on the bill of its own slip$"
@@ -441,6 +441,70 @@
           "file": "test/postgres/bill-taken-credits.test.ts",
           "name": "a refused press takes off a draft whose own goods came back",
           "expected": "came back, so no more of this line is billed yet"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-rest-dropped",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "What a bill cannot give back of its own goods is never dropped without a word: the page and the review name it before the yes.",
+      "original": "const cents = above0(min(one.cents, rest));",
+      "replacement": "const cents = 0n;",
+      "test": {
+        "files": ["test/postgres/return-credit-rest.test.ts"],
+        "namePattern": "^what a bill cannot give back is named, and an open amount is asked for first$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-rest.test.ts",
+          "name": "the rest is named before the yes, and given",
+          "expected": "the draft is too low and the page does not say so"
+        },
+        {
+          "file": "test/postgres/return-credit-rest.test.ts",
+          "name": "a bill that can give nothing more",
+          "expected": "nothing can be drafted on that bill"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-dates-forgotten",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "An amount given after a lower credit is still open: the billing press and page name it and never ask for more credit beside it.",
+      "original": "      if (at(amount.credit) >= at(one.credit)) continue;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/return-credit-rest.test.ts"],
+        "namePattern": "^what a bill cannot give back is named, and an open amount is asked for first$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-rest.test.ts",
+          "name": "the rest is named before the yes, and given",
+          "expected": "does not name the open amount"
+        },
+        {
+          "file": "test/postgres/return-credit-rest.test.ts",
+          "name": "an amount given after a lower credit is open",
+          "expected": "does not name the open amount"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-void-names-withheld",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "The refusal of a void tells number and amount of another credit only to a person who may read it.",
+      "original": "sayFor([problem], told)[0]!.text",
+      "replacement": "problem.text",
+      "test": {
+        "files": ["test/postgres/return-credit-rest.test.ts"],
+        "namePattern": "^what a bill cannot give back is named, and an open amount is asked for first$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-rest.test.ts",
+          "name": "a void names no credit that may not be read",
+          "expected": "This credit cannot be voided yet"
         }
       ]
     }

@@ -7,7 +7,7 @@
 /** What one credit note already takes back of one invoice line. */
 export interface LineCreditTaken {
   /** What it says came back; null on a credit that states only an amount: that
-   * is money, and settles no goods (`creditWithoutQuantityWords`). */
+   * is money, and settles no goods (`amountCreditSentence`). */
   readonly quantity: bigint | null;
   readonly cents: bigint;
   /** When it was issued, as text that sorts; empty for an open draft. */
@@ -56,6 +56,11 @@ export const partOfLine = (
   part: bigint,
 ) => upTo(cents, whole, before + part) - upTo(cents, whole, before);
 
+/** An open draft comes after everything that is issued. */
+const at = (credit: LineCreditTaken) => credit.issued || '~';
+const inOrder = (left: LineCreditTaken, right: LineCreditTaken) =>
+  at(left) < at(right) ? -1 : at(left) > at(right) ? 1 : 0;
+
 /** CN-2 is `lowered` by cents that CN-1 (`by`) had given back before it. */
 export interface LoweredCredit<Credit> {
   readonly lowered: Credit;
@@ -74,10 +79,6 @@ export function loweredCredits<Credit extends LineCreditTaken>(
     readonly credits: readonly Credit[];
   })[],
 ): readonly LoweredCredit<Credit>[] {
-  // An open draft comes after everything that is issued.
-  const at = (credit: Credit) => credit.issued || '~';
-  const inOrder = (left: Credit, right: Credit) =>
-    at(left) < at(right) ? -1 : at(left) > at(right) ? 1 : 0;
   const open = billed
     .flatMap((line) => line.credits.filter((c) => c.quantity === null))
     .sort(inOrder)
@@ -114,48 +115,135 @@ export function loweredCredits<Credit extends LineCreditTaken>(
   return found;
 }
 
-/** One bill line of a record's line, as the database adds up its credits. */
-export interface ClaimCredits {
-  readonly quantity: bigint;
+/**
+ * What each amount without a quantity still has that lowered no credit yet,
+ * the oldest first; `used` when some of it did. The one answer for the credit
+ * button, the billing button and the order's page: while something is left,
+ * nobody is asked for more credit as if it were not there.
+ */
+export function openAmounts<Credit extends LineCreditTaken>(
+  billed: Parameters<typeof loweredCredits<Credit>>[0],
+): readonly {
+  readonly credit: Credit;
+  readonly left: bigint;
+  readonly used: boolean;
+}[] {
+  const lowered = loweredCredits(billed);
+  return billed
+    .flatMap((line) => line.credits.filter((c) => c.quantity === null))
+    .sort(inOrder)
+    .map((credit) => {
+      const used = lowered
+        .filter((pair) => pair.by === credit)
+        .reduce((sum, pair) => sum + pair.cents, 0n);
+      return { credit, left: credit.cents - used, used: used > 0n };
+    });
+}
+
+/** A credit by quantity whose own bill line had too little left for it. */
+export interface UnplacedCredit<Credit> {
+  readonly credit: Credit;
+  readonly lineId: string;
+  /** Still owed to the customer: no credit has given it. */
   readonly cents: bigint;
-  /** What live credits took back by quantity, and for how much. */
-  readonly credited: bigint;
-  readonly creditedCents: bigint;
-  /** Live credits without a quantity, the oldest first. */
-  readonly amounts: readonly {
-    readonly credit: string;
+  /** What another bill line had given back of it before. */
+  readonly given: readonly { readonly by: Credit; readonly cents: bigint }[];
+  /** What stands on this bill line and was taken off goods of another. */
+  readonly because: readonly {
+    readonly by: Credit;
     readonly cents: bigint;
+    readonly lineId: string;
   }[];
+  /** The bill lines that can still give it, those of `because` first. */
+  readonly on: readonly { readonly lineId: string; readonly cents: bigint }[];
 }
 
 /**
- * BILL-TAKEN-1's own pages read sums, not single credits: which amounts
- * without a quantity were used up in the credits by quantity of the same
- * record's line. Nobody is told to void one of these and give it again.
+ * Which credits by quantity gave less than their goods were billed at because
+ * their bill line had no more: an amount that stands on it was taken off goods
+ * of another bill line. What a person kept back by hand is not told here, and
+ * neither is what an amount given since makes good.
  */
-export function usedAmounts(
-  claims: readonly ClaimCredits[],
-): ReadonlySet<string> {
-  const used = new Set<string>();
-  let short = claims.reduce(
-    (sum, claim) =>
-      claim.quantity > 0n
-        ? sum +
-          upTo(
-            claim.cents,
-            claim.quantity,
-            min(claim.credited, claim.quantity),
-          ) -
-          claim.creditedCents
-        : sum,
-    0n,
+export function unplacedCredits<Credit extends LineCreditTaken>(
+  billed: Parameters<typeof loweredCredits<Credit>>[0],
+): readonly UnplacedCredit<Credit>[] {
+  if (billed.some((line) => line.quantity === null || line.quantity <= 0n))
+    return [];
+  const pairs = loweredCredits(billed);
+  const lineOf = new Map(
+    billed.flatMap((line) =>
+      line.credits.map((c) => [c, line.lineId] as const),
+    ),
   );
-  for (const { credit, cents } of claims.flatMap((claim) => claim.amounts)) {
-    if (short <= 1n) break;
-    used.add(credit);
-    short -= cents;
-  }
-  return used;
+  const room = new Map<string, bigint>();
+  let missing = 0n;
+  const short = billed
+    .flatMap((line) => {
+      const whole = line.quantity!;
+      let [before, gave] = [0n, 0n];
+      const found = [...line.credits].sort(inOrder).flatMap((credit) => {
+        const left = above0(line.cents - gave);
+        gave += credit.cents;
+        if (credit.quantity === null || credit.quantity <= 0n) return [];
+        const upto = min(before + credit.quantity, whole);
+        const full =
+          upTo(line.cents, whole, upto) - upTo(line.cents, whole, before);
+        before = upto;
+        const own = pairs.filter((pair) => pair.lowered === credit);
+        const sum = (of: typeof own) => of.reduce((n, p) => n + p.cents, 0n);
+        const here = own.filter(({ by }) => lineOf.get(by) === line.lineId);
+        let over = above0(full - left - sum(here));
+        const given = own.flatMap((pair) => {
+          const cents = here.includes(pair) ? 0n : min(pair.cents, over);
+          over -= cents;
+          return cents > 0n ? [{ by: pair.by, cents }] : [];
+        });
+        const cents = above0(min(over, full - credit.cents - sum(own)));
+        return cents > 0n || given.length
+          ? [{ credit, lineId: line.lineId, cents, given }]
+          : [];
+      });
+      room.set(line.lineId, above0(line.cents - gave));
+      missing += upTo(line.cents, whole, before) - gave;
+      return found;
+    })
+    .sort((a, b) => inOrder(a.credit, b.credit));
+  // An amount given after such a credit makes it good.
+  const [first] = short;
+  const loose = openAmounts(billed)
+    .filter(({ credit }) => first && at(credit) > at(first.credit))
+    .reduce((sum, { left }) => sum + left, 0n);
+  let rest = min(missing, short.reduce((sum, s) => sum + s.cents, 0n) - loose);
+  return short
+    .reverse()
+    .map((one) => {
+      const cents = above0(min(one.cents, rest));
+      rest -= cents;
+      const because: { by: Credit; cents: bigint; lineId: string }[] = [];
+      for (const pair of pairs) {
+        const lineId = lineOf.get(pair.lowered)!;
+        if (lineOf.get(pair.by) !== one.lineId || lineId === one.lineId)
+          continue;
+        const had = because.find(
+          (b) => b.by === pair.by && b.lineId === lineId,
+        );
+        if (had) had.cents += pair.cents;
+        else because.push({ by: pair.by, cents: pair.cents, lineId });
+      }
+      let need = cents;
+      const on = [
+        ...new Set([...because.map((b) => b.lineId), ...room.keys()]),
+      ].flatMap((lineId) => {
+        const part = min(need, room.get(lineId)!);
+        if (part <= 0n) return [];
+        need -= part;
+        room.set(lineId, room.get(lineId)! - part);
+        return [{ lineId, cents: part }];
+      });
+      return { ...one, cents, because, on };
+    })
+    .filter((one) => one.cents > 0n || one.given.length > 0)
+    .reverse();
 }
 
 const min = (left: bigint, right: bigint) => (left < right ? left : right);
@@ -172,11 +260,12 @@ const above0 = (value: bigint) => (value > 0n ? value : 0n);
  * Money is counted for the record's line as if its invoices were one: what all
  * its credits took above what the credited goods were billed at (`open`) is
  * taken off once, first on the invoice it stands on, then on the next one
- * proposed. No invoice line gives more than it has left.
+ * proposed. No invoice line gives more than it has left; what none of those
+ * proposed can give is not dropped but told (`rest`).
  */
-export function returnedCredits(
+export function returnedCredits<Credit extends LineCreditTaken>(
   moved: { readonly returned: bigint; readonly out: bigint },
-  billed: readonly BilledLine[],
+  billed: Parameters<typeof loweredCredits<Credit>>[0],
 ):
   | { readonly status: 'unknown' }
   | {
@@ -190,6 +279,11 @@ export function returnedCredits(
       readonly taken: bigint;
       /** Taken above that: it lowers what is proposed, once. */
       readonly open: bigint;
+      /** Credits their own bill line could not give whole; `credit` is null
+       * for one that is proposed here. */
+      readonly rest: readonly (Omit<UnplacedCredit<Credit>, 'credit'> & {
+        readonly credit: Credit | null;
+      })[];
     } {
   if (billed.some((line) => line.quantity === null || line.quantity <= 0n))
     return { status: 'unknown' };
@@ -258,6 +352,21 @@ export function returnedCredits(
     part.cents += cents;
     over -= cents;
   }
+  // The same question as for issued credits, asked as if these stood already.
+  const proposed = new Map(
+    parts.flatMap(({ line, quantity, cents }) =>
+      quantity > 0n ? [[line.lineId, { quantity, cents } as Credit]] : [],
+    ),
+  );
+  const rest = unplacedCredits(
+    billed.map((line) => ({
+      ...line,
+      credits: line.credits.concat(proposed.get(line.lineId) ?? []),
+    })),
+  ).map((one) => ({
+    ...one,
+    credit: one.credit === proposed.get(one.lineId) ? null : one.credit,
+  }));
   return {
     status: 'known',
     due: parts.flatMap(({ line, quantity, cents, full }) =>
@@ -280,6 +389,7 @@ export function returnedCredits(
     worth: total('worth'),
     taken: total('taken'),
     open,
+    rest,
   };
 }
 

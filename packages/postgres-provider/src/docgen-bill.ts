@@ -33,8 +33,6 @@ import {
   type PressSentence,
 } from '../../runtime/src/press-notes.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
-import { decimalUnits } from '../../canonical-model/src/line-stock.js';
-import { usedAmounts } from '../../canonical-model/src/return-credit.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -57,7 +55,9 @@ import {
   draftWords,
   invoiceTypesOf,
   openDraftsOf,
-  type UnmeasuredCredit,
+  openCredits,
+  unmeasuredOf,
+  type ClaimCredit,
 } from './docgen-open-drafts.js';
 import {
   fulfillmentTable,
@@ -335,7 +335,7 @@ interface SuppliedRow {
   readonly credited: string;
   readonly credited_minor: string;
   /** The live credits of it that name no quantity: they free nothing. */
-  readonly credited_unmeasured: readonly UnmeasuredCredit[];
+  readonly credits: readonly ClaimCredit[];
 }
 
 /** What of a claim still counts as billed: less what was credited of it. */
@@ -714,7 +714,7 @@ export async function executeBill(
           `SELECT line_id::text, item_id::text, line_revision::text, supply_key, counterparty_id::text, currency,
                   sources, header_fence, hold, declaration_digest, issued, released,
                   quantity_line_id::text, quantity::text, amount_minor::text,
-                  credited::text, credited_minor::text, credited_unmeasured
+                  credited::text, credited_minor::text, credits
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3)`,
           [
             DOCGEN_CAPABILITY,
@@ -817,25 +817,8 @@ export async function executeBill(
         storage,
         toldCredits,
         tenantScope,
-        supplied.flatMap((row) => row.credited_unmeasured),
+        supplied.flatMap(unmeasuredOf),
       );
-      /** Amounts without a quantity that lowered a credit by quantity of the
-       * same source line already: nobody is told to void those. */
-      const usedCredits = (lineId: string) =>
-        usedAmounts(
-          supplied
-            .filter((row) => row.sources[0]?.recordId === lineId)
-            .map((row) => ({
-              quantity: decimalUnits(plainDecimal(row.quantity ?? '0')),
-              cents: BigInt(row.amount_minor ?? '0'),
-              credited: decimalUnits(plainDecimal(row.credited)),
-              creditedCents: BigInt(row.credited_minor),
-              amounts: row.credited_unmeasured.map((c) => ({
-                credit: c.credit,
-                cents: BigInt(c.amountMinor),
-              })),
-            })),
-        );
       /** Source line -> a claim on it that is more than its slip has out. */
       const cameBack = new Map<
         string,
@@ -846,8 +829,8 @@ export async function executeBill(
           credit: BillCredit;
         }
       >();
-      const toldCredit = ({ amounts }: BillCredit) =>
-        amounts.some((c) => c.number !== null)
+      const toldCredit = ({ amounts, partly = [] }: BillCredit) =>
+        [...amounts, ...partly].some((c) => c.number !== null)
           ? [...toldBill, ...toldCredits.flatMap(draftReads)]
           : toldBill;
       /** Every live claim on a source line: issued, or on a live draft. */
@@ -1069,20 +1052,18 @@ export async function executeBill(
           if (returned) {
             const back = plainDecimal(subtractDecimal(stillClaimed(row), out));
             const bill = row.issued ? await billName(row.item_id) : '';
+            const amounts = openCredits(
+              row,
+              supplied.filter((one) => one.sources[0]?.recordId === lineId),
+            );
             const credit: BillCredit = {
-              credited:
-                row.credited_unmeasured.length > 0 ||
-                compareDecimal(row.credited, '0') > 0,
-              amounts: amountsOf(
-                row.credited_unmeasured.filter(
-                  (c) => !usedCredits(lineId).has(c.credit),
-                ),
-                creditNumber,
-              ),
+              credited: row.credits.length > 0,
+              amounts: amountsOf(amounts.open, creditNumber),
+              partly: amountsOf(amounts.partly, creditNumber),
               creditable:
-                row.credited_unmeasured.reduce(
+                row.credits.reduce(
                   (n, c) => n - BigInt(c.amountMinor),
-                  BigInt(row.amount_minor ?? '0') - BigInt(row.credited_minor),
+                  BigInt(row.amount_minor ?? '0'),
                 ) > 0n,
               offered: byQuantity && bill !== 'another bill',
             };

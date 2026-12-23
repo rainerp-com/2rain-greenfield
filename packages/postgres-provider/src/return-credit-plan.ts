@@ -30,11 +30,17 @@ import {
 } from '../../canonical-model/src/line-stock.js';
 import {
   loweredCredits,
+  openAmounts,
   returnedCredits,
+  unplacedCredits,
   type LoweredCredit,
   type LineCreditTaken,
+  type UnplacedCredit,
 } from '../../canonical-model/src/return-credit.js';
-import { amountCreditSentence } from '../../canonical-model/src/taken-billing-words.js';
+import {
+  amountCreditSentence,
+  unplacedCreditSentence,
+} from '../../canonical-model/src/taken-billing-words.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import type { PressSentence } from '../../runtime/src/press-notes.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
@@ -1014,21 +1020,51 @@ async function loweredWords(
   return `${which} was lowered by ${centsText(amount)} because ${by.number} had already given that back.`;
 }
 
-/** What each amount without a quantity still has that lowered no credit yet;
- * `used` when some of it did. */
-function unusedAmounts(
-  credits: readonly StoredCredit[],
-  lowered: readonly LoweredCredit<StoredCredit>[],
-) {
-  return credits
-    .filter((c) => c.quantity === null && !c.draft)
-    .sort((a, b) => a.issued.localeCompare(b.issued))
-    .map((credit) => {
-      const used = lowered
-        .filter((pair) => pair.by === credit)
-        .reduce((sum, pair) => sum + pair.cents, 0n);
-      return { credit, left: credit.cents - used, used: used > 0n };
-    });
+type Billed = Awaited<ReturnType<typeof billedOn>>;
+
+/** What a bill cannot give back of its own goods, and the way that works; it
+ * names credits by number, so it is told only to who may read those. */
+function unplacedNote(
+  { invoices, lines }: Billed,
+  {
+    lineId,
+    cents: left,
+    given,
+    because,
+    on,
+  }: Omit<UnplacedCredit<StoredCredit>, 'credit'>,
+  about: readonly string[],
+): PressSentence {
+  const invoiceOf = (id: string) =>
+    invoices.find(
+      (i) => i.id === lines.find((l) => l.lineId === id)!.invoiceId,
+    )!;
+  const bill = (id: string) => invoiceOf(id).number;
+  return {
+    text: unplacedCreditSentence({
+      currency: invoiceOf(lineId).currency,
+      bill: bill(lineId),
+      cents: left,
+      given: given.map(({ by, cents: amount }) => ({
+        number: by.number,
+        cents: amount,
+      })),
+      because: because.map((b) => ({
+        number: b.by.number,
+        cents: b.cents,
+        bill: bill(b.lineId),
+      })),
+      on: on.map((o) => ({ bill: bill(o.lineId), cents: o.cents })),
+    }),
+    plain:
+      'Some of these goods cannot be credited on their own invoice, because of a credit note that you may not read. Ask someone who may read credit notes.',
+    about: [
+      ...new Set([
+        ...about,
+        ...[...given, ...because].map(({ by }) => by.entityId),
+      ]),
+    ],
+  };
 }
 
 async function lockRow(r: Reading, entityId: string, id: string) {
@@ -1246,20 +1282,37 @@ export async function planReturnCredit(
         continue;
       }
       const drafted = worked.due.filter((due) => !blocked.has(due.invoiceId));
+      // Too low because the bill itself has no more: said before the yes.
+      const limited = worked.rest.filter((one) =>
+        one.credit
+          ? one.cents > 0n
+          : drafted.some((due) => due.lineId === one.lineId),
+      );
+      const proposed = limited.filter((one) => one.credit === null);
+      for (const one of limited)
+        notes.push(
+          unplacedNote(billed, one, [...about, ...mine.map((c) => c.entityId)]),
+        );
+      open ||= limited.some((one) => one.cents > 0n);
+      const lower =
+        drafted.reduce((sum, due) => sum + due.full - due.cents, 0n) -
+        proposed.reduce((sum, one) => sum + one.cents, 0n);
       for (const due of worked.due)
         if (blocked.has(due.invoiceId)) held.add(due.invoiceId);
-      if (drafted.length && worked.open > 0n) {
-        open ||= drafted.some((due) => due.cents < due.full);
-        const amounts = unusedAmounts(mine, lowered);
-        let left = drafted.reduce(
-          (sum, due) => sum + above0(due.full - due.cents),
-          0n,
-        );
+      if (lower > 0n) {
+        open = true;
+        const amounts = openAmounts(asked).filter((c) => !c.credit.draft);
+        let left = lower;
         const makes = drafted.some((due) => due.cents > 0n);
         for (const { credit: c, left: unused, used } of amounts) {
           const taken = unused < left ? unused : left;
           if (taken <= 0n) continue;
           left -= taken;
+          // It gave what the bill could not: named above, to be left alone.
+          const gave = proposed
+            .flatMap((one) => one.given)
+            .reduce((sum, g) => sum + (g.by === c ? g.cents : 0n), 0n);
+          if (gave >= taken) continue;
           // Goods of its own invoice, or as many as that one can still name.
           const own = drafted.find((due) => due.lineId === c.invoiceLineId);
           const quantity =
@@ -1498,8 +1551,11 @@ export async function returnedQuantity(
   const { invoice } = binding.credit.credits;
   const { lines: own, hosts } = await ownLines(r, creditId);
   const stated = own.filter((line) => line.quantity !== null);
-  if (stated.some((line) => decimalUnits(plain(line.quantity!)) < 0n))
-    return { problem: 'The quantity that came back cannot be below zero.' };
+  if (stated.some((line) => decimalUnits(plain(line.quantity!)) <= 0n))
+    return {
+      problem:
+        'The quantity that came back cannot be below zero, or zero. Leave it empty if this credit is only a price reduction.',
+    };
   if (!hosts.length) return { problem: null, notes: [] };
   const button = await madeByButton(
     r,
@@ -1609,6 +1665,15 @@ export async function returnedQuantity(
               'This credit was lowered because an earlier one that you may not read had already given some of it back.',
             about: [...about, by.entityId],
           });
+        // As drafted it is too low, and no draft beside it gives the rest.
+        for (const one of unplacedCredits(
+          mine.map((l) => ({
+            ...l,
+            credits: credits.filter((c) => c.invoiceLineId === l.lineId),
+          })),
+        ))
+          if (one.credit.recordId === creditId && one.cents > 0n)
+            notes.push(unplacedNote(billed, one, about));
         // An amount on ANOTHER invoice of the line is not on this review's
         // own list of earlier credits, so it is named here.
         const invoices = new Set(
@@ -1616,10 +1681,8 @@ export async function returnedQuantity(
             .filter((l) => own.some((x) => x.invoice_line === l.lineId))
             .map((l) => l.invoiceId),
         );
-        for (const { credit: c, left: unused } of unusedAmounts(
-          asked.flatMap((l) => l.credits),
-          lowered,
-        )) {
+        for (const { credit: c, left: unused } of openAmounts(asked)) {
+          if (c.draft) continue;
           const on = mine.find((l) => l.lineId === c.invoiceLineId)!;
           if (says <= 0n || unused <= 0n || invoices.has(on.invoiceId))
             continue;
@@ -1659,7 +1722,7 @@ export async function lockCreditedRecords(
 
 export async function creditVoidProblem(
   request: CreditRequest,
-): Promise<string | null> {
+): Promise<PressSentence | null> {
   const { client, storage, context, binding, company, creditId } = request;
   const r = new Reading(client, storage, binding, context, company);
   const { lines, hosts } = await ownLines(r, creditId);
@@ -1686,11 +1749,20 @@ export async function creditVoidProblem(
       ).find(({ by }) => by.recordId === creditId);
       if (!pair) continue;
       const { lowered, by } = pair;
-      return `${await loweredWords(r, pair)} ${
-        lowered.draft
-          ? `Remove that draft first, then void ${by.number}, and then draft the credit again.`
-          : `Void ${lowered.number} first, then ${by.number}, and then draft the credit again.`
-      }`;
+      const which = lowered.draft
+        ? 'an open draft credit'
+        : 'another credit note';
+      return {
+        text: `${await loweredWords(r, pair)} ${
+          lowered.draft
+            ? `Remove that draft first, then void ${by.number}, and then draft the credit again.`
+            : `Void ${lowered.number} first, then ${by.number}, and then draft the credit again.`
+        }`,
+        plain: `This credit cannot be voided yet: ${which} that you may not read was lowered because of it. Ask someone who may read credit notes to ${lowered.draft ? 'remove' : 'void'} that one first.`,
+        about: binding.credit.credits.creditors.flatMap((c) =>
+          c.entityId === lowered.entityId ? [c.entityId, c.lines.entityId] : [],
+        ),
+      };
     }
     return null;
   });

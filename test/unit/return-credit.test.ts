@@ -11,10 +11,15 @@ import { decimalUnits } from '../../packages/canonical-model/src/line-stock.js';
 import { DOCGEN_CREDIT_SURFACE_READER } from '../../packages/canonical-model/src/document-generation.js';
 import {
   loweredCredits,
+  openAmounts,
   returnedCredits,
+  unplacedCredits,
   type BilledLine,
 } from '../../packages/canonical-model/src/return-credit.js';
-import { amountCreditSentence } from '../../packages/canonical-model/src/taken-billing-words.js';
+import {
+  amountCreditSentence,
+  unplacedCreditSentence,
+} from '../../packages/canonical-model/src/taken-billing-words.js';
 import {
   compileInSandbox,
   draftLinkedDocument,
@@ -145,6 +150,7 @@ test('several invoices: the newest first, each up to what it billed', () => {
     worth: 0n,
     taken: 0n,
     open: 0n,
+    rest: [],
   });
 });
 
@@ -298,7 +304,190 @@ test('a credit was lowered only by an amount given before it, and once', () => {
   );
 });
 
-test('random histories: never more than the goods were billed at', () => {
+/** Two bills of one line, by slip: 7 for 35.00 and 3 for 15.00. */
+const slips = (
+  first: Parameters<typeof dated>[1][],
+  second: Parameters<typeof dated>[1][],
+  out: readonly [string, string] = ['7', '3'],
+) => [
+  {
+    ...dated(billed('3', 1500), ...second),
+    lineId: 'CB-2',
+    out: u(out[1]),
+  },
+  { ...dated(billed('7', 3500), ...first), lineId: 'CB-1', out: u(out[0]) },
+];
+
+test('what a bill cannot give back of its own goods is named', () => {
+  // CN-1: 5.00 on CB-2, taken off 2 of CB-1. 3 of CB-2 are 15.00, 10.00 left.
+  const before = slips([[2, '2', 500]], [[1, null, 500]], ['5', '0']);
+  const plan = worked('5', before);
+  const told = (rest: readonly (typeof plan.rest)[number][]) =>
+    rest.map((one) => [
+      one.credit === null ? 'proposed' : Number(one.credit.cents),
+      one.lineId,
+      Number(one.cents),
+      one.because.map((b) => [Number(b.by.cents), Number(b.cents), b.lineId]),
+      one.given.map((g) => [Number(g.by.cents), Number(g.cents)]),
+      one.on.map((o) => [o.lineId, Number(o.cents)]),
+    ]);
+  assert.deepEqual(
+    [plan.due.map((d) => [d.lineId, Number(d.cents)]), told(plan.rest)],
+    [
+      [['CB-2', 1000]],
+      [['proposed', 'CB-2', 500, [[500, 500, 'CB-1']], [], [['CB-1', 500]]]],
+    ],
+    'a draft that is too low does not say so',
+  );
+  // Issued like that it stays named, until 5.00 is given on CB-1.
+  const issued = slips(
+    [[2, '2', 500]],
+    [
+      [1, null, 500],
+      [3, '3', 1000],
+    ],
+  );
+  assert.deepEqual(told(unplacedCredits(issued)), [
+    [1000, 'CB-2', 500, [[500, 500, 'CB-1']], [], [['CB-1', 500]]],
+  ]);
+  assert.deepEqual(
+    unplacedCredits(
+      slips(
+        [
+          [2, '2', 500],
+          [4, null, 500],
+        ],
+        [
+          [1, null, 500],
+          [3, '3', 1000],
+        ],
+      ),
+    ),
+    [],
+  );
+  // The other order: 5.00 on CB-1 first. The draft is the same, and complete.
+  const first = worked(
+    '5',
+    slips(
+      [
+        [2, '2', 500],
+        [3, null, 500],
+      ],
+      [[1, null, 500]],
+      ['5', '0'],
+    ),
+  );
+  assert.deepEqual(
+    [first.due.map((d) => Number(d.cents)), told(first.rest)],
+    [[1000], [['proposed', 'CB-2', 0, [[500, 500, 'CB-1']], [[500, 500]], []]]],
+  );
+  // A fee a person kept back is no such rest, and is never asked for again.
+  assert.deepEqual(unplacedCredits(slips([[1, '2', 800]], [])), []);
+  // Billed whole: 30.00 on the older bill was taken off the newest one.
+  const [newest, older] = [
+    { ...billed('5', 10000), lineId: 'newest' },
+    { ...billed('5', 10000), lineId: 'older' },
+  ];
+  assert.deepEqual(
+    told(
+      worked('10', [
+        dated(newest, [2, '5', 7000]),
+        dated(older, [1, null, 3000]),
+      ]).rest,
+    ),
+    [
+      [
+        'proposed',
+        'older',
+        3000,
+        [[3000, 3000, 'newest']],
+        [],
+        [['newest', 3000]],
+      ],
+    ],
+  );
+});
+
+test('the sentence of what a bill cannot give back', () => {
+  const one = {
+    currency: 'CAD',
+    bill: 'CB-2',
+    cents: 500n,
+    given: [],
+    because: [{ number: 'CN-1', cents: 500n, bill: 'CB-1' }],
+    on: [{ bill: 'CB-1', cents: 500n }],
+  };
+  assert.equal(
+    unplacedCreditSentence(one),
+    'CAD 5.00 of these goods cannot be credited on CB-2, because CN-1 took 5.00 there that was taken off for goods of CB-1. Credit CAD 5.00 on CB-1 without a quantity as well.',
+  );
+  assert.equal(
+    unplacedCreditSentence({
+      ...one,
+      cents: 200n,
+      given: [{ number: 'CN-4', cents: 300n }],
+      on: [{ bill: 'CB-1', cents: 200n }],
+    }),
+    'CAD 5.00 of these goods cannot be credited on CB-2, because CN-1 took 5.00 there that was taken off for goods of CB-1. CN-4 gave 3.00 of that back already: leave CN-4 as it is. Credit CAD 2.00 on CB-1 without a quantity as well.',
+  );
+});
+
+test('an amount is open until a later credit was lowered by it', () => {
+  const open = (...lines: readonly BilledLine[]) =>
+    openAmounts(lines).map((c) => [
+      Number(c.credit.cents),
+      Number(c.left),
+      c.used,
+    ]);
+  // 2 for 8.00 (a fee of 2.00 kept), then 5.00 without a quantity.
+  assert.deepEqual(
+    open(
+      ...slips(
+        [
+          [1, '2', 800],
+          [2, null, 500],
+        ],
+        [],
+      ),
+    ),
+    [[500, 500, false]],
+    'an amount given after a lower credit counts as used',
+  );
+  // 5.00 on CB-2 was used, 3 for 10.00, then 5.00 on CB-1: that one is open.
+  assert.deepEqual(
+    open(
+      ...slips(
+        [
+          [2, '2', 500],
+          [4, null, 500],
+        ],
+        [
+          [1, null, 500],
+          [3, '3', 1000],
+        ],
+      ),
+    ),
+    [
+      [500, 0, true],
+      [500, 500, false],
+    ],
+  );
+  // 10.00 lowered 2 by 6.00: 4.00 of it is still to be taken off.
+  assert.deepEqual(
+    open(
+      ...slips(
+        [
+          [1, null, 1000],
+          [2, '2', 400],
+        ],
+        [],
+      ),
+    ),
+    [[1000, 400, true]],
+  );
+});
+
+test('random histories: exactly what the goods were billed at, or the rest is named', () => {
   // A plain model beside it: what the goods that are credited were billed at,
   // counted line by line, and what every credit gave. Seeded, so a red run is
   // the same run again.
@@ -309,7 +498,7 @@ test('random histories: never more than the goods were billed at', () => {
   };
   const worth = (cents: number, whole: number, part: number) =>
     Math.floor((2 * cents * part + whole) / (2 * whole));
-  let [exact, onTwo] = [0, 0];
+  let [exact, onTwo, rests] = [0, 0, 0];
   for (let round = 0; round < 20000; round += 1) {
     const lines = Array.from({ length: 1 + roll(3) }, () => ({
       whole: 1 + roll(6),
@@ -364,10 +553,39 @@ test('random histories: never more than the goods were billed at', () => {
           given <= goods,
           `round ${String(round)}: ${String(given)} given for goods of ${String(goods)}`,
         );
+      // And never too little without a word: what is missing is what is named.
+      // A single cent is rounding and is never named (`loweredCredits`).
+      const named = Number(plan.rest.reduce((sum, one) => sum + one.cents, 0n));
+      assert.ok(
+        given + named >= goods - 1,
+        `round ${String(round)}: ${String(given)} given for goods of ${String(goods)}, and only ${String(named)} is named`,
+      );
+      if (named > 0) {
+        rests += 1;
+        assert.ok(
+          given + named <= goods,
+          `round ${String(round)}: too much is asked for`,
+        );
+        assert.equal(
+          plan.rest.reduce(
+            (sum, one) => sum + one.on.reduce((n, o) => n + Number(o.cents), 0),
+            0,
+          ),
+          named,
+          `round ${String(round)}: no bill is named that can give the rest`,
+        );
+        // Sometimes a person does what the page says.
+        if (roll(2) === 0)
+          for (const { lineId, cents } of plan.rest.flatMap((one) => one.on))
+            lines[Number(lineId)]!.credits.push([at, null, Number(cents)]);
+      }
       if (given === goods) exact += 1;
     }
   }
-  assert.ok(exact > 20000 && onTwo > 5000, 'the walk met too few cases');
+  assert.ok(
+    exact > 20000 && onTwo > 5000 && rests > 500,
+    `the walk met too few cases: ${String([exact, onTwo, rests])}`,
+  );
 });
 
 const order = (over: Row = {}) =>
@@ -441,6 +659,15 @@ test('the box is there only where part returns and a credit by lines both are', 
   });
   const bySlip = [taken, credit(authored([taken]))];
   assert.deepEqual(offer(bySlip), { state: 'offered' });
+  // A credit note from before that: another number would not count as goods.
+  const old = structuredClone(authored(bySlip)) as Row;
+  for (const item of old.openItems as Row[])
+    delete (item.credits as Row | undefined)?.quantityFieldId;
+  assert.equal(
+    recordAdditionOffers(old as never, ORDER)?.returnCredit,
+    undefined,
+    'offered for a credit note that cannot say how many came back',
+  );
   const added = draftRecordAdditions(authored(bySlip), ORDER, {
     returnCredit: true,
   });
