@@ -1,7 +1,7 @@
 # CONTRACT-DRAFT-1 — a document the customer signs, drafted with the record type it belongs to
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
 Lane 2026-12-22, `packet/CONTRACT-DRAFT-1`, with `packet/BATCH-253` 3fe4ec9f6, `claude/older-controls-254` a970f63e3 and `packet/SIGNED-MOVE-1` 9a8c86da4 (accepted) merged. Design: RENTAL-JOURNEY-1, P3. No permission, role, grant or change kind of its own.
 Migration: `0237_receipt_names_chosen_fields` (number of BATCH-255); one control names it (`contract-receipt-names-record`). It replaces `signature_sign_body` whole; a later migration that restates it must keep the `signature_title_disclosed` check.
 
