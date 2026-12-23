@@ -6,17 +6,22 @@
  * Customize (OWNER-APPROVER-1: a staff role, published through draft,
  * independent approval and go-live), the named approver decides the request
  * on the record page, and the quote is accepted and reserved. The unit goes
- * out and back in combined-business-rental.
+ * out and back in combined-business-rental; the role goes live in
+ * combined-business-rental-role (two go-lives in one file left no room under
+ * its limit on a slow runner).
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import pg from 'pg';
 
+import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import {
   assertGapsSeen,
   ORDER,
+  publishChange,
+  RENTAL_DESK,
   rentalOrder,
 } from '../helpers/combined-business-rental.js';
 import {
@@ -24,9 +29,6 @@ import {
   withCombinedBusiness,
 } from '../helpers/combined-business-world.js';
 import { withStaffOwner } from '../helpers/staff-role-assignment.js';
-
-const APPROVE_RIGHT = `${NS}:permission.${ORDER}_approve_approve`;
-const READ_RIGHT = `${NS}:permission.${ORDER}_read`;
 
 test(
   'the combined business approves a rental quote',
@@ -48,33 +50,16 @@ test(
               move('approve', order),
               /This action needs an approval of the current version of the record\./u,
             );
-            // The owner, in Customize: a "Rental desk" staff role holding the
-            // approve right, named as the quote's approver; published through
-            // draft, an independent approval and go-live.
-            const publish = async (
-              change: Parameters<typeof w.customize.draft>[0],
-            ) => {
-              const drafted = await w.customize.draft(change, 'visualBuilder');
-              assert.equal(drafted.status, 'drafted', JSON.stringify(drafted));
-              const patchId = (drafted as { patchId: string }).patchId;
-              await w.customize.approve(patchId);
-              const live = await w.customize.activate(patchId);
-              assert.equal(live.status, 'activated', JSON.stringify(live));
-            };
-            await publish({
-              kind: 'saveStaffRole',
-              role: {
-                roleKey: 'rental-desk',
-                label: 'Rental desk',
-                applicationPermissions: [APPROVE_RIGHT, READ_RIGHT],
-              },
-            } as Parameters<typeof w.customize.draft>[0]);
-            await publish({
+            // The owner, in Customize, names the "Rental desk" role as the
+            // quote's approver: draft, an independent approval and go-live.
+            // The role is installed; combined-business-rental-role publishes
+            // it the same way.
+            await publishChange(w, {
               kind: 'requireApproval',
               entity: `${NS}:entity.${ORDER}`,
               action: 'Approve',
               approver: { kind: 'role', roleKey: 'rental-desk' },
-            } as Parameters<typeof w.customize.draft>[0]);
+            } as CustomizationPatch);
             // The owner gives the manager that role in the company, by a signed
             // staff decision. Disclosed fixtures: the accounts and the owner's
             // session are rows, and the manager and buyer act by demo cookie.
@@ -165,6 +150,8 @@ test(
           observed,
         );
       },
+      'fifteen',
+      [RENTAL_DESK],
     );
   },
 );

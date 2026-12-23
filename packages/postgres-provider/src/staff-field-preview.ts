@@ -860,6 +860,10 @@ export function staffFieldPreview(
               (c) =>
                 c.amount === boxes.invoice?.amount &&
                 c.customer === boxes.invoice.customer,
+            )) &&
+          (boxes.orderedOn === undefined ||
+            !!offer.orderedOn?.choices.some(
+              (c) => c.recordType === boxes.orderedOn?.recordType,
             ))
         );
       };

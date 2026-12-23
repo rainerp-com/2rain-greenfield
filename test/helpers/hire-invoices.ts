@@ -4,6 +4,7 @@
  * before the hires of the test's clock begin.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -12,6 +13,7 @@ import type { Hires } from './rate-hires.js';
 
 const NS = 'northstar.app:';
 export const HIRE_INVOICE = 'custom_hire_invoice';
+const CREDIT = 'custom_hire_credit';
 
 /** Prices are published at the wall clock; these hires begin before it. */
 export async function publishedEarlier({ pool }: Pick<Hires, 'pool'>) {
@@ -97,6 +99,66 @@ export async function hireInvoices({
           ]),
         },
       });
+    },
+    /** A credit note that takes `amount` of one invoice line back. */
+    credit: async (
+      party: string,
+      billed: { readonly invoice: string; readonly line: string },
+      amount: string,
+      day: string,
+    ) => {
+      const id = randomUUID();
+      const line = randomUUID();
+      const field = (name: string) => `${NS}field.${CREDIT}_${name}`;
+      await invoke(CREDIT + '_create', {
+        recordId: id,
+        legalEntityId: COMPANY,
+        values: {
+          [field('name')]: 'Too much',
+          [field('currency')]: 'CAD',
+          [field('document_date')]: day,
+        },
+        relations: {
+          [`${NS}relation.${CREDIT}_customer`]: party,
+          [`${NS}relation.${CREDIT}_invoice`]: billed.invoice,
+        },
+      });
+      await invoke(CREDIT + '_lines_create', {
+        recordId: line,
+        legalEntityId: COMPANY,
+        values: {
+          [field('lines_amount')]: amount,
+          [field('lines_line_number')]: '1',
+        },
+        relations: {
+          [`${NS}relation.${CREDIT}_lines_parent`]: id,
+          [`${NS}relation.${CREDIT}_lines_invoice_line`]: billed.line,
+        },
+      });
+      const issue = async () => {
+        const operation = CREDIT + '_action_issue';
+        const { postingDigest } = await previewPosting(
+          pool,
+          world,
+          operation,
+          id,
+        );
+        await invoke(operation, {
+          recordId: id,
+          expectedRevision: await revision(CREDIT, id),
+          arguments: {
+            total: amount,
+            postingDigest,
+            lineSetDigest: openItemLineSetDigest([
+              {
+                recordId: line,
+                revision: await revision(CREDIT + '_lines', line),
+              },
+            ]),
+          },
+        });
+      };
+      return { id, issue };
     },
     voidInvoice: async (invoice: string) =>
       invoke(HIRE_INVOICE + '_action_void', {

@@ -67,6 +67,8 @@ export interface LiteralValidationTarget {
     readonly collection: string;
     readonly fieldId: string;
     readonly label: string;
+    /** TOTALS-SHOWN-1: may be empty, so no total adds it up. */
+    readonly optional?: true;
   }[];
   /**
    * FAB-GAPS-2: what a division can read: the record's numbers, amounts

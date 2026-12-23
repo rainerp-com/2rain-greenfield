@@ -265,6 +265,7 @@ export type CustomizationRefusalCode =
   // UNIT-STOCK-2: a unit is out whose way back into stock the change removes.
   | 'CUSTOMIZE_STOCK_UNITS_OUT'
   | 'CUSTOMIZE_PART_RETURNS_USED'
+  | 'CUSTOMIZE_ARRIVALS_HELD'
   | 'CUSTOMIZE_SUPPLIER_CREDITS_WAITING'
   | 'CUSTOMIZE_NOT_APPROVED'
   | 'REPORT_INDEX_UNAVAILABLE'
@@ -6042,7 +6043,8 @@ export class PostgresCustomizationService {
               opened.find(({ permissionId }) => permissionId === missing)!,
             );
         }
-        // RETURN-PART-2: said here; the pointer write asks again (0247).
+        // RETURN-PART-2, PART-FOR-JOB-1: said here; the pointer write asks
+        // again (0247, 0260).
         const unread = await this.#partReturnsUnread(
           admin,
           context,
@@ -6239,10 +6241,11 @@ export class PostgresCustomizationService {
   }
 
   /** RETURN-PART-2: returns of a part the release `next` would read as whole
-   * slips, and (BATCH-258) returns to a supplier whose credit it would no
-   * longer show; the refusal to go there, or null. Under the release-scope lock it
-   * reads through the held connection: callers waiting for that lock may have
-   * the whole pool. */
+   * slips, returns to a supplier whose credit it would no longer show
+   * (BATCH-258) and holds of what arrived that it could not let go
+   * (PART-FOR-JOB-1); the refusal to go there, or null. Under the
+   * release-scope lock it reads through the held connection: callers waiting
+   * for that lock may have the whole pool. */
   async #partReturnsUnread(
     admin: Pick<pg.PoolClient, 'query'>,
     context: TrustedRequestContext,
@@ -6254,16 +6257,21 @@ export class PostgresCustomizationService {
       waiting: string;
       entering: boolean;
       credits: string;
+      holds: string;
+      records: string;
     }>(
-      `SELECT confirmed::text, waiting::text, entering,
-              north_star_internal.supplier_credits_stranded($1,$2,$4)::text AS credits
-         FROM north_star_internal.part_returns_unread($1,$2,$3,$4)`,
+      `SELECT p.confirmed::text, p.waiting::text, p.entering,
+              north_star_internal.supplier_credits_stranded($1,$2,$4)::text AS credits,
+              a.holds::text, a.records::text
+         FROM north_star_internal.part_returns_unread($1,$2,$3,$4) p,
+              north_star_internal.arrival_holds_stranded($1,$2,$3,$4) a`,
       [context.tenantId, context.environmentId, live, next],
     );
-    const { confirmed, waiting, entering, credits } = rows[0]!;
+    const { confirmed, waiting, entering, credits, holds, records } = rows[0]!;
     return (
       partReturnsRefusal(Number(confirmed), Number(waiting), entering) ??
-      creditsWaitingRefusal(Number(credits))
+      creditsWaitingRefusal(Number(credits)) ??
+      arrivalsHeldRefusal(Number(holds), Number(records))
     );
   }
 
@@ -7654,6 +7662,20 @@ function partReturnsRefusal(
   );
 }
 
+/** PART-FOR-JOB-1: a design without ordering for these lines would let go
+ * nothing that arrived for them. */
+function arrivalsHeldRefusal(
+  holds: number,
+  records: number,
+): CustomizationServiceRefusal | null {
+  if (holds <= 0) return null;
+  const one = holds === 1;
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_ARRIVALS_HELD',
+    `The design without “Order what its lines are short of” cannot be live yet. ${String(holds)} ${one ? 'reservation holds' : 'reservations hold'} what arrived for the lines of ${String(records)} ${records === 1 ? 'record' : 'records'}, and no page of that design would let ${one ? 'it' : 'them'} go. Reservations lists ${one ? 'it' : 'them'} with the record ${one ? 'it is' : 'each is'} held for; that record’s page says “here and held for this record”. Take the goods there, let them go, or end the record, then try again.`,
+  );
+}
+
 /** BATCH-258: a design without the return to a supplier would show nowhere that
  * his credit is still expected, and offer no way to enter it. */
 function creditsWaitingRefusal(
@@ -7682,6 +7704,10 @@ export function stockUnitsOut(
       Number(waiting),
       entering === 'entering',
     );
+  }
+  if (error.message === 'stock.arrivalsHeld') {
+    const [holds, records] = detail.split(' ');
+    return arrivalsHeldRefusal(Number(holds), Number(records));
   }
   if (error.message === 'stock.creditsWaiting')
     return creditsWaitingRefusal(Number(detail));

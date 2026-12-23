@@ -22,6 +22,7 @@ import {
   type ApprovalBindingProblem,
   compiledApprovalBindings,
 } from '../../canonical-model/src/move-approval.js';
+import { compiledLinkedSteps } from '../../canonical-model/src/linked-step.js';
 import { bindLineTotals } from '../../canonical-model/src/line-totals.js';
 import { quantityEntriesFor } from '../../canonical-model/src/quantity-entry.js';
 import { bindOpenItems } from '../../canonical-model/src/open-item.js';
@@ -49,6 +50,34 @@ type Machine = Omit<
     readonly toState: { readonly targetId: string };
   }[];
 };
+
+/**
+ * The read permission of each record type a move's linked step acts on: the
+ * one of the query the type's create reads back (a type may have other get
+ * queries, such as its bookings, with rights of their own).
+ */
+function linkedReads(
+  revision: VersionedNormalizedApplicationPackage,
+  operationId: string,
+): readonly (string | undefined)[] {
+  const steps =
+    compiledLinkedSteps(
+      revision as unknown as Parameters<typeof compiledLinkedSteps>[0],
+    ).moves.get(operationId) ?? [];
+  return steps.map(({ targetEntityId }) => {
+    const create = revision.operations.find(
+      ({ lifecycle, effect }) =>
+        lifecycle !== 'retired' &&
+        effect.kind === 'createRecordEffect' &&
+        effect.entity.targetId === targetEntityId,
+    );
+    return (
+      (revision.queries ?? []).find(
+        ({ queryId }) => queryId === create?.readBack?.targetId,
+      ) as { readonly permission?: { readonly targetId: string } } | undefined
+    )?.permission?.targetId;
+  });
+}
 
 type Revision = Parameters<typeof compiledApprovalBindings>[0] &
   Parameters<typeof compiledCapabilityDeclarations>[0] &
@@ -110,6 +139,9 @@ function namedApproverProblem(
       (view as { permission?: { targetId: string } } | undefined)?.permission
         ?.targetId,
       ...('stateIds' in approval ? [operation?.permission?.targetId] : []),
+      // ONE-DOOR-1: they approve the action's linked step too, and whoever
+      // may not read the linked record cannot approve it.
+      ...linkedReads(revision, subject),
     ].filter((id) => id !== undefined);
     const missing = needed.filter(
       (id) => !selectionHolds(role.applicationPermissions, id, byName),
