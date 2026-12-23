@@ -664,10 +664,10 @@
     },
     {
       "name": "return-credit-left-asked-of-the-wrong-bill",
-      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "file": "packages/canonical-model/src/return-credit.ts",
       "claim": "A true price reduction is never advised to be voided while the bill of the goods that came back has money left: the customer would lose it.",
-      "original": "                              : drafted.some(\n                                  (d) => d.lineId === line.lineId,\n                                )) &&",
-      "replacement": "                              : line.lineId === c.invoiceLineId) &&",
+      "original": "const line = billed.find((one) => one.lineId === due.lineId)!;",
+      "replacement": "const line = billed.find((one) => one.lineId === invoiceLineId)!;",
       "test": {
         "files": ["test/postgres/return-credit-one-draft.test.ts"]
       },
@@ -675,6 +675,55 @@
         {
           "file": "test/postgres/return-credit-one-draft.test.ts",
           "name": "a price reduction that filled its own bill stays",
+          "expected": "the page advises to void a true price reduction"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction of a whole bill, and goods of both bills back",
+          "expected": "the page advises to void a true price reduction"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-own-bill-alone",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Goods of another bill that the amount is taken off as well are named beside those of its own bill: a true price reduction is not advised to be voided.",
+      "original": ".filter(({ taken, left }) => taken || (next && left))",
+      "replacement": ".filter((due) => (own ? due.lineId === own.lineId : due.taken))",
+      "test": {
+        "files": ["test/postgres/return-credit-one-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction of a whole bill, and goods of both bills back",
+          "expected": "the page advises to void a true price reduction"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction that leaves its bill something, and both back",
+          "expected": "the page advises to void a true price reduction"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction that its own bill still covers, and both back",
+          "expected": "the page advises to void a true price reduction"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-lowered-next-untold",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Goods that the amount is taken off only after its own bill gave its last money are named with it, or the customer loses that part and nothing says so.",
+      "original": "taken || (next && left)",
+      "replacement": "taken || (next && left && taken)",
+      "test": {
+        "files": ["test/postgres/return-credit-one-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction that its own bill still covers, and both back",
           "expected": "the page advises to void a true price reduction"
         }
       ]

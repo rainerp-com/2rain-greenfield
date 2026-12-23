@@ -1,4 +1,4 @@
-// postgres-suite: postgres-277 (estimate 90 s)
+// postgres-suite: postgres-277 (estimate 110 s)
 /**
  * RETURN-CREDIT-1, review round 2: one order line on two invoices that each
  * bill 5 for 100.00, and 30.00 given on the older one without a quantity. It
@@ -23,7 +23,7 @@ import {
   returnCreditBench,
   returnCreditInitial,
 } from '../helpers/return-credit-world.js';
-import { BILL, CREDIT } from '../helpers/staff-held-money.js';
+import { BILL, CREDIT, ORDER } from '../helpers/staff-held-money.js';
 import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
 
 test('two whole invoices of a line: the rest of one is given on the other', async (t) => {
@@ -107,6 +107,41 @@ test('two whole invoices of a line: the rest of one is given on the other', asyn
             );
           },
         );
+      // Review round 5: 25.00 on the older one as a price reduction, then 6 of
+      // 10 at 5.00 come back: 25.00 and the newest one's 25.00 are due.
+      await t.test('a reduction of one bill, goods of both back', async () => {
+        const order = await w.order('Both whole', [kit, '5', '25']);
+        const line = order.lines[0]!;
+        const slip = await w.ship(order.id);
+        const older = await w.billed(order.id);
+        // Fixture state, as above.
+        await w.tamper(
+          `UPDATE platform.open_item_supplied_lines SET supply_key = 'fixture ' || supply_key WHERE item_id=$1`,
+          [older.id],
+        );
+        const newest = await w.billed(order.id);
+        const numberOf = async (bill: { id: string }) =>
+          (await b.header(BILL, bill.id)).number!;
+        const cut = await b.issue(
+          CREDIT,
+          await w.credit(older, [[older.lines[0]!, '25']]),
+        );
+        await w.back(order.id, slip, [[line, '5']], true);
+        const again = await w.ship(order.id);
+        await w.back(order.id, again, [[line, '1']]);
+        const [of, on] = [await numberOf(older), await numberOf(newest)];
+        const way = `${cut.number!} took back 25.00 without saying how many. If it was for these goods, void it and give it again with the quantity 1 on ${of} and the quantity 5 on ${on}. If it was only a price reduction, credit the 5 on ${on} by quantity.`;
+        const said = await b.page(ORDER, order.id);
+        assert.ok(
+          said.includes(way),
+          `the page advises to void a true price reduction: ${/took back.{0,300}/su.exec(said)?.[0] ?? said}`,
+        );
+        const more = await w.credit(newest, [[newest.lines[0]!, '25']]);
+        await w.changeCredit(more, { quantity: '5', amount: '25' });
+        await b.issue(CREDIT, more);
+        for (const bill of [older, newest])
+          assert.equal((await b.header(BILL, bill.id)).balance, '0');
+      });
       await t.test('a lowered draft goes first', async () => {
         const order = await w.order('Two drafts', [kit, '5', '50']);
         const line = order.lines[0]!;
