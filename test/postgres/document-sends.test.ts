@@ -39,6 +39,7 @@ import {
   RECEIPT,
   RECEIPT_ACCOUNT,
 } from '../helpers/open-item-fixture.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -391,6 +392,27 @@ test(
                   [id],
                 ),
                 /openItem\.sendImmutable/u,
+              );
+            },
+          );
+
+          await t.test(
+            'BATCH-257: marking and taking back each take one connection',
+            async () => {
+              const id = await issued('One connection');
+              assert.equal(
+                await onPoolOfOne('marking as sent', () => mark(id)),
+                'succeeded',
+              );
+              assert.equal(
+                await onPoolOfOne('taking a send back', () =>
+                  takeBack(id, 'It bounced'),
+                ),
+                'succeeded',
+              );
+              assert.deepEqual(
+                (await facts(id)).map(({ reason }) => reason),
+                ['It bounced'],
               );
             },
           );
