@@ -291,8 +291,10 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         await o.open('Order 1');
         await o.openRow('Order 1/1');
         assert.equal(o.record(), part);
-        // RETURN-PART-2: all 7 still out are filled in, and they stay owed.
+        // RETURN-PART-2: the page asks how many came back, and whether they
+        // are sent again.
         await o.press('Put back');
+        await o.fill('Line 1 · Seal kit · 7 EA still out', '7');
         await o.fill('Send them again?', 'Yes, they are still owed');
         await o.press('Review Put back');
         await o.press('Confirm Put back');

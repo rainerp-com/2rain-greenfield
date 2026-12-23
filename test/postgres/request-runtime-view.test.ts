@@ -16,7 +16,8 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 
 import pg from 'pg';
-import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../packages/canonical-model/src/surface-workspace.js';
+// LOT-SERIAL-2: the shipped screens take lot and serial numbers.
+import { STOCK_NUMBERS_SURFACE_READER } from '../../packages/canonical-model/src/stock-numbers.js';
 import { REVERSIBILITY_AGENT_READER } from '../../packages/canonical-model/src/reversibility.js';
 import { compiledAppViewV3 } from '../agent/compiled-view.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
@@ -24,7 +25,6 @@ import {
   SURFACE_READER_MAXIMUM,
   SURFACE_READER_RUNGS,
 } from '../../packages/canonical-model/src/reader-rungs.js';
-import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { STOCK_COUNT_PRECEDING_READER } from '../helpers/application-before-stock-count-workflow.js';
 import {
   archivedStockCountQuery,
@@ -1183,7 +1183,7 @@ test('G1-P5 pins one immutable release while policy and pointer authority remain
               loaded.projections.surface.requiredRuntimeCapability,
               {
                 capabilityId: 'northstar.runtime:capability.surface-manifest',
-                minimumVersion: LINE_CREATE_VALUES_SURFACE_FLOOR,
+                minimumVersion: STOCK_NUMBERS_SURFACE_READER,
               },
             );
             const requirement =
@@ -1195,13 +1195,12 @@ test('G1-P5 pins one immutable release while policy and pointer authority remain
                 {
                   [PROJECTION_FAMILY_IDS.surfaceManifest]: {
                     capabilityId: requirement.capabilityId,
-                    maximumSupportedVersion:
-                      LINE_CREATE_VALUES_SURFACE_FLOOR - 1,
+                    maximumSupportedVersion: STOCK_NUMBERS_SURFACE_READER - 1,
                   },
                 },
               ) ?? '',
               new RegExp(
-                `requires version ${LINE_CREATE_VALUES_SURFACE_FLOOR} and this runtime supports ${LINE_CREATE_VALUES_SURFACE_FLOOR - 1}`,
+                `requires version ${STOCK_NUMBERS_SURFACE_READER} and this runtime supports ${STOCK_NUMBERS_SURFACE_READER - 1}`,
               ),
             );
             // All FIVE loaded families carry their requirement, not just the
@@ -1901,7 +1900,7 @@ function mustCompile(bytes: Uint8Array): CompileSuccess {
 }
 
 function groupedNavigationDefinitionBytes(): Uint8Array {
-  const definition = withoutNumberInputs(composedApplicationDefinition());
+  const definition = structuredClone(composedApplicationDefinition());
   // Isolate the inventory surface floor from newer declarations.
   for (const entity of definition.entities as { reportSource?: unknown }[])
     delete entity.reportSource;
