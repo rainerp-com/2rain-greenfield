@@ -25,7 +25,7 @@ None found.
 - `happened-older-runtime-refuses` proves only the clock's half of the floor; the slip's half has a unit assertion and no control.
 - A person removed from a company can still clock out, and that starts an automation there. It runs on the automation's rights, not theirs. Fine; worth a line in the record.
 - The clock facts of a type nobody listens to stay unresolved until somebody does, and then drain 64 at a time (as bookings do).
-- Turning stock lines off while an automation listens to the slip is refused at compile with IDs, not in words.
+- By reading only: taking the stock lines away while an automation listens to the slip should be refused at compile, with IDs and not in words.
 
 ## Is it general? (question 7: not blocking)
 Nearly. The port, the consumer, the trigger check, the assistant's list and the approver's words are generic. In the way of "one declaration and one line":
@@ -38,7 +38,7 @@ Nearly. The port, the consumer, the trigger check, the assistant's list and the 
 - **Migration number.** 0254 is also taken by BATCH-259 (0254, 0255), FACTS-1 (0254, 0255) and MERGE-RECORDS-1 (0254, 0255). Renumber, then change the file name in the comment of `time-clock.ts`, in HAPPENED-1's control and in the 18 of TIME-CLOCK-1. No other lane restates `time_apply`; whoever does later must start from this body. Regenerate the snapshot.
 - **Readers.** 172 is in the surface family, and a runtime reads every rung up to its highest. BATCH-259 (165) and FACTS-1 (163, surface) must be in the same tree when 172 lands, or be numbered above it; otherwise a runtime with 172 accepts a release it cannot read. ONE-DOOR-1 (173) and FACTS-1 (174) are in the operation family: no clash.
 - **FACTS-1.** Clean in source. It moves code inside `line-stock-draft.ts` but keeps `moveState` and its `recordTransitions`. A clock out on a finished record still names its fact and starts an automation; both lanes agree that such a clock is never refused.
-- **BOOKING-EDGES-1.** Adds `writeOwnMove` inside `moveState`: keep it before the UPDATE and keep `recordTransitions` after it, or "Ready" goes silent while the check still calls it heard.
+- **BOOKING-EDGES-1.** Adds `writeOwnMove` in `moveState`, after `recordTransitions`: no clash. Keep `recordTransitions` in the join, or "Ready" goes silent while the check still calls it heard.
 - **ONE-DOOR-1.** A linked move goes through the one state writer; no clash. If it ever lets a step take parts or clock, question 3 must be asked again, for that step could then run without a person.
 - **TOTALS-KEPT-1.** Its follow-up "Issue and void should declare their moves" does not make them heard: only the draft step's declared moves are read.
 - **MERGE-RECORDS-1.** Refuses a merge while a clock runs, which this packet now relies on: a clock out must find its record.
