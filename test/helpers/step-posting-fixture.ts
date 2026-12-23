@@ -44,11 +44,11 @@ export const DUE_DATE = id('field', 'invoice_due_on');
  * Everything but the steps; `more` comes after the invoice is declared.
  * `due`: the invoice has a due date. `costed`: each slip is posted at its cost.
  * `ways`: Take also works while the order is open; Write off, another way to Done, which does nothing else; and Settle,
- * which needs an approval, bills and issues (`settleSteps`).
+ * which needs an approval, bills and issues (`settleSteps`). `untaxed`: `more` declares neither a tax nor a line's account.
  */
 export function postingBefore(
   more: readonly Row[] = [],
-  { due = false, costed = false, ways = false } = {},
+  { due = false, costed = false, ways = false, untaxed = false } = {},
 ): Row {
   const base = linkedStepBase();
   const types = docgenBillTypes().patches.map((patch) => {
@@ -164,7 +164,10 @@ export function postingBefore(
     ...more,
     {
       ...bill,
-      target: { ...target, lines: more.length ? target.lines : billed },
+      target: {
+        ...target,
+        lines: more.length && !untaxed ? target.lines : billed,
+      },
     },
   ] as unknown as CustomizationPatch[]);
   assert.equal(result.status, 'applied', JSON.stringify(result).slice(0, 900));

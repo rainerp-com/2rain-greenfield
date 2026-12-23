@@ -35,6 +35,7 @@ import {
   type Scope,
   type StepLockRecord,
 } from './step-locks.js';
+import { holdsStockIdentities } from './stock-serializer.js';
 
 /** What one transaction may write into the journal. */
 export interface PlannedEntries {
@@ -115,6 +116,56 @@ export async function planJournalEntries(
     entries.series.length,
     [...new Set(entries.series)],
   ]);
+}
+
+/**
+ * LEDGER-ENTRIES-2: the one way in to undo several journal entries in one
+ * transaction: a customer's issued invoice is voided AND a slip at cost is put
+ * back whole, both or neither. It gives no right and undoes nothing: each undo
+ * is the ordinary operation with its own review and confirmation, run inside
+ * `commitConfirmedSteps` after this call. In this order the caller
+ *  (1) takes the stock identity keys of what the slips took
+ *      (`acquireStockIdentityLocks`), and of the part a merged one leads to;
+ *  (2) takes the customer's key (`counterpartyLockText`);
+ *  (3) locks its records in the one order of `lockStepRecords`: the pressed
+ *      record, the invoice, each slip, its put-back, the record it was for;
+ *  (4) calls this, once, before the first entry; and then undoes, in any order.
+ * What it forgot of (1) to (3) is asked for here and never waited for: 55P03,
+ * "try again", when somebody has it. `slips` are the stock transactions of the
+ * slips (`documentStockCompanionId`), not their records. After the call the
+ * transaction writes the named undos and no other entry, or nothing at all.
+ */
+export async function planJournalMirrors(
+  client: PoolClient,
+  scope: Scope,
+  releaseId: string,
+  undo: {
+    readonly companyId: string;
+    readonly invoices: readonly string[];
+    readonly slips: readonly string[];
+  },
+): Promise<void> {
+  const { rows } = await client.query<{ item: string; place: string }>(
+    'SELECT item_id::text AS item, location_id::text AS place FROM platform.ledger_plan_mirrors($1,$2,$3,$4)',
+    [
+      releaseId,
+      undo.companyId,
+      [...new Set(undo.invoices)],
+      [...new Set(undo.slips)],
+    ],
+  );
+  const held = await holdsStockIdentities(
+    client,
+    rows.map(({ item, place }) => ({
+      tenantId: scope.tenantId,
+      environmentId: scope.environmentId,
+      legalEntityId: undo.companyId,
+      itemId: item,
+      locationId: place,
+    })),
+  );
+  if (!held)
+    throw Object.assign(new Error('ledger.planBusy'), { code: '55P03' });
 }
 
 /**

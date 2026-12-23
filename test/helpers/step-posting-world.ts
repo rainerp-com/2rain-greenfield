@@ -562,6 +562,7 @@ export async function stepPostingWorld(
     putBack,
     takeByHand,
     stockReads,
+    storage: plan,
     table,
     column,
     relation,
