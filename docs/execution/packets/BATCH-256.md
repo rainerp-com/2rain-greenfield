@@ -40,6 +40,7 @@ Branch `packet/BATCH-256` from `origin/packet/BATCH-255`, merged up to `1a9a3ae0
 - **SHARED-NAMES-1, 17:** every entry of its file. **Re-pointed to 0240 or new text, 18:** admit-off-needs-owner, admit-approver-needs-owner, builder-pending-competing, builder-review-direct-alias, builder-review-upgrade, lcr3-unmark-terms-author-holds, second-approver-replayed-patch-authored, role-usable-in-another-company, staff-review-without-storage-any-kind, role-submitted-after-author-lost-permission, role-draft-delegation-check-removed, role-reviewable-after-author-lost-permission, role-without-storage-not-reviewable, inserter-checks-author, lapsed-review-leaves-decisions, review-request-grant-lost, review-request-session-revoked, withdrawn-review-offered.
 - **COST-MANY-1, 14:** every entry of its file; also `tio-rental-billed-agreed-time` and `tio-return-wrong-cost` (THREE-IN-ONE-1), whose journeys changed.
 - **CREDIT-PART-1, 11:** every entry of its file, seven of them now on 0241.
+- **CREDIT-PART-1's re-pointed older controls:** green at its own tip (run 51186704021); their files changed at the join, so the orchestrator runs them again on this tree. `cost-many-rule-not-said` also stops this batch's own words test and now declares it.
 - **BOOKED-STOCK-1, 13:** every entry of its file, ten of them now on 0242. **Re-pointed to 0242, 4:** x22-movement-anchor, x22-movement-outcome, x22-transfer-fact-values, booking-eligibility-owner.
 
 ## Not verified
