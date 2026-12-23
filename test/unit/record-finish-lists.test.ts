@@ -233,6 +233,13 @@ test('the clock the pressing person stops with the same list stops nothing, ever
   assert.equal(stops('Close', clock({ mine: true, by: 'other' })), 0);
   const line = { entityId: HIRE, recordId: 'line' };
   assert.equal(stops('Close', clock({ mine: true, holder: line })), 1);
+  // An action that waits for the clocks by the owner's own rule asks them
+  // there, once, in words that keep the number from who may not know it.
+  const conditions = [{ kind: 'clocksStopped', otherwise: 'refuse' }];
+  const ruled = design(
+    move('End', HIRE, 'hire', 'closed', [], {}, { conditions }),
+  );
+  assert.equal(ask(ruled, 'End', [clock()]).clocks.length, 0);
   // The wait for the clocks asks the same.
   const own = ownClockOuts(
     catalog,

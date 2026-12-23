@@ -473,6 +473,13 @@ export function mustGiveBack(
     effect.kind === 'transitionStateEffect' ? (effect.linkedSteps ?? []) : [];
   const cancels =
     effect.kind === 'transitionStateEffect' && effect.cancels === true;
+  // An action the owner told to wait for the clocks asks the same clocks by
+  // itself (`clocksStopped`), and says how many to whoever may read the time.
+  const waits =
+    effect.kind === 'transitionStateEffect' &&
+    (effect.conditions ?? []).some(
+      (one) => one.kind === 'clocksStopped' && one.otherwise === 'refuse',
+    );
   // What this very action gives back by its own step is not kept: End takes
   // the loader to its check, and its booking is returned before or after. A
   // step its owner marked "still has it" gives nothing back.
@@ -513,20 +520,19 @@ export function mustGiveBack(
               booking.operation === 'return',
           ),
     ),
-    clocks: clocksToStop(
-      has,
-      move.recordId,
-      ownClockOuts(catalog, writer),
-    ).filter((one) =>
-      catalog
-        .map(clockOf)
-        .some(
-          (clock) =>
-            clock?.entityId === one.holder.entityId &&
-            clock.blockId === one.by &&
-            clock.operation === 'clockOut',
+    clocks: waits
+      ? []
+      : clocksToStop(has, move.recordId, ownClockOuts(catalog, writer)).filter(
+          (one) =>
+            catalog
+              .map(clockOf)
+              .some(
+                (clock) =>
+                  clock?.entityId === one.holder.entityId &&
+                  clock.blockId === one.by &&
+                  clock.operation === 'clockOut',
+              ),
         ),
-    ),
     // A cancelled record lets go of what its steps took, and says so.
     steps: cancels
       ? null

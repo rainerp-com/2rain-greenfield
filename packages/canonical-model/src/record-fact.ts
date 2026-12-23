@@ -170,27 +170,15 @@ export function takeOperationOf(
 }
 
 /** Whether people clock in on records of this type. */
-export const isClockedType = (revision: unknown, entityId: string): boolean => {
-  // LINE-HOST-1: or on its lines, which wait with it (HAS-NOW-1).
-  const own = new Set([
-    entityId,
-    ...rows(revision, 'relations').flatMap((relation) =>
-      active(relation) &&
-      relation.ownership === 'parentScopedChild' &&
-      target(relation.targetEntity) === entityId
-        ? [target(relation.sourceEntity)]
-        : [],
-    ),
-  ]);
-  return rows(revision, 'operations').some((op) => {
+export const isClockedType = (revision: unknown, entityId: string): boolean =>
+  rows(revision, 'operations').some((op) => {
     const clock = op.timeClock as Json | undefined;
     return (
       active(op) &&
       clock?.operation === 'clockIn' &&
-      own.has(String(clock.entityId))
+      clock.entityId === entityId
     );
   });
-};
 
 /** The linked type's machine and the get that shows one record of it. */
 export function linkedStateSource(
