@@ -1,6 +1,6 @@
 # INVOICE-WORDS-1 — An invoice drafted from other records says what is billed, and a person may correct those words
 
-Status: IN PROGRESS
+Status: IN PROGRESS (round 2 done; review round 3 and the join with RETURN-CREDIT-1 are a new lane's)
 CI tier: pending full
 Branch `packet/INVOICE-WORDS-1` from `packet/BATCH-256` e785aab0c; at the end it holds BATCH-258 18f22d472 and RETURN-CREDIT-1 b30e1ad74 (with BILL-TAKEN-1). **RETURN-CREDIT-1's later tip is NOT merged:** it is REVISE again and its round 3 runs; see Join notes. Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung 169, to be moved at the join; shards 271 and 272, provisional.
 
@@ -61,8 +61,9 @@ Branch `packet/INVOICE-WORDS-1` from `packet/BATCH-256` e785aab0c; at the end it
 - **PostgreSQL, all on the final code (8555b7f45): 20 files, 104 tests, 0 failed.** `invoice-words` 18, `-charges` 1, `-link` 1, `time-billing` 12, `-invoice-type` 1, `bill-taken` 23, `-drafts` 1, `-credits` 12, `-credits-walk` 2, `builder-line-billing` 4, `ready-to-bill` 13, `-refusals` 8, `three-in-one-rental` 1, `-repair-billed` 1, `-together` 1, and the clicked `owner-clicks-sale`, `-repair`, `-distribution`, `-add-boxes`, `-return-credit`, 1 each.
 - Red first on the reviewed code: the new cases of `invoice-words`, `-charges` and `ready-to-bill`, each for the review's reason.
 - `tsc` 0 errors, production build 0, eslint and prettier clean on touched files, `regen-shared --check` current. Database of `ready-to-bill`: 123 MB; the others not measured.
-- Unit files touched: `invoice-words` 13, `g16-linked-reads-s2` 29, `ready-to-bill` 8, all green. The three whole unit parts, compiler, agent and architecture are still running; a first run of the three parts side by side was killed by the sandbox for lack of memory and does not count.
-- **Not run:** hosted CI, the full matrix, the other `three-in-one` files, the twelve controls named above.
+- **Unit:** part 1 whole, 1,163 tests, 0 failed. Touched files: `invoice-words` 13, `g16-linked-reads-s2` 29, `ready-to-bill` 8, green. **Parts 2 and 3 did not finish:** run side by side they were killed for lack of memory; their eight reds (`customize-forms`, `line-fill`, `line-logical-field`, `invoice-words`, `language-conformance-ledger`, `line-rows`, `linked-step`, `match-variance`) are green alone.
+- **Architecture:** boundaries pass; `expected-red-live-target` 13 green; `repository-hygiene` 12 of 13: number 9 (matrix lock deadline) is red here, as RETURN-CREDIT-1's record says of this sandbox. The other architecture files did not run.
+- **Not run:** hosted CI, the full matrix, the rest of unit parts 2 and 3, compiler and agent suites, the other `three-in-one` files, the twelve controls named above.
 
 ## Join notes (tried in the sandbox with RETURN-CREDIT-1 924abe6fe and BATCH-259 up to BOOKED-NUMBER-1; not pushed)
 - It typechecked and all controls still found their text; `invoice-words` (18) and `invoice-words-charges` (1) were green there. By hand: keep `replacedCharge` AND `chargesFromHandOver` (`billing-generate.ts`); both comments of `plain-refusals.ts`; `const mutation = new PostgresTrustService(` (no `await`) after that branch's `told` (`open-item-capability-executor.ts`); the row "A line a button drafted" of the kernel note; their migration number and their side of every derived file, then `regen-shared --after-merge`.
