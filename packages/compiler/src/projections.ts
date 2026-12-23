@@ -1,6 +1,10 @@
 import { compiledMoveConditions } from '../../canonical-model/src/move-condition.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import {
+  STOCK_NUMBERS_SURFACE_READER,
+  takesStockNumbers,
+} from '../../canonical-model/src/stock-numbers.js';
+import {
   BOOKING_LIVE_SURFACE_READER,
   BOOKING_PERIOD_SURFACE_READER,
   BOOKING_TASK_SURFACE_READER,
@@ -10,12 +14,19 @@ import {
   DOCGEN_BUILT_IN_SURFACE_READER,
   DOCGEN_COLLECT_SURFACE_READER,
   DOCGEN_RATED_SURFACE_READER,
+  DOCGEN_TIME_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_LINE_UNIT_SURFACE_READER,
+  DOCGEN_LINE_LINK_SURFACE_READER,
+  declaresGenerationLineLink,
   DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
+import {
+  billsPricedLines,
+  DOCGEN_PRICED_SURFACE_READER,
+} from '../../canonical-model/src/priced-supply.js';
 import {
   readsTimeClock,
   TIME_CLOCK_SURFACE_READER,
@@ -209,6 +220,8 @@ import {
   hasBookingResourceBlocks,
   hasBookingEligibility,
   LAYOUT_SURFACE_READER,
+  hidesFillFromFile,
+  LAYOUT_FILL_SURFACE_READER,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -1125,6 +1138,19 @@ export function lowerBaseProjectionPayloads(
       ),
     };
   }
+  // LOT-SERIAL-2: a Task whose rows take lot or serial numbers.
+  if (takesStockNumbers(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.requiredRuntimeCapability = {
+      ...surface.requiredRuntimeCapability,
+      minimumVersion: Math.max(
+        STOCK_NUMBERS_SURFACE_READER,
+        surface.requiredRuntimeCapability.minimumVersion,
+      ),
+    };
+  }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by
   // the generate capability; the surface reader rises to rung 101.
   const generations = documentGenerationsOf(verificationPackageRevision);
@@ -1167,6 +1193,10 @@ export function lowerBaseProjectionPayloads(
         )
           ? DOCGEN_LINE_UNIT_SURFACE_READER
           : DOCGEN_SURFACE_READER,
+        // SUPPLIER-CREDIT-1: each new line links to the line it came from.
+        declaresGenerationLineLink(generations)
+          ? DOCGEN_LINE_LINK_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         // BILLABLE-SOURCES-1: a collect generation needs its reader.
         generations.some((g) => g.target.kind === 'collect')
           ? DOCGEN_COLLECT_SURFACE_READER
@@ -1178,6 +1208,24 @@ export function lowerBaseProjectionPayloads(
             g.target.sources.some((src) => src.price.kind === 'calculated'),
         )
           ? DOCGEN_RATED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // HOURS-TO-BILL-1: a bill of clocked time needs its reader.
+        generations.some(
+          (g) => g.target.kind === 'bill' && g.target.lines.kind === 'time',
+        )
+          ? DOCGEN_TIME_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
+        // amount before its discount.
+        generations.some(
+          (g) =>
+            g.target.kind === 'bill' &&
+            g.target.lines.kind === 'relation' &&
+            billsPricedLines(verificationPackageRevision, {
+              lines: g.target.lines,
+            }),
+        )
+          ? DOCGEN_PRICED_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
@@ -2216,6 +2264,7 @@ function surfaceManifestPayload(
     )
       ? ITEM_FLOW_SURFACE_READER
       : 0,
+    hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader

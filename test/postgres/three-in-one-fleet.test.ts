@@ -1,6 +1,6 @@
-// postgres-suite: postgres-225 (estimate 240 s)
+// postgres-suite: postgres-224 (estimate 280 s)
 /**
- * THREE-IN-ONE-1, a unit's repair between two rentals: the unit that a
+ * THREE-IN-ONE-1, in its own copy of the configured company, a unit's repair between two rentals: the unit that a
  * rental order books is the unit a job repairs, with parts from the stock
  * goods are sold from. While the job has it the unit cannot be booked, and a
  * booking made before it went in cannot be handed over; once the job gives
@@ -12,6 +12,7 @@ import test from 'node:test';
 import { stockMovements } from '../helpers/owner-clicks-journey.js';
 import {
   agreeRental,
+  bookSinceEarlier,
   bookUnit,
   buy,
   handOver,
@@ -28,6 +29,7 @@ import {
   task,
   trialBalance,
   wall,
+  twoDays,
   withThreeInOne,
 } from '../helpers/three-in-one.js';
 import { APPROVER_ROLE } from '../helpers/three-in-one-setup.js';
@@ -64,22 +66,23 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
       mark('company, stock, unit and approver');
 
       // The first rental, out and back.
+      const agreed = twoDays();
       const first = {
         name: 'Rental 1',
-        address: await quoteRental(o, 'Rental 1'),
+        address: await quoteRental(o, 'Rental 1', agreed),
       };
       await agreeRental(o, approver, first);
-      const firstOpens = await bookUnit(o, UNIT, first.address);
-      // While its minute comes: parts, the next quote and the repair job.
+      await bookSinceEarlier(shop, UNIT, first.address, agreed[1]);
       await buy(o, {
         name: 'Lot 2',
         item: 'Seal kit',
         quantity: '10',
         cost: '2.5',
       });
+      const next = twoDays();
       const second = {
         name: 'Rental 2',
-        address: await quoteRental(o, 'Rental 2'),
+        address: await quoteRental(o, 'Rental 2', next),
       };
       await agreeRental(o, approver, second);
       const job = await newJob(o, {
@@ -89,15 +92,14 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
         charge: '0',
         unit: UNIT,
       });
-      // Sent to repair before it leaves, the booking stays and the hand-over
-      // is refused until the unit is back in service.
+      // Sent to repair on the unit itself before it leaves, the booking stays
+      // and the hand-over is refused until the unit is back in service.
       const press = async (label: string) => {
         await o.sidebar('Fleet units');
         await o.open(UNIT);
         await move(o, label);
       };
       await press('Send to repair');
-      while (wall(0) < firstOpens) await new Promise((r) => setTimeout(r, 500));
       await o.visit(first.address);
       await o.press('Hand over Fleet unit');
       await o.press('Review Hand over Fleet unit');
@@ -108,7 +110,7 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
         'a unit in repair was handed over',
       );
       await press('Back in service');
-      await handOver(o, first.address, firstOpens);
+      await handOver(o, first.address);
       await task(o, 'Return Fleet unit');
       mark('first rental out and back');
 
@@ -126,7 +128,7 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
       await o.press('Hold Fleet unit');
       for (const [label, value] of [
         ['Start', wall(2)],
-        ['End', wall(2 * 24 * 60)],
+        ['End', next[1]],
         // BOOKING-EDGES-1 (N7): the list itself says it is not free.
         ['Which Fleet units', `${UNIT} (not available: In repair now)`],
       ] as const)
@@ -151,7 +153,7 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
       mark('repaired, not bookable meanwhile');
 
       // Back in service: the next rental books it.
-      await bookUnit(o, UNIT, second.address);
+      await bookUnit(o, UNIT, second.address, next[1]);
       mark('booked again');
 
       assert.deepEqual(await stockOf(o, 'Seal kit'), {

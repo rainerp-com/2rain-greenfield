@@ -1,5 +1,9 @@
 import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
+import {
+  timeBillingTargets,
+  type TimeBillingTarget,
+} from './time-billing-draft.js';
 import { POSTING_RULE_ROLES } from '@north-star/canonical-model';
 import {
   bookingStatesTargets,
@@ -63,6 +67,10 @@ import {
   slotStockTargets,
   type SlotStockTarget,
 } from './booking-slot-stock.js';
+import {
+  slotExchangeTargets,
+  type SlotExchangeTarget,
+} from './booking-slot-exchange.js';
 import {
   bookingSlotTasksTargets,
   type BookingSlotTasksTarget,
@@ -142,6 +150,7 @@ import { resolveValidationPath } from '../../canonical-model/src/formula-validat
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
 import {
   CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS,
+  isLineEntity,
   isTenantId,
   linkableBuiltInHeader,
   linkTarget,
@@ -208,6 +217,8 @@ export interface CustomizationTargets {
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
   readonly lineBilling?: readonly LineBillingTarget[];
+  /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
+  readonly timeBilling?: readonly TimeBillingTarget[];
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
   readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
@@ -216,6 +227,8 @@ export interface CustomizationTargets {
   /** UNIT-STOCK-2: tracked booking roles, and what stock each moves or could. */
   readonly bookingSlotStock?: readonly SlotStockTarget[];
   readonly bookingSlotPeriods?: readonly SlotPeriodTarget[];
+  /** UNIT-EXCHANGE-1: tracked booking roles, and whether each can exchange. */
+  readonly bookingSlotExchange?: readonly SlotExchangeTarget[];
   /**
    * CROSS-RECORD-RULES §2.4: record types whose moves can wait for a linked
    * record: their moves and their links to record types with stages.
@@ -273,6 +286,8 @@ export interface CustomizationTargets {
     readonly target: string;
     readonly label: string;
     readonly direction: 'receivable' | 'payable';
+    /** SUPPLIER-CREDIT-1: its goods can be sent back and credited. */
+    readonly goods?: true;
   }[];
   /**
    * BUILDER-EXISTING-1: record types the signed-in author can read that can
@@ -332,6 +347,11 @@ export interface CustomizationTargets {
    * TAX-2: document types declareDocumentTax may tax: an open item with lines
    * and a document date, not taxed yet. A credit-side one needs a tax point.
    */
+  /** COST-MANY-1: record types that can collect costs and do not yet. */
+  readonly costObjectTargets?: readonly {
+    readonly entityId: string;
+    readonly label: string;
+  }[];
   readonly journalCostObjectTargets?: readonly {
     operationId: string;
     label: string;
@@ -414,6 +434,8 @@ export interface CustomizationTargets {
     readonly roleKey: string;
     readonly label: string;
     readonly permissions: 'all' | readonly string[];
+    /** SHARED-NAMES-1: the role sees the names every company shares. */
+    readonly sharedNames?: true;
   }[];
   /**
    * APPROVAL-FORM-1: the moves that need an approval now, with the settings
@@ -579,6 +601,29 @@ export function journalCostObjectTargets(definition: {
   });
 }
 
+/**
+ * COST-MANY-1: the owner-built record types that can still collect costs:
+ * owned by a company, opened by name, and not already collecting them. The
+ * type keeps its place when another one collects costs too.
+ */
+export function costObjectTargets(definition: {
+  readonly costObjects?: readonly unknown[] | undefined;
+  readonly entities?: readonly Json[] | undefined;
+}): { readonly entityId: string; readonly label: string }[] {
+  const collecting = new Set(
+    ((definition.costObjects ?? []) as readonly Json[]).map((c) => c.entityId),
+  );
+  return (definition.entities ?? []).flatMap((entity) =>
+    entity.lifecycle !== 'retired' &&
+    isTenantId(String(entity.entityId)) &&
+    !collecting.has(entity.entityId) &&
+    !isLineEntity(definition as never, String(entity.entityId)) &&
+    linkTarget(definition as never, String(entity.entityId))?.companyOwned
+      ? [{ entityId: String(entity.entityId), label: String(entity.label) }]
+      : [],
+  );
+}
+
 type RecordTypeSource = {
   readonly entities: readonly Json[];
   readonly relations?: readonly Json[];
@@ -629,65 +674,24 @@ export function customizableRecordTypes(
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
-export function customizationTargets(definition: {
-  readonly customerLinks?:
-    | readonly {
-        definitionId: string;
-        label: string;
-        entityId: string;
-        purpose: { kind: string; revisionId?: string };
-      }[]
-    | undefined;
-  readonly documentTemplatePointers?:
-    readonly DocumentTemplatePointer[] | undefined;
-  readonly documentTemplateRevisions?:
-    readonly DocumentTemplateRevision[] | undefined;
-  readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
-  readonly documentFields?: readonly Json[] | undefined;
-  readonly documentCategories?: readonly Json[] | undefined;
-  readonly openItemPostings?:
-    readonly { readonly openItemEntityId: string }[] | undefined;
-  readonly postingRules?:
-    | readonly {
-        readonly sourceTypeId: string;
-        readonly postStepId?: string | undefined;
-        readonly reverseStepId?: string | undefined;
-        readonly retired?: true | undefined;
-      }[]
-    | undefined;
-  readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
-  readonly costObjects?: readonly { readonly entityId: string }[] | undefined;
-  readonly ledgerDimensions?:
-    readonly { readonly entityId: string }[] | undefined;
-  readonly openItems?:
-    | readonly {
-        readonly entityId: string;
-        readonly side: string;
-        readonly direction: string;
-        readonly documentDateFieldId?: string | undefined;
-        readonly lines?: unknown;
-      }[]
-    | undefined;
-  readonly entities: readonly Json[];
-  readonly fields: readonly Json[];
-  readonly languageVersion?: string;
-  readonly operations?: readonly Json[];
-  readonly permissions?: readonly Json[] | undefined;
-  readonly staffRoles?: readonly unknown[] | undefined;
-  readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
-  readonly queries: readonly Json[];
-  readonly relations?: readonly Json[];
-  readonly stateMachines?: readonly Json[];
-  readonly surfaces: readonly Json[];
-}): CustomizationTargets {
+/** What one release offers for printed documents, their links and signatures. */
+export type DocumentOffers = Pick<
+  CustomizationTargets,
+  'documentTemplateTargets' | 'customerLinkTargets' | 'signatureTargets'
+>;
+
+/** The documents, customer links and signatures alone (BATCH-258): a contract
+ * drafted over a design still being changed asks for nothing else, and every
+ * other list of a large design takes seconds. */
+export function documentOffers(
+  definition: Parameters<typeof customizationTargets>[0],
+): DocumentOffers {
   const entityLabel = new Map(
     definition.entities.map((entity) => [
       String(entity.entityId),
       String(entity.label),
     ]),
   );
-  const parents = lineParents(definition);
-  const recordTypes = customizableRecordTypes(definition);
   const recordQueryIds = new Set(
     definition.surfaces
       .filter(
@@ -696,37 +700,6 @@ export function customizationTargets(definition: {
       )
       .map((surface) => (surface.dataSource as Json)?.targetId),
   );
-  const documentEntityIds = new Set(
-    definition.queries
-      .filter(
-        (query) =>
-          query.queryType === 'get' &&
-          query.tier === 'q0' &&
-          query.lifecycle === 'active' &&
-          !query.readModel &&
-          recordQueryIds.has(query.queryId),
-      )
-      .map((query) => (query.sourceEntity as Json)?.targetId),
-  );
-  const documentTargets = definition.entities
-    .filter(
-      (entity) =>
-        entity.lifecycle === 'active' && documentEntityIds.has(entity.entityId),
-    )
-    .map((entity) => ({
-      entityId: String(entity.entityId),
-      label: String(entity.label),
-    }))
-    .sort((left, right) => left.label.localeCompare(right.label));
-  const documentFields = (definition.documentFields ?? [])
-    .filter(
-      (field) => field.lifecycle !== 'retired' && field.type !== 'signature',
-    )
-    .map((field) => ({
-      entityId: String(field.entityId),
-      fieldId: String(field.fieldId),
-      label: String(field.label),
-    }));
   const queryChoices = (query: Json) => ({
     queryId: String(query.queryId),
     fields: ((query.selections ?? []) as Json[]).flatMap(({ field }) => {
@@ -883,6 +856,115 @@ export function customizationTargets(definition: {
           })),
         }));
     });
+  return {
+    ...(customerLinkTargets.length
+      ? {
+          customerLinkTargets,
+          signatureTargets: signatureTargets(definition, customerLinkTargets),
+        }
+      : {}),
+    ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
+  };
+}
+
+export function customizationTargets(definition: {
+  readonly customerLinks?:
+    | readonly {
+        definitionId: string;
+        label: string;
+        entityId: string;
+        purpose: { kind: string; revisionId?: string };
+      }[]
+    | undefined;
+  readonly documentTemplatePointers?:
+    readonly DocumentTemplatePointer[] | undefined;
+  readonly documentTemplateRevisions?:
+    readonly DocumentTemplateRevision[] | undefined;
+  readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
+  readonly documentFields?: readonly Json[] | undefined;
+  readonly documentCategories?: readonly Json[] | undefined;
+  readonly openItemPostings?:
+    readonly { readonly openItemEntityId: string }[] | undefined;
+  readonly postingRules?:
+    | readonly {
+        readonly sourceTypeId: string;
+        readonly postStepId?: string | undefined;
+        readonly reverseStepId?: string | undefined;
+        readonly retired?: true | undefined;
+      }[]
+    | undefined;
+  readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
+  readonly costObjects?: readonly { readonly entityId: string }[] | undefined;
+  readonly ledgerDimensions?:
+    readonly { readonly entityId: string }[] | undefined;
+  readonly openItems?:
+    | readonly {
+        readonly entityId: string;
+        readonly side: string;
+        readonly direction: string;
+        readonly documentDateFieldId?: string | undefined;
+        readonly lines?: unknown;
+      }[]
+    | undefined;
+  readonly entities: readonly Json[];
+  readonly fields: readonly Json[];
+  readonly languageVersion?: string;
+  readonly operations?: readonly Json[];
+  readonly permissions?: readonly Json[] | undefined;
+  readonly staffRoles?: readonly unknown[] | undefined;
+  readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
+  readonly queries: readonly Json[];
+  readonly relations?: readonly Json[];
+  readonly stateMachines?: readonly Json[];
+  readonly surfaces: readonly Json[];
+}): CustomizationTargets {
+  const entityLabel = new Map(
+    definition.entities.map((entity) => [
+      String(entity.entityId),
+      String(entity.label),
+    ]),
+  );
+  const parents = lineParents(definition);
+  const recordTypes = customizableRecordTypes(definition);
+  const recordQueryIds = new Set(
+    definition.surfaces
+      .filter(
+        (surface) =>
+          surface.surfaceRole === 'record' && surface.lifecycle === 'active',
+      )
+      .map((surface) => (surface.dataSource as Json)?.targetId),
+  );
+  const documentEntityIds = new Set(
+    definition.queries
+      .filter(
+        (query) =>
+          query.queryType === 'get' &&
+          query.tier === 'q0' &&
+          query.lifecycle === 'active' &&
+          !query.readModel &&
+          recordQueryIds.has(query.queryId),
+      )
+      .map((query) => (query.sourceEntity as Json)?.targetId),
+  );
+  const documentTargets = definition.entities
+    .filter(
+      (entity) =>
+        entity.lifecycle === 'active' && documentEntityIds.has(entity.entityId),
+    )
+    .map((entity) => ({
+      entityId: String(entity.entityId),
+      label: String(entity.label),
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label));
+  const documentFields = (definition.documentFields ?? [])
+    .filter(
+      (field) => field.lifecycle !== 'retired' && field.type !== 'signature',
+    )
+    .map((field) => ({
+      entityId: String(field.entityId),
+      fieldId: String(field.fieldId),
+      label: String(field.label),
+    }));
   const validationTargets =
     definition.languageVersion === 'v6'
       ? recordTypes.flatMap(({ entityId, label }) => {
@@ -1571,6 +1653,9 @@ export function customizationTargets(definition: {
         .sort((left, right) => left.label.localeCompare(right.label))
     : [];
   const journalTargets = journalCostObjectTargets(definition);
+  const costTargets = costObjectTargets(
+    definition as Parameters<typeof costObjectTargets>[0],
+  );
   const approvedMoves = (
     (definition.stateMachines ?? []) as readonly Json[]
   ).flatMap((machine) => {
@@ -1669,6 +1754,7 @@ export function customizationTargets(definition: {
     ...(journalTargets.length
       ? { journalCostObjectTargets: journalTargets }
       : {}),
+    ...(costTargets.length ? { costObjectTargets: costTargets } : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),
@@ -1735,6 +1821,7 @@ export function customizationTargets(definition: {
                 role.applicationPermissions === 'all'
                   ? ('all' as const)
                   : (role.applicationPermissions as readonly string[]),
+              ...(role.sharedNames === true && { sharedNames: true as const }),
             }),
           ),
         }
@@ -1745,12 +1832,7 @@ export function customizationTargets(definition: {
     ...childLifecycleOffers(definition),
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
     ...(documentFields.length > 0 ? { documentFields } : {}),
-    ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
-    ...(customerLinkTargets.length
-      ? {
-          signatureTargets: signatureTargets(definition, customerLinkTargets),
-        }
-      : {}),
+    ...documentOffers(definition),
     ...activeSignatureSlots(definition),
     ...timeClockOffers(definition),
     ...workLogOffers(definition),
@@ -1759,7 +1841,6 @@ export function customizationTargets(definition: {
     ...structureOffers(definition),
     ...formOffers(definition),
     ...uploadTargets(definition),
-    ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
   });
 }
@@ -1900,11 +1981,13 @@ function formOffers(definition: unknown): {
   lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
+  timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
   bookingSlotPeriods?: readonly SlotPeriodTarget[];
+  bookingSlotExchange?: readonly SlotExchangeTarget[];
 } {
   // A catalog that cannot be read hides only its own forms, so the rest of
   // Customize still opens; the failure is logged, never silent, and the
@@ -1951,6 +2034,11 @@ function formOffers(definition: unknown): {
     () => lineBillingTargets(definition),
     [],
   );
+  const timeBilling = safe(
+    'clocked time billing',
+    () => timeBillingTargets(definition),
+    [],
+  );
   const collect = safe('collect', () => collectTargets(definition), []);
   const documentGenerations = safe(
     'document generation',
@@ -1972,13 +2060,20 @@ function formOffers(definition: unknown): {
     () => slotPeriodTargets(definition),
     [],
   );
+  const bookingSlotExchange = safe(
+    'booking role exchange',
+    () => slotExchangeTargets(definition),
+    [],
+  );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
+    ...(timeBilling.length ? { timeBilling } : {}),
     ...(collect.length ? { collect } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
     ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),
+    ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(removals.length ? { linkedStepRemovals: removals } : {}),
     ...(lineStock.length ? { lineStock } : {}),

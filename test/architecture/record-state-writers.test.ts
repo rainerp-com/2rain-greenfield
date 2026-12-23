@@ -145,6 +145,11 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       names: true,
       reason: 'The guarded declared header update names its stored transition.',
     },
+    'packages/postgres-provider/src/line-stock-owed.ts': {
+      updates: 1,
+      reason:
+        'The quantity a return line no longer owes, on the lines of a confirmed return; no state column is written.',
+    },
     'packages/postgres-provider/src/stock-count-route.ts': {
       updates: 2,
       reason: 'Stock count state is a choice field; lines take counts.',
@@ -659,6 +664,8 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Choice fields of types with no lifecycle machine: postingRule.step.',
     'packages/postgres-provider/src/document-stock.ts':
       'Moves only a stock documentPosting header: postingRule.postedElsewhere.',
+    'packages/postgres-provider/src/line-stock-owed.ts':
+      'A quantity of a stock documentPosting line: moves no record.',
     'packages/postgres-provider/src/stock-count-route.ts':
       'Choice fields, no machine: postingRule.step.',
     'packages/postgres-provider/src/open-item-capability-executor.ts':

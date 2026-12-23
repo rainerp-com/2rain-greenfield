@@ -77,6 +77,7 @@ const CENSUS_SUBJECTS = Object.freeze({
   OPERATION_SLIP_WAITING: 'LINE_STOCK_SLIP_WAITING',
   OPERATION_STOCK_NOT_PREPARED: 'LINE_STOCK_DRAFT_REFUSED',
   OPERATION_STOCK_SHORT: 'INVENTORY_STOCK_NEGATIVE',
+  OPERATION_TRACKING_NUMBER: 'INVENTORY_TRACKING_NUMBER_REQUIRED',
   RELATION_ENUMERATION_UNAVAILABLE: CENSUS_RELATION_SUBJECT,
   REQUEST_RUNTIME_VIEW_REFUSED: CENSUS_RUNTIME_VIEW_REFUSAL_SUBJECT,
   UNSUPPORTED_COMPONENT: CENSUS_SUBJECT,
@@ -92,6 +93,7 @@ function censusMessageRef(code: SurfaceMessageCode): SurfaceMessageRef {
     case 'OPERATION_SLIP_WAITING':
     case 'OPERATION_STOCK_NOT_PREPARED':
     case 'OPERATION_STOCK_SHORT':
+    case 'OPERATION_TRACKING_NUMBER':
       return { code, subject: CENSUS_SUBJECTS[code] };
     case 'RELATION_ENUMERATION_UNAVAILABLE':
       return { code, subject: CENSUS_RELATION_SUBJECT };
@@ -1019,6 +1021,10 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'Write path. Needs a stock posting refused by the kernel ' +
     '(INVENTORY_STOCK_NEGATIVE), which test/postgres/line-stock.test.ts and the ' +
     'inventory suites drive against real PostgreSQL.',
+  OPERATION_TRACKING_NUMBER:
+    'Write path. Needs a stock posting whose lot or serial number the kernel ' +
+    'refuses (INVENTORY_TRACKING_*), which test/postgres/stock-tracking.test.ts ' +
+    'drives against real PostgreSQL.',
   OPERATION_UNAVAILABLE:
     'Write path, same gateway fixture, plus an executor that fails the ' +
     'operation after it is accepted. Reached through the residual branch of ' +

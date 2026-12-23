@@ -103,6 +103,7 @@ export function storedInvoiceLinks(pool: Pool): InvoiceLinks {
   return {
     // A button's bill keeps the record in its key, fourth, and names only the
     // line as its source (`billKey`; `$taken` where it bills what was taken).
+    // Clocked time keeps that order too (`timeSupplyKey`) and names the record.
     // A collected record or a price rule names the record as its source.
     // A record never changes company, so its keys are all in this one.
     linesOf: (view, company, record) =>
@@ -230,7 +231,10 @@ const lineEntityOf = (relationId: string) =>
   relationId.replace(':relation.', ':entity.').replace(/_parent$/u, '');
 
 /** The document types a button or a price rule of this release bills it to. */
-function billedTo(view: RequestRuntimeView, entityId: string): Set<string> {
+export function billedTo(
+  view: RequestRuntimeView,
+  entityId: string,
+): Set<string> {
   const payload = view.projections.surface.payload as SurfacePayload;
   return new Set([
     ...(payload.documentGenerations ?? []).flatMap(
@@ -353,7 +357,7 @@ function cell(row: SemanticRecordDto, fieldId: string): string | null {
     ? null
     : String(value);
 }
-const money = (units: bigint, scale: number) => {
+export const money = (units: bigint, scale: number) => {
   const [whole, fraction = ''] = unitsDecimal(units).split('.');
   return scale ? `${whole!}.${fraction.padEnd(scale, '0')}` : whole!;
 };

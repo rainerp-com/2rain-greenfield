@@ -1,4 +1,5 @@
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
+import { lockedStatesOf } from '../../canonical-model/src/locked-stages.js';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import { customerDecisionBookingRefusal } from '../../canonical-model/src/cancel-effects.js';
 import {
@@ -292,6 +293,7 @@ export function compileDocuments(
         .map((surface) => surface.surfaceId),
     });
   }
+  const signing = signingStages(definition, fields);
   return {
     payload: {
       kind: 'documentsPayload',
@@ -299,6 +301,7 @@ export function compileDocuments(
       bindings,
       fields,
       categories,
+      ...(signing.length && { signingStages: signing }),
       ...(links && {
         customerLinks: links,
         contactTasks: links.map(contactTask),
@@ -445,6 +448,105 @@ export function customerDecisionRefusal(
     !editable.has(decline!.toState.targetId)
     ? null
     : refuse;
+}
+
+/**
+ * BOOKED-STAGES-1: where the action that waits for a signature leaves only
+ * stages the owner locked, the document to sign is made only there. It can be
+ * sent only while the record is as it was printed, so nothing is sent to the
+ * customer from any other stage, such as one before the approval. A design
+ * without a locked stage there keeps making its document in every stage.
+ */
+function signingStages(
+  definition: V6Package,
+  fields: readonly DocumentField[],
+) {
+  const slots = fields.flatMap((f) =>
+    f.type === 'signature' && f.lifecycle !== 'retired' ? [f] : [],
+  );
+  const guards = signedMoveGuards(definition);
+  const stagesOf = (slot: (typeof slots)[number]) => {
+    const machine = (definition.stateMachines ?? []).find(
+      (m) => m.lifecycle !== 'retired' && m.entity.targetId === slot.entityId,
+    );
+    if (!machine) return null;
+    const waiting = new Set(
+      guards
+        .filter((guard) => guard.fieldId === slot.fieldId)
+        .flatMap((guard) => guard.boundOperationIds),
+    );
+    const moved = new Set(
+      definition.operations.flatMap((o) =>
+        waiting.has(o.operationId) && o.effect.kind === 'transitionStateEffect'
+          ? [o.effect.transition.targetId]
+          : [],
+      ),
+    );
+    const from = new Set(
+      machine.transitions
+        .filter((t) => moved.has(t.transitionId))
+        .map((t) => t.fromState.targetId),
+    );
+    const locked = new Set(lockedStatesOf(machine));
+    return from.size && [...from].every((state) => locked.has(state))
+      ? {
+          stateFieldId: machine.stateField.fieldId,
+          states: machine.states
+            .filter((state) => from.has(state.stateId))
+            .map(({ stateId, label }) => ({ stateId, label })),
+        }
+      : null;
+  };
+  return [...new Set(slots.map((slot) => slot.source.templateId))].flatMap(
+    (templateId) => {
+      const stages = slots
+        .filter((slot) => slot.source.templateId === templateId)
+        .map(stagesOf);
+      const [first] = stages;
+      if (!first || stages.some((s) => s === null)) return [];
+      const states = new Map(
+        stages.flatMap((s) => s!.states.map((x) => [x.stateId, x] as const)),
+      );
+      return [
+        {
+          templateId,
+          stateFieldId: first.stateFieldId,
+          states: [...states.values()],
+        },
+      ];
+    },
+  );
+}
+
+/**
+ * BOOKED-STAGES-1: a stage locked by the owner in which the record, or one of
+ * its lines, can still be changed. The setting is a promise to the owner, so
+ * a release that does not keep it is refused.
+ */
+export function lockedStageRefusal(
+  revision: VersionedNormalizedApplicationPackage,
+): { subjectId: string; message: string } | null {
+  // The parts read here have one shape in every language version.
+  const definition = revision as V6Package;
+  for (const machine of definition.stateMachines ?? []) {
+    if (machine.lifecycle === 'retired') continue;
+    const locked = lockedStatesOf(machine);
+    if (!locked.length) continue;
+    const editable = editableStates(
+      definition,
+      machine.entity.targetId,
+      machine,
+    );
+    const open =
+      editable === 'every' ? locked[0] : locked.find((s) => editable.has(s));
+    if (open === undefined) continue;
+    const label = machine.states.find((s) => s.stateId === open)?.label;
+    return {
+      subjectId: open,
+      message: `Records cannot be edited while they are “${label ?? open}”, but this design still allows it there: an edit that asks for approval, or lines that are edited on their own.`,
+    };
+  }
+  return null;
 }
 
 /**

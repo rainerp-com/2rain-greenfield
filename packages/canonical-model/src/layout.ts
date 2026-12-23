@@ -11,6 +11,8 @@ export const LAYOUT_SURFACE_READER = 28;
 export const LAYOUT_READER = LAYOUT_SURFACE_READER;
 export const REPLAYED_LAYOUT_SURFACE_READER = 34;
 export const REPLAYED_LAYOUT_READER = REPLAYED_LAYOUT_SURFACE_READER;
+/** FILL-FROM-FILE-2: a form layout that hides "Fill from file". */
+export const LAYOUT_FILL_SURFACE_READER = 147;
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
   'item',
   'location',
@@ -57,7 +59,16 @@ export const LayoutBodySchema = z.strictObject({
     )
     .max(2),
   order: z.array(id).min(1).max(42),
+  /** Present only when the owner hid "Fill from file" on this form. */
+  fillFromFile: z.literal(false).optional(),
 });
+/** Whether any stored layout says so; the reader that knows it must serve it. */
+export const hidesFillFromFile = (surfaces: readonly object[]) =>
+  surfaces.some((surface) =>
+    (surface as { layouts?: readonly SurfaceLayout[] }).layouts?.some(
+      (layout) => layout.body.fillFromFile === false,
+    ),
+  );
 export const SurfaceLayoutSchema = z.strictObject({
   placementRuleVersion: z.literal(1).optional(),
   revisionId: z.uuid(),
@@ -363,6 +374,8 @@ export function layoutProblem(
     canonicalize(body.blocks) !== canonicalize(base.blocks)
   )
     return 'The declared slot or protected block bindings differ.';
+  if (body.mode === 'detail' && Object.hasOwn(body, 'fillFromFile'))
+    return 'Only a form can be filled from a file.';
   const ids = body.sections.map((s) => s.id);
   const baseIds = base.sections.map((s) => s.id);
   const order = [...ids, ...body.blocks.map((b) => b.id)];

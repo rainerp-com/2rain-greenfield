@@ -22,6 +22,8 @@ import {
   draftCustomerReceipt,
   draftLinkedDocument,
   draftPatchFromRequest,
+  draftSettlement,
+  draftSupplierSettlement,
   matchesLinkedDocument,
   parseCustomizationPatch,
   pinCompiledPostings,
@@ -209,4 +211,146 @@ test('the drafter refuses an unlisted target or altered terms', async () => {
   assert.ok('status' in lower.result && lower.result.status === 'invalid');
   const extra = await aiDraft(selection({ account: 'B1000' }), readable);
   assert.ok('status' in extra.result && extra.result.status === 'invalid');
+});
+
+test('MONEY-TO-BANK-1: a payment type may go straight to the bank; nothing else changes, and the drafter saves the same', async () => {
+  type Member = { kind: string; allowedRoleIds?: string[] };
+  const patchesOf = (change: unknown) =>
+    (change as { patches: Member[] }).patches;
+  const plain = draftCustomerReceipt(base, intent.label, intent);
+  const direct = draftCustomerReceipt(base, intent.label, {
+    ...intent,
+    goesTo: 'bank',
+  });
+  const role = (change: unknown) =>
+    patchesOf(change).find((m) => m.kind === 'declareOpenItemPosting');
+  assert.deepEqual(role(plain)!.allowedRoleIds, [
+    'northstar.ledger:role.undeposited_funds',
+  ]);
+  assert.deepEqual(role(direct)!.allowedRoleIds, [
+    'northstar.ledger:role.cash',
+  ]);
+  const rest = (change: unknown) =>
+    patchesOf(change).filter((m) => m.kind !== 'declareOpenItemPosting');
+  assert.deepEqual(rest(direct), rest(plain));
+  // The drafter saves the form's own change.
+  const { result } = await aiDraft(selection({ goesTo: 'bank' }), readable);
+  assert.ok('status' in result && result.status === 'parsed');
+  assert.ok(
+    JSON.stringify(result).includes('northstar.ledger:role.cash'),
+    'the drafted receipt does not go to the bank',
+  );
+  const refused = await aiDraft(selection({ goesTo: 'till' }), readable);
+  assert.ok('status' in refused.result && refused.result.status === 'invalid');
+});
+
+test('MONEY-TO-BANK-1: approval rebuilds a payment type that goes straight to the bank, and compares the whole change', async () => {
+  // The change as approval reads it: recorded, posting pins compiled.
+  const reviewed = (change: CustomizationPatch) => {
+    const applied = applyCustomizationPatches(base, [change], undefined, true);
+    assert.ok(applied.status === 'applied', JSON.stringify(applied));
+    return pinCompiledPostings(
+      change,
+      normalizeApplicationPackage(applied.authored as Json),
+    );
+  };
+  const form = recorded(
+    draftCustomerReceipt(base, intent.label, { ...intent, goesTo: 'bank' }),
+  );
+  const { result } = await aiDraft(selection({ goesTo: 'bank' }), readable);
+  assert.ok('status' in result && result.status === 'parsed');
+  for (const [who, change] of [
+    ['the form', form],
+    ['the drafter', preparePatchForRecording(result.patch)],
+  ] as const)
+    assert.equal(
+      matchesLinkedDocument(base, reviewed(change)),
+      true,
+      `a payment type straight to the bank, made by ${who}, cannot be approved`,
+    );
+
+  // The saved change with other accounts in its posting is never approved.
+  const cash = 'northstar.ledger:role.cash';
+  const waits = 'northstar.ledger:role.undeposited_funds';
+  const edited = (from: unknown, roles: string[], usual: string) => {
+    const copy = structuredClone(from) as {
+      patches: (Json & { kind: string })[];
+    };
+    const posting = copy.patches.find(
+      (member) => member.kind === 'declareOpenItemPosting',
+    )!;
+    posting.defaultRoleId = usual;
+    posting.allowedRoleIds = roles;
+    return copy;
+  };
+  const bank = reviewed(form);
+  const waiting = reviewed(
+    recorded(draftCustomerReceipt(base, intent.label, intent)),
+  );
+  // The helper itself changes nothing else.
+  assert.equal(matchesLinkedDocument(base, edited(bank, [cash], cash)), true);
+  const revenue = 'northstar.ledger:role.revenue';
+  for (const [roles, usual] of [
+    [[revenue], revenue],
+    [[cash, waits], cash],
+    [[waits, cash], cash],
+    [[cash, waits], waits],
+    [[cash], waits],
+    [[waits], cash],
+  ] as const)
+    for (const from of [bank, waiting])
+      assert.equal(
+        matchesLinkedDocument(base, edited(from, [...roles], usual)),
+        false,
+        `approval accepts ${roles.join(' and ')} with ${usual} first`,
+      );
+});
+
+test('MONEY-TO-BANK-1: a supplier payment posts to cash without the choice, is approved as before, and never takes it', () => {
+  const pinned = (authored: Json, change: CustomizationPatch) => {
+    const applied = applyCustomizationPatches(
+      authored,
+      [change],
+      undefined,
+      true,
+    );
+    assert.ok(applied.status === 'applied', JSON.stringify(applied));
+    const after = applied.authored as Json;
+    return {
+      after,
+      saved: pinCompiledPostings(change, normalizeApplicationPackage(after)),
+    };
+  };
+  const { after: billed } = pinned(
+    base,
+    recorded(
+      draftSupplierSettlement(base, 'Expense bill', {
+        target: party,
+        prefix: 'EB',
+        paymentLabel: 'Expense payment',
+        paymentPrefix: 'EP',
+        applicationLabel: 'Expense allocation',
+      }),
+    ),
+  );
+  const choice = {
+    target: ns + 'entity.custom_expense_bill',
+    prefix: 'SP',
+    applicationLabel: 'Second allocation',
+  };
+  const { saved } = pinned(
+    billed,
+    recorded(draftSettlement(billed, 'Second payment', choice)),
+  );
+  assert.ok(JSON.stringify(saved).includes('northstar.ledger:role.cash'));
+  assert.equal(
+    matchesLinkedDocument(billed, saved),
+    true,
+    'a supplier payment can no longer be approved',
+  );
+  assert.equal(
+    draftSettlement(billed, 'Second payment', { ...choice, goesTo: 'bank' }),
+    null,
+    'money paid out was offered the received-money choice',
+  );
 });

@@ -10,6 +10,9 @@ export const LEDGER_REFUSAL_SENTENCES: Readonly<Record<string, string>> =
       'This journal cannot reverse itself automatically: only a journal posted through a review card (one with a job or cost column) can carry a Reverse on date. Clear Reverse on, or post it from a journal with a review card.',
     'ledger.reverseOnNotAfter':
       'Reverse on must be a later day than the journal date. Change Reverse on and post again.',
+    // SUPPLIER-CREDIT-1: stock, received-not-billed and Price difference.
+    'ledger.originClaimRequired':
+      'One of these accounts is booked only by the documents that move stock: Inventory, goods received and not yet billed, or Price difference. No journal, opening entry or posting rule can use it. Choose another account.',
   });
 
 /** The sentence for the ledger refusal an operation failed with, if listed. */

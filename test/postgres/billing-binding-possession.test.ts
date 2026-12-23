@@ -42,6 +42,7 @@ import {
 } from '../helpers/billing-drafts-world.js';
 import { NOTE } from '../helpers/open-item-fixture.js';
 import { ENDS, STARTS, ZONE } from '../helpers/role-binding-fixture.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 
 const HOUR = 3_600_000;
 const AGREEMENT = 'northstar.app:entity.custom_agreement';
@@ -134,16 +135,20 @@ test(
           });
           const unit = await s.equipment();
           await clock((await midnight(held.starts)) - HOUR);
-          const hold = await s.book('hold', {
-            resourceId: unit,
-            quantity: '1',
-            interval: {
-              ...timeOf(held.starts),
-              end: (civil(held.ends, true) as { civil: string }).civil,
-            } as ImmutableJsonValue,
-          });
+          const hold = await onPoolOfOne('holding a unit', () =>
+            s.book('hold', {
+              resourceId: unit,
+              quantity: '1',
+              interval: {
+                ...timeOf(held.starts),
+                end: (civil(held.ends, true) as { civil: string }).civil,
+              } as ImmutableJsonValue,
+            }),
+          );
           assert.equal(hold.state, 'hold');
-          const confirmed = await s.book('confirm', step(hold));
+          const confirmed = await onPoolOfOne('confirming a booking', () =>
+            s.book('confirm', step(hold)),
+          );
           assert.equal(confirmed.state, 'confirmed');
           return { ...s, confirmed };
         };
@@ -154,13 +159,15 @@ test(
           reason: string | null = null,
         ) => {
           await clock(at);
-          const out = await s.book('start', {
-            ...step(s.confirmed),
-            ...(effectiveAt !== undefined && {
-              effectiveAt: new Date(effectiveAt).toISOString(),
+          const out = await onPoolOfOne('handing a unit over', () =>
+            s.book('start', {
+              ...step(s.confirmed),
+              ...(effectiveAt !== undefined && {
+                effectiveAt: new Date(effectiveAt).toISOString(),
+              }),
+              reason,
             }),
-            reason,
-          });
+          );
           assert.equal(out.state, 'inUse');
           return out;
         };
@@ -242,7 +249,12 @@ test(
               [start, await midnight(-4)],
               'one possession leg from the hand-over to the return',
             );
-            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            assert.equal(
+              await onPoolOfOne('Generate charges by possession', () =>
+                w.generate(s.hire.recordId),
+              ),
+              'succeeded',
+            );
             const lines = await s.lines();
             assert.deepEqual(
               lines.map((l) => l.amount),

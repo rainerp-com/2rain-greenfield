@@ -257,10 +257,23 @@ test('BILLING-G8: meter readings beside an interval bind selected quantity and i
   assert.equal(problem(used([out])), 'BILLING_EVIDENCE_SOURCE_REQUIRED');
 });
 
+const withoutStockNumbers = <T>(value: T): T =>
+  JSON.parse(
+    JSON.stringify(value, (_key, part: unknown) => {
+      const input = part as { presentation?: { kind?: string } } | null;
+      if (input?.presentation?.kind !== 'stockNumbers') return part;
+      return { ...input, presentation: undefined };
+    }),
+  ) as T;
+
 test('each arrears source kind compiles at the arrears reader with the cycle calculation, and absence keeps the allocation reader', () => {
   const family = PROJECTION_FAMILY_IDS.surfaceManifest;
   const authored = { ...firstPartyAuthored };
   delete authored.staffRoles;
+  // LOT-SERIAL-2: the shipped stock screens take lot and serial numbers, which
+  // has a newer reader than any billing one. Without that input the base says
+  // again what each billing source asks for by itself.
+  authored.surfaces = withoutStockNumbers(authored.surfaces);
   const billingBase = { ...currentBase, authored };
   const surface = (mode: FixtureMode) => {
     const { compiled } = compileBillingFixture(mode, billingBase);

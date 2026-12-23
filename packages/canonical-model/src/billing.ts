@@ -64,6 +64,22 @@ export const BILLING_DRAFT_LINES_READER = 69;
  * operation to the first plan alone and would leave the others' charges
  * undrafted without a word. The surface top + 1 (119). */
 export const BILLING_SHARED_GENERATE_SURFACE_READER = 119;
+/** RATE-CARD-1: a plan's drafts name the text field of the invoice line that
+ * takes the reason for each amount (`bindings.drafts.wordsFieldId`). An older
+ * reader strict-parses `drafts` and would refuse the release unnamed. The
+ * surface top + 1 (149). */
+export const BILLING_LINE_WORDS_SURFACE_READER = 149;
+/** RATE-START-1: a plan prices its time in one continuous window from the
+ * first charged moment (`pricingWindow: 'serviceTerm'`). An older reader does
+ * not know the value and would refuse the release unnamed. Provisional:
+ * renumbered at merge. */
+export const BILLING_SERVICE_TERM_SURFACE_READER = 161;
+/** BILL-AT-CAP-1: an invoice period is also owed as soon as its price can no
+ * longer change (`schedule.orWhen: 'priceReached'`). An older reader would
+ * refuse the key unnamed. Provisional: renumbered at merge. */
+export const BILLING_PRICE_REACHED_SURFACE_READER = 162;
+/** The longest reason written on a line; its field holds at least this. */
+export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
 export const BILLING_GENERATE_CAPABILITY =
   'northstar.billing:capability.generate';
@@ -80,7 +96,13 @@ export type BillingPeriod = (typeof billingPeriods)[number];
 const id = z.string().min(1).max(160);
 const currency = z.enum(['CAD', 'USD', 'EUR']);
 const period = z.enum(billingPeriods);
-const civilPeriod = z.enum(['day', 'week', 'fourWeek', 'month']);
+const pricingWindow = z.enum([
+  'day',
+  'week',
+  'fourWeek',
+  'month',
+  'serviceTerm',
+]);
 const proration = z.enum(['activeCoverage', 'none']);
 const periodSlots = z.partialRecord(period, id);
 const term = z.strictObject({ period, count: z.int().min(1).max(744) });
@@ -127,8 +149,14 @@ const cadence = z.discriminatedUnion('kind', [
     boundaryMinutes: z.int().min(0).max(1439),
   }),
 ]);
-const schedule = z.union([
-  cadence,
+// BILL-AT-CAP-1: an invoice period is owed when it has ended, or already when
+// the time so far costs what the whole period costs. Absent: when it ended.
+const orWhen = z.literal('priceReached').optional();
+const [anniversary, fixedDays, calendarMonth] = cadence.options;
+const schedule = z.discriminatedUnion('kind', [
+  anniversary.extend({ orWhen }),
+  fixedDays.extend({ orWhen }),
+  calendarMonth.extend({ orWhen }),
   z.strictObject({ kind: z.literal('onServiceEnd') }),
 ]);
 const component = z.discriminatedUnion('kind', [
@@ -240,7 +268,9 @@ export const BillingPlanSchema = z
     currency,
     serviceUnit: id,
     schedule,
-    pricingWindow: civilPeriod.optional(),
+    // `serviceTerm` (RATE-START-1): one continuous window for the whole time,
+    // from the first charged moment.
+    pricingWindow: pricingWindow.optional(),
     bindings: z
       .strictObject({
         quoteQueryId: id,
@@ -348,6 +378,11 @@ export const BillingPlanSchema = z
               .min(1)
               .max(32)
               .optional(),
+            // RATE-CARD-1: an optional text field of the invoice's lines, in
+            // which Generate writes which rates a time charge used and why.
+            // Part of the plan's identity (billingPricingPlan keeps it, as 0084
+            // does): it is chosen once, with the rule, before any price.
+            wordsFieldId: id.optional(),
           })
           .optional(),
         publishOperationId: id,
@@ -473,6 +508,8 @@ export const BillingPlanSchema = z
       }
     }
     if (used.size !== slots.size) issue('Unused or unknown billing slots');
+    if (hasBillingPriceReached(plan))
+      for (const reason of priceReachedRefusals(plan)) issue(reason);
     // BILLING-G8: every declared reading stream is one meter's stream and
     // unit, and every meter beside readings has its stream declared.
     const readings = plan.bindings?.meterReadings;
@@ -593,8 +630,10 @@ export const BillingPlanSchema = z
     // certain cases refuse here; month lengths decide the rest at rating.
     function minimumFits(
       duration: { period: BillingPeriod; count: number },
-      window: z.infer<typeof civilPeriod>,
+      window: z.infer<typeof pricingWindow>,
     ) {
+      // A continuous window has no length to exceed.
+      if (window === 'serviceTerm') return;
       const longestWindowDays = { day: 1, week: 7, fourWeek: 28, month: 31 }[
         window
       ];
@@ -607,6 +646,73 @@ export const BillingPlanSchema = z
       if (!fits) issue('A minimum duration can never fit its pricing window');
     }
   });
+/**
+ * BILL-AT-CAP-1: why a plan may not bill a period before it has ended. The
+ * setting rests on one fact: with every price fixed on the day the time
+ * begins, and the cheapest combination of whole blocks, more time never costs
+ * less. So once the time so far costs what the whole period costs, nothing
+ * that happens later in the period changes it. What breaks that fact is
+ * refused, and so is what the words of the bill could not account for.
+ */
+function priceReachedRefusals(plan: {
+  readonly pricingWindow?: string | undefined;
+  readonly components: readonly z.infer<typeof component>[];
+  readonly bindings?:
+    { readonly arrearsSource?: object | undefined } | undefined;
+}): string[] {
+  const start = 'Billing as soon as the price is reached ';
+  const out: string[] = [];
+  const refuse = (reason: string) => out.push(start + reason);
+  if (plan.pricingWindow !== 'serviceTerm')
+    refuse(
+      'needs the whole time priced as one stretch: in months or weeks of their own, a new price can still arrive before the period ends',
+    );
+  if (plan.bindings && !plan.bindings.arrearsSource)
+    refuse('needs a rule that bills each period in turn');
+  const source = plan.bindings?.arrearsSource;
+  if (
+    source &&
+    'earlyReturn' in source &&
+    isRecord(source.earlyReturn) &&
+    source.earlyReturn.minimumTerm !== undefined
+  )
+    refuse(
+      'does not go with a minimum: the bill could not say which price was reached',
+    );
+  const [c, ...more] = plan.components;
+  if (more.length || c?.kind !== 'time') {
+    refuse(
+      'is for a rule of time prices only: metered use is not known before the period ends, and a fee or a percentage is a rule of its own',
+    );
+    return out;
+  }
+  if (Object.keys(c.rates).length < 2)
+    refuse('needs several time prices, of which the cheapest is charged');
+  if (c.timing?.when === 'advance')
+    refuse('does not go with time billed in advance, which is billed earlier');
+  if (
+    (c.combination && c.combination.rule !== 'bestPrice') ||
+    c.partial ||
+    c.partialTime === 'prorateShortestTail'
+  )
+    refuse(
+      'needs the cheapest combination of whole started periods: under any other way of adding prices up, more time can cost less, or the price moves with every minute',
+    );
+  if (c.minimumMoney || c.minimumDuration)
+    refuse(
+      'does not go with a minimum: the bill could not say which price was reached',
+    );
+  if (c.cap)
+    refuse(
+      'does not go with a cap, which is for the whole time and not for each period',
+    );
+  if (c.discount)
+    refuse(
+      'does not go with a discount: the bill could not say which price was reached',
+    );
+  return out;
+}
+
 export const BillingPlansSchema = z
   .array(BillingPlanSchema)
   .min(1)
@@ -788,6 +894,33 @@ export function hasBillingDraftLines(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan's drafts name a field for the reason of each amount (the
+ * line-words reader). It reads the stored JSON shape. */
+export function hasBillingLineWords(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    isRecord(plan.bindings.drafts) &&
+    plan.bindings.drafts.wordsFieldId !== undefined
+  );
+}
+
+/** Whether a plan prices its time in one continuous window (the service-term
+ * reader). It reads the stored JSON shape. */
+export function hasBillingServiceTerm(plan: unknown): boolean {
+  return isRecord(plan) && plan.pricingWindow === 'serviceTerm';
+}
+
+/** Whether a plan also bills a period as soon as its price is reached (the
+ * price-reached reader). It reads the stored JSON shape. */
+export function hasBillingPriceReached(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.schedule) &&
+    plan.schedule.orWhen !== undefined
+  );
+}
+
 /** Whether several plans share one Generate operation (the shared-generate
  * reader). It reads the stored JSON shape, as hasBillingDrafts does. */
 export function hasSharedBillingGenerate(plans: readonly unknown[]): boolean {
@@ -845,6 +978,13 @@ export function billingReleaseTerms(
       hasSharedBillingGenerate(list)
         ? BILLING_SHARED_GENERATE_SURFACE_READER
         : 0,
+      list.some(hasBillingPriceReached)
+        ? BILLING_PRICE_REACHED_SURFACE_READER
+        : 0,
+      list.some(hasBillingServiceTerm)
+        ? BILLING_SERVICE_TERM_SURFACE_READER
+        : 0,
+      list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
       list.some(hasBillingDraftLines)
         ? BILLING_DRAFT_LINES_READER
         : list.some(hasBillingDrafts)
@@ -936,6 +1076,9 @@ export function billingReleaseMismatch(
         BILLING_DRAFT_READER,
         BILLING_DRAFT_LINES_READER,
         BILLING_SHARED_GENERATE_SURFACE_READER,
+        BILLING_LINE_WORDS_SURFACE_READER,
+        BILLING_SERVICE_TERM_SURFACE_READER,
+        BILLING_PRICE_REACHED_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

@@ -1,13 +1,21 @@
 import { CanonicalIdSchema } from '@north-star/canonical-model';
 import {
+  BOOKED_STAGES,
   isEarlyReturn,
   isPriceCurrency,
   isPriceSchedule,
+  usualPriceSchedule,
   isPriceUnit,
+  TIME_PRICE_UNITS,
   type BookedRecordChoice,
   type PriceRuleChoice,
   type PriceRuleTarget,
 } from '../../../packages/customization/src/booked-record-draft.js';
+import {
+  CONTRACT_CONTROLS,
+  staffContractChoice,
+  staffContractControls,
+} from './staff-contract-fields.js';
 
 /**
  * RENTAL-FORMS-1: the private staff web types of two forms in the signed-in
@@ -29,6 +37,13 @@ export interface StaffDesignReference {
 export interface StaffDesignOffers {
   readonly parties: readonly StaffDesignReference[];
   readonly bookable: readonly StaffDesignReference[];
+  /** The person can read items and locations, so a unit may also be stock. */
+  readonly stock?: true;
+  /** BOOKED-STAGES-1: the staff roles that can be named to approve. */
+  readonly roles: readonly {
+    readonly roleKey: string;
+    readonly label: string;
+  }[];
   readonly rules: readonly PriceRuleTarget[];
 }
 
@@ -114,9 +129,35 @@ const CONTROLS = {
     'designInvoicePrefix',
   ],
 } as const;
+/** BOOKED-STAGES-1: what a booked record may also carry. A form drawn before
+ * these boxes existed posts none of them, which means none is chosen. */
+const BOOKED_EXTRAS = [
+  'designStock',
+  'designStockItem',
+  'designStockHome',
+  'designStockOut',
+  'designStages',
+  'designApprover',
+  'designAsker',
+  'designAmount1',
+  'designAmount2',
+  'designAmount3',
+  ...CONTRACT_CONTROLS,
+] as const;
+/** RATE-CARD-1: a tick for each further time price; a browser posts only the
+ * ticked ones. */
+export const alsoControl = (unit: string) => `designAlso_${unit}`;
+/** RATE-START-1: a tick for the other pricing window. */
+export const EACH_PERIOD_CONTROL = 'designEachPeriod';
+const TICKS = [...TIME_PRICE_UNITS.map(alsoControl), EACH_PERIOD_CONTROL];
+/** UNIT-EXCHANGE-1: a tick, posted only when it is on. */
+const EXCHANGE = 'designExchange';
 export const DESIGN_CONTROLS: readonly string[] = [
   'designKind',
+  EXCHANGE,
+  ...TICKS,
   ...CONTROLS.bookedRecord,
+  ...BOOKED_EXTRAS,
   ...CONTROLS.priceRule,
 ];
 
@@ -133,22 +174,44 @@ export function staffDesignChoice(
   const kind = form.designKind;
   if (kind !== 'bookedRecord' && kind !== 'priceRule') return null;
   const controls: readonly string[] = CONTROLS[kind];
+  const extras: readonly string[] =
+    kind === 'bookedRecord' ? BOOKED_EXTRAS : [];
   const label = form.previewLabel?.trim();
   if (
     !label ||
     label.length > 80 ||
     controls.some((key) => form[key] === undefined || form[key].length > 200) ||
+    extras.some(
+      (key) =>
+        // The contract's own reader holds each of its controls to its limit.
+        !(CONTRACT_CONTROLS as readonly string[]).includes(key) &&
+        (form[key]?.length ?? 0) > 200,
+    ) ||
     Object.keys(form).some(
       (key) =>
-        !controls.includes(key) && !(COMMON as readonly string[]).includes(key),
+        !controls.includes(key) &&
+        !extras.includes(key) &&
+        !(COMMON as readonly string[]).includes(key) &&
+        !(kind === 'priceRule' && TICKS.includes(key) && form[key] === '1') &&
+        !(kind === 'bookedRecord' && key === EXCHANGE && form[key] === '1'),
     )
   )
     return null;
-  const value = (key: string) => form[key]!.trim();
+  const value = (key: string) => (form[key] ?? '').trim();
   if (kind === 'bookedRecord') {
     const booked = value('designBooked');
     if (!id(form.designParty, 'entity') || (booked && !id(booked, 'entity')))
       return null;
+    const [stock, stages] = [value('designStock'), value('designStages')];
+    const [roleKey, asker] = [value('designApprover'), value('designAsker')];
+    if ([stock, stages, asker].some((v) => !['', 'yes'].includes(v)))
+      return null;
+    if (roleKey.length > 64) return null;
+    const contract = staffContractChoice(form, BOOKED_STAGES.contract);
+    if (contract === 'invalid') return null;
+    const amounts = ['designAmount1', 'designAmount2', 'designAmount3']
+      .map(value)
+      .filter((name) => name !== '');
     return {
       kind,
       label,
@@ -159,10 +222,34 @@ export function staffDesignChoice(
       booked: booked
         ? { target: booked }
         : { newLabel: value('designBookedLabel') },
+      ...(stock && {
+        stock: {
+          itemLink: value('designStockItem'),
+          homeLink: value('designStockHome'),
+          outLink: value('designStockOut'),
+        },
+      }),
+      ...(stages && { stages: true as const }),
+      ...((roleKey || asker) && {
+        approval: {
+          ...(roleKey && { roleKey }),
+          ...(asker && { requesterMayDecide: true as const }),
+        },
+      }),
+      ...(amounts.length && { amounts }),
+      ...(contract && { contract }),
+      ...(form[EXCHANGE] && { exchange: true as const }),
     };
   }
   const unit = value('designUnit');
-  const schedule = value('designSchedule');
+  const also = TIME_PRICE_UNITS.filter(
+    (time) => form[alsoControl(time)] !== undefined && time !== unit,
+  );
+  const eachPeriod = also.length > 0 && form[EACH_PERIOD_CONTROL] !== undefined;
+  // Left open: what is usual for these prices.
+  const schedule =
+    value('designSchedule') ||
+    (isPriceUnit(unit) ? usualPriceSchedule({ unit, also, eachPeriod }) : '');
   const currency = value('designCurrency');
   const slot = value('designSource');
   const early = value('designEarly');
@@ -185,6 +272,8 @@ export function staffDesignChoice(
     record: value('designRecord'),
     name: label,
     unit,
+    ...(also.length && { also }),
+    ...(eachPeriod && { eachPeriod }),
     schedule,
     currency,
     customer: value('designCustomer'),
@@ -217,6 +306,26 @@ export function staffDesignControls(
         'designBookedLabel',
         'newLabel' in choice.booked ? choice.booked.newLabel : '',
       ],
+      ...(choice.stock
+        ? ([
+            ['designStock', 'yes'],
+            ['designStockItem', choice.stock.itemLink],
+            ['designStockHome', choice.stock.homeLink],
+            ['designStockOut', choice.stock.outLink],
+          ] as const)
+        : []),
+      ...(choice.stages ? [['designStages', 'yes'] as const] : []),
+      ...(choice.approval?.roleKey === undefined
+        ? []
+        : [['designApprover', choice.approval.roleKey] as const]),
+      ...(choice.approval?.requesterMayDecide
+        ? [['designAsker', 'yes'] as const]
+        : []),
+      ...(choice.amounts ?? []).map(
+        (name, at) => [`designAmount${String(at + 1)}`, name] as const,
+      ),
+      ...(choice.contract ? staffContractControls(choice.contract) : []),
+      ...(choice.exchange ? [[EXCHANGE, '1'] as const] : []),
     ];
   const { invoice } = choice;
   return [
@@ -224,6 +333,8 @@ export function staffDesignControls(
     ['previewLabel', choice.name],
     ['designRecord', choice.record],
     ['designUnit', choice.unit],
+    ...(choice.also ?? []).map((unit) => [alsoControl(unit), '1'] as const),
+    ...(choice.eachPeriod ? [[EACH_PERIOD_CONTROL, '1'] as const] : []),
     ['designSchedule', choice.schedule],
     ['designCurrency', choice.currency],
     ['designCustomer', choice.customer],

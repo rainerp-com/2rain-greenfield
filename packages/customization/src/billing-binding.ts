@@ -132,7 +132,15 @@ export const BindRatePlanSchema = z.strictObject({
         .min(1)
         .max(32)
         .optional(),
+      /** RATE-CARD-1: a text field of the invoice's lines that takes which
+       * rates a time charge used and why. */
+      wordsField: id.optional(),
     })
+    .optional(),
+  /** BOOKED-STAGES-1: the stages of the billed record in which Generate
+   * charges works; worked out from the record's booking limit, never typed. */
+  stages: z
+    .strictObject({ stateField: id, states: z.array(id).min(1).max(50) })
     .optional(),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedBindingIdsSchema.optional(),

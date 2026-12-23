@@ -6,8 +6,8 @@
       "name": "bom-6a-screens-unchanged",
       "claim": "No current item page, form, picker or List reads the lead time or preferred supplier: only the planning read selects them.",
       "file": "packages/domain/src/catalog/definition.ts",
-      "original": "    ...withExtras([fieldIds.inventoryPolicy, fieldIds.reorderRule]),\n",
-      "replacement": "    ...withExtras([fieldIds.inventoryPolicy, fieldIds.reorderRule]),\n    ...(planning ? [fieldIds.leadTimeDays] : []),\n",
+      "original": "      fieldIds.tracking,\n    ]),\n",
+      "replacement": "      fieldIds.tracking,\n    ]),\n    ...(planning ? [fieldIds.leadTimeDays] : []),\n",
       "test": {
         "files": ["test/unit/catalog-planning-fields.test.ts"],
         "namePattern": "^only the planning read selects the lead time and the preferred supplier; no other part of the app names them$"

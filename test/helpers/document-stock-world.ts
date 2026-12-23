@@ -17,19 +17,26 @@ import { stockIssueApplication } from './document-stock-fixture.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 
 export async function withStockDocuments(
-  withReturn: boolean | 'part',
+  withReturn: boolean | 'part' | 'partNumbered',
   run: (
     world: Awaited<ReturnType<typeof prepareStockDocuments>>,
   ) => Promise<void>,
   valued = false,
-  rails: false | 'enrol' | 'unmanaged' = false,
+  /** 'returns' enrols too, and the release also books goods sent back. */
+  rails: false | 'enrol' | 'unmanaged' | 'returns' = false,
   effect: 'issue' | 'receive' = 'issue',
   /** TASKS-SURVIVE-2: the runtime's confirmation grant setting. */
   confirmationGrantRows?: 'issue',
   /** STOCK-BOOKS-CARRY-2: the priced receipt declares a second price. */
   prices?: { readonly second: 'declared' },
 ) {
-  const f = stockIssueApplication(withReturn, valued, !!rails, effect, prices),
+  const f = stockIssueApplication(
+      withReturn,
+      valued,
+      rails === 'returns' ? rails : !!rails,
+      effect,
+      prices,
+    ),
     slug =
       effect === 'receive'
         ? 'document-stock-receive'
@@ -61,7 +68,7 @@ export async function withStockDocuments(
             databaseUrl,
             String(connection.database),
             slug,
-            effect === 'issue' && rails !== 'enrol',
+            effect === 'issue' && rails !== 'enrol' && rails !== 'returns',
           ),
         );
       } finally {
@@ -165,7 +172,10 @@ async function prepareStockDocuments(
     const created = await world.invoke(returned.name + '_create', {
       recordId,
       legalEntityId: COMPANY,
-      relations: { [returned.block.roles.originalIssue]: original },
+      relations: {
+        [returned.block.roles.originalIssue ??
+        returned.block.roles.originalReceipt]: original,
+      },
       values: {
         [field(returned.name + '_kind')]:
           ns + 'option.' + returned.name + '_kind_manual',
@@ -215,6 +225,8 @@ async function prepareStockDocuments(
     selfCost = false,
     itemId = item,
     costRecord = cost,
+    /** LOT-SERIAL-2: the lot or serial of the first line and of the second. */
+    numbers: readonly string[] = [],
   ) => {
     const id = await createHeader(),
       line = randomUUID();
@@ -232,6 +244,9 @@ async function prepareStockDocuments(
             ns + 'option.' + f.name + '_line_side_debit',
           [f.block.roles.quantity]: row.quantity,
           [f.block.roles.unit]: 'EA',
+          ...(numbers[index] !== undefined && {
+            [f.block.roles.trackingNumber]: numbers[index],
+          }),
         },
         relations: {
           [f.block.lines.relation]: id,

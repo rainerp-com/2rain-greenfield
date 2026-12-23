@@ -9,6 +9,7 @@ import {
 } from '../../../canonical-model/src/line-stock.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { customerDecisionBookingRefusal } from '../../../canonical-model/src/cancel-effects.js';
+import { lockedStatesOf } from '../../../canonical-model/src/locked-stages.js';
 import { statePrecondition } from './editor.js';
 import { editLimitOf, rulesWaitingFor, signedStates } from '../signed-terms.js';
 import {
@@ -324,7 +325,7 @@ export function retireSignatureSlot(
     // The package lists rules only when it has one.
     if (kept.length) authored.formulaRules = kept;
     else delete authored.formulaRules;
-    settleSignedTerms(authored, entityId);
+    settleEditLimits(authored, entityId);
   }
   slot.lifecycle = 'retired';
   return null;
@@ -513,20 +514,27 @@ function lockRecordTerms(authored: Json, entityId: string): void {
  * signature stop in the state the move reaches and after it. With no such
  * rule left the limit goes. An edit rule the record has for another reason is
  * kept; the compiler then checks where the move lands.
+ *
+ * BOOKED-STAGES-1: the stages the owner locked join them, and stay when the
+ * signature rule goes. A record with lines is edited in its first stage only,
+ * lines included, which no stage can lock, so it already holds every lock.
  */
-export function settleSignedTerms(authored: Json, entityId: string): void {
+export function settleEditLimits(authored: Json, entityId: string): void {
   const terms = recordTerms(authored, entityId);
   if (!terms) return;
   const { machine, stateField, update } = terms;
   if (editLimitOf(update.precondition).kind === 'other') return;
-  const signed = signedStates(authored as never, entityId);
-  if (signed.length)
+  const closed = new Set([
+    ...signedStates(authored as never, entityId),
+    ...lockedStatesOf(machine),
+  ]);
+  if (closed.size)
     update.precondition = {
       kind: 'anyPredicate',
       schemaVersion: version,
       terms: (machine.states as Json[])
         .map((state) => String(state.stateId))
-        .filter((state) => !signed.includes(state))
+        .filter((state) => !closed.has(state))
         .map((state) => statePrecondition(stateField, state)),
     };
   else if (update.precondition !== undefined) delete update.precondition;

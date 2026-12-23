@@ -25,6 +25,11 @@ export async function nameWithheld(
   companies: readonly string[],
   /** `label`: joined to a list's rows. `query`: read on its own. */
   read: 'label' | 'query' = 'label',
+  /**
+   * SHARED-NAMES-1: the only fields that will be shown, so a person who may
+   * see names is not told that a name is withheld.
+   */
+  fieldIds: readonly string[] = [],
 ): Promise<boolean> {
   const definition = registeredSemanticQueryFromPinnedView(view, queryId);
   if (!definition) return false;
@@ -33,8 +38,13 @@ export async function nameWithheld(
       ? companies
       : [null])
       if (
-        (await gateway.previewEligibility(view, queryId, company, read)) !==
-        'eligible'
+        (await gateway.previewEligibility(
+          view,
+          queryId,
+          company,
+          read,
+          ...(fieldIds.length ? [fieldIds] : []),
+        )) !== 'eligible'
       )
         return true;
     return false;
@@ -51,12 +61,20 @@ export async function withheldListNames(
   companies: readonly string[],
 ): Promise<ReadonlySet<string>> {
   const withheld = new Set<string>();
-  for (const queryId of new Set(
-    list.columns.flatMap((column) =>
-      column.reference ? [String(column.reference.query.targetId)] : [],
-    ),
-  ))
-    if (await nameWithheld(view, gateway, queryId, companies))
+  const labels = new Map<string, Set<string>>();
+  for (const { reference } of list.columns)
+    if (reference) {
+      const queryId = String(reference.query.targetId);
+      const fields = labels.get(queryId) ?? new Set<string>();
+      fields.add(String(reference.labelField.targetId));
+      labels.set(queryId, fields);
+    }
+  for (const [queryId, fields] of labels)
+    if (
+      await nameWithheld(view, gateway, queryId, companies, 'label', [
+        ...fields,
+      ])
+    )
       withheld.add(queryId);
   return withheld;
 }

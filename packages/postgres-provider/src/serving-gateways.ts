@@ -79,6 +79,7 @@ import { monotonicMilliseconds } from '@north-star/observability';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import {
   agentDelegationOf,
+  standingAuthorityOf,
   type TrustedRequestContext,
 } from '@north-star/runtime';
 import {
@@ -353,9 +354,12 @@ export function composeServingGateways(
     );
     const capabilityExecutors = createRegisteredCapabilityExecutors(
       options.capabilityOperationExecutorFactories ?? [],
-      registeredCapabilityIdsFromOperationCatalog(
-        release.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
-      ),
+      // The parsed catalog also holds what is derived from it (MARK-SENT-1).
+      registeredCapabilityIdsFromOperationCatalog({
+        operations: parsePinnedOperationCatalog(
+          release.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
+        ),
+      }),
       Object.freeze({
         actorIssuer,
         currentInstant: () => new Date().toISOString(),
@@ -843,6 +847,20 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).invokeAggregate(...args);
   }
 
+  // SHARED-NAMES-1: asked of the release the view names, like the read itself.
+  override async previewNamesOnly(
+    ...args: Parameters<SemanticQueryGateway['previewNamesOnly']>
+  ): ReturnType<SemanticQueryGateway['previewNamesOnly']> {
+    return (await this.#gateway(args[0])).previewNamesOnly(...args);
+  }
+
+  // COST-HIDDEN-1: the same.
+  override async previewWithheldFields(
+    ...args: Parameters<SemanticQueryGateway['previewWithheldFields']>
+  ): ReturnType<SemanticQueryGateway['previewWithheldFields']> {
+    return (await this.#gateway(args[0])).previewWithheldFields(...args);
+  }
+
   override async previewEligibility(
     ...args: Parameters<SemanticQueryGateway['previewEligibility']>
   ): ReturnType<SemanticQueryGateway['previewEligibility']> {
@@ -954,6 +972,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.invoke(...args));
   }
 
+  /** CREDIT-PART-1: several confirmed operations, routed as one. */
+  override async invokeTogether(
+    ...args: Parameters<SemanticOperationGateway['invokeTogether']>
+  ): ReturnType<SemanticOperationGateway['invokeTogether']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeTogether(...args));
+  }
+
   async #gateway(view: unknown): Promise<SemanticOperationGateway> {
     const releaseId = viewReleaseId(view);
     return releaseId
@@ -1057,6 +1083,30 @@ function humanActorIssuer(): TrustedActorEnvelopeIssuer {
           initiatingHumanId: agent.humanId,
           subject: null,
         };
+      // SCHED-3A: scheduled work is recorded as what carried it out (a robot is
+      // AUTOMATION, never HUMAN), acting for the authority's holder, with no
+      // approving person. SQL re-checks all of it (0245 standing guard).
+      const standing = standingAuthorityOf(context);
+      if (standing) {
+        const executor = {
+          kind: standing.executor === 'robot' ? 'AUTOMATION' : 'AGENT',
+          principalId: context.principalId,
+        } as const;
+        return {
+          approvingHumanId: null,
+          delegation: {
+            delegationId: standing.authorityId,
+            delegatingPrincipal: {
+              kind: 'HUMAN',
+              principalId: standing.holderId,
+            },
+            delegatedTo: executor,
+          },
+          executionPrincipal: executor,
+          initiatingHumanId: standing.holderId,
+          subject: null,
+        };
+      }
       return {
         approvingHumanId: null,
         delegation: null,

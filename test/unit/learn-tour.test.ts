@@ -202,7 +202,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // AGEING-STATEMENTS-1 adds Show, on the open accounts page.
     // OWNER-PURCHASE-2 adds one: Preview credit note.
     // APPROVAL-FORM-1, -2: + preview, draft and review of a move's approval.
-    '<button type="submit">': 30,
+    // SHARED-NAMES-1: Search on the names page of a shared record type.
+    // SUPPLIER-CREDIT-1: + Preview goods back, on Add to a record type.
+    '<button type="submit">': 32,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
@@ -220,7 +222,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="taskStage" value="requestApproval">': 1,
     // TASKS-SURVIVE-1: the refused-journal review keeps Edit and Confirm;
     // an unfinished Task's Finish on its record page.
-    '<button class="secondary-action" name="taskStage" value="edit">': 3,
+    // UNIT-EXCHANGE-1 adds one: Edit inputs beside a refused exchange, which
+    // saves nothing.
+    '<button class="secondary-action" name="taskStage" value="edit">': 4,
     '<button name="taskStage" value="confirm">': 2,
     '<button name="taskStage" value="finish">': 1,
     // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
@@ -228,30 +232,41 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="secondary-action" name="taskStage" value="dismiss">': 1,
     '<button name="taskStage" value="dismissConfirm">': 1,
     '<button name="taskStage" value="retry">': 2,
+    // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
+    '<button type="button" class="secondary-action" data-fill-pick>': 1,
+    '<button type="button" class="link-action" data-fill-undo hidden>': 1,
+    '<button type="button" class="form-fill__mark" data-fill-mark>': 1,
     '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
     '<button type="submit" class="sr-only" name="taskStage" value="${stage}" ': 1,
     '<button name="decision" value="APPROVED">': 1,
     '<button name="decision" value="DECLINED">': 1,
     '<button name="taskStage" value="${stage}">': 1,
-    '<button type="submit">': 1,
+    // LOT-SERIAL-2: and Find on "Where did this number go".
+    '<button type="submit">': 2,
   },
   'apps/web/src/surface-runtime.ts': {
     '<button>': 3,
     '<button name="everywhere" value="true">': 1,
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
     // RENTAL-FORMS-1: one price review per price rule of the record.
-    '<button type="submit">': 3,
+    // MARK-SENT-1 adds two: Mark as sent, and Review not sent after all.
+    // BILL-AT-CAP-1: the press of Ready to bill and, on a held record, Bill
+    // this again; neither is a step of a declared Task, so no tour names it.
+    '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
+    '<button type="submit">': 6,
     '<button name="cardRecover" value="\' + escapeHtml(r.inbox) + \'">': 1,
     '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
     anchored: 1,
     '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
     '<button class="secondary-action" name="lineFill" value="\' + escapeHtml(f': 1,
     // Review the selected balance and amount before the separate confirmation.
-    '<button type="submit" class="primary-action">': 1,
+    // CREDIT-PART-1: + Review held money, one per held amount.
+    '<button type="submit" class="primary-action">': 2,
     // Choose a credit for review, then confirm on a separate page.
     // TASKS-SURVIVE-1: Review again on an expired review.
     // OWNER-REPAIR-1: + Ask for approval, on a move that needs one.
-    '<button class="primary-action" type="submit">': 4,
+    // MONEY-TO-BANK-1: + Review, after picking the cash account.
+    '<button class="primary-action" type="submit">': 5,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,
     '<button name="action" value="approve">': 1,
@@ -349,6 +364,8 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
       'Preview booking record',
       'Preview price rule',
       'Preview additions',
+      // SUPPLIER-CREDIT-1: goods of an arrival can go back to the supplier.
+      'Preview goods back',
       'Save draft',
       'Send for review',
     ],

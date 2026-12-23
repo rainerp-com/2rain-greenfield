@@ -207,11 +207,16 @@ function buildGeneration(
         ...(target.backLink && { backLinkRelationId: target.backLink }),
         ...(builtInTarget &&
           admission?.stamp?.length && { stampFieldIds: admission.stamp }),
+        ...(!builtInTarget &&
+          target.stamp && { stampFieldIds: [target.stamp] }),
         header: target.header,
         ...(target.lines && {
           lines: {
             fromRelationId: target.lines.from,
             toRelationId: target.lines.to,
+            ...(target.lines.backLink && {
+              backLinkRelationId: target.lines.backLink,
+            }),
             map: target.lines.map,
             ...(target.lines.short && {
               shortfall: {
@@ -306,7 +311,9 @@ function buildGeneration(
       target.kind === 'create'
         ? `Create a ${String(created.label)} from this ${sourceLabel}.`
         : target.kind === 'bill'
-          ? `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
+          ? target.lines.kind === 'time'
+            ? `Bill the time clocked on this ${sourceLabel} that is not billed yet, onto a draft ${String(created.label)}.`
+            : `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
           : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
@@ -377,6 +384,54 @@ function billDeclaration(
     ?.targetId;
   if (typeof lineEntityId !== 'string')
     return 'Choose an invoice type: a receivable with lines.';
+  const holdStates = bill.holdStates ?? patch.gate?.states;
+  const shared = {
+    kind: 'bill' as const,
+    documentEntityId: bill.document,
+    counterpartyRelationId: bill.counterparty,
+    currency: bill.currency,
+  };
+  const fence = bill.fence?.length ? { fenceFieldIds: bill.fence } : {};
+  if (bill.lines.kind === 'time') {
+    const { rate, approved, describe, ...time } = bill.lines;
+    // Approved time stays billed only while the record stays approved.
+    const held = bill.holdStates ?? approved?.states ?? patch.gate?.states;
+    return {
+      lineEntityId,
+      target: {
+        ...shared,
+        lines: {
+          ...time,
+          rate:
+            'table' in rate
+              ? {
+                  kind: 'lookup',
+                  tableEntityId: rate.table,
+                  valueFieldId: rate.value,
+                  ...(rate.person && { personRelationId: rate.person }),
+                  ...(rate.match && {
+                    match: rate.match.map((m) => ({
+                      tableKey: m.table,
+                      recordKey: m.record,
+                    })),
+                  }),
+                }
+              : 'via' in rate
+                ? {
+                    kind: 'linked',
+                    relationId: rate.via,
+                    fieldId: rate.fieldId,
+                  }
+                : { kind: 'field', fieldId: rate.fieldId },
+          ...(approved && { approvedStateIds: approved.states }),
+          describeFieldId: describe,
+        },
+        earned: bill.earned,
+        ...fence,
+        ...(held?.length && { holdStateIds: held }),
+      },
+    };
+  }
   const role = bill.lines.role;
   let compiledRole:
     | { roleId: string }
@@ -403,14 +458,10 @@ function billDeclaration(
     }
     compiledRole = { fieldId: role.fieldId, map };
   } else if (role) compiledRole = { roleId: role.roleId };
-  const holdStates = bill.holdStates ?? patch.gate?.states;
   return {
     lineEntityId,
     target: {
-      kind: 'bill',
-      documentEntityId: bill.document,
-      counterpartyRelationId: bill.counterparty,
-      currency: bill.currency,
+      ...shared,
       lines: {
         kind: 'relation',
         relationId: bill.lines.relation,
@@ -421,7 +472,7 @@ function billDeclaration(
         ...(bill.lines.lock && { lock: bill.lines.lock }),
       },
       earned: bill.earned,
-      ...(bill.fence?.length && { fenceFieldIds: bill.fence }),
+      ...fence,
       ...(holdStates?.length && { holdStateIds: holdStates }),
     },
   };

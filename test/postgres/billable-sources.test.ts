@@ -589,6 +589,23 @@ test(
                 ['100.00'],
               );
               assert.equal(await issue(late, '100.00'), 'succeeded');
+              // PRICED-SUPPLY-1: a line taken off and not drafted again is named.
+              const zero = await time('Zeroed', acme, '1', '50', day(-9));
+              const kept = await invoice(acme, day(-9), day(-9), 'Zeroed day');
+              assert.equal((await press(kept)).drafted, 1);
+              succeeded(
+                await world.invoke('custom_time_entry_update', {
+                  recordId: zero,
+                  expectedRevision: await revision(b.time, zero),
+                  patch: { [f('time_entry_hours')]: '0' },
+                }),
+              );
+              const off = await press(kept);
+              assert.deepEqual([off.withdrawn, off.drafted], [1, 0]);
+              assert.match(
+                off.notes.join(' '),
+                /Zeroed.* comes to 0\.00 and was not billed\. .*Zeroed.* was taken off this invoice\./u,
+              );
             },
           );
 

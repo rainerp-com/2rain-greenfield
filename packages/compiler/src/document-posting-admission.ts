@@ -379,7 +379,12 @@ export function documentPostingReleaseProblem(
       op,
       source?.sourceEntity.targetId ?? '',
     );
-    const key = op.stockBinding.familyId + '/' + op.stockBinding.effect;
+    // A receipt and its return share the route's effect, each once.
+    const key = [
+      op.stockBinding.familyId,
+      op.stockBinding.effect,
+      'capability' in op.effect ? op.effect.capability.targetId : '',
+    ].join('/');
     if (reason || bound.has(key))
       return {
         operationId: op.operationId,

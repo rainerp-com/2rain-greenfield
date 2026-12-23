@@ -228,7 +228,7 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
   );
   assert.equal(generations.length, 1);
   const target = generations[0]!.target;
-  assert.ok(target.kind === 'bill');
+  assert.ok(target.kind === 'bill' && target.lines.kind === 'relation');
   assert.equal(
     target.lines.amountFieldId,
     ns + 'field.' + local + '_lines_' + amountLabel.toLowerCase(),

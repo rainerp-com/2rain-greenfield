@@ -1,0 +1,332 @@
+{
+  "version": 1,
+  "packet": "SHARED-NAMES-1",
+  "entries": [
+    {
+      "name": "shared-names-needs-the-mark",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "A role without the box is refused every shared read, as before: were the mark not asked, every existing one-company role that names a shared read would see names nobody chose to give.",
+      "original": "row.shared_names === true &&",
+      "replacement": "row.shared_names !== null &&",
+      "test": {
+        "files": ["test/postgres/shared-names.test.ts"],
+        "namePattern": "a one-company role that sees shared names"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "without the mark every shared read is refused",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "the mark in one role never opens the reads of another role",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "taking the mark away closes the names at once",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-same-role",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "The mark in one role opens only that role's own reads: were any mark of the person enough, a read in an unmarked role would open too.",
+      "original": "AND mark.role_id = role.role_id",
+      "replacement": "AND mark.role_id IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/shared-names.test.ts"],
+        "namePattern": "a one-company role that sees shared names"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "the mark in one role never opens the reads of another role",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-same-role-on-a-page",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "The same rule where a page decides from the grants it read once.",
+      "original": "shared_names: marked.has(grant.roleId),",
+      "replacement": "shared_names: marked.size > 0,",
+      "test": {
+        "files": ["test/postgres/shared-names.test.ts"],
+        "namePattern": "a one-company role that sees shared names"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "the mark in one role never opens the reads of another role",
+          "expected": "the page opened the reads of another role"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-not-the-companies",
+      "file": "packages/canonical-model/src/shared-names.ts",
+      "claim": "The companies are not on the list of shared names: were they, a person of one company could open another company's own record.",
+      "original": "    item_alias: ['item_alias_value'],",
+      "replacement": "    item_alias: ['item_alias_value'],\n    legal_entity: ['legal_entity_name'],",
+      "test": {
+        "files": ["test/postgres/shared-names.test.ts"],
+        "namePattern": "a one-company role that sees shared names"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "a direct request for the record stays refused, as does its company",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-only-reads",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "Only a read of the record may be answered with its name: an operation's question, a figure's or a total's never is.",
+      "original": "SHARED_NAME_READ_KINDS.has(input.kind) &&",
+      "replacement": "input.kind !== '' &&",
+      "test": {
+        "files": ["test/postgres/shared-names.test.ts"],
+        "namePattern": "a one-company role that sees shared names"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "the decision stays a refusal, for a read alone, and a workflow needs the mark approved",
+          "expected": "semanticOperationEligibilityPolicyInput"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-under-a-ceiling",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "A workflow approved before the box was ticked gains nothing: the mark is asked of its approved grants as any other grant is.",
+      "original": "                SHARED_NAMES_BINDING,",
+      "replacement": "                binding,",
+      "test": {
+        "files": ["test/postgres/shared-names.test.ts"],
+        "namePattern": "a one-company role that sees shared names"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "the decision stays a refusal, for a read alone, and a workflow needs the mark approved",
+          "expected": "a ceiling that lacks the mark was given the names"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-asked-for",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "claim": "A request that does not say it can show a name alone is refused as before: files, history, totals and documents take an answer as proof that the record may be read.",
+      "original": "executionContext.acceptNamesOnly === true &&",
+      "replacement": "executionContext.acceptNamesOnly !== null &&",
+      "test": {
+        "files": ["test/postgres/shared-names.test.ts"],
+        "namePattern": "a one-company role that sees shared names"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "a direct request for the record stays refused, as does its company",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-field-limit",
+      "file": "packages/canonical-model/src/shared-names.ts",
+      "claim": "The credit limit is not part of a contact's name: were a figure on the list, it would be answered, sorted by and shown.",
+      "original": "    party: ['party_number', 'party_name'],",
+      "replacement": "    party: ['party_number', 'party_name', 'party_credit_limit'],",
+      "test": {
+        "files": ["test/postgres/shared-names.test.ts"],
+        "namePattern": "a one-company role that sees shared names"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "names, codes and units are answered alone",
+          "expected": "party_credit_limit"
+        },
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "a hidden field is not searched, sorted, narrowed or added up",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-hidden-field-searched",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "claim": "A search looks only in what is shown: were the whole definition searched, which records answer would tell the hidden text.",
+      "original": "if (namesOnly) definition = namesOnlyDefinition(definition);",
+      "replacement": "if (namesOnly) void namesOnlyDefinition(definition);",
+      "test": {
+        "files": ["test/postgres/shared-names.test.ts"],
+        "namePattern": "a one-company role that sees shared names"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "a hidden field is not searched, sorted, narrowed or added up",
+          "expected": "the search looked in a hidden field"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-author-rule",
+      "file": "db/migrations/0240_shared_names.sql",
+      "claim": "A reviewer is shown the role only while its author may read everywhere what it names, or sees those names through a marked role: one company's rights without the mark do not reach.",
+      "original": "                -- SHARED-NAMES-1: a role that sees shared names is written only\n                -- by a person who may read everywhere what it names, or who\n                -- holds it in a role that sees those names too.\n                AND (x.terms->0->'change'->'role'->'sharedNames' IS DISTINCT FROM 'true'::jsonb\n                  OR m.legal_entity_id IS NULL\n                  OR north_star_internal.staff_role_sees_shared_names(t,e,r.role_id))))))))\n",
+      "replacement": "                -- SHARED-NAMES-1: a role that sees shared names is written only\n                -- by a person who may read everywhere what it names, or who\n                -- holds it in a role that sees those names too.\n                AND (x.terms->0->'change'->'role'->'sharedNames' IS DISTINCT FROM 'true'::jsonb\n                  OR m.legal_entity_id IS NULL\n                  OR true)))))))\n",
+      "test": {
+        "files": ["test/postgres/shared-names-role.test.ts"],
+        "namePattern": "a role is given the shared names by one reviewed box, and loses them the same way"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names-role.test.ts",
+          "name": "a role is given the shared names by one reviewed box, and loses them the same way",
+          "expected": "an author with one company wrote a role that sees every name"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-author-rule-at-request",
+      "file": "db/migrations/0240_shared_names.sql",
+      "claim": "The same rule when the review is asked for.",
+      "original": "              -- SHARED-NAMES-1: the same rule staff_release_terms asks.\n              AND (convert_from(k.payload,'UTF8')::jsonb->'role'->'sharedNames' IS DISTINCT FROM 'true'::jsonb\n                OR m.legal_entity_id IS NULL\n                OR north_star_internal.staff_role_sees_shared_names(t,e,r.role_id)))))\n",
+      "replacement": "              -- SHARED-NAMES-1: the same rule staff_release_terms asks.\n              AND (convert_from(k.payload,'UTF8')::jsonb->'role'->'sharedNames' IS DISTINCT FROM 'true'::jsonb\n                OR m.legal_entity_id IS NULL\n                OR true))))\n",
+      "test": {
+        "files": ["test/postgres/shared-names-role.test.ts"],
+        "namePattern": "a role is given the shared names by one reviewed box, and loses them the same way"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names-role.test.ts",
+          "name": "a role is given the shared names by one reviewed box, and loses them the same way",
+          "expected": "the request does not ask the author rule"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-holder-count",
+      "file": "db/migrations/0240_shared_names.sql",
+      "claim": "The reviewer of a change that takes the box off is told how many people lose the names.",
+      "original": "AND x.terms->0->'change'->'role'->'sharedNames' IS DISTINCT FROM 'true'::jsonb))",
+      "replacement": "AND false))",
+      "test": {
+        "files": ["test/postgres/shared-names-role.test.ts"],
+        "namePattern": "a role is given the shared names by one reviewed box, and loses them the same way"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names-role.test.ts",
+          "name": "a role is given the shared names by one reviewed box, and loses them the same way",
+          "expected": "the reviewer is not told who loses the names"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-preview-loss",
+      "file": "db/migrations/0240_shared_names.sql",
+      "claim": "The author is told before sending that people lose the names.",
+      "original": "AND (g.permission_id NOT LIKE 'northstar.runtime:%' OR g.permission_id='northstar.runtime:permission.shared_names_read')",
+      "replacement": "AND g.permission_id NOT LIKE 'northstar.runtime:%'",
+      "test": {
+        "files": ["test/postgres/shared-names-role.test.ts"],
+        "namePattern": "a role is given the shared names by one reviewed box, and loses them the same way"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names-role.test.ts",
+          "name": "a role is given the shared names by one reviewed box, and loses them the same way",
+          "expected": "the preview does not say who loses the names"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-says-customers",
+      "file": "packages/customization/src/shared-name-words.ts",
+      "claim": "Whoever writes or approves the box for a role that names contacts reads that it opens the names of the other companies' customers.",
+      "original": "also the names of your other companies' customers and suppliers",
+      "replacement": "and more",
+      "test": {
+        "files": ["test/unit/shared-names.test.ts"],
+        "namePattern": "the words name each type"
+      },
+      "kills": [
+        {
+          "file": "test/unit/shared-names.test.ts",
+          "name": "the words name each type, other companies’ customers, and what stays hidden",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-no-owner-built-type",
+      "file": "packages/canonical-model/src/shared-names.ts",
+      "claim": "A record type the owner built, and its line table, opens nothing: were its own title taken for a name, every address and phone would be read in every company.",
+      "original": "    ? SHARED_NAME_FIELDS[entity.local]!\n    : [];",
+      "replacement": "    ? SHARED_NAME_FIELDS[entity.local]!\n    : entity.local.startsWith('custom_')\n      ? [`${entity.local}_address`, `${entity.local}_phone`]\n      : [];",
+      "test": {
+        "files": ["test/postgres/shared-names-owner-built.test.ts"],
+        "namePattern": "the mark opens no record type the owner built"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names-owner-built.test.ts",
+          "name": "neither type is listed, opened, searched or resolved",
+          "expected": "custom_job_site was listed"
+        },
+        {
+          "file": "test/postgres/shared-names-owner-built.test.ts",
+          "name": "no page and no link shows the address or a phone",
+          "expected": "data-shared-names-only"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-says-owner-built-hidden",
+      "file": "packages/customization/src/shared-name-words.ts",
+      "claim": "The author and the approver read that the types the owner built stay hidden.",
+      "original": "${HIDDEN}${except}.${own}`",
+      "replacement": "${HIDDEN}${except}.`",
+      "test": {
+        "files": ["test/unit/shared-names.test.ts"],
+        "namePattern": "a record type the owner built"
+      },
+      "kills": [
+        {
+          "file": "test/unit/shared-names.test.ts",
+          "name": "a record type the owner built, and its line table, opens nothing, and the words say so",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-says-what-is-not-hidden",
+      "file": "packages/customization/src/shared-name-words.ts",
+      "claim": "The sentence does not say that an item's cost is hidden from a role whose own read opens the item lists of its company.",
+      "original": "${HIDDEN}${except}.${own}`",
+      "replacement": "${HIDDEN}.${own}`",
+      "test": {
+        "files": ["test/unit/shared-names.test.ts"],
+        "namePattern": "what stays hidden is true"
+      },
+      "kills": [
+        {
+          "file": "test/unit/shared-names.test.ts",
+          "name": "what stays hidden is true for a role that opens item lists of its company",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    }
+  ]
+}

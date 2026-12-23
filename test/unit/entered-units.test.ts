@@ -3,6 +3,7 @@
  * any owner-built receipt; and charge line stock to its record at cost from
  * the same draft path the AI drafter and the Customize form share.
  */
+import { withoutLineNumbers } from '../helpers/without-line-numbers.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -290,7 +291,7 @@ test('Customize declares an entered unit on a priced receipt that the existing c
   const revision = catalogDefinition(authored);
   assert.equal(invalidQuantityEntry(revision), undefined);
   assert.ok(
-    postingOperationReaderFloors(revision).includes(
+    postingOperationReaderFloors(withoutLineNumbers(revision)).includes(
       QUANTITY_PRICE_OPERATION_READER,
     ),
     'an older runtime would post the entered price as the stock cost',

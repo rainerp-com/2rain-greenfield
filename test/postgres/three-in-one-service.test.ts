@@ -97,7 +97,7 @@ test('a unit two jobs hold waits for both, and a rental sees what it waits for',
       const dates = { starts: wall(2 * 24 * 60), ends: wall(4 * 24 * 60) };
       const rental = {
         name: 'Rental 1',
-        address: await quoteRental(o, 'Rental 1', dates),
+        address: await quoteRental(o, 'Rental 1', [dates.starts, dates.ends]),
       };
       await agreeRental(o, approver, rental);
       mark('two jobs hold the unit, a rental waits');

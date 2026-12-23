@@ -316,6 +316,75 @@ before any tenant activates a workflow-bearing release.
 Never roll back code below the newest patch parser or release reader floor a
 tenant has used.
 
+## Standing authority (2026-12-22, SCHED-3A)
+
+The owner ruled on 2026-12-11, "Yes, as recommended", that a scheduled job runs as a
+robot account with only its creator's current rights. That ruling says who an
+unattended run acts as. It admits no step that needs a person, no bill, issue or send,
+no stock movement and no booking. The scheduler switch in *Authority boundaries* above
+stays closed: sign-in item 1 is still open, no kind of work is registered and no host
+runs one.
+
+**Identity.** A robot is a principal of its own, one for the life of a schedule. It has
+no staff account, role, membership or grant, ever. Audit records it as `AUTOMATION`,
+with the authority as delegation and the holder as delegating and initiating person. It
+is never `HUMAN` and never an approver, signer, decider or confirming person. One
+predicate, `is_not_a_person`, answers for workflow automations, AI employees and robots.
+An AI employee running a routine keeps its own identity (`AGENT`) and needs its own role
+as well as the holder's rights.
+
+**The authority.** A standing authority is a sessionless principal's leave to act for a
+named person: live, scoped and revocable. It names one company, one schedule revision,
+the listed operations and one holder.
+
+- The holder is an owner who holds every listed right when they sign. Their own signed
+  decision ([ADR-0081](ADR-0081-staff-sign-in-and-decision-authority.md)), at most five
+  minutes old and used once, is the only way it goes live. There is no other door in the
+  local demo.
+- Any owner ends it at once. A write that already holds it finishes. Every later write
+  is refused.
+- It is suspended when the holder loses a listed right, the company, the owner's seat or
+  the account. Suspended and ended are final. Running again takes a new authority, from
+  the same owner or another one. The new one replaces the old one.
+- An edited schedule needs a new yes, because what was signed is what runs.
+
+**Checks.** Every decision reads the holder's rights now, cut to the list and the
+company, while the work is leased to the caller. No decision comes from a page snapshot,
+an invocation's shared read or a memo. The audit row's trigger asks again under lock
+inside the write's transaction. It refuses an authority that is not live, an operation
+not listed, another company, no company, a stale lease and a named approving person.
+One internal function decides whether work is leased. It knows schedule occurrences
+and, since DAILY-STEP, the items a run listed: one record and one step each.
+
+- The database holds an item to its company, its step and one request: the audit row names
+  the company and the step, and the receipt carries the key kept on the item. An input that
+  names a record (`recordId`) must name the item's own. The database does not read which
+  records an operation changes beyond that: an operation may rightly make a new one, and an
+  input that names its record in another way is not checked.
+- Request transactions and the stock posting, which commits its own, refuse a run's write
+  that leaves no audit row of an accepted write. Other logins' transactions are not asked.
+  They are listed, with the reason no run's request gets there, in
+  `test/architecture/run-commit-check.test.ts`, which fails when a new one appears.
+- The host that would carry this work is not started anywhere. In a signed-in store it
+  refuses to start until a person writes that sign-in item 1 is closed
+  (`NORTH_STAR_DAILY_RUN_SIGN_IN_ITEM_1`). It trusts that setting and cannot know whether
+  it is true. The setting decides nothing for the owner: whether work runs by itself, and
+  which, is still the owner's to say.
+
+**A person's yes.** No confirmation token is signed for work with nobody present, and no
+approval grant names a robot. What a run submits for approval is requested by its
+holder, so the holder cannot approve it.
+
+**Why not a workflow trigger.** A workflow's authority is captured at activation and
+pinned to a release. Plan §12.3 pins published schedules the same way. A person's schedule
+is tenant data: it changes without a release and must stop when its holder loses access,
+so its authority is read live. The occurrence table of 0070 is keyed by the writing
+transaction and cannot say "this civil date ran once".
+
+**Relation to other approvals.** This generalises AI-EMPLOYEE S1's issuance, which ends
+with a chat and is unchanged. It is not X16's standing approval of a message type. X16's
+schedules use this block's recurrence and occurrence table, not a third one.
+
 ## WORKFLOW-2 amendments (2026-11-20, accepted with amendments (Fable 2026-11-20))
 
 **Status: accepted with amendments (Fable 2026-11-20).** Nothing here is code yet.

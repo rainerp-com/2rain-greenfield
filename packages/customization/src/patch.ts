@@ -136,6 +136,8 @@ const declareLifecycle = z.strictObject({
       costObject: canonicalId,
       unitCost: canonicalId.optional(),
       currency: canonicalId.optional(),
+      /** LOT-SERIAL-2: the line's text field for a lot or serial number. */
+      trackingNumber: canonicalId.optional(),
       /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity, unit and
        * price per that unit here; quantity, unit and unitCost above become
        * the stock figures only the conversion writes. */
@@ -157,6 +159,21 @@ const declareLifecycle = z.strictObject({
         (roles.enteredUnits.unitCost === undefined) ===
           (roles.unitCost === undefined),
     )
+    .optional(),
+  // SUPPLIER-CREDIT-1: goods go back out of an arrival, or come in again out of
+  // such a return. Only the stock engine can make that last move.
+  sendStockBack: z
+    .strictObject({
+      direction: z.enum(['out', 'in']),
+      /** The arrival's Receive stock (out), or the return's Send back (in). */
+      operation: canonicalId,
+      /** The document's own link to that arrival or return. */
+      document: canonicalId,
+      lines: canonicalId,
+      originalLine: canonicalId,
+      quantity: canonicalId,
+      effectiveAt: canonicalId,
+    })
     .optional(),
   // One counted line table per header, selected by its required source link.
   // A cap refers to the record types that count the same source line.
@@ -186,6 +203,8 @@ const declareLifecycle = z.strictObject({
           minus: canonicalId.optional(),
         }),
         z.strictObject({ kind: z.literal('reduce'), of: canonicalId }),
+        // Goods that come in again count as the first time did.
+        z.strictObject({ kind: z.literal('again'), of: canonicalId }),
       ]),
     })
     .optional(),
@@ -198,6 +217,8 @@ const declareLifecycle = z.strictObject({
         role: z
           .enum(['success', 'attention', 'blocked', 'inProgress'])
           .optional(),
+        // BOOKED-STAGES-1: records cannot be edited in this state.
+        locked: z.literal(true).optional(),
       }),
     )
     .min(2)
@@ -602,13 +623,22 @@ const addRatePlanVersion = z.strictObject({
 });
 
 const ChangeMemberSchema = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('declareJournalCostObject'),
-    operationId: canonicalId,
-    entityId: canonicalId,
-    scope: z.enum(['header', 'line']),
-    relationId: canonicalId,
-  }),
+  // COST-MANY-1: the three journal choices together, or none of them: the
+  // record type then collects costs without a manual journal naming it.
+  z
+    .strictObject({
+      kind: z.literal('declareJournalCostObject'),
+      operationId: canonicalId.optional(),
+      entityId: canonicalId,
+      scope: z.enum(['header', 'line']).optional(),
+      relationId: canonicalId.optional(),
+    })
+    .refine(
+      ({ operationId, scope, relationId }) =>
+        (operationId === undefined) === (scope === undefined) &&
+        (scope === undefined) === (relationId === undefined),
+      'Name the journal, where it names the record, and its link together, or none of them.',
+    ),
   ResourceBlockPatch,
   ResourceEligibilityPatch,
   BookingClassPatch,
@@ -822,6 +852,9 @@ const singlePatchKinds = [
         .refine((ids) => new Set(ids).size === ids.length, {
           message: 'Each permission is selected once',
         }),
+      // SHARED-NAMES-1: sees the names every company shares. Absent, never
+      // false: the same role is one change on every channel.
+      sharedNames: z.literal(true).optional(),
     }),
   }),
   z.strictObject({
@@ -912,8 +945,15 @@ const changeSet = z
   })
   .superRefine((set, context) => {
     // Two or more members; a sharing choice (resolved before drafting) or
-    // a resolved sharing change carrying its report may have one.
-    if (set.patches.length < 2 && !set.reuseReport && !set.reuse)
+    // a resolved sharing change carrying its report may have one. So may the
+    // one addition "Add to a record type" sends by itself (RETURN-PART-2).
+    const [only] = set.patches;
+    if (
+      set.patches.length < 2 &&
+      !set.reuseReport &&
+      !set.reuse &&
+      !(only?.kind === 'declareLineStock' && only.partReturns)
+    )
       context.addIssue({
         code: 'too_small',
         origin: 'array',
