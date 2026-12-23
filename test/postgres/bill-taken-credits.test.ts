@@ -24,6 +24,7 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
       table,
       col,
       confirm,
+      invoke,
       order,
       ship,
       partBack,
@@ -41,6 +42,97 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
       billedSeven,
       take,
     } = company;
+    await t.test(
+      'INVOICE-WORDS-1: corrected words stay on the line of their own slip, and never beside another quantity',
+      async () => {
+        const kept = (...words: string[]) =>
+          `Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: ${words.map((w) => `“${w}”`).join(', ')}. Read the new words, and type yours again if they still fit.`;
+        const sold = await order('Order W', [
+          { quantity: '10', price: '10', total: '100', perSlip: '7' },
+        ]);
+        const slip = await ship(sold.id);
+        await ship(sold.id);
+        const { documentId } = await press(sold.id);
+        const savedAsItWas = async (lineId: string) => {
+          await editLine(lineId, { description: 'Seal kit' });
+          const db = await pool.connect();
+          try {
+            await db.query('SET session_replication_role = replica');
+            const { rowCount } = await db.query(
+              `INSERT INTO platform.trust_business_change_documents
+               SELECT (jsonb_populate_record(d, jsonb_build_object(
+                 'change_document_id',gen_random_uuid(),'invocation_id',gen_random_uuid(),'revision',d.revision+1,
+                 'changes',(SELECT jsonb_agg(c || jsonb_build_object('oldState',c->'newState')) FROM jsonb_array_elements(d.changes) c)))).*
+                 FROM platform.trust_business_change_documents d
+                WHERE d.record_id=$1 AND d.invocation_outcome='SUCCEEDED' ORDER BY d.revision DESC LIMIT 1`,
+              [lineId],
+            );
+            assert.equal(rowCount, 1);
+          } finally {
+            await db.query('RESET session_replication_role');
+            db.release();
+          }
+        };
+        const type = async (amount: string, item: string) => {
+          const line = (await billLines(documentId!)).find(
+            (l) => l.amount === amount,
+          )!;
+          await invoke(`${BILL}_lines_update`, {
+            recordId: line.id,
+            expectedRevision: line.revision,
+            patch: { [`${NS}field.${BILL}_lines_item`]: item },
+          });
+        };
+        await type('70.00', 'Kits for the hall');
+        await type('30.00', 'Kits for the yard');
+        assert.match(
+          await refusal(press(sold.id)),
+          /Nothing new to bill on Order W\./u,
+          'corrected words made a taken line stale',
+        );
+        const said = async () =>
+          Object.fromEntries(
+            (await shown(documentId!)).map(([item, amount]) => [amount, item]),
+          );
+        // The order line is saved as it was, with its history: each keeps its
+        // own. (No page of this order edits a line once it is Open.)
+        await savedAsItWas(sold.lines[0]!);
+        const again = await press(sold.id);
+        assert.deepEqual([again.drafted, again.withdrawn], [2, 2]);
+        assert.deepEqual(await said(), {
+          '70.00': 'Kits for the hall',
+          '30.00': 'Kits for the yard',
+        });
+        assert.ok(!again.notes.some((note) => /Words typed/u.test(note)));
+        // Its words are a quantity and a slip, never the goods: other goods on
+        // the order line, and what was typed about the old ones is quoted.
+        await editLine(sold.lines[0]!, { description: 'Pump kit' });
+        const goods = await press(sold.id);
+        const quoted = goods.notes.find((text) => /Words typed/u.test(text));
+        assert.ok(
+          quoted === kept('Kits for the hall', 'Kits for the yard') ||
+            quoted === kept('Kits for the yard', 'Kits for the hall'),
+          `words typed about other goods stay unsaid: ${goods.notes.join()}`,
+        );
+        await type('70.00', 'Kits for the hall');
+        await type('30.00', 'Kits for the yard');
+        // 2 of the 7 come back and the price goes up: 5 at 14.00 are 70.00.
+        await partBack(sold.id, slip, '2');
+        await editLine(sold.lines[0]!, { quote: '14', charge: '140' });
+        const other = await press(sold.id);
+        assert.deepEqual(await said(), {
+          '70.00': '5 EA · Order W/1',
+          '42.00': '3 EA · Order W/2',
+        });
+        const note = other.notes.find((text) => /Words typed/u.test(text));
+        assert.ok(
+          note === kept('Kits for the hall', 'Kits for the yard') ||
+            note === kept('Kits for the yard', 'Kits for the hall'),
+          other.notes.join(),
+        );
+      },
+    );
+
     await t.test(
       '7 billed, 2 back, 2 credited: the other 3 are billed, the 2 only when sent again',
       async () => {
@@ -306,6 +398,57 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
           ['2 EA · Order 10/2', '10.00'],
           ['4 EA · Order 10/1', '20.00'],
         ]);
+      },
+    );
+
+    await t.test(
+      'INVOICE-WORDS-1: words on a line taken off because its goods came back are quoted once, as gone',
+      async () => {
+        const gone = (words: string) =>
+          `Words typed on the draft went with the lines that were taken off it: “${words}”.`;
+        const typed = (notes: readonly string[]) =>
+          notes.filter((note) => /Words typed/u.test(note));
+        const correct = async (documentId: string, item: string) => {
+          const [line] = await billLines(documentId);
+          await invoke(`${BILL}_lines_update`, {
+            recordId: line!.id,
+            expectedRevision: line!.revision,
+            patch: { [`${NS}field.${BILL}_lines_item`]: item },
+          });
+        };
+        // The press is refused for an older bill, and takes the line off.
+        const sold = await billedSeven('Order 10b');
+        await partBack(sold.id, sold.slip, '2');
+        const all = await credit(sold.bill, sold.billLine, '35', '2');
+        await confirm(issueCredit, all);
+        const slip = await take(sold, '3');
+        const draft = await press(sold.id);
+        await correct(draft.documentId!, 'Kits for the yard');
+        await partBack(sold.id, slip, '1');
+        await partBack(sold.id, sold.slip, '1');
+        const refused = await press(sold.id);
+        assert.equal(refused.drafted, 0);
+        assert.deepEqual(typed(refused.notes), [gone('Kits for the yard')]);
+        await voided(CREDIT, all);
+        await voided(BILL, sold.bill);
+        const again = await press(sold.id);
+        assert.deepEqual((await shown(again.documentId!)).toSorted(), [
+          ['2 EA · Order 10b/2', '10.00'],
+          ['4 EA · Order 10b/1', '20.00'],
+        ]);
+        assert.deepEqual(typed(again.notes), [], 'they are quoted twice');
+
+        // All of it comes back: nothing is drafted in its place.
+        const other = await order('Order 10c', [
+          { quantity: '7', price: '10', total: '70', perSlip: '7' },
+        ]);
+        const sent = await ship(other.id);
+        const { documentId } = await press(other.id);
+        await correct(documentId!, 'Kits for the hall');
+        await partBack(other.id, sent, '7');
+        const back = await press(other.id);
+        assert.deepEqual([back.drafted, back.withdrawn], [0, 1]);
+        assert.deepEqual(typed(back.notes), [gone('Kits for the hall')]);
       },
     );
 

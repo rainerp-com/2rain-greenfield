@@ -71,12 +71,15 @@ import {
 } from './module-runtime-interpreter.js';
 import {
   recordSuppliedLines,
+  suppliedClaims,
   suppliedLineStates,
   writeSuppliedDraft,
+  type ReplacedLine,
   type SuppliedHeaderCell,
   type SuppliedHold,
   type SuppliedLine,
 } from './open-item-capability-executor.js';
+import { droppedWordsNotes, textLength } from './supplied-line-words.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -292,10 +295,10 @@ export async function executeBillTime(
     plain: `${plain} ${also.length ? OF_TIME_AND_BILL : OF_TIME}`,
     about: [...told, ...also],
   });
-  const describe = entityOf(issue.item.lines.entityId).columns.find(
-    (c) => c.canonicalFieldId === time.describeFieldId,
-  )?.fieldContract as { readonly maximumLength?: number } | undefined;
-  const textLength = describe?.maximumLength ?? 240;
+  const describeLength = textLength(
+    entityOf(issue.item.lines.entityId),
+    time.describeFieldId,
+  );
   const stateFieldId = sourceStateFieldId(operations, source.entityId);
   const gate = generation.gateStateIds;
   const holdStates = bill.holdStateIds;
@@ -456,6 +459,7 @@ export async function executeBillTime(
         issue,
         tenantScope,
         undecided.map((row) => row.line_id),
+        suppliedClaims(r.view, undecided),
       );
       // Draft lines the button's invoice type does not hold: every other
       // invoice type is asked, as Collect does.
@@ -465,6 +469,7 @@ export async function executeBillTime(
         invoiceTypes.slice(1),
         tenantScope,
         undecided.map((row) => row.line_id).filter((id) => !states.has(id)),
+        suppliedClaims(r.view, undecided),
       );
 
       const notes: PressSentence[] = [];
@@ -756,7 +761,7 @@ export async function executeBillTime(
               from: days[0]!,
               to: days.at(-1)!,
             },
-            textLength,
+            describeLength,
           );
           const billed = Object.fromEntries(
             part.map((entry) => [
@@ -914,19 +919,21 @@ export async function executeBillTime(
               issue,
               ...tenantScope,
               company,
+              view: r.view,
               entityId: source.entityId,
               recordId: sourceId,
               counterpartyId: party,
               currency,
             })
           : undefined);
+      const claims = suppliedClaims(r.view, undecided);
       // A removed draft's own line goes with it, in its own type's table.
       for (const binding of invoiceTypes.slice(1)) {
         const gone = withdraw.filter(
           (id) => elsewhere.get(id)?.binding === binding,
         );
-        if (gone.length)
-          await writeSuppliedDraft(client, {
+        if (gone.length) {
+          const { wordsDropped } = await writeSuppliedDraft(client, {
             storage,
             issue: binding,
             ...tenantScope,
@@ -935,8 +942,39 @@ export async function executeBillTime(
             currency,
             lines: [],
             withdraw: gone,
+            claims,
           });
+          notes.push(
+            ...droppedWordsNotes(wordsDropped, binding.item.lines!.entityId),
+          );
+        }
       }
+      // INVOICE-WORDS-1: the withdrawn line of the same time entries, else the
+      // one whose time the new line bills too (more was clocked since): that is
+      // another line, drafted anew. The words of a time line state its hours,
+      // rate and days, so comparing them is enough.
+      const replacedBy = (
+        line: (typeof lines)[number],
+      ): ReplacedLine | undefined => {
+        const gone = undecided.filter((x) => withdraw.includes(x.line_id));
+        const same = gone.find((x) => x.supply_key === line.supplyKey);
+        const row =
+          same ??
+          gone.find((x) => billedBy(x).some(([id]) => id in line.entries));
+        return (
+          row && {
+            lineId: row.line_id,
+            record: {
+              entityId: source.entityId,
+              recordId: sourceId,
+              revision: expectedRevision,
+            },
+            bills: same ? 'same' : 'another',
+            // Who worked, and when: its claim keeps no revision to compare.
+            names: true,
+          }
+        );
+      };
       const written = await writeSuppliedDraft(client, {
         storage,
         issue,
@@ -951,9 +989,14 @@ export async function executeBillTime(
           ...(time.role && { roleId: time.role.roleId }),
           ...(taxCode != null && { taxCode }),
           cells: [{ fieldId: time.describeFieldId, value: line.text }],
+          replaces: replacedBy(line),
         })),
         withdraw,
+        claims,
       });
+      notes.push(
+        ...droppedWordsNotes(written.wordsDropped, issue.item.lines!.entityId),
+      );
       const still = await withModuleRuntimeRole(client, () =>
         client.query(
           `SELECT 1 FROM ${fulfillmentTable(source)}
@@ -978,6 +1021,7 @@ export async function executeBillTime(
           supplier: DOCGEN_CAPABILITY,
           operationId: r.definition.operationId,
           requestKey: r.idempotencyKey,
+          said: written.said,
           rows: lines.map((line) => ({
             legalEntityId: company,
             itemId: written.documentId!,

@@ -20,11 +20,13 @@ import {
   lineStockBindings,
   normalizeApplicationPackage,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationLineWords,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import {
   deriveGenerationIds,
   type DeclareDocumentGeneration,
+  type LineWords,
 } from '../document-generation.js';
 import { relaxDraftedDocumentFields } from './billing-binding.js';
 import { recordComposition } from './editor.js';
@@ -77,6 +79,7 @@ function buildGeneration(
   probe: boolean,
 ): Outcome | null {
   const target = patch.target;
+  if (target.kind === 'words') return setLineWords(authored, patch, target);
   // The record the grant and the confirmation are copied from: the created
   // type's, or (bill) the invoice type's.
   // BILLABLE-SOURCES-1: a collect button sits on the invoice type itself.
@@ -510,6 +513,7 @@ function billDeclaration(
       relationId: bill.lines.relation,
       amountFieldId: bill.lines.amount,
       ...extras,
+      ...wordsDeclaration(bill.lines.words),
       ...(bill.lines.lock && { lock: bill.lines.lock }),
     };
   return {
@@ -522,6 +526,71 @@ function billDeclaration(
       ...(holdStates?.length && { holdStateIds: holdStates }),
     },
   };
+}
+
+/** INVOICE-WORDS-1: the words choice as the release stores it, or nothing. */
+const wordsDeclaration = (
+  words: LineWords | undefined,
+): { words?: DocumentGenerationLineWords } =>
+  words
+    ? {
+        words: {
+          toFieldId: words.into,
+          ...(words.own && { ownFieldId: words.own }),
+          ...(words.link && {
+            link: {
+              relationId: words.link.relation,
+              nameFieldId: words.link.name,
+              ...(words.link.code && { codeFieldId: words.link.code }),
+            },
+          }),
+        },
+      }
+    : {};
+
+/**
+ * INVOICE-WORDS-1: the words of a button that is already live, replaced or
+ * taken off. Nothing else of it changes: not its right, its amount, its tax
+ * nor where it is offered. Lines it drafted before say the new words at the
+ * next press, and an issued invoice never changes.
+ */
+function setLineWords(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  asked: Extract<DeclareDocumentGeneration['target'], { kind: 'words' }>,
+): Outcome | null {
+  const work = structuredClone(authored);
+  const button = (
+    (work.documentGenerations ??
+      []) as unknown as DocumentGenerationDeclaration[]
+  ).find(
+    (g) =>
+      g.operationId === asked.button &&
+      g.sourceEntityId === patch.source &&
+      g.label === patch.label,
+  );
+  const { target } = button ?? {};
+  const holder =
+    target?.kind === 'collect'
+      ? target.sources.find((src) => src.entityId === asked.billed)
+      : target?.kind === 'bill' &&
+          target.lines.kind === 'relation' &&
+          target.lines.relationId === asked.billed
+        ? target.lines
+        : undefined;
+  if (!button || !holder)
+    return invalid('Choose a button that bills lines or collects records.');
+  const { words } = wordsDeclaration(asked.words ?? undefined);
+  const now = holder as { words?: DocumentGenerationLineWords };
+  if (words) now.words = words;
+  else delete now.words;
+  const problem = documentGenerationProblem(
+    normalizeApplicationPackage(work) as VersionedNormalizedApplicationPackage,
+    button,
+  );
+  if (problem) return invalid(problem);
+  authored.documentGenerations = work.documentGenerations;
+  return null;
 }
 
 type CollectMember = Extract<
@@ -609,6 +678,7 @@ function collectDeclaration(
         ...(src.roleId && { role: { roleId: src.roleId } }),
         ...(src.taxCode && { taxCode: src.taxCode }),
         ...(src.copy?.length && { copy: src.copy }),
+        ...wordsDeclaration(src.words),
       })),
     },
   };

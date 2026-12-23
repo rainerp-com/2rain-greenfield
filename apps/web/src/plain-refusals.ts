@@ -41,6 +41,10 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  * - HELD-SESSION-2: a save stopped because one of its own checks would have
  *   waited for it (`STAFF_SESSION_HELD`). One fixed sentence, naming nothing.
  *
+ * - INVOICE-WORDS-1: an invoice line that is no longer what was billed. The
+ *   open-item core keeps its key as the message and words the refusal beside
+ *   it (`sentence`, supplied-line-words.ts): it names the line only to a
+ *   person who may read the lines of that invoice.
  * - MERGE-RECORDS-1: a write that names a record merged into another one, or
  *   the restore of one whose stock moved with it. Two fixed sentences.
  *
@@ -107,6 +111,13 @@ export function plainRefusalSentence(error: unknown): string | null {
     typeof error.code !== 'string'
   )
     return null;
+  if (
+    error.message === 'openItem.lineSourceChanged' &&
+    error.code === 'SEMANTIC_OPERATION_INPUT_INVALID' &&
+    'sentence' in error &&
+    typeof error.sentence === 'string'
+  )
+    return error.sentence;
   // A stock posting refusal's message is "CODE: sentence".
   const code = error.code;
   const message = (

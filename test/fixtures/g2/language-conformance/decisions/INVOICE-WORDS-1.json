@@ -1,0 +1,16 @@
+{
+  "packet": "INVOICE-WORDS-1",
+  "rationale": {
+    "unobserved": "INVOICE-WORDS-1 lets a button that drafts invoice lines say what each line is for (words on the billed lines, or on a collected record type): the billed row's own text, or the name and code of the record it links to, written into a text field of the invoice line. No corpus package declares one. test/unit/invoice-words.test.ts covers the Customize member, the shared binder's refusals, the approver's text and the compiled declaration; test/postgres/invoice-words.test.ts runs both holders, both sources and a release without words."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.lines.words.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.words.link.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.words.link.codeFieldId.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.words.ownFieldId.$presence",
+    "authoredLanguage:$.documentGenerations[].target.sources[].words.$presence",
+    "authoredLanguage:$.documentGenerations[].target.sources[].words.link.$presence",
+    "authoredLanguage:$.documentGenerations[].target.sources[].words.link.codeFieldId.$presence",
+    "authoredLanguage:$.documentGenerations[].target.sources[].words.ownFieldId.$presence"
+  ]
+}

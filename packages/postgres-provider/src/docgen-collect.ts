@@ -65,12 +65,20 @@ import {
 } from './module-runtime-interpreter.js';
 import {
   recordSuppliedLines,
+  suppliedClaims,
   suppliedLineStates,
   writeSuppliedDraft,
   type SuppliedHeaderCell,
   type SuppliedHold,
   type SuppliedLine,
 } from './open-item-capability-executor.js';
+import {
+  droppedWordsNotes,
+  numberFields,
+  readableWords,
+  wordlessNote,
+  wordsOfRows,
+} from './supplied-line-words.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -134,6 +142,15 @@ interface Candidate {
   readonly name: string | null;
   readonly cells: Record<string, string | null>;
 }
+
+/** What a collected record bills beside its amount: its numbers and times. */
+const billedNumbers = ({ src, entity }: Candidate): readonly string[] => [
+  ...numberFields(entity),
+  src.earnedFieldId,
+  ...(src.quantity.kind === 'duration'
+    ? [src.quantity.startFieldId, src.quantity.endFieldId]
+    : []),
+];
 
 type LineState = NonNullable<
   ReturnType<Awaited<ReturnType<typeof suppliedLineStates>>['get']>
@@ -395,8 +412,25 @@ export async function executeCollect(
     r.view,
     ctx.queryGateway,
     company,
-    told,
+    [...told, item.lines!.entityId],
   );
+  const lineType = entityOf(item.lines!.entityId);
+  const requiredOnLine = (fieldId: string) =>
+    lineType.columns.some(
+      (c) => c.canonicalFieldId === fieldId && c.fieldContract.required,
+    );
+  const wordsReadable: Awaited<ReturnType<typeof readableWords>>[] = [];
+  for (const { src, entity } of plans)
+    wordsReadable.push(
+      await readableWords(
+        r.view,
+        ctx.queryGateway,
+        company,
+        storage,
+        entity,
+        src.words,
+      ),
+    );
   const mutation = new PostgresTrustService(
     ctx.pool,
   ).executeIdempotentAcceptedMutation(
@@ -787,6 +821,7 @@ export async function executeCollect(
           binding,
           tenantScope,
           lineIds,
+          suppliedClaims(r.view, open),
         )) {
           states.set(id, state);
           holder.set(id, entityOf(binding.item.entityId));
@@ -823,6 +858,8 @@ export async function executeCollect(
       const withdraw: string[] = [];
       /** Records whose line here is withdrawn to be drafted again. */
       const replaced: Candidate[] = [];
+      /** INVOICE-WORDS-1: the row on this invoice each of them had. */
+      const replacedRow = new Map<Candidate, SuppliedRow>();
       const notes: PressSentence[] = [];
       /** Records released from an archived draft, by key. */
       const freed: Candidate[] = [];
@@ -892,8 +929,10 @@ export async function executeCollect(
           now.revision !== Number(row.line_revision);
         if (stale) {
           withdraw.push(row.line_id);
-          if (candidate) replaced.push(candidate);
-          else {
+          if (candidate) {
+            replaced.push(candidate);
+            replacedRow.set(candidate, row);
+          } else {
             covered.add(key);
             const text =
               'Removed a line whose record is no longer billable on this invoice.';
@@ -917,6 +956,24 @@ export async function executeCollect(
         readonly digest: string;
       })[] = [];
       let skipped = 0;
+      // INVOICE-WORDS-1: what each record's line says, as it is called now.
+      const said = new Map<string, string>();
+      const wordless = new Map<Candidate['src'], number>();
+      for (const [k, plan] of plans.entries())
+        for (const [id, text] of await wordsOfRows(
+          client,
+          {
+            storage,
+            ...tenantScope,
+            company,
+            billed: plan.entity,
+            document: lineType,
+            words: plan.src.words,
+            readable: wordsReadable[k]!,
+          },
+          pending.filter((c) => c.src === plan.src).map((c) => c.recordId),
+        ))
+          said.set(`${plan.entity.entityId}\u0000${id}`, text);
       for (const c of pending) {
         const p = priced.get(keyOf(c))!;
         if ('refusal' in p) {
@@ -964,17 +1021,48 @@ export async function executeCollect(
           );
           continue;
         }
+        const row = replacedRow.get(c);
+        const words = said.get(keyOf(c));
+        const into = c.src.words?.toFieldId;
+        if (into !== undefined && words === undefined) {
+          // A required field of the invoice line is never left blank.
+          if (requiredOnLine(into)) {
+            refusals.push(
+              cannotCollect(
+                c,
+                `${nameOf(c)} has no words for the invoice line, which requires them.`,
+              ),
+            );
+            continue;
+          }
+          wordless.set(c.src, (wordless.get(c.src) ?? 0) + 1);
+        }
         drafts.push({
           lineId: randomUUID(),
           cents: amount.toString(),
           ...(c.src.role && { roleId: c.src.role.roleId }),
           ...(taxCode !== undefined && { taxCode }),
-          ...(c.src.copy?.length && {
-            cells: c.src.copy.map((m, k) => ({
-              fieldId: m.to,
-              value: blank(c.cells[`copy${String(k)}`]),
-            })),
+          ...((c.src.copy?.length || c.src.words) && {
+            cells: [
+              ...(c.src.copy ?? []).map((m, k) => ({
+                fieldId: m.to,
+                value: blank(c.cells[`copy${String(k)}`]),
+              })),
+              ...(c.src.words
+                ? [{ fieldId: c.src.words.toFieldId, value: words ?? null }]
+                : []),
+            ],
           }),
+          replaces: row && {
+            lineId: row.line_id,
+            record: {
+              entityId: c.entity.entityId,
+              recordId: c.recordId,
+              revision: Number(c.revision),
+            },
+            bills: billedNumbers(c),
+            names: true,
+          },
           candidate: c,
           earned: c.cells.earned!,
           digest: lineDigest(c),
@@ -982,6 +1070,15 @@ export async function executeCollect(
       }
       // A refused draft part drafts nothing; the withdrawals commit.
       const lines = refusals.length ? [] : drafts;
+      if (lines.length)
+        for (const [src, count] of wordless) {
+          const text = wordlessNote(
+            count,
+            src.words!,
+            wordsReadable[plans.findIndex((p) => p.src === src)]!,
+          );
+          notes.push({ text, plain: text, about: [] });
+        }
       // PRICED-SUPPLY-1: a line taken off and not drafted again is named.
       for (const c of replaced)
         if (!lines.some((line) => line.candidate === c))
@@ -1023,8 +1120,16 @@ export async function executeCollect(
       }
       const batches = [...groups.values()];
       if (!batches.length) batches.push([]);
-      for (const [k, batch] of batches.entries())
-        await writeSuppliedDraft(client, {
+      const dropped = { anew: [] as string[], gone: [] as string[] };
+      const claims = suppliedClaims(r.view, open);
+      // Each call takes off the lines its own ones stand for; the first, the
+      // rest too.
+      const replacing = batches.map((batch) =>
+        batch.flatMap((line) => line.replaces?.lineId ?? []),
+      );
+      const saidByButton = new Map<string, Readonly<Record<string, string>>>();
+      for (const [k, batch] of batches.entries()) {
+        const written = await writeSuppliedDraft(client, {
           storage,
           issue,
           ...tenantScope,
@@ -1033,8 +1138,19 @@ export async function executeCollect(
           currency,
           documentId: batch.length ? invoiceId : undefined,
           lines: batch,
-          withdraw: k === 0 ? withdraw : [],
+          withdraw: withdraw.filter((id) =>
+            k === 0
+              ? !replacing.slice(1).some((ids) => ids.includes(id))
+              : replacing[k]!.includes(id),
+          ),
+          claims,
         });
+        dropped.anew.push(...written.wordsDropped.anew);
+        dropped.gone.push(...written.wordsDropped.gone);
+        for (const [lineId, words] of written.said)
+          saidByButton.set(lineId, words);
+      }
+      notes.push(...droppedWordsNotes(dropped, lineType.entityId));
       // 5. Each collected record, then the invoice, FOR SHARE at what was read.
       await withModuleRuntimeRole(client, async () => {
         for (const plan of plans) {
@@ -1074,6 +1190,7 @@ export async function executeCollect(
           supplier: DOCGEN_CAPABILITY,
           operationId: r.definition.operationId,
           requestKey: r.idempotencyKey,
+          said: saidByButton,
           rows: lines.map((line) => {
             const c = line.candidate;
             const plan = plans.find((p) => p.src === c.src)!;

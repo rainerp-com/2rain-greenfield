@@ -1070,6 +1070,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/record-merge-state.ts',
     'packages/postgres-provider/src/return-credit-plan.ts',
     'packages/postgres-provider/src/stock-number-trace.ts',
+    'packages/postgres-provider/src/supplied-line-words.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
     'packages/postgres-provider/src/verification-leftovers.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
@@ -1085,7 +1086,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // leftover check takes from a change document only whether it archives the
   // record (one fixed containment) and the legalEntityId it sets; the raw
   // `changes` column never comes back.
-  const verification = readFileSync(files[7]!, 'utf8');
+  const verification = readFileSync(files[8]!, 'utf8');
   assert.match(
     verification,
     /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
@@ -1141,6 +1142,33 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     ['mergedInto', 'mergedStock'],
     'a merge returns more than where a duplicate leads',
   );
+  // INVOICE-WORDS-1: the issue fence asks which fields of a drafted line
+  // changed since it was billed. The database compares the values; only the
+  // names of the changed fields come back.
+  const words = readFileSync(files[6]!, 'utf8');
+  assert.deepEqual(
+    words.match(/\.changes\b[^\n]*/gu),
+    ['.changes) c', '.changes) c', '.changes) c'],
+    'the issue fence reads a change document’s values elsewhere',
+  );
+  // Its two comparisons answer with a line’s ID, and with a count and a yes.
+  assert.deepEqual(words.match(/client\.query<\{ (?:line_id|told)[^}]*\}>/gu), [
+    'client.query<{ line_id: string }>',
+    'client.query<{ told: string; moved: boolean }>',
+  ]);
+  assert.match(
+    words,
+    /`SELECT DISTINCT a\.line_id\n\s+FROM jsonb_to_recordset\(/u,
+  );
+  assert.match(
+    words,
+    /`SELECT count\(DISTINCT d\.revision\)::text AS told,\n\s+coalesce\(bool_or\(EXISTS \(\n/u,
+  );
+  assert.match(
+    words,
+    /`SELECT d\.record_id, d\.revision::text,\n\s+array\(SELECT c->>'fieldId' FROM jsonb_array_elements\(d\.changes\) c\n/u,
+    'the issue fence returns more than the names of changed fields',
+  );
   // HOURS-TO-BILL-1: billing approved time asks when a record entered its
   // approved state: the new state of its own lifecycle field, chosen by a
   // parameter, and the second it was recorded; nothing else comes back.
@@ -1171,7 +1199,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(7)) {
+  for (const file of files.slice(8)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,

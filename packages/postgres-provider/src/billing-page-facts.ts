@@ -5,7 +5,9 @@ import { reading } from '../../canonical-model/src/billing-refusals.js';
 import {
   draftDocumentStates,
   type OpenItemIssueBinding,
+  type SuppliedClaims,
 } from './open-item-capability-executor.js';
+import { editsSinceClaim } from './supplied-line-words.js';
 
 /** Why a record is not billed together with others; null when it may be. */
 export interface PageFact {
@@ -27,10 +29,12 @@ export interface PageFact {
  *   stands on a removed draft, under whatever price rule, and nothing was
  *   drafted for it since. A credit frees no charge, so it holds nothing.
  * - Touched: a person changed the draft its charges stand on: its header, a
- *   line, a removed line, or a line they added.
+ *   line, a removed line, or a line they added. Corrected words are no such
+ *   change (INVOICE-WORDS-1): the charges still stand as they were drafted.
  */
 export async function billingPageFacts(
   client: PoolClient,
+  view: SuppliedClaims['view'],
   storage: StorageTargetPayloadV1,
   issued: OpenItemIssueBinding,
   scope: { readonly tenantId: string; readonly environmentId: string },
@@ -66,6 +70,42 @@ export async function billingPageFacts(
     [...new Set(rows.flatMap((r) => r.drafts.map((d) => d.documentId)))],
     lock,
   );
+  const current = (d: (typeof rows)[number]['drafts'][number]) => {
+    const document = documents.get(d.documentId);
+    return document?.lines.find((l) => l.lineId === d.lineId)?.revision;
+  };
+  const editsOf = (
+    entityId: string,
+    asked: Parameters<typeof editsSinceClaim>[2],
+  ) =>
+    editsSinceClaim(
+      client,
+      {
+        view,
+        line: storage.entities.find((e) => e.entityId === entityId)!,
+        ...scope,
+      },
+      asked,
+    );
+  const lineEdits = await editsOf(
+    issued.item.lines!.entityId,
+    rows.flatMap((r) =>
+      r.drafts.flatMap((d) => {
+        const now = current(d);
+        return now === undefined
+          ? []
+          : [{ lineId: d.lineId, claimed: d.lineRevision, current: now }];
+      }),
+    ),
+  );
+  const headerEdits = await editsOf(
+    issued.item.entityId,
+    [...documents].map(([documentId, { revision }]) => ({
+      lineId: documentId,
+      claimed: 1,
+      current: revision,
+    })),
+  );
   const day = reading(page.zone);
   return new Map(
     rows.map(({ record, voided, drafts }) => {
@@ -78,11 +118,13 @@ export async function billingPageFacts(
         if (!document || document.archived) return false;
         const line = document.lines.find((l) => l.lineId === d.lineId);
         return (
-          document.revision !== 1 ||
+          (document.revision !== 1 &&
+            !headerEdits.get(d.documentId)?.wordsOnly) ||
           !document.draft ||
           !line ||
           line.archived ||
-          line.revision !== d.lineRevision ||
+          (line.revision !== d.lineRevision &&
+            !lineEdits.get(d.lineId)?.wordsOnly) ||
           document.lines.some(
             (l) => !l.archived && !d.supplied.includes(l.lineId),
           )

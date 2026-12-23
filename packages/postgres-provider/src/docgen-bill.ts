@@ -70,12 +70,23 @@ import {
 } from './module-runtime-interpreter.js';
 import {
   recordSuppliedLines,
+  suppliedClaims,
   suppliedLineStates,
   writeSuppliedDraft,
+  type ReplacedLine,
   type SuppliedHeaderCell,
   type SuppliedHold,
   type SuppliedLine,
 } from './open-item-capability-executor.js';
+import {
+  draftName,
+  droppedWordsNotes,
+  numberFields,
+  readableParty,
+  readableWords,
+  wordlessNote,
+  wordsOfRows,
+} from './supplied-line-words.js';
 import {
   compareDecimal,
   requireSlipRead,
@@ -113,7 +124,8 @@ import { holdBusinessWriteFence } from './write-fence.js';
  *    rows for this source (the core reader by supply key prefix, A7): a line
  *    with no row is new; a draft row whose line revision, fenced header cell,
  *    declaration digest (N3) or invoice line moved is stale (withdrawn and
- *    re-drafted); a draft row whose line is gone (A4) or whose source left the
+ *    re-drafted; an invoice line on which only words were corrected has not
+ *    moved, INVOICE-WORDS-1); a draft row whose line is gone (A4) or whose source left the
  *    hold states (N5) is withdrawn; an issued row whose line moved is named
  *    (`alreadyInvoiced`), never re-drafted;
  * 3. a line that must go is withdrawn whatever else the press says (N2), and
@@ -424,6 +436,9 @@ export async function executeBill(
       .find((e) => e.entityId === item.lines!.entityId)
       ?.columns.find((c) => c.canonicalFieldId === describeFieldId)
       ?.fieldContract.bounds.maximumLength ?? 80;
+  // INVOICE-WORDS-1: a line of what was taken is described by its slip.
+  const lineSays =
+    bill.lines.kind === 'relation' ? bill.lines.words : undefined;
   // Required fields of the drafted line, by field ID, with a name for the
   // refusal sentence (the field ID's last part when no label is stored).
   const requiredLineFields = new Map(
@@ -432,7 +447,8 @@ export async function executeBill(
         .filter(
           (c) =>
             c.fieldContract.required &&
-            (bill.lines.copy ?? []).some((m) => m.to === c.canonicalFieldId),
+            (lineSays?.toFieldId === c.canonicalFieldId ||
+              (bill.lines.copy ?? []).some((m) => m.to === c.canonicalFieldId)),
         )
         .map(
           (c) =>
@@ -455,6 +471,14 @@ export async function executeBill(
       (c) =>
         c.canonicalFieldId === (bill.earned as { fieldId: string }).fieldId,
     );
+  // INVOICE-WORDS-1: what a line bills beside its amount: its numbers (a
+  // quantity, a price) and the day it was earned.
+  const billedNumbers = [
+    ...numberFields(lineEntity, docgenLineNumberFieldId(lineEntity.entityId)),
+    ...(bill.earned.kind === 'field' && !earnedOnHeader
+      ? [bill.earned.fieldId]
+      : []),
+  ];
   const holdStates = bill.holdStateIds ?? generation.gateStateIds;
   const digest = billDeclarationDigest(bill);
   const scope = [r.context.tenantId, r.context.environmentId] as const;
@@ -560,6 +584,7 @@ export async function executeBill(
 
   // Who may read what the sentences below tell about, asked before the press
   // opens its transaction (a press never holds two connections).
+  const invoiceLine = item.lines!.entityId;
   // BILL-TAKEN-1: what was taken is told from the slips and their lines too,
   // and a bill is named by its number only to a person who may read bills.
   const told = [
@@ -581,6 +606,25 @@ export async function executeBill(
       ...toldBillLines,
       ...(taken ? [...otherTypes, ...creditTypes].flatMap(draftReads) : []),
     ],
+  );
+  const partyTypeOf = storage.entities.find(
+    (e) =>
+      e.entityId ===
+      storage.relations.find(
+        (x) => x.relationId === bill.counterpartyRelationId,
+      )?.targetEntityId,
+  );
+  const partyReadable =
+    lineSays !== undefined &&
+    partyTypeOf !== undefined &&
+    (await readableParty(r.view, ctx.queryGateway, company, partyTypeOf));
+  const wordsReadable = await readableWords(
+    r.view,
+    ctx.queryGateway,
+    company,
+    storage,
+    lineEntity,
+    lineSays,
   );
   const mutation = new PostgresTrustService(
     ctx.pool,
@@ -690,6 +734,20 @@ export async function executeBill(
           `${nameOf(line)} ${why}`,
           'A line of this record cannot be billed as it stands.',
         );
+      // INVOICE-WORDS-1: what each line says, as it is called now.
+      const said = await wordsOfRows(
+        client,
+        {
+          storage,
+          ...tenantScope,
+          company,
+          billed: lineEntity,
+          document: entityOf(item.lines!.entityId),
+          words: lineSays,
+          readable: wordsReadable,
+        },
+        read.lines.map((line) => line.record_id),
+      );
       // The supplied rows of this source (A7, W2c): live and released.
       const supplied = (
         await client.query<SuppliedRow>(
@@ -711,6 +769,7 @@ export async function executeBill(
         issue,
         tenantScope,
         supplied.filter((row) => !row.issued).map((row) => row.line_id),
+        suppliedClaims(r.view, supplied),
       );
       const elsewhere = taken
         ? await draftedElsewhere(
@@ -721,6 +780,7 @@ export async function executeBill(
             supplied
               .filter((row) => !row.issued && !states.has(row.line_id))
               .map((row) => row.line_id),
+            suppliedClaims(r.view, supplied),
           )
         : new Map<string, never>();
       /** Claims of a removed line or draft of another type: free again. */
@@ -1012,6 +1072,8 @@ export async function executeBill(
           onDraft: boolean;
           returned: boolean;
           name: string;
+          /** BILL-TAKEN-1: how much it bills of what was taken. */
+          quantity: string | null;
         }
       >();
       const notes: PressSentence[] = [];
@@ -1206,12 +1268,42 @@ export async function executeBill(
             shown,
             onDraft,
             returned,
+            quantity: row.quantity,
             name: unit
               ? `${lineWords(line)} taken on ${unit.slipName}`
               : nameOf(line),
           });
         } else covered.add(unitId);
       }
+      /**
+       * INVOICE-WORDS-1: the row a re-drafted line stands for: of the same
+       * order line, or of the same slip line (two slips of one order line are
+       * two lines, and never swap their words).
+       */
+      const replaced = (
+        line: (typeof read.lines)[number],
+        unit: TakenUnit | undefined,
+      ): ReplacedLine | undefined => {
+        const row = stale.get(unit?.id ?? line.record_id);
+        return (
+          row && {
+            lineId: row.rowId,
+            record: {
+              entityId: lineEntity.entityId,
+              recordId: line.record_id,
+              revision: Number(line.revision),
+            },
+            bills: !unit
+              ? billedNumbers
+              : // The same quantity at the same amount has the same price.
+                row.quantity !== null && sameDecimal(row.quantity, unit.out)
+                ? 'same'
+                : 'another',
+            // What was taken is told by its quantity and its slip alone.
+            names: !unit,
+          }
+        );
+      };
       // 3. What to draft: every live line with no live row (new or stale).
       const party = blank(head.cells.party);
       const currency =
@@ -1225,6 +1317,7 @@ export async function executeBill(
         readonly taken?: TakenUnit | undefined;
       })[] = [];
       let skipped = 0;
+      let wordless = 0;
       const unbilled: { unitId: string; words: string }[] = [];
       const pending: {
         line: (typeof read.lines)[number];
@@ -1330,6 +1423,11 @@ export async function executeBill(
             for (const [fieldId, value] of Object.entries(priced.computed))
               copied.push({ fieldId, value });
           }
+          if (lineSays)
+            copied.push({
+              fieldId: lineSays.toFieldId,
+              value: said.get(line.record_id) ?? null,
+            });
           if (unit && describeFieldId)
             copied.push({
               fieldId: describeFieldId,
@@ -1438,12 +1536,27 @@ export async function executeBill(
             );
             continue;
           }
+          const wordsField = lineSays?.toFieldId;
+          if (wordsField !== undefined && !said.has(line.record_id)) {
+            // A required field of the invoice line is never left blank.
+            if (requiredLineFields.has(wordsField)) {
+              refusals.push(
+                cannotBill(
+                  line,
+                  `has no words for ${requiredLineFields.get(wordsField)!}, which the invoice line requires.`,
+                ),
+              );
+              continue;
+            }
+            wordless += 1;
+          }
           drafts.push({
             lineId: randomUUID(),
             cents: amount.toString(),
             ...(roleId !== undefined && { roleId }),
             ...(taxCode !== undefined && { taxCode }),
             ...(copied.length && { cells: copied }),
+            replaces: replaced(line, unit),
             sourceLine: line.record_id,
             sourceRevision: Number(line.revision),
             earned: earned ?? undefined,
@@ -1461,6 +1574,13 @@ export async function executeBill(
         }
       // N2: a refused draft part drafts nothing; what must go still goes.
       const lines = refusals.length ? [] : drafts;
+      if (lines.length && wordless)
+        notes.push(
+          ofRecord(
+            wordlessNote(wordless, lineSays!, wordsReadable),
+            wordlessNote(wordless, lineSays!, wordsReadable),
+          ),
+        );
       // The next press finds them the same way when this one is refused.
       if (stranded.length && !refusals.length) {
         withdraw.push(...stranded);
@@ -1615,6 +1735,7 @@ export async function executeBill(
             issue,
             ...tenantScope,
             company,
+            view: r.view,
             entityId: generation.sourceEntityId,
             recordId: sourceId,
             counterpartyId: party ?? '',
@@ -1627,8 +1748,8 @@ export async function executeBill(
           (id) =>
             withdraw.includes(id) && elsewhere.get(id)?.binding === binding,
         );
-        if (gone.length)
-          await writeSuppliedDraft(client, {
+        if (gone.length) {
+          const { wordsDropped } = await writeSuppliedDraft(client, {
             storage,
             issue: binding,
             ...tenantScope,
@@ -1637,7 +1758,12 @@ export async function executeBill(
             currency: currency ?? '',
             lines: [],
             withdraw: gone,
+            claims: suppliedClaims(r.view, supplied),
           });
+          notes.push(
+            ...droppedWordsNotes(wordsDropped, binding.item.lines!.entityId),
+          );
+        }
       }
       const written = await writeSuppliedDraft(client, {
         storage,
@@ -1649,7 +1775,27 @@ export async function executeBill(
         documentId,
         lines,
         withdraw,
+        claims: suppliedClaims(r.view, supplied),
+        // A button whose owner chose words also names the draft it makes.
+        ...(lineSays &&
+          lines.length &&
+          partyTypeOf &&
+          documentId === undefined && {
+            name: await draftName(client, {
+              nameFieldId: bill.draftNameFieldId,
+              ...tenantScope,
+              document: entityOf(item.entityId),
+              party: partyTypeOf,
+              partyId: party!,
+              partyReadable,
+              currency: currency!,
+              cents: lines.reduce((sum, l) => sum + BigInt(l.cents), 0n),
+              taxed: issue.tax !== undefined,
+              instant: ctx.currentInstant(),
+            }),
+          }),
       });
+      notes.push(...droppedWordsNotes(written.wordsDropped, invoiceLine));
       notes.push(
         ...(await editedLines(
           withdraw,
@@ -1700,6 +1846,7 @@ export async function executeBill(
           supplier: DOCGEN_CAPABILITY,
           operationId: r.definition.operationId,
           requestKey: r.idempotencyKey,
+          said: written.said,
           rows: lines.map((line) => ({
             legalEntityId: company,
             itemId: written.documentId!,

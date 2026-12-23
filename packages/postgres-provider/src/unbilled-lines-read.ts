@@ -41,6 +41,7 @@ import {
 } from './fulfillment.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
+  suppliedClaims,
   suppliedLineStates,
   type OpenItemIssueBinding,
   type SuppliedHeaderCell,
@@ -272,6 +273,7 @@ async function asDrafted(
       issue,
       { tenantId: view.tenantId, environmentId: view.environmentId },
       drafted.map((row) => row.line_id),
+      suppliedClaims(view, drafted),
     ))
       if (
         now.documentDraft &&

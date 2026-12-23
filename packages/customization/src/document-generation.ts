@@ -45,6 +45,30 @@ const earned = z.union([
   // HOURS-TO-BILL-1: the last day a line's time was worked; only with `time`.
   z.strictObject({ kind: z.literal('worked') }),
 ]);
+/**
+ * INVOICE-WORDS-1: what each drafted line says, written into the text field
+ * `into`: the billed row's `own` text when it has any, else the name (and
+ * code) of the record it links to. Absent: the line says nothing by itself.
+ */
+export const LineWordsSchema = z.strictObject({
+  into: id,
+  own: id.optional(),
+  link: z
+    .strictObject({ relation: id, name: id, code: id.optional() })
+    .optional(),
+});
+export interface LineWords {
+  readonly into: string;
+  readonly own?: string | undefined;
+  readonly link?:
+    | {
+        readonly relation: string;
+        readonly name: string;
+        readonly code?: string | undefined;
+      }
+    | undefined;
+}
+
 const lineSource = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('relation'),
@@ -53,6 +77,7 @@ const lineSource = z.discriminatedUnion('kind', [
     role: role.optional(),
     taxCode: tax.optional(),
     copy: map.optional(),
+    words: LineWordsSchema.optional(),
     /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
     lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
   }),
@@ -159,6 +184,7 @@ const billableSource = z.strictObject({
   roleId: id.optional(),
   taxCode: tax.optional(),
   copy: map.min(1).optional(),
+  words: LineWordsSchema.optional(),
 });
 
 export const RecordedGenerationIdsSchema = z.strictObject({
@@ -241,6 +267,15 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       period: z.strictObject({ from: id, to: id }),
       sources: z.array(billableSource).min(1).max(8),
     }),
+    // INVOICE-WORDS-1: what the lines of a billing button that is already
+    // live say (null: nothing). `billed` is its line table link, or the
+    // record type it collects. The button, its amounts and its right stay.
+    z.strictObject({
+      kind: z.literal('words'),
+      button: id,
+      billed: id,
+      words: LineWordsSchema.nullable(),
+    }),
   ]),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedGenerationIdsSchema.optional(),
@@ -298,7 +333,10 @@ export function deriveGenerationIds(
 export function recordGenerationIds(
   patch: DeclareDocumentGeneration,
 ): DeclareDocumentGeneration {
-  return patch.ids ? patch : { ...patch, ids: deriveGenerationIds(patch) };
+  // Words on a live button name that button and make nothing of their own.
+  return patch.ids || patch.target.kind === 'words'
+    ? patch
+    : { ...patch, ids: deriveGenerationIds(patch) };
 }
 
 /** An authored member (drafter, screen, HTTP) never carries `ids`. */

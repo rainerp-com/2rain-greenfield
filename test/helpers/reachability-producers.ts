@@ -400,6 +400,7 @@ export const reachabilityProducers = [
     'test/unit/bill-stages.test.ts',
     'test/unit/due-again-customize.test.ts',
     'test/unit/return-credit.test.ts',
+    'test/unit/invoice-words.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

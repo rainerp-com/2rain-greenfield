@@ -277,7 +277,7 @@ source RP-4 ──press "Bill repair lines"──► docgen capability (one tran
 5. **Write** through `writeSuppliedDraft` (re-checks draft state, company, counterparty, currency, :2103-2111), then
    `recordSuppliedLines` with `consume_once = true`, the key, `sources = [source line @ revision]`, the header fence
    values, the anchor and `earnedThrough`. Amount, role and tax code go through `suppliedLineCells` (X1).
-6. **Issue and post.** The issue fence refuses `openItem.lineSourceChanged` when a line revision moved, and (new, core)
+6. **Issue and post.** The issue fence refuses `openItem.lineSourceChanged` when a line revision moved (INVOICE-WORDS-1: other than by corrected words), and (new, core)
    when a header-fence value or the row's anchor differs from the invoice's gathering link (A5c). Posting is the core's
    (`open_item_post_plan`); X5 adds no posting family. Void releases every supplied row on the item, both suppliers'
    (:1700-1706), so the next Generate and Bill re-draft on current evidence.

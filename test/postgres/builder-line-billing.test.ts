@@ -161,6 +161,8 @@ function application(valued: boolean, enrolled: boolean) {
         kind: 'relation',
         relation: choice.lines,
         amount: choice.amount,
+        // INVOICE-WORDS-1: and each line says its own text or its product.
+        words: choice.words!.suggested,
       },
       'billing key selected the wrong amount',
     );

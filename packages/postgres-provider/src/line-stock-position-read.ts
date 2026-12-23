@@ -8,6 +8,7 @@
  *
  * It decides nothing: Take reads and checks everything again under its lock.
  */
+import { suppliedClaims } from './open-item-capability-executor.js';
 import {
   decimalUnits,
   lineStockFigures,
@@ -496,6 +497,7 @@ async function billedQuantities(
       const claims = (
         await client.query<{
           id: string;
+          revision: string;
           line: string | null;
           quantity: string | null;
           issued: boolean;
@@ -505,7 +507,7 @@ async function billedQuantities(
           credits: readonly ClaimCredit[];
           out: string;
         }>(
-          `SELECT s.line_id::text AS id, to_jsonb(s)->>'origin_line_id' AS line,
+          `SELECT s.line_id::text AS id, s.line_revision::text AS revision, to_jsonb(s)->>'origin_line_id' AS line,
                   trim_scale((to_jsonb(s)->>'quantity')::numeric - s.credited)::text AS quantity, s.issued,
                   s.quantity::text AS claimed, trim_scale(s.credited)::text AS credited, s.credits, s.amount_minor::text, trim_scale(coalesce(o.quantity_out, 0))::text AS out
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
@@ -531,6 +533,13 @@ async function billedQuantities(
             invoiceTypesOf(view.projections.operation.payload, ''),
             trustedContextForRequestRuntimeView(view),
             drafted.map((claim) => claim.id),
+            suppliedClaims(
+              view,
+              drafted.map(({ id, revision }) => ({
+                line_id: id,
+                line_revision: revision,
+              })),
+            ),
           )
         : undefined;
       return {

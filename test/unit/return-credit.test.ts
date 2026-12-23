@@ -32,6 +32,8 @@ import {
   preparePatchForRecording,
   recordAdditionOffers,
   renderReleaseDiff,
+  draftButtonWords,
+  wordedButtons,
   RETURN_CREDIT_SENTENCE,
   savedRecordAdditions,
 } from '../../packages/customization/src/index.js';
@@ -1254,10 +1256,14 @@ test('the box adds a number and a button, is rebuilt whole and said in words', a
     said.includes(RETURN_CREDIT_SENTENCE),
     'the approver does not read what the button does',
   );
+  // INVOICE-WORDS-1: “Bill lines” says what each line is, which takes a later
+  // reader of its own; without its words the credit button's reader is seen.
+  const [worded] = wordedButtons(before);
+  const silent = draftButtonWords([worded!], worded!, null).member;
   const compiled = await compileInSandbox({
     acknowledgement: acknowledgement(),
     base: base(),
-    chain: [...chain, change]
+    chain: [...chain, silent, change]
       .map(parse)
       .map((patch) => preparePatchForRecording(patch)),
     tip: serializeRelease(tip()),

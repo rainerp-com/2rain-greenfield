@@ -1,0 +1,639 @@
+{
+  "version": 1,
+  "packet": "INVOICE-WORDS-1",
+  "entries": [
+    {
+      "name": "invoice-words-amount-is-a-claim",
+      "claim": "An amount changed by hand on a drafted invoice line never passes as corrected words.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "        else claimed.add(fieldId);",
+      "replacement": "        else typed.add(fieldId);",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "an amount changed by hand is refused in words; the button puts it back",
+          "expected": "succeeded"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "an amount changed and changed back, or beside new words, is still refused",
+          "expected": "succeeded|lineSourceChanged"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect: each line says the record it is for; its words may be corrected and stay",
+          "expected": "succeeded|changed by hand"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "what the button copies is billed, not words; a text nothing copies stays free",
+          "expected": "succeeded|Serial"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-every-revision-told",
+      "claim": "A line that moved without a record of what changed is never issued as if only its words had changed.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "            told.size === line.current - line.claimed &&",
+      "replacement": "            told.size <= line.current - line.claimed &&",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "a line that moved with no record of what changed is refused, and named only to who may read it",
+          "expected": "succeeded"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-kept-for-the-same-claim-only",
+      "claim": "Words typed on a line are not carried onto a line that bills another amount, account, tax or copied value.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    if (!claim.every(({ fieldId, value }) => same(row.cells[fieldId], value)))",
+      "replacement": "    if (!claim.length)",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "typed words never stay beside other goods at the same amount",
+          "expected": "Pump"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-correction-not-lost",
+      "claim": "Words a person typed on a line are kept when the button drafts that line again for the same claim, never dropped in silence.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    if (!line.replaces || !row || !mine.length) return [];",
+      "replacement": "    if (!line.replaces || !row || mine.length) return [];",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "typed words stay while the button would still say the same",
+          "expected": "Hall chair"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "typed words never stay beside other goods at the same amount",
+          "expected": "Lamp with a green shade"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing, typed words stay only while the billed line is as it was",
+          "expected": "Lamp, green"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing: a link, a number, a date, a choice or a note of the line loses them; a stage or a form saved as it was does not",
+          "expected": "Lamp with a green shade"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect that says nothing: typed words stay through a stage, not beside another name",
+          "expected": "To the hall"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-unreadable-name",
+      "claim": "A name the person pressing may not read is never copied onto an invoice that others read.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "    .catch(() => 'ineligible' as const)) === 'eligible';",
+      "replacement": "    .catch(() => 'ineligible' as const)) !== null;",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "a name the person pressing may not read is left out, and said",
+          "expected": "Blue chair"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing, typed words stay only while the billed line is as it was",
+          "expected": "item === null|falsy"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-removed-line-said",
+      "claim": "A billed line taken off by hand is refused in its own words.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "changed(row, { kind: 'removed' });",
+      "replacement": "changed(row, { kind: 'source' });",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "a line taken off by hand is refused in words; the button puts it back",
+          "expected": "taken off this invoice by hand"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-line-named-to-readers-only",
+      "claim": "The refusal names a line only to a person who may read the lines of that invoice.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "      sentence: found.about.every((id) => readable.has(id))",
+      "replacement": "      sentence: found.about.every(() => true)",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "a line that moved with no record of what changed is refused, and named only to who may read it",
+          "expected": "A line of this invoice"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect: a record moved to a stage that is not billed is refused for its stage, never for a change",
+          "expected": "Ask someone who may open that record"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-rule-reads-it",
+      "claim": "A text that a check, a tax code, a formula or an unknown reader reads is part of the claim, never words.",
+      "file": "packages/canonical-model/src/line-words.ts",
+      "original": "        if (candidates.has(id)) found.add(id);",
+      "replacement": "        if (candidates.has(path)) found.add(id);",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "only a text nothing reads is words; the release decides, never a name",
+          "expected": "are not words"
+        },
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "in a whole business the text of an invoice line stays words; a unit does not",
+          "expected": "lines_unit"
+        },
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "a text a button copies is what it bills; a text nothing copies stays free",
+          "expected": "serial"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-sentence-on-the-page",
+      "claim": "The page says the refusal of a changed line in words, not by its key.",
+      "file": "apps/web/src/plain-refusals.ts",
+      "original": "    error.message === 'openItem.lineSourceChanged' &&",
+      "replacement": "    error.message === 'openItem.lineSourceChanged/never' &&",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "the page says the refusal of a changed line in words, by its key alone",
+          "expected": "Say this"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-reader-rung",
+      "claim": "A runtime that cannot write the words refuses the release that declares them.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "          ? DOCGEN_WORDS_SURFACE_READER",
+      "replacement": "          ? DOCGEN_SURFACE_READER",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "a release with words takes its own reader rung; one without keeps its bytes",
+          "expected": "falsy"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-field-filled-once",
+      "claim": "Words are never written into a field the invoice line fills another way.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (line.taken.has(words.toFieldId))",
+      "replacement": "  if (line.taken.has(line.entityId))",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "a cost, an amount or a field filled another way is never words",
+          "expected": "filled another way"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-fresh-when-the-button-says-another",
+      "claim": "Typed words never stay when the button would write other words now than it wrote when it drafted the line.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "         OR coalesce(first.was->>'value','') <> coalesce(a.now,'')`,",
+      "replacement": "         OR coalesce(first.was->>'value','') <> coalesce(first.was->>'value','')`,",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "typed words never stay beside other goods at the same amount",
+          "expected": "Pine door"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect: each line says the record it is for; its words may be corrected and stay",
+          "expected": "Visit 2"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "words added to a live button: the next press says them, on its open draft too, and an issued invoice keeps what it said",
+          "expected": "Typed"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-other-numbers-same-amount",
+      "claim": "Two at 20.00 and four at 10.00 are not the same line: typed words do not stay.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "  return moved || Number(told) !== asked.current - asked.claimed;",
+      "replacement": "  return !moved && Number(told) !== asked.current - asked.claimed;",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "typed words never stay beside other goods at the same amount",
+          "expected": "Shelf"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect: each line says the record it is for; its words may be corrected and stay",
+          "expected": "Visit 2"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing, typed words stay only while the billed line is as it was",
+          "expected": "Oak door, left hinge"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing: a link, a number, a date, a choice or a note of the line loses them; a stage or a form saved as it was does not",
+          "expected": "Red oak door"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect that says nothing: typed words stay through a stage, not beside another name",
+          "expected": "To the hall|already on draft invoice"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-a-copy-is-a-claim",
+      "claim": "A value the button copies onto the line is part of what it bills: changed by hand, Issue refuses it.",
+      "file": "packages/canonical-model/src/line-words.ts",
+      "original": "documentGenerations\\.target\\.lines\\.describeFieldId",
+      "replacement": "documentGenerations\\.target\\.lines\\.(?:copy\\.to|describeFieldId)",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "a text a button copies is what it bills; a text nothing copies stays free",
+          "expected": "serial"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-name-in-its-own-field",
+      "claim": "The name of a draft is written only into the field that names the document, never into the next text.",
+      "file": "packages/canonical-model/src/line-words.ts",
+      "original": "    ? { why: 'filled', label: field.label, by: fills.label }",
+      "replacement": "    ? { fieldId: field.fieldId, label: field.label }",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "a new draft is named only in the field that names an invoice, and the approver reads which",
+          "expected": "invoice_name"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-carried-words-still-typed",
+      "claim": "Words carried to a line drafted again are still a person's words at the press after that.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "            ...(said && { sources: [{ ...first!, said }, ...rest] }),",
+      "replacement": "            ...(said && { sources: [{ ...first! }, ...rest] }),",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "typed words stay while the button would still say the same",
+          "expected": "Hall chair"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing: a link, a number, a date, a choice or a note of the line loses them; a stage or a form saved as it was does not",
+          "expected": "Rug, rolled|Lamp with a green shade"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect that says nothing: typed words stay through a stage, not beside another name",
+          "expected": "To the hall"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-taken-line-by-its-slip",
+      "claim": "Words typed on a line of what was taken stay with the line of its own slip.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "        const row = stale.get(unit?.id ?? line.record_id);",
+      "replacement": "        const row = stale.get(line.record_id);",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "INVOICE-WORDS-1: corrected words stay on the line of their own slip, and never beside another quantity",
+          "expected": "Kits for the hall"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-corrected-is-not-touched",
+      "claim": "A corrected word does not keep a record off Ready to bill.",
+      "file": "packages/postgres-provider/src/billing-page-facts.ts",
+      "original": "            !lineEdits.get(d.lineId)?.wordsOnly) ||",
+      "replacement": "            lineEdits.get(d.lineId)?.wordsOnly !== null) ||",
+      "test": {
+        "files": ["test/postgres/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "INVOICE-WORDS-1: corrected words are no change of a draft: the list bills on, and keeps them",
+          "expected": "Not billed from here"
+        },
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "INVOICE-WORDS-1: the list says which typed words its press could not keep",
+          "expected": "Not billed from here"
+        },
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "INVOICE-WORDS-1: another quantity and the next period in one press: the list quotes the words that went",
+          "expected": "A person changed its draft invoice"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-silent-button-cannot-tell",
+      "claim": "Where the button says nothing, typed words do not stay beside another text or link of the billed record.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      ...(says ? [] : describedFields(view, storage.target, entity)),",
+      "replacement": "      ...(says ? [] : []),",
+      "test": {
+        "files": [
+          "test/postgres/invoice-words.test.ts",
+          "test/postgres/invoice-words-charges.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing, typed words stay only while the billed line is as it was",
+          "expected": "Oak door, left hinge"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing: a link, a number, a date, a choice or a note of the line loses them; a stage or a form saved as it was does not",
+          "expected": "Red oak door"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect that says nothing: typed words stay through a stage, not beside another name",
+          "expected": "To the hall"
+        },
+        {
+          "file": "test/postgres/invoice-words-charges.test.ts",
+          "name": "Generate charges keeps the words typed on a drafted charge, and Issue accepts only words",
+          "expected": "First week"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-list-says-the-notes",
+      "claim": "Ready to bill shows what each press said.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "          notes: pressNotes(pressed.done.capabilityResult),",
+      "replacement": "          notes: pressNotes(null),",
+      "test": {
+        "files": ["test/postgres/ready-to-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "INVOICE-WORDS-1: the list says which typed words its press could not keep",
+          "expected": "Words typed on the draft were not kept"
+        },
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "INVOICE-WORDS-1: another quantity and the next period in one press: the list quotes the words that went",
+          "expected": "does not say which typed words went"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-stage-is-no-change",
+      "claim": "A stage or a yes/no of the billed record that moved never costs a person their words.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "  ].filter((id) => !still.has(id));",
+      "replacement": "  ].filter((id) => still.size || id);",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing, typed words stay only while the billed line is as it was",
+          "expected": "Lamp, green"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "where the button says nothing: a link, a number, a date, a choice or a note of the line loses them; a stage or a form saved as it was does not",
+          "expected": "Lamp with a green shade"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect that says nothing: typed words stay through a stage, not beside another name",
+          "expected": "To the hall"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-unique-name-not-given",
+      "claim": "A draft is never named in a field that no two documents may share.",
+      "file": "packages/canonical-model/src/line-words.ts",
+      "original": "  if (businessKey !== undefined && businessKey !== 'none')",
+      "replacement": "  if (businessKey === 'none')",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "a new draft is named only in the field that names an invoice, and the approver reads which",
+          "expected": "unique"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-taken-off-said-truly",
+      "claim": "Words that went with a line only taken off are quoted as gone, never said to be drafted anew.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      .filter((lineId) => !drafted.has(lineId))\n",
+      "replacement": "      .filter((lineId) => drafted.has(lineId) && !carried.has(lineId))\n",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "INVOICE-WORDS-1: words on a line taken off because its goods came back are quoted once, as gone",
+          "expected": "Kits for the yard"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-rates-name-nothing",
+      "claim": "Under a price rule with several prices, words typed about one machine never stay unsaid on a line that bills another: the rates a charge used do not name it.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "        names: false,",
+      "replacement": "        names: true,",
+      "test": {
+        "files": ["test/postgres/invoice-words-rates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words-rates.test.ts",
+          "name": "INVOICE-WORDS-1: under a rule of several prices typed words never stay beside another machine",
+          "expected": "Loader 7, first four weeks"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-exchanged-unit",
+      "claim": "Words typed about one machine never stay unsaid on the charge of the machine it was exchanged for, although the billed record itself did not change.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "                  since.add(cursor);",
+      "replacement": "                  since.delete(cursor);",
+      "test": {
+        "files": ["test/postgres/invoice-words-rates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words-rates.test.ts",
+          "name": "INVOICE-WORDS-1: under a rule of several prices typed words never stay beside another machine",
+          "expected": "Loader 7, serial 1"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-another-link",
+      "claim": "Typed words never stay beside a record that now links to another thing.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "      .filter((x) => x.sourceEntityId === entity.entityId)\n      .map((x) => x.relationId),",
+      "replacement": "      .filter((x) => x.sourceEntityId !== x.sourceEntityId)\n      .map((x) => x.relationId),",
+      "test": {
+        "files": ["test/postgres/invoice-words-other-link.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words-other-link.test.ts",
+          "name": "INVOICE-WORDS-1: typed words never stay beside a record that links to another thing now",
+          "expected": "To the hall"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-slip-names-nothing",
+      "claim": "Words typed about the goods of a slip never stay unsaid when the order line names other goods: a quantity and a slip do not name them.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            names: !unit,",
+      "replacement": "            names: true,",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "INVOICE-WORDS-1: corrected words stay on the line of their own slip, and never beside another quantity",
+          "expected": "words typed about other goods stay unsaid"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-stage-before-change",
+      "claim": "A draft held by the stage of its record is refused for that stage, never as a change that the button puts right.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "header: 0, stage: 1, source: 2 };",
+      "replacement": "header: 0, stage: 2, source: 1 };",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "of several reasons"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "INVOICE-WORDS-1: of several reasons the refusal of Issue says the true one first, over all lines",
+          "expected": "a stage that is not billed is called a change"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-corrected-still-drafted",
+      "claim": "A line with corrected words counts as standing on its draft, so nobody is told that its amount is not billed yet and types it by hand.",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "original": "      suppliedClaims(view, drafted),\n",
+      "replacement": "      suppliedClaims(view, drafted.slice(drafted.length)),\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "corrected words still"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "INVOICE-WORDS-1: a line with corrected words still stands on its draft",
+          "expected": "a line with corrected words counts as not drafted"
+        }
+      ]
+    }
+  ]
+}

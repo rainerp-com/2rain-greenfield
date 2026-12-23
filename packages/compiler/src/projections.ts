@@ -3,6 +3,7 @@ import {
   declaresDueAgain,
 } from '../../canonical-model/src/due-again.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
+import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
   takesStockNumbers,
@@ -18,6 +19,7 @@ import {
   DOCGEN_RATED_SURFACE_READER,
   DOCGEN_CREDIT_SURFACE_READER,
   DOCGEN_TIME_SURFACE_READER,
+  DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_LINE_UNIT_SURFACE_READER,
   DOCGEN_LINE_LINK_SURFACE_READER,
@@ -27,6 +29,7 @@ import {
   DOCGEN_TAKEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
+import { declaresLineWords } from '../../canonical-model/src/line-words.js';
 import {
   billsPricedLines,
   DOCGEN_PRICED_SURFACE_READER,
@@ -1179,7 +1182,10 @@ export function lowerBaseProjectionPayloads(
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      documentGenerations: generations,
+      documentGenerations: namedDrafts(
+        verificationPackageRevision,
+        generations,
+      ),
     };
     surface.requiredRuntimeCapability = {
       ...surface.requiredRuntimeCapability,
@@ -1255,6 +1261,10 @@ export function lowerBaseProjectionPayloads(
             }),
         )
           ? DOCGEN_PRICED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // INVOICE-WORDS-1: a line that says what is billed needs its reader.
+        generations.some(declaresLineWords)
+          ? DOCGEN_WORDS_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),

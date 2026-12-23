@@ -81,7 +81,7 @@ credit for a negative difference (refused by name, s4a); no credit hold on Gener
 
 ## 5. The issue fence (open-item core, engine-neutral)
 A line with no supplied row is issued as it stands (section 2). A supplied line refuses
-`openItem.lineSourceChanged` when its row is released or issued, its line revision moved, the header's
+`openItem.lineSourceChanged` when its row is released or issued, its line revision moved (INVOICE-WORDS-1: unless only its words were corrected, which its change documents show), the header's
 counterparty or currency differ from the supplied ones, a source record moved revision or was archived (held
 FOR SHARE), or a use cursor moved (compared through the registered service-use fence, ADR-0083 "lock and
 compare the owner cursor"; fix 2). A supplied row still drafted on the item but outside the issued line set
