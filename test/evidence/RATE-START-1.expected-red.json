@@ -9,9 +9,7 @@
       "original": "  const term =\n    plan.pricingWindow === 'serviceTerm' && opening !== undefined\n      ? new BillingCalendar(\n          opening,\n          e.zone,\n          pinned && { ...pinned, boundaries: pinned.pricing ?? [] },\n        )\n      : null;\n  const rating = term ?? calendar;\n  const windowsThrough = (end: number) =>\n    plan.pricingWindow !== 'serviceTerm'\n      ? pricingWindows(calendar, plan.pricingWindow, end, serviceEnd)\n",
       "replacement": "  const term =\n    plan.pricingWindow === 'serviceTerm' && opening === Number.MIN_VALUE\n      ? new BillingCalendar(\n          opening,\n          e.zone,\n          pinned && { ...pinned, boundaries: pinned.pricing ?? [] },\n        )\n      : null;\n  const rating = term ?? calendar;\n  const windowsThrough = (end: number) =>\n    !term\n      ? pricingWindows(\n          calendar,\n          plan.pricingWindow === 'serviceTerm' ? 'month' : plan.pricingWindow,\n          end,\n          serviceEnd,\n        )\n",
       "test": {
-        "files": [
-          "test/unit/rate-start.test.ts"
-        ]
+        "files": ["test/unit/rate-start.test.ts"]
       },
       "kills": [
         {
@@ -53,9 +51,7 @@
       "original": "    : coverage.active[0]?.start;\n",
       "replacement": "    : coverage.active.length\n      ? anchor\n      : undefined;\n",
       "test": {
-        "files": [
-          "test/unit/rate-start.test.ts"
-        ]
+        "files": ["test/unit/rate-start.test.ts"]
       },
       "kills": [
         {
@@ -87,9 +83,7 @@
       "original": "  units.length > 1 && !eachPeriod\n    ? 'serviceTerm'",
       "replacement": "  units.length > 0 && !eachPeriod\n    ? 'serviceTerm'",
       "test": {
-        "files": [
-          "test/unit/rate-start.test.ts"
-        ]
+        "files": ["test/unit/rate-start.test.ts"]
       },
       "kills": [
         {
@@ -106,9 +100,7 @@
       "original": "    : coverage.active[0]?.start;\n",
       "replacement": "    : coverage.active.find((span) => span.end > periodStart) && Math.max(periodStart, coverage.active[0]!.start);\n",
       "test": {
-        "files": [
-          "test/unit/rate-start.test.ts"
-        ]
+        "files": ["test/unit/rate-start.test.ts"]
       },
       "kills": [
         {
@@ -125,9 +117,7 @@
       "original": "calendar.monthLength(dates[dayAt(pos)]!)",
       "replacement": "calendar.monthLength(dates[dayAt(pos)]! * 0)",
       "test": {
-        "files": [
-          "test/unit/rate-start.test.ts"
-        ]
+        "files": ["test/unit/rate-start.test.ts"]
       },
       "kills": [
         {
@@ -149,9 +139,7 @@
       "original": "  return isRecord(plan) && plan.pricingWindow === 'serviceTerm';",
       "replacement": "  return isRecord(plan) && plan.pricingWindow === 'never';",
       "test": {
-        "files": [
-          "test/unit/rate-start.test.ts"
-        ]
+        "files": ["test/unit/rate-start.test.ts"]
       },
       "kills": [
         {
@@ -168,9 +156,7 @@
       "original": "        at: iso(term.start),\n        kind:",
       "replacement": "        at: iso(anchor),\n        kind:",
       "test": {
-        "files": [
-          "test/unit/rate-start.test.ts"
-        ]
+        "files": ["test/unit/rate-start.test.ts"]
       },
       "kills": [
         {
@@ -192,9 +178,7 @@
       "original": "  const cost = a.price.compare(b.price) || a.count - b.count;",
       "replacement": "  const cost = b.price.compare(a.price) || a.count - b.count;",
       "test": {
-        "files": [
-          "test/unit/rate-start.test.ts"
-        ]
+        "files": ["test/unit/rate-start.test.ts"]
       },
       "kills": [
         {
@@ -226,9 +210,7 @@
       "original": "term && (e.pricedAt ? instant(e.pricedAt) : term.start)",
       "replacement": "term && (e.pricedAt === '' ? instant(e.pricedAt) : term.start)",
       "test": {
-        "files": [
-          "test/unit/rate-start.test.ts"
-        ]
+        "files": ["test/unit/rate-start.test.ts"]
       },
       "kills": [
         {
@@ -245,9 +227,7 @@
       "original": "  return pricedAt ? { ...current, pricedAt } : current;",
       "replacement": "  return pricedAt === '' ? { ...current, pricedAt } : current;",
       "test": {
-        "files": [
-          "test/postgres/rate-start-corrections.test.ts"
-        ]
+        "files": ["test/postgres/rate-start-corrections.test.ts"]
       },
       "kills": [
         {
@@ -279,9 +259,7 @@
       "original": "  if (otherForm.some((line) => line.issued)) throw formUnknown(plan.id);",
       "replacement": "  if (otherForm.some((line) => line.issued)) void formUnknown(plan.id);",
       "test": {
-        "files": [
-          "test/postgres/rate-rule-remade.test.ts"
-        ]
+        "files": ["test/postgres/rate-rule-remade.test.ts"]
       },
       "kills": [
         {
