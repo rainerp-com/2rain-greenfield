@@ -27,4 +27,4 @@ WHAT TO BUILD
 3. A live design in which an approver now loses sight: the approver's page says that they may not read the record and who can change that; the approval waits and is not lost. The owner's Customize text names such a role.
 DOES NOT TOUCH: what FACTS-1 (`move-condition*.ts`, `record-fact*.ts`), BOOKING-EDGES-1 (holds) and TOTALS-KEPT-1 own.
 RED FIRST on PostgreSQL: the role with bookings only reads the proposed change of a line and approves it, on the page and by a direct request; the named approver of that kind is accepted at compile. Controls for each. Old designs keep their bytes.
-Migration none expected. Reader only if an older runtime would be wrong; provisional 179.
+Migration none expected. Reader only if an older runtime would be wrong; provisional 182.
