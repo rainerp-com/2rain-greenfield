@@ -155,20 +155,6 @@ test('one line never stands on two types of invoice, and a removed draft frees i
 });
 
 test('both types at once: the database lets one of them have the line', async () => {
-  for (const name of ['L', 'M', 'N']) {
-    const order = await w.order(name, HOURS, []);
-    const at = await w.revision('work_order', order.id);
-    await Promise.allSettled(
-      (['hours', 'finalHours'] as const).map((button) =>
-        w.pressed(button, order.id, randomUUID(), at),
-      ),
-    );
-    const lines = [
-      ...(await w.invoices(name)),
-      ...(await w.invoices(name, 'final_invoice')),
-    ].flatMap((i) => i.lines);
-    assert.deepEqual(lines, [[`${name} work 1`, '270.00']]);
-  }
   // Both have read that nobody bills it when the database is asked.
   const order = await w.order('S', HOURS, []);
   const at = await w.revision('work_order', order.id);
@@ -190,6 +176,20 @@ test('both types at once: the database lets one of them have the line', async ()
     String((lost as PromiseRejectedResult).reason),
     /This line is already billed on another bill\. Press the button again: it says which one\./u,
   );
+  for (const name of ['L', 'M', 'N']) {
+    const order = await w.order(name, HOURS, []);
+    const at = await w.revision('work_order', order.id);
+    await Promise.allSettled(
+      (['hours', 'finalHours'] as const).map((button) =>
+        w.pressed(button, order.id, randomUUID(), at),
+      ),
+    );
+    const lines = [
+      ...(await w.invoices(name)),
+      ...(await w.invoices(name, 'final_invoice')),
+    ].flatMap((i) => i.lines);
+    assert.deepEqual(lines, [[`${name} work 1`, '270.00']]);
+  }
   assert.deepEqual(await w.billedTwice(), []);
 });
 
@@ -208,16 +208,6 @@ test('a line that stood twice before stays, is listed, and is named', async () =
 });
 
 test('two buttons pressed together share one draft', async () => {
-  for (const name of ['P', 'Q', 'R']) {
-    const order = await w.order(name, HOURS, COSTS);
-    const at = await w.revision('work_order', order.id);
-    await Promise.all(
-      (['hours', 'costs'] as const).map((button) =>
-        w.pressed(button, order.id, randomUUID(), at),
-      ),
-    );
-    assert.deepEqual(await w.shown(name), [['draft', ...all(name)]]);
-  }
   const order = await w.order('T', HOURS, COSTS);
   const at = await w.revision('work_order', order.id);
   const pressed = await w.heldAt(
@@ -235,6 +225,16 @@ test('two buttons pressed together share one draft', async () => {
   );
   assert.ok(pressed.every(({ status }) => status === 'fulfilled'));
   assert.deepEqual(await w.shown('T'), [['draft', ...all('T')]]);
+  for (const name of ['P', 'Q', 'R']) {
+    const order = await w.order(name, HOURS, COSTS);
+    const at = await w.revision('work_order', order.id);
+    await Promise.all(
+      (['hours', 'costs'] as const).map((button) =>
+        w.pressed(button, order.id, randomUUID(), at),
+      ),
+    );
+    assert.deepEqual(await w.shown(name), [['draft', ...all(name)]]);
+  }
 });
 
 test('a request from each table, each once', async () => {
