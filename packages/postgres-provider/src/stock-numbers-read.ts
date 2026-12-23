@@ -14,6 +14,11 @@ import {
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import { LISTED_STOCK_NUMBERS } from '../../canonical-model/src/stock-numbers.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
+import {
+  bookedNumbersRead,
+  type BookedNumber,
+  type BookedNumbers,
+} from './booked-stock-read.js';
 import { storageOf } from './charge-so-far.js';
 import {
   canonicalNumber,
@@ -47,12 +52,18 @@ export interface StockNumberOnHand {
   readonly number: string;
   /** Zero for a number asked for by name that is here but kept for something. */
   readonly free: string;
+  /** What booking keeps it, of an asked number: "is booked for ... from ...". */
+  readonly booked?: string;
 }
 
 /** The first numbers free at a place, every asked one, and how many are free. */
 export interface StockNumbersAtPlace {
   readonly rows: readonly StockNumberOnHand[];
   readonly total: number;
+  /** Numbers here that are not free because a booking keeps them, if any. */
+  readonly booked?: number;
+  /** Bookings of this item could not be read: a booked number may be listed. */
+  readonly bookingsUnknown?: true;
 }
 const NOTHING_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 
@@ -118,6 +129,97 @@ export function stockNumbersRead(
   pool: Pool,
   queries: Pick<SemanticQueryGateway, 'invoke'>,
 ) {
+  // Asked one by one, each answer reads anew; a page or a press takes one
+  // reader (`forPage`), which reads the bookings of a company once.
+  return {
+    modes: (...asked: Parameters<PageNumbers['modes']>) =>
+      onePageNumbers(pool, queries).modes(...asked),
+    onHand: (...asked: Parameters<PageNumbers['onHand']>) =>
+      onePageNumbers(pool, queries).onHand(...asked),
+    onLines: (...asked: Parameters<PageNumbers['onLines']>) =>
+      onePageNumbers(pool, queries).onLines(...asked),
+    forPage: () => onePageNumbers(pool, queries),
+  };
+}
+type PageNumbers = ReturnType<typeof onePageNumbers>;
+
+/**
+ * What bookings keep of the items on one page. Only the types that have a unit
+ * of one of those items are asked, each once.
+ */
+function onePageBookings(
+  pool: Pool,
+  queries: Pick<SemanticQueryGateway, 'invoke'>,
+) {
+  const bookings = bookedNumbersRead(queries);
+  const items = new Set<string>();
+  /** The types with a unit of an item, for every item looked up so far. */
+  const typesOf = new Map<string, Set<string>>();
+  const answers = new Map<string, BookedNumbers>();
+  const words = new Map<BookedNumber, string>();
+  const lookUp = async (view: RequestRuntimeView) => {
+    const missing = [...items].filter((item) => !typesOf.has(item));
+    for (const item of missing) typesOf.set(item, new Set());
+    const types = bookings.types(view);
+    if (!missing.length || !types.size) return;
+    const storage = await storageOf(pool, view);
+    for (const [entityId, relationId] of types) {
+      const table = storage.entities.find((e) => e.entityId === entityId)!;
+      const link = storage.relations.find((r) => r.relationId === relationId)!;
+      const { rows } = await moduleRead(pool, view, (client) =>
+        client.query<{ item: string }>(
+          // An archived unit may still be out: it is asked about too.
+          `SELECT DISTINCT ${q(link.relationColumn.physicalName)}::text AS item
+             FROM ${fulfillmentTable(table)}
+            WHERE tenant_id = north_star_internal.trusted_tenant_id()
+              AND environment_id = north_star_internal.trusted_environment_id()
+              AND ${q(link.relationColumn.physicalName)} = ANY($1::uuid[])`,
+          [missing],
+        ),
+      );
+      for (const { item } of rows) typesOf.get(item)!.add(entityId);
+    }
+  };
+  return {
+    /** Every item of the page, so that they are looked up together. */
+    expect(itemIds: readonly string[]) {
+      for (const item of itemIds) items.add(item.toLowerCase());
+    },
+    async at(
+      view: RequestRuntimeView,
+      company: string,
+      itemId: string,
+      locationId: string,
+    ) {
+      const item = itemId.toLowerCase();
+      items.add(item);
+      await lookUp(view);
+      const numbers: BookedNumber[] = [];
+      let unknown = false;
+      for (const entityId of typesOf.get(item)!) {
+        const key = `${company}/${entityId}`;
+        const answer =
+          answers.get(key) ?? (await bookings.of(view, company, [entityId]));
+        answers.set(key, answer);
+        numbers.push(...answer.at(item, locationId));
+        unknown ||= answer.unknown.size > 0;
+      }
+      return { numbers, unknown };
+    },
+    async words(view: RequestRuntimeView, company: string, held: BookedNumber) {
+      const said =
+        words.get(held) ?? (await bookings.words(view, company, held));
+      words.set(held, said);
+      return said;
+    },
+  };
+}
+
+function onePageNumbers(
+  pool: Pool,
+  queries: Pick<SemanticQueryGateway, 'invoke'>,
+) {
+  const bookings = onePageBookings(pool, queries);
   const read = {
     /**
      * The lines of one record that take stock: how each line's item is
@@ -192,6 +294,7 @@ export function stockNumbersRead(
       return found;
     },
     async modes(view: RequestRuntimeView, itemIds: readonly string[]) {
+      bookings.expect(itemIds);
       const modes = new Map<string, 'none' | 'batch' | 'unit'>();
       const [tracking] = itemTrackingStorage(await storageOf(pool, view));
       if (!tracking || !itemIds.length) return modes;
@@ -232,6 +335,25 @@ export function stockNumbersRead(
       const m = (name: string) =>
         q(fulfillmentColumn(movement, `inventory_movement_${name}`));
       const context = trustedContextForRequestRuntimeView(view);
+      // BOOKED-NUMBER-1: what the reader may see that a booking keeps here.
+      const { numbers: booked, unknown } = await bookings.at(
+        view,
+        where.company,
+        where.itemId,
+        where.locationId,
+      );
+      const asked = new Set(
+        (where.asked ?? []).map((number) =>
+          canonicalStockTrackingNumber(number),
+        ),
+      );
+      const keptFor = new Map<string, string>();
+      for (const held of booked)
+        if (asked.has(held.number) && !keptFor.has(held.number))
+          keptFor.set(
+            held.number,
+            await bookings.words(view, where.company, held),
+          );
       return moduleRead(pool, view, async (client) => {
         const { rows } = await client.query<{ number: string; held: string }>(
           `SELECT ${m('tracking_number')} AS number, sum(${m('quantity_delta')})::text AS held
@@ -304,16 +426,21 @@ export function stockNumbersRead(
               );
           }
         }
+        for (const { number } of booked)
+          if (free.has(number))
+            free.set(number, free.get(number)! - fulfillmentQuantity('1'));
         const open = [...free].filter(([, quantity]) => quantity > 0n);
-        const asked = new Set(
-          (where.asked ?? []).map((number) =>
-            canonicalStockTrackingNumber(number),
+        const bookedAway = new Set(
+          booked.flatMap(({ number }) =>
+            (free.get(number) ?? 1n) > 0n ? [] : [number],
           ),
-        );
+        ).size;
         const listed = open.slice(0, LISTED_STOCK_NUMBERS);
         const shown = new Set(listed.map(([number]) => number));
         return {
           total: open.length,
+          ...(bookedAway && { booked: bookedAway }),
+          ...(unknown && { bookingsUnknown: true as const }),
           rows: [
             ...listed,
             ...[...free].filter(
@@ -322,6 +449,7 @@ export function stockNumbersRead(
           ].map(([number, quantity]) => ({
             number,
             free: fulfillmentDecimal(quantity > 0n ? quantity : 0n),
+            ...(keptFor.has(number) && { booked: keptFor.get(number)! }),
           })),
         };
       });

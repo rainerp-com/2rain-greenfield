@@ -1,5 +1,6 @@
 import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 
 /**
  * BOOKED-STOCK-1: the table of stock a booking holds, on an item's page and
@@ -14,6 +15,35 @@ export type BookedStockGateway = (
 const LISTS = new Set(['item_stock_list', 'posted_stock_balance_list']);
 export const showsBookedStock = (queryId: string | undefined) =>
   LISTS.has(queryId?.split(':query.')[1] ?? '');
+
+/**
+ * BOOKED-NUMBER-1: the field in which a record that is also stock carries its
+ * lot or serial number, or null. Read from the released stock links.
+ */
+export function unitNumberField(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  entityId: string | undefined,
+): string | null {
+  for (const operation of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )) {
+    const block =
+      'documentPosting' in operation ? operation.documentPosting : undefined;
+    if (
+      operation.lifecycle === 'active' &&
+      block &&
+      'effect' in block &&
+      block.effect === 'transfer' &&
+      block.header.entity === entityId &&
+      block.roles.trackingNumber
+    )
+      return block.roles.trackingNumber;
+  }
+  return null;
+}
+/** Said where a unit is given its number: nothing refuses the second one. */
+export const unitNumberNote = (label: string) =>
+  `“${label}” is also the lot or serial number this record has in stock. If its item is followed by serial number, give no other record of that item the same one: a booking of either keeps that number out of sales, and only one of the two can be handed over.`;
 
 const NOT_SHOWN = {
   withheld: 'Whether bookings hold some of this stock is not shown to you.',
