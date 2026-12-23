@@ -190,8 +190,6 @@ interface Reached {
   readonly cycle: { readonly start: string; readonly end: string };
 }
 interface Waits {
-  /** Billed already, whole or up to an earlier end. */
-  readonly billed: boolean;
   readonly quote: null;
   readonly next: NextDue;
 }
@@ -231,16 +229,24 @@ function reachedPeriod(
   const charged = idle || asOf <= anchor ? [] : chargedTime(rated, reach);
   const periodsOf = (through: number, last: number | null) =>
     reachedPeriods(calendar, plan.schedule, charged, through, last);
-  const found = (running: Reached | Waits | null) => ({ periodsOf, running });
+  const found = (
+    running: Reached | Waits | null,
+    ahead: () => Reached | Waits | null = () => null,
+  ) => ({ periodsOf, running, ahead });
   if (asOf <= anchor || end <= asOf) return found(null);
   const ahead = periodsOf(reach, null);
   const at = ahead.findIndex((o) => asOf < o.fullEnd);
-  if (at < 0 || settled < ahead[at]!.start) return found(null);
-  return found(rate(ahead.slice(at)));
+  // Billed past this period's end before its time was corrected: all of it is
+  // compared with the period those bills reach to, never with a shorter one.
+  const billedTo = ahead.findIndex((o) => settled <= o.fullEnd);
+  const running = () =>
+    rate(ahead.slice(billedTo < 0 ? -1 : Math.max(at, billedTo)));
+  return settled < ahead[at]!.start
+    ? found(null, running)
+    : found(running(), running);
 
   function rate(periods: ReturnType<typeof periodsOf>): Reached | Waits | null {
     const start = iso(periods[0]!.start);
-    const billed = settled > periods[0]!.start;
     let reached: Reached | null = null;
     // The rule's days can end inside a block: when the price of the whole
     // block is reached at once, it is billed at once.
@@ -249,7 +255,6 @@ function reachedPeriod(
       const evidence = { ...rated, periodStart: start };
       const waits = (from: string | null): Reached | Waits =>
         reached ?? {
-          billed,
           quote: null,
           next: { ...cycle, from },
         };
@@ -323,10 +328,7 @@ export function reviewArrearsCharges(
     };
   }
   const next = reached && { next: reached.next };
-  // The running period is billed and its use was corrected since: it is
-  // compared again when it ends, never the period before it alone.
-  if (reached?.billed) return { status: 'notDue' as const, ...next };
-  const cycle = dueArrearsCycle(plan, evidence, options, early?.periodsOf);
+  let cycle = dueArrearsCycle(plan, evidence, options, early?.periodsOf);
   const timed = plan.components.some(
     (c) => isAdvanceFee(c) || isAdvanceTime(c),
   );
@@ -356,15 +358,36 @@ export function reviewArrearsCharges(
   // With no closed cycle the arrears prefix is empty: only advance is rated.
   // Fix round 2 R3: an unmatched issued charge names the issued start
   // when Generate knows it.
-  let quote;
-  try {
-    quote = quoteBillingCycle(
-      plan,
-      evidence,
-      cycle?.end ?? evidence.periodStart,
-    );
-  } catch (error) {
-    throw withIssuedStart(error, use?.issuedFrom);
+  const rate = (end: string) => {
+    try {
+      return quoteBillingCycle(plan, evidence, end);
+    } catch (error) {
+      throw withIssuedStart(error, use?.issuedFrom);
+    }
+  };
+  let quote = rate(cycle?.end ?? evidence.periodStart);
+  // BILL-AT-CAP-1: time corrected after a bill can make an ended period cost
+  // less than all the bills until now, which paid for later time too. They
+  // are compared with the next periods then; only the whole service, once it
+  // has ended, can say that something has to be given back.
+  while (early && cycle && takesBack(quote)) {
+    const from = instant(cycle.end);
+    const end = evidence.serviceEnd && instant(evidence.serviceEnd);
+    const later = early
+      .periodsOf(Math.min(instant(evidence.asOf), end || Infinity), end || null)
+      .find((o) => o.closed && o.start >= from);
+    if (!later) {
+      const ahead = early.ahead();
+      if (!ahead) break;
+      if (!ahead.quote) return { status: 'notDue' as const, next: ahead.next };
+      if (takesBack(ahead.quote)) return { status: 'notDue' as const };
+      Object.assign(evidence, ahead.evidence);
+      ({ cycle, quote } = ahead);
+      break;
+    }
+    cycle = { start: iso(later.start), end: iso(later.end) };
+    evidence.periodStart = cycle.start;
+    quote = rate(cycle.end);
   }
   const quoteDigest = digest({
     cycle,
@@ -376,6 +399,9 @@ export function reviewArrearsCharges(
     ? { status: 'due' as const, cycle, advance, quote, quoteDigest }
     : { status: 'due' as const, cycle, quote, quoteDigest, ...next };
 }
+
+const takesBack = (quote: ReturnType<typeof quoteBillingCycle>) =>
+  quote.lines.some((line) => BigInt(line.differenceCents) < 0n);
 
 /** The end of a minimum term counted in periods from service start, on the
  * same civil calendar as the pricing windows (months clamp from the original

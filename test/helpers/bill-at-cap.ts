@@ -84,7 +84,7 @@ const STARTS = [
 
 /**
  * Random hires of an hour to 120 days, handed over 0 to 40 days late, some
- * paused, some with a hand-over corrected in between, pressed at random
+ * paused, some with a hand-over corrected or a pause recorded in between, pressed at random
  * moments. Three things hold at every press:
  * 1. at the end the bills are the price of the whole hire;
  * 2. no bill is more than the time so far costs;
@@ -101,8 +101,9 @@ export function randomHires(seed: number, most: number, milliseconds: number) {
   const credits = { mid: 0, end: 0 };
   for (; count.hires < most && performance.now() < until; count.hires++) {
     const kind = random(6);
-    const paused = kind === 0,
-      corrected = kind === 1;
+    const paused = kind === 0 || kind === 2,
+      moved = kind === 1,
+      corrected = moved || kind === 2;
     const prices = SETS[random(SETS.length)]!;
     // The test's own price of paused time holds where every day is 24 hours
     // and no price depends on the month.
@@ -125,7 +126,7 @@ export function randomHires(seed: number, most: number, milliseconds: number) {
         from = to + (1 + random(20 * 24)) * HOUR;
       }
     // The hand-over as it was first recorded.
-    const first = corrected
+    const first = moved
       ? Math.max(
           agreed,
           out + (random(2) ? 10 * MINUTE : random(9 * 24) * HOUR - 4 * DAY),
@@ -140,7 +141,7 @@ export function randomHires(seed: number, most: number, milliseconds: number) {
       out: asOf < fixedAt ? first : out,
       back,
       schedule: 'days28Reached',
-      pauses,
+      pauses: asOf < fixedAt ? [] : pauses,
     });
     const moments = [
       ...Array.from(

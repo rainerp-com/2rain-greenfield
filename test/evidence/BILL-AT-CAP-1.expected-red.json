@@ -117,10 +117,10 @@
     },
     {
       "name": "bc5-two-bills-one-period",
-      "claim": "After a corrected hand-over the bills of two periods are never compared with one period (silent harm: an early bill read as money owed back).",
+      "claim": "After a corrected hand-over or pause the bills of two periods are never compared with one period (silent harm: an early bill read as money owed back, and the rest of the hire never billed).",
       "file": "packages/domain/src/billing/arrears.ts",
-      "original": "  if (reached?.billed) return",
-      "replacement": "  if (reached?.billed && !plan.id) return",
+      "original": "  while (early && cycle && takesBack(quote)) {",
+      "replacement": "  while (early && !cycle && takesBack(quote)) {",
       "test": {
         "files": ["test/unit/bill-at-cap.test.ts"]
       },

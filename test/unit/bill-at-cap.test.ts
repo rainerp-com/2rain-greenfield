@@ -174,6 +174,36 @@ test('a corrected hand-over: nothing before the period ends, then only the diffe
     'notDue',
     'two bills are compared with one period',
   );
+  // The same after a pause recorded late: a period now ends before both bills.
+  const paused = hire({ pauses: [[agreed + 20 * DAY, agreed + 41 * DAY]] });
+  assert.equal(
+    review(paused, agreed + 44 * DAY, both.prior).status,
+    'notDue',
+    'two bills are compared with one period',
+  );
+  // Four weeks of pause: the period that ends then costs less than both bills,
+  // and the hire goes on to cost more. Only its own end asks for a credit.
+  const longer: [number, number][] = [[agreed + 10 * DAY, agreed + 41 * DAY]];
+  assert.equal(
+    sum(
+      pressAll(
+        hire({ pauses: longer, back: agreed + 100 * DAY }),
+        agreed + 101 * DAY,
+        both.prior,
+      ).bills,
+    ),
+    80000,
+    'the rest of a corrected hire is never billed',
+  );
+  assert.equal(
+    press(
+      hire({ pauses: longer, back: agreed + 60 * DAY }),
+      agreed + 101 * DAY,
+      both.prior,
+    ).cents,
+    BigInt(whole(hire({ pauses: longer, back: agreed + 60 * DAY }))) - 200000n,
+    'a credit that is owed is not said',
+  );
 });
 
 test('the evidence says why, and a replay from it proves it again', () => {
