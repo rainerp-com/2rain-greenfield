@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "UNIT-EXCHANGE-1",
+  "entries": [
+    {
+      "name": "ue1-exchange-without-stock",
+      "claim": "No door commits an exchange that moved no stock. Without the unit in the pairing check, the booking engine called alone changes who has which unit while stock keeps counting the first one out.",
+      "file": "db/migrations/0248_unit_exchange.sql",
+      "original": "IF was AND now_out AND same THEN RETURN NULL; END IF;",
+      "replacement": "IF was AND now_out THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:no\\ other\\ door\\ commits\\ an\\ exchange\\ without\\ its\\ stock\\:\\ the\\ booking\\ engine\\ alone\\ is\\ refused\\ at\\ commit\\,\\ whole)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "no other door commits an exchange without its stock: the booking engine alone is refused at commit, whole",
+          "expected": "an exchange that moved no stock was committed"
+        }
+      ]
+    },
+    {
+      "name": "ue1-first-not-brought-back",
+      "claim": "The first unit comes back in the same transaction as the other goes out, or nothing happens. Left out of the posting, the database refuses the whole exchange at commit.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "            half('back'),\n",
+      "replacement": "            null,\n",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:an\\ exchange\\ brings\\ the\\ first\\ unit\\ back\\ and\\ takes\\ the\\ other\\ out\\ at\\ one\\ moment\\,\\ in\\ one\\ booking\\;\\ the\\ return\\ brings\\ the\\ other\\ back)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "an exchange brings the first unit back and takes the other out at one moment, in one booking; the return brings the other back",
+          "expected": "booking.stockTransferRequired"
+        }
+      ]
+    },
+    {
+      "name": "ue1-first-still-shown-out",
+      "claim": "Only the unit that is out now is held at its out place. Without the leg, stock the first unit gave back stays held where it no longer is.",
+      "file": "db/migrations/0248_unit_exchange.sql",
+      "original": "      AND NOT EXISTS (SELECT FROM platform.inventory_document_grants b WHERE b.consumed_at IS NOT NULL AND b.reviewed ? 'custody'\n        AND (b.tenant_id,b.environment_id,b.reviewed#>>'{custody,bookingId}',b.reviewed#>>'{custody,phase}',coalesce(b.reviewed#>>'{custody,leg}',''))=\n          (a.tenant_id,a.environment_id,f.booking_id::text,'back',coalesce(a.reviewed#>>'{custody,leg}','')))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:only\\ the\\ unit\\ that\\ is\\ out\\ now\\ is\\ held\\ at\\ its\\ out\\ place\\;\\ the\\ one\\ given\\ back\\ is\\ free\\ to\\ take)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "only the unit that is out now is held at its out place; the one given back is free to take",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ue1-other-unit-not-reviewed",
+      "claim": "The other unit leaves from the place, and as the item, the person read before confirming. Without comparing it, a changed place moves other stock than was confirmed.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "[...stockArgs, ...stockOutArgs].every(",
+      "replacement": "[...stockArgs].every(",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:what\\ was\\ reviewed\\ is\\ what\\ moves\\:\\ an\\ unreviewed\\ or\\ changed\\ one\\ is\\ refused\\,\\ and\\ the\\ first\\ unit\\ goes\\ back\\ to\\ where\\ it\\ left\\ from)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "what was reviewed is what moves: an unreviewed or changed one is refused, and the first unit goes back to where it left from",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "ue1-unit-named-without-right",
+      "claim": "A record that had a unit is named only to somebody who may open it. Without the grant in the read, anyone who may see availability learns which record it was.",
+      "file": "db/migrations/0248_unit_exchange.sql",
+      "original": "\n      AND (g.permission_id,g.resource_id)=(body#>>'{binding,ownerReadPermission}',o.entity_id) LIMIT 1))",
+      "replacement": "\n      OR true LIMIT 1))",
+      "test": {
+        "files": ["test/postgres/unit-exchange.test.ts"],
+        "namePattern": "^(?:a\\ unit\\ and\\ the\\ record\\ that\\ had\\ it\\ are\\ named\\ only\\ to\\ somebody\\ who\\ may\\ open\\ them)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-exchange.test.ts",
+          "name": "a unit and the record that had it are named only to somebody who may open them",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ue1-right-by-default",
+      "claim": "The right to exchange is given by name only. Without the mark, every role with all permissions gets it the moment the design goes live.",
+      "file": "packages/customization/src/booking-slot-exchange.ts",
+      "original": "      byNameOnly: true,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/unit-exchange-customize.test.ts"],
+        "namePattern": "^(?:allowing\\ the\\ exchange\\ adds\\ one\\ Task\\,\\ one\\ operation\\ and\\ one\\ right\\ nobody\\ gets\\ by\\ default\\,\\ and\\ compiles)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-exchange-customize.test.ts",
+          "name": "allowing the exchange adds one Task, one operation and one right nobody gets by default, and compiles",
+          "expected": "The expression evaluated to a falsy value|false == true|falsy"
+        }
+      ]
+    },
+    {
+      "name": "ue1-taken-said-free",
+      "claim": "One that is not free for the rest of the booking is refused with its reason before anybody confirms, never described as going out.",
+      "file": "apps/web/src/booking-task.ts",
+      "original": "if (free !== null && free !== true) {",
+      "replacement": "if (free !== null && free !== true && !free.segments) {",
+      "test": {
+        "files": ["test/unit/unit-exchange-page.test.ts"],
+        "namePattern": "^(?:one\\ that\\ is\\ taken\\,\\ blocked\\ or\\ the\\ same\\ is\\ refused\\ with\\ its\\ reason\\ before\\ anybody\\ confirms\\;\\ a\\ free\\ one\\ is\\ described)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-exchange-page.test.ts",
+          "name": "one that is taken, blocked or the same is refused with its reason before anybody confirms; a free one is described",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-258 (estimate 160 s)
+// postgres-suite: postgres-258 (estimate 170 s)
 /**
  * UNIT-EXCHANGE-1: a booked unit that is stock is exchanged for another one
  * inside its booking. Both units move in stock with the booking event, or
@@ -346,6 +346,44 @@ test("the unit's own availability read says on which exchanged booking it was ou
       ],
     );
   }
+});
+
+test('a unit and the record that had it are named only to somebody who may open them', async () => {
+  const [a, b] = [await w.u.stockedUnit(), await w.u.stockedUnit()];
+  const { v, handed } = await out(a);
+  await w.exchange(v, b.unit, handed.revision);
+  /** What the two pages' reads would name for this principal. */
+  const named = async (principal: string) => {
+    const client = await w.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "SELECT set_config('north_star.principal_id',$1,true)",
+        [principal],
+      );
+      const { rows } = await client.query<{ unit: string[]; owner: string }>(
+        `SELECT (SELECT jsonb_agg(u->'resourceId') FROM jsonb_array_elements(north_star_internal.booking_owner_exchanges(o)#>'{0,uses}') u) AS unit,
+                north_star_internal.booking_unit_exchanges(o.tenant_id,o.environment_id,$2,$3)#>>'{0,recordId}' AS owner
+           FROM platform.booking_owner_cursors o WHERE o.record_id=$1`,
+        [v.visit, `${NS}:entity.custom_equipment`, a.unit],
+      );
+      return rows[0]!;
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  };
+  const { rows } = await w.admin.query<{ p: string }>(
+    'SELECT principal_id AS p FROM platform.booking_approval_grants LIMIT 1',
+  );
+  assert.deepEqual(await named(rows[0]!.p), {
+    unit: [a.unit, b.unit],
+    owner: v.visit,
+  });
+  assert.deepEqual(await named(randomUUID()), {
+    unit: [null, null],
+    owner: null,
+  });
 });
 
 test('no other door commits an exchange without its stock: the booking engine alone is refused at commit, whole', async () => {
