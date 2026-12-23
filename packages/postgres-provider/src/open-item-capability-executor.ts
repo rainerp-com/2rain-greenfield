@@ -158,7 +158,7 @@ export function creditLineRefusal(error: unknown): string | undefined {
     const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
     return `The invoice has credits that already take back lines of it: only ${currency} ${left} of what it billed is left to credit, and this would use ${taken}. Use less, use the credit on another invoice, or refund it.`;
   }
-  // BILL-TAKEN-1: the same, by quantity (0255).
+  // BILL-TAKEN-1: the same, by quantity (0259).
   if (key === 'creditOverQuantity') {
     const [left = '', taken = ''] = (detail ?? '').split(' ');
     return `Only ${left} of what an invoice line was billed for is left to credit, and this credit takes back ${taken} of it. Lower the quantity, or void an earlier credit first.`;
@@ -194,7 +194,7 @@ const INVOICE_CREDITED =
 /** CREDIT-PART-1: said at every line credit's review. */
 const CREDIT_KEEPS_BILLED =
   'The credited lines stay billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided.';
-/** BILL-TAKEN-1: one credit line on what was billed by what was taken (0255). */
+/** BILL-TAKEN-1: one credit line on what was billed by what was taken (0259). */
 export interface CreditedClaim {
   /** The bill line it takes something back of. */
   readonly line: string;
@@ -3837,6 +3837,7 @@ export async function writeSuppliedDraft(
       await withdrawLines(client, lines.table, scope, supply.withdraw);
       return { documentId: null, created: false, lines: [] };
     }
+    await requireLiveNames(client, supply);
     let documentId = supply.documentId;
     const created = documentId === undefined;
     if (documentId === undefined) {
@@ -3903,6 +3904,44 @@ export async function writeSuppliedDraft(
       lines: supply.lines.map((line) => ({ lineId: line.lineId, revision: 1 })),
     };
   });
+}
+
+/**
+ * MERGE-RECORDS-1, review round 1: a supplied draft names a customer, and
+ * its lines may name records, that nobody typed now. Each is held live to the
+ * commit, so a merge or an archive of it and this draft never both commit.
+ */
+async function requireLiveNames(client: PoolClient, supply: SuppliedDraft) {
+  const { item } = supply.issue;
+  const named = new Map<string, Set<string>>();
+  const name = (relationId: string, recordId: string | null) => {
+    const target = supply.storage.relations.find(
+      (r) => r.relationId === relationId,
+    )?.targetEntityId;
+    if (target && recordId)
+      named.set(target, (named.get(target) ?? new Set()).add(recordId));
+  };
+  name(item.counterpartyRelationId, supply.counterpartyId);
+  for (const { cells } of supply.lines)
+    for (const { fieldId, value } of cells ?? []) name(fieldId, value);
+  for (const [entityId, ids] of [...named].sort(([a], [b]) =>
+    a < b ? -1 : 1,
+  )) {
+    const entity = supply.storage.entities.find((e) => e.entityId === entityId);
+    if (!entity) return refused('openItem.supplyUnbound');
+    const id = quote(entity.recordIdentity.column);
+    const { rowCount } = await client.query(
+      `SELECT ${id} FROM north_star_module.${quote(entity.physicalTableName)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${id}=ANY($3::uuid[])
+          AND ${quote(entity.archive.archivedAtColumn)} IS NULL
+        ORDER BY ${id} FOR SHARE`,
+      [supply.tenantId, supply.environmentId, [...ids]],
+    );
+    if (rowCount !== ids.size)
+      return refused(
+        'This names a customer or another record that was archived or merged into another one, so nothing was drafted. Open that record: restore it, or bill the one that stayed.',
+      );
+  }
 }
 
 /** Withdrawn supplied lines are archived (kept, never deleted). */

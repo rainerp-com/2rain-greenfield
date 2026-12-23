@@ -1,3 +1,5 @@
+import { namesField } from '../../../packages/canonical-model/src/item-costs.js';
+import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
 import {
   pricingCivilDay,
   readCivilDate,
@@ -649,6 +651,22 @@ async function editorResponse(
       null
     );
   };
+  /**
+   * COST-HIDDEN-1: a line whose price starts from the chosen item's standard
+   * cost still does for a person who may write that line, although the cost
+   * is not shown to them anywhere else.
+   */
+  const purposeOf = (field: SurfaceDocumentEditor['headerFields'][number]) =>
+    definition.lineFields.some(
+      ({ defaultFrom }) =>
+        defaultFrom?.referenceFieldId === field.fieldId &&
+        namesField(
+          [defaultFrom.sourceFieldId, defaultFrom.sourceByHeader?.cases],
+          itemCostFieldIds(view),
+        ),
+    )
+      ? { itemCostStartsPriceOf: lineCreateId }
+      : undefined;
   /** The header values a row's declarations read while it is planned. */
   const headerOf = (draft: DraftRow, scratch: Values) =>
     draft.id === buffer.header.id ? scratch : buffer.header.values;
@@ -1544,6 +1562,7 @@ async function editorResponse(
           source.reference.getQueryId,
           scope,
           selected,
+          purposeOf(source),
         );
       } catch {
         record = null;
@@ -1715,6 +1734,7 @@ async function editorResponse(
       reference.getQueryId,
       scope,
       recordId,
+      purposeOf(field),
     );
     if (!record) return null;
     if (
@@ -2344,6 +2364,7 @@ async function editorResponse(
         getQueryId,
         scope,
         value,
+        purposeOf(field),
       ).catch(() => null);
       reads.set(key, read);
     }

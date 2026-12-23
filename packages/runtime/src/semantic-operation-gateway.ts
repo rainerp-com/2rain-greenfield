@@ -1,3 +1,4 @@
+import { readBackWithoutItemCosts } from './item-costs.js';
 import {
   CustodyInput,
   custodyUnavailable,
@@ -108,6 +109,7 @@ import {
 } from './request-runtime-view.js';
 import type { DocumentSendOperationBinding } from '../../canonical-model/src/document-send.js';
 import { documentSendOperations } from './document-send-operations.js';
+import { carryFault } from './operation-fault.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
@@ -1414,6 +1416,7 @@ export class SemanticOperationExecutionFailedError extends Error {
     );
     this.sqlState = fault?.sqlState ?? null;
     this.detail = fault?.message ?? null;
+    if (cause !== undefined) carryFault(cause, this);
   }
 }
 
@@ -2300,9 +2303,11 @@ export class SemanticOperationGateway {
     // BATCH-249G: the decisions before this invocation's door share one live
     // read taken after it began, passed to them explicitly; the door ends it
     // (`decisionRead.door()`). A nested invocation never receives it.
-    return withInvocationDecisionRead(view, (decisionRead) =>
+    const result = await withInvocationDecisionRead(view, (decisionRead) =>
       this.#invoke(view, requestInput, invocation, decisionRead),
     );
+    // COST-HIDDEN-1: a stored answer of a retry passes here as well.
+    return readBackWithoutItemCosts(this.currentPolicy, view, result);
   }
 
   /**
