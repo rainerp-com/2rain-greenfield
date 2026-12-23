@@ -777,8 +777,8 @@ function identitiesOf(
   );
 }
 
-/** Every stock identity lock of a hold is taken here, in one sorted plan. */
-async function lockAll(
+/** The one place a hold takes the stock identity locks: all of them at once. */
+async function takeIdentities(
   client: PoolClient,
   identities: readonly ScopedStockIdentityV1[],
 ): Promise<void> {
@@ -792,7 +792,7 @@ async function lockIdentities(
   lines: readonly HoldLine[],
 ): Promise<void> {
   const identities = identitiesOf(scope, company, lines);
-  await lockAll(client, identities);
+  await takeIdentities(client, identities);
 }
 
 /**
@@ -868,6 +868,11 @@ export async function lineStockHoldIdentities(
     'operationId' | 'effectKind' | 'entityId' | 'recordId'
   >[],
   scope: Scope,
+  /** STEPS-2 (b): the records whose slip this very press makes and takes. */
+  takes: readonly {
+    readonly takeOperationId: string;
+    readonly hostId: string;
+  }[] = [],
 ): Promise<void> {
   const identities: ScopedStockIdentityV1[] = [];
   for (const write of writes) {
@@ -930,8 +935,29 @@ export async function lineStockHoldIdentities(
       }
     }
   }
-  // Every record's locks in one sorted plan, never one record after another.
-  await lockAll(client, identities);
+  for (const { takeOperationId, hostId } of takes) {
+    const binding = lineStockBindings(catalog).find(
+      ({ operationId }) => operationId === takeOperationId,
+    )?.binding;
+    if (!binding) continue;
+    const storage = new LineStockStorage(target);
+    const host = storage.entity(binding.host.entity);
+    const companies = await client.query<{ company: string }>(
+      `SELECT ${storage.company(host)}::text AS company FROM ${storage.table(host)}
+        WHERE ${storage.id(host)} = $1`,
+      [hostId],
+    );
+    for (const { company } of companies.rows)
+      identities.push(
+        ...identitiesOf(
+          scope,
+          company,
+          (await readLines(client, target, storage, binding, hostId, company))
+            .lines,
+        ),
+      );
+  }
+  await takeIdentities(client, identities);
 }
 
 /**
@@ -948,7 +974,7 @@ async function lockHeld(
   scope: Scope,
 ): Promise<void> {
   const identities = await heldIdentities(client, target, by, id, scope);
-  await lockAll(client, identities);
+  await takeIdentities(client, identities);
 }
 
 async function heldIdentities(

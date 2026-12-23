@@ -9,10 +9,14 @@ import { createHash } from 'node:crypto';
 
 import type {
   CompiledLinkedStep,
+  IssuedPart,
   LinkedStepRefusal,
   ReviewedLinkedAction,
 } from '../../canonical-model/src/linked-step.js';
-import { linkableAction } from '../../canonical-model/src/linked-step.js';
+import {
+  ISSUED_PARTS,
+  linkableAction,
+} from '../../canonical-model/src/linked-step.js';
 import type { StepActionKind } from '../../canonical-model/src/step-catalog.js';
 import { storedPressNotes, type PressSentence } from './press-notes.js';
 import { operationFaultOf } from './operation-fault.js';
@@ -34,7 +38,27 @@ export class StepActionRefusal extends Error {
       reason,
       stepId: step.stepId,
       operationId: step.operationId,
+      ...(cause instanceof StepOutcomeChanged
+        ? { message: cause.message }
+        : {}),
     });
+  }
+}
+
+/** STEPS-2: what a step drafts or posts is no longer what the person read. */
+export class StepOutcomeChanged extends Error {
+  override readonly name = 'StepOutcomeChanged';
+  constructor(
+    label: string,
+    figures?: StepFigures,
+    /** Which part of an issued invoice moved, when the review can tell. */
+    moved: readonly IssuedPart[] = [],
+  ) {
+    super(
+      figures
+        ? `What “${label}” would post changed since you read it, so nothing was done. ${moved.length ? `${movedParts(moved)} ` : ''}Now: ${[figures.summary, issuedWords(figures)].filter(Boolean).join(' ')} Read it again below and confirm again.`
+        : `What “${label}” would draft changed since you read it, so nothing was done. Read it again below and confirm again.`,
+    );
   }
 }
 
@@ -54,6 +78,18 @@ export function stepRequestId(pressKey: string, stepId: string): string {
     .digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
+
+/** The key of a commit a person confirmed at once, or of one step of it. */
+export function attemptIdOf(keys: readonly string[]): string {
+  const hex = createHash('sha256')
+    .update(`northstar.confirmed-steps/v1:${keys.join(':')}`)
+    .digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** The key under which a step's own receipt stands, from the press's. */
+export const stepRequestKey = (pressKey: string, stepId: string): string =>
+  attemptIdOf([pressKey, stepId]);
 
 /** Which entry of the catalogue a pinned action step is. */
 export function actionKind(
@@ -81,9 +117,19 @@ export function actionInput(
   kind: StepActionKind,
   reviewed: ReviewedLinkedAction,
   revision: number | null,
+  step: Pick<CompiledLinkedStep, 'setField'> = {},
 ): Record<string, ImmutableJsonValue> | null {
   const recordId = reviewed.targetRecordId;
   switch (kind) {
+    case 'setField':
+      // The value is the one the person read, bound by the reviewed token.
+      return revision === null || !step.setField || reviewed.value === undefined
+        ? null
+        : {
+            recordId,
+            expectedRevision: revision,
+            patch: { [step.setField.fieldId]: reviewed.value },
+          };
     case 'makeSlip':
     case 'clockIn':
       return { recordId };
@@ -99,6 +145,10 @@ export function actionInput(
             },
           }
         : null;
+    case 'takeStock':
+    case 'issueBill':
+      // Its input is its button's own review, of the record a step made.
+      return null;
     case 'makeRecord':
     case 'billLines':
       return revision === null
@@ -106,6 +156,18 @@ export function actionInput(
         : { recordId, expectedRevision: revision };
   }
 }
+
+/** STEPS-2 (a): whether what a person read is still what the design says. A day
+ * was fixed when they read it; a value the owner chose is that value. */
+export const reviewedValueStands = (
+  step: Pick<CompiledLinkedStep, 'setField'>,
+  value: string | boolean | undefined,
+): boolean =>
+  step.setField === undefined
+    ? value === undefined
+    : step.setField.value.kind === 'today'
+      ? typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value)
+      : value === step.setField.value.value;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -147,6 +209,182 @@ export function joinedStepNotes(
       return [{ text, plain: text, about: [] }, ...sentencesOf(result)];
     }),
   ]) as unknown as ImmutableJsonValue;
+}
+
+/** STEPS-2 (c): what the person may read of the invoice a list issues, beside
+ * its figures, as it stands just before Issue. Absent: the type has none. */
+export interface IssuedInvoice {
+  /** Its name under the reader's own right, or that they cannot open it. */
+  readonly customer: string;
+  readonly customerRecord: {
+    readonly entityId: string;
+    readonly recordId: string;
+  };
+  readonly documentDate?: string | null;
+  readonly dueDate?: string | null;
+}
+
+/** The lines of a draft as the asker's own page drew them, for the approver. */
+export interface StepDraftLines {
+  readonly tables: readonly {
+    readonly title: string;
+    readonly columns: readonly string[];
+    readonly rows: readonly (readonly string[])[];
+    /** Lines that are not shown because there are too many. */
+    readonly more?: number;
+  }[];
+  /** The reads they were drawn with; the approver needs the same. */
+  readonly queryIds: readonly string[];
+}
+
+/** STEPS-2 (b), (c): what the button of a posting step shows before its yes. */
+export interface StepFigures {
+  readonly summary: string;
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+  /** STEPS-2 (c): only of an issued invoice. */
+  readonly issued?: IssuedInvoice;
+  readonly lines?: StepDraftLines;
+  /** The company's day they were worked out on; they hold for that day. */
+  readonly day?: string | null;
+}
+
+/** STEPS-2 (c): a date the person's own read withholds from them. */
+export const DATE_NOT_SHOWN = 'not shown to you';
+
+/**
+ * STEPS-2 (c): for whom, dated when and due when: the same words for the
+ * person who confirms and the one who approves. A total alone does not say
+ * into which month it is posted.
+ */
+export function issuedWords({
+  issued,
+  day,
+}: Pick<StepFigures, 'issued' | 'day'>): string {
+  if (!issued) return '';
+  const { customer, documentDate, dueDate } = issued;
+  const iso = (value: string | null | undefined): value is string =>
+    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value);
+  const said = [`Customer: ${customer}.`];
+  if (documentDate !== undefined)
+    said.push(
+      documentDate === null
+        ? 'It has no document date.'
+        : `Document date: ${documentDate}.`,
+    );
+  // A type without a due date says so too: nobody then expects one.
+  said.push(dueDate ? `Due date: ${dueDate}.` : 'No due date.');
+  if (day && iso(documentDate) && documentDate !== day)
+    said.push(
+      documentDate.slice(0, 7) === day.slice(0, 7)
+        ? `Its document date is ${documentDate < day ? 'before' : 'after'} ${day}, the day this was worked out.`
+        : `Its document date is ${documentDate < day ? 'before' : 'after'} ${day}, the day this was worked out, and in another month: it counts in ${documentDate.slice(0, 7)}, not in ${day.slice(0, 7)}.`,
+    );
+  if (day && iso(dueDate) && dueDate < day)
+    said.push('It is already overdue: that due date has passed.');
+  return said.join(' ');
+}
+
+const PART_WORDS: Readonly<Record<IssuedPart, string>> = {
+  customer: 'the customer',
+  documentDate: 'the document date',
+  dueDate: 'the due date',
+  total: 'the total',
+  accounts: 'the accounts or their amounts',
+  day: 'the day in the company',
+};
+const movedParts = (moved: readonly IssuedPart[]) =>
+  `What changed: ${moved.map((part) => PART_WORDS[part]).join(', ')}.`;
+
+/** STEPS-2 (c): one short digest for each thing told of an issued invoice. */
+export function issuedParts(
+  figures: StepFigures,
+): Partial<Record<IssuedPart, string>> {
+  const { issued } = figures;
+  if (!issued) return {};
+  const told: Record<IssuedPart, unknown> = {
+    customer: [issued.customer, issued.customerRecord.recordId],
+    documentDate: issued.documentDate ?? null,
+    dueDate: issued.dueDate ?? null,
+    total: figures.summary,
+    accounts: [figures.columns, figures.rows],
+    day: figures.day ?? null,
+  };
+  return Object.fromEntries(
+    ISSUED_PARTS.map((part) => [
+      part,
+      createHash('sha256')
+        .update(JSON.stringify([part, told[part]]))
+        .digest('hex')
+        .slice(0, 12),
+    ]),
+  );
+}
+
+/** Which of them are no longer what the person read. */
+export function issuedPartsMoved(
+  read: Partial<Record<IssuedPart, string>> | undefined,
+  figures: StepFigures | undefined,
+): readonly IssuedPart[] {
+  if (!read || !figures) return [];
+  const now = issuedParts(figures);
+  return ISSUED_PARTS.filter((part) => read[part] !== now[part]);
+}
+
+/**
+ * STEPS-2 (b), (c): the digest a yes binds of what a step posts: everything the
+ * person read -- total, tax, accounts, parts, places, quantities, values -- the
+ * company's day, and what then stands in the posted record. Left out is only
+ * what no one can know before: the moment, and the number the press gives.
+ */
+export function figuresDigest(
+  figures: StepFigures,
+  day: string | null,
+  posted: string,
+): string {
+  const { summary, columns, rows, issued } = figures;
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        summary.replace(
+          /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?/gu,
+          'at the press',
+        ),
+        columns,
+        // The rows of what the list itself made stand in the order of their
+        // new record IDs, which is another one at the press.
+        rows.map((row) => JSON.stringify(row)).sort(),
+        day,
+        posted,
+        // STEPS-2 (c): the dates and the customer stand in `posted` too; the
+        // customer's name, as it was read, only here.
+        ...(issued
+          ? [[issued.customer, issued.documentDate, issued.dueDate]]
+          : []),
+      ]),
+    )
+    .digest('hex');
+}
+
+/** STEPS-2: a step has nothing to post, or more than one record: in words. */
+export class StepNothingToPost extends Error {
+  override readonly name = 'StepNothingToPost';
+}
+
+export function nothingToPost(kind: StepActionKind, made: number): Error {
+  return new StepNothingToPost(
+    kind === 'setField'
+      ? made
+        ? 'More than one record was made, and a step sets a field of only one. Set it by hand on each.'
+        : 'There is no record to set a field of: nothing was made.'
+      : kind === 'takeStock'
+        ? made
+          ? 'More than one slip was made, and a step takes only one. Take them one by one instead.'
+          : 'There is no slip to take: nothing is left to be taken.'
+        : made
+          ? 'More than one invoice was drafted, and a step issues only one. Issue them one by one instead.'
+          : 'There is no invoice to issue: nothing was billed.',
+  );
 }
 
 /** A fault that passes (another person's locks, a lost connection): try again. */

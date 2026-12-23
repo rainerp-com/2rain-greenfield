@@ -190,14 +190,32 @@ test('an action that opens a record takes no draft and no clock into its list, b
       )!.effect as Row
     ).transition as Row
   ).targetId;
-  movesOf(revision).find((one) => one.transitionId === made)!.linkedSteps = [
-    draft,
-  ];
-  assert.ok(
-    !firstMovesOf(revision, opened).some(
-      ({ operationId }) => operationId === own.operationId,
-    ),
-    'a first move that makes a draft is offered',
+  const refusesStep = (step: Row, says: string) => {
+    movesOf(revision).find((one) => one.transitionId === made)!.linkedSteps = [
+      step,
+    ];
+    assert.ok(
+      !firstMovesOf(revision, opened).some(
+        ({ operationId }) => operationId === own.operationId,
+      ),
+      says,
+    );
+  };
+  refusesStep(draft, 'a first move that makes a draft is offered');
+  // BATCH-263: nor what STEPS-2 lets a list do.
+  refusesStep(
+    { ...draft, madeBy: 'northstar.app:operation.custom_other_button' },
+    'a first move that posts what it makes is offered',
+  );
+  refusesStep(
+    {
+      ...draft,
+      setField: {
+        fieldId: 'northstar.app:field.custom_any_day',
+        value: { kind: 'today' },
+      },
+    },
+    'a first move that sets a field is offered',
   );
 });
 

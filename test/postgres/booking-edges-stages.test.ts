@@ -1,4 +1,4 @@
-// postgres-suite: postgres-247 (estimate 200 s)
+// postgres-suite: postgres-268 (estimate 200 s)
 /**
  * BOOKING-EDGES-1, review round 1 (B2): a unit is never stuck. A rental keeps
  * it "Out" and a job keeps it "In repair"; whoever finishes first always lets

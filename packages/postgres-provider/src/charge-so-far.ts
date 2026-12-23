@@ -1,4 +1,3 @@
-import { MOST_PERIODS } from '../../domain/src/billing/reached-periods.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -11,6 +10,7 @@ import type { Pool } from 'pg';
 import {
   billingEvidenceQuery,
   hasBillingPriceReached,
+  MOST_PERIODS,
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
 import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';

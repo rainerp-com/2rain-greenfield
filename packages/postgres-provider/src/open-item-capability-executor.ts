@@ -93,6 +93,9 @@ import {
 } from './ordered-for-cost.js';
 import { readRecordLabels } from './record-labels.js';
 import { serviceUseFence } from './service-use-fence.js';
+import { lockIssueNumbers } from './issue-locks.js';
+import { readIssuedInvoice } from './issued-invoice.js';
+import type { IssuedInvoice } from '../../runtime/src/step-actions.js';
 import {
   editsSinceClaim,
   lineWordFields,
@@ -1652,6 +1655,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     return { row, total, stored, taxLines, lineRows, lineSetDigest };
   }
 
+  /** STEPS-2 (c): told beside the review by a list that issues. */
+  describeIssued(
+    request: Parameters<
+      NonNullable<RegisteredCapabilityOperationExecutor['describeIssued']>
+    >[0],
+  ): Promise<IssuedInvoice> {
+    return readIssuedInvoice(this.context.queryGateway, request);
+  }
+
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
@@ -1958,10 +1970,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     company: string,
     recordId: string,
   ): Promise<void> {
-    const twice = await withTrustedRequestTransaction(
-      this.context.pool,
-      context,
-      (client) => this.#costedTwice(client, view, binding, company, recordId),
+    const twice = await withRecordWrite(this.context.pool, context, (client) =>
+      this.#costedTwice(client, view, binding, company, recordId),
     );
     if (!twice) return;
     const name = async (of: CostedTwice['order']) =>
@@ -2071,7 +2081,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // SUPPLIER-CREDIT-1: said after the review's own transaction, as the reader.
     let creditedGoods:
       { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
-    const review = withTrustedRequestTransaction(
+    // STEPS-2 (c): inside a confirmed list, on what its steps before made.
+    const review = withRecordWrite(
       this.context.pool,
       context,
       async (client) => {
@@ -2414,6 +2425,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     } catch (error) {
       const credit = creditLineRefusal(error);
       if (credit) return refused(credit);
+      // STEPS-2 (c): the refusal ended the list's own transaction; nothing more
+      // can be read in it, and the list says what this review said.
+      if (recordWriterAttempt(this.context.pool, context)?.whole) {
+        const goods = supplierCreditRefusal(error);
+        return goods ? refused(goods) : Promise.reject(error as Error);
+      }
       if (error instanceof Error && error.message === CASH_ACCOUNT_OPEN) {
         const choices = await withTrustedRequestTransaction(
           this.context.pool,
@@ -3019,6 +3036,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (credit) return refused(credit);
         throw error;
       });
+    // STEPS-2: the turn of its series first, which a list takes before it posts.
+    await lockIssueNumbers(client, request.context, prepared.company, [
+      binding.item.number.sequenceId,
+    ]);
     // Counter last: the number, drawn for this confirmed issue only.
     const numbered = await client.query<{ number: string }>(
       'SELECT platform.open_item_allocate_number($1,$2,$3,$4,$5,$6,$7) AS number',

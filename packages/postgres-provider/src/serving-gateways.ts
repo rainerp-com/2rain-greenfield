@@ -1,4 +1,5 @@
 import { statementIssuePermission } from '../../canonical-model/src/customer-statement.js';
+import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
@@ -456,7 +457,7 @@ export function composeServingGateways(
   );
   const approvals = new PostgresMoveApprovalService(runtimePool, queryGateway);
   const recordApprovals: RecordApprovalGateway = {
-    submit(view, operationId, input, companyId) {
+    async submit(view, operationId, input, companyId, describe) {
       const context = trustedContextForRequestRuntimeView(view);
       if (isRecord(input.patch))
         return approvals.proposeChange(view, context, {
@@ -466,14 +467,43 @@ export function composeServingGateways(
             typeof approvals.proposeChange
           >[2]['input'],
         });
-      return approvals.request(view, context, {
+      const asked = {
         ...(input as Omit<
           Parameters<typeof approvals.request>[2],
           'operationId'
         >),
         operationId,
         ...(companyId ? { companyId } : {}),
-      });
+      };
+      // STEPS-2: a list that posts is approved with its figures. They come from
+      // the server's own rehearsal under the asker's rights, never from what
+      // was sent; a list that cannot be done now is not asked for either.
+      const definition = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find((operation) => operation.operationId === operationId);
+      const figures =
+        definition?.effect.kind === 'transitionStateEffect' &&
+        postsWhatItMakes(definition.effect.linkedSteps)
+          ? (
+              await operationGateway.prepareMoveReview(
+                view as Parameters<
+                  typeof operationGateway.prepareMoveReview
+                >[0],
+                operationMediation.issueInvocation(
+                  view as Parameters<
+                    typeof operationGateway.prepareMoveReview
+                  >[0],
+                  'UI',
+                ),
+                operationId,
+                asked.recordId,
+                companyId ?? '',
+                undefined,
+                describe,
+              )
+            ).asks
+          : undefined;
+      return approvals.request(view, context, asked, figures);
     },
     // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
     // the staged values of a record that person may not read.
@@ -937,7 +967,7 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   // LINKED-STEP S1: a move review is routed by the release its view names.
   override async prepareMoveReview(
     ...args: Parameters<SemanticOperationGateway['prepareMoveReview']>
-  ) {
+  ): ReturnType<SemanticOperationGateway['prepareMoveReview']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.prepareMoveReview(...args));
   }
@@ -948,6 +978,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ): ReturnType<SemanticOperationGateway['previewMoveWarnings']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.previewMoveWarnings(...args));
+  }
+
+  // STEPS-2, S1: what a record's own presses posted, routed the same way.
+  override async readStepPostings(
+    ...args: Parameters<SemanticOperationGateway['readStepPostings']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.readStepPostings(...args));
   }
 
   // LINKED-STEP S1: the linked record's runs, routed the same way.

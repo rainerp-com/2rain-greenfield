@@ -8,6 +8,11 @@ export const BILLING_READER = BILLING_SURFACE_READER;
 export const BILLING_INTERVAL_READER = 36;
 export const BILLING_ALLOCATION_READER = 41;
 export const BILLING_ARREARS_READER = 45;
+/** The most unbilled periods one press for a record drafts together. Here, in
+ * a file that imports no provider: the Generate press and the figures of a page
+ * both read it while they load, and each imports the other. */
+export const MOST_PERIODS = 60;
+
 export const BILLING_CYCLE_CALCULATION = 'northstar.billing-calculation/v3';
 /** Rate rules (combination, per-rate partials, a cap as a multiple of a
  * rate, per-quantity fees, record quantities, early return) and the
