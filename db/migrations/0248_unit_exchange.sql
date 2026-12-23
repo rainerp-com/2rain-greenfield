@@ -433,7 +433,12 @@ DECLARE link jsonb; decision timestamptz:=north_star_internal.booking_now(); BEG
     FROM platform.booking_commitments f JOIN platform.booking_resources d USING (tenant_id,environment_id,resource_key)
     JOIN platform.inventory_document_grants a ON a.consumed_at IS NOT NULL AND a.reviewed ? 'custody'
       AND (a.tenant_id,a.environment_id,a.reviewed#>>'{custody,bookingId}',a.reviewed#>>'{custody,phase}')=
-        (f.tenant_id,f.environment_id,f.booking_id::text,'out') AND north_star_internal.booking_stock_open(a,NULL)
+        (f.tenant_id,f.environment_id,f.booking_id::text,'out')
+      -- Not one an exchange brought back. Written out, not a call for each unit: a
+      -- slip of many lines asks this for every unit that is out.
+      AND NOT EXISTS (SELECT FROM platform.inventory_document_grants b WHERE b.consumed_at IS NOT NULL AND b.reviewed ? 'custody'
+        AND (b.tenant_id,b.environment_id,b.reviewed#>>'{custody,bookingId}',b.reviewed#>>'{custody,phase}',coalesce(b.reviewed#>>'{custody,leg}',''))=
+          (a.tenant_id,a.environment_id,f.booking_id::text,'back',coalesce(a.reviewed#>>'{custody,leg}','')))
     WHERE (f.tenant_id,f.environment_id,f.state,d.company_id)=(t,e,'inUse',c)) o
     WHERE at_item IS NULL OR (o.item,o.place)=(at_item,at_place);
   FOR link IN SELECT value FROM jsonb_array_elements(north_star_internal.booked_stock_plan(t,e,r)->'links') LOOP
@@ -450,4 +455,97 @@ DECLARE link jsonb; decision timestamptz:=north_star_internal.booking_now(); BEG
             WHERE f.resource_key=d.resource_key AND f.state=''inUse'')',link->>'item',link->>'place',link->>'tab')
       USING t,e,c,decision,link->>'entity',at_item,at_place; END LOOP; END $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.booking_stock_open(platform.inventory_document_grants,text) FROM PUBLIC;
+-- What an exchange looks like afterwards, for the page of the record that booked and
+-- for the page of each unit. Only an exchanged booking is said (`requested_resource_key`
+-- is empty on any other), so every other answer keeps its bytes. A record is
+-- named only to a reader who may open it, by the binding's own read permission.
+CREATE FUNCTION north_star_internal.booking_exchange_owner(body jsonb,o platform.booking_owner_cursors) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT jsonb_build_object('entityId',o.entity_id,'recordId',(SELECT o.record_id FROM platform.current_policy_memberships m
+    JOIN platform.current_policy_roles r ON (r.tenant_id,r.environment_id,r.role_id)=(m.tenant_id,m.environment_id,m.role_id)
+    JOIN platform.current_policy_permission_grants g ON (g.tenant_id,g.environment_id,g.role_id)=(r.tenant_id,r.environment_id,r.role_id)
+    WHERE (m.tenant_id,m.environment_id)=(o.tenant_id,o.environment_id)
+      AND m.principal_id=nullif(current_setting('north_star.principal_id',true),'')::uuid
+      AND (m.legal_entity_id IS NULL OR m.legal_entity_id=o.company_id)
+      AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+      AND (g.permission_id,g.resource_id)=(body#>>'{binding,ownerReadPermission}',o.entity_id) LIMIT 1))
+$$;
+-- The last five exchanged bookings of a record: each unit it had, and from when until when.
+CREATE FUNCTION north_star_internal.booking_owner_exchanges(own platform.booking_owner_cursors) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
+  SELECT jsonb_agg(jsonb_build_object('bookingId',b.booking_id,'slotId',b.slot_id,'uses',b.uses) ORDER BY b.since,b.booking_id) FROM (
+    SELECT f.booking_id,f.slot_id,min(u.effective_start) AS since,jsonb_agg(jsonb_build_object('resourceId',
+        north_star_internal.booking_live_resource(to_jsonb(f)||jsonb_build_object('resource_key',u.resource_key)),
+        'from',u.effective_start,'until',u.effective_end) ORDER BY u.effective_start,u.effective_end) AS uses
+      FROM platform.booking_commitments f CROSS JOIN LATERAL north_star_internal.booking_current_evidence(f) u
+      WHERE (f.tenant_id,f.environment_id,f.owner_key)=(own.tenant_id,own.environment_id,own.owner_key) AND f.parent_id IS NULL
+        AND f.kind='unit' AND f.requested_resource_key IS NOT NULL AND u.evidence_kind='use' AND NOT u.voided
+      GROUP BY f.tenant_id,f.environment_id,f.booking_id,f.slot_id HAVING count(DISTINCT u.resource_key)>1 ORDER BY 3 DESC LIMIT 5) b
+$$;
+-- The last ten stretches one unit was out on a booking that was exchanged.
+CREATE FUNCTION north_star_internal.booking_unit_exchanges(t uuid,e uuid,entity text,unit_record uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
+  SELECT jsonb_agg(x.use ORDER BY x.since) FROM (
+    SELECT u.effective_start AS since,north_star_internal.booking_exchange_owner(to_jsonb(f),o)||jsonb_build_object(
+        'from',u.effective_start,'until',u.effective_end) AS use
+      FROM platform.booking_resources d JOIN platform.booking_commitments f ON (f.tenant_id,f.environment_id)=(d.tenant_id,d.environment_id)
+        AND f.kind='unit' AND f.requested_resource_key IS NOT NULL AND f.parent_id IS NULL
+        AND EXISTS (SELECT FROM platform.booking_use_revisions v WHERE v.resource_key=d.resource_key AND v.evidence_kind='use'
+          AND (v.tenant_id,v.environment_id,v.booking_id)=(f.tenant_id,f.environment_id,f.booking_id))
+      JOIN platform.booking_owner_cursors o ON o.owner_key=f.owner_key
+      CROSS JOIN LATERAL north_star_internal.booking_current_evidence(f) u
+      WHERE (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=(t,e,entity,unit_record)
+        AND u.resource_key=d.resource_key AND u.evidence_kind='use' AND NOT u.voided
+      ORDER BY u.effective_start DESC LIMIT 10) x
+$$;
+
+-- 0129 whole, plus the exchanged bookings when there are any.
+CREATE OR REPLACE FUNCTION platform.booking_owner_live(r uuid,fence_number bigint,qid text,id uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
+DECLARE own platform.booking_owner_cursors; bookings jsonb; exchanged jsonb; zone text; as_of timestamptz:=statement_timestamp(); BEGIN
+  own:=north_star_internal.booking_usage_owner(r,fence_number,qid,id);
+  SELECT coalesce(jsonb_agg(north_star_internal.booking_usage_terms(to_jsonb(f))||jsonb_build_object(
+      'resourceId',north_star_internal.booking_live_resource(to_jsonb(f)),'deadline',f.deadline) ORDER BY f.slot_id,f.booking_id),'[]'::jsonb)
+    INTO bookings FROM platform.booking_commitments f
+    WHERE (f.tenant_id,f.environment_id)=(own.tenant_id,own.environment_id) AND f.owner_key=own.owner_key
+      AND f.state IN ('hold','confirmed','inUse') AND f.parent_id IS NULL AND f.binding->>'operation' IS DISTINCT FROM 'recordOutage';
+  -- Bounded by the roles on the owner (one live booking per role); kept as a guard.
+  IF jsonb_array_length(bookings)>512 THEN RAISE EXCEPTION 'booking.usageLimit'; END IF;
+  SELECT c.time_zone INTO zone FROM platform.inventory_tenant_calendars c WHERE c.tenant_id=own.tenant_id;
+  exchanged:=north_star_internal.booking_owner_exchanges(own);
+  RETURN jsonb_build_object('schemaVersion','booking.ownerLive/v1','asOf',as_of,
+    'ownerRef',jsonb_build_object('entityId',own.entity_id,'recordId',own.record_id),
+    'ownerScope',CASE WHEN own.company_id IS NULL THEN '{"kind":"shared"}'::jsonb ELSE jsonb_build_object('kind','company','companyId',own.company_id) END,
+    'zone',zone,'bookings',bookings)
+    ||CASE WHEN exchanged IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('exchanged',exchanged) END; END $$;
+
+-- 0242 whole, plus that, for a type whose units are stock and for any other.
+CREATE OR REPLACE FUNCTION north_star_internal.booking_stock_shown(t uuid,e uuid,r uuid,entity text,base jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE unit_table text; companies uuid[]; exchanged jsonb; BEGIN
+  -- Asked about one unit, its own page: where it was on bookings that were exchanged.
+  IF jsonb_array_length(base->'resources')=1 THEN
+    exchanged:=north_star_internal.booking_unit_exchanges(t,e,entity,(base#>>'{resources,0,recordId}')::uuid);
+    IF exchanged IS NOT NULL THEN base:=base||jsonb_build_object('exchanged',exchanged,
+      'zone',(SELECT c.time_zone FROM platform.inventory_tenant_calendars c WHERE c.tenant_id=t)); END IF; END IF;
+  SELECT link->>'tab' INTO unit_table FROM jsonb_array_elements(north_star_internal.booked_stock_plan(t,e,r)->'links') link WHERE link->>'entity'=entity LIMIT 1;
+  IF unit_table IS NULL THEN RETURN base; END IF;
+  -- From the unit itself: one nobody ever booked is not known to the booking engine.
+  EXECUTE format('SELECT array_agg(DISTINCT u.legal_entity_id) FROM north_star_module.%I u WHERE (u.tenant_id,u.environment_id)=($1,$2)
+    AND u.record_id::text IN (SELECT item->>''recordId'' FROM jsonb_array_elements($3) item)',unit_table) INTO companies USING t,e,base->'resources';
+  RETURN base||(WITH company AS (SELECT unnest(companies) AS company_id),
+        held AS (SELECT h.item_id,h.location_id,count(*) AS n,(jsonb_agg(jsonb_build_object('recordId',h.record_id,'out',h.is_out) ORDER BY h.record_id)) AS units
+          FROM company CROSS JOIN LATERAL north_star_internal.booking_stock_held(t,e,r,company.company_id,NULL,NULL) h WHERE h.entity_id=entity GROUP BY 1,2),
+        loose AS (SELECT b.item_id,count(*) AS n,(jsonb_agg(b.record_id ORDER BY b.record_id)) AS units
+          FROM company CROSS JOIN LATERAL north_star_internal.booking_stock_booked(t,e,r,company.company_id,NULL,NULL) b
+          WHERE b.entity_id=entity AND (b.item_id IS NULL OR b.location_id IS NULL) GROUP BY 1)
+      SELECT jsonb_build_object('stock',jsonb_build_object(
+        'places',(SELECT coalesce(jsonb_agg(jsonb_build_object('itemId',item_id,'locationId',location_id,'count',n,'units',
+          jsonb_path_query_array(units,'$[0 to 9]')) ORDER BY item_id,location_id),'[]') FROM held),
+        'uncounted',(SELECT coalesce(jsonb_agg(jsonb_build_object('itemId',item_id,'count',n,'units',
+          jsonb_path_query_array(units,'$[0 to 9]')) ORDER BY item_id),'[]') FROM loose)))); END $$;
+
+REVOKE ALL ON FUNCTION north_star_internal.booking_stock_open(platform.inventory_document_grants,text),
+  north_star_internal.booking_exchange_owner(jsonb,platform.booking_owner_cursors),
+  north_star_internal.booking_owner_exchanges(platform.booking_owner_cursors),
+  north_star_internal.booking_unit_exchanges(uuid,uuid,text,uuid) FROM PUBLIC;

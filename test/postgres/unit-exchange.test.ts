@@ -1,4 +1,4 @@
-// postgres-suite: postgres-250 (estimate 120 s)
+// postgres-suite: postgres-250 (estimate 160 s)
 /**
  * UNIT-EXCHANGE-1: a booked unit that is stock is exchanged for another one
  * inside its booking. Both units move in stock with the booking event, or
@@ -15,7 +15,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import { exchangeWorld } from '../helpers/unit-exchange-world.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
+import { UnitExchangesAnswer } from '../../packages/canonical-model/src/booking-binding-schema.js';
+import { EXCHANGE, exchangeWorld } from '../helpers/unit-exchange-world.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 
 const w = exchangeWorld('unit-exchange');
 type Stocked = Awaited<ReturnType<typeof w.u.stockedUnit>>;
@@ -259,4 +265,173 @@ test('only the unit that is out now is held at its out place; the one given back
     [a.unit, [a.unit, b.unit]],
   );
   assert.deepEqual(rows, [{ place: b.out, out: true }]);
+});
+
+test('a late exchange is recorded at the time it happened, in the booking and in the stock of both units', async () => {
+  const [a, b] = [await w.u.stockedUnit(), await w.u.stockedUnit()];
+  const { v, handed } = await out(a);
+  await new Promise((resolve) => setTimeout(resolve, 1_100));
+  const at = new Date(Date.now() - 500).toISOString();
+  await w.exchange(v, b.unit, handed.revision, {
+    arguments: { effectiveAt: at, reason: 'Written down a moment later' },
+  });
+  const [first, second] = await uses(v.bookingId);
+  assert.equal(first!.until!.toISOString(), at);
+  assert.equal(second!.from.toISOString(), at);
+  const { rows } = await w.admin.query<{ at: Date }>(
+    `SELECT DISTINCT m.effective_at AS at FROM platform.inventory_document_grants g
+       JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,transaction_id)
+      WHERE g.reviewed#>>'{custody,bookingId}'=$1 AND g.reviewed->>'effectiveAt' IS NOT NULL`,
+    [v.bookingId],
+  );
+  assert.deepEqual(
+    rows.map((r) => r.at.toISOString()),
+    [at],
+  );
+});
+
+test("the unit's own availability read says on which exchanged booking it was out, and only then", async () => {
+  const [a, b] = [await w.u.stockedUnit(), await w.u.stockedUnit()];
+  const { v, handed } = await out(a);
+  const read = async (unit: string) =>
+    w.world.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      async (view) => {
+        const queryId = `${NS}:query.custom_equipment_availability`;
+        const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+        assert.ok(definition && definition.queryType === 'get');
+        const operand = definition.legalEntityScope;
+        const result = await w.world.runtime.queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId,
+          arguments: {
+            recordId: unit,
+            ...(operand && {
+              [operand.operand.parameterId]:
+                operand.cardinality === 'exactlyOne' ? COMPANY : [COMPANY],
+            }),
+            availability: {
+              from: new Date().toISOString(),
+              until: new Date(Date.now() + 3_600_000).toISOString(),
+            },
+          },
+        });
+        const answer = Object.values(result.records[0]!.values).find(
+          (value) =>
+            typeof value === 'object' && value !== null && 'resources' in value,
+        );
+        return UnitExchangesAnswer.parse(answer).exchanged;
+      },
+    );
+  assert.equal(await read(a.unit), undefined, 'a plain hand-over says nothing');
+  const exchanged = await w.exchange(v, b.unit, handed.revision);
+  await v.giveBack(exchanged.revision);
+  const legs = await uses(v.bookingId);
+  for (const [i, unit] of [a.unit, b.unit].entries()) {
+    const said = await read(unit);
+    assert.deepEqual(
+      said?.map((use) => [
+        use.entityId,
+        use.recordId,
+        Date.parse(use.from),
+        Date.parse(use.until!),
+      ]),
+      [
+        [
+          `${NS}:entity.custom_visit`,
+          v.visit,
+          legs[i]!.from.getTime(),
+          legs[i]!.until!.getTime(),
+        ],
+      ],
+    );
+  }
+});
+
+test('no other door commits an exchange without its stock: the booking engine alone is refused at commit, whole', async () => {
+  const [a, b] = [await w.u.stockedUnit(), await w.u.stockedUnit()];
+  const { v, handed } = await out(a);
+  // What a direct call could do: a genuine approval, and the engine alone.
+  const { rows } = await w.admin.query<{ s: Record<string, string> }>(
+    `SELECT to_jsonb(x) AS s FROM (SELECT p.tenant_id AS t,p.environment_id AS e,p.release_id AS r,p.fence::text AS f,
+        g.principal_id AS principal,c.policy_version::text AS epoch
+       FROM platform.active_release_pointers p JOIN platform.booking_approval_grants g USING (tenant_id,environment_id)
+       JOIN platform.current_policy_epochs c USING (tenant_id,environment_id) LIMIT 1) x`,
+  );
+  const scope = rows[0]!.s;
+  const [grant, key, request] = [randomUUID(), randomUUID(), randomUUID()];
+  const input = {
+    recordId: v.visit,
+    expectedOwnerRevision: (await w.world.read('custom_visit', v.visit))
+      .revision,
+    bookingId: v.bookingId,
+    bookingRevision: handed.revision,
+    expectedRevision: handed.revision,
+    replacementResourceId: b.unit,
+    reason: null,
+  };
+  const client = await w.admin.connect();
+  try {
+    await client.query('BEGIN');
+    for (const [name, value] of [
+      ['tenant_id', scope.t],
+      ['environment_id', scope.e],
+      ['principal_id', scope.principal],
+      ['request_id', request],
+    ])
+      await client.query('SELECT set_config($1,$2,true)', [
+        `north_star.${name!}`,
+        value,
+      ]);
+    await client.query(
+      'SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      [
+        grant,
+        scope.t,
+        scope.e,
+        scope.principal,
+        scope.principal,
+        scope.r,
+        scope.f,
+        EXCHANGE.operationId,
+        key,
+        input,
+        'UI',
+      ],
+    );
+    const applied = await client.query<{ a: { state?: string } }>(
+      'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS a',
+      [
+        scope.r,
+        scope.f,
+        EXCHANGE.operationId,
+        key,
+        input,
+        {
+          executionPrincipal: { kind: 'HUMAN', principalId: scope.principal },
+          initiatingHumanId: scope.principal,
+          approvingHumanId: scope.principal,
+          approvalGrantId: grant,
+          requestId: request,
+          channel: 'UI',
+          policyVersion: `northstar.current-policy/${scope.epoch!}`,
+        },
+      ],
+    );
+    assert.equal(applied.rows[0]!.a.state, 'inUse');
+    await assert.rejects(
+      client.query('COMMIT'),
+      { message: 'booking.stockTransferRequired' },
+      'an exchange that moved no stock was committed',
+    );
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+  assert.deepEqual(await four(a, b), [0, 1, 1, 0]);
+  assert.equal(
+    (await w.u.booked(v.bookingId)).revision,
+    handed.revision,
+    'the booking went on without its stock',
+  );
 });

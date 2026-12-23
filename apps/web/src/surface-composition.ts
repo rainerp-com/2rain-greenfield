@@ -132,6 +132,11 @@ import {
   WHEN_OFFSET,
   whenWords,
 } from './booking-task.js';
+import {
+  ownerExchangeNotes,
+  unitExchangeNote,
+  type ExchangeNote,
+} from './booking-exchanges.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import {
   admitsZero,
@@ -307,6 +312,9 @@ export interface CompositionData {
   selectedDatasetId: string | null;
   url: string;
   scope: string | null;
+  /** UNIT-EXCHANGE-1: the units of its exchanged bookings, or the exchanged
+   * bookings this unit was out on. */
+  exchanges?: readonly ExchangeNote[];
   /** Current-request advisory offers, never authority for a later invocation. */
   offeredActionIds: ReadonlySet<string>;
   /**
@@ -1174,6 +1182,42 @@ export async function loadSurfaceComposition(
       (v, request) => gateways.queryGateway.invoke(v, request),
       (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
     );
+  // UNIT-EXCHANGE-1: which units an exchanged booking had, and when; and on a
+  // unit's page, on which it was out. A read that fails shows nothing.
+  const invokeRead: SemanticQueryGateway['invoke'] = (v, request) =>
+    gateways.queryGateway.invoke(v, request);
+  const isText = (fieldId: string) =>
+    presentedField(view, fieldId)?.kind === 'textFieldType';
+  const exchanged =
+    data.bookings?.status === 'ready' ? data.bookings : undefined;
+  const exchangeNotes = [
+    ...(exchanged?.exchanged
+      ? await ownerExchangeNotes(
+          view,
+          exchanged.exchanged,
+          exchanged.zone,
+          scope,
+          invokeRead,
+          isText,
+        ).catch(() => [])
+      : []),
+    await unitExchangeNote(
+      view,
+      record.entityId,
+      record.recordId,
+      scope,
+      invokeRead,
+      isText,
+      Date.now(),
+      async (queryId) =>
+        (await gateways.queryGateway.previewEligibility(
+          view,
+          queryId,
+          scope,
+        )) === 'eligible',
+    ).catch(() => null),
+  ].filter((note) => note !== null);
+  if (exchangeNotes.length) data.exchanges = exchangeNotes;
   try {
     data.fields = await present(
       view,
@@ -2952,6 +2996,15 @@ export function renderCompositionMenu(
   return `${tasks.map((action) => actionLink(action, data, view)).join('')}${printLink}`;
 }
 
+/** "Tool was exchanged: Unit 1 from … to …, then Unit 2 since …." */
+function exchangeNoteHtml(note: ExchangeNote): string {
+  const uses = note.uses.map((use) => {
+    const name = h(use.title ?? 'one you cannot open');
+    return `${use.href ? `<a href="${h(use.href)}">${name}</a>` : name} ${h(use.when)}`;
+  });
+  return `<p class="composition-booking-notice" data-booking-exchanged>${h(note.lead)} ${uses.join(', then ')}.${note.after ? ` ${h(note.after)}` : ''}</p>`;
+}
+
 export function renderCompositionActions(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
@@ -2969,6 +3022,7 @@ export function renderCompositionActions(
       (notice) =>
         `<p role="status" class="composition-booking-notice" data-booking-notice="${h(notice.kind)}">${h(notice.sentence)}</p>`,
     )
+    .concat((data.exchanges ?? []).map(exchangeNoteHtml))
     .join('');
   if (presentation) {
     const returnTo = new URL(
@@ -5436,6 +5490,12 @@ async function submitTaskStage(
         (v, request) => gateways.queryGateway.invoke(v, request),
         (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
         Date.now(),
+        async (queryId) =>
+          (await gateways.queryGateway.previewEligibility(
+            view,
+            queryId,
+            current.data.scope,
+          )) === 'eligible',
       ).catch(() => ({
         refusal:
           'Whether the other one is free could not be read just now. Nothing was changed. Try again.',

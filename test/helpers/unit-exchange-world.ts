@@ -18,7 +18,7 @@ import {
   withAgentWorlds,
   type AgentWorld,
 } from '../agent/agent-world.js';
-import { withReceiptBooks } from './builder-stock-books.js';
+import { enrolBuilderBooks, withReceiptBooks } from './builder-stock-books.js';
 import { costedUnitStock } from './unit-stock-fixture.js';
 import {
   unitStockWorld,
@@ -69,8 +69,44 @@ export interface ExchangeWorld {
   ) => Promise<Booking>;
 }
 
+/** The company keeps its stock in the books, from before its first movement. */
+async function keepBooks(
+  admin: pg.Pool,
+  { take, back }: ReturnType<typeof exchangeRelease>,
+) {
+  const { rows } = await admin.query<{ t: string; e: string }>(
+    'SELECT tenant_id::text AS t,environment_id::text AS e FROM platform.active_release_pointers',
+  );
+  const { t, e } = rows[0]!;
+  const client = await admin.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+      [t, e],
+    );
+    await client.query(
+      'SELECT north_star_internal.ledger_provision_company($1)',
+      [COMPANY],
+    );
+    await client.query(
+      "SELECT north_star_internal.ledger_set_books_start($1,'2020-01-01')",
+      [COMPANY],
+    );
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+  const books = await enrolBuilderBooks(admin, [t, e, COMPANY], false);
+  await books.enable(take.operation.operationId);
+  await books.enable(back.operation.operationId);
+}
+
 /** Starts the world before the file's tests and closes it after them. */
-export function exchangeWorld(label: string) {
+export function exchangeWorld(
+  label: string,
+  options: { readonly books?: true } = {},
+) {
   const made = exchangeRelease();
   const w = { made } as { made: typeof made } & {
     -readonly [K in keyof ExchangeWorld]: ExchangeWorld[K];
@@ -84,6 +120,7 @@ export function exchangeWorld(label: string) {
         const admin = new pg.Pool({ connectionString: world.databaseUrl });
         try {
           const u = await unitStockWorld(world, admin);
+          if (options.books) await keepBooks(admin, made);
           const review: ExchangeWorld['review'] = (
             v,
             other,

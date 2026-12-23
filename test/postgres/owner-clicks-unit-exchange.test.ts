@@ -249,6 +249,31 @@ test('an owner alone exchanges a unit that broke down during a visit, and the vi
         assert.deepEqual(await netByRole(f), ledger);
         clock.mark('out, on screen');
 
+        // Both pages say which units the visit had, and when.
+        await open('First visit');
+        assert.match(
+          await o.text(),
+          new RegExp(
+            `Tool was exchanged: ${ONE} from [0-9: -]+ to [0-9: -]+, then ${TWO} since [0-9: -]+\\.`,
+            'u',
+          ),
+        );
+        for (const [unit, when] of [
+          [ONE, 'from [0-9: -]+ to [0-9: -]+'],
+          [TWO, 'since [0-9: -]+'],
+        ] as const) {
+          await o.sidebar('Tool');
+          await o.open(unit);
+          assert.match(
+            await o.text(),
+            new RegExp(
+              `Out on bookings that were exchanged: First visit ${when}\\.`,
+              'u',
+            ),
+          );
+        }
+        clock.mark('both pages');
+
         await open('First visit');
         await o.press('Return Tool');
         await o.press('Review Return Tool');

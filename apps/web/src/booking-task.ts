@@ -25,6 +25,7 @@ import {
   BookingOwnerLiveSchema,
   BookingIntervalValue,
   ResourceAvailabilityAnswer,
+  type BookingExchange,
   type LiveBooking,
   type ResourceAvailability,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
@@ -67,6 +68,8 @@ export type LiveBookings =
       readonly slots: ReadonlyMap<string, LiveBooking>;
       /** The unit's title under the person's own resource read, by booking. */
       readonly titles: ReadonlyMap<string, string>;
+      /** UNIT-EXCHANGE-1: its bookings that were exchanged, live or over. */
+      readonly exchanged?: readonly BookingExchange[];
     }
   | { readonly status: 'unavailable'; readonly cause: BookingReadCause };
 
@@ -253,7 +256,13 @@ export async function loadLiveBookings(
       ).catch(() => null);
       if (title) titles.set(booking.bookingId, title);
     }
-    return { status: 'ready', zone: answer.zone, slots: live, titles };
+    return {
+      status: 'ready',
+      zone: answer.zone,
+      slots: live,
+      titles,
+      ...(answer.exchanged && { exchanged: answer.exchanged }),
+    };
   } catch (error) {
     return { status: 'unavailable', cause: bookingReadCause(error) };
   }
@@ -279,7 +288,7 @@ async function resourceTitle(
 }
 
 /** A record's title under the person's own read: its name, else its first text. */
-async function recordTitle(
+export async function recordTitle(
   view: RequestRuntimeView,
   get: NonNullable<ReturnType<typeof registeredSemanticQueryFromPinnedView>>,
   resourceId: string,
@@ -554,6 +563,7 @@ export async function exchangeReview(
   invoke: Invoke,
   isText: (fieldId: string) => boolean,
   now: number,
+  mayRead: (queryId: string) => Promise<boolean>,
 ): Promise<
   { readonly lines: readonly string[] } | { readonly refusal: string } | null
 > {
@@ -594,6 +604,7 @@ export async function exchangeReview(
     from,
     end,
     invoke,
+    mayRead,
   });
   if (free !== null && free !== true) {
     const taken = free.segments?.find((s) => Number(s.remaining) <= 0);
@@ -634,7 +645,12 @@ async function freeFor(
   unit: string,
   recordId: string,
   scope: string | null,
-  ask: { readonly from: Date; readonly end: Date; readonly invoke: Invoke },
+  ask: {
+    readonly from: Date;
+    readonly end: Date;
+    readonly invoke: Invoke;
+    readonly mayRead: (queryId: string) => Promise<boolean>;
+  },
 ): Promise<
   | true
   | (ResourceAvailability & {
@@ -653,6 +669,7 @@ async function freeFor(
     ? registeredSemanticQueryFromPinnedView(view, String(raw.queryId))
     : undefined;
   if (!query || !('readModel' in query) || !query.readModel) return null;
+  if (!(await ask.mayRead(query.queryId))) return null;
   const hold = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).find((op) => {
