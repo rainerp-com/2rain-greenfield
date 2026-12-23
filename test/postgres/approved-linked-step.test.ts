@@ -422,7 +422,7 @@ test('O6: on the delivery page the person asks for the approval, reads the step,
   assert.match(ask.html, /<h1>Complete needs an approval<\/h1>/u, ask.html);
   assert.match(
     ask.html,
-    /The approval covers this too\. This will also move Visit O6 from Reserved to Out \(Send out\)/u,
+    /The approval also covers its linked step\. This will also move Visit O6 from Reserved to Out \(Send out\)/u,
   );
   assert.ok(!ask.html.includes('name="confirmationGrant"'));
   const asked = await press(hidden(ask.html));
