@@ -12,9 +12,10 @@ import {
   readDueAsk,
   type DuePageGateway,
 } from './due-again.js';
+import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
-  billedSharesPanel,
+  billedSharesTold,
   moveBillStopWarning,
   stoppedSources,
   type UnbilledLinesGateway,
@@ -15280,6 +15281,30 @@ function guideChanges(document: GuideDocument): string {
     body,
   );
 }
+
+/** EVERY-LINKED-1: what the bills of a record's lines charge so far. */
+export const billedSharesPanel = async (
+  ...asked: Parameters<typeof billedSharesTold>
+): Promise<string> =>
+  (await billedSharesTold(...asked))
+    .map((lines) => {
+      const body = !lines
+        ? '<p>Not shown to you.</p>'
+        : lines.length
+          ? `<ul>${lines
+              .map(
+                (line) =>
+                  `<li><strong>${escapeHtml(line.name)}</strong> ${billedSoFar(
+                    line,
+                  )
+                    .map((one) => `<p>${escapeHtml(one)}</p>`)
+                    .join('')}</li>`,
+              )
+              .join('')}</ul>`
+          : '<p>There is no line yet.</p>';
+      return `<section class="panel" aria-label="Billed so far"><h2>Billed so far</h2>${body}</section>`;
+    })
+    .join('');
 
 function guidePlaces(document: GuideDocument): string {
   if (!document.places.length)

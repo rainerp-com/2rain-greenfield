@@ -1,6 +1,4 @@
-import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { LineShares } from '../../../packages/postgres-provider/src/billed-shares-read.js';
-import { escapeHtml } from './html.js';
 import {
   BY_HAND,
   billButtonsOf,
@@ -415,56 +413,35 @@ export function stoppedSources(
 }
 
 /**
- * EVERY-LINKED-1: "billed so far" on the page of a record whose lines a button
- * bills in shares; empty for every other record.
+ * EVERY-LINKED-1: "billed so far" of a record whose lines a button bills in
+ * shares, once for each table of lines; null in the place of one that this
+ * person may not be told. Empty for every other record.
  */
-export async function billedSharesPanel(
+export async function billedSharesTold(
   view: RequestRuntimeView,
   gateway: UnbilledLinesGateway | undefined,
   record: Pick<SemanticRecordDto, 'entityId' | 'recordId'>,
   company: string,
-): Promise<string> {
-  const buttons = billButtonsOf(view, record.entityId).filter(
-    ({ target }) =>
-      target.kind === 'bill' &&
-      target.lines.kind === 'relation' &&
-      target.lines.share !== undefined,
-  );
-  const panels = new Map<string, string>();
-  for (const button of buttons) {
+): Promise<readonly (readonly LineShares[] | null)[]> {
+  const told = new Map<string, readonly LineShares[] | null>();
+  for (const button of billButtonsOf(view, record.entityId)) {
+    const { target } = button;
+    if (target.kind !== 'bill' || target.lines.kind !== 'relation') continue;
+    const { relationId, amountFieldId, share } = target.lines;
+    if (!share) continue;
     // Every bill of a line is told once, whichever button made it.
-    const of = (button.target as { lines: object }).lines as {
-      relationId: string;
-      amountFieldId: string;
-      share: { depositFieldId?: string };
-    };
-    const told = JSON.stringify([
-      of.relationId,
-      of.amountFieldId,
-      of.share.depositFieldId,
+    const key = JSON.stringify([
+      relationId,
+      amountFieldId,
+      share.depositFieldId,
     ]);
-    if (panels.has(told)) continue;
-    const lines = await gateway
-      ?.shares?.(view, company, button, record.recordId)
-      .catch(() => null);
-    const body = !lines
-      ? '<p>Not shown to you.</p>'
-      : lines.length
-        ? `<ul>${lines
-            .map(
-              (line) =>
-                `<li><strong>${escapeHtml(line.name)}</strong> ${billedSoFar(
-                  line,
-                )
-                  .map((one) => `<p>${escapeHtml(one)}</p>`)
-                  .join('')}</li>`,
-            )
-            .join('')}</ul>`
-        : '<p>There is no line yet.</p>';
-    panels.set(
-      told,
-      `<section class="panel" aria-label="Billed so far"><h2>Billed so far</h2>${body}</section>`,
-    );
+    if (!told.has(key))
+      told.set(
+        key,
+        (await gateway
+          ?.shares?.(view, company, button, record.recordId)
+          .catch(() => null)) ?? null,
+      );
   }
-  return [...panels.values()].join('');
+  return [...told.values()];
 }

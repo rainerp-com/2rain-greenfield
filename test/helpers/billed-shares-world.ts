@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { escapeIdentifier, type Pool } from 'pg';
 
 import type { startComposedApplication } from '../../apps/api/src/composition-root.js';
-import { billedSharesPanel } from '../../apps/web/src/bill-stage-words.js';
+import { billedSharesPanel } from '../../apps/web/src/surface-runtime.js';
 import { billButtonsOf } from '../../packages/runtime/src/bill-stages.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
