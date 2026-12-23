@@ -15,3 +15,6 @@ Waiting: BOOKING-EDGES-1 (round 6 brings itself onto 259), GREEN-TAG-1 (after it
 - FACTS-1 and GREEN-TAG-1: a large hand merge around `previewLinkedSteps`: keep their write transaction and warnings, and this packet's `withOwnApproval`; in `surface-runtime.ts` both the warning and the step's text.
 
 ## BOOKING-EDGES-1 with MERGE-RECORDS-1 (in 259): `require_record_archivable` must ask `record_holds` in both its places, for the held record AND the holder, only holds that still count; its reason goes at the END of the ranked list; any restatement starts from the merge's body, never from 0088.
+
+## BILL-LINES-STAGE-1 beside RETURN-CREDIT-1 with BILL-TAKEN-1: what merges silently wrong (review on origin/claude/review-BILL-LINES-STAGE-1)
+`covered.add(lineId)` must be `unitId`; `sources()` in `unbilled-lines-read.ts` must not take a taken button for clocked time; `billedNow` asks what came back; the ticked stages reach the taken button. After ONE-DOOR-1: run "Cancel and Bill lines at the same moment" again.
