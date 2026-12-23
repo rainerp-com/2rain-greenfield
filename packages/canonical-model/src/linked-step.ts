@@ -4,7 +4,6 @@ import slipRoute from './line-stock-route.json' with { type: 'json' };
 
 import {
   entryOfOutcome,
-  STEP_CATALOG,
   stepFamily,
   type StepActionKind,
   type StepFamily,
