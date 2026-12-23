@@ -17,18 +17,17 @@ import {
   DocumentEmailArguments,
   EMAIL_OUTCOMES,
   emailSaidDigest,
+  type DocumentEmailBinding,
   type DocumentEmailRecord,
   type EmailOutcome,
 } from '../../canonical-model/src/document-email.js';
 import { DOCUMENT_EMAIL_CAPABILITY } from '../../canonical-model/src/document-send.js';
-import { documentEmailOf } from '../../runtime/src/document-email-operations.js';
 import { mayReadAddressee } from '../../runtime/src/document-send-operations.js';
 import type { MailSender } from '../../runtime/src/mail-sender.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { documentPressFactory } from './document-send.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -50,6 +49,21 @@ const refuse = (reason: string): never => {
 export const DOCUMENT_EMAIL_FACTORY = documentPressFactory({
   capabilityId: DOCUMENT_EMAIL_CAPABILITY,
   entityOf: (definition) => definition.documentEmail?.entityId,
+  locate: {
+    applies: (definition) => !!definition.documentEmail?.statementSurfaceId,
+    async read(client, recordId) {
+      const { rows } = await client.query<{
+        company: string;
+        customer: string;
+      }>(
+        'SELECT company::text, customer::text FROM platform.document_email_statement($1)',
+        [recordId],
+      );
+      return (
+        rows[0] && { company: rows[0].company, readBackId: rows[0].customer }
+      );
+    },
+  },
   accepts: (_definition, said) =>
     DocumentEmailArguments.safeParse(said).success,
   confirmed: (input) => {
@@ -99,7 +113,7 @@ export const DOCUMENT_EMAIL_FACTORY = documentPressFactory({
 
 export type DocumentEmailReader = (
   view: RequestRuntimeView,
-  entityId: string,
+  email: Pick<DocumentEmailBinding, 'entityId' | 'counterpartyEntityId'>,
   companies: readonly string[],
   recordIds: readonly string[],
 ) => Promise<ReadonlyMap<string, readonly DocumentEmailRecord[]>>;
@@ -112,15 +126,10 @@ export function documentEmailReader(
   pool: Pool,
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
 ): DocumentEmailReader {
-  return async (view, entityId, companies, recordIds) => {
+  return async (view, email, companies, recordIds) => {
     const found = new Map<string, DocumentEmailRecord[]>();
     if (!recordIds.length) return found;
-    const email = documentEmailOf(
-      parsePinnedOperationCatalog(view.projections.operation.payload),
-      entityId,
-    )?.documentEmail;
-    const shown =
-      !!email && (await mayReadAddressee(view, queries, email, companies));
+    const shown = await mayReadAddressee(view, queries, email, companies);
     return withTrustedRequestRead(
       pool,
       trustedContextForRequestRuntimeView(view),
@@ -132,13 +141,14 @@ export function documentEmailReader(
           reason: string | null;
           approved_on: string;
           approved_by: string | null;
+          reminder: number | null;
           file_name: string;
           to_address: string;
           subject: string;
           words: string;
         }>(
           'SELECT * FROM platform.document_emails_of($1,$2::uuid[],$3::uuid[])',
-          [entityId, companies, recordIds],
+          [email.entityId, companies, recordIds],
         );
         for (const row of rows) {
           if (!isOutcome(row.outcome))
@@ -151,6 +161,7 @@ export function documentEmailReader(
             reason: row.reason,
             approvedOn: row.approved_on,
             approvedBy: row.approved_by,
+            reminder: row.reminder,
             fileName: row.file_name,
             said: shown
               ? { to: row.to_address, subject: row.subject, words: row.words }
@@ -161,6 +172,52 @@ export function documentEmailReader(
       },
     );
   };
+}
+
+/** An unpaid document that is due for a reminder; its ID and days only. */
+export interface DueReminder {
+  readonly recordId: string;
+  /** Which of the chosen days it is for, and how late it is now. */
+  readonly days: number;
+  readonly late: number;
+}
+export type DocumentReminderReader = (
+  view: RequestRuntimeView,
+  email: Pick<DocumentEmailBinding, 'operationId'>,
+  company: string,
+  most: number,
+) => Promise<{
+  readonly due: readonly DueReminder[];
+  readonly total: number;
+}>;
+
+/** The caller reads each document under the viewer's own rights. */
+export function documentReminderReader(pool: Pool): DocumentReminderReader {
+  return (view, email, company, most) =>
+    withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        const { rows } = await client.query<{
+          record_id: string;
+          days: number;
+          late: number;
+          total: string;
+        }>('SELECT * FROM platform.document_email_reminders($1,$2,$3)', [
+          email.operationId,
+          company,
+          most,
+        ]);
+        return {
+          due: rows.map(({ record_id, days, late }) => ({
+            recordId: record_id,
+            days,
+            late,
+          })),
+          total: Number(rows[0]?.total ?? 0),
+        };
+      },
+    );
 }
 
 type Next =

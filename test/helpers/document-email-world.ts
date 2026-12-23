@@ -73,6 +73,8 @@ export async function openEmailWorld(input: {
   readonly pool: Pool;
   readonly slug: string;
   readonly emails?: readonly unknown[];
+  /** Another application than the fixture's own. */
+  readonly application?: ReturnType<typeof openItemApplication>;
 }) {
   const { connection, pool } = input;
   const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
@@ -80,12 +82,14 @@ export async function openEmailWorld(input: {
     "ALTER DATABASE postgres SET north_star.isolated_document_demo = 'on'",
   );
   const options = {
-    compiledApplication: openItemApplication({
-      customize: [
-        ...emailTypes(),
-        ...(input.emails ?? [noteEmail(), creditEmail(), quoteEmail()]),
-      ],
-    }),
+    compiledApplication:
+      input.application ??
+      openItemApplication({
+        customize: [
+          ...emailTypes(),
+          ...(input.emails ?? [noteEmail(), creditEmail(), quoteEmail()]),
+        ],
+      }),
     databaseUrl,
     tenantSlug: input.slug,
     port: 0,
@@ -149,11 +153,12 @@ export async function openEmailWorld(input: {
     name = 'Visit',
     company: string = COMPANY,
     amount = '40',
+    more: Readonly<Record<string, string>> = {},
   ) => {
     const { recordId } = await invoke('custom_fee_note_create', {
       recordId: randomUUID(),
       legalEntityId: company,
-      values: { [note('name')]: name, [note('currency')]: 'CAD' },
+      values: { [note('name')]: name, [note('currency')]: 'CAD', ...more },
       relations: { [NOTE_ACCOUNT]: accountId },
     });
     const row = await invoke('custom_fee_note_lines_create', {
@@ -173,12 +178,14 @@ export async function openEmailWorld(input: {
     name?: string,
     company: string = COMPANY,
     amount = '40',
+    more: Readonly<Record<string, string>> = {},
   ) => {
     const { recordId, lines } = await draftNote(
       accountId,
       name,
       company,
       amount,
+      more,
     );
     await invoke('custom_fee_note_action_issue', {
       recordId,

@@ -475,6 +475,7 @@ test(
                   digest: form.digest,
                   earlier: 0,
                   standingSend: 0,
+                  reminder: null,
                   sender: NO_MAIL_SERVICE.id,
                 },
               };

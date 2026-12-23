@@ -370,6 +370,7 @@ export async function startComposedApplication(
         documentSends: runtime.documentSends,
         documentEmails: {
           read: runtime.documentEmails,
+          reminders: runtime.documentReminders,
           sender: NO_MAIL_SERVICE,
         },
         recordInvoiced: runtime.recordInvoiced,

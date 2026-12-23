@@ -3,6 +3,11 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import {
+  STATEMENT_ENTITY,
+  STATEMENT_ISSUED,
+  statementField,
+} from './customer-statement.js';
+import {
   EMAIL_SUBJECT_MAXIMUM,
   EMAIL_WORDS_MAXIMUM,
 } from './document-email-schema.js';
@@ -37,7 +42,9 @@ const canonicalId = z.string().min(5).max(180);
 export const DocumentEmailBindingSchema = z.strictObject({
   entityId: canonicalId,
   templateId: canonicalId,
-  customerRelationId: canonicalId,
+  customerRelationId: canonicalId.optional(),
+  /** A customer statement: the account page it is issued from. */
+  statementSurfaceId: canonicalId.optional(),
   addressFieldId: canonicalId.optional(),
   /** What people call that field. */
   addressLabel: z.string().optional(),
@@ -61,6 +68,17 @@ export const DocumentEmailBindingSchema = z.strictObject({
     due: canonicalId.optional(),
   }),
   currencyFieldId: canonicalId.nullable(),
+  reminders: z
+    .strictObject({
+      days: z.array(z.int()).min(1),
+      subject: z.string(),
+      words: z.string(),
+      dueDateFieldId: canonicalId,
+      balanceFieldId: canonicalId,
+      /** Issued and not fully paid. */
+      stateIds: z.array(canonicalId).min(1),
+    })
+    .optional(),
 });
 export type DocumentEmailBinding = z.infer<typeof DocumentEmailBindingSchema>;
 
@@ -141,8 +159,88 @@ export function bindDocumentEmails(
     };
     const type = label(entityId);
     const entity = entities.find((e) => e.entityId === entityId);
+    const pointer = rows(def, 'documentTemplatePointers').find(
+      (p) => p.templateId === email.templateId,
+    );
+    const template = rows(def, 'documentTemplateRevisions').find(
+      (r) =>
+        r.templateId === email.templateId &&
+        r.revisionId === pointer?.activeRevisionId,
+    );
+    const addressOf = (customer: string) => {
+      if (email.addressFieldId === undefined) return {};
+      const found = field(email.addressFieldId, customer);
+      if ((found?.fieldType as Row | undefined)?.kind !== 'textFieldType')
+        return no(
+          `The address is a text field of ${label(customer)}, never of the document.`,
+        );
+      return {
+        addressFieldId: email.addressFieldId,
+        addressLabel: String(found!.label),
+      };
+    };
+    const checkNames = (names: DocumentEmailBinding['names'], of: string) => {
+      for (const [what, text] of [
+        ['subject', email.subject],
+        ['words', email.words],
+        ['reminder’s subject', email.reminders?.subject ?? ''],
+        ['reminder’s words', email.reminders?.words ?? ''],
+      ] as const) {
+        const used = emailNamesIn(text);
+        if (used.unknown.length)
+          no(
+            `The ${what} may name ${Object.keys(EMAIL_NAMES)
+              .map((name) => `{${name}}`)
+              .join(', ')}, not {${used.unknown[0]!}}.`,
+          );
+        const missing = used.names.find(
+          (name) => name !== 'customer' && names[name] === undefined,
+        );
+        if (missing)
+          no(
+            `${of} does not say ${EMAIL_NAMES[missing]}, so the ${what} cannot name {${missing}}.`,
+          );
+      }
+    };
     if (seen.has(entityId)) return no(`${type} already says how it is sent.`);
     seen.add(entityId);
+    if (template?.documentKind === 'customerStatement') {
+      const surfaceId = String(
+        (template.statementSource as Row | undefined)?.accountSurfaceId,
+      );
+      const account = rows(def, 'surfaces').find(
+        (s) => active(s) && s.surfaceId === surfaceId,
+      )?.openItemAccount as Row | undefined;
+      if (!active(entity) || account?.counterpartyEntityId !== entityId)
+        return no('Choose the customers whose accounts the statement states.');
+      if (email.reminders)
+        return no('A reminder is about one document, not about a statement.');
+      if (email.customerRelationId !== undefined || email.final)
+        return no(
+          'A statement goes to the customer whose account it states, from whoever may issue it. Leave the link, the action and the stages out.',
+        );
+      const names = { number: statementField('identity') };
+      checkNames(names, 'A statement');
+      return {
+        entityId: STATEMENT_ENTITY,
+        templateId: email.templateId,
+        statementSurfaceId: surfaceId,
+        ...addressOf(entityId),
+        subject: email.subject,
+        words: email.words,
+        operationId: surfaceId.replace(
+          ':surface.',
+          ':operation.issue_statement_',
+        ),
+        counterpartyEntityId: entityId,
+        counterpartyNameFieldId: String(account.titleFieldId),
+        stateFieldId: statementField('state'),
+        stateIds: [STATEMENT_ISSUED],
+        issued: true,
+        names,
+        currencyFieldId: null,
+      };
+    }
     if (!active(entity) || entity.companyOwnership !== 'entityOwned')
       return no('Only a document that belongs to a company is sent by email.');
     const relation = rows(def, 'relations').find(
@@ -156,22 +254,7 @@ export function bindDocumentEmails(
     )
       return no(`Choose the link from ${type} to the customer it is for.`);
     const counterpartyEntityId = ref(relation.targetEntity);
-    if (
-      email.addressFieldId !== undefined &&
-      (field(email.addressFieldId, counterpartyEntityId)?.fieldType as Row)
-        ?.kind !== 'textFieldType'
-    )
-      return no(
-        `The address is a text field of ${label(counterpartyEntityId)}, never of the document.`,
-      );
-    const pointer = rows(def, 'documentTemplatePointers').find(
-      (p) => p.templateId === email.templateId,
-    );
-    const template = rows(def, 'documentTemplateRevisions').find(
-      (r) =>
-        r.templateId === email.templateId &&
-        r.revisionId === pointer?.activeRevisionId,
-    );
+    const address = addressOf(counterpartyEntityId);
     if (!template || template.entityId !== entityId)
       return no(
         `Choose a PDF layout of ${type} that is in use. The PDF is what the customer receives.`,
@@ -271,37 +354,19 @@ export function bindDocumentEmails(
       if (template.identityFieldId)
         names.number = String(template.identityFieldId);
     }
-    for (const [what, text] of [
-      ['subject', email.subject],
-      ['words', email.words],
-    ] as const) {
-      const used = emailNamesIn(text);
-      if (used.unknown.length)
-        return no(
-          `The ${what} may name ${Object.keys(EMAIL_NAMES)
-            .map((name) => `{${name}}`)
-            .join(', ')}, not {${used.unknown[0]!}}.`,
-        );
-      const missing = used.names.find(
-        (name) => name !== 'customer' && names[name] === undefined,
+    checkNames(names, type);
+    if (
+      email.reminders &&
+      (!item || item.side !== 'debit' || item.dueDateFieldId === undefined)
+    )
+      return no(
+        `Only a document a customer has to pay by a date gets reminders. ${type} is none, or says no date it is due.`,
       );
-      if (missing)
-        return no(
-          `${type} does not say ${EMAIL_NAMES[missing]}, so the ${what} cannot name {${missing}}.`,
-        );
-    }
     return {
       entityId,
       templateId: email.templateId,
       customerRelationId: email.customerRelationId,
-      ...(email.addressFieldId === undefined
-        ? {}
-        : {
-            addressFieldId: email.addressFieldId,
-            addressLabel: String(
-              field(email.addressFieldId, counterpartyEntityId)!.label,
-            ),
-          }),
+      ...address,
       subject: email.subject,
       words: email.words,
       ...gate,
@@ -310,6 +375,14 @@ export function bindDocumentEmails(
         sourceTitleFieldId(fields, counterpartyEntityId) ?? null,
       stateFieldId,
       names,
+      ...(email.reminders && {
+        reminders: {
+          ...email.reminders,
+          dueDateFieldId: String(item!.dueDateFieldId),
+          balanceFieldId: String(item!.balanceFieldId),
+          stateIds: gate.stateIds.slice(0, 2),
+        },
+      }),
     };
   });
 }
@@ -359,6 +432,13 @@ export const DocumentEmailArguments = z.strictObject({
   earlier: z.int().min(0).max(1_000_000),
   /** The send that stood on it then ("Mark as sent"); 0: none. */
   standingSend: z.int().min(0).max(1_000_000),
+  /** A reminder: which one, and what was still to pay when it was read. */
+  reminder: z
+    .strictObject({
+      days: z.int().min(1).max(365),
+      owed: z.string().regex(/^\d{1,18}(\.\d{1,18})?$/u),
+    })
+    .nullable(),
   /** Which sender the person was told of. */
   sender: z.string().regex(/^[a-zA-Z]{1,40}$/u),
 });
@@ -395,6 +475,9 @@ export const EMAIL_REASONS: Readonly<Record<string, string>> = Object.freeze({
     'It was approved while another mail service, or none, was set up. Send it again if it should go now.',
   markedSent:
     'Somebody recorded that it was sent another way after this was approved.',
+  amountChanged:
+    'What is still to pay changed first, by a payment, a credit or a void.',
+  statementReplaced: 'A corrected statement was issued first.',
   documentStage: 'The document was voided or moved to another stage first.',
   documentArchived: 'The document was archived first.',
   documentChanged: 'The document changed first.',
@@ -414,6 +497,8 @@ export interface DocumentEmailRecord {
   /** The company's own day, or the UTC day and then it says so. */
   readonly approvedOn: string;
   readonly approvedBy: string | null;
+  /** Days after it was due; null: an ordinary email. */
+  readonly reminder: number | null;
   readonly fileName: string;
   /** Null: not for this person, who may not see the document's customer. */
   readonly said: {
@@ -442,6 +527,8 @@ export const DOCUMENT_EMAIL_REFUSALS: Readonly<Record<string, string>> =
       'The customer’s email address changed after you opened this page. Start again and read it once more.',
     'openItem.emailEarlier':
       'Another email of this document was approved, or it was marked as sent, after you opened this page. Open the document to see it before you send again.',
+    'openItem.emailReminder':
+      'This reminder is no longer due: the document was paid, reminded or changed. Open the list again.',
     'openItem.emailWaiting':
       'An email of this document is still on its way. Open the document to see what becomes of it before you send another.',
     'openItem.emailPerson':

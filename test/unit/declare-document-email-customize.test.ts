@@ -279,6 +279,7 @@ test('one address, one subject line, and values that are not read as names', () 
     digest: 'a'.repeat(64),
     earlier: 0,
     standingSend: 0,
+    reminder: null,
     sender: 'noMailService',
   };
   assert.ok(DocumentEmailArguments.safeParse(said).success);

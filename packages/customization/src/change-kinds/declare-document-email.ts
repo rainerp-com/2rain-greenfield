@@ -36,6 +36,13 @@ export const DocumentEmailPatch = z.strictObject({
   stages: z.array(draftId).max(32).optional(),
   subject: oneLine(EMAIL_SUBJECT_MAXIMUM).optional(),
   words: plainWords(EMAIL_WORDS_MAXIMUM).optional(),
+  /** Days after the due date, written as text: "7, 14, 30". */
+  remindDays: z
+    .string()
+    .regex(/^\d{1,3}(\s*,\s*\d{1,3}){0,5}$/u)
+    .optional(),
+  remindSubject: oneLine(EMAIL_SUBJECT_MAXIMUM).optional(),
+  remindWords: plainWords(EMAIL_WORDS_MAXIMUM).optional(),
 });
 
 const names = Object.entries(EMAIL_NAMES)
@@ -54,7 +61,7 @@ export const documentEmailKind = defineChangeKind({
     code: 'CUSTOMIZE_DOCUMENT_EMAIL_INVALID',
     repairable: false,
     rules: [
-      'A document sent by email is a record type you built that belongs to a company, has stages, a link to its customer and a PDF layout in use. A type with an Issue is sent by whoever may issue it; any other type names the action that makes it final and the stages it may be sent in, never a new or a cancelled one. The address is a text field of the customer, never of the document.',
+      'A document sent by email is a record type you built that belongs to a company, has stages, a link to its customer and a PDF layout in use, or a customer statement with a layout in use. A type with an Issue is sent by whoever may issue it; any other type names the action that makes it final and the stages it may be sent in, never a new or a cancelled one. The address is a text field of the customer, never of the document.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -62,7 +69,7 @@ export const documentEmailKind = defineChangeKind({
   apply: applyDocumentEmail,
   drafter: {
     input: DocumentEmailPatch,
-    guidance: `Use declareDocumentEmail when people want to send a document (an invoice, a credit note, a quote) to its customer by email from the app. It adds "Send by email" to that record type: a person reads the address, subject, words and attached PDF, may change them, and says yes; nothing is ever sent without that yes and nothing is sent on its own. \`template\` is the PDF layout that is attached; add one with draftDocumentTemplate first when the type has none. \`customer\` is the document's link to the customer. \`address\` is the text field of that customer that holds its email address; add such a field to the customer first when there is none, or leave it out and the person types the address each time. \`subject\` and \`words\` are what each email starts with: ${names}. Leave \`finalAction\` and \`stages\` out for a type with an Issue; for any other type \`finalAction\` is the action that makes it final and \`stages\` are the stages it may be sent in. Declaring it again changes it; \`remove: "yes"\` takes it off. Publishing adds no permissions.`,
+    guidance: `Use declareDocumentEmail when people want to send a document (an invoice, a credit note, a quote) to its customer by email from the app. It adds "Send by email" to that record type: a person reads the address, subject, words and attached PDF, may change them, and says yes; nothing is ever sent without that yes and nothing is sent on its own. \`template\` is the PDF layout that is attached; add one with draftDocumentTemplate first when the type has none. \`customer\` is the document's link to the customer. \`address\` is the text field of that customer that holds its email address; add such a field to the customer first when there is none, or leave it out and the person types the address each time. \`subject\` and \`words\` are what each email starts with: ${names}. Leave \`finalAction\` and \`stages\` out for a type with an Issue; for any other type \`finalAction\` is the action that makes it final and \`stages\` are the stages it may be sent in. For customer statements \`entity\` is the customer type, \`template\` the statement layout, and \`customer\`, \`finalAction\` and \`stages\` are left out. For reminders of unpaid invoices give \`remindDays\` (days after the due date, written as text such as "7, 14, 30") with \`remindSubject\` and \`remindWords\`: the documents that are due for one are listed, and a person reads and approves each; none goes by itself. Declaring it again changes it; \`remove: "yes"\` takes it off. Publishing adds no permissions.`,
     examples: [
       {
         kind: 'declareDocumentEmail',
@@ -119,6 +126,25 @@ export const documentEmailKind = defineChangeKind({
       {
         name: 'words',
         label: `The words start as (${names})`,
+        control: 'textarea',
+        maxLength: EMAIL_WORDS_MAXIMUM,
+      },
+      {
+        name: 'remindDays',
+        label:
+          'List unpaid ones for a reminder this many days after they were due (for example 7, 14, 30)',
+        control: 'text',
+        maxLength: 40,
+      },
+      {
+        name: 'remindSubject',
+        label: 'The subject of a reminder starts as',
+        control: 'text',
+        maxLength: EMAIL_SUBJECT_MAXIMUM,
+      },
+      {
+        name: 'remindWords',
+        label: 'The words of a reminder start as',
         control: 'textarea',
         maxLength: EMAIL_WORDS_MAXIMUM,
       },

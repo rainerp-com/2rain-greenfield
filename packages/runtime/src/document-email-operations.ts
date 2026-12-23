@@ -12,6 +12,7 @@ import {
   type DocumentEmailBinding,
 } from '../../canonical-model/src/document-email.js';
 import { DOCUMENT_EMAIL_CAPABILITY } from '../../canonical-model/src/document-send.js';
+import { statementIssuePermission } from '../../canonical-model/src/customer-statement.js';
 import type {
   RegisteredCapabilityOperationDefinition,
   RegisteredOperationDefinition,
@@ -20,6 +21,15 @@ import type {
 export type DocumentEmailOperation = RegisteredCapabilityOperationDefinition & {
   readonly documentEmail: DocumentEmailBinding;
 };
+
+const STATEMENT_INPUT: RegisteredCapabilityOperationDefinition['inputContract'] =
+  Object.freeze({
+    schemaVersion: 'northstar.module-input-contract/v1',
+    closedArgumentKeys: [],
+    fields: [],
+    relationInputs: [],
+    writableFieldIds: [],
+  });
 
 export function documentEmailOperations(
   declared: unknown,
@@ -31,9 +41,26 @@ export function documentEmailOperations(
       const gate = operations.find(
         (operation) => operation.operationId === documentEmail.operationId,
       );
-      if (gate?.lifecycle !== 'active' || !gate.inputContract)
+      const { statementSurfaceId, counterpartyEntityId } = documentEmail;
+      const { permissionId, readBackQueryId, inputContract, excludedRoleKeys } =
+        statementSurfaceId
+          ? {
+              // Issuing a statement is no operation of the catalog: its own
+              // permission (0124) is asked, on the account page's customer.
+              permissionId: statementIssuePermission(statementSurfaceId),
+              readBackQueryId: `${counterpartyEntityId.replace(':entity.', ':query.')}_get`,
+              inputContract: STATEMENT_INPUT,
+              excludedRoleKeys: undefined,
+            }
+          : (gate ?? {});
+      if (
+        (!statementSurfaceId && gate?.lifecycle !== 'active') ||
+        !inputContract ||
+        !permissionId ||
+        !readBackQueryId
+      )
         throw new Error('the action a document email relies on is missing');
-      const { schemaVersion } = gate.effect;
+      const schemaVersion = gate?.effect.schemaVersion ?? 'v6';
       return Object.freeze({
         confirmation: 'humanRequired',
         documentEmail: Object.freeze(documentEmail),
@@ -46,11 +73,9 @@ export function documentEmailOperations(
           kind: 'registeredCapabilityEffect',
           schemaVersion,
         }),
-        ...(gate.excludedRoleKeys
-          ? { excludedRoleKeys: gate.excludedRoleKeys }
-          : {}),
+        ...(excludedRoleKeys ? { excludedRoleKeys } : {}),
         inputContract: Object.freeze({
-          ...gate.inputContract,
+          ...inputContract,
           closedArgumentKeys: Object.freeze([
             'arguments',
             'expectedRevision',
@@ -59,14 +84,14 @@ export function documentEmailOperations(
         }),
         label: DOCUMENT_EMAIL_LABEL,
         lifecycle: 'active',
-        operationId: gate.operationId + DOCUMENT_EMAIL_SUFFIX,
-        permissionId: gate.permissionId,
+        operationId: documentEmail.operationId + DOCUMENT_EMAIL_SUFFIX,
+        permissionId,
         precondition: Object.freeze({
           kind: 'booleanPredicate',
           schemaVersion,
           value: true,
         }),
-        readBackQueryId: gate.readBackQueryId,
+        readBackQueryId,
         tier: 'o1',
       } satisfies DocumentEmailOperation);
     });
@@ -81,6 +106,20 @@ export function documentEmailOf(
     if (
       'documentEmail' in operation &&
       operation.documentEmail?.entityId === entityId
+    )
+      return operation as DocumentEmailOperation;
+  return null;
+}
+
+/** "Send by email" of the statements issued from an account page, or null. */
+export function statementEmailOf(
+  operations: readonly RegisteredOperationDefinition[],
+  surfaceId: string,
+): DocumentEmailOperation | null {
+  for (const operation of operations)
+    if (
+      'documentEmail' in operation &&
+      operation.documentEmail?.statementSurfaceId === surfaceId
     )
       return operation as DocumentEmailOperation;
   return null;

@@ -60,7 +60,10 @@ test(
             const { recordId } = await w.invoke('custom_quote_create', {
               recordId: randomUUID(),
               legalEntityId: COMPANY,
-              values: { [field('quote_name')]: name },
+              values: {
+                [field('quote_name')]: name,
+                [field('quote_notes')]: 'Two weeks',
+              },
               relations: { [EMAIL.quoteClient]: client },
             });
             const row = await w.invoke('custom_quote_lines_create', {
@@ -173,11 +176,11 @@ test(
                 (await w.page(customizePage)).html,
                 'value="declareDocumentEmail"',
               );
-              const offer = /<option value="(\d+)">Quote<\/option>/u.exec(
+              const choice = /<option value="(\d+)">Quote<\/option>/u.exec(
                 chooser,
               )?.[1];
-              assert.ok(offer, `the quote is not offered: ${chooser}`);
-              const formPath = `/?customize&changeKind=declareDocumentEmail&offer=${offer}`;
+              assert.ok(choice, `the quote is not offered: ${chooser}`);
+              const formPath = `/?customize&changeKind=declareDocumentEmail&offer=${choice}`;
               const form = formWith(
                 (await w.page(formPath)).html,
                 'Draft change',

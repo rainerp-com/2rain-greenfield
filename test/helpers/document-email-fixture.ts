@@ -18,6 +18,8 @@ export const ACCOUNT_EMAIL = `${NS}:field.custom_account_email`;
 export const NOTE_PDF = `${NS}:template.custom_fee_note_pdf`;
 export const CREDIT_PDF = `${NS}:template.custom_credit_note_pdf`;
 
+/** The fee note's own part of it, for another application with that type. */
+export const noteEmailTypes = () => emailTypes().slice(0, 2);
 export const emailTypes = () => [
   {
     kind: 'addField',

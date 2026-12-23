@@ -40,6 +40,51 @@ export function documentEmailOffers(def: Row): DocumentEmailOffer[] {
   const declared = new Set(documentEmailsOf(def).map((e) => e.entityId));
   const type = (id: string) =>
     String(rows(def, 'entities').find((e) => e.entityId === id)?.label ?? id);
+  const texts = (entityId: string) =>
+    rows(def, 'fields')
+      .filter(
+        (f) =>
+          active(f) &&
+          ref(f.entity) === entityId &&
+          (f.fieldType as Row).kind === 'textFieldType',
+      )
+      .map((f) => ({
+        value: String(f.fieldId),
+        label: `${type(entityId)}: ${String(f.label)}`,
+      }));
+  const inUse = rows(def, 'documentTemplatePointers').flatMap((p) =>
+    rows(def, 'documentTemplateRevisions').filter(
+      (r) =>
+        r.templateId === p.templateId && r.revisionId === p.activeRevisionId,
+    ),
+  );
+  // One offer for each type of customer whose account a statement layout states.
+  const statements = new Map<string, EmailChoice[]>();
+  for (const layout of inUse) {
+    const surfaceId = (layout.statementSource as Row | undefined)
+      ?.accountSurfaceId;
+    const account = rows(def, 'surfaces').find(
+      (s) => active(s) && surfaceId && s.surfaceId === surfaceId,
+    )?.openItemAccount as Row | undefined;
+    if (!account) continue;
+    const customer = String(account.counterpartyEntityId);
+    statements.set(customer, [
+      ...(statements.get(customer) ?? []),
+      { value: String(layout.templateId), label: String(layout.label) },
+    ]);
+  }
+  const statementOffers = [...statements].map(
+    ([entityId, templates]): DocumentEmailOffer => ({
+      entityId,
+      label: `Customer statement of ${type(entityId)}`,
+      templates,
+      customers: [],
+      addresses: texts(entityId),
+      actions: [],
+      stages: [],
+      declared: declared.has(entityId),
+    }),
+  );
   return rows(def, 'entities')
     .filter(
       (e) =>
@@ -47,18 +92,11 @@ export function documentEmailOffers(def: Row): DocumentEmailOffer[] {
         isTenantId(String(e.entityId)) &&
         e.companyOwnership === 'entityOwned',
     )
-    .flatMap((entity) => {
+    .flatMap((entity): DocumentEmailOffer[] => {
       const entityId = String(entity.entityId);
-      const templates = rows(def, 'documentTemplatePointers').flatMap((p) => {
-        const revision = rows(def, 'documentTemplateRevisions').find(
-          (r) =>
-            r.templateId === p.templateId &&
-            r.revisionId === p.activeRevisionId,
-        );
-        return revision?.entityId === entityId
-          ? [{ value: String(p.templateId), label: String(revision.label) }]
-          : [];
-      });
+      const templates = inUse
+        .filter((r) => r.entityId === entityId)
+        .map((r) => ({ value: String(r.templateId), label: String(r.label) }));
       const machine = rows(def, 'stateMachines').find(
         (m) => active(m) && ref(m.entity) === entityId,
       );
@@ -89,19 +127,7 @@ export function documentEmailOffers(def: Row): DocumentEmailOffer[] {
             value: String(r.relationId),
             label: labels(String(r.relationId)),
           })),
-          addresses: targets.flatMap((target) =>
-            rows(def, 'fields')
-              .filter(
-                (f) =>
-                  active(f) &&
-                  ref(f.entity) === target &&
-                  (f.fieldType as Row).kind === 'textFieldType',
-              )
-              .map((f) => ({
-                value: String(f.fieldId),
-                label: `${type(target)}: ${String(f.label)}`,
-              })),
-          ),
+          addresses: targets.flatMap(texts),
           actions: item
             ? []
             : rows(def, 'operations').flatMap((o) => {
@@ -135,6 +161,7 @@ export function documentEmailOffers(def: Row): DocumentEmailOffer[] {
         },
       ];
     })
+    .concat(statementOffers)
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
@@ -157,10 +184,16 @@ export function documentEmailChangeSentences(from: Row, to: Row): string[] {
   const labels = relationLabels(to);
   const out: string[] = [];
   for (const email of bound(to)) {
-    const old = before.find((e) => e.entityId === email.entityId);
-    const now = after.find((e) => e.entityId === email.entityId);
+    const { statementSurfaceId } = email;
+    const declaredOn = statementSurfaceId
+      ? email.counterpartyEntityId
+      : email.entityId;
+    const old = before.find((e) => e.entityId === declaredOn);
+    const now = after.find((e) => e.entityId === declaredOn);
     if (old && JSON.stringify(old) === JSON.stringify(now)) continue;
-    const type = name(to, 'entities', 'entityId', email.entityId);
+    const type = statementSurfaceId
+      ? `the customer statement of ${name(to, 'entities', 'entityId', declaredOn)}`
+      : name(to, 'entities', 'entityId', email.entityId);
     const machine = rows(to, 'stateMachines').find(
       (m) => active(m) && ref(m.entity) === email.entityId,
     );
@@ -184,13 +217,18 @@ export function documentEmailChangeSentences(from: Row, to: Row): string[] {
         ),
     );
     out.push(
-      `${old ? 'Changes' : 'Adds'} “Send by email” on ${type}: the PDF “${String(layout?.label ?? email.templateId)}” leaves the company by email, to the ${labels(email.customerRelationId)} of the document. ${
+      `${old ? 'Changes' : 'Adds'} “Send by email” on ${type}: the PDF “${String(layout?.label ?? email.templateId)}” leaves the company by email, to ${email.customerRelationId ? `the ${labels(email.customerRelationId)} of the document` : 'the customer whose account it states'}. ${
         email.addressFieldId
           ? `The address comes from “${name(to, 'fields', 'fieldId', email.addressFieldId)}” of the ${name(to, 'entities', 'entityId', email.counterpartyEntityId)}, and the person may type another.`
           : 'The person types the address each time.'
       }`,
-      `Whoever may ${email.issued ? 'issue it' : `do “${String(move?.label ?? email.operationId)}”`} may send it, while it is ${email.stateIds.map(state).join(' or ')}. A person reads the address, the subject, the words and the PDF and says yes to each email. Nothing is sent without that yes.`,
+      `Whoever may ${email.issued ? 'issue it' : `do “${String(move?.label ?? email.operationId)}”`} may send it, ${statementSurfaceId ? 'until a corrected edition is issued' : `while it is ${email.stateIds.map(state).join(' or ')}`}. A person reads the address, the subject, the words and the PDF and says yes to each email. Nothing is sent without that yes.`,
       `Each email starts with the subject “${email.subject}” and these words: “${email.words}”`,
+      ...(email.reminders
+        ? [
+            `Unpaid ones are listed for a reminder ${email.reminders.days.join(', ')} days after they were due. A person reads and approves each reminder; none goes by itself. It starts with the subject “${email.reminders.subject}” and these words: “${email.reminders.words}”`,
+          ]
+        : []),
     );
   }
   for (const email of before)

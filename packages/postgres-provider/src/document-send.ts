@@ -88,6 +88,17 @@ export interface DocumentPress {
   readonly capabilityId: string;
   /** The document type this operation is for; undefined: not this press. */
   readonly entityOf: (definition: Definition) => string | undefined;
+  /** For a document that is no record of a declared type: its stored company,
+   * and the record that is read back. */
+  readonly locate?: {
+    readonly applies: (definition: Definition) => boolean;
+    readonly read: (
+      client: PoolClient,
+      recordId: string,
+    ) => Promise<
+      { readonly company: string; readonly readBackId: string } | undefined
+    >;
+  };
   readonly accepts: (definition: Definition, said: unknown) => boolean;
   /** What the confirmation keeps for good: the input, or less than it. */
   readonly confirmed: (input: unknown) => unknown;
@@ -147,8 +158,6 @@ class DocumentPressExecutor implements RegisteredCapabilityOperationExecutor {
     if (
       !entityId ||
       request.readBackDefinition.queryType !== 'get' ||
-      request.readBackDefinition.sourceEntityId !== entityId ||
-      scope?.cardinality !== 'exactlyOne' ||
       !object(input) ||
       Object.keys(input).some(
         (key) => !['recordId', 'expectedRevision', 'arguments'].includes(key),
@@ -161,30 +170,34 @@ class DocumentPressExecutor implements RegisteredCapabilityOperationExecutor {
     )
       return refused();
     const recordId = input.recordId;
-    const entity = this.#storage.entity(entityId);
     // The company is the document's stored one, never an input: a person of
     // one company naming another's document is decided for the document's.
-    const company = await withTrustedRequestTransaction(
+    const { locate } = this.press;
+    const elsewhere = locate?.applies(request.definition) ?? false;
+    if (
+      !elsewhere &&
+      (request.readBackDefinition.sourceEntityId !== entityId ||
+        scope?.cardinality !== 'exactlyOne')
+    )
+      return refused();
+    const found = await withTrustedRequestTransaction(
       this.context.pool,
       request.context,
-      (client) =>
-        withModuleRuntimeRole(
-          client,
-          async () =>
-            (
-              await client.query<{ company: string }>(
-                `SELECT ${this.#storage.company(entity)}::text AS company FROM ${this.#storage.table(entity)}
-                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL`,
-                [
-                  request.context.tenantId,
-                  request.context.environmentId,
-                  recordId,
-                ],
-              )
-            ).rows[0]?.company,
-        ),
+      async (client) => {
+        if (elsewhere) return locate!.read(client, recordId);
+        const entity = this.#storage.entity(entityId);
+        const { rows } = await withModuleRuntimeRole(client, () =>
+          client.query<{ company: string }>(
+            `SELECT ${this.#storage.company(entity)}::text AS company FROM ${this.#storage.table(entity)}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL`,
+            [request.context.tenantId, request.context.environmentId, recordId],
+          ),
+        );
+        return rows[0] && { company: rows[0].company, readBackId: recordId };
+      },
     );
-    if (!company) return refused('openItem.recordMissing');
+    if (!found) return refused('openItem.recordMissing');
+    const { company } = found;
     await this.press.admit?.(
       this.context,
       request.view,
@@ -195,8 +208,11 @@ class DocumentPressExecutor implements RegisteredCapabilityOperationExecutor {
       decisionInput: Object.freeze({ legalEntityId: company }),
       legalEntityReadScopeIds: Object.freeze([company]),
       readBackArguments: Object.freeze({
-        [scope.operand.parameterId]: company,
-        recordId,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company],
+        }),
+        recordId: found.readBackId,
       }),
     });
     this.#prepared.set(authorization, {

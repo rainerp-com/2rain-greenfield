@@ -196,6 +196,8 @@ export interface ListSending {
   /** Issued documents of the company not marked as sent; null: not counted. */
   readonly notSent: number | null;
   readonly active: boolean;
+  /** SEND-MAIL-1: where the reminders are, on a type that has them. */
+  readonly reminders?: { readonly href: string; readonly count: number | null };
   /** The document's state field: the column follows it, where it is shown. */
   readonly after: string;
 }
@@ -302,7 +304,10 @@ export function renderSendingFilter(
   href: (change: Partial<DeclaredListState>) => string,
 ): string {
   if (!sending) return '';
+  const reminders = sending.reminders
+    ? `<p><a class="secondary-action" data-reminders href="${escapeHtml(sending.reminders.href)}">Reminders to send${sending.reminders.count === null ? '' : ` (${String(sending.reminders.count)})`}</a></p>`
+    : '';
   if (sending.active)
     return `<p data-list-sending="notSent"><strong>Issued, not sent${sending.notSent === null ? '' : ` (${String(sending.notSent)})`}</strong> <a href="${escapeHtml(href({ page: 1, sending: undefined }))}">Show all</a></p>`;
-  return `<p data-list-sending="all"><a class="secondary-action" href="${escapeHtml(href(NOT_SENT_STATE))}">Issued, not sent${sending.notSent === null ? '' : ` (${String(sending.notSent)})`}</a></p>`;
+  return `<p data-list-sending="all"><a class="secondary-action" href="${escapeHtml(href(NOT_SENT_STATE))}">Issued, not sent${sending.notSent === null ? '' : ` (${String(sending.notSent)})`}</a></p>${reminders}`;
 }
