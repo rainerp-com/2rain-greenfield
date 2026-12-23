@@ -395,3 +395,11 @@ Push the fix ALONE first as `fix(RETURN-CREDIT-1): review round 5 part 1 done`; 
 4. Red runs of: `invoice-words-stage-before-change`, `-corrected-still-drafted`, `-line-named-to-readers-only`, the re-pointed `bls-refusal-reason-hidden`, `taken-line-total-listed`, `s3b-issue-fence`, and the eleven your record lists as not run since round 2.
 5. Gates on the joined tree, named in the record; the follow-up "two bookings on one hire, the first cancelled after the draft, same quantity: words about it stay" listed; Status BUILT.
 Do NOT merge packet/BATCH-261. Push often. Last commit `fix(INVOICE-WORDS-1): review round 4 done`.
+
+## STEPS-1 ROUND 2 (ACCEPT at 86de5b79c; review: reviews/STEPS-1.md on origin/claude/review-STEPS-1). Small things, before batch 262 takes it
+1. A list that moves an order line and then the order, where the order stores a total counted by the lines' stage, offers a yes that can never be given ("changed; check and confirm again"). Compare all reviewed revisions ONCE, right after the locks, before the first step writes; what this press itself changes is no change by somebody else. Red first on PostgreSQL; a real change by another person between review and press is still refused, with its control. STEPS-2 needs this too ("set a field on the job, then move the job").
+2. "Finish the job, then bill its lines" may then finish: allow it if point 1 makes it true, with a test; otherwise its sentence names a way out. The two other sentences without a way out get one.
+3. The "this press was done before" check in `step-draft.ts` asks for the action and the person too; a test.
+4. The review stores the unit after an exchange as the target of its lock, if you can see it from this base; otherwise write it down for 262.
+5. The record at most 80 lines: the `step-edges` runs, claim 5 limited to lists with a draft or the clock, the refusals judge recorded changes too and may only be loosened once live.
+Stay on your base. Last commit `fix(STEPS-1): review round 2 done`.
