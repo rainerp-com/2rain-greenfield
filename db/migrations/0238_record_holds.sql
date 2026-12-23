@@ -83,12 +83,12 @@ REVOKE ALL ON FUNCTION north_star_internal.record_hold_counts(platform.record_ho
 -- The one writer. `took`: the record `link` names, read here from the holder's own row
 -- and locked, is the holder's from this move on. `letGo`: no longer (`link` null: none
 -- of its links; a cancelled or archived record). `moved`: the holder made a move that
--- changes nothing, and what it has it still has. `exchanged`: the holder's `booking`
--- changed the record it has out for `unit` at the instant `at`. The link stays as it
+-- changes nothing, and what it has it still has. `exchanged`: the holder's
+-- booking changed the record it has out for `other_unit` at `at_instant`. The link stays as it
 -- was signed, so the caller names them; they are taken only as the booking's own last
 -- event says them, and from nobody but a holder that has the record that came back.
 CREATE FUNCTION platform.record_hold_write(r uuid, what text, holder_type text, holder uuid, link text, move text,
-  booking uuid DEFAULT NULL, unit uuid DEFAULT NULL, at timestamptz DEFAULT NULL)
+  by_booking uuid DEFAULT NULL, other_unit uuid DEFAULT NULL, at_instant timestamptz DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
@@ -100,8 +100,8 @@ DECLARE
     THEN RAISE EXCEPTION 'recordHold.outsideWrite'; END IF;
   IF what NOT IN ('took', 'letGo', 'moved', 'exchanged') OR holder IS NULL OR move IS NULL
     OR (what IN ('took', 'exchanged') AND link IS NULL)
-    OR (what = 'exchanged') IS DISTINCT FROM (num_nonnulls(booking, unit, at) = 3)
-    OR (what <> 'exchanged' AND num_nonnulls(booking, unit, at) > 0)
+    OR (what = 'exchanged') IS DISTINCT FROM (num_nonnulls(by_booking, other_unit, at_instant) = 3)
+    OR (what <> 'exchanged' AND num_nonnulls(by_booking, other_unit, at_instant) > 0)
     THEN RAISE EXCEPTION 'recordHold.unavailable'; END IF;
   IF what = 'moved' THEN
     -- One that missed an earlier move is not brought back to life by this one.
@@ -124,17 +124,17 @@ DECLARE
     EXECUTE format('SELECT %I FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',
       relation->'relationColumn'->>'physicalName', spec->>'physicalTableName') INTO held USING t, e, holder;
     IF what = 'exchanged' THEN
-      held := unit;
+      held := other_unit;
       IF NOT EXISTS (SELECT FROM platform.booking_history b
           JOIN platform.booking_commitments f ON (f.tenant_id, f.environment_id, f.booking_id, f.revision) = (b.tenant_id, b.environment_id, b.booking_id, b.revision)
           JOIN platform.booking_owner_cursors o ON (o.tenant_id, o.environment_id, o.owner_key) = (f.tenant_id, f.environment_id, f.owner_key)
           JOIN platform.booking_resources was ON was.resource_key = (b.before_fact->>'resource_key')::uuid
           JOIN platform.booking_resources now ON now.resource_key = f.resource_key
           JOIN platform.record_holds u ON (u.tenant_id, u.environment_id, u.holder_id, u.held_entity, u.held_id) = (t, e, holder, was.entity_id, was.record_id)
-          WHERE (b.tenant_id, b.environment_id, b.booking_id, b.effective_at) = (t, e, booking, at)
+          WHERE (b.tenant_id, b.environment_id, b.booking_id, b.effective_at) = (t, e, by_booking, at_instant)
             AND b.before_fact->>'state' = 'inUse' AND f.state = 'inUse' AND was.resource_key <> now.resource_key
             AND (o.entity_id, o.record_id) = (holder_type, holder)
-            AND (now.entity_id, now.record_id) = (relation->>'targetEntityId', unit)
+            AND (now.entity_id, now.record_id) = (relation->>'targetEntityId', other_unit)
             AND u.relation_id = link AND u.let_go_at IS NULL)
         THEN RAISE EXCEPTION 'recordHold.noExchange'; END IF; END IF;
     IF held IS NULL OR company IS NULL
@@ -149,13 +149,13 @@ DECLARE
     IF spec IS NOT NULL THEN
       EXECUTE format('SELECT 1 FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR UPDATE',
         spec->>'physicalTableName') USING t, e, h.held_id; END IF;
-    UPDATE platform.record_holds u SET let_go_by = move, let_go_at = coalesce(at, statement_timestamp())
+    UPDATE platform.record_holds u SET let_go_by = move, let_go_at = coalesce(at_instant, statement_timestamp())
       WHERE (u.tenant_id, u.environment_id, u.company_id, u.hold_id) = (t, e, h.company_id, h.hold_id); END LOOP;
   IF what IN ('took', 'exchanged') THEN
     INSERT INTO platform.record_holds (tenant_id, environment_id, company_id, holder_entity, holder_id, relation_id,
         held_entity, held_id, booking_id, taken_by, taken_at)
-      VALUES (t, e, company, holder_type, holder, link, relation->>'targetEntityId', held, booking, move,
-        coalesce(at, statement_timestamp())); END IF;
+      VALUES (t, e, company, holder_type, holder, link, relation->>'targetEntityId', held, by_booking, move,
+        coalesce(at_instant, statement_timestamp())); END IF;
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'recordHold.unavailable'; END $$;
 REVOKE ALL ON FUNCTION platform.record_hold_write(uuid, text, text, uuid, text, text, uuid, uuid, timestamptz) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.record_hold_write(uuid, text, text, uuid, text, text, uuid, uuid, timestamptz) TO north_star_runtime;
