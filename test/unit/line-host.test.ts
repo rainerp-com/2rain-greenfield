@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { BILLING_REACHED_PERCENTAGE_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import {
   blockHost,
   lineParent,
@@ -177,9 +178,14 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     new RegExp(`requires version ${String(LINE_TIME_TOTAL_QUERY_READER)}`, 'u'),
   );
   // Above every family's number of its day, so no older runtime knows it; what
-  // joined later (STEPS-2) stands above it, and no two share one.
+  // joined later (STEPS-2, FEE-28-1) stands above it, and no two share one.
   assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
-  const joined = [191, LINE_TIME_TOTAL_QUERY_READER, 193];
+  const joined = [
+    191,
+    LINE_TIME_TOTAL_QUERY_READER,
+    193,
+    BILLING_REACHED_PERCENTAGE_SURFACE_READER,
+  ];
   const highest = [
     SURFACE_READER_RUNGS,
     OPERATION_READER_RUNGS,
