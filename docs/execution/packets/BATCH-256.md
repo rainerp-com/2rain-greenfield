@@ -1,6 +1,6 @@
 # BATCH-256 — four finished pieces joined onto batch 255
 
-Status: IN PROGRESS (all gates green; fourteen role and review files run once more on the final tree)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/BATCH-256` from `origin/packet/BATCH-255`, merged up to `1a9a3ae04`. Integrator lane: no new feature. Critical: migrations 0240 (what a role opens), 0241 (credits of an invoice), 0242 (stock a booking holds). Nobody is given a permission, role or grant; the owner may tick one new box on a role. Stops: none.
 
@@ -28,7 +28,7 @@ Branch `packet/BATCH-256` from `origin/packet/BATCH-255`, merged up to `1a9a3ae0
 - CREDIT-USED-ELSEWHERE-1: a typed credit used on another invoice is not named. RETURN-PART-2, SUPPLIER-CREDIT-1, LOT-SERIAL-2 and MERGE-RECORDS-1: see the notes on `claude/lane-briefs`.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2, the machine's Chromium)
-- **PostgreSQL, 96 files, 528 of 531 tests passed, 0 failed, 3 skipped** (`booking-serving`: they need older runtimes), three files at a time. Every PostgreSQL file of the four pieces, all three-in-one journeys, and the suites of stock, bookings, open items, held money, billed time and staff review. The staff review and role files (`staff-*`, `named-approver-standing`, `by-name-narrows-holders`, `permission-by-name`, `workflow-engine-transition`, `owner-clicks-repair`, `owner-clicks-shared-names`, `shared-list-names`) ran on piece 1's tree and not again after pieces 2 to 4.
+- **PostgreSQL, 96 files, 528 of 531 tests passed, 0 failed, 3 skipped** (`booking-serving`: they need older runtimes), three files at a time. Every PostgreSQL file of the four pieces, all three-in-one journeys, and the suites of stock, bookings, open items, held money, billed time and staff review. The fourteen staff review and role files ran on piece 1's tree and again, green, on the final one.
 - Reds on the way, all in tests and all green since: the goods-back journey (three times, mine: see Found) and the two time billing files (the UTC day).
 - **Unit, all files: 3,872 of 3,872**, and `compile-perf-combined` 5 of 5 alone. Integration 475 of 477, 2 skipped. Agent 109 of 109. Contract 92 of 92. Compiler 241 of 244, 1 skipped: two compile budgets could not be measured on a busy machine; that file alone, 7 of 7.
 - **Architecture 403 of 409.** The six reds need a real docker or a non-root user, as in every lane: three container guards, one lock deadline, two leases.
