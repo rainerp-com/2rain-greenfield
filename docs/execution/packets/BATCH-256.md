@@ -2,7 +2,7 @@
 
 Status: IN PROGRESS (four pieces joined and pushed; the last gates are running)
 CI tier: pending full
-Branch `packet/BATCH-256` from `origin/packet/BATCH-255`, whose final record `5381cba88` is merged. Integrator lane: no new feature. Critical: migrations 0240 (what a role opens), 0241 (credits of an invoice), 0242 (stock a booking holds). Nobody is given a permission, role or grant; the owner may tick one new box on a role. Stops: none.
+Branch `packet/BATCH-256` from `origin/packet/BATCH-255`, merged up to `1a9a3ae04`. Integrator lane: no new feature. Critical: migrations 0240 (what a role opens), 0241 (credits of an invoice), 0242 (stock a booking holds). Nobody is given a permission, role or grant; the owner may tick one new box on a role. Stops: none.
 
 ## Merges, each its own commit
 1. SHARED-NAMES-1 `9dcd3c311`. 2. COST-MANY-1 `db9ef6dcc`. 3. CREDIT-PART-1 `6e8c72aab`. 4. BOOKED-STOCK-1 `075a15b5a`. The orchestrator closed the list there.
@@ -21,7 +21,7 @@ Branch `packet/BATCH-256` from `origin/packet/BATCH-255`, whose final record `53
 
 ## Found at the join
 - **"Bill lines" names neither the invoice nor its lines** unless the design copies a text, and the pickers of a credit show only names, so such an invoice reads "—" there and cannot be told from another. A name can be typed on the draft; a line's text cannot: after that Issue answers only "Save unavailable. The semantic operation could not be completed safely." The same clicks give the same answer on batch 255 alone, so it is older than this batch (by reading, the rule that a drafted line may not change, without its words). The goods-back journey therefore types its invoice. Needed: the order line's words on the drafted line, and a plain sentence.
-- The time billing tests dated documents by the UTC day and were red between midnight UTC and midnight in Edmonton; they use the company's day now, as batch 254 did elsewhere.
+- The time billing tests dated documents by the UTC day and were red between midnight UTC and midnight in Edmonton; batch 255 cured them (`1a9a3ae04`). The tests of the four pieces were searched: every document they date takes the company's day.
 
 ## Left
 - HOLD-RELEASE-LOCK-1 (BOOKED-STOCK-1's review, G1): a hold somebody else releases in the same moment can be taken for one's own, so an order could reserve a booked unit. No stock moves and the unit cannot ship.
