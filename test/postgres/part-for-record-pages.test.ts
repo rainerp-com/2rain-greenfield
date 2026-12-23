@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Pool } from 'pg';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -23,6 +24,7 @@ import {
   relation,
   withOrderingFor,
 } from '../helpers/part-for-record-world.js';
+import { withReadSnapshot } from '../../packages/postgres-provider/src/request-context.js';
 import { orderedForRead } from '../../packages/postgres-provider/src/ordered-for-read.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 
@@ -40,9 +42,17 @@ test(
           connection,
           pool,
         );
+        const reader = new Pool({
+          ...connection,
+          user: 'north_star_runtime',
+          max: 4,
+        });
+        // A page reads everything in one read-only snapshot; so does this.
         const as = <T>(read: (view: RequestRuntimeView) => Promise<T>) =>
-          w.runtime.entry.run(w.manager, read);
-        const { orderedFor } = w.runtime;
+          w.runtime.entry.run(w.manager, (view) =>
+            withReadSnapshot(reader, () => read(view)),
+          );
+        const orderedFor = orderedForRead(w.runtime.queryGateway, reader);
         const page = async (recordId: string) => {
           const supply = await as((view) =>
             orderedFor.forRecord(view, COMPANY, {
@@ -289,7 +299,7 @@ test(
                           company,
                         ),
                 },
-                pool,
+                reader,
               );
             const query = (local: string) => `northstar.app:query.${local}`;
             const job = { entityId: entity(JOB), recordId: j.recordId };
@@ -342,6 +352,7 @@ test(
             },
           );
         } finally {
+          await reader.end();
           await w.runtime.close();
         }
       },

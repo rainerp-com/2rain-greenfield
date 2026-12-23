@@ -639,6 +639,7 @@ async function freeAt(
   company: string,
   item: string,
   location: string,
+  lock = true,
 ): Promise<bigint> {
   const balance = cols.binding.balance;
   const onHand = await client.query<{ quantity: string }>(
@@ -658,6 +659,7 @@ async function freeAt(
     company,
     item,
     location,
+    lock,
   );
   return fulfillmentQuantity(onHand.rows[0]!.quantity) - reserved;
 }
@@ -1508,7 +1510,7 @@ export async function arrivalStockFacts(
       free.set(
         shelf,
         fulfillmentDecimal(
-          await freeAt(client, cols, scope, company, item, location),
+          await freeAt(client, cols, scope, company, item, location, false),
         ),
       );
   }

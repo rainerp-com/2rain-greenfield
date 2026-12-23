@@ -1117,11 +1117,17 @@ export function reservedAtIdentity(
   legalEntityId: string,
   itemId: string,
   locationId: string,
+  /** PART-FOR-JOB-1: a page only looks; every write locks what it counts. */
+  lock = true,
 ): Promise<bigint> {
-  return reservedQuantity(client, binding, { context: scope }, legalEntityId, {
-    itemId,
-    locationId,
-  });
+  return reservedQuantity(
+    client,
+    binding,
+    { context: scope },
+    legalEntityId,
+    { itemId, locationId },
+    lock,
+  );
 }
 
 /** CUSTOM-RESERVATION-SOURCE-1: the one coverage writer, for a hold too. */
@@ -1153,6 +1159,7 @@ async function reservedQuantity(
   filter:
     | { itemId: string; locationId: string; number?: string }
     | { orderLineId: string },
+  lock = true,
 ): Promise<bigint> {
   const states = ['active', 'partially_consumed', 'consumed'].map((state) =>
     fulfillmentOption(binding.reservation, 'reservation_state', state),
@@ -1179,7 +1186,7 @@ async function reservedQuantity(
         AND ${q(binding.reservation.legalEntity!.column)}=$3
         AND ${q(fulfillmentColumn(binding.reservation, 'reservation_state'))}=ANY($4::text[])
         AND archived_at IS NULL ${predicate}
-      ORDER BY record_id FOR NO KEY UPDATE`,
+      ORDER BY record_id ${lock ? 'FOR NO KEY UPDATE' : ''}`,
     values,
   );
   let total = 0n;

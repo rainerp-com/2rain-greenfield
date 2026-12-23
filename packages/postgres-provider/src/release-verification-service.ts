@@ -2419,7 +2419,9 @@ class SemanticVerificationExecutor {
   #stockHolds(): CleanupFacts['stockHolds'] {
     const holding = lineStockBindings(this.view.projections.operation.payload)
       .map(({ binding }) => binding)
-      .filter((binding) => binding.host.hold !== undefined);
+      .filter(
+        ({ host }) => host.hold !== undefined || host.orderedOn !== undefined,
+      );
     if (!holding.length) return [];
     let reservation: string | null = null;
     try {
