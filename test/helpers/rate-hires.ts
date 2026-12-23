@@ -477,14 +477,20 @@ async function openHires(
       const issue = async () => {
         const id = await invoice();
         const total = (await lines()).reduce((all, l) => all + +l.cents, 0);
+        // The company's business day, never the UTC date.
+        const { tenantId, environmentId } = app.runtime.identity;
+        const today = (
+          await pool.query<{ day: string }>(
+            'SELECT north_star_internal.business_day($1,$2,$3,now())::text AS day',
+            [tenantId, environmentId, COMPANY],
+          )
+        ).rows[0]!.day;
         const dated = await world.invoke('custom_hire_invoice_update', {
           recordId: id,
           expectedRevision: (await world.read('custom_hire_invoice', id))
             .revision,
           patch: {
-            [`${NS}field.custom_hire_invoice_document_date`]: new Date()
-              .toISOString()
-              .slice(0, 10),
+            [`${NS}field.custom_hire_invoice_document_date`]: today,
           },
         });
         assert.equal(dated.outcome, 'succeeded', JSON.stringify(dated));
