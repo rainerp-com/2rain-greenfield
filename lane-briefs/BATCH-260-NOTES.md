@@ -103,3 +103,14 @@ Read "GENERAL RULE" in ROUND-254.md. At the join of each piece ask: does it make
 
 ## For 261, from FACTS-1's third review (reviews/FACTS-1.md on origin/claude/review-FACTS-1, join notes)
 BOOKING-EDGES-1 round 8 removed `holdSteps` and `mutualWaitProblem`: the hold data for FACTS-1's walk is rewritten with `keeps`; an EMPTY stand-in compiles and accepts dead designs, so a test must feed it a real hold. Moves marked `retired` are not given to the walk. `mutualWaits` compares by sentence: keep `older: false`; walk each design once per save. `readQueryId` and `name()` use the type's pinned read. Order of rungs in 261: BOOKING-EDGES-1, GREEN-TAG-1, FACTS-1, STEPS-1, each above everything on the tip. Migration numbers of all of them move: 0257 to 0261 are taken on 259 and 260.
+
+## NEW SPLIT (2026-12-23 13:05Z). It replaces every older sentence here about which batch a piece joins
+- **260 is CLOSED at five pieces:** TOTALS-KEPT-1, ONE-DOOR-1, BILL-LINES-STAGE-1, PART-FOR-JOB-1, TOTALS-SHOWN-1. Its join review: ACCEPT at b98c2059f, holds for 6fb46e93d.
+- **261** (base packet/BATCH-260): READ-RIGHT-1, SERVICE-DUE-1, RETURN-CREDIT-1 (with BILL-TAKEN-1), INVOICE-WORDS-1, FREIGHT-COST-1, each with its JOIN NOW line. Where a note above says "joins 260" for one of these, read 261.
+- **262** (base packet/BATCH-261): BOOKING-EDGES-1, GREEN-TAG-1, FACTS-1, STEPS-1. Where a note above says "for 261" about one of these four, read 262.
+### For 260's lane: finish it (review: reviews/BATCH-260.md on origin/claude/review-BATCH-260)
+1. Merge origin/packet/BATCH-259 dd48d652d (records only, final).
+2. Its note 1, the one code change: a cancelled contract that was billed too much and CREDITED since must not say for ever that a credit is owed (`billing-generate.ts` ~939: ask `creditedOnLines` for ordinary price rules too). Test before and after the credit, by hand figures (2,800.00 invoiced, 1,000.00 due, 1,800.00 credited), one control. Push it alone as `fix(BATCH-260): a credit already given is not owed again`.
+3. Its note 3: an approved Close with a linked step and arrived goods lets go of the hold once, and not at all when the step is refused: one test.
+4. Notes 2 and 4 are listed as follow-ups. The record as the review's "What the record must say".
+5. The last gates on the final code, with every PostgreSQL file of PART-FOR-JOB-1 and TOTALS-SHOWN-1, and the measured list of 25 cost objects with a total. Then `docs(BATCH-260): record BUILT`, and end. Join nothing more.
