@@ -44,7 +44,7 @@ const OUTSIDE = 'custom_outside_bill';
 
 /** The bill for an arrival, and one for work done outside, per job. */
 function withBills(): Json {
-  const billed = draftReceiptPayable(withOrderingFor(), 'Supplier bill', {
+  const billed = draftReceiptPayable(withOrderingFor(true), 'Supplier bill', {
     target: entity(`${ARRIVAL}_lines`),
     account: entity('party'),
     product: entity('item'),
@@ -55,7 +55,7 @@ function withBills(): Json {
     },
   });
   assert.ok(billed, 'the bill of an arrival is not offered');
-  const base = changed(withOrderingFor(), billed);
+  const base = changed(withOrderingFor(true), billed);
   const patches = openDocument(
     entity(OUTSIDE),
     'Outside bill',
@@ -129,7 +129,7 @@ test(
             );
 
           const part = await w.item('PART');
-          const job = await w.job('Job 1', [[part, '2']]);
+          const job = await w.job('Job 1', [[part, '2']], true);
           const jobCost = async () => {
             const pl = (await w.world.read(JOB, job.recordId))
               .costObjectProfitAndLoss as Json | undefined;
@@ -158,7 +158,15 @@ test(
           assert.equal(await w.heldFor(job.lines[0]!), 2);
           assert.equal(await jobCost(), '0.00', 'the purchase cost the job');
 
+          // Opening the job holds what it needs: it has it already.
+          await w.move(JOB, job.recordId, 'open');
+          assert.equal(
+            await w.heldFor(job.lines[0]!),
+            2,
+            'opening held the part a second time',
+          );
           await w.confirmTake(await w.takeSlip(job.recordId));
+          assert.equal(await w.heldFor(job.lines[0]!), 0);
           const taken = {
             1200: '26.00',
             2100: '-52.00',

@@ -85,7 +85,7 @@ const drafted = (
 const product = { label: 'Product', target: entity('item') };
 
 /** Jobs, orders and arrivals, before anything is ordered for a job. */
-export function withoutOrderingFor(): Json {
+export function withoutOrderingFor(holding = false): Json {
   const jobs = drafted(firstPartyAuthored, 'Jobs', {
     linesLabel: 'Parts',
     valueLabel: 'Needed',
@@ -101,7 +101,25 @@ export function withoutOrderingFor(): Json {
     states: [],
     transitions: [{ label: 'Reopen', from: 'Open', to: 'Draft' }],
   });
-  const orders = drafted(reopened, 'Orders', {
+  // An owner who also holds stock when a job is opened, as before.
+  const held = holding
+    ? changed(reopened, {
+        kind: 'extendLifecycle',
+        entity: entity(JOB),
+        states: [],
+        transitions: [],
+        stock: {
+          lines: relation(`${JOB}_lines_parent`),
+          moves: [
+            { action: 'Open', does: 'holds' },
+            { action: 'Close', does: 'releases' },
+            { action: 'Cancel', does: 'releases' },
+          ],
+          takeIn: ['Open'],
+        },
+      })
+    : reopened;
+  const orders = drafted(held, 'Orders', {
     linesLabel: 'Entries',
     valueLabel: 'Requested',
     columns: [
@@ -123,8 +141,8 @@ export function withoutOrderingFor(): Json {
 }
 
 /** The same with the box ticked: an order can be made for a job. */
-export function withOrderingFor(): Json {
-  const base = withoutOrderingFor();
+export function withOrderingFor(holding = false): Json {
+  const base = withoutOrderingFor(holding);
   const change = draftRecordAdditions(base, entity(JOB), {
     orderedOn: { recordType: entity(ORDER), expected: true },
   });

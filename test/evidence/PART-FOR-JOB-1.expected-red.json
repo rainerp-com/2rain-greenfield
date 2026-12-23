@@ -35,6 +35,11 @@
           "file": "test/postgres/part-for-record-hold.test.ts",
           "name": "a cancelled job lets go, and gets no more",
           "expected": "a part was held for a cancelled job"
+        },
+        {
+          "file": "test/postgres/part-for-record-hold.test.ts",
+          "name": "cancel and receive at the same moment",
+          "expected": "a part stays held for a job cancelled at the same moment"
         }
       ]
     },
