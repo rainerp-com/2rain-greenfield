@@ -40,26 +40,25 @@ Migrations: none. Provisional, the integrator renumbers: operation reader rung 1
 - `contract-sign-browser` no longer needs the fixture's permissions: the owner holds them (DOC-GRANTS-1), and the test checks each one.
 
 ## Controls (`test/evidence/BOOKED-STAGES-1.expected-red.json`)
-22, each run red and restored in the sandbox, all with the review's fix in.
+26. @@CONTROLS@@
 - The lock: bs1-lock-page-only (page), bs1-signed-amount-changed (server), bs1-lock-lines-open (lines), bs1-approved-unlocked, bs1-locked-stage-still-edited, bs1-locked-stage-old-reader, bs1-lock-goes-with-a-new-stage.
-- Approval and signature: bs1-old-approval-counts, bs1-paper-from-a-quote, bs1-handed-over-unsigned, bs1-asker-decides-unasked. A decision already used is guarded three times over; the control takes the one not used yet.
-- Changed contract and money: bs1-contract-never-changed, bs1-hours-not-warned, bs1-refusal-names-no-way, bs1-closed-unbilled-untold, bs1-time-billed-twice, bs1-deposit-left-on-books. Under the last mutation the void is refused, so that harm cannot happen unseen.
-- The form: bs1-whole-change-compared, bs1-no-stages-unasked, bs1-any-consent, bs1-quote-not-booked, bs1-booking-given-back.
-- All PostgreSQL ones ran after the review's fix. One run of bs1-time-billed-twice stood still for half an hour with an idle database and was stopped; the next run passed. Cause not found.
+- Approval and signature: bs1-old-approval-counts, bs1-paper-from-a-quote, bs1-handed-over-unsigned, bs1-asker-decides-unasked.
+- Charges and money: **bs1-charged-as-a-quote** (the server's condition), bs1-charge-limit-left-out, bs1-charge-limit-old-reader, bs1-cancelled-unbilled-untold (these four are new), bs1-contract-never-changed, bs1-hours-not-warned, bs1-refusal-names-no-way, bs1-closed-unbilled-untold, bs1-time-billed-twice, bs1-deposit-left-on-books.
+- The form: bs1-whole-change-compared, bs1-no-stages-unasked, bs1-any-consent, bs1-quote-not-booked, bs1-booking-given-back (it also protects "not while the unit is out").
+- Re-pointed, the same claim: close-in-order-throws-at-once (OWNER-JOURNEYS-4).
 
-## Gates (Node 22.22.2, sandbox PostgreSQL 16, after the review's fix unless said)
-- PostgreSQL, passed/failed: owner-clicks-contract 1/0 (595 s) and owner-clicks-contract-money 1/0 (637 s), each alone on the machine (687 to 758 s beside other suites): **both are over the 500 s asked for.** On a GitHub machine twice as slow they would pass 1,100 s. Most of the time is making the designs live (three and six, 57 to 80 s each), so a further split needs a third and fourth company; booked-stages 5/0, booked-stages-lock 6/0, booked-stages-billing 3/0, owner-clicks-booked-stages 1/0, billing-binding-possession 16/0, booking-slot-ui-tasks 4/0, charge-so-far-possession 6/0, staff-deposit-settlement 1/0, document-templates 10/0. On 568d3c78a: signed-move 10/0, contract-draft 4/0, contract-signatures 27/0, contract-sign-browser 1/0, customer-link-views 1/0, owner-clicks-rental.
-- Unit, all files: 3545 passed, 0 failed. Architecture, 38 files: 6 failures, all from the sandbox (3 container guards, 1 lock deadline, 2 leases).
-- Typecheck, eslint, prettier, `regen-shared --check`, shard packing, `expected-red validate` (5154 entries), production build, `check:app-release`, `check:demo-release`: clean. No schema change of its own.
+## Gates (Node 22.22.2, sandbox PostgreSQL 16, on the joined tree)
+@@GATES@@
 
 ## Not verified
-Full CI. Run on the joined tree at ba4ab52e4 (B1's fix in, before 35d158917), 15 PostgreSQL files of the joined packets, 0 failed: owner-clicks-deposit, -unit-stock, -repair, -approval-form, -approval-people, -second-approver, staff-owner-seat-journey, staff-owner-document-grants, named-approver-standing, staff-approval-draft, staff-review-approval-change, staff-review-requests, rate-price-form, charge-so-far, staff-signin.
+Full CI, and the times on GitHub's machines.
 
 ## Owner may change
 - The stage names and moves are fixed by the design, the lock on Approved too. "Change the contract" has its own right, as every action has: give it to whoever may Revise.
-- Closing with time not billed or a deposit held is allowed, with a sentence. Charges can still be generated on a closed record.
+- Closing with time not billed or a deposit held is allowed, with a sentence; so is cancelling, after which nothing can be billed.
+- **A long hire picked up early is not billed until the unit is back**, because its contract cannot be changed while it is out. That misses the owner's rule of a bill at least every 28 days. Owed as EARLY-OUT-1.
 - Anybody who may write designs can choose the approver on this form, not only the owner: the record type is new, so no existing approval is weakened, and the design's own approver reads the choice.
-- Rates: the form's one rate per rule. RATE-CARD-1's several prices join at `draftPriceRule` once it is accepted.
+- A limit on bookings that is set or changed after a price rule is live does not move the limit of its charges: a new price rule does.
 
 ## Decisions
 - The three ways to cancel have their own names: one lifecycle cannot hold two actions of one name. Stock is offered only with a new booked type.
@@ -70,13 +69,13 @@ Full CI. Run on the joined tree at ba4ab52e4 (B1's fix in, before 35d158917), 15
 
 ## Join notes
 - BOOKING-EDGES-1: `guard-move.ts:663` there still calls `settleSignedTerms`; it is `settleEditLimits` now. Keep every reader floor and both refusals in `compiler.ts`.
-- BATCH-254: only 0232 receipt_names is new; it takes the next free number, with its control and the snapshot. Rung 145 is taken there: `LOCKED_STAGE_OPERATION_READER` takes the next free one. Pack the shards again.
-- RATE-CARD-1 and BOOKED-STOCK-1: run the journeys again after the join.
+- BILL-AT-CAP-1: "Ready to bill" presses this same Generate, so the limit holds there; show its sentence for each row. GREEN-TAG-1: refuse a stage that is both `editableIn` and `locked`; `settleEditLimits` is the one writer.
+- A refusal now names the way back by its code, after `billingAnswer` (`EDITS_RECORD` in `billing-refusals.ts`): a new refusal that asks for an edit of the record adds its code there.
 
 ## Follow-ups
-Lock a stage that is already live. After a new approval the page still lists documents made for an earlier version, which the customer cannot sign. Own words for the stages. A second record type that books units already in stock. Hold filled from the record's dates (P9). Adding a document to a live record type (P8).
+**GENERATE-POOL-1** (older): Generate holds one database connection and reads the quote on a second; several people pressing at one moment can wait for each other, and the pool waits without a limit. Lock a stage that is already live. After a new approval the page still lists documents made for an earlier version, which the customer cannot sign. Own words for the stages. A second record type that books units already in stock. Hold filled from the record's dates (P9). Adding a document to a live record type (P8). The confirmation of "Change the contract" does not itself say that approval and signature are asked again (the form and the approver's text do).
 
 ## Test it yourself
 1. As the owner: any location, More, Customize, "New record with a booked period". Choose the stages, who approves, two amounts, stock and the document. Preview, Save draft, Send for review, approve on Decisions, wait for Live.
-2. Make a record, approve it, and look for Edit: there is none until you press Revise.
-3. Or watch it all (about 15 minutes), after `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`: `node --import tsx --test test/postgres/owner-clicks-contract.test.ts`
+2. Make a record, approve it, and look for Edit: there is none until you press Revise. Look for Generate charges on a Quote with a price rule: it says to approve and contract first.
+3. Or watch it all (about six minutes each), after `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`: `node --import tsx --test test/postgres/owner-clicks-contract.test.ts`

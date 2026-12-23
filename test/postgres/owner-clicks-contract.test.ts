@@ -138,7 +138,10 @@ test(
         await withheld('Contracted', ['Edit', 'Revise', 'Hand over Tool']);
         assert.match(await o.text(), /Agreed price 45\.00 CAD/u);
         await clickMove(o, 'Close');
-        await withheld('Closed', ['Edit', 'Revise', 'Change the contract']);
+        await open();
+        assert.match(await o.text(), /\bClosed\b/u);
+        for (const name of ['Edit', 'Revise', 'Change the contract'])
+          assert.ok(!(await o.offers(name)), `Closed offers ${name}`);
         mark('contracted and closed');
 
         const { rows: signatures } = await f.pool.query(
