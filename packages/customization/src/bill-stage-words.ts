@@ -20,6 +20,7 @@ export const PLANNED_STAGES: readonly BillStage[] = PLANNED.map((label) => ({
   id: label,
   label,
   cancelled: label === 'Cancelled',
+  blockedEnd: label === 'Cancelled',
   unmarkedEnd: false,
 }));
 export const PLANNED_STAGE_LABELS = PLANNED;
@@ -71,9 +72,19 @@ export function billStagesSentence(
     cancelled.length
       ? `Billed in every stage except ${quoted(cancelled)}.`
       : 'Billed in every stage.',
+    ...blockedWords(cancelled),
     ...(unmarked.length ? [unmarkedWords(unmarked)] : []),
   ].join(' ');
 }
+/** Said plainly: such a stage may be a finish with something still owed. */
+const blockedWords = (cancelled: readonly BillStage[]): string[] => {
+  const blocked = cancelled.filter((s) => s.blockedEnd);
+  return blocked.length
+    ? [
+        `${quoted(blocked)} counts as cancelled because it is a last stage marked Blocked, also for records already in it: what is still owed there is not billed by a button. To bill it there, choose the stages.`,
+      ]
+    : [];
+};
 const unmarkedWords = (stages: readonly BillStage[]) =>
   `No action leaves ${quoted(stages)}, and nothing says whether that is a finish or a cancellation, so it is billed there too.`;
 
@@ -130,6 +141,7 @@ export function billStageChanges(from: Definition, to: Definition): string[] {
       if (cancelled.length)
         said.push(
           `${name} bills a ${type} in every stage except ${quoted(cancelled)}.`,
+          ...blockedWords(cancelled),
         );
       const unmarked = stages.filter((s) => s.unmarkedEnd);
       if (unmarked.length) said.push(`${name}: ${unmarkedWords(unmarked)}`);
@@ -140,6 +152,7 @@ export function billStageChanges(from: Definition, to: Definition): string[] {
     if (stopped.length)
       said.push(
         `${name} does not bill a ${type} that is ${quoted(stopped)}: that is a cancelled record. A draft made before stays, and what was issued stays billed.`,
+        ...blockedWords(stopped),
       );
     const again = stages.filter((s) => !s.cancelled && was(s.id)?.cancelled);
     if (again.length)

@@ -87,7 +87,7 @@ export const getOf = (entityId: string) =>
 export const listOf = (entityId: string) =>
   `${entityId.replace(':entity.', ':query.')}_list`;
 
-const keyPrefix = (...parts: readonly string[]) =>
+export const keyPrefix = (...parts: readonly string[]) =>
   `${JSON.stringify(parts).slice(0, -1)},`;
 
 export function storedInvoiceLinks(pool: Pool): InvoiceLinks {

@@ -96,8 +96,8 @@
       "name": "bls-issue-cancelled-unnamed",
       "claim": "Issue names a record that was cancelled after its draft was made. The mutant looks at no record.",
       "file": "apps/web/src/bill-stage-words.ts",
-      "original": "  const stops = sources.flatMap(",
-      "replacement": "  const stops = sources.slice(sources.length).flatMap(",
+      "original": "  for (const { entityId, stage, parts, name } of sources) {\n",
+      "replacement": "  for (const { entityId, stage, parts, name } of sources.slice(\n    sources.length,\n  )) {\n",
       "test": {
         "files": ["test/postgres/bill-stages.test.ts"],
         "namePattern": "a draft made before the cancellation"
@@ -161,6 +161,119 @@
           "file": "apps/web/test/surface-runtime-contract.test.ts",
           "name": "the Builder offers full line billing for combined demand with a header link and a money field",
           "expected": "the decision lost the stages it is billed in"
+        }
+      ]
+    },
+    {
+      "name": "bls-dead-draft-untold",
+      "claim": "A move names the draft that can never be issued after it. The mutant looks at no draft.",
+      "file": "apps/web/src/bill-stage-words.ts",
+      "original": "      if (states.includes(to)) continue;\n",
+      "replacement": "      if (states.includes(to) || states.length) continue;\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "names what is not drafted"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "Cancel names what is not drafted and the draft that can never be issued after it, and Issue then says so",
+          "expected": "a draft that dies with the move is not named"
+        }
+      ]
+    },
+    {
+      "name": "bls-dead-draft-issue-untold",
+      "claim": "Issue says that a draft can no longer be issued once its record left the stages stored with it for good. The mutant ignores the stored stages.",
+      "file": "apps/web/src/bill-stage-words.ts",
+      "original": "      ({ states }) => states && !states.includes(stage ?? ''),\n",
+      "replacement": "      ({ states }) => states && !states.length && stage,\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "names what is not drafted"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "Cancel names what is not drafted and the draft that can never be issued after it, and Issue then says so",
+          "expected": "Issue does not say that it cannot be issued"
+        }
+      ]
+    },
+    {
+      "name": "bls-issue-asks-every-button",
+      "claim": "Issue asks what stands on the draft, never another button of the record. The mutant asks every button of the record for its stages.",
+      "file": "apps/web/src/bill-stage-words.ts",
+      "original": "    const blocked = parts.filter(\n",
+      "replacement": "    const blocked = buttons\n      .map((button) => ({\n        operationId: button.operationId,\n        states: issueStagesOf(button) ?? null,\n      }))\n      .filter(\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "only the button that made the draft"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "Issue asks only the button that made the draft: lines, time, and both",
+          "expected": "a good draft is called impossible to issue"
+        }
+      ]
+    },
+    {
+      "name": "bls-removed-line-counts-billed",
+      "claim": "A line taken off its draft, or on a removed draft, is not billed. The mutant counts every stored claim.",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "original": "row.supply_key?.startsWith(prefix) && (row.issued || row.on),\n",
+      "replacement": "row.supply_key?.startsWith(prefix),\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "^Cancel (counts as billed only|does not count)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "Cancel counts as billed only what stands on a draft or an issued invoice now",
+          "expected": "a line taken off the draft counts as billed"
+        },
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "Cancel does not count a removed draft or a voided invoice as billed",
+          "expected": "a removed draft counts as billed"
+        }
+      ]
+    },
+    {
+      "name": "bls-amount-without-right",
+      "claim": "Somebody who may not read the invoices reads no amount. The mutant does not ask for that right.",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "original": "            getOf(target.documentEntityId),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "may not read the invoices"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "who may not read the invoices is told that nothing more is billed, without an amount",
+          "expected": "an amount is shown to somebody who may not read the invoices"
+        }
+      ]
+    },
+    {
+      "name": "bls-changed-line-stays",
+      "claim": "A line of a cancelled record that changed after it was drafted leaves its draft. The mutant leaves it there.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "          if (moved || !shown) {\n",
+      "replacement": "          if (!shown) {\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "a line changed after it was drafted"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "a cancelled record: a line changed after it was drafted goes from the draft, a true one stays",
+          "expected": "a changed line stays on a draft that Issue refuses"
         }
       ]
     }

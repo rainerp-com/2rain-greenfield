@@ -6127,30 +6127,35 @@ async function submitSurfaceRuntimeIntentInContext(
     const item = issued && 'openItem' in issued ? issued.openItem : undefined;
     if (!isOpenItemIssue(item) || !company || !submission.recordId)
       return undefined;
-    const { entityId } = item.item;
+    const invoice = {
+      entityId: item.item.entityId,
+      recordId: submission.recordId,
+    };
+    const drafted = await gateways.unbilledLines
+      ?.sources(view, company, invoice.recordId)
+      .catch(() => undefined);
+    if (!drafted?.length) return undefined;
+    // Named only when this person may open it.
     const raised = await gateways
-      .raisedFrom?.(view, company, {
-        entityId,
-        recordId: submission.recordId,
-      })
+      .raisedFrom?.(view, company, invoice)
       .catch(() => undefined);
     return stoppedSources(
       view,
-      entityId,
       await Promise.all(
-        (raised?.records ?? []).map(async (source) => ({
+        drafted.map(async (source) => ({
           ...source,
-          name:
-            (source.record &&
-              (await recordDisplayName(
+          name: raised?.records.some(
+            ({ record }) => record?.recordId === source.recordId,
+          )
+            ? await recordDisplayName(
                 view,
                 selection.surfaces,
                 gateways,
                 source.entityId,
-                source.record.recordId,
+                source.recordId,
                 company,
-              ))) ||
-            'A record this bills',
+              ).then((name) => name ?? 'A record this bills')
+            : null,
         })),
       ),
     );
@@ -6830,6 +6835,25 @@ async function submitSurfaceRuntimeIntentInContext(
         statusCode: 422,
         html: '<main role="alert"><h1>This line has not been earned</h1><p>openItemPost.unearnedSuppliedLine</p></main>',
       };
+    // BILL-LINES-STAGE-1: refused for the stage of a record it bills: the
+    // words the review of this Issue already said.
+    if (
+      issue &&
+      error instanceof Error &&
+      error.message === 'openItem.lineSourceChanged'
+    ) {
+      const why = await stoppedOfDraft(
+        legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0],
+      );
+      if (why)
+        return {
+          statusCode: 422,
+          html: `<main role="alert"><h1>${escapeHtml(operation.label)}: not done</h1><p data-bill-stop>${escapeHtml(why)}</p></main>`,
+        };
+    }
     const entry = dateTimeEntryRefusal(error, input);
     if (selection.selected.surfaceRole === 'form' && entry) {
       const page = await renderSurfaceRuntimeWithData(

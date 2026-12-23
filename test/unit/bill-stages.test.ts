@@ -16,7 +16,10 @@ import {
   isCancelledEnd,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
-import { billStageChanges } from '../../packages/customization/src/bill-stage-words.js';
+import {
+  billStageChanges,
+  billStagesSentence,
+} from '../../packages/customization/src/bill-stage-words.js';
 import { draftDocumentGenerationFromInput } from '../../packages/customization/src/document-generation-draft.js';
 import {
   applyCustomizationPatches,
@@ -181,7 +184,10 @@ test('form and assistant draft the same choice, in the order of the stages; none
   );
   const plain = draftLineBilling(bills, key, 'Bill', {}, billStageAnswers({}));
   assert.ok(!('gate' in plain.member));
-  assert.equal(plain.stages, 'Billed in every stage except “Cancelled”.');
+  assert.equal(
+    plain.stages,
+    'Billed in every stage except “Cancelled”. “Cancelled” counts as cancelled because it is a last stage marked Blocked, also for records already in it: what is still owed there is not billed by a button. To bill it there, choose the stages.',
+  );
 
   const time = {
     mapping: times[0]!.mapping,
@@ -257,6 +263,14 @@ test('the approver reads where nothing is billed, and when a later change starts
     /“Bill again” bills a “Orders” in every stage except “Cancelled”\./u,
     'the approver is not told where nothing is billed',
   );
+  const blocked =
+    /“Cancelled” counts as cancelled because it is a last stage marked Blocked, also for records already in it: what is still owed there is not billed by a button\. To bill it there, choose the stages\./u;
+  assert.match(
+    said(authored, to),
+    blocked,
+    'the approver does not read what the mark Blocked does',
+  );
+  assert.match(billStagesSentence(bills[0]!.stages, undefined), blocked);
   // An action that leads on from Cancelled: it is billed there again.
   const reopened = applied(
     to,
@@ -281,6 +295,21 @@ test('the approver reads where nothing is billed, and when a later change starts
   assert.match(
     said(to, refused),
     /“Bill again” does not bill a “Orders” that is “Refused”: that is a cancelled record\./u,
+  );
+  // Refused is marked as cancelling, not Blocked; a Blocked end says so.
+  assert.doesNotMatch(said(to, refused), /marked Blocked/u);
+  assert.match(
+    said(
+      to,
+      applied(
+        to,
+        lifecycle(entity, {
+          states: [{ label: 'Failed', role: 'blocked' }],
+          transitions: [{ label: 'Fail', from: 'Open', to: 'Failed' }],
+        }),
+      ),
+    ),
+    /that is “Failed”: that is a cancelled record\. .*“Failed” counts as cancelled because it is a last stage marked Blocked/su,
   );
   // An end nobody marked is billed, and the author and approver read it.
   const unmarked = applied(

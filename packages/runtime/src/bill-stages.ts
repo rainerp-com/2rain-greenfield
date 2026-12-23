@@ -82,34 +82,12 @@ export function billStop(
     isCancelledEnd(state, moves, hasStageMeaning(surfaces, state, 'blocked'));
   if (chosen ? chosen.includes(state ?? '') : !cancelled) return null;
 
-  const options = rows(
-    rows(surfaces)
-      .flatMap((surface) => rows(surface.fields))
-      .find((field) => field.fieldId === moves[0]?.stateFieldId)?.options,
+  const { is, names, way } = stageRoute(
+    view,
+    sourceEntityId,
+    state,
+    chosen ?? [],
   );
-  const own = `${sourceEntityId.slice(sourceEntityId.indexOf(':entity.') + 8)}_`;
-  const named = (id: string) => {
-    const label = options.find((option) => option.optionId === id)?.label;
-    if (typeof label === 'string') return label;
-    // A Customize state ID ends in its record type's name and its label.
-    const local = id.slice(id.indexOf(':state.') + 7);
-    const words = (
-      local.startsWith(own) ? local.slice(own.length) : local
-    ).replace(/_/gu, ' ');
-    return words.charAt(0).toUpperCase() + words.slice(1);
-  };
-  const is = state === null ? 'in no state' : named(state);
-  const ways = new Map<string | null, readonly string[]>([[state, []]]);
-  let way: readonly string[] | undefined;
-  for (const [at, taken] of ways) {
-    if (taken.length && chosen?.includes(at ?? '')) {
-      way = taken;
-      break;
-    }
-    for (const move of moves)
-      if (move.from === at && !ways.has(move.to))
-        ways.set(move.to, [...taken, move.label]);
-  }
   const ended = cancelled && !way;
   const time =
     (button.target as { readonly lines?: { readonly kind?: string } }).lines
@@ -121,7 +99,7 @@ export function billStop(
     sentence: (subject) =>
       ended
         ? `${subject} is ${is}: nothing more is billed. ${BY_HAND}`
-        : `${subject} is ${is}; bill ${time ? 'its time' : 'it'} once it is ${listOr((chosen ?? []).map(named))}.` +
+        : `${subject} is ${is}; bill ${time ? 'its time' : 'it'} once it is ${names}.` +
           // Approved time keeps the words it had.
           (!button.gateStateIds?.length
             ? ''
@@ -130,5 +108,69 @@ export function billStop(
               : ` No action takes it there. ${BY_HAND}`),
   };
 }
-const BY_HAND =
+
+/**
+ * From one stage to the nearest of some others: how the stages are called and
+ * the actions that lead there, none when it is there already; undefined when
+ * no action does.
+ */
+export function stageRoute(
+  view: View,
+  entityId: string,
+  state: string | null,
+  goals: readonly string[],
+): {
+  readonly is: string;
+  readonly names: string;
+  readonly way: readonly string[] | undefined;
+} {
+  const moves = movesOf(view, entityId);
+  const options = rows(
+    rows((view.projections.surface.payload as Json | null)?.surfaces)
+      .flatMap((surface) => rows(surface.fields))
+      .find((field) => field.fieldId === moves[0]?.stateFieldId)?.options,
+  );
+  const own = `${entityId.slice(entityId.indexOf(':entity.') + 8)}_`;
+  const named = (id: string) => {
+    const label = options.find((option) => option.optionId === id)?.label;
+    if (typeof label === 'string') return label;
+    // A Customize state ID ends in its record type's name and its label.
+    const local = id.slice(id.indexOf(':state.') + 7);
+    const words = (
+      local.startsWith(own) ? local.slice(own.length) : local
+    ).replace(/_/gu, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  };
+  const ways = new Map<string | null, readonly string[]>([[state, []]]);
+  let way: readonly string[] | undefined;
+  for (const [at, taken] of ways) {
+    if (at !== null && goals.includes(at)) {
+      way = taken;
+      break;
+    }
+    for (const move of moves)
+      if (move.from === at && !ways.has(move.to))
+        ways.set(move.to, [...taken, move.label]);
+  }
+  return {
+    is: state === null ? 'in no state' : named(state),
+    names: listOr(goals.map(named)),
+    way,
+  };
+}
+
+/** The stages a draft this button makes now can be issued in; none: every. */
+export const issueStagesOf = (
+  button: DocumentGenerationDeclaration,
+): readonly string[] | undefined => {
+  const { holdStateIds, lines } = button.target as {
+    readonly holdStateIds?: readonly string[];
+    readonly lines?: { readonly kind?: string };
+  };
+  return (
+    holdStateIds ?? (lines?.kind === 'time' ? undefined : button.gateStateIds)
+  );
+};
+
+export const BY_HAND =
   'To bill what is still owed, type an invoice for its customer by hand.';

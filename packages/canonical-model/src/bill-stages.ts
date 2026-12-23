@@ -51,6 +51,8 @@ export interface BillStage {
   readonly label: string;
   /** Not billed by a button that names no stages. */
   readonly cancelled: boolean;
+  /** Counted as cancelled because its meaning is Blocked. */
+  readonly blockedEnd: boolean;
   /** An end nobody marked: billed, because it cannot be told. */
   readonly unmarkedEnd: boolean;
 }
@@ -71,15 +73,13 @@ export function billStagesOf(
   }));
   return rows(machine?.states).map((state) => {
     const id = String(state.stateId);
-    const cancelled = isCancelledEnd(
-      id,
-      moves,
-      hasStageMeaning(surfaces, id, 'blocked'),
-    );
+    const blocked = hasStageMeaning(surfaces, id, 'blocked');
+    const cancelled = isCancelledEnd(id, moves, blocked);
     return {
       id,
       label: String(state.label ?? id),
       cancelled,
+      blockedEnd: cancelled && blocked,
       unmarkedEnd:
         !cancelled &&
         !moves.some((move) => move.from === id && move.to !== id) &&
@@ -122,3 +122,28 @@ export type UnbilledLines =
   | { readonly status: 'none' }
   | { readonly status: 'open'; readonly amount: string }
   | { readonly status: 'withheld' };
+
+/**
+ * A live draft that holds lines of one record under a limit of its own: the
+ * stages it was stored with, in which alone it can be issued. `shown` is what
+ * one person may read of it: its number (none yet: null) and this record's
+ * part before tax, or `withheld`.
+ */
+export interface LimitedDraft {
+  readonly states: readonly string[];
+  readonly shown:
+    { readonly number: string | null; readonly amount: string } | 'withheld';
+}
+
+/** What one record put on a draft, as stored: by which button, held to what. */
+export interface DraftSource {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly stage: string | null;
+  readonly parts: readonly {
+    /** The live button whose lines these are; null when there is none. */
+    readonly operationId: string | null;
+    /** The stages it can be issued in; null for every stage. */
+    readonly states: readonly string[] | null;
+  }[];
+}
