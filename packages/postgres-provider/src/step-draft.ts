@@ -75,6 +75,7 @@ function draftedType(
 /** The records the action's own receipt names, under this list's key. */
 async function draftedRecords(
   client: PoolClient,
+  view: RequestRuntimeView,
   requestKey: string,
   result: SemanticOperationResultEnvelope,
 ): Promise<readonly string[]> {
@@ -84,10 +85,8 @@ async function draftedRecords(
   const receipts = await client.query<{ made: string | null }>(
     `SELECT coalesce(mutation_result->>'slipId',mutation_result->>'documentId',mutation_result->>'recordId') AS made
        FROM platform.semantic_operation_receipts
-      WHERE tenant_id=north_star_internal.trusted_tenant_id()
-        AND environment_id=north_star_internal.trusted_environment_id()
-        AND idempotency_key=$1`,
-    [requestKey],
+      WHERE (tenant_id,environment_id,idempotency_key)=($1,$2,$3)`,
+    [view.tenantId, view.environmentId, requestKey],
   );
   return receipts.rows.flatMap(({ made }) => (made ? [made] : []));
 }
@@ -111,7 +110,7 @@ export async function readStepDraft(
   const { stepId } = request;
   const type = draftedType(view, request.kind, request.operationId);
   const recordIds = type
-    ? await draftedRecords(client, request.requestKey, request.result)
+    ? await draftedRecords(client, view, request.requestKey, request.result)
     : [];
   const entity = storage.entities.find((e) => e.entityId === type?.entityId);
   if (!type || !entity || !recordIds.length)

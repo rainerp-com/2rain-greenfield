@@ -52,13 +52,7 @@ export async function stepActionsWorld(
   pool: Pool,
   slug: string,
 ) {
-  const began = performance.now();
-  const at = (stage: string) =>
-    console.log(
-      `step-actions ${stage}: ${String(Math.round((performance.now() - began) / 1000))} s`,
-    );
   const w = await prepareLineStockWorld(connection, pool, slug);
-  at('stock world');
   // The clock's two members, drafted as Customize drafts them.
   const drawn = applyCustomizationPatches(base(), [hostChange() as never]);
   assert.equal(drawn.status, 'applied');
@@ -98,12 +92,10 @@ export async function stepActionsWorld(
         ],
       },
       ...clock,
+      ...docgenBillTypes().patches,
     ],
   });
-  at('types');
-  await w.ship(docgenBillTypes());
-  at('bill types');
-  await w.ship({
+  const makeFollowUp = {
     kind: 'declareDocumentGeneration',
     schemaVersion: 'v6',
     label: 'Make follow up',
@@ -115,15 +107,17 @@ export async function stepActionsWorld(
       header: [{ from: fld('repair_order_name'), to: fld('follow_up_name') }],
       repeat: 'once',
     },
-  });
+  };
   const bill = billWorkOrder();
   const target = bill.target as Record<string, unknown>;
   const { role, taxCode, ...lines } = target.lines as Record<string, unknown>;
   void role;
   void taxCode;
-  await w.ship({ ...bill, target: { ...target, lines } });
+  await w.ship({
+    kind: 'changeSet',
+    patches: [makeFollowUp, { ...bill, target: { ...target, lines } }],
+  });
 
-  at('buttons');
   // Every step is one the form and the assistant offer from the catalogue.
   const offered = (await w.opened.service.targets()).linkedSteps ?? [];
   const choose = (
@@ -165,7 +159,6 @@ export async function stepActionsWorld(
       choose(VISIT, 'End', labels('clockOut'), 'Job'),
     ],
   });
-  at('steps');
   await w.reloadPlan();
 
   const { runtime } = w.app;
