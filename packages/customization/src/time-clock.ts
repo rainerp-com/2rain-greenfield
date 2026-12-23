@@ -7,13 +7,14 @@ import {
   TIME_ENTRIES_READ_CAPABILITY,
   TIME_ENTRY_BINDING_VERSION,
   TimeClockRulesSchema,
+  blockHost,
   canonicalize,
 } from '@north-star/canonical-model';
+import type { BlockHostSource } from '@north-star/canonical-model';
 import { z } from 'zod';
 import { recordComposition } from './apply/editor.js';
 import {
   RECORD_ACTION_DISPLAY_LIMIT,
-  isTenantId,
   localOf,
   nextOrder,
 } from './apply/shared.js';
@@ -81,7 +82,7 @@ export const RECOMMENDED_TIME_CLOCK_RULES: TimeClockRulesChoices =
 
 /** The plain refusal sentences (§5.1), with the type's label filled in. */
 export const TIME_CLOCK_SENTENCES = {
-  notOffered: 'Time entries need a company-owned record type you built.',
+  notOffered: 'Time entries need a company-owned record type you built, or its lines.',
   declared: '{Type} already records time.',
   pageFull:
     'The {Type} page already shows {count} actions; time entries need 2 more.',
@@ -196,53 +197,6 @@ const labelOf = (source: Catalog, entityId: string) =>
   String(
     source.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
   );
-
-/** The pieces a block needs on its record type, or null when not offered. */
-function blockHost(source: Catalog, entityId: string) {
-  const entity = source.entities.find(
-    (e) => e.entityId === entityId && active(e),
-  );
-  const ids = timeEntriesIds(entityId);
-  const isLine = (source.relations ?? []).some(
-    (r) =>
-      r.ownership === 'parentScopedChild' &&
-      target(r.sourceEntity) === entityId,
-  );
-  const get = source.queries.find(
-    (q) =>
-      q.queryId === ids.get &&
-      active(q) &&
-      q.queryType === 'get' &&
-      q.tier === 'q0' &&
-      !q.readModel,
-  );
-  const permission = (permissionId: string, action: string) =>
-    (source.permissions ?? []).find(
-      (p) =>
-        p.permissionId === permissionId &&
-        active(p) &&
-        p.action === action &&
-        target(p.resource) === entityId,
-    );
-  const read = permission(ids.read, 'read');
-  const update = permission(ids.update, 'update');
-  const page = (source.surfaces ?? []).find(
-    (s) => s.surfaceId === ids.page && s.surfaceRole === 'record' && active(s),
-  );
-  if (
-    !entity ||
-    !isTenantId(entityId) ||
-    entity.companyOwnership !== 'entityOwned' ||
-    isLine ||
-    !get ||
-    target(get.permission) !== ids.read ||
-    !read ||
-    !update ||
-    !page
-  )
-    return null;
-  return { entity, get, read, update, page, ids };
-}
 
 /** Whether a record type already carries a time block. */
 function hasBlock(source: Catalog, entityId: string) {
@@ -379,7 +333,7 @@ export function applyTimeEntries(
     c.permissions.correct !== null
   )
     return { cause: 'later', subject: patch.blockId, words };
-  const ids = host.ids;
+  const ids = timeEntriesIds(entityId);
   if (
     patch.blockId !== ids.blockId ||
     canonicalize({

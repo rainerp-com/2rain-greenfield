@@ -185,6 +185,7 @@ import {
   recordApprovalForm,
   recordApprovalLabel,
   recordApprovalTarget,
+  lineRecordOf,
   recordDisplayName,
   recordTypeLabel,
 } from './surface-composition.js';
@@ -2377,6 +2378,22 @@ async function renderSurfaceRuntimeWithDataInContext(
     } else {
       const result = await gateways.queryGateway.invoke(view, request);
       data = dataState(result);
+      // LINE-HOST-1: a composed line page states this in its composition.
+      if (
+        data.status === 'READY' &&
+        data.records[0] &&
+        selection.selected.surfaceRole === 'record' &&
+        !selection.selected.composition
+      ) {
+        const lineOf = await lineRecordOf(
+          view,
+          gateways,
+          selection.selected,
+          data.records[0],
+          compositionScope,
+        );
+        if (lineOf) data = { ...data, lineOf };
+      }
       if (
         data.status === 'READY' &&
         selection.selected.composition &&

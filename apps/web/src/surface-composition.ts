@@ -97,6 +97,12 @@ import {
 } from '../../../packages/canonical-model/src/date-time-field.js';
 import { TIME_TOTAL_OPEN_NOTE } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
+import {
+  lineLinks,
+  type LineLink,
+  type LineRecord,
+  loadLineRecord,
+} from './line-record.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import {
   joinedPressNotes,
@@ -329,6 +335,8 @@ export interface CompositionData {
   selectedDatasetId: string | null;
   url: string;
   scope: string | null;
+  /** LINE-HOST-1: the record this line belongs to; absent on a record. */
+  lineOf?: LineRecord;
   /** BILL-LINES-STAGE-1: why it is not billed in the stage it is in. */
   billStops?: readonly string[];
   /** UNIT-EXCHANGE-1: the units of its exchanged bookings, or the exchanged
@@ -1054,6 +1062,8 @@ export async function loadSurfaceComposition(
     scope,
     offeredActionIds: new Set(),
   };
+  const lineOf = await lineRecordOf(view, gateways, surface, record, scope);
+  if (lineOf) data.lineOf = lineOf;
   const offeredActionIds = new Set<string>();
   // RETURN-CREDIT-1: read once for the button and the words beside it. When
   // it cannot be read the button is not offered: no rights are assumed.
@@ -2084,7 +2094,7 @@ export function renderCompositionHeader(
   // The facts stay in the header's markup and are laid out after the
   // stepper (the header is `display:contents`; see ledger-styles.ts).
   // The eyebrow names the record's type: "Purchase order", not its page.
-  return `<header class="composition-header"><div class="composition-title"><p class="eyebrow">${h(surface.label.replace(/ detail$/iu, ''))}</p><div class="composition-heading"><h1>${cell(header.title)}</h1>${header.status ? `<span class="composition-business-status"${statusRole ? ` data-status-role="${h(statusRole)}"` : ''}>${step ? h(step) : cell(header.status)}</span>` : ''}</div><p class="composition-subtitle">${header.subtitle.map(cell).join(' · ')}</p></div>${renderCompositionFacts(surface, data)}</header>`;
+  return `<header class="composition-header"><div class="composition-title"><p class="eyebrow">${h(surface.label.replace(/ detail$/iu, ''))}</p><div class="composition-heading"><h1>${data.lineOf?.line ? h(data.lineOf.line) : cell(header.title)}</h1>${header.status ? `<span class="composition-business-status"${statusRole ? ` data-status-role="${h(statusRole)}"` : ''}>${step ? h(step) : cell(header.status)}</span>` : ''}</div><p class="composition-subtitle">${header.subtitle.map(cell).join(' · ')}</p></div>${renderCompositionFacts(surface, data)}</header>`;
 }
 
 /**
@@ -2590,6 +2600,10 @@ function actionLink(
     return `<a class="button" href="${h(navigateHref(action, data, view))}"${named}>${shown}</a>`;
   return `<form method="post" action="${h(data.url)}"><input type="hidden" name="compositionAction" value="${h(action.actionId)}"><button type="submit" data-action-id="${h(action.actionId)}"${named}>${shown}</button></form>`;
 }
+/** LINE-HOST-1: "Open" on one line of a record, named by the line itself. */
+const lineLink = ({ href, name }: LineLink) =>
+  `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open ${name}`)}"` : ''}>Open</a>`;
+
 function renderPresentedChild(
   child: CompositionData['children'][number],
   data: CompositionData,
@@ -2667,8 +2681,13 @@ function renderPresentedChild(
           `<span${ranked ? cardFact(column.columnId) : ''}><span class="composition-cell-label">${h(column.label)}</span> ${h(row.cells[column.columnId] ?? '—')}</span>`,
       )
       .join('');
+  // LINE-HOST-1: a record's own line opens its page, where its clock, its
+  // work log and its bookings are.
+  const openLine = lineLinks(view, definition, data.scope);
   const hasActions =
-    definition.presentation?.selection !== 'none' || rowActions.length > 0;
+    definition.presentation?.selection !== 'none' ||
+    rowActions.length > 0 ||
+    openLine !== null;
   // On a sheet with totals, keep the amounts at the end of the row. Its
   // actions follow the product instead, preserving their links and forms.
   const print = surface.composition?.presentation?.print;
@@ -2716,7 +2735,7 @@ function renderPresentedChild(
                     )
                   : [];
               const actionCell = hasActions
-                ? `<td data-cell-role="actions" data-column-label="Actions">${selectedActions.map((action) => actionLink(action, rowData, view)).join('')}${definition.presentation?.selection !== 'none' ? `<a href="${h(url.pathname + url.search + url.hash)}" ${active ? 'aria-current="true"' : ''}>${active ? 'Selected' : 'Select'}</a>` : ''}${rowActions
+                ? `<td data-cell-role="actions" data-column-label="Actions">${openLine ? lineLink(openLine(row.record)) : ''}${selectedActions.map((action) => actionLink(action, rowData, view)).join('')}${definition.presentation?.selection !== 'none' ? `<a href="${h(url.pathname + url.search + url.hash)}" ${active ? 'aria-current="true"' : ''}>${active ? 'Selected' : 'Select'}</a>` : ''}${rowActions
                     .filter((action) => applicable(action, rowData))
                     .map((action) => actionLink(action, rowData, view))
                     .join('')}</td>`
@@ -3028,6 +3047,9 @@ export function renderCompositionChildren(
         columns.filter((column) => column !== primary),
         columnPriority,
       );
+      const openLine = view
+        ? lineLinks(view, child.definition, data.scope)
+        : null;
       return `<section class="panel data-panel" data-composition-dataset="${h(child.definition.datasetId)}" data-resolution="${child.status}"><h2>${h(child.definition.label)}</h2>${
         child.status === 'failed'
           ? childFailure(child.error)
@@ -3042,7 +3064,7 @@ export function renderCompositionChildren(
                     `select:${child.definition.datasetId}`,
                     row.record.recordId,
                   );
-                  return `<tr data-compact-card="true" data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a></td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${h(row.cells[column.columnId] ?? '—')}</td>`).join('')}</tr>`;
+                  return `<tr data-compact-card="true" data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a>${openLine ? ` ${lineLink(openLine(row.record))}` : ''}</td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${h(row.cells[column.columnId] ?? '—')}</td>`).join('')}</tr>`;
                 })
                 .join('')}</tbody></table></div>`
       }${renderTotalsUnderRows(surface, data, child)}</section>`;
@@ -3307,6 +3329,32 @@ export async function recordDisplayName(
   }
   return null;
 }
+
+/** LINE-HOST-1: the record a line belongs to, by name; null when it cannot
+ * be read by this person, and for a record of its own. */
+export const lineRecordOf = (
+  view: RequestRuntimeView,
+  gateways: { readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'> },
+  page: CompiledSurfaceDefinition,
+  record: SemanticRecordDto,
+  company: string | null,
+): Promise<LineRecord | null> =>
+  loadLineRecord(
+    view,
+    gateways.queryGateway,
+    page,
+    record,
+    company,
+    (entityId, recordId) =>
+      recordDisplayName(
+        view,
+        readCompiledSurfaceManifest(view).surfaces,
+        gateways,
+        entityId,
+        recordId,
+        company ?? '',
+      ),
+  ).catch(() => null);
 
 /** ONE-DOOR-1: approval requests with each linked record's name, as read. */
 export function nameRecordApprovals(

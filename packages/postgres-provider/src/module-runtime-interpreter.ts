@@ -16566,9 +16566,12 @@ function resolveAggregatePlan(
   if (!relation || !lines) throw malformed();
   // ROLLUPS-S1: a total of totals reads the records of a link, and the
   // inner total (never itself nested) is resolved against the child type.
+  // LINE-HOST-1: clocked time is the one total a line has, so it alone is
+  // added over the record's own lines too.
   if (
     spec.aggregandTotal &&
-    (spec.source !== 'link' ||
+    ((spec.source !== 'link' &&
+      spec.aggregandTotal.source !== 'timeEntries') ||
       spec.operator === 'count' ||
       spec.aggregandFieldId !== undefined ||
       spec.aggregandTotal.aggregandTotal)
