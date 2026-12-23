@@ -102,6 +102,7 @@ import {
 } from '../../../packages/customization/src/billing-binding-draft.js';
 import {
   draftLineBilling,
+  billingOffers,
   lineBillingKey,
   openTotals,
   type DiscountAnswers,
@@ -321,6 +322,7 @@ interface CustomizationTargets {
   readonly lineStockEdits?: ServiceTargets['lineStockEdits'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly lineBilling?: ServiceTargets['lineBilling'];
+  readonly shareBilling?: ServiceTargets['shareBilling'];
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly collect?: ServiceTargets['collect'];
@@ -1362,7 +1364,7 @@ export async function renderCustomizeScreen(
             );
           }
           if (submission.billMapping !== undefined) {
-            const lineBilling = (await loadTargets()).lineBilling ?? [];
+            const lineBilling = billingOffers(await loadTargets());
             const chosen = lineBilling.find(
               (t) => lineBillingKey(t) === submission.billMapping,
             );
@@ -2563,7 +2565,7 @@ function overviewGroups(
         mapPlacementForms(targets.layouts ?? []),
         popupPicker(targets.popupActions ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
-        lineBillingForm(targets.lineBilling ?? []),
+        lineBillingForm(billingOffers(targets)),
         wordedButtonForm(targets.wordedButtons ?? []),
         timeBillingForms(targets.timeBilling ?? []) +
           lineTimeNotBilled(targets),

@@ -1064,8 +1064,22 @@ export function lineBillingMember(
 }
 
 export function lineBillingTargets(source: unknown): LineBillingTarget[] {
-  return billingTargets(source, false);
+  return billingTargets(source, false).filter((t) => !t.share);
 }
+
+/** EVERY-LINKED-1: the same lines, billed up to a percent typed each time. */
+export function shareBillingTargets(source: unknown): LineBillingTarget[] {
+  return billingTargets(source, false).filter((t) => !!t.share);
+}
+
+/** Every line a button may bill, as the form and the assistant list them. */
+export const billingOffers = (targets: {
+  readonly lineBilling?: readonly LineBillingTarget[] | undefined;
+  readonly shareBilling?: readonly LineBillingTarget[] | undefined;
+}): readonly LineBillingTarget[] => [
+  ...(targets.lineBilling ?? []),
+  ...(targets.shareBilling ?? []),
+];
 
 /**
  * BILL-TAKEN-1: the same choices for lines that take from stock: what was
@@ -1534,6 +1548,7 @@ export function draftDocumentGenerationFromInput(
   targets: {
     readonly documentGenerations?: readonly DocumentGenerationTarget[];
     readonly lineBilling?: readonly LineBillingTarget[];
+    readonly shareBilling?: readonly LineBillingTarget[];
     readonly collect?: readonly CollectTarget[];
     readonly timeBilling?: readonly TimeBillingTarget[];
     readonly wordedButtons?: readonly WordedButton[];
@@ -1601,7 +1616,7 @@ export function draftDocumentGenerationFromInput(
       'A billing button has only kind, label, billMapping (a listed billing key, copied exactly), billDiscounts (one answer for each listed discount field), billTotal (one of the listed line totals), whenStates (listed stages it is billed in) and billWords (what each line says).',
     );
   return draftLineBilling(
-    targets.lineBilling ?? [],
+    billingOffers(targets),
     parsed.data.billMapping,
     parsed.data.label,
     Object.fromEntries(

@@ -138,7 +138,7 @@ export function sharesInCustomize() {
   if (made.status !== 'applied') throw new Error(JSON.stringify(made));
   const without = made.authored as Json;
   const offers = customization
-    .lineBillingTargets(without)
+    .shareBillingTargets(without)
     .filter((t) => t.source === PROJECT && t.document === b.invoice);
   const offered = offers.find(
     (t) => t.amount === f('project_lines_agreed') && t.share?.deposit,

@@ -34,6 +34,7 @@ import { draftLineStock } from './line-stock-draft.js';
 import { draftRatePlanBinding } from './billing-binding-draft.js';
 import {
   draftDocumentGenerationFromInput,
+  billingOffers,
   lineBillingKey,
 } from './document-generation-draft.js';
 import {
@@ -709,10 +710,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
         ]
       : []),
     // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
-    ...(targets.lineBilling?.length
+    ...(billingOffers(targets).length
       ? [
           "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping; whenStates optionally lists the stages it is billed in, from stages; billWords lists what each line can say, the suggestion is used when it is left out):",
-          ...targets.lineBilling.map((t) =>
+          ...billingOffers(targets).map((t) =>
             JSON.stringify({
               billMapping: lineBillingKey(t),
               description: t.description,

@@ -241,13 +241,13 @@ export interface CollectedWrite {
 
 interface Collected {
   readonly ids: ReadonlySet<string>;
-  /** The stages Collect bills in; null for a line, which is billed in any. */
-  readonly states: ReadonlySet<string> | null;
+  /** The stages Collect bills in; none for a line, which is billed in any. */
+  readonly states: ReadonlySet<string>;
 }
 /** A record already past its billed stages (billed there before the design or
  * this rule changed) goes on freely: it leaves nothing. */
 const leavesBilled = ({ states }: Collected, move: StageMove): boolean =>
-  !!states?.has(move.fromStateId) && !states.has(move.toStateId);
+  states.has(move.fromStateId) && !states.has(move.toStateId);
 const collectedOf = new WeakMap<object, Map<string, Collected | null>>();
 
 /** What Collect reads of a record type, over every button that collects it. */
@@ -289,9 +289,7 @@ function collectedFrom(
               ...sources.flatMap(collectedFromIds),
               ...lines.flat(),
             ]),
-            states: sources.length
-              ? new Set(sources.flatMap((s) => s.billableStateIds))
-              : null,
+            states: new Set(sources.flatMap((s) => s.billableStateIds)),
           }
         : null,
     );

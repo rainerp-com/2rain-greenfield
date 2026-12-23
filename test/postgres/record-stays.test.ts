@@ -121,7 +121,7 @@ test(
               for (let at: Element | null = element; at; at = at.parentElement)
                 if (at instanceof HTMLDetailsElement) at.open = true;
             });
-            await form.getByLabel('Action').selectOption({
+            await form.locator('select[name="operationId"]').selectOption({
               label: 'Close (to Closed)',
             });
             for (const label of [

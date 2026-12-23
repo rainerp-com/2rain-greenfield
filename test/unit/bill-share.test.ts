@@ -193,7 +193,7 @@ test('Customize lists it, the approver reads it, the binder refuses what it cann
 test('the assistant chooses the same billing rule by its key', async () => {
   const c = sharesInCustomize();
   const targets = customizationTargets(c.definition(c.without) as never);
-  const offered = targets.lineBilling!.find(
+  const offered = targets.shareBilling!.find(
     (t) => t.share?.deposit && t.amount.endsWith('_agreed'),
   )!;
   const answers = [

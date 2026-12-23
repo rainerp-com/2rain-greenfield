@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   draftLineBilling,
   lineBillingKey,
-  lineBillingTargets,
+  shareBillingTargets,
 } from '../../packages/customization/src/index.js';
 import { billInitialWith } from './staff-credit-lines.js';
 import { BILL } from './staff-held-money.js';
@@ -49,7 +49,7 @@ const projects: Step = {
 const billing: Step = {
   name: 'Projects bill their phases in shares',
   draft: (authored) => {
-    const all = lineBillingTargets(authored);
+    const all = shareBillingTargets(authored);
     const offers = all.filter(
       (t) =>
         t.source === entity(PROJECT) &&
