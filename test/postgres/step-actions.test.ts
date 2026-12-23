@@ -18,6 +18,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import {
+  DONE,
   END,
   FINISH,
   PARTS_USED,
@@ -48,11 +49,11 @@ test('an action also makes drafts and runs the person’s own clock', async (t) 
             assert.equal(shown.statusCode, 200, shown.html);
             assert.match(
               shown.html,
-              /1\. This will also prepare a slip for everything still to be taken for this repair order/u,
+              /2\. This will also prepare a slip for everything still to be taken for this repair order/u,
             );
             assert.match(
               shown.html,
-              /2\. This will also make a Follow up from this repair order/u,
+              /1\. This will also make a Follow up from this repair order/u,
             );
             assert.match(shown.html, /data-step-draft="[^"]*stock_slip"/u);
             assert.match(shown.html, />2(?:\.0+)?</u);
@@ -100,20 +101,23 @@ test('an action also makes drafts and runs the person’s own clock', async (t) 
             const id = await job('S2');
             const prepared = await s.review(PARTS_USED, id);
             assert.ok(prepared.grant, JSON.stringify(prepared.review));
-            // The follow-up is made with its own button in the meantime.
-            await w.world.invoke('custom_repair_order_follow_up_generate', {
-              recordId: id,
-              expectedRevision: 1,
-            });
+            // Somebody presses Take in the meantime: its slip waits.
+            await w.take(id);
             const refused = await s.confirm(PARTS_USED, prepared);
-            assert.deepEqual(await w.slips(id), [], 'a slip was left behind');
-            assert.equal(await s.stateOf('custom_repair_order', id), 'open');
-            assert.equal((await s.followUps(id)).length, 1);
+            assert.deepEqual(
+              [
+                await s.stateOf('custom_repair_order', id),
+                (await s.followUps(id)).length,
+                (await w.slips(id)).length,
+              ],
+              ['open', 0, 1],
+              'the action went on without its last step',
+            );
             assert.equal(refused.outcome, 'MODULE_LINKED_STEP_REFUSED:rule');
-            assert.match(String(refused.why), /already raised one/u);
+            assert.match(String(refused.why), /waiting/u);
             const told = await s.page('custom_repair_order', PARTS_USED, id);
             assert.equal(told.statusCode, 422);
-            assert.match(told.html, /already raised one/u);
+            assert.match(told.html, /waiting/u);
           },
         );
 
@@ -233,6 +237,35 @@ test('an action also makes drafts and runs the person’s own clock', async (t) 
         );
 
         await t.test(
+          'S8: the same request sent twice makes one record, where the button would make one at each press',
+          async () => {
+            const id = await job('S8');
+            const used = await s.confirm(
+              PARTS_USED,
+              await s.review(PARTS_USED, id),
+            );
+            assert.equal(used.outcome, 'done', JSON.stringify(used));
+            const [slip] = await w.slips(id);
+            await w.post(await w.review(slip!.id));
+            const prepared = await s.review(DONE, id);
+            const key = randomUUID();
+            const answers = [
+              await s.confirm(DONE, prepared, key),
+              await s.confirm(DONE, prepared, key),
+            ];
+            assert.equal(
+              (await s.followUps(id)).length,
+              2,
+              'one request made two records',
+            );
+            assert.deepEqual(
+              answers.map(({ outcome }) => outcome),
+              ['done', 'done'],
+            );
+          },
+        );
+
+        await t.test(
           'S7: without the right to one step nothing happens, and the review says so',
           async () => {
             const id = await job('S7');
@@ -243,18 +276,21 @@ test('an action also makes drafts and runs the person’s own clock', async (t) 
                 WHERE permission_id LIKE '%repair_order_follow_up_generate' AND revoked_at IS NULL`,
             );
             const answer = await s.confirm(PARTS_USED, prepared);
-            assert.deepEqual(await w.slips(id), [], 'a slip without the right');
-            assert.equal(await s.stateOf('custom_repair_order', id), 'open');
+            assert.deepEqual(
+              [
+                await s.stateOf('custom_repair_order', id),
+                (await w.slips(id)).length,
+              ],
+              ['open', 0],
+              'the action went on without the right to one step',
+            );
             assert.equal(
               answer.outcome,
               'MODULE_LINKED_STEP_REFUSED:permission',
             );
             const again = await s.review(PARTS_USED, id);
             assert.equal(again.grant, undefined);
-            assert.equal(
-              again.review.actionLines?.at(-1)?.outcome,
-              'permission',
-            );
+            assert.equal(again.review.actionLines?.[0]?.outcome, 'permission');
           },
         );
         assert.ok(rel('follow_up_job'));

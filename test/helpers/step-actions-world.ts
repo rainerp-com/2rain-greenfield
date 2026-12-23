@@ -37,6 +37,7 @@ export const REPAIR = ent('repair_order');
 export const FOLLOW = ent('follow_up');
 export const VISIT = ent('visit');
 export const PARTS_USED = op('repair_order_action_parts_used');
+export const DONE = op('repair_order_action_done');
 export const FINISH = op('work_order_action_finish');
 export const START = op('visit_action_start');
 export const END = op('visit_action_end');
@@ -105,7 +106,7 @@ export async function stepActionsWorld(
       entity: FOLLOW,
       backLink: rel('follow_up_job'),
       header: [{ from: fld('repair_order_name'), to: fld('follow_up_name') }],
-      repeat: 'once',
+      repeat: 'eachPress',
     },
   };
   const bill = billWorkOrder();
@@ -152,8 +153,9 @@ export async function stepActionsWorld(
   await w.ship({
     kind: 'changeSet',
     patches: [
-      choose(REPAIR, 'Parts used', labels('makeSlip')),
       choose(REPAIR, 'Parts used', 'Make follow up'),
+      choose(REPAIR, 'Parts used', labels('makeSlip')),
+      choose(REPAIR, 'Done', 'Make follow up'),
       choose(DOCGEN_BILL.order, 'Finish', 'Bill work order'),
       choose(VISIT, 'Start', labels('clockIn'), 'Job'),
       choose(VISIT, 'End', labels('clockOut'), 'Job'),
