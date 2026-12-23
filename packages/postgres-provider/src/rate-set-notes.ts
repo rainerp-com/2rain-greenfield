@@ -37,12 +37,13 @@ const NAMES: Record<TimePriceUnit, string> = {
 };
 
 /** `milliseconds` of time under these prices, quoted by the engine. */
-function rated(prices: Prices, milliseconds: number) {
+function rated(prices: Prices, milliseconds: number, eachPeriod: boolean) {
   const [unit, ...also] = Object.keys(prices) as TimePriceUnit[];
   const plan = pricePlan({
     name: 'Example',
     unit: unit!,
     also,
+    eachPeriod,
     schedule: 'end',
     currency: 'CAD',
   });
@@ -56,9 +57,9 @@ function rated(prices: Prices, milliseconds: number) {
 }
 
 /** The first of a few ordinary lengths a longer price makes cheaper. */
-function example(prices: Prices): string | null {
+function example(prices: Prices, eachPeriod: boolean): string | null {
   for (const length of [21 * DAY, 5 * DAY, 6 * HOUR, 25 * DAY, 20 * HOUR]) {
-    const quote = rated(prices, length);
+    const quote = rated(prices, length, eachPeriod);
     const windows = quote.timeWindows ?? [];
     if (
       windows.some(
@@ -83,12 +84,13 @@ const EXAMPLE_PRICES: Record<TimePriceUnit, string> = {
 
 /** For the rule's own preview, where no price exists yet. */
 export function priceRuleExample(
-  choice: Pick<PriceRuleChoice, 'unit' | 'also'>,
+  choice: Pick<PriceRuleChoice, 'unit' | 'also' | 'eachPeriod'>,
 ): readonly string[] {
   const units = priceRuleUnits(choice) as readonly TimePriceUnit[];
   if (units.length < 2) return [];
   const words = example(
     Object.fromEntries(units.map((unit) => [unit, EXAMPLE_PRICES[unit]])),
+    choice.eachPeriod ?? false,
   );
   return words
     ? [
@@ -110,8 +112,9 @@ export function rateSetNotes(
   const prices: Prices = Object.fromEntries(
     priced.map(({ slot, unit }) => [unit, values[slot]!]),
   );
+  const eachPeriod = plan.pricingWindow !== 'serviceTerm';
   const cents = (set: Prices, length: number) =>
-    BigInt(rated(set, length).lines[0]!.entitlementCents);
+    BigInt(rated(set, length, eachPeriod).lines[0]!.entitlementCents);
   const notes: string[] = [];
   units.forEach((unit, k) => {
     const alone = cents({ [unit]: prices[unit]! }, LENGTH[unit]);
@@ -130,6 +133,6 @@ export function rateSetNotes(
         `Check the ${NAMES[unit]} price: it is never used, because a longer price costs less even for one ${NAMES[unit]}.`,
       );
   });
-  const words = example(prices);
+  const words = example(prices, eachPeriod);
   return [...notes, ...(words ? [`With these prices: ${words}`] : [])];
 }

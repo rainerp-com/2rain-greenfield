@@ -14,8 +14,11 @@ import { quoteBillingCycle } from './quote.js';
  */
 export function owedThrough(
   plan: BillingPlan,
-  evidence: BillingQuoteEvidence,
+  reviewed: BillingQuoteEvidence,
 ): OwedThrough {
+  // BILL-AT-CAP-1: what the time cost by then, never "is its price reached".
+  const { owed: _reached, ...evidence } = reviewed;
+  void _reached;
   const totals = new Map<number, ReadonlyMap<string, bigint> | null>();
   const rate = (through: number): ReadonlyMap<string, bigint> | null => {
     const at = new Date(through).toISOString();

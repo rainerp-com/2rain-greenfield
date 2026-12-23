@@ -19,7 +19,7 @@ import {
   resolveSignatureSlot,
 } from './signature-slot-draft.js';
 import { RECEIPT_NAMES } from './signed-terms.js';
-import { customizationTargets } from './targets.js';
+import { documentOffers } from './targets.js';
 
 /**
  * CONTRACT-DRAFT-1: a printed document the customer signs, and the move that
@@ -91,7 +91,7 @@ const same = (a: string, b: string) =>
   a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
 /** The offers of a design not yet live: its catalog, as a release lists it. */
 const targetsOf = (authored: Json) =>
-  customizationTargets(catalogDefinition(authored) as never);
+  documentOffers(catalogDefinition(authored) as never);
 
 /** The document template, with IDs a rebuild derives again. */
 function templateMember(

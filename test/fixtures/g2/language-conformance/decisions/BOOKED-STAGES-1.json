@@ -1,0 +1,10 @@
+{
+  "packet": "BOOKED-STAGES-1",
+  "rationale": {
+    "unobserved": "A stage in which records cannot be edited (editing: 'locked'). The first-party release declares no such stage; test/unit/locked-stages.test.ts and test/postgres/booked-stages-lock.test.ts exercise it through the draft, the refusals in words, the compiler's refusal of a release that does not keep it, the installed release, the page, a direct request, the assistant and the lines."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].states[].editing",
+    "authoredLanguage:$.stateMachines[].states[].editing.$presence"
+  ]
+}

@@ -26,6 +26,13 @@ import {
 import { relationLabels } from './relation-labels.js';
 import { returnCreditMembers } from './return-credit-draft.js';
 import { oncePerRelease } from './release-authored.js';
+import {
+  draftGoodsBack,
+  goodsBackSource,
+  NO_COSTED_ARRIVAL,
+  savedGoodsBack,
+  type GoodsBackChoice,
+} from './supplier-return-draft.js';
 import { timeEntriesTargets } from './time-clock.js';
 
 /**
@@ -43,6 +50,8 @@ export interface RecordAdditions {
   readonly partReturns?: true;
   /** RETURN-CREDIT-1: billed goods that came back offer a filled-in credit. */
   readonly returnCredit?: true;
+  /** SUPPLIER-CREDIT-1: goods of an arrival can go back; alone in its change. */
+  readonly goodsBack?: GoodsBackChoice;
   readonly invoice?: {
     readonly label: string;
     readonly prefix: string;
@@ -76,6 +85,8 @@ export interface RecordAdditionOffers {
   /** Only where part of a slip can come back and a credit note takes back
    * lines of the invoice its lines are billed on. */
   readonly returnCredit?: RecordAdditionOffer;
+  /** Only on a record type that receives stock at its own cost. */
+  readonly goodsBack?: RecordAdditionOffer;
   /** What else to know before billing here; `stockCaution` goes with the
    * box `recordCost` alone. */
   readonly billingCautions: readonly string[];
@@ -390,6 +401,15 @@ function additionOffersOf(
             );
   const creditOffered = returnCredit?.state === 'offered' && backBrings;
   const stockCaution = stockAccountsCaution(base);
+  const goods = goodsBackSource(base, entityId);
+  const goodsBack: RecordAdditionOffer | undefined =
+    goods === 'present'
+      ? { state: 'present' }
+      : typeof goods !== 'string'
+        ? OFFERED
+        : goods === NO_COSTED_ARRIVAL
+          ? undefined
+          : no(goods);
   return {
     entityId,
     label: String(entity.label),
@@ -411,6 +431,7 @@ function additionOffersOf(
       : carried(linked, billable || partsOffered || creditOffered),
     ...(partReturns && { partReturns }),
     ...(returnCredit && { returnCredit }),
+    ...(goodsBack && { goodsBack }),
     invoice: billed(base, entityId)
       ? { state: 'present', choices: [] }
       : !amounts.length
@@ -478,11 +499,17 @@ export function draftRecordAdditions(
   if (
     !offers ||
     !choice ||
-    !keysOf(choice, [...ADDITION_BOXES, 'invoice']) ||
+    !keysOf(choice, [...ADDITION_BOXES, 'goodsBack', 'invoice']) ||
     (ADDITION_BOXES.every((box) => choice[box] === undefined) &&
+      choice.goodsBack === undefined &&
       choice.invoice === undefined)
   )
     return null;
+  if (choice.goodsBack !== undefined)
+    return Object.keys(choice).length === 1 &&
+      offers.goodsBack?.state === 'offered'
+      ? draftGoodsBack(authored, entityId, choice.goodsBack)
+      : null;
   for (const box of ADDITION_BOXES)
     if (
       choice[box] !== undefined &&
@@ -549,6 +576,17 @@ export function savedRecordAdditions(
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return undefined;
   const members = parsed.patch.patches;
+  const goods = savedGoodsBack(members);
+  if (goods) {
+    const boxes = { goodsBack: goods.choice };
+    const again = parseCustomizationPatch(
+      draftRecordAdditions(authored, goods.target, boxes),
+    );
+    return again.status === 'parsed' &&
+      isDeepStrictEqual(preparePatchForRecording(again.patch), patch)
+      ? { target: goods.target, boxes }
+      : undefined;
+  }
   const time = members.find((m) => m.kind === 'addTimeEntries');
   const parts = members.find(
     (m) => m.kind === 'declareLineStock' && m.partReturns === true,

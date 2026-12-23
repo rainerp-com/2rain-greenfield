@@ -168,8 +168,8 @@
       "name": "document-receive-delta",
       "claim": "Generate an inflow even though this is not a return.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "binding.block.effect === 'issue' ? '-' + l.quantity : l.quantity",
-      "replacement": "binding.original ? l.quantity : '-' + l.quantity",
+      "original": "          binding.block.effect === 'issue' ||\n          binding.block.effect === 'sendBack'\n            ? '-' + l.quantity\n            : l.quantity,",
+      "replacement": "          binding.original ? l.quantity : '-' + l.quantity,",
       "test": {
         "files": ["test/postgres/document-stock-issue.test.ts"],
         "namePattern": "a declared unpriced receive adds five units once without a prior issue"

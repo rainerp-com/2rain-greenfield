@@ -1,4 +1,5 @@
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
+import { chargeStagesSentence } from './charge-stages.js';
 import {
   BY_NAME_COPIES_SENTENCE,
   BY_NAME_SENTENCE,
@@ -58,9 +59,10 @@ import {
   type BookingOperationBinding,
 } from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
-import type {
-  BillingPlan,
-  BillingSchedule,
+import {
+  hasBillingPriceReached,
+  type BillingPlan,
+  type BillingSchedule,
 } from '../../canonical-model/src/billing.js';
 import type {
   MeasureRevision,
@@ -121,7 +123,10 @@ import type {
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
-import { PRICING_WINDOW_WORDS } from './pricing-window-words.js';
+import {
+  PRICE_REACHED_WORDS,
+  PRICING_WINDOW_WORDS,
+} from './pricing-window-words.js';
 import { sharedNamesOpens } from './shared-name-words.js';
 
 /**
@@ -137,6 +142,17 @@ export const RENDERED_DIFF_VERSION =
 type Json = Record<string, unknown>;
 
 export interface DiffDefinition extends LayoutDefinition {
+  readonly openItems?:
+    | readonly {
+        readonly entityId: string;
+        readonly returned?:
+          | {
+              readonly returnRelationId: string;
+              readonly quantityFieldId: string;
+            }
+          | undefined;
+      }[]
+    | undefined;
   readonly resolvedValues?:
     | readonly {
         readonly entityId: string;
@@ -552,9 +568,12 @@ export function renderReleaseDiff(input: {
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
         terms =
-          `Best price across ${offers} in each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow} window. Tail policy ${c.partialTime}.` +
+          (hasBillingPriceReached(plan) ? `${PRICE_REACHED_WORDS} ` : '') +
+          `Best price across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. Tail policy ${c.partialTime}.` +
+          (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
-          (plan.pricingWindow === 'month' || plan.pricingWindow === 'fourWeek')
+            (plan.pricingWindow === 'month' ||
+              plan.pricingWindow === 'fourWeek'))
             ? ` ${PRICING_WINDOW_WORDS[plan.pricingWindow]}`
             : '') +
           (c.cap ? ` Cap at “${c.cap}”.` : '') +
@@ -826,6 +845,15 @@ export function renderReleaseDiff(input: {
       lines.push(
         `${entityLabel(to, rule.openItemEntityId)} uses "${label(stock.itemFieldId)}" for the product, "${label(stock.receiptLink)}" for the receipt and "${fieldLabel(to, stock.quantityFieldId)}" for the quantity.`,
         'The default account is Expense. Companies using stock accounting cannot post stock lines to Expense.',
+      );
+      continue;
+    }
+    const goods = to.openItems?.find(
+      (i) => i.entityId === rule.openItemEntityId,
+    )?.returned;
+    if (goods) {
+      lines.push(
+        `${entityLabel(to, rule.openItemEntityId)} credits goods that went back after the supplier billed them. Each credit names one return through "${relationLabel(to, goods.returnRelationId)}", each line one of its lines and a "${fieldLabel(to, goods.quantityFieldId)}", never more than went back. Issuing it debits payables with the amount credited and clears what the goods were booked at; what is between them goes to Price difference. No other document can use that account.`,
       );
       continue;
     }
@@ -2638,6 +2666,17 @@ function billingBindingSentence(
     parts.push(
       `Once this is live and priced, “${generate}” on an existing “${billedLabel}” drafts these charges for its earlier dates too.${billedBefore}`,
     );
+  // BOOKED-STAGES-1: where Generate is limited to stages, its approver reads it.
+  const stages =
+    generate &&
+    chargeStagesSentence(
+      to,
+      billed,
+      billedLabel,
+      generate,
+      generates?.precondition,
+    );
+  if (stages) parts.push(stages);
   if (beside.length) {
     const plans = (list: typeof beside) => listed(list.map((p) => `“${p.id}”`));
     parts.push(
@@ -2689,6 +2728,8 @@ function billingBindingSentence(
 }
 
 function billingScheduleText(schedule: BillingSchedule): string {
+  if (schedule.kind !== 'onServiceEnd' && schedule.orWhen)
+    return `${billingScheduleText({ ...schedule, orWhen: undefined })}, and as soon as the price of that period is reached`;
   switch (schedule.kind) {
     case 'onServiceEnd':
       return 'at service end';
@@ -2864,6 +2905,11 @@ function moveMeaningSentences(
   return lines;
 }
 
+/** What naming a staff role as the approver means; the booked record's form
+ * (BOOKED-STAGES-1) tells its author the same words the approver reads. */
+export const NAMED_APPROVER_WAITS =
+  "Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place.";
+
 /**
  * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval
  * put on, taken off, or given another approver, decider right, set of states
@@ -2950,9 +2996,7 @@ export function approvalSentences(
   const who = (definition: DiffDefinition, approval: Json) =>
     role(definition, approval) ?? right(definition, approval);
   const waits = (approval: Json) =>
-    approval.approver
-      ? " Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place."
-      : '';
+    approval.approver ? ` ${NAMED_APPROVER_WAITS}` : '';
   // APPROVAL-FORM-2 (S1): going live takes a retired right out of every
   // holder's role (0217); only the owner seat keeps it, and putting the
   // approval back returns it to nobody.
@@ -3379,6 +3423,35 @@ function lineStockSentences(
         block.bindingVersion === 'documentStock/v5'
           ? `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location. Each line uses its ${quoteProgress(roleLabel('unitCost'))} and the document ${quoteProgress(roleLabel('currency'))} for stock valuation. By default, confirmation records stock without creating a supplier bill or journal entry. With stock accounting, an administrator must enable this action once; it stays on until a design changes how the action works. Confirmation debits inventory and credits the accrued liability for unbilled goods in one supported currency. Lines with zero booked value have no journal entries. Closed books or inactive accounts hold the journal. No supplier bill is created.`
           : `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location without a cost or journal entry.`,
+      );
+      continue;
+    }
+    if (
+      block?.bindingVersion === 'documentStock/v8' &&
+      !(from.operations ?? []).some(
+        (o) => o.operationId === operation.operationId,
+      )
+    ) {
+      const named = (entityId: unknown) =>
+        String(
+          to.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
+        );
+      const byName =
+        ' The right to confirm it is given by name only: the owner holds it, and a role with every permission gets it only when it is given to that role by name.';
+      const blockOf = (id: unknown) =>
+        (to.operations ?? []).find((o) => o.operationId === id)
+          ?.documentPosting as Json | undefined;
+      const document = named((block.header as Json).entity);
+      if (block.effect === 'takeBack') {
+        const sent = blockOf(block.sendBackOperation);
+        out.push(
+          `A person confirms "${String(operation.label)}" on "${document}" to take goods of one "${named((sent?.header as Json | undefined)?.entity)}" in again, never more than still waits for the supplier's credit, at the cents they went back at. Confirmation debits inventory and credits the liability for goods received but not yet billed. Closed books refuse it.${byName}`,
+        );
+        continue;
+      }
+      const arrival = blockOf(block.receiveOperation);
+      out.push(
+        `A person confirms "${String(operation.label)}" on "${document}" to send goods of one "${named((arrival?.header as Json | undefined)?.entity)}" back to the supplier: the lines chosen, never more than is left of each, at the cost they were received at. With stock accounting, an administrator must enable this action once. Confirmation credits inventory and debits the liability for goods received but not yet billed. Goods the supplier has already billed then wait for the supplier's credit, and that bill can no longer be voided. It creates no credit and changes no bill. Closed books refuse it.${byName}`,
       );
       continue;
     }

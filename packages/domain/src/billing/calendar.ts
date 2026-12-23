@@ -31,6 +31,9 @@ export interface CalendarPin {
     instant: string;
     offsetMilliseconds: number;
   }[];
+  /** The boundaries of a continuous pricing window, which is counted from its
+   * own first charged moment (`serviceTerm`); the first is that moment. */
+  pricing?: CalendarPin['boundaries'];
 }
 export class BillingCalendar extends CivilCalendar {
   readonly wallAnchor: number;

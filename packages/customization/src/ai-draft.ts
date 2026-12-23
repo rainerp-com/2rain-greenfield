@@ -333,13 +333,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               target: choice.target,
               label: choice.label,
               direction: choice.direction,
+              ...(choice.goods && { goods: true }),
             }),
           ),
         ]
       : []),
     ...(targets.recordAdditions?.length
       ? [
-          'Existing record types that can gain clocked time, the cost of taken stock, returns of part of a slip, a drafted credit for billed goods that came back or a customer invoice (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
+          'Existing record types that can gain clocked time, the cost of taken stock, returns of part of a slip, a drafted credit for billed goods that came back, a customer invoice or goods that go back to the supplier (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
           ...targets.recordAdditions.map((offer) =>
             JSON.stringify({
               target: offer.entityId,
@@ -354,6 +355,9 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                     : boxes,
                 {},
               ),
+              ...(offer.goodsBack?.state === 'offered' && {
+                goodsBack: 'offered',
+              }),
               ...(offer.invoice.state === 'offered' && {
                 invoice: offer.invoice.choices.map(
                   ({ amount, amountLabel, customer, customerLabel }) => ({
@@ -1238,14 +1242,23 @@ function creditNoteChoices(
   return staffSettlementTargets(
     canonicalAuthoredProjection(catalogDefinition(definition)),
     readable,
-  ).flatMap(({ target, label, direction, recognized }) => {
+  ).flatMap(({ target, label, direction, recognized, goods }) => {
     if (recognized) return [];
     const shown = label
       .replace(/[\p{Cc}\p{Cf}]/gu, '')
       .normalize('NFC')
       .replace(/\s+/gu, ' ')
       .trim();
-    return shown ? [{ target, label: shown, direction }] : [];
+    return shown
+      ? [
+          {
+            target,
+            label: shown,
+            direction,
+            ...(goods && { goods: true as const }),
+          },
+        ]
+      : [];
   });
 }
 
@@ -1298,6 +1311,7 @@ function recordAdditionChoices(
         offer.partReturns,
         offer.returnCredit,
         offer.invoice,
+        offer.goodsBack,
       ].some((box) => box?.state === 'offered')
       ? [offer]
       : [];
@@ -1500,7 +1514,7 @@ export function kindChoiceSystemPrompt(
       : []),
     ...(targets.recordAdditions?.length
       ? [
-          'Clocked time, the cost of taken stock and a customer invoice for a record type that exists already are drafted as one guided change set: choose declareJournalCostObject and declareOpenItem for them.',
+          'Clocked time, the cost of taken stock and a customer invoice for a record type that exists already are drafted as one guided change set: choose declareJournalCostObject and declareOpenItem for them. So is letting goods of an arrival go back to the supplier: choose declareLifecycle for it.',
         ]
       : []),
     `Record types today: ${targets.recordTypes.map((entity) => entity.label).join(', ') || '(none)'}.`,
@@ -2786,7 +2800,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use only kind, target, timeEntries, recordCost, partReturns, returnCredit and invoice, as described.',
+        'selection: use only kind, target, timeEntries, recordCost, partReturns, returnCredit, goodsBack and invoice, as described.',
       );
     const { kind: _kind, target, ...boxes } = request.data;
     void _kind;

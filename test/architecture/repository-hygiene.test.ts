@@ -58,6 +58,11 @@ const suiteDefinitions = [
       'test/unit/bank-deposit-review.test.ts',
       'test/unit/bank-receipt-selection.test.ts',
       'test/unit/bank-statement-csv.test.ts',
+      'test/unit/bill-at-cap-corrected.test.ts',
+      'test/unit/bill-at-cap-drafts.test.ts',
+      'test/unit/bill-at-cap-late.test.ts',
+      'test/unit/bill-at-cap-over.test.ts',
+      'test/unit/bill-at-cap.test.ts',
       'test/unit/bill-differences.test.ts',
       'test/unit/billable-sources-customize.test.ts',
       'test/unit/billing-binding-customize.test.ts',
@@ -211,6 +216,7 @@ const suiteDefinitions = [
       'test/unit/linked-step-return.test.ts',
       'test/unit/linked-step.test.ts',
       'test/unit/location-definition.test.ts',
+      'test/unit/locked-stages.test.ts',
       'test/unit/logic-block-review-fixes.test.ts',
       'test/unit/logic-block-use.test.ts',
       'test/unit/logic-block.test.ts',
@@ -256,9 +262,14 @@ const suiteDefinitions = [
       'test/unit/purchasing-definition.test.ts',
       'test/unit/query-catalog-memo.test.ts',
       'test/unit/rate-card.test.ts',
+      'test/unit/rate-other-form.test.ts',
       'test/unit/rate-prices.test.ts',
+      'test/unit/rate-start-lengths.test.ts',
+      'test/unit/rate-start-search.test.ts',
+      'test/unit/rate-start.test.ts',
       'test/unit/rated-sources.test.ts',
       'test/unit/reader-rung-registry.test.ts',
+      'test/unit/ready-to-bill.test.ts',
       'test/unit/receipt-issue-reversal.test.ts',
       'test/unit/receipt-issue-stage.test.ts',
       'test/unit/receipt-reversal-history.test.ts',
@@ -314,6 +325,7 @@ const suiteDefinitions = [
       'test/unit/stock-tracking-binding.test.ts',
       'test/unit/stock-tracking-screen.test.ts',
       'test/unit/structure.test.ts',
+      'test/unit/supplier-credit.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
       'test/unit/take-quantity.test.ts',
@@ -1210,6 +1222,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:locale',
     'corepack pnpm test:browser',
     'corepack pnpm test:browser:operations',
+    'corepack pnpm test:browser:purchasing',
     'corepack pnpm test:browser:inventory',
     'corepack pnpm test:browser:surfaces',
     'corepack pnpm test:browser:composed',
@@ -1232,6 +1245,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}architecture:$/mu);
   assert.match(workflow, /^ {2}performance:$/mu);
   assert.match(workflow, /^ {2}postgres:$/mu);
+  assert.match(workflow, /^ {2}postgres-b:$/mu);
   assert.match(workflow, /^ {2}postgres-composed:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-relation-install:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-advancement:$/mu);
@@ -1243,6 +1257,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}postgres-inventory-counts:$/mu);
   assert.match(workflow, /^ {2}browser:$/mu);
   assert.match(workflow, /^ {2}browser-operations:$/mu);
+  assert.match(workflow, /^ {2}browser-purchasing:$/mu);
   assert.match(workflow, /^ {2}browser-inventory:$/mu);
   assert.match(workflow, /^ {2}browser-surfaces:$/mu);
   assert.match(workflow, /^ {2}browser-composed:$/mu);

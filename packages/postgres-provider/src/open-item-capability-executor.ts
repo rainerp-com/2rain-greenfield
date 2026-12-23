@@ -81,6 +81,11 @@ import {
 } from './return-credit-plan.js';
 import { serviceUseFence } from './service-use-fence.js';
 import {
+  creditedGoodsSummary,
+  supplierCreditRefusal,
+  type CreditedGoods,
+} from './supplier-credit-words.js';
+import {
   isStaffRequest,
   withTrustedRequestTransaction,
 } from './request-context.js';
@@ -1856,6 +1861,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         }
       | undefined;
     let goods: readonly PressSentence[] = [];
+    // SUPPLIER-CREDIT-1: said after the review's own transaction, as the reader.
+    let creditedGoods:
+      { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
     const review = withTrustedRequestTransaction(
       this.context.pool,
       context,
@@ -1914,6 +1922,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 disposition: string;
                 postingDigest: string;
                 otherCredits?: readonly CountedCredit[];
+                returnedGoods?: CreditedGoods;
                 recognition?: {
                   lines: {
                     amount: string;
@@ -1982,6 +1991,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               ),
             }));
           }
+          if (plan.returnedGoods)
+            creditedGoods = {
+              goods: plan.returnedGoods,
+              currency,
+              minorUnit: plan.minorUnit,
+            };
           if (target && (units(total, scale) ?? 0n) <= 0n)
             return refused('openItem.amountInvalid');
           if (target && plan.disposition !== 'posted')
@@ -2152,7 +2167,20 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // comparison runs on a record GET and no result can reach grant issuance.
     try {
       const reviewed = await review;
-      if (!reviewed || !credits || !counted) return reviewed;
+      if (!reviewed) return reviewed;
+      if (creditedGoods)
+        return {
+          ...reviewed,
+          summary: `${reviewed.summary} ${await creditedGoodsSummary(
+            this.context.queryGateway,
+            view,
+            company,
+            creditedGoods.goods,
+            creditedGoods.currency,
+            creditedGoods.minorUnit,
+          )}`,
+        };
+      if (!credits || !counted) return reviewed;
       const { currency, used, unused } = counted;
       return {
         ...reviewed,
@@ -2189,6 +2217,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (choices.length > 0)
           throw new CashAccountChoiceNeeded(error.message, choices);
       }
+      const goods = supplierCreditRefusal(error);
+      if (goods) return refused(goods);
       if (
         !isStaffRequest(context) ||
         !(error instanceof Error) ||
@@ -2263,6 +2293,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           return refused(error.message);
         const credit = creditLineRefusal(error);
         if (credit) return refused(credit);
+        const goods = supplierCreditRefusal(error);
+        if (goods) return refused(goods);
         throw error;
       });
   }
@@ -3884,6 +3916,81 @@ export async function suppliedLineStates(
       },
     ]),
   );
+}
+
+/** BILL-AT-CAP-1: these items as they are stored now, with every line on
+ * them. A supplier never changes a header it wrote, so a later revision is a
+ * person's. `lock` holds the headers still for the write that follows. */
+export async function draftDocumentStates(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  issue: OpenItemIssueBinding,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  documentIds: readonly string[],
+  lock: boolean,
+): Promise<
+  ReadonlyMap<
+    string,
+    {
+      readonly revision: number;
+      readonly archived: boolean;
+      readonly draft: boolean;
+      readonly lines: readonly {
+        readonly lineId: string;
+        readonly revision: number;
+        readonly archived: boolean;
+      }[];
+    }
+  >
+> {
+  if (!documentIds.length) return new Map();
+  const target = new Storage(storage).item(issue.item);
+  if (!target.lines) return refused('openItem.supplyUnbound');
+  const lines = target.lines;
+  const at = [scope.tenantId, scope.environmentId, [...documentIds]];
+  return withModuleRuntimeRole(client, async () => {
+    const headers = await client.query<{
+      id: string;
+      revision: string;
+      archived: boolean;
+      state: string | null;
+    }>(
+      `SELECT h.record_id::text AS id, h.revision::text, h.archived_at IS NOT NULL AS archived,
+              h.${target.column(issue.item.stateFieldId)}::text AS state
+         FROM ${target.table} h
+        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id = ANY($3::uuid[])
+        ORDER BY h.record_id${lock ? ' FOR SHARE' : ''}`,
+      at,
+    );
+    const rows = await client.query<{
+      item: string;
+      id: string;
+      revision: string;
+      archived: boolean;
+    }>(
+      `SELECT l.${lines.parent}::text AS item, l.record_id::text AS id, l.revision::text, l.archived_at IS NOT NULL AS archived
+         FROM ${lines.table} l
+        WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.${lines.parent} = ANY($3::uuid[])`,
+      at,
+    );
+    return new Map(
+      headers.rows.map((header) => [
+        header.id,
+        {
+          revision: Number(header.revision),
+          archived: header.archived,
+          draft: header.state === issue.item.states.draft,
+          lines: rows.rows
+            .filter((line) => line.item === header.id)
+            .map((line) => ({
+              lineId: line.id,
+              revision: Number(line.revision),
+              archived: line.archived,
+            })),
+        },
+      ]),
+    );
+  });
 }
 
 const factory = (kind: Kind): PostgresCapabilityOperationExecutorFactory =>

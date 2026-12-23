@@ -278,7 +278,8 @@ export interface DocumentGenerationCreateTarget {
    * once-store's row until the target can carry a tenant link).
    */
   readonly backLinkRelationId?: string | undefined;
-  /** X5-DOCGEN-3b: built-in target fields the press stamps with its instant. */
+  /** X5-DOCGEN-3b: built-in target fields the press stamps with its instant.
+   * SUPPLIER-CREDIT-1: on a tenant target, its own date and time fields. */
   readonly stampFieldIds?: readonly string[] | undefined;
   readonly header: readonly DocumentGenerationMapping[];
   readonly lines?:
@@ -287,6 +288,9 @@ export interface DocumentGenerationCreateTarget {
         readonly fromRelationId: string;
         /** The target's line table relation (line -> target). */
         readonly toRelationId: string;
+        /** SUPPLIER-CREDIT-1: a link on the target line to the source line,
+         * written with the source line's ID. */
+        readonly backLinkRelationId?: string | undefined;
         readonly map: readonly DocumentGenerationMapping[];
         /**
          * DOCUMENT-FROM-SOURCE-1: copy only the source lines whose needed
@@ -348,6 +352,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
           .strictObject({
             fromRelationId: canonicalId,
             toRelationId: canonicalId,
+            backLinkRelationId: canonicalId.optional(),
             map: map.min(1),
             shortfall: z
               .strictObject({
