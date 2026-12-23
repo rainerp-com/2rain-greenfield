@@ -209,7 +209,7 @@
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "A line lowered after a “No” gives up what it had closed: were it kept, a raise back to the old quantity would owe nothing and nobody would be told.",
       "original": "  if (!closesLinesOf(catalog, entity.entityId)) return;\n",
-      "replacement": "  if (closesLinesOf(catalog, entity.entityId)) return;\n",
+      "replacement": "  if (!closesLinesOf(catalog, '')) return;\n",
       "test": {
         "files": ["test/postgres/put-back-owed.test.ts"]
       },
