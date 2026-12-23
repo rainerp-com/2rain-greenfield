@@ -1,9 +1,9 @@
-// postgres-suite: postgres-234 (estimate 170 s)
+// postgres-suite: postgres-234 (estimate 200 s)
 /**
  * GREEN-TAG-1: the returned-unit company with its units in stock, as its
  * owner designed it, without a browser. A return whose check is refused takes
  * its stock movement back with it; the assistant names the movement before the
- * yes; a line failed while the check is released waits for it or stops it.
+ * yes; and it asks for no second connection while it holds one.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -14,6 +14,7 @@ import { NS } from '../agent/agent-world.js';
 import { edgesRelease, op } from '../helpers/booking-edges-world.js';
 import { manager } from '../helpers/booking-slot-ui-world.js';
 import { composeReturnedUnit } from '../helpers/returned-unit-setup.js';
+import { onPoolOfOne, pressedTogether } from '../helpers/pool-of-one.js';
 import { returnedUnitWorld } from '../helpers/returned-unit-world.js';
 
 let opened: ReturnType<typeof returnedUnitWorld> | undefined;
@@ -27,7 +28,7 @@ after(async () => {
 });
 
 /** A stocked unit of a kind with two questions, out with a customer. */
-async function out(code: string) {
+async function out(code: string, from = 10) {
   const w = await shared();
   const { world } = w;
   const make = await w.setting(code);
@@ -100,7 +101,7 @@ async function out(code: string) {
   };
   assert.deepEqual(await stock(), { [make.place]: 1 });
   // The hire begins in ten minutes, after the opening stock was recorded.
-  const rented = await w.rentOut(make, unit, name, 10);
+  const rented = await w.rentOut(make, unit, name, from);
   /** The Return, and the assistant's, twenty minutes into the hire. */
   const later = <T>(run: () => Promise<T>) => w.atClock(30, run);
   const away = await stock();
@@ -157,23 +158,30 @@ test('the assistant names what moves in stock before the yes, and moves it once'
   assert.equal((await w.named(CHECK, name)).length, 1);
 });
 
-test('a line failed at the moment of the release never leaves the unit free with a failed line', async () => {
-  const { w, unit, later, rental, booking } = await out('K3');
-  const { CHECK, LINES, TYPES } = w;
-  const check = (await later(() => w.press(rental, 'return', booking))).opened!;
-  await w.answer(LINES, check, ['pass', 'pass']);
-  const [line] = await w.linesOf(LINES, check);
-  const reviewed = await w.review(CHECK, check, 'ready');
-  const [ready, failed] = await Promise.allSettled([
-    w.confirm(CHECK, 'ready', reviewed),
-    w.move(LINES, line!.recordId, 'fail_after_pass'),
-  ]);
-  const wins = [ready, failed].filter((one) => one.status === 'fulfilled');
-  assert.equal(wins.length, 1, JSON.stringify([ready, failed]));
-  assert.deepEqual(
-    [await w.state(TYPES.unit, unit), await w.state(LINES, line!.recordId)],
-    ready.status === 'fulfilled'
-      ? ['available', 'pass']
-      : ['in_repair', 'fail'],
+test('a return with a stated time asks for no second connection, alone or six at once', async () => {
+  const hires: Awaited<ReturnType<typeof out>>[] = [];
+  for (const code of ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'])
+    // Handed over at this moment, by the real clock.
+    hires.push(await out(code, -5));
+  const stated = new Date().toISOString();
+  const { w } = hires[0]!;
+  const back = async ({ rental, booking }: (typeof hires)[number]) => {
+    const { revision } = await w.world.read(w.TYPES.rental, rental);
+    return () =>
+      w.press(rental, 'return', booking, randomUUID(), revision, stated);
+  };
+  const presses = [];
+  for (const hire of hires) presses.push(await back(hire));
+  const [alone, ...others] = presses;
+  const first = await onPoolOfOne('Return with a stated time', alone!);
+  assert.ok(first.opened);
+  const six = await pressedTogether('six returns at one moment', () =>
+    others.map((press) => press()),
   );
+  assert.equal(new Set(six.map((one) => one.opened)).size, 6);
+  for (const { make, unit, name, stock } of hires) {
+    assert.deepEqual(await stock(), { [make.place]: 1 });
+    assert.equal(await w.state(w.TYPES.unit, unit), 'in_repair');
+    assert.equal((await w.named(w.CHECK, name)).length, 1);
+  }
 });

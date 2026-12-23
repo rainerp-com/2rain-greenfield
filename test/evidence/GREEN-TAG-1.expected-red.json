@@ -181,6 +181,24 @@
           "expected": "the assistant opened a record nobody had read about"
         }
       ]
+    },
+    {
+      "name": "gt-stated-time-second-connection",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "claim": "Six people who return stocked units with a stated time at one moment all get an answer: a read that asked the pool again while the step holds its transaction would stand still for ever.",
+      "original": "      const { rows } = await withTrustedRequestRead(\n        this.service.pool,\n        context,\n        (client) =>\n          client.query<{ at: string }>(\n",
+      "replacement": "      const { rows } = await ((_pool, _context, run) => run(this.service.pool))(\n        this.service.pool,\n        context,\n        (client) =>\n          client.query<{ at: string }>(\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-stock.test.ts"],
+        "namePattern": "a return with a stated time asks for no second connection, alone or six at once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-stock.test.ts",
+          "name": "a return with a stated time asks for no second connection, alone or six at once",
+          "expected": "stood still"
+        }
+      ]
     }
   ]
 }

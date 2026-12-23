@@ -110,6 +110,8 @@ export async function returnedUnitWorld(
     booking: Booked,
     idempotencyKey: string = randomUUID(),
     expectedRevision?: number,
+    /** When it happened, where the person says so. */
+    effectiveAt?: string,
   ) => {
     // What moves in stock, as the page reviews it; null where none does.
     const moved = await world.runtime.entry.run(manager, (view) =>
@@ -131,6 +133,10 @@ export async function returnedUnitWorld(
           bookingId: booking.bookingId,
           bookingRevision: booking.revision,
           ...moved?.arguments,
+          ...(effectiveAt && {
+            effectiveAt,
+            reason: 'Recorded afterwards',
+          }),
         } as Record<string, ImmutableJsonValue>,
       },
       { idempotencyKey },

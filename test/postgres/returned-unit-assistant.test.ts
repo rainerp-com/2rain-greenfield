@@ -1,9 +1,10 @@
-// postgres-suite: postgres-233 (estimate 170 s)
+// postgres-suite: postgres-233 (estimate 175 s)
 /**
  * GREEN-TAG-1 (review B2): the assistant returns a unit in the configured
  * company. Its plan names the unit, the record that is opened and the first
  * move; the yes covers exactly those; a refusal names a right only when that
- * right is missing. Also a unit with a second stage that cannot be booked.
+ * right is missing. Also a unit with a second stage that cannot be booked,
+ * and a line failed while the check is released.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -253,4 +254,25 @@ test('a check lets go into a second stage that cannot be booked; the repair take
   await w.answer(w.FINDINGS, repair!.recordId, ['pass']);
   await press(TYPES.job, repair!.recordId, 'return_unit_to_service');
   assert.equal(await w.state(TYPES.unit, unit), 'available');
+});
+
+test('a line failed at the moment of the release never leaves the unit free with a failed line', async () => {
+  const { w, unit, rental, booking } = await out('S6');
+  const { CHECK, LINES, TYPES } = w;
+  const check = (await later(() => w.press(rental, 'return', booking))).opened!;
+  await w.answer(LINES, check, ['pass']);
+  const [line] = await w.linesOf(LINES, check);
+  const reviewed = await w.review(CHECK, check, 'ready');
+  const [ready, failed] = await Promise.allSettled([
+    w.confirm(CHECK, 'ready', reviewed),
+    w.move(LINES, line!.recordId, 'fail_after_pass'),
+  ]);
+  const wins = [ready, failed].filter((one) => one.status === 'fulfilled');
+  assert.equal(wins.length, 1, JSON.stringify([ready, failed]));
+  assert.deepEqual(
+    [await w.state(TYPES.unit, unit), await w.state(LINES, line!.recordId)],
+    ready.status === 'fulfilled'
+      ? ['available', 'pass']
+      : ['in_repair', 'fail'],
+  );
 });
