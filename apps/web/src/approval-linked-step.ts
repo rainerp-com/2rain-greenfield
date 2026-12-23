@@ -24,6 +24,13 @@ export function recordApprovalSteps(
   request: Pick<RecordApprovalRequest, 'linkedSteps'>,
   /** The record type's name on the application's own pages. */
   typeLabel: (entityId: string) => string,
+  /** STEPS-2 (a): what a field, or a choice of it, is called. */
+  fieldLabel: (id: string) => string = (id) => stateLabelFromId(id),
+  /** STEPS-2: how the page draws the figures a step posts. */
+  table?: (
+    columns: readonly string[],
+    rows: readonly (readonly string[])[],
+  ) => string,
 ): string {
   const steps = request.linkedSteps ?? [];
   // STEPS-1: the approver reads every step, in the order they run.
@@ -35,8 +42,9 @@ export function recordApprovalSteps(
             target: typeLabel(step.targetEntityId),
             state: (stateId) => stateLabelFromId(stateId, step.targetEntityId),
             listed: steps.length > 1,
+            field: fieldLabel,
           }),
-        )}</p>`,
+        )}</p>${table ? figureTables(step.figures, table) : ''}`,
     )
     .join('');
   return steps.length > 1
@@ -80,4 +88,22 @@ export async function nameApprovalSteps(
         : request,
     ),
   );
+}
+
+/** STEPS-2: the figures of a posting step, then the lines of its invoice. */
+function figureTables(
+  figures: NonNullable<RecordApprovalRequest['linkedSteps']>[number]['figures'],
+  table: (
+    columns: readonly string[],
+    rows: readonly (readonly string[])[],
+  ) => string,
+): string {
+  if (!figures) return '';
+  return [
+    ...(figures.rows.length ? [table(figures.columns, figures.rows)] : []),
+    ...(figures.lines?.tables ?? []).map(
+      ({ title, columns, rows, more }) =>
+        `<p>${h(title)}</p>${rows.length ? table(columns, rows) : '<p>No lines.</p>'}${more ? `<p>And ${String(more)} more lines.</p>` : ''}`,
+    ),
+  ].join('');
 }

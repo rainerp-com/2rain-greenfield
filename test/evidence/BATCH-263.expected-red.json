@@ -114,6 +114,23 @@
           "expected": "the list is refused because the task shows clocked hours"
         }
       ]
+    },
+    {
+      "name": "batch-263-made-step-read-in-approval",
+      "claim": "An action that needs an approval and posts what its own list makes can be installed and approved: what is not made yet is not looked for. The mutant looks for it, and the whole design cannot go live.",
+      "file": "packages/postgres-provider/src/approval-linked-step.ts",
+      "original": "    if (step.madeBy) {\n      now.push(",
+      "replacement": "    if (step.madeBy === '') {\n      now.push(",
+      "test": {
+        "files": ["test/postgres/step-posting-approval.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-approval.test.ts",
+          "name": "an approval of an action that posts covers its figures",
+          "expected": "the release with the approved list is not installed"
+        }
+      ]
     }
   ]
 }

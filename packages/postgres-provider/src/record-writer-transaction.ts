@@ -8,6 +8,7 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { assertUuid } from '../../platform-runtime/src/trust/contracts.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
@@ -45,6 +46,9 @@ export interface RecordWriterAttempt {
    * its own. The posting checks compare a row's writer with the transaction
    * itself, which a row written under a savepoint would not match. */
   readonly whole?: true;
+  /** STEPS-2: the list has locked and compared all it touches (`openStepList`):
+   * what is changed after that, this very press changed. */
+  opened?: true;
 }
 
 const held = new AsyncLocalStorage<HeldWriter>();
@@ -393,6 +397,28 @@ export function recordWriterAttempt(
     ? writer.attempt
     : undefined;
 }
+
+/** STEPS-2: whether what is written now belongs to a rehearsal, which the
+ * database never lets commit (0105). */
+const rehearsing = (): boolean =>
+  held.getStore()?.attempt?.mode === 'rehearsal';
+
+/**
+ * STEPS-2: a move whose list posts is approved with its figures, so they are
+ * worked out before there is an approval: in a rehearsal, and nowhere else.
+ * Every confirmation needs the approval, in both places that ask for it.
+ */
+export const rehearsedForApproval = (definition: {
+  readonly effect: object;
+}): boolean =>
+  rehearsing() &&
+  postsWhatItMakes(
+    (
+      definition.effect as {
+        readonly linkedSteps?: Parameters<typeof postsWhatItMakes>[0];
+      }
+    ).linkedSteps,
+  );
 
 export function withRecordWrite<T>(
   pool: Pool,

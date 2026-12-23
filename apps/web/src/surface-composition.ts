@@ -7,7 +7,11 @@ import { hoursNotBillable } from './booking-billing-hours.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { StepDraft } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type {
+  DescribeStepDraft,
+  LinkedActionReviewLine,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type { StepDraftLines } from '../../../packages/runtime/src/step-actions.js';
 import {
   FORM_FILL_UNAVAILABLE,
   formFillOffered,
@@ -3251,7 +3255,7 @@ export function renderCompositionChildren(
                     ' data-record-approval-decide',
                   )
                 : '';
-              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${view && request.status !== 'DECLINED' && request.status !== 'CONSUMED' ? recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id)) : ''}${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
+              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${view && request.status !== 'DECLINED' && request.status !== 'CONSUMED' ? recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id), stepFieldLabels(view), reviewPairs) : ''}${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
             })
             .join('')}</ul></section>`,
     );
@@ -6746,6 +6750,18 @@ async function submitTaskStage(
               ? input
               : { ...recordInput, patch: args ?? {} },
             current.data.scope,
+            // STEPS-2: what a list drafts, as this person's page reads it.
+            stepDraftPages(
+              view,
+              (
+                view.projections.surface.payload as {
+                  surfaces?: readonly CompiledSurfaceDefinition[];
+                }
+              ).surfaces ?? [],
+              gateways,
+              current.data.scope ?? '',
+              (id) => recordTypeLabel(view, id),
+            ).describe,
           );
           continue;
         }
@@ -8349,6 +8365,22 @@ export function recordApprovalFieldLabels(
   return labels;
 }
 
+/** STEPS-2 (a): what the pages call a field, and each choice of one. */
+export function stepFieldLabels(
+  view: RequestRuntimeView | undefined,
+): (id: string) => string {
+  const labels = new Map(recordApprovalFieldLabels(view));
+  const surfaces = (
+    view?.projections.surface.payload as
+      { surfaces?: readonly CompiledSurfaceDefinition[] } | undefined
+  )?.surfaces;
+  for (const surface of surfaces ?? [])
+    for (const field of surface.fields ?? [])
+      for (const { optionId, label } of 'options' in field ? field.options : [])
+        labels.set(optionId, label);
+  return (id) => labels.get(id) ?? stateLabelFromId(id);
+}
+
 const operationOf = (
   operations: readonly RegisteredOperationDefinition[],
   request: RecordApprovalRequest,
@@ -8892,6 +8924,61 @@ function oneAtATime<T extends object>(gateway: T): T {
   });
 }
 
+/**
+ * STEPS-2 (b), (c): under the sentences, the table each posting step's own
+ * button shows: the same rows, so nothing is left for the person to look up.
+ */
+export function stepFiguresHtml(
+  lines: readonly LinkedActionReviewLine[],
+  nameOf: (operationId: string) => string,
+  table: (
+    columns: readonly string[],
+    rows: readonly (readonly string[])[],
+  ) => string,
+): string {
+  return lines
+    .flatMap(({ figures, operationId, stepId }) =>
+      figures?.rows.length
+        ? [
+            `<section data-step-figures="${h(stepId)}"><h2>${h(nameOf(operationId))}: what is posted</h2>${table(figures.columns, figures.rows)}</section>`,
+          ]
+        : [],
+    )
+    .join('');
+}
+
+/**
+ * STEPS-2: a finished record says how what its action posted is undone: each
+ * step by its own button, the last one first, which is the order the engines
+ * allow. Nothing undoes a whole list at once. It goes by what the press really
+ * posted and what of it still stands (`readStepPostings`), never by the stage.
+ */
+export function stepUndoHtml(
+  postings: readonly {
+    readonly action: string;
+    /** In the order they were posted, each named as this person may see it. */
+    readonly posted: readonly {
+      readonly kind: 'taken' | 'issued';
+      readonly type: string;
+      readonly name: string | null;
+    }[];
+  }[],
+): string {
+  if (!postings.length) return '';
+  const told = postings.map(({ action, posted }) => {
+    const undo = posted.toReversed().map(({ kind, type, name }) => {
+      const what = name
+        ? `${type} ${name}`
+        : `${type.toLowerCase()} you cannot see`;
+      return kind === 'issued'
+        ? `Void the ${what}, on its own page, or credit it.`
+        : `Put the parts back that are still out, from the ${what}.`;
+    });
+    return `<p>${h(`“${action}” also posted. No button undoes all of it at once. Undo it step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${h(words)}</li>`).join('')}</ol>`;
+  });
+  return `<section class="linked-step-runs" data-step-undo aria-label="How to undo it"><h2>How to undo it</h2>${told.join('')}</section>`;
+}
+
 /** How many records and lines of a draft the review shows. */
 const DRAFT_RECORDS = 5;
 const DRAFT_LINES = 60;
@@ -8908,12 +8995,13 @@ export function stepDraftPages(
   company: string,
   typeLabel: (entityId: string) => string,
 ): {
-  readonly describe: (draft: StepDraft) => Promise<void>;
+  readonly describe: DescribeStepDraft;
   readonly html: () => string;
   readonly made: ReadonlyMap<string, string>;
 } {
   const parts: string[] = [];
   const made = new Map<string, string>();
+  const described = new Set<string>();
   const serial = {
     queryGateway: oneAtATime(gateways.queryGateway),
     operationGateway: oneAtATime(gateways.operationGateway),
@@ -8929,18 +9017,25 @@ export function stepDraftPages(
         return false;
       }
     });
-  const describe = async (draft: StepDraft): Promise<void> => {
-    if (!draft.entityId) return;
+  const describe: DescribeStepDraft = async (draft) => {
+    if (!draft.entityId) return undefined;
     const label = typeLabel(draft.entityId);
     made.set(draft.stepId, label);
+    // STEPS-2: a step that posts it shows its figures, not the lines again.
+    const drawn = draft.recordIds.every((id) => described.has(id));
+    for (const id of draft.recordIds) described.add(id);
+    if (drawn && draft.recordIds.length) return undefined;
     const surface = page(draft.entityId);
     const hidden = `<p data-step-draft="hidden">You may not read the ${h(label)} it drafts, so its lines are not shown here.</p>`;
     if (!surface?.composition) {
       parts.push(hidden);
-      return;
+      return undefined;
     }
     const { composition } = surface;
     const { query } = readCompiledSurfaceDataBinding(view, surface);
+    const tables: StepDraftLines['tables'][number][] = [];
+    const queryIds = new Set<string>();
+    let whole = true;
     for (const recordId of draft.recordIds.slice(0, DRAFT_RECORDS)) {
       const record = await serial.queryGateway
         .invoke(view, {
@@ -8961,7 +9056,7 @@ export function stepDraftPages(
         .catch(() => null);
       if (!record) {
         parts.push(hidden);
-        return;
+        return undefined;
       }
       const lines = composition.children.filter(
         ({ parent }) =>
@@ -8982,19 +9077,30 @@ export function stepDraftPages(
       for (const child of data.children) {
         const columns = child.definition.columns;
         const shown = child.rows.slice(0, DRAFT_LINES);
+        const rows = shown.map(({ cells }) =>
+          columns.map((column) => cells[column.columnId] ?? '—'),
+        );
+        const title = `${label}: ${child.definition.label}`;
+        const more = child.rows.length - shown.length;
+        if (child.status === 'failed') whole = false;
+        queryIds.add(child.definition.query.targetId);
+        tables.push({
+          title,
+          columns: columns.map((column) => column.label),
+          rows,
+          ...(more ? { more } : {}),
+        });
         parts.push(
-          `<section data-step-draft="${h(draft.entityId)}"><h2>${h(label)}: ${h(child.definition.label)}</h2>${
+          `<section data-step-draft="${h(draft.entityId)}"><h2>${h(title)}</h2>${
             child.status === 'failed'
               ? '<p>These lines could not be shown. Open the record and use its own button instead.</p>'
               : shown.length
                 ? reviewPairs(
                     columns.map((column) => column.label),
-                    shown.map(({ cells }) =>
-                      columns.map((column) => cells[column.columnId] ?? '—'),
-                    ),
+                    rows,
                   )
                 : '<p>No lines.</p>'
-          }${child.rows.length > DRAFT_LINES ? `<p>And ${String(child.rows.length - DRAFT_LINES)} more lines.</p>` : ''}</section>`,
+          }${more ? `<p>And ${String(more)} more lines.</p>` : ''}</section>`,
         );
       }
     }
@@ -9002,6 +9108,8 @@ export function stepDraftPages(
       parts.push(
         `<p>And ${String(draft.recordIds.length - DRAFT_RECORDS)} more of ${h(label)}.</p>`,
       );
+    // STEPS-2 (c): the same tables, for the approver of what is issued.
+    return whole ? { tables, queryIds: [...queryIds] } : undefined;
   };
   return { describe, html: () => parts.join(''), made };
 }

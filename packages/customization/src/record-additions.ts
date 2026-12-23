@@ -44,7 +44,7 @@ import {
   savedGoodsBack,
   type GoodsBackChoice,
 } from './supplier-return-draft.js';
-import { timeEntriesTargets } from './time-clock.js';
+import { timeClockMessage, timeEntriesTargets } from './time-clock.js';
 
 /**
  * BUILDER-EXISTING-1: what "New record with lines" can tick while a record
@@ -490,13 +490,15 @@ function additionOffersOf(
       ? no('Its page or permissions were changed, so time cannot be added.')
       : clock.declared
         ? { state: 'present' }
-        : carried(
-            judged(timeMembers(base, entityId)),
-            billable ||
-              partsOffered ||
-              creditOffered ||
-              (linked.state === 'offered' && costBrings),
-          ),
+        : clock.counted
+          ? no(timeClockMessage('counted', { Type: String(entity.label) }))
+          : carried(
+              judged(timeMembers(base, entityId)),
+              billable ||
+                partsOffered ||
+                creditOffered ||
+                (linked.state === 'offered' && costBrings),
+            ),
     recordCost: costBrings
       ? linked
       : carried(linked, billable || partsOffered || creditOffered),

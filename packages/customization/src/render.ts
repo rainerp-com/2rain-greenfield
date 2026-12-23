@@ -18,6 +18,10 @@ import {
   signedGuardRemovedSentence,
 } from './guard-move.js';
 import { editLimitChanges, RECEIPT_NAMES } from './signed-terms.js';
+import {
+  settableFields,
+  type StepFieldValue,
+} from '../../canonical-model/src/linked-step.js';
 import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
 import type { DocumentGenerationLineWords } from '../../canonical-model/src/document-generation-schema.js';
 import {
@@ -39,8 +43,10 @@ import { emptyStockLinks } from './booking-slot-stock.js';
 import { approvedStepSentences } from './approved-step-words.js';
 import {
   goesOnSentence,
+  setFieldWords,
   stepListSentences,
   storedActionSentence,
+  storedStepPlace,
 } from './step-list-words.js';
 import {
   slotExchangeSentence,
@@ -3337,6 +3343,8 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     operationKind?: 'move' | 'action';
     keeps?: true;
     whenRefused?: 'goOn';
+    setField?: StepFieldValue;
+    madeBy?: string;
   };
   const stepsOf = (definition: DiffDefinition) => {
     const found = new Map<
@@ -3369,22 +3377,40 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
   ) =>
     `${entityLabel(definition, String((machine.entity as Json).targetId))} "${String(transition.label)}"`;
   /** `“Send out” on the Visit its “Visit” link names`. */
-  const does = (definition: DiffDefinition, step: Step) => {
+  const does = (definition: DiffDefinition, step: Step, own: unknown) => {
+    // STEPS-2: on what another step of the same list makes.
+    const list = stepsOf(definition).get(step.stepId)?.transition.linkedSteps;
+    if (step.madeBy)
+      return storedStepPlace(
+        definition,
+        String((own as Json).targetId),
+        step as never,
+        list as never,
+      );
     const operation = definition.operations?.find(
       (op) => op.operationId === step.operationId,
     );
     const relation = definition.relations?.find(
       (r) => r.relationId === step.relationId,
     );
+    const name = step.setField
+      ? setFieldWords(
+          settableFields(
+            definition,
+            String(((relation?.targetEntity ?? own) as Json).targetId),
+          ),
+          step.setField,
+        )
+      : String(operation?.label ?? step.operationId);
     if (step.operationKind === 'action' && !relation)
-      return `“${String(operation?.label ?? step.operationId)}” on the record itself`;
+      return `“${name}” on the record itself`;
     const target = relation
       ? entityLabel(
           definition,
           String((relation.targetEntity as Json).targetId),
         )
       : 'linked record';
-    return `“${String(operation?.label ?? step.operationId)}” on the ${target} its “${relationLabels(definition)(step.relationId)}” link names`;
+    return `“${name}” on the ${target} its “${relationLabels(definition)(step.relationId)}” link names`;
   };
   /** The approval the move a step does needs, if any. */
   const stepApproval = (definition: DiffDefinition, step: Step) => {
@@ -3441,15 +3467,15 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       if (waited !== waits)
         lines.push(
           waits
-            ? `${actionOf(to, { machine, transition })} also does ${does(to, step)}, so it now waits too: unless that record has already moved, neither record moves without an approval that covers it as it is.`
-            : `${actionOf(to, { machine, transition })} also does ${does(to, step)}, and no longer waits for an approval of it.`,
+            ? `${actionOf(to, { machine, transition })} also does ${does(to, step, machine.entity)}, so it now waits too: unless that record has already moved, neither record moves without an approval that covers it as it is.`
+            : `${actionOf(to, { machine, transition })} also does ${does(to, step, machine.entity)}, and no longer waits for an approval of it.`,
         );
       lines.push(...holdChange(stepId));
       continue;
     }
     if (was)
       lines.push(
-        `${actionOf(to, { machine, transition })} does another linked step from now on: ${does(to, step)}. It no longer does ${does(from, was.step)}.`,
+        `${actionOf(to, { machine, transition })} does another linked step from now on: ${does(to, step, machine.entity)}. It no longer does ${does(from, was.step, was.machine.entity)}.`,
       );
     // STEPS-1 (c): an engine action's step, in its own file's words.
     const acts = storedActionSentence(to, machine, transition, step);

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-183 (estimate 120 s)
+// postgres-suite: postgres-160 (estimate 120 s)
 /**
  * BATCH-251 (LABOUR-COST-2 review r2, J1): a Task's journal keeps the reviewed
  * record for a restart, and the database's backups keep it longer. The record

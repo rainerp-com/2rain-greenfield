@@ -138,21 +138,38 @@ import {
   CompiledLinkedSteps,
   staysWhereItIs,
   type CompiledLinkedStep,
+  type IssuedFacts,
   type LinkedStepRefusal,
   isReviewedLinkedAction,
+  postsWhatItMakes,
   ReviewedLinkedSteps,
   type ReviewedLinkedAction,
   type ReviewedStep,
 } from '../../canonical-model/src/linked-step.js';
-import { STEP_CATALOG } from '../../canonical-model/src/step-catalog.js';
+import {
+  STEP_CATALOG,
+  stepPosts,
+  type StepPostingKind,
+} from '../../canonical-model/src/step-catalog.js';
 import {
   actionInput,
   actionKind,
   actionSteps,
+  attemptIdOf,
+  figuresDigest,
   isPassingFault,
+  type IssuedInvoice,
+  issuedParts,
+  issuedPartsMoved,
   joinedStepNotes,
+  nothingToPost,
+  reviewedValueStands,
   StepActionRefusal,
   stepRequestId,
+  stepRequestKey,
+  type StepDraftLines,
+  type StepFigures,
+  StepOutcomeChanged,
 } from './step-actions.js';
 import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
 import {
@@ -673,6 +690,21 @@ export interface SemanticOperationExecutor {
     readonly recordId: string;
     readonly company: string;
   }): Promise<string | null>;
+  /** STEPS-2: whether an approval covers the action and its figures now. */
+  ownApprovalStands?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly input: Readonly<Record<string, ImmutableJsonValue>>;
+    readonly company: string;
+  }): Promise<boolean>;
+  /** STEPS-2, S1: what this record's own presses posted and still stands. */
+  readStepPostings?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly entityId: string;
+    readonly recordId: string;
+  }): Promise<readonly StepPosting[]>;
   /** LINKED-STEP S1: the runs a linked record shows, under its own read. */
   readLinkedStepRuns?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -695,6 +727,23 @@ export interface SemanticOperationExecutor {
     attemptId: string,
     work: () => Promise<T>,
   ): Promise<T>;
+  /**
+   * STEPS-2 (a): locks everything the list touches, in the order the action
+   * itself takes it, and compares it with what was reviewed, before a step
+   * writes ahead of the action. `done`: this very press was carried out before.
+   */
+  openStepList?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly recordId: string;
+    readonly expectedRevision: number;
+    readonly idempotencyKey: string;
+    readonly steps: readonly {
+      readonly compiled: CompiledLinkedStep;
+      readonly reviewed: ReviewedStep;
+    }[];
+  }): Promise<'new' | 'done'>;
   /** STEPS-1 (c): what the engine action pressed under this key just drafted. */
   readStepDraft?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -704,6 +753,8 @@ export interface SemanticOperationExecutor {
     /** The press that carries the list: its key and its action. */
     readonly press: { readonly key: string; readonly operationId: string };
     readonly result: SemanticOperationResultEnvelope;
+    /** STEPS-2: the record a posting step posted. */
+    readonly posted?: string;
   }): Promise<StepDraft>;
   /**
    * STEPS-1: the revision of the record an engine action drafts from, as the
@@ -903,7 +954,10 @@ export interface LinkedMoveReviewLine {
 }
 
 /** STEPS-1 (c): called inside the rehearsal, while the draft is there to read. */
-export type DescribeStepDraft = (draft: StepDraft) => Promise<void>;
+/** Its lines, when it drew any: an approver of what is posted reads them too. */
+export type DescribeStepDraft = (
+  draft: StepDraft,
+) => Promise<StepDraftLines | undefined>;
 
 /**
  * STEPS-1 (c): one engine action's review line. `run`: its own checks let it,
@@ -919,6 +973,16 @@ export interface LinkedActionReviewLine {
   readonly outcome: 'run' | LinkedStepRefusal;
   /** Clocking out: since when the person is clocked in here. */
   readonly clockedInAt?: string;
+  /** STEPS-2 (a): the field it sets, and the value the person reads and gives. */
+  readonly sets?: {
+    readonly fieldId: string;
+    readonly value: string | boolean;
+    readonly today?: true;
+  };
+  /** STEPS-2 (b), (c): the step whose slip or invoice it posts. */
+  readonly madeBy?: string;
+  /** What its button's own review says: read before the yes, and bound. */
+  readonly figures?: StepFigures;
   /** What the action says beside its draft (lines it leaves out). */
   readonly notes?: readonly string[];
   /** The action's own refusal, for the page to put in words. */
@@ -935,6 +999,9 @@ export interface StepDraft {
   readonly digest: string;
   /** The same request did this before: what stands there now is not compared. */
   readonly before?: true;
+  /** STEPS-2: the company of the one record made, and its day there. */
+  readonly company?: string;
+  readonly day?: string | null;
 }
 
 export interface LinkedStepPreview {
@@ -956,6 +1023,17 @@ export interface LinkedStepPreview {
   readonly needsApproval?: true;
   /** STEPS-1 (c): the action's own move refused in the rehearsal: its error. */
   readonly stopped?: unknown;
+}
+
+/** STEPS-2, S1: what one press of an action posted and still stands, in the
+ * order it was posted. */
+export interface StepPosting {
+  readonly operationId: string;
+  readonly posted: readonly {
+    readonly kind: 'taken' | 'issued';
+    readonly entityId: string;
+    readonly recordId: string;
+  }[];
 }
 
 /**
@@ -1093,6 +1171,14 @@ export interface RegisteredCapabilityOperationExecutor {
    * once (`invokeTogether`), its approval bound to their one commit. */
   readonly joinsConfirmedSteps?: true;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
+  /** STEPS-2 (c): for whom and dated when, through the person's own reads.
+   * Told and bound by a list that issues; it decides nothing. */
+  describeIssued?(
+    request: Pick<
+      IssueReviewRequest,
+      'view' | 'readBackDefinition' | 'recordId' | 'company'
+    > & { readonly tells: IssuedFacts },
+  ): Promise<IssuedInvoice>;
   /** UNIT-STOCK-2: read-only; null when this press moves no stock. */
   previewUnitStock?(
     request: UnitStockPreviewRequest,
@@ -1828,6 +1914,11 @@ export class SemanticOperationGateway {
     readonly review: LinkedStepPreview;
     readonly input?: Record<string, ImmutableJsonValue>;
     readonly grant?: string;
+    /** STEPS-2: with `needsApproval`: the figures an approval would cover. */
+    readonly asks?: readonly (StepFigures & {
+      readonly stepId: string;
+      readonly shown: string;
+    })[];
   }> {
     const reviewed = await this.#reviewMove(
       view,
@@ -1869,6 +1960,11 @@ export class SemanticOperationGateway {
     /** Only when `named`: the person may not make the move itself. What
      * stands in its way besides is still read; no grant is issued. */
     readonly denied?: true;
+    /** STEPS-2: with `needsApproval`: the figures an approval would cover. */
+    readonly asks?: readonly (StepFigures & {
+      readonly stepId: string;
+      readonly shown: string;
+    })[];
   }> {
     assertRequestRuntimeView(view);
     this.mediation.assertInvocation(view, invocation);
@@ -1939,6 +2035,32 @@ export class SemanticOperationGateway {
       );
     if (!review.linkedSteps) return { review };
     const input = inputOf(review);
+    // STEPS-2: an approval covers the figures too, so it is asked for once they
+    // are known; without one they are told, and no yes is offered.
+    if (
+      definition.effect.approval &&
+      postsWhatItMakes(definition.effect.linkedSteps) &&
+      !(await this.executor.ownApprovalStands?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition,
+        input,
+        company,
+      }))
+    ) {
+      const { linkedSteps, ...told } = review;
+      return {
+        review: { ...told, needsApproval: true },
+        asks: linkedSteps.flatMap((step) => {
+          const line = told.actionLines?.find(
+            ({ stepId }) => stepId === step.stepId,
+          );
+          return line?.figures && 'shown' in step && step.shown
+            ? [{ stepId: step.stepId, shown: step.shown, ...line.figures }]
+            : [];
+        }),
+      };
+    }
     return {
       review,
       input,
@@ -2176,6 +2298,31 @@ export class SemanticOperationGateway {
   }
 
   /**
+   * STEPS-2, S1: what the presses of this record's own actions posted and still
+   * stands. For the page of a record the person has read; it names IDs only.
+   */
+  async readStepPostings(
+    view: IssuedRequestRuntimeView,
+    entityId: string,
+    recordId: string,
+  ): Promise<readonly StepPosting[]> {
+    assertRequestRuntimeView(view);
+    const posts = readPinnedOperationCatalog(view).some(
+      ({ effect }) =>
+        effect.kind === 'transitionStateEffect' &&
+        effect.entity.targetId === entityId &&
+        postsWhatItMakes(effect.linkedSteps),
+    );
+    if (!posts || !this.executor?.readStepPostings) return [];
+    return this.executor.readStepPostings({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      entityId,
+      recordId,
+    });
+  }
+
+  /**
    * LINKED-STEP S1 (note §7): the linked-step runs a record shows as the
    * linked record B, for the linkable operation `operationId` on B's type.
    * Authorised by B's own read permission (the role's owner read, checked in
@@ -2251,6 +2398,8 @@ export class SemanticOperationGateway {
     company: string,
     application?: IssueReviewRequest['application'],
     cashAccount?: string,
+    /** STEPS-2: false inside a confirmed list, whose own yes covers it. */
+    rendered = true,
   ) {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -2296,6 +2445,7 @@ export class SemanticOperationGateway {
       recordId,
       company,
     });
+    if (!rendered) return { review, grant: '' };
     return {
       review,
       grant: await this.mediation.renderConfirmationGrant(
@@ -3257,6 +3407,7 @@ export class SemanticOperationGateway {
       step: CompiledLinkedStep,
       result: SemanticOperationResultEnvelope,
       draft: StepDraft,
+      figures?: StepFigures,
     ) => Promise<void>,
   ): Promise<SemanticOperationResultEnvelope> {
     const executor = this.executor;
@@ -3282,11 +3433,9 @@ export class SemanticOperationGateway {
         context,
         attemptIdOf([request.idempotencyKey]),
         async () => {
-          const result = await this.#invokeOne(view, request, invocation);
-          if (result.outcome !== 'succeeded')
-            throw new SemanticOperationExecutionFailedError();
           const done: Parameters<typeof joinedStepNotes>[1][number][] = [];
-          for (const step of steps) {
+          const drafts = new Map<string, StepDraft>();
+          const run = async (step: CompiledLinkedStep): Promise<void> => {
             const told = reviewed.data?.find(
               ({ stepId }) => stepId === step.stepId,
             );
@@ -3306,23 +3455,63 @@ export class SemanticOperationGateway {
               throw new StepActionRefusal('stale', step);
             if (!operation || !kind)
               throw new StepActionRefusal('refused', step);
-            const requestKey = attemptIdOf([
+            if (stepPosts(kind)) {
+              const { made, draft, figures } = await this.#postMade(
+                view,
+                invocation,
+                { definition, request, step, operation, kind },
+                step.madeBy === undefined ? undefined : drafts.get(step.madeBy),
+              );
+              done.push({
+                label: operation.label ?? 'A step',
+                result: made?.capabilityResult,
+              });
+              if (!made || !draft) return;
+              if (rehearse) await rehearse(step, made, draft, figures);
+              else if (draft.digest !== told.shown)
+                throw new StepActionRefusal(
+                  'stale',
+                  step,
+                  new StepOutcomeChanged(
+                    operation.label ?? 'A step',
+                    figures,
+                    issuedPartsMoved(told.parts, figures),
+                  ),
+                );
+              return;
+            }
+            const requestKey = stepRequestKey(
               request.idempotencyKey,
               step.stepId,
-            ]);
+            );
+            if (!reviewedValueStands(step, told.value))
+              throw new StepActionRefusal('stale', step);
+            // STEPS-2: a field of the record an earlier step made. The very
+            // press done before made and set it already.
+            const maker = step.madeBy ? drafts.get(step.madeBy) : undefined;
+            if (maker?.before) return;
+            const [madeId, ...others] = maker?.recordIds ?? [];
+            if (step.madeBy && (!madeId || others.length))
+              throw new StepActionRefusal(
+                'rule',
+                step,
+                nothingToPost(kind, maker?.recordIds.length ?? 0),
+              );
+            const recordId = madeId ?? told.targetRecordId;
             const input = actionInput(
               kind,
-              told,
+              { ...told, targetRecordId: recordId },
               STEP_CATALOG[kind].takesRevision
                 ? await stepRevision({
                     view,
                     context,
                     step,
-                    recordId: told.targetRecordId,
+                    recordId,
                     reviewedRevision: told.targetRevision,
                     requestKey,
                   })
                 : null,
+              step,
             );
             if (!input)
               throw new StepActionRefusal(
@@ -3382,14 +3571,43 @@ export class SemanticOperationGateway {
               },
               result: made,
             });
+            drafts.set(step.stepId, draft);
             if (rehearse) await rehearse(step, made, draft);
             else if (!draft.before && draft.digest !== told.shown)
-              throw new StepActionRefusal('stale', step);
+              throw new StepActionRefusal(
+                'stale',
+                step,
+                new StepOutcomeChanged(operation.label ?? 'A step'),
+              );
             done.push({
               label: operation.label ?? 'A step',
               result: made.capabilityResult,
             });
+          };
+          // STEPS-2 (a): fields first, before the action leaves the stage its
+          // record can be edited in; everything is locked and compared by then.
+          const first = steps.filter((step) => step.setField && !step.madeBy);
+          if (first.length) {
+            const opened = await this.#openStepList(
+              view,
+              definition,
+              request,
+              reviewed.data,
+            );
+            for (const step of first)
+              if (opened === 'new') await run(step);
+              else
+                done.push({
+                  label:
+                    catalog.find((op) => op.operationId === step.operationId)
+                      ?.label ?? 'A step',
+                  result: undefined,
+                });
           }
+          const result = await this.#invokeOne(view, request, invocation);
+          if (result.outcome !== 'succeeded')
+            throw new SemanticOperationExecutionFailedError();
+          for (const step of steps) if (!first.includes(step)) await run(step);
           return Object.freeze({
             ...result,
             capabilityResult: joinedStepNotes(result.capabilityResult, done),
@@ -3419,6 +3637,208 @@ export class SemanticOperationGateway {
   }
 
   /**
+   * STEPS-2 (b), (c): posts what an earlier step of the list made, through the
+   * call its own button makes: the button's right, asked before a figure is
+   * worked out; the button's own review, read here on what the list has done so
+   * far; and that very review confirmed. Nothing is worked out a second time.
+   * The digest of what it showed and wrote is what the person's yes binds.
+   */
+  async #postMade(
+    view: IssuedRequestRuntimeView,
+    invocation: TrustedSemanticOperationInvocation,
+    list: {
+      readonly definition: RegisteredTransitionOperationDefinition;
+      readonly request: SemanticOperationRequestEnvelope;
+      readonly step: CompiledLinkedStep;
+      readonly operation: RegisteredOperationDefinition;
+      readonly kind: StepPostingKind;
+    },
+    maker: StepDraft | undefined,
+  ): Promise<{
+    readonly made?: SemanticOperationResultEnvelope;
+    readonly draft?: StepDraft;
+    readonly figures?: StepFigures;
+  }> {
+    const { definition, request, step, operation, kind } = list;
+    if (!maker) throw new StepActionRefusal('refused', step);
+    // The very press was carried out before, whole: what it posted stands, and
+    // is said again. Asked anew, the engine would call it a posted record.
+    if (maker.before) return {};
+    const [recordId, ...more] = maker.recordIds;
+    if (!recordId || more.length)
+      throw new StepActionRefusal(
+        'rule',
+        step,
+        nothingToPost(kind, maker.recordIds.length),
+      );
+    const { company } = maker;
+    if (maker.entityId !== step.targetEntityId || !company)
+      throw new StepActionRefusal('refused', step);
+    const requestKey = stepRequestKey(request.idempotencyKey, step.stepId);
+    let figures: StepFigures | undefined;
+    try {
+      const made = await this.executor!.withStepRequest!(
+        view,
+        stepRequestId(request.idempotencyKey, step.stepId),
+        async (own) => {
+          const { review } = await this.prepareIssueConfirmation(
+            own,
+            operation.operationId,
+            recordId,
+            company,
+            undefined,
+            undefined,
+            // The list's own yes covers it: no token of its own leaves here.
+            false,
+          );
+          figures = {
+            summary: review.summary,
+            columns: review.columns,
+            rows: review.rows,
+            day: maker.day ?? null,
+            ...(step.tells
+              ? {
+                  issued: await this.#describeIssued(
+                    own,
+                    operation,
+                    step.tells,
+                    recordId,
+                    company,
+                  ),
+                }
+              : {}),
+          };
+          return this.#invokeOne(
+            own,
+            Object.freeze({
+              confirmationGrant: this.mediation.issueConfirmationGrant(
+                own,
+                operation.operationId,
+                review.input,
+                reviewedGrant,
+              ),
+              idempotencyKey: requestKey,
+              input: review.input,
+              operationId: operation.operationId,
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            }),
+            this.mediation.issueInvocation(
+              own,
+              invocation.channel,
+              invocation.recordCompanyId,
+            ),
+          );
+        },
+      );
+      if (made.outcome !== 'succeeded' || !figures)
+        throw new SemanticOperationExecutionFailedError();
+      const draft = await this.executor!.readStepDraft!({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        step,
+        requestKey,
+        press: {
+          key: request.idempotencyKey,
+          operationId: definition.operationId,
+        },
+        result: made,
+        posted: recordId,
+      });
+      return {
+        made,
+        figures,
+        draft: {
+          ...draft,
+          digest: figuresDigest(figures, maker.day ?? null, draft.digest),
+        },
+      };
+    } catch (error) {
+      throw new StepActionRefusal(
+        error instanceof SemanticOperationPolicyDeniedError
+          ? 'permission'
+          : isPassingFault(error)
+            ? 'tryAgain'
+            : 'rule',
+        step,
+        error,
+      );
+    }
+  }
+
+  /** STEPS-2 (c): the invoice as the person may read it, just before Issue. */
+  #describeIssued(
+    view: IssuedRequestRuntimeView,
+    operation: RegisteredOperationDefinition,
+    tells: IssuedFacts,
+    recordId: string,
+    company: string,
+  ): Promise<IssuedInvoice> {
+    const read = registeredQueryFromPinnedView(view, operation.readBackQueryId);
+    const executor = isRegisteredCapabilityOperation(operation)
+      ? this.#capabilityExecutors.get(operation.effect.capability.targetId)
+      : undefined;
+    if (!read || !executor?.describeIssued)
+      throw new SemanticOperationConfirmationRequiredError(
+        operation.operationId,
+      );
+    return executor.describeIssued({
+      view,
+      readBackDefinition: read,
+      recordId,
+      company,
+      tells,
+    });
+  }
+
+  /**
+   * STEPS-2 (a): the token is verified here as well as at the action's own
+   * door, because a field is written before that door is reached.
+   */
+  async #openStepList(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredTransitionOperationDefinition & {
+      readonly effect: { readonly linkedSteps: readonly CompiledLinkedStep[] };
+    },
+    request: SemanticOperationRequestEnvelope,
+    reviewed: readonly ReviewedStep[] | undefined,
+  ): Promise<'new' | 'done'> {
+    // A long token stands in the store; the page sends its short name.
+    await this.mediation.resolveConfirmationGrant(
+      view,
+      request.confirmationGrant,
+    );
+    const input = isRecord(request.input) ? request.input : {};
+    const first = definition.effect.linkedSteps[0]!;
+    const steps = definition.effect.linkedSteps.flatMap((compiled) => {
+      const told = reviewed?.find(({ stepId }) => stepId === compiled.stepId);
+      return told ? [{ compiled, reviewed: told }] : [];
+    });
+    if (
+      steps.length !== definition.effect.linkedSteps.length ||
+      typeof input.recordId !== 'string' ||
+      typeof input.expectedRevision !== 'number'
+    )
+      throw new StepActionRefusal('stale', first);
+    this.mediation.assertConfirmationGrant(
+      view,
+      definition,
+      request.input,
+      request.confirmationGrant,
+    );
+    if (!this.executor?.openStepList)
+      throw new StepActionRefusal('refused', first);
+    return this.executor.openStepList({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      recordId: input.recordId,
+      expectedRevision: input.expectedRevision,
+      idempotencyKey: request.idempotencyKey,
+      steps,
+    });
+  }
+
+  /**
    * STEPS-1 (c): the review of a list with an engine action. The whole list
    * runs as the confirmation will run it and is undone, so what the person
    * reads -- the slip's lines, the bill's amounts, the words of an action that
@@ -3437,6 +3857,8 @@ export class SemanticOperationGateway {
   ): Promise<LinkedStepPreview> {
     const shown = new Map<string, string>();
     const notes = new Map<string, readonly string[]>();
+    const posts = new Map<string, StepFigures>();
+    const lines = new Map<string, StepDraftLines>();
     const { linkedSteps, ...told } = review;
     try {
       await this.#invokeActionList(
@@ -3455,8 +3877,15 @@ export class SemanticOperationGateway {
           schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
         },
         invocation,
-        async (step, result, draft) => {
+        async (step, result, draft, figures) => {
           shown.set(step.stepId, draft.digest);
+          // STEPS-2 (c): the lines its draft was made with go with its figures.
+          const drafted = step.madeBy ? lines.get(step.madeBy) : undefined;
+          if (figures)
+            posts.set(step.stepId, {
+              ...figures,
+              ...(figures.issued && drafted ? { lines: drafted } : {}),
+            });
           const said = isRecord(result.capabilityResult)
             ? result.capabilityResult.notes
             : undefined;
@@ -3465,7 +3894,8 @@ export class SemanticOperationGateway {
               step.stepId,
               said.filter((note): note is string => typeof note === 'string'),
             );
-          await describe?.(draft);
+          const told = await describe?.(draft);
+          if (told) lines.set(step.stepId, told);
         },
       );
     } catch (error) {
@@ -3513,12 +3943,16 @@ export class SemanticOperationGateway {
       actionLines: (review.actionLines ?? []).map((line) => ({
         ...line,
         ...(notes.has(line.stepId) ? { notes: notes.get(line.stepId)! } : {}),
+        ...(posts.has(line.stepId) ? { figures: posts.get(line.stepId)! } : {}),
       })),
       linkedSteps: linkedSteps!.map((step) =>
         shown.has(step.stepId)
           ? ({
               ...step,
               shown: shown.get(step.stepId)!,
+              ...(posts.get(step.stepId)?.issued
+                ? { parts: issuedParts(posts.get(step.stepId)!) }
+                : {}),
             } as ReviewedLinkedAction)
           : step,
       ),
@@ -4271,13 +4705,6 @@ export class SemanticOperationGateway {
       }),
     );
   }
-}
-
-function attemptIdOf(keys: readonly string[]): string {
-  const hex = createHash('sha256')
-    .update(`northstar.confirmed-steps/v1:${keys.join(':')}`)
-    .digest('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 function parseSemanticOperationRequest(
