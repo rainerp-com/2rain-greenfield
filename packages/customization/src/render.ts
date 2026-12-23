@@ -3745,7 +3745,7 @@ function documentGenerationSentence(
           : totals.length
             ? 'No line total was named to compare with, so a line agreed at another amount is not found by this button; the page and each press say so. '
             : '') +
-        (others && `${others} `) +
+        (others ? `${others} ` : '') +
         'A line whose item is not kept in stock is not billed by this button; each press names it, with its amount. ' +
         'Each line counts as earned on the day it was taken, so the invoice day must be that day or later. ' +
         `Each slip line is billed once; stock put back before it is billed is never billed, and a draft bill of stock that came back cannot be issued until the button is pressed again. Stock put back after its bill was issued leaves that bill standing: void it before billing more of the same line. A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +

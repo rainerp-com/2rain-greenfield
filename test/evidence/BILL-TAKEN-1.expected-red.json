@@ -692,7 +692,7 @@
       "name": "taken-discount-approved",
       "file": "packages/customization/src/render.ts",
       "claim": "The approver reads which amount of the line is not billed and which discount is not taken off.",
-      "original": "        (others && `${others} `) +\n",
+      "original": "        (others ? `${others} ` : '') +\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/taken-billing.test.ts"],
