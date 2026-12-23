@@ -461,6 +461,7 @@ export async function createPilotApplication(options: {
             options.customize,
             {
               key: options.rateKey,
+              failed: goLiveProbe(pool, service),
               ...(options.customize.openKinds && {
                 openKinds: options.customize.openKinds,
               }),

@@ -2312,6 +2312,8 @@ export async function renderCustomizeScreen(
       // SHARED-RECORD-TYPE-1 (owner ruling 1): a set brought in by hand, or
       // a record type that already exists: the owner chooses per type.
       case 'shareImport': {
+        if (service.review && !service.proposeRecordTypeReuse)
+          return failure(NOT_AN_ACTION);
         let change: unknown;
         try {
           change = JSON.parse(String(submission.change ?? ''));
@@ -2327,6 +2329,8 @@ export async function renderCustomizeScreen(
         );
       }
       case 'shareDraft': {
+        if (service.review && !service.proposeRecordTypeReuse)
+          return failure(NOT_AN_ACTION);
         let change: unknown;
         try {
           change = JSON.parse(String(submission.change ?? ''));
@@ -4655,7 +4659,7 @@ export const SPEAKS_FOR_ITSELF: ReadonlySet<string> = new Set([
   'VERIFICATION_CLEANUP_CONNECTION_WAIT',
 ]);
 
-function databaseConflict(error: unknown): boolean {
+export function databaseConflict(error: unknown): boolean {
   const own = error as { code?: unknown; cleanupError?: { code?: unknown } };
   if (
     [own?.code, own?.cleanupError?.code].some((code) =>

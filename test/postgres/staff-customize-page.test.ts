@@ -75,6 +75,16 @@ const NEW_FIELD = {
 };
 /** Every action the local demo's page has that this server must not have. */
 const DECISIONS: readonly Record<string, string>[] = [
+  // Pasted changes are not taken here either.
+  {
+    action: 'shareImport',
+    change: JSON.stringify({
+      kind: 'requireApproval',
+      entity: ORDER,
+      action: 'Release order',
+    }),
+  },
+  { action: 'shareDraft', change: '{}' },
   { action: 'approve' },
   { action: 'activate' },
   { action: 'reverify', attemptId: 'a', fence: '1' },
@@ -125,24 +135,6 @@ test('the signed-in Customize page drafts and sends as the person, and has no ap
           field_1_type: 'text',
         },
         'a set of open kinds': { ...NEW_FIELD, field_2_label: 'Bay' },
-        'a pasted set': {
-          action: 'shareImport',
-          change: JSON.stringify({
-            kind: 'changeSet',
-            patches: [
-              {
-                kind: 'addField',
-                entity: LOCATION,
-                field: { label: 'A', type: 'text' },
-              },
-              {
-                kind: 'addRecordType',
-                label: 'Vans',
-                fields: [{ label: 'Name', type: 'text', required: true }],
-              },
-            ],
-          }),
-        },
       })) {
         const refused = await owner.post(form as Record<string, string>);
         assert.match(refused.html, REFUSED, what + ' was not refused');
@@ -155,7 +147,11 @@ test('the signed-in Customize page drafts and sends as the person, and has no ap
       // 3. The four decisions do not exist, whatever is posted.
       for (const form of DECISIONS) {
         const answer = await owner.post({ ...form, patchId: f.locationId });
-        assert.match(answer.html, NO_SUCH_ACTION, form.action);
+        assert.match(
+          answer.html,
+          NO_SUCH_ACTION,
+          'the page answered a posted ' + form.action,
+        );
       }
       assert.deepEqual(await staffPreviewSnapshot(f), before);
       // Another site, or no form token: refused at the door.
@@ -191,16 +187,25 @@ test('the signed-in Customize page drafts and sends as the person, and has no ap
         );
 
       // 5. Someone else neither sees, opens nor sends it.
-      const other = person(
-        f,
-        await sessionFor(
-          f,
-          await anotherApprover(f.pool, {
-            tenantId: f.realm.tenantId,
-            environmentId: f.realm.environmentId,
-          }),
-        ),
+      // They may change the application too, so only the change is not theirs.
+      const second = await anotherApprover(f.pool, {
+        tenantId: f.realm.tenantId,
+        environmentId: f.realm.environmentId,
+      });
+      await f.pool.query(
+        `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+         SELECT tenant_id,environment_id,role_id,$3,$4
+           FROM platform.current_policy_memberships
+          WHERE tenant_id=$1 AND principal_id=$2`,
+        [
+          f.realm.tenantId,
+          second,
+          'northstar.runtime:permission.customize_author',
+          'northstar.runtime:customization.application',
+        ],
       );
+      const other = person(f, await sessionFor(f, second));
+      assert.equal((await other.open()).status, 200);
       // A second approver joined since: access changed, so what was shown
       // before is read again before it is sent.
       const old = await owner.post({
@@ -220,10 +225,10 @@ test('the signed-in Customize page drafts and sends as the person, and has no ap
         action: 'sendReview',
         reviewToken: token,
       });
-      assert.doesNotMatch(
+      assert.match(
         stolen.html,
-        /data-customize-result="sent"/u,
-        'someone else sent it',
+        /CUSTOMIZE_DRAFT_STALE/u,
+        "another person's token was accepted",
       );
       const altered = await owner.post({
         action: 'sendReview',
@@ -321,7 +326,7 @@ function describing(
   };
 }
 
-test('"Describe a change" sends names only, keeps to the open kinds, and only the person sends its draft', async () => {
+test('"Describe a change" sends names only, keeps to the open kinds, and only the person sends its draft', async (t) => {
   const turns: unknown[] = [];
   const approval = {
     kind: 'requireApproval',
@@ -486,6 +491,36 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
         'a record type the person may not read was named',
       );
       assert.ok(!(await owner.open()).html.includes(LOCATION + '"'));
+
+      // Posted by hand, that type answers exactly like one that is not there,
+      // and the older saved change on it is neither listed, opened nor sent.
+      const rowsBefore = await saved(f);
+      const answers: string[] = [];
+      const started = Date.now();
+      for (const entity of [LOCATION, ns + 'entity.not_there']) {
+        const answer = await owner.post({ ...NEW_FIELD, entity });
+        assert.match(
+          answer.html,
+          /There is no such record type here\./u,
+          'a type the person may not read was drafted on',
+        );
+        assert.doesNotMatch(answer.html, /Location|reviewToken/u);
+        answers.push(answer.html.replace(/name="erp-csrf"[^>]*>/u, ''));
+      }
+      t.diagnostic(`two refused posts took ${String(Date.now() - started)} ms`);
+      assert.equal(answers[0], answers[1]);
+      model = describing([{ ...approval, entity: LOCATION }], turns);
+      const named = await ask('Locations need an approval');
+      assert.match(named.html, /data-customize-result="refused"/u);
+      assert.doesNotMatch(named.html, /Location/u);
+      const old = rowsBefore[1]!.patch;
+      assert.ok(!(await owner.open()).html.includes(old));
+      const reopened = await owner.post({
+        action: 'reviewChange',
+        patchId: old,
+      });
+      assert.match(reopened.html, /This saved change is unavailable/u);
+      assert.deepEqual(await saved(f), rowsBefore);
     },
     {
       drafts: true,

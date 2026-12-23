@@ -2699,7 +2699,18 @@ export class PostgresCustomizationService {
         if (outcome.status === 'drafted' && drafted.assumed)
           outcome = { ...outcome, assumed: drafted.assumed };
       }
-      return classifyDraftOutcome(outcome);
+      const result = classifyDraftOutcome(outcome);
+      // SIGNIN-PAGE-1 (review N4): a refusal's own words may name a role or a
+      // permission; a scoped model reads only its code.
+      return scope && result.status === 'repair'
+        ? {
+            ...result,
+            diagnostics: [
+              ('code' in outcome && outcome.code) ||
+                'the change was refused as written',
+            ],
+          }
+        : result;
     };
     const drafted = await draftPatchFromRequest(
       model,

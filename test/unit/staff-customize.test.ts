@@ -4,7 +4,9 @@ import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import {
   changeIsOpen,
+  namesUnavailable,
   openReviewKinds,
+  speakingPlainly,
   staffAssistantSetting,
   staffCustomizeSetting,
   withoutHidden,
@@ -54,8 +56,8 @@ test('every setting is off when absent and an unknown value stops the start', ()
 test("the open kinds are today's, and a set is never open on this page", async () => {
   const open = await openReviewKinds();
   assert.deepEqual(open, {
-    byPerson: ['addField', 'saveStaffRole', 'requireApproval'],
-    byAssistant: ['saveStaffRole', 'requireApproval'],
+    byPerson: ['addField', 'requireApproval'],
+    byAssistant: ['requireApproval'],
     inSet: [],
   });
   const set = (...patches: unknown[]) =>
@@ -98,6 +100,48 @@ test('no migration, starter or release switches the page or a kind on', () => {
   );
   assert.equal(found.stderr, '');
   assert.equal(found.stdout, '', 'something installed switches the page on');
+});
+
+test('a type that may not be read answers like one that is not there', () => {
+  const known = {
+    entities: new Set(['a:entity.open', 'a:entity.shut']),
+    hidden: new Set(['a:entity.shut', 'a:field.shut']),
+  };
+  const asks = (change: object) =>
+    namesUnavailable(change as CustomizationPatch, known);
+  assert.equal(asks({ kind: 'addField', entity: 'a:entity.open' }), false);
+  for (const entity of ['a:entity.shut', 'a:entity.none'])
+    assert.equal(asks({ kind: 'addField', entity }), true, entity);
+  assert.equal(
+    asks({
+      kind: 'addField',
+      entity: 'a:entity.open',
+      pickFrom: 'a:entity.shut',
+    }),
+    true,
+  );
+  assert.equal(
+    asks({ kind: 'requireApproval', argumentFields: ['a:field.shut'] }),
+    true,
+  );
+  const set = (entity: string) =>
+    asks({ kind: 'changeSet', patches: [{ kind: 'addField', entity }] });
+  assert.equal(set('a:entity.shut'), true);
+  assert.equal(set('a:entity.added_by_the_set'), false);
+});
+
+test('only a refusal written for the person reaches the page', async () => {
+  const failing = (error: Error) =>
+    speakingPlainly({ review: { send: () => Promise.reject(error) } }, () =>
+      Promise.resolve('plain words'),
+    ).review.send();
+  await assert.rejects(failing(new Error('relation "x" does not exist')), {
+    message: 'plain words',
+  });
+  await assert.rejects(
+    failing(Object.assign(new Error('said'), { code: 'CUSTOMIZE_X' })),
+    { message: 'said' },
+  );
 });
 
 test('an unreadable record type is dropped wherever it is named', () => {

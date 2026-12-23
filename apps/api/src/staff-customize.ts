@@ -20,12 +20,14 @@ import {
   withReadSnapshot,
   withTrustedRequestRead,
 } from '@north-star/postgres-provider/request-context';
-import type {
-  CustomizeReviewOffer,
-  CustomizeScreenService,
+import {
+  databaseConflict,
+  type CustomizeReviewOffer,
+  type CustomizeScreenService,
 } from '../../web/src/customize-screen.js';
 import { recordReadQuery } from '../../../packages/canonical-model/src/record-read-query.js';
 import { PINNED_STAFF_DEFINITION_SQL } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import type { goLiveProbe } from '../../../packages/postgres-provider/src/go-live-probe.js';
 import { submitConfirmed } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -100,17 +102,51 @@ export interface OpenReviewKinds {
  * The one reader of the open kinds. Today's four, taken from the list the
  * staff worker itself admits by. The fourth, `changeSet`, is admitted there
  * only in the exact shapes of the ready forms, which this page does not make:
- * so no kind may be a member of a set here. SIGNIN-KINDS-1 replaces the body
+ * so no kind may be a member of a set here. A staff role stays with its own
+ * form, which counts who would lose something. SIGNIN-KINDS-1 replaces the body
  * of this function with its table and nothing else on the page changes.
  */
 export function openReviewKinds(): Promise<OpenReviewKinds> {
   const alone = (channel: string) =>
-    (STAFF_REVIEWABLE[channel] ?? []).filter((kind) => kind !== 'changeSet');
+    (STAFF_REVIEWABLE[channel] ?? []).filter(
+      (kind) => kind !== 'changeSet' && kind !== 'saveStaffRole',
+    );
   return Promise.resolve({
     byPerson: alone('visualBuilder'),
     byAssistant: alone('conversationalAi'),
     inSet: [],
   });
+}
+
+/** One sentence for a type that is not there and one that may not be read. */
+const noSuchType = (): DraftOutcome =>
+  Object.freeze({
+    status: 'refused',
+    code: 'CUSTOMIZE_TARGET_NOT_FOUND',
+    message: 'There is no such record type here.',
+  });
+
+/**
+ * True when a change names something `known` leaves out: a hidden ID at any
+ * depth, or a record type that does not exist, so the two answer alike. A set
+ * may name the types it adds itself, so there only what is hidden counts.
+ */
+export function namesUnavailable(
+  change: CustomizationPatch,
+  known: {
+    readonly entities: ReadonlySet<string>;
+    readonly hidden: ReadonlySet<string>;
+  },
+): boolean {
+  const single = change.kind !== 'changeSet';
+  const unavailable = (value: unknown): boolean =>
+    typeof value === 'string'
+      ? known.hidden.has(value) ||
+        (single && value.includes(':entity.') && !known.entities.has(value))
+      : typeof value === 'object' &&
+        value !== null &&
+        Object.values(value).some(unavailable);
+  return unavailable(change);
 }
 
 const NOT_OPEN = 'This kind of change is not open here yet.';
@@ -170,6 +206,8 @@ function hiddenIds(
   for (const row of rows(definition.operations))
     if (hidden.has(target((row.effect as Row | undefined)?.entity) ?? ''))
       add(row, 'operationId');
+  for (const row of rows(definition.relations))
+    if (hidden.has(target(row.sourceEntity) ?? '')) add(row, 'relationId');
   for (const row of rows(definition.surfaces))
     if (ids.has(target(row.dataSource) ?? '')) add(row, 'surfaceId');
   return ids;
@@ -239,6 +277,10 @@ export function describedNames(
 
 /** The longest request "Describe a change" passes on, as on the Builder. */
 const DESCRIBE_LIMIT = 2000;
+const MADE_IN_FORMS: ReadonlySet<string> = new Set([
+  'changeSet',
+  'saveStaffRole',
+]);
 const MADE_ELSEWHERE =
   'This change was made with a form of its own. Open that form in Customize on a record to send it for review.';
 
@@ -296,6 +338,8 @@ export function staffCustomize(
     /** Absent, "Describe a change" is not offered and nothing is sent. */
     readonly describe?: () => Promise<DraftingModel>;
     /** Absent, `openReviewKinds`. Asked once per request, for its person. */
+    /** Writes the real reason to the log; true while the app is updated. */
+    readonly failed?: ReturnType<typeof goLiveProbe>;
     readonly openKinds?: (
       person: TrustedRequestContext,
     ) => Promise<OpenReviewKinds>;
@@ -359,6 +403,9 @@ export function staffCustomize(
         definition,
         policyEpoch: found.policyEpoch,
         hidden: hiddenIds(definition, hidden),
+        entities: new Set<string>(
+          definition.entities.map(({ entityId }) => entityId),
+        ),
       };
     });
     if (!read) return null;
@@ -420,19 +467,35 @@ export function staffCustomize(
       if (!row) return null;
       const change: unknown = JSON.parse(row.payload.toString('utf8'));
       const parsed = parseCustomizationPatch(change);
+      // Saved while its type could still be read: neither opened nor sent.
+      if (parsed.status !== 'parsed' || namesUnavailable(parsed.patch, read))
+        return null;
       return {
         change,
         kind: row.patch_kind,
         byAssistant: row.channel === 'conversationalAi',
-        open:
-          parsed.status === 'parsed' &&
-          changeIsOpen(
-            parsed.patch,
-            open,
-            row.channel === 'conversationalAi' ? 'byAssistant' : 'byPerson',
-          ),
+        open: changeIsOpen(
+          parsed.patch,
+          open,
+          row.channel === 'conversationalAi' ? 'byAssistant' : 'byPerson',
+        ),
       };
     };
+    /** The person's own changes, without those on a type they may not read. */
+    const readable = async () =>
+      new Set(
+        (await own())
+          .filter(({ payload }) => {
+            const parsed = parseCustomizationPatch(
+              JSON.parse(payload.toString('utf8')),
+            );
+            return (
+              parsed.status === 'parsed' &&
+              !namesUnavailable(parsed.patch, read)
+            );
+          })
+          .map(({ patch_id }) => patch_id),
+      );
     /** Adds what may follow to a change this person is being shown. */
     const offered = async <
       T extends { readonly status: 'drafted'; readonly patchId: string },
@@ -444,7 +507,7 @@ export function staffCustomize(
       const row = await saved(patchId);
       const withheld = row?.open
         ? await drafting.staffReviewWithheld(patchId, person)
-        : row?.kind === 'changeSet' && !row.byAssistant
+        : row && MADE_IN_FORMS.has(row.kind)
           ? MADE_ELSEWHERE
           : NOT_OPEN;
       const review: CustomizeReviewOffer = withheld
@@ -464,11 +527,16 @@ export function staffCustomize(
     const describable = open.byAssistant.filter((kind) =>
       DESCRIBABLE.has(kind),
     ) as StaffDescribeScope['kinds'];
-    return {
+    const page: StaffCustomizeScreenService = {
       review: {
         kinds: open.byPerson,
         describeNote: DESCRIBE_NOTE,
-        requests: () => drafting.staffReviewRequestLines(person),
+        async requests() {
+          const lines = await drafting.staffReviewRequestLines(person);
+          if (!lines) return null;
+          const shown = await readable();
+          return lines.filter(({ patchId }) => shown.has(patchId));
+        },
         async send(token) {
           const parts = /^([0-9a-f-]{36})\.([a-f0-9]{64})$/u.exec(token);
           if (
@@ -511,6 +579,8 @@ export function staffCustomize(
           !changeIsOpen(parsed.patch, open, 'byPerson')
         )
           return notOpen();
+        if (parsed.status === 'parsed' && namesUnavailable(parsed.patch, read))
+          return noSuchType();
         return offered(
           await drafting.draftStaffPreview(input, author, generation, signal),
         );
@@ -550,8 +620,15 @@ export function staffCustomize(
                       read.definition,
                     ),
                   draft: async (change) => {
-                    if (!changeIsOpen(change, open, 'byAssistant'))
+                    if (
+                      !changeIsOpen(
+                        change,
+                        { ...open, byAssistant: describable },
+                        'byAssistant',
+                      )
+                    )
                       return notOpen();
+                    if (namesUnavailable(change, read)) return noSuchType();
                     // A right that ended while the model answered.
                     return (await policyEpoch()) === read.policyEpoch
                       ? drafting.draftByAi(change, author)
@@ -569,11 +646,10 @@ export function staffCustomize(
         }),
       targets,
       async status() {
-        const [status, mine] = await Promise.all([
+        const [status, ids] = await Promise.all([
           source.status(person),
-          own(),
+          readable(),
         ]);
-        const ids = new Set(mine.map(({ patch_id }) => patch_id));
         // Recovery, roll back and upgrades belong to the staff worker.
         return {
           activeChain: status.activeChain,
@@ -587,5 +663,50 @@ export function staffCustomize(
         };
       },
     };
+    return speakingPlainly(page, async (error) => {
+      const updating = await options.failed?.({
+        error,
+        where: 'customize',
+        fence: view.pointer.fence,
+      });
+      return updating
+        ? 'This app is being updated. Try again in a moment.'
+        : 'This did not work just now. Open Customize again to see where your change stands, then try again.';
+    });
   };
+}
+
+/** The service's refusals are written for the person; a conflict has its own. */
+const speaks = (error: unknown) =>
+  databaseConflict(error) ||
+  (error instanceof Error &&
+    String((error as { code?: unknown }).code).startsWith('CUSTOMIZE_'));
+
+/**
+ * Review N1: any other failure may hold the database's own words, so the page
+ * gets `said`'s sentence instead, and the reason goes to the log.
+ */
+export function speakingPlainly<T extends object>(
+  page: T,
+  said: (error: unknown) => Promise<string>,
+): T {
+  return Object.fromEntries(
+    Object.entries(page).map(([name, part]) => [
+      name,
+      typeof part === 'function'
+        ? async (...args: unknown[]) => {
+            try {
+              return await (part as (...all: unknown[]) => unknown)(...args);
+            } catch (error) {
+              if (speaks(error)) throw error;
+              throw Object.assign(new Error(await said(error)), {
+                code: 'CUSTOMIZE_FAILED',
+              });
+            }
+          }
+        : part && typeof part === 'object' && !Array.isArray(part)
+          ? speakingPlainly(part, said)
+          : part,
+    ]),
+  ) as T;
 }
