@@ -354,7 +354,10 @@ an invocation's shared read or a memo. The audit row's trigger asks again under 
 inside the write's transaction. It refuses an authority that is not live, an operation
 not listed, another company, no company, a stale lease and a named approving person.
 One internal function decides whether work is leased. It knows schedule occurrences
-today, and a later kind of work item is added there.
+and, since DAILY-STEP, the items a run listed: one record and one step each. An item
+carries out its own step only. A run commits no write that leaves no audit row. The host
+that would carry this work is not started anywhere, and it refuses to start in a signed-in
+store while sign-in item 1 is open.
 
 **A person's yes.** No confirmation token is signed for work with nobody present, and no
 approval grant names a robot. What a run submits for approval is requested by its

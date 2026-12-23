@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/DAILY-STEP` from `packet/BATCH-257` `8226b1899`. Access: Critical. Migration **0248**, shard 258: provisional, integration renumbers them.
+Branch `packet/DAILY-STEP` from `packet/BATCH-257` `8226b1899`, with its `0e7ea24c5` merged. Access: Critical. Migration **0248**, shard 258: provisional, integration renumbers them.
 
 **What existed.** A daily calendar (0143, 0162) with no caller; the authority of work without a person (0245), which knew a run only.
 **What was missing.** A piece of work per record, a drain, and a check on writes that leave no audit row.
@@ -41,7 +41,12 @@ The worker login may execute eight functions, by name: `daily_items_list`, `dail
 **One right is missing and was not taken:** an owner cannot read the result of each record. That needs a read function for `north_star_runtime`. BILL-RUN-A needs it for its list.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
-Being run; the last commit fills this in.
+- New files, on the merged tree: `daily-step.test.ts` 19/19, `daily-step-run.test.ts` 4/4 (the application's own gateways on the seeded release), `daily-work.test.ts` 11/11.
+- 24 more PostgreSQL files, all green. On the merged tree: both standing-authority files, `schedule-store`, `schedule-lifecycle`, `current-policy`, `application-grants`, `trust-substrate`, `generate-pool`, `pool-of-one`. Before the merge only: `schedule-inbox`, `ai-employee`, three confirmation-grant files, three shared-names files, `task-journal-labour`, `release-approval`, `personal-inbox`, `workflow-engine-fact`, `workflow-record-transitioned`, `work-log`, `staff-second-approver`.
+- All unit files ran before the merge. Eight failed the same on the base, and pass since the merge. The rest that failed ran out of memory or time and passed when run again alone.
+- Architecture, merged tree: 403 pass, 6 fail the same on the base (no Docker, and the matrix lock).
+- Typecheck, build configuration, eslint, prettier, boundaries, `regen-shared --check` and `check-schema` are clean. The schema snapshot is in the order of the test image (C locale).
+- **Not verified:** full CI, browser tests, the other PostgreSQL files, a real passkey, a run of many hours. The database of `daily-step.test.ts` peaks at 81 MB of the 256 MB GitHub gives.
 
 ## Controls
 25, each run red and restored: `daily-step-` one-open-item, expired-lease, stale-token, same-authority, schedule-active, pause-outlives-resume, own-step, loss-pauses-the-run, finish-by-token, three-attempts, final, step-listed, no-table-right, worker-only, key-not-the-day, one-failure, order, audited-writes-only, no-definer-call, change-document, shared-read-holder, shared-read-no-company-list, shared-never-written, sign-in-item-1, off-by-default.
