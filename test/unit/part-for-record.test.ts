@@ -242,8 +242,8 @@ test('PART-FOR-JOB-1: a forged binding is refused, and older servers refuse the 
     assert.equal(forged(edit as never), 'lineStock.orderedOn', what);
   const floor = (a: Json) =>
     Math.max(...postingOperationReaderFloors(a as never));
-  assert.ok(floor(base) < 157, 'a design without it needs a newer server');
-  assert.equal(floor(ordering), 157);
+  assert.ok(floor(base) < 164, 'a design without it needs a newer server');
+  assert.equal(floor(ordering), 164);
 });
 
 test('PART-FOR-JOB-1: the approver reads what the author read, once', () => {
@@ -325,6 +325,7 @@ const order = (over: Partial<OrderedForLine> = {}): OrderedForLine => ({
   status: 'open',
   ordered: '4',
   received: '1',
+  misfit: null,
   expected: null,
   ...over,
 });
@@ -380,6 +381,8 @@ test('PART-FOR-JOB-1: the words say what is hidden, late, free or gone', () => {
         owed: '5',
         held: null,
         toOrder: '2',
+        followed: false,
+        letGo: [],
         orders: [order({ status: 'draft', expected: '2031-05-06' })],
       },
     ],

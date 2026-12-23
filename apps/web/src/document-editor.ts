@@ -5,8 +5,11 @@ import {
 } from '../../../packages/runtime/src/civil-date.js';
 import { addressFromForm } from './address-field.js';
 import { renderLayoutSection, surfaceHref } from './component-registry.js';
+import { plainRefusalSentence } from './plain-refusals.js';
 import {
+  extraSentences,
   offerNotice,
+  ORDER_EXTRA_LABEL,
   ORDER_FOR,
   ORDER_FOR_UNREAD,
   readOrderFor,
@@ -148,6 +151,8 @@ type Buffer = {
   focus: string | null;
   /** Save-time problems by control id, shown beside each control until the next action. */
   errors: Map<string, string>;
+  /** PART-FOR-JOB-1: the lines that order more than is needed, as last asked. */
+  extras: { keys: string; then: 'save' | 'saveThen' } | null;
 };
 const buffers = new Map<string, Buffer>();
 const expiry = 60 * 60 * 1000;
@@ -298,7 +303,7 @@ export async function documentEditor(
     url,
     scope,
     gateways,
-    submission,
+    submission && orderExtraYes(submission),
     mode,
   );
   // A fragment request is answered only by a fragment. Any other outcome -- an
@@ -308,6 +313,17 @@ export async function documentEditor(
   if (mode === 'fragment' && (!response || !response.fragment))
     return { html: '', statusCode: 409, fallback: true };
   return response;
+}
+
+/** PART-FOR-JOB-1: "Order them anyway" is the save it stopped, with a yes. */
+const ORDER_EXTRA_SAVE = /^extra:(save|saveThen)$/u;
+function orderExtraYes(
+  submission: SurfaceRuntimeSubmission,
+): SurfaceRuntimeSubmission {
+  const action = ORDER_EXTRA_SAVE.exec(submission.draftAction ?? '')?.[1];
+  return action
+    ? { ...submission, draftAction: action, orderExtra: 'yes' }
+    : submission;
 }
 
 async function editorResponse(
@@ -557,6 +573,7 @@ async function editorResponse(
       create: null,
       focus: null,
       errors: new Map(),
+      extras: null,
     };
     if (current)
       buffer.lines = (
@@ -581,6 +598,33 @@ async function editorResponse(
     await fillForRecord(buffer);
     buffers.set(buffer.id, buffer);
   }
+  /** PART-FOR-JOB-1: what these lines order beyond what is still to order. */
+  const orderedBeyondNeed = async () => {
+    const type = surfaceSourceEntityId(view, recordRead);
+    if (!scope || !type || !gateways.orderedFor) return [];
+    // What cannot be read here is asked by the write itself.
+    const none = () => [];
+    return gateways.orderedFor
+      .beyond(
+        view,
+        scope,
+        type,
+        buffer.lines
+          .filter((line) => !line.removed)
+          .map((line) => ({
+            lineId: line.record?.recordId ?? null,
+            values: {
+              ...Object.fromEntries(
+                Object.entries(line.record?.relationLabels ?? {}).map(
+                  ([id, label]) => [id, label.recordId],
+                ),
+              ),
+              ...line.values,
+            },
+          })),
+      )
+      .catch(none);
+  };
   const manualValue = (draft: DraftRow, id: string) => {
     if (draft.enteredValues?.has(id)) return true;
     const rule = dated.find((r) => r.fieldId === id);
@@ -3073,7 +3117,30 @@ async function editorResponse(
                   'This document offers no save-and-place action',
                 );
               const found = problems();
-              if (found.length) {
+              const extras = found.length ? [] : await orderedBeyondNeed();
+              const keys = extras.map((extra) => extra.key).join();
+              const asked = buffer.extras;
+              buffer.extras = null;
+              if (
+                extras.length &&
+                !(submission.orderExtra === 'yes' && asked?.keys === keys)
+              ) {
+                // Asked before anything is written; the yes is to exactly
+                // these figures, and another figure is asked again.
+                buffer.extras = {
+                  keys,
+                  then:
+                    submission.draftAction === 'saveThen' ? 'saveThen' : 'save',
+                };
+                buffer.notice = `<div role="alert" class="draft-note draft-note--problem" data-order-extra><p>Nothing was saved yet. This orders more than is needed:</p><ul>${extraSentences(
+                  extras,
+                )
+                  .map((sentence) => `<li>${h(sentence)}</li>`)
+                  .join(
+                    '',
+                  )}</ul><p>Lower or remove the line, or press “${ORDER_EXTRA_LABEL}”.</p></div>`;
+                statusCode = 422;
+              } else if (found.length) {
                 for (const problem of found)
                   buffer.errors.set(problem.control, problem.message);
                 // An error summary that links to each field (LOOP-1); every
@@ -3089,6 +3156,7 @@ async function editorResponse(
                 buffer.focus = found[0]!.control;
                 statusCode = 422;
               } else {
+                if (extras.length) gateways.orderedFor?.agree(extras);
                 const pending = plan(view, surfaces, buffer, dated);
                 const form = surfaces.find(
                   (s) => s.surfaceId === definition.headerFormSurfaceId,
@@ -3201,9 +3269,15 @@ async function editorResponse(
                     step.operation.operationId,
                     error,
                   );
+                  // Somebody ordered for the same line since it was asked.
+                  const extra =
+                    error instanceof Error &&
+                    (error as { code?: unknown }).code === 'ORDERED_FOR_EXTRA';
                   buffer.notice = rule
                     ? `<p role="alert" data-form-validation-refusal>${h(rule.message)}</p>`
-                    : warning(operationMessageRef(error));
+                    : extra
+                      ? `<div role="alert" class="draft-note draft-note--problem" data-order-extra><p>${h(plainRefusalSentence(error)!)}</p></div>`
+                      : warning(operationMessageRef(error));
                   if (rule?.fieldAnchors[0])
                     buffer.focus = controlId(step.row.id, rule.fieldAnchors[0]);
                   statusCode = 422;
@@ -3220,6 +3294,7 @@ async function editorResponse(
                         'MODULE_RESOLVED_VALUE_UNAVAILABLE',
                         'MODULE_RESOLVED_OVERRIDE_DENIED',
                         'MODULE_RESOLUTION_HEADER_LOCKED',
+                        'ORDERED_FOR_EXTRA',
                         ...dated.flatMap((r) =>
                           Object.values(r.selectionPolicy!.refusals),
                         ),
@@ -3674,6 +3749,10 @@ async function editorResponse(
         ? `<button form="draft-editor-form" class="secondary-action" name="draftAction" value="save">Save draft</button><button form="draft-editor-form" name="draftAction" value="saveThen">${h(definition.saveThen!.label)}</button>`
         : '<button form="draft-editor-form" name="draftAction" value="save">Save draft</button>' +
           linkedFollowUp;
+    const orderAnyway =
+      buffer.extras && !buffer.pending
+        ? `<button form="draft-editor-form" class="secondary-action" name="draftAction" value="extra:${buffer.extras.then}">${ORDER_EXTRA_LABEL}</button>`
+        : '';
     const documentKind = recordSurface.label.replace(/ detail$/i, '');
     return {
       statusCode,
@@ -3693,7 +3772,7 @@ async function editorResponse(
       <input type="hidden" name="draftSession" value="${h(buffer.id)}"><input type="hidden" name="draftVersion" value="${buffer.version}">
       ${layout ? `<div class="form-fields draft-header">${header}</div>` : `<fieldset><legend>${h(definition.headerLabel ?? 'Document details')}</legend><div class="form-fields draft-header">${header}</div></fieldset>`}</form></section>`,
         sections: `<section class="panel draft-lines-panel" aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}</section>`,
-        commandBar: `<section class="panel"><div class="command-bar"><p data-save-boundary>${h(definition.saveDescription ?? 'Saving keeps this document as a draft.')}</p>${commands}</div></section>`,
+        commandBar: `<section class="panel"><div class="command-bar"><p data-save-boundary>${h(definition.saveDescription ?? 'Saving keeps this document as a draft.')}</p>${orderAnyway}${commands}</div></section>`,
       },
     };
   } catch (error) {

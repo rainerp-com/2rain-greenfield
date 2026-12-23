@@ -46,7 +46,7 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 const MAXIMUM_SLIPS = 100;
 const MAXIMUM_ROWS = 1000;
 
-export const unavailable = (): never => {
+const unavailable = (): never => {
   throw new Error('LINE_STOCK_FIGURES_UNAVAILABLE');
 };
 export const queryOf = (entityId: string) =>
@@ -75,9 +75,9 @@ export const readable = (
 const required = (value: string | null | undefined): string =>
   value === null || value === undefined || value === '' ? unavailable() : value;
 /** A stored decimal arrives at its column's scale; its value is kept exactly. */
-export const exact = (value: string | null) =>
+const exact = (value: string | null) =>
   value !== null && value.includes('.') ? value.replace(/\.?0+$/u, '') : value;
-export const linked = (row: SemanticRecordDto, relationId: string) =>
+const linked = (row: SemanticRecordDto, relationId: string) =>
   row.relationLabels?.[relationId];
 
 /** A few reads at a time: a page never takes every pool connection at once. */
@@ -331,7 +331,7 @@ async function billedQuantities(
 }
 
 /** The person's own reads these tables are made of. */
-export function listsOf(
+function listsOf(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
   view: RequestRuntimeView,
   company: string,
@@ -497,7 +497,7 @@ async function returnedOf(
   return { whole, back, notAgain };
 }
 
-export async function figuresOf(
+async function figuresOf(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
   view: RequestRuntimeView,
   company: string,

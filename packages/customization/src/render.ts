@@ -3375,6 +3375,7 @@ function orderedOnDiff(
         String(host!.entity),
         String(order),
         on as never,
+        host!.hold !== undefined,
       )
     : undefined;
 }

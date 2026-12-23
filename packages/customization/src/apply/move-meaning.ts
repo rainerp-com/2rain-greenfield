@@ -10,11 +10,11 @@
  * when the hold is declared and when the meaning is declared later on an
  * existing move) and compile requires it there (`lineStock.cancelKeepsHold`).
  */
+import { orderedOnDerived, withOrderedOn } from './line-stock.js';
 import {
   CUSTOMER_DECISION_STOCK_REFUSAL,
   customerDecisionStaffOnly,
   lineStockApprovedMoves,
-  lineStockArrivals,
   lineStockCancellingMoves,
   lineStockDeclineMoves,
   lineStockHoldingStates,
@@ -192,16 +192,9 @@ export function rederiveHoldsForMeanings(
     if (!host || host.entity !== entityId) continue;
     // PART-FOR-JOB-1: a move that cancels the record lets go what arrived.
     const settleArrivals = () => {
-      if (host.orderedOn !== undefined)
-        host.orderedOn = {
-          ...(host.orderedOn as Json),
-          ...lineStockArrivals(
-            machine,
-            operations,
-            ((host.hold as Json | undefined)?.releaseMoves as
-              string[] | undefined) ?? [],
-          ),
-        };
+      const on = host.orderedOn as Json | undefined;
+      const derived = on && orderedOnDerived(authored, entityId, host);
+      if (derived) host.orderedOn = withOrderedOn(on, derived);
     };
     if (!hold) {
       settleArrivals();

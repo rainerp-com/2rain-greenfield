@@ -27,6 +27,12 @@ import {
   type FulfillmentBinding,
   type FulfillmentRow,
 } from './fulfillment.js';
+import {
+  PROJECTION_FAMILY_IDS,
+  type StorageTargetPayloadV1,
+} from '../../compiler/src/index.js';
+import { lineStockHoldLetGo } from './line-stock-hold.js';
+import { recordTransitions } from './record-creation-occurrences.js';
 import { acquireStockIdentityLocks } from './stock-serializer.js';
 import {
   auditFieldId,
@@ -106,7 +112,7 @@ export async function executeFulfillmentLifecycle(
           action === 'reserve'
             ? await reserve(client, binding, request, prepared)
             : action === 'release'
-              ? await release(client, binding, request, prepared)
+              ? await release(client, binding, request, prepared, context)
               : await changeOrder(client, binding, request, prepared, action);
         const metadata = {
           legalEntityId: {
@@ -503,6 +509,7 @@ async function release(
   binding: FulfillmentBinding,
   request: RegisteredCapabilityOperationExecutionRequest,
   prepared: PreparedFulfillmentTarget,
+  context: PostgresCapabilityOperationExecutorContext,
 ): Promise<TransitionResult> {
   const reservation = await fulfillmentRow(
     client,
@@ -515,15 +522,34 @@ async function release(
   assertCurrent(reservation, prepared);
   // CUSTOM-RESERVATION-SOURCE-1: a hold (no order line) is released only by
   // its own record's moves, so the record never holds less than it shows.
-  if (
+  // PART-FOR-JOB-1: where no move of the record holds, what arrived for its
+  // line has no such move, and a person lets it go here.
+  const hold =
     typeof reservation[
       fulfillmentRelation(
         binding,
         binding.reservation,
         'reservation_order_line',
       )
-    ] !== 'string'
-  )
+    ] !== 'string';
+  const letGo = hold
+    ? await lineStockHoldLetGo(
+        client,
+        context.projection(PROJECTION_FAMILY_IDS.storageTarget)
+          .payload as StorageTargetPayloadV1,
+        request.view.projections.operation.payload,
+        prepared.legalEntityId,
+        String(
+          reservation[
+            fulfillmentColumn(
+              binding.reservation,
+              'reservation_held_for_record',
+            )
+          ],
+        ),
+      )
+    : null;
+  if (letGo && !letGo.allowed)
     throw fulfillmentError(
       'FULFILLMENT_RESERVATION_STATE_CONFLICT',
       'A hold is released by its own record, not here',
@@ -565,6 +591,7 @@ async function release(
   const updated = await client.query<{ revision: number }>(
     `UPDATE ${fulfillmentTable(binding.reservation)}
         SET ${q(fulfillmentColumn(binding.reservation, 'reservation_state'))}=$5,
+            ${q(fulfillmentColumn(binding.reservation, 'reservation_reason'))}=$7,
             revision=revision+1
       WHERE tenant_id=$1 AND environment_id=$2
         AND ${q(binding.reservation.legalEntity!.column)}=$3
@@ -577,12 +604,25 @@ async function release(
       prepared.recordId,
       after,
       prepared.expectedRevision,
+      letGo?.allowed ? letGo.reason : reason,
     ],
   );
   if (updated.rows.length !== 1)
     throw fulfillmentError(
       'FULFILLMENT_RESERVATION_STATE_CONFLICT',
       'Reservation changed while it was being released',
+    );
+  // As every other release of a hold: a "reservation released" workflow
+  // never misses one.
+  if (letGo)
+    await recordTransitions(
+      client,
+      binding.reservation,
+      fulfillmentColumn(binding.reservation, 'reservation_state'),
+      prepared.legalEntityId,
+      prepared.recordId,
+      before,
+      after,
     );
   await writeReservationBalance(
     client,

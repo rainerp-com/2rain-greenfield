@@ -114,9 +114,10 @@ export function plainRefusalSentence(error: unknown): string | null {
     return message;
   if (error.name === 'Error' && code === 'SEMANTIC_OPERATION_INPUT_INVALID')
     return message;
+  // PART-FOR-JOB-1: asked once, in one fixed sentence that tells no figure.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
-    code === 'MODULE_POSTED_VALUE_FROZEN'
+    (code === 'MODULE_POSTED_VALUE_FROZEN' || code === 'ORDERED_FOR_EXTRA')
   )
     return message;
   if (

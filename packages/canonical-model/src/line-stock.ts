@@ -54,7 +54,7 @@ export const LINE_STOCK_RETURN_CHOICE_OPERATION_READER = 156;
  * PART-FOR-JOB-1: a runtime below this rung would leave what arrives for a
  * record's line free for anybody, and would never let such a hold go.
  */
-export const LINE_STOCK_ORDERED_ON_OPERATION_READER = 157;
+export const LINE_STOCK_ORDERED_ON_OPERATION_READER = 164;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -183,6 +183,8 @@ export const LineStockBinding = z.strictObject({
      * confirmed receipt brings in for such a line is held for it while the
      * record is at one of `arrivalStates`, and let go by `releaseMoves`; both
      * are derived (`lineStockArrivals`) and compile derives them again.
+     * `keptReleases` are the moves that ended the record before a way back was
+     * added: they still let go. Absent when there is none.
      */
     orderedOn: z
       .strictObject({
@@ -190,6 +192,7 @@ export const LineStockBinding = z.strictObject({
         expected: id.optional(),
         arrivalStates: z.array(id).min(1).max(64),
         releaseMoves: z.array(id).max(64),
+        keptReleases: z.array(id).min(1).max(64).optional(),
       })
       .optional(),
   }),
@@ -370,6 +373,27 @@ export function lineStockArrivals(
     ),
   ].sort();
   return { arrivalStates, releaseMoves };
+}
+
+/**
+ * PART-FOR-JOB-1: of the moves that ended the record before a change, those
+ * that no longer do: a way back does not make them stop letting go. The hold
+ * is made again only by a later arrival or a move that holds. Sorted; only
+ * moves that still exist and are not releases without this.
+ */
+export function lineStockKeptReleases(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  declaredReleases: readonly string[],
+  ended: readonly string[],
+): string[] {
+  const moves = new Set(lifecycleMoves(machine, operations).map((m) => m.id));
+  const derived = new Set(
+    lineStockArrivals(machine, operations, declaredReleases).releaseMoves,
+  );
+  return [...new Set(ended)]
+    .filter((m) => moves.has(m) && !derived.has(m))
+    .sort();
 }
 
 /**
@@ -1552,11 +1576,12 @@ export function lineStockDeclarationProblem(
       );
       const order = target(orderLines?.targetEntity);
       const expected = fields.find((f) => f.fieldId === on.expected);
-      const derived = lineStockArrivals(
-        machine,
-        operations,
-        b.host.hold?.releaseMoves,
-      );
+      const kept = on.keptReleases ?? [];
+      const declared = b.host.hold?.releaseMoves ?? [];
+      const derived = lineStockArrivals(machine, operations, [
+        ...declared,
+        ...kept,
+      ]);
       if (
         orderLine === undefined ||
         order === undefined ||
@@ -1568,6 +1593,10 @@ export function lineStockDeclarationProblem(
             target(expected.entity) !== order ||
             !record(expected.fieldType) ||
             expected.fieldType.kind !== 'dateFieldType')) ||
+        JSON.stringify(kept) !==
+          JSON.stringify(
+            lineStockKeptReleases(machine, operations, declared, kept),
+          ) ||
         JSON.stringify(on.arrivalStates) !==
           JSON.stringify(derived.arrivalStates) ||
         JSON.stringify(on.releaseMoves) !== JSON.stringify(derived.releaseMoves)

@@ -46,6 +46,7 @@ import {
   heldLinesLabel,
   moveLabelOf,
   orderedOnDerived,
+  withOrderedOn,
   recordMoves,
   reopenMoves,
   stockGateProblem,
@@ -648,10 +649,20 @@ export function redeclareLineStock(
     } else delete next.hold;
     // PART-FOR-JOB-1: where what arrives is held, and what lets it go.
     if (isObject(host.orderedOn)) {
-      const derived = orderedOnDerived(authored, entityId, next);
+      // A way back added now does not stop the move that ended the record
+      // from letting go, unless the owner answered for that move.
+      const ended = beforeMachine
+        ? lineStockEndingMoves(beforeMachine, beforeOperations)
+        : [];
+      const derived = orderedOnDerived(
+        authored,
+        entityId,
+        next,
+        ended.filter((m) => !said.has(m)),
+      );
       if (!derived)
         return invalid(LINE_STOCK_SENTENCES.orderedOnLifecycle(recordLabel));
-      next.orderedOn = { ...host.orderedOn, ...derived };
+      next.orderedOn = withOrderedOn(host.orderedOn, derived);
     }
     if (gate.approval)
       next.beforeApproval = {

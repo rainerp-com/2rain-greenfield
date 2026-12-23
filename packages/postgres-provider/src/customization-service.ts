@@ -265,6 +265,7 @@ export type CustomizationRefusalCode =
   // UNIT-STOCK-2: a unit is out whose way back into stock the change removes.
   | 'CUSTOMIZE_STOCK_UNITS_OUT'
   | 'CUSTOMIZE_PART_RETURNS_USED'
+  | 'CUSTOMIZE_ARRIVALS_HELD'
   | 'CUSTOMIZE_NOT_APPROVED'
   | 'REPORT_INDEX_UNAVAILABLE'
   | 'CUSTOMIZE_ALREADY_ACTIVE'
@@ -6041,7 +6042,8 @@ export class PostgresCustomizationService {
               opened.find(({ permissionId }) => permissionId === missing)!,
             );
         }
-        // RETURN-PART-2: said here; the pointer write asks again (0247).
+        // RETURN-PART-2, PART-FOR-JOB-1: said here; the pointer write asks
+        // again (0247, 0248).
         const unread = await this.#partReturnsUnread(
           admin,
           context,
@@ -6238,9 +6240,10 @@ export class PostgresCustomizationService {
   }
 
   /** RETURN-PART-2: returns of a part the release `next` would read as whole
-   * slips; the refusal to go there, or null. Under the release-scope lock it
-   * reads through the held connection: callers waiting for that lock may have
-   * the whole pool. */
+   * slips; PART-FOR-JOB-1: holds of what arrived that it could not let go. The
+   * refusal to go there, or null. Under the release-scope lock it reads
+   * through the held connection: callers waiting for that lock may have the
+   * whole pool. */
   async #partReturnsUnread(
     admin: Pick<pg.PoolClient, 'query'>,
     context: TrustedRequestContext,
@@ -6250,12 +6253,19 @@ export class PostgresCustomizationService {
     const { rows } = await admin.query<{
       confirmed: string;
       waiting: string;
+      holds: string;
+      records: string;
     }>(
-      'SELECT confirmed::text, waiting::text FROM north_star_internal.part_returns_unread($1,$2,$3,$4)',
+      `SELECT p.confirmed::text, p.waiting::text, a.holds::text, a.records::text
+         FROM north_star_internal.part_returns_unread($1,$2,$3,$4) p,
+              north_star_internal.arrival_holds_stranded($1,$2,$3,$4) a`,
       [context.tenantId, context.environmentId, live, next],
     );
-    const { confirmed, waiting } = rows[0]!;
-    return partReturnsRefusal(Number(confirmed), Number(waiting));
+    const { confirmed, waiting, holds, records } = rows[0]!;
+    return (
+      partReturnsRefusal(Number(confirmed), Number(waiting)) ??
+      arrivalsHeldRefusal(Number(holds), Number(records))
+    );
   }
 
   /** UNIT-STOCK-2: said before anyone approves; the pointer write asks again
@@ -7645,6 +7655,20 @@ function partReturnsRefusal(
   );
 }
 
+/** PART-FOR-JOB-1: a design without ordering for these lines would let go
+ * nothing that arrived for them. */
+function arrivalsHeldRefusal(
+  holds: number,
+  records: number,
+): CustomizationServiceRefusal | null {
+  if (holds <= 0) return null;
+  const one = holds === 1;
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_ARRIVALS_HELD',
+    `The design without “Order what its lines are short of” cannot be live yet. ${String(holds)} ${one ? 'reservation holds' : 'reservations hold'} what arrived for the lines of ${String(records)} ${records === 1 ? 'record' : 'records'}, and no page of that design would let ${one ? 'it' : 'them'} go. Reservations lists ${one ? 'it' : 'them'} with the record ${one ? 'it is' : 'each is'} held for; that record’s page says “here and held for this record”. Take the goods there, let them go, or end the record, then try again.`,
+  );
+}
+
 /** The refusal the database raised inside the pointer write, in words with
  * what to do after the return; null for any other error. */
 export function stockUnitsOut(
@@ -7660,6 +7684,10 @@ export function stockUnitsOut(
       Number(waiting),
       entering === 'entering',
     );
+  }
+  if (error.message === 'stock.arrivalsHeld') {
+    const [holds, records] = detail.split(' ');
+    return arrivalsHeldRefusal(Number(holds), Number(records));
   }
   return error.message === 'booking.stockUnitsOut'
     ? stockUnitsOutRefusal(detail, then)
