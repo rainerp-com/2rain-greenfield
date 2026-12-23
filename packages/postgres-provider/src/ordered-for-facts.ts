@@ -32,6 +32,7 @@ import {
   type HoldLine,
 } from './line-stock-hold.js';
 import {
+  cameOnOrderLineSql,
   frozenLineStockBindings,
   lineStockMachines,
   LineStockStorage,
@@ -329,21 +330,16 @@ async function ordersOf(
 ): Promise<ReadonlyMap<string, OrderedForFact[]>> {
   const header = storage.entity(order.entityId);
   const line = storage.entity(order.lineEntityId);
-  const { receipt } = order;
-  const slip = receipt && storage.entity(receipt.slipEntityId);
-  const slipLine = receipt && storage.entity(receipt.lineEntityId);
-  const received =
-    receipt && slip && slipLine
-      ? `(SELECT trim_scale(coalesce(sum(rl.${storage.column(slipLine, receipt.lineQuantityFieldId)}), 0))::text
-            FROM ${storage.table(slipLine)} rl
-            JOIN ${storage.table(slip)} r
-              ON r.${storage.id(slip)} = rl.${storage.relation(slipLine, receipt.lineParentRelationId)}
-             AND r.${storage.company(slip)} = rl.${storage.company(slipLine)}
-           WHERE rl.${storage.relation(slipLine, receipt.lineOriginRelationId)} = ol.${storage.id(line)}
-             AND rl.${storage.company(slipLine)} = ol.${storage.company(line)}
-             AND rl.${storage.archived(slipLine)} IS NULL
-             AND r.${storage.column(slip, receipt.slipStateFieldId)} = $3)`
-      : `'0'`;
+  const values: unknown[] = [lines.map((l) => l.id), company];
+  const came = order.receipt
+    ? `trim_scale(${cameOnOrderLineSql(
+        storage,
+        order.receipt,
+        `ol.${storage.id(line)}`,
+        '$2::uuid',
+        (value) => `$${String(values.push(value))}`,
+      )})::text`
+    : `'0'`;
   const others = bounds.flatMap((b) =>
     b.on.relation !== on.relation && b.order.lineEntityId === order.lineEntityId
       ? [`ol.${storage.relation(line, b.on.relation)} IS NOT NULL`]
@@ -379,7 +375,7 @@ async function ordersOf(
             ${place} AS place,
             ${others.length ? `(${others.join(' OR ')})` : 'false'} AS two,
             trim_scale(ol.${storage.column(line, order.quantity)})::text AS ordered,
-            ${received} AS received
+            ${came} AS received
        FROM ${storage.table(line)} ol
        JOIN ${storage.table(header)} o
          ON o.${storage.id(header)} = ol.${storage.relation(line, order.parent)}
@@ -389,7 +385,7 @@ async function ordersOf(
         AND ol.${storage.archived(line)} IS NULL
         AND o.${storage.archived(header)} IS NULL
       ORDER BY name, order_id, ol.${storage.column(line, fieldOf(order.lineEntityId, 'line_number'))}`,
-    [lines.map((l) => l.id), company, ...(receipt ? [receipt.takenState] : [])],
+    values,
   );
   const byId = new Map(lines.map((l) => [l.id, l]));
   const found = new Map<string, OrderedForFact[]>();

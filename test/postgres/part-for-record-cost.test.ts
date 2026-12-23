@@ -14,77 +14,31 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deriveLineStockIds } from '../../packages/customization/src/index.js';
-import {
-  draftReceiptPayable,
-  openDocument,
-} from '../../packages/customization/src/linked-document-draft.js';
-import { enrolBuilderBooks } from '../helpers/builder-stock-books.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import {
   ARRIVAL,
-  changed,
-  companyDay,
-  entity,
-  field,
   JOB,
   ns,
-  ORDER,
   relation,
   withOrderingFor,
   type Json,
 } from '../helpers/part-for-record-designs.js';
+import {
+  BILL,
+  OUTSIDE,
+  partForRecordBooks,
+  withBills,
+} from '../helpers/part-for-record-books.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
-
-const BILL = 'custom_supplier_bill';
-const OUTSIDE = 'custom_outside_bill';
-
-/** The bill for an arrival, and one for work done outside, per job. */
-function withBills(): Json {
-  const billed = draftReceiptPayable(withOrderingFor(true), 'Supplier bill', {
-    target: entity(`${ARRIVAL}_lines`),
-    account: entity('party'),
-    product: entity('item'),
-    prefix: 'SB',
-    comparison: {
-      orderAccountRelationId: relation(`${ORDER}_supplier`),
-      orderUnitPriceFieldId: field(`${ORDER}_lines_unit_rate`),
-    },
-  });
-  assert.ok(billed, 'the bill of an arrival is not offered');
-  const base = changed(withOrderingFor(true), billed);
-  const patches = openDocument(
-    entity(OUTSIDE),
-    'Outside bill',
-    entity('party'),
-    'OB',
-    'debit',
-    'payable',
-  ) as Json[];
-  const posting = patches.pop()!;
-  return changed(base, {
-    kind: 'changeSet',
-    patches: [
-      ...patches,
-      {
-        kind: 'addLink',
-        entity: entity(`${OUTSIDE}_lines`),
-        label: 'Job',
-        target: entity(JOB),
-      },
-      { ...posting, costObjectLink: relation(`${OUTSIDE}_lines_job`) },
-    ],
-  });
-}
 
 test(
   'PART-FOR-JOB-1: what is bought for a record costs it once',
   { timeout: 900_000 },
   async () => {
-    const authored = withBills();
+    const authored = withBills(withOrderingFor(true));
     await withEphemeralPostgres(
       'part-for-record-cost',
       async ({ connection, pool }) => {
@@ -95,39 +49,7 @@ test(
           pool,
         );
         try {
-          const books = await enrolBuilderBooks(
-            pool,
-            [...w.scope],
-            false,
-            'receive',
-          );
-          for (const [code, role] of [
-            ['2000', 'payable'],
-            ['6000', 'expense'],
-          ])
-            await pool.query(
-              'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
-              [...w.scope, code, 'northstar.ledger:role.' + role],
-            );
-          const stock = deriveLineStockIds(entity(`${JOB}_lines`));
-          await books.enable(`${ns}operation.${ARRIVAL}_action_receive_stock`);
-          await books.enable(stock.issueOperationId);
-          /** What each account holds, debit less credit. */
-          const ledger = async () =>
-            Object.fromEntries(
-              (
-                await pool.query<{ code: string; net: string }>(
-                  `SELECT a.account_code AS code,
-                          (sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)/100.0)::numeric(12,2)::text AS net
-                     FROM platform.ledger_lines l
-                     JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
-                    WHERE (l.tenant_id,l.environment_id,l.company_id)=($1,$2,$3)
-                    GROUP BY 1 ORDER BY 1`,
-                  w.scope,
-                )
-              ).rows.map((r) => [r.code, r.net]),
-            );
-
+          const { ledger, issue } = await partForRecordBooks(w, pool);
           const part = await w.item('PART');
           const job = await w.job('Job 1', [[part, '2']], true);
           const jobCost = async () => {
@@ -175,26 +97,6 @@ test(
           assert.deepEqual(await ledger(), taken);
           assert.equal(await jobCost(), '26.00');
 
-          /** Issue one bill of one line, as its page does. */
-          const issue = async (
-            type: string,
-            values: Json,
-            links: Record<string, string>,
-            total: string,
-          ) => {
-            const { recordId } = await w.world.create(
-              type,
-              { name: 'Bill', currency: 'CAD', document_date: companyDay() },
-              { supplier: w.supplier },
-            );
-            await w.world.create(
-              `${type}_lines`,
-              { line_number: '1', amount: total, ...values },
-              { parent: recordId, ...links },
-            );
-            // Reviewed and confirmed as the page does it.
-            await w.posted(`${ns}operation.${type}_action_issue`, recordId);
-          };
           const arrived = (
             await w.world.list(`${ns}query.${ARRIVAL}_lines_list`, {
               parentScope: {
@@ -242,6 +144,43 @@ test(
             '71.00',
             'the outside repair does not cost the job exactly once',
           );
+
+          // A bill whose line names the job and the order line that is for a
+          // line of that job: 2 at 16.00 were taken, and would cost it again.
+          const books = await ledger();
+          await assert.rejects(
+            issue(
+              OUTSIDE,
+              { item: 'The part again' },
+              { job: job.recordId, ordered_as: order.lines[0]! },
+              '32',
+            ),
+            /Line 1 of this bill would cost Job 1 a second time\. Its goods were ordered for Job 1 on Order 1 and cost it when they are taken from stock\. Take Job 1 off this line/u,
+            'the bill costs the job what its take cost already',
+          );
+          assert.deepEqual(await ledger(), books);
+          assert.equal(await jobCost(), '71.00');
+          // For the shelf, or for work that is never in stock, it is the cost.
+          const weld = await w.item('WELD', {
+            inventory_policy: `${ns}option.item_inventory_policy_non_stocked`,
+          });
+          const other = await w.job('Job 2', [[weld, '1']], true);
+          const service = await w.order('Order 2', [
+            { item: weld, quantity: '1', for: other.lines[0]!, rate: '5' },
+          ]);
+          await issue(
+            OUTSIDE,
+            { item: 'Welding' },
+            { job: other.recordId, ordered_as: service.lines[0]! },
+            '5',
+          );
+          await issue(
+            OUTSIDE,
+            { item: 'Freight' },
+            { job: job.recordId, ordered_as: shelf.lines[0]! },
+            '4',
+          );
+          assert.equal(await jobCost(), '75.00');
         } finally {
           await w.runtime.close();
         }

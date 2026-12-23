@@ -47,12 +47,14 @@ import {
   applyLineStockHoldRelief,
   lineStockHoldIdentityKey,
   lineStockHoldReadBackColumns,
+  holdReliefEnds,
   lineStockHoldReliefAt,
   lockArrivalHosts,
   lockLineStockHost,
   planLineStockArrivals,
   planLineStockHoldRelief,
   planLineStockPutBackHold,
+  planLineStockSentBack,
   type LineStockHoldRelief,
   type LineStockHoldReliefWrite,
 } from './line-stock-hold.js';
@@ -2200,10 +2202,14 @@ export class PostgresInventoryPostingService {
           posting.request.company,
           posting.request.image.original?.record ?? posting.request.recordId,
         );
-      // PART-FOR-JOB-1: and the records a receipt brings something in for.
+      // PART-FOR-JOB-1: and the records a receipt brings something in for, or
+      // whose goods go back to the supplier or come in from there again. The
+      // lines of all three are the receipt's own.
       const incoming =
         isDocumentPosting(posting) &&
-        posting.binding.block.effect === 'receive' &&
+        ['receive', 'sendBack', 'takeBack'].includes(
+          posting.binding.block.effect,
+        ) &&
         this.#binding.fulfillment
           ? posting
           : null;
@@ -2306,10 +2312,15 @@ export class PostgresInventoryPostingService {
                   })),
               )
             : null;
-      // PART-FOR-JOB-1: what a receipt brings in for the lines of records its
-      // order was made for is held for them, in this transaction.
+      // PART-FOR-JOB-1: what a receipt brings in, or takes in again, for the
+      // lines of records its order was made for is held for them, in this
+      // transaction; what goes back to the supplier takes its hold with it.
       const holdReliefs = incoming
-        ? await planLineStockArrivals(
+        ? await (
+            incoming.binding.block.effect === 'sendBack'
+              ? planLineStockSentBack
+              : planLineStockArrivals
+          )(
             client,
             this.registration.storageTarget,
             incoming.binding.view.projections.operation.payload,
@@ -2354,7 +2365,7 @@ export class PostgresInventoryPostingService {
               command: posting.command,
             }
           : null,
-        lineStockHoldReliefAt(holdRelief),
+        lineStockHoldReliefAt(holdReliefs),
       );
       // LOT-SERIAL-1: a unit-tracked number is on hand at most once in the
       // company, under the item row locks `assertPostingMasters` now holds.
@@ -7640,7 +7651,7 @@ async function verifyLineStockHoldRelief(
           ...before,
           revision: Number(before.revision) + 1,
           [c.state]: row.state,
-          [c.reason]: `Taken on ${relief.slipName}`.slice(0, 200),
+          [c.reason]: holdReliefEnds(relief),
         },
         {},
       );

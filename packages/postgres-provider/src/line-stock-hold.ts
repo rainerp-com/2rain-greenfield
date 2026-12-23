@@ -61,10 +61,12 @@ import {
 } from './fulfillment-lifecycle.js';
 import { stockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import {
+  cameOnOrderLineSql,
   LineStockStorage,
   lineStockMachines,
   slipLineBackSql,
   type LineStockMachines,
+  type SupplyRead,
 } from './line-stock-guard.js';
 import {
   recordCreations,
@@ -1190,6 +1192,8 @@ export interface LineStockHoldRelief {
   readonly hostId: string;
   readonly label: string | null;
   readonly slipName: string;
+  /** Why the relieved holds ended, where no slip took them. */
+  readonly ended?: string;
   readonly rows: readonly LineStockHoldReliefRow[];
   /**
    * APPROVAL-COMPOSES-1 (ruling b): set when this is a put-back of a record
@@ -1399,6 +1403,19 @@ interface ArrivedLine {
   readonly quantity: string;
 }
 
+/** The receipt whose lines a return to the supplier, or goods of one taken in
+ * again, are read by (SUPPLIER-CREDIT-1); a receipt is its own. */
+function arrivalBehind(catalog: unknown, operationId: string): string {
+  const block = (
+    (catalog as { operations?: readonly Row[] }).operations ?? []
+  ).find((o) => o.operationId === operationId)?.documentPosting as
+    Row | undefined;
+  const before = block?.sendBackOperation ?? block?.receiveOperation;
+  return typeof before === 'string'
+    ? arrivalBehind(catalog, before)
+    : operationId;
+}
+
 /**
  * PART-FOR-JOB-1: the records' lines this receipt's lines were ordered for:
  * receipt line, its order line, and the line of a live record that order line
@@ -1413,7 +1430,10 @@ async function arrivalsFor(
   company: string,
   receiptLineIds: readonly string[],
 ) {
-  const settled = stockSettlementRead(catalog, operationId);
+  const settled = stockSettlementRead(
+    catalog,
+    arrivalBehind(catalog, operationId),
+  );
   if (settled?.direction !== 'supply') return [];
   const takes = holdingBindings(catalog).flatMap((found) => {
     const link = found.binding.host.orderedOn?.relation;
@@ -1595,6 +1615,199 @@ export async function planLineStockArrivals(
         putBack: { target, catalog, take, binding, arrived: true },
       });
   return plans;
+}
+
+/**
+ * PART-FOR-JOB-1. Goods of an arrival go back to the supplier, in that posting,
+ * under the stock locks and then the record locks `lockArrivalHosts` took. What
+ * came for a record's line and is held for it goes back with its hold; what
+ * came beyond its need was never held, and goes first. A hold that something
+ * else made is lowered only where the goods could not leave otherwise. The
+ * order brings the line as much again while it is open, or it is short again.
+ */
+export async function planLineStockSentBack(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  operationId: string,
+  scope: Scope,
+  company: string,
+  locked: ReadonlySet<string>,
+  /** By the line of the arrival that each goes back out of. */
+  sent: readonly ArrivedLine[],
+): Promise<LineStockHoldRelief[]> {
+  const cols = holdColumns(target);
+  const read = stockSettlementRead(
+    catalog,
+    arrivalBehind(catalog, operationId),
+  );
+  if (!cols || read?.direction !== 'supply' || !locked.size) return [];
+  const found = (
+    await arrivalsFor(
+      client,
+      target,
+      catalog,
+      operationId,
+      company,
+      sent.map((line) => line.receiptLineId),
+    )
+  ).filter(({ hostId }) => locked.has(hostId));
+  if (!found.length) return [];
+  const storage = new LineStockStorage(target);
+  const forLine = new Map(found.map((f) => [f.receiptLineId, f]));
+  // What is free at each place, less what leaves of it for no record's line.
+  const free = new Map<string, bigint>();
+  const going = new Map<string, bigint>();
+  for (const { receiptLineId, itemId, locationId, quantity } of sent) {
+    const shelf = lineStockHoldIdentityKey(itemId, locationId);
+    if (!free.has(shelf))
+      free.set(
+        shelf,
+        await freeAt(client, cols, scope, company, itemId, locationId),
+      );
+    const f = forLine.get(receiptLineId);
+    const leaves = fulfillmentQuantity(quantity);
+    if (f) {
+      const key = `${f.line}\u001f${shelf}`;
+      going.set(key, (going.get(key) ?? 0n) + leaves);
+    } else free.set(shelf, free.get(shelf)! - leaves);
+  }
+  const plans: LineStockHoldRelief[] = [];
+  for (const hostId of new Set(found.map((f) => f.hostId))) {
+    const mine = found.filter((f) => f.hostId === hostId);
+    const { take, binding } = mine[0]!;
+    const holds = (
+      await liveHolds(client, cols, scope, company, hostId)
+    ).filter((h) => h.state === cols.active);
+    const { label, lines } = await readLines(
+      client,
+      target,
+      storage,
+      binding,
+      hostId,
+      company,
+    );
+    const { lines: positions } = lineStockPosition(
+      lines.map((l) => ({
+        lineId: l.id,
+        lineNumber: Number(l.number),
+        itemId: l.item,
+        stocked: l.stocked,
+        quantity: l.quantity,
+      })),
+      (
+        await slipLinesOf(
+          client,
+          target,
+          storage,
+          catalog,
+          take,
+          binding,
+          lineStockMachines(catalog, take, binding),
+          hostId,
+          company,
+        )
+      ).filter((s) => s.slipState === 'taken'),
+    );
+    const rows: LineStockHoldReliefRow[] = [];
+    for (const line of new Set(mine.map((f) => f.line))) {
+      const own = holds.filter((h) => h.line === line);
+      const came = await cameForLine(
+        client,
+        storage,
+        read,
+        binding.host.orderedOn!.relation,
+        line,
+        lines.find((l) => l.id === line)?.item ?? null,
+        company,
+      );
+      const used =
+        own.reduce((sum, h) => sum + h.quantity, 0n) +
+        fulfillmentQuantity(
+          positions.find((p) => p.lineId === line)?.out ?? '0',
+        );
+      let spare = came > used ? came - used : 0n;
+      for (const [key, leaves] of going) {
+        if (!key.startsWith(`${line}\u001f`)) continue;
+        const shelf = key.slice(line.length + 1);
+        const here = own
+          .filter((h) => lineStockHoldIdentityKey(h.item, h.location) === shelf)
+          .toSorted(
+            (a, b) =>
+              Number(b.reason === ARRIVED) - Number(a.reason === ARRIVED),
+          );
+        const arrived = here
+          .filter((h) => h.reason === ARRIVED)
+          .reduce((sum, h) => sum + h.quantity, 0n);
+        const beyond = leaves > spare ? leaves - spare : 0n;
+        spare -= leaves - beyond;
+        const left = free.get(shelf)!;
+        const lacking = leaves > left ? leaves - (left > 0n ? left : 0n) : 0n;
+        let relief = beyond < arrived ? beyond : arrived;
+        if (lacking > relief) relief = lacking;
+        let undone = relief;
+        for (const hold of here) {
+          if (undone <= 0n) break;
+          const part = undone < hold.quantity ? undone : hold.quantity;
+          undone -= part;
+          rows.push({
+            holdId: hold.id,
+            line,
+            lineNumber: lines.find((l) => l.id === line)?.number ?? '0',
+            item: hold.item,
+            location: hold.location,
+            unit: hold.unit,
+            quantity: hold.quantity,
+            relief: part,
+            reason: hold.reason,
+          });
+        }
+        free.set(shelf, left - (leaves - (relief - undone)));
+      }
+    }
+    if (rows.length)
+      plans.push({
+        cols,
+        scope,
+        company,
+        hostId,
+        label,
+        slipName: '',
+        ended: 'Went back to the supplier',
+        rows,
+      });
+  }
+  return plans;
+}
+
+/** What came for one line on every order for it and is here or was taken. */
+async function cameForLine(
+  client: PoolClient,
+  storage: LineStockStorage,
+  read: SupplyRead,
+  link: string,
+  lineId: string,
+  /** What the line asks for: another item on an order for it is not its own. */
+  itemId: string | null,
+  company: string,
+): Promise<bigint> {
+  const orderLine = storage.entity(read.hostLineEntityId);
+  const values: unknown[] = [lineId, company, itemId];
+  const { rows } = await client.query<{ came: string }>(
+    `SELECT coalesce(sum(${cameOnOrderLineSql(
+      storage,
+      read,
+      `ol.${storage.id(orderLine)}`,
+      '$2::uuid',
+      (value) => `$${String(values.push(value))}`,
+    )}), 0)::text AS came
+       FROM ${storage.table(orderLine)} ol
+      WHERE ol.${storage.relation(orderLine, link)} = $1
+        AND ol.${storage.company(orderLine)} = $2::uuid
+        AND ol.${storage.relation(orderLine, read.hostItemRelationId)} = $3::uuid`,
+    values,
+  );
+  return fulfillmentQuantity(rows[0]!.came);
 }
 
 /**
@@ -1975,16 +2188,22 @@ export async function releaseLineStockHoldsOnDecline(
 export const lineStockHoldIdentityKey = (item: string, location: string) =>
   `${item}\u001f${location}`;
 
-/** What a relief frees at each stock identity, for the kernel's live-reservation check. */
+/** The reason a relieved hold keeps, on its row and in the read-back of it. */
+export const holdReliefEnds = (relief: LineStockHoldRelief): string =>
+  (relief.ended ?? `Taken on ${relief.slipName}`).slice(0, 200);
+
+/** What the reliefs free at each stock identity, for the kernel's live-reservation check. */
 export function lineStockHoldReliefAt(
-  relief: LineStockHoldRelief | null,
+  reliefs: readonly LineStockHoldRelief[],
 ): ReadonlyMap<string, bigint> {
   const out = new Map<string, bigint>();
-  // A put-back frees nothing: it brings stock back.
-  if (relief?.putBack) return out;
-  for (const row of relief?.rows ?? []) {
-    const key = lineStockHoldIdentityKey(row.item, row.location);
-    out.set(key, (out.get(key) ?? 0n) + row.relief);
+  for (const { putBack, rows } of reliefs) {
+    // A put-back frees nothing: it brings stock back.
+    if (putBack) continue;
+    for (const row of rows) {
+      const key = lineStockHoldIdentityKey(row.item, row.location);
+      out.set(key, (out.get(key) ?? 0n) + row.relief);
+    }
   }
   return out;
 }
@@ -2204,7 +2423,7 @@ export async function applyLineStockHoldRelief(
         state: cols.active,
         reason: row.reason ?? null,
       },
-      `Taken on ${relief.slipName}`.slice(0, 200),
+      holdReliefEnds(relief),
     );
     written.push({
       reservationId: row.holdId,

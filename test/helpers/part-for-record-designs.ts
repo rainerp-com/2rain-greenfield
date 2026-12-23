@@ -121,6 +121,17 @@ export function withOrders(authored: unknown): Json {
   });
 }
 
+export const SENT = 'custom_sent_back';
+export const AGAIN = 'custom_taken_in_again';
+/** Goods of an arrival can go back to the supplier, and come in again. */
+export function withGoodsBack(authored: Json): Json {
+  const change = draftRecordAdditions(authored, entity(ARRIVAL), {
+    goodsBack: { label: 'Sent back', againLabel: 'Taken in again' },
+  });
+  assert.ok(change, 'the arrivals do not offer goods back');
+  return changed(authored, change);
+}
+
 /** A number on the job that every one of its lines is calculated from. */
 export function withCalculatedLines(authored: Json): Json {
   const lines = entity(`${JOB}_lines`);

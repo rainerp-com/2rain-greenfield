@@ -37,6 +37,8 @@ import {
   field,
   type Json,
   companyDay,
+  AGAIN,
+  SENT,
 } from './part-for-record-designs.js';
 
 /** PART-FOR-JOB-1: a runtime over those designs, with a person's steps. */
@@ -373,6 +375,60 @@ async function partForRecordSteps(
     await move(ARRIVAL, recordId, 'mark_ready');
     return recordId;
   };
+  /** Lines of one arrival, or of one return, in the order they were made. */
+  const linesOf = async (type: string, parent: string) =>
+    (
+      await pool.query<{ id: string }>(
+        `SELECT record_id::text AS id FROM ${table(entity(`${type}_lines`)).name}
+          WHERE ${table(entity(`${type}_lines`)).link(`${ns}relation.${type}_lines_parent`)} = $1
+          ORDER BY ${table(entity(`${type}_lines`)).column(field(`${type}_lines_line_number`))}`,
+        [parent],
+      )
+    ).rows.map(({ id }) => id);
+  const now = () => ({
+    schemaVersion: 'northstar.date-time-value/v1',
+    // A minute ago by the company's own clock.
+    civil: new Date(
+      new Date(
+        new Date(Date.now() - 60_000).toLocaleString('en-US', {
+          timeZone: 'America/Edmonton',
+        }) + ' UTC',
+      ).valueOf(),
+    )
+      .toISOString()
+      .slice(0, 16),
+  });
+  /** A ready return of quantities of an arrival's lines to the supplier. */
+  const sendBack = async (
+    arrived: string,
+    orderLines: readonly string[],
+    quantities: readonly (string | null)[],
+  ) => {
+    const received = await linesOf(ARRIVAL, arrived);
+    const { recordId } = await world.create(
+      SENT,
+      { name: 'Return', sent_back_at: now() },
+      { arrival: arrived },
+    );
+    for (const [k, quantity] of quantities.entries())
+      if (quantity !== null)
+        await world.create(
+          `${SENT}_lines`,
+          {
+            line_number: String(k + 1),
+            description: 'Entry',
+            quantity,
+            unit: 'EA',
+          },
+          {
+            parent: recordId,
+            arrival_line: received[k]!,
+            order_line: orderLines[k]!,
+          },
+        );
+    await move(SENT, recordId, 'mark_ready');
+    return recordId;
+  };
   const RECEIVE = `${ns}operation.${ARRIVAL}_action_receive_stock`;
   /** Every live hold: whose line, how much, where. */
   const holds = async () => {
@@ -442,6 +498,15 @@ async function partForRecordSteps(
         );
       return found.rows.length;
     },
+    linesOf,
+    now,
+    sendBack,
+    confirmSent: (id: string) =>
+      posted(`${ns}operation.${SENT}_action_move_goods`, id),
+    trySent: (id: string) =>
+      post(`${ns}operation.${SENT}_action_move_goods`, id),
+    confirmAgain: (id: string) =>
+      posted(`${ns}operation.${AGAIN}_action_move_goods`, id),
     receive: (id: string) => posted(RECEIVE, id),
     tryReceive: (id: string) => post(RECEIVE, id),
     holds,

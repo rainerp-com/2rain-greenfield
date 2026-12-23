@@ -68,6 +68,12 @@ import {
   recordCreations,
   recordTransitions,
 } from './record-creation-occurrences.js';
+import {
+  costedTwice,
+  costedTwiceWords,
+  type CostedTwice,
+} from './ordered-for-cost.js';
+import { readRecordLabels } from './record-labels.js';
 import { serviceUseFence } from './service-use-fence.js';
 import {
   creditedGoodsSummary,
@@ -307,7 +313,7 @@ interface ItemMove {
 }
 
 class Storage {
-  constructor(private readonly target: StorageTargetPayloadV1) {}
+  constructor(readonly target: StorageTargetPayloadV1) {}
 
   table(entity: Entity): string {
     return `north_star_module.${quote(entity.physicalTableName)}`;
@@ -1770,6 +1776,58 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     return [...found.values()];
   }
 
+  /** PART-FOR-JOB-1: a line whose goods cost its record at their take. */
+  async #costedTwice(
+    client: PoolClient,
+    view: IssueReviewRequest['view'],
+    { item }: OpenItemIssueBinding,
+    company: string,
+    recordId: string,
+  ): Promise<CostedTwice | null> {
+    const cost = item.posting?.counterRole.costObjectLink;
+    if (!cost || !item.lines) return null;
+    const bill = {
+      recordId,
+      company,
+      parentRelationId: item.lines.relationId,
+      costRelationId: cost,
+    };
+    return withModuleRuntimeRole(client, () =>
+      costedTwice(client, this.#storage.target, view, bill),
+    );
+  }
+
+  /** The same before the yes, naming what this person may read. */
+  async #refuseCostedTwice(
+    { view, context }: IssueReviewRequest,
+    binding: OpenItemIssueBinding,
+    company: string,
+    recordId: string,
+  ): Promise<void> {
+    const twice = await withTrustedRequestTransaction(
+      this.context.pool,
+      context,
+      (client) => this.#costedTwice(client, view, binding, company, recordId),
+    );
+    if (!twice) return;
+    const name = async (of: CostedTwice['order']) =>
+      (
+        await readRecordLabels(
+          this.context.queryGateway,
+          view,
+          of.entityId,
+          [of.recordId],
+          company,
+        )
+      ).get(of.recordId)!;
+    refused(
+      costedTwiceWords(twice, {
+        record: await name(twice.record),
+        order: await name(twice.order),
+      }),
+    );
+  }
+
   async #reviewVisibleDraft(
     request: IssueReviewRequest,
   ): Promise<OperationReview | undefined> {
@@ -1840,6 +1898,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       applicationId: reviewedSource.applicationId,
       sourceRevision: reviewedSource.sourceRevision,
     };
+    await this.#refuseCostedTwice(request, binding, company, recordId);
     const item = this.#storage.item(binding.item);
     const credits = binding.item.credits;
     let counted:
@@ -2625,6 +2684,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         prepared.arguments.lineSetDigest,
       );
     });
+    const twice = await this.#costedTwice(
+      client,
+      request.view,
+      binding,
+      prepared.company,
+      prepared.recordId,
+    );
+    if (twice) return refused(costedTwiceWords(twice));
     if (!tax && units(prepared.arguments.total, scale) !== header.total)
       return refused('openItem.totalChanged');
     // TAX-2: assessed after the line-set check and before the counter, as

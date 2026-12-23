@@ -188,6 +188,10 @@ export function orderedForRead(
         ? [
             getOf(order.receipt.slipEntityId),
             queryOf(order.receipt.lineEntityId),
+            // What went back to the supplier is not here any more.
+            ...[order.receipt.sentBack, order.receipt.takenBack].flatMap(
+              (own) => (own ? [own.queryId, own.lineQueryId] : []),
+            ),
           ]
         : []),
     ];

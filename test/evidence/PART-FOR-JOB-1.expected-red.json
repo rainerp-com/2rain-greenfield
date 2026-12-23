@@ -527,6 +527,106 @@
           "expected": "the page does not say what is saved and what is not"
         }
       ]
+    },
+    {
+      "name": "sent-back-still-received",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "claim": "What went back to the supplier did not come: were it still counted, a record that needs 3, got 3 and sent 1 back would be told that nothing is short, and never get its third.",
+      "original": "${sentBack ? ` - ${moved(sentBack, receipts)}` : ''}",
+      "replacement": "${sentBack ? ` - 0 * ${moved(sentBack, receipts)}` : ''}",
+      "test": {
+        "files": ["test/postgres/part-for-record-sent-back.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what goes back to the supplier is no longer held for its line, and is short or still to come$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-sent-back.test.ts",
+          "name": "one of three held goes back",
+          "expected": "what went back still counts as received"
+        },
+        {
+          "file": "test/postgres/part-for-record-sent-back.test.ts",
+          "name": "all of it goes back, in parts",
+          "expected": "what went back still counts as received"
+        },
+        {
+          "file": "test/postgres/part-for-record-sent-back.test.ts",
+          "name": "billed goods are taken in again",
+          "expected": "what went back still counts as received"
+        }
+      ]
+    },
+    {
+      "name": "sent-back-keeps-its-hold",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "A held part that goes back takes its hold with it: were it kept, the line would hold a part of the shelf that others are waiting for, beside the one that still comes.",
+      "original": "        let relief = beyond < arrived ? beyond : arrived;",
+      "replacement": "        let relief = beyond < arrived ? 0n * beyond : 0n * arrived;",
+      "test": {
+        "files": ["test/postgres/part-for-record-sent-back.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what goes back to the supplier is no longer held for its line, and is short or still to come$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-sent-back.test.ts",
+          "name": "other free stock does not keep the hold",
+          "expected": "the line keeps a hold of what went back"
+        }
+      ]
+    },
+    {
+      "name": "sent-back-lowers-a-hold-too-many",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "What came beyond a line's need was never held and goes back first: were it not told apart, the record would lose a part that is there for it.",
+      "original": "        const beyond = leaves > spare ? leaves - spare : 0n;",
+      "replacement": "        const beyond = leaves > spare ? leaves : leaves;",
+      "test": {
+        "files": ["test/postgres/part-for-record-sent-back.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what goes back to the supplier is no longer held for its line, and is short or still to come$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-sent-back.test.ts",
+          "name": "what is over goes first",
+          "expected": "a hold is lowered though what went back was free"
+        }
+      ]
+    },
+    {
+      "name": "taken-in-again-is-free",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "claim": "Goods taken in again are held for the line they were ordered for: were they not, anybody could take what the record waits for.",
+      "original": "        ['receive', 'sendBack', 'takeBack'].includes(",
+      "replacement": "        ['receive', 'sendBack'].includes(",
+      "test": {
+        "files": ["test/postgres/part-for-record-sent-back.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what goes back to the supplier is no longer held for its line, and is short or still to come$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-sent-back.test.ts",
+          "name": "billed goods are taken in again",
+          "expected": "what came in again is free for anybody"
+        }
+      ]
+    },
+    {
+      "name": "bill-costs-a-record-twice",
+      "file": "packages/postgres-provider/src/ordered-for-cost.ts",
+      "claim": "A bill line that names the record its goods were ordered for is refused, for their take costs the record: were it issued, 32.00 of parts would cost the job twice.",
+      "original": "  if (!mayOrderFor(view)) return null;",
+      "replacement": "  if (mayOrderFor(view)) return null;",
+      "test": {
+        "files": ["test/postgres/part-for-record-cost.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what is bought for a record costs it once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-cost.test.ts",
+          "name": "PART-FOR-JOB-1: what is bought for a record costs it once",
+          "expected": "the bill costs the job what its take cost already"
+        }
+      ]
     }
   ]
 }
