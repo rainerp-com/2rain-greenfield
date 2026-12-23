@@ -65,14 +65,25 @@
     },
     {
       "name": "invoice-words-correction-not-lost",
-      "claim": "Pressing a billing button again does not silently drop the words a person typed.",
+      "claim": "Words a person typed on a line are kept when the button drafts that line again for the same claim, never dropped in silence.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "        revision: edits.get(row.record_id)?.wordsOnly",
-      "replacement": "        revision: edits.get('')?.wordsOnly",
+      "original": "    if (!row || !edit?.wordsOnly) return [];",
+      "replacement": "    if (!row || !edit || edit.wordsOnly) return [];",
       "test": {
         "files": ["test/postgres/invoice-words.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "typed words outlive a line drafted again for the same claim, and only then",
+          "expected": "Hall chair"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "words added to a live button: the next press says them, on its open draft too, and an issued invoice keeps what it said",
+          "expected": "Typed"
+        }
+      ]
     },
     {
       "name": "invoice-words-unreadable-name",
