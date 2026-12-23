@@ -231,6 +231,7 @@ export async function partReturns(w: World, books: boolean) {
     return row;
   };
   return {
+    supplier,
     accounts,
     account,
     scoped,

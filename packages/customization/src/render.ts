@@ -92,6 +92,7 @@ import {
   olderRecordsBillingSentence,
 } from './existing-record-cautions.js';
 import { stockActionStopSentences } from './stock-action-meaning.js';
+import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import { timeClockChangeSentences } from './time-clock.js';
@@ -633,6 +634,9 @@ export function renderReleaseDiff(input: {
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // BOM-5: lines that count toward stock planning (declareItemFlow).
   for (const sentence of itemFlowSentences(from, to)) lines.push(sentence);
+  // FREIGHT-COST-1: a bill whose costs a person may add to stock.
+  for (const sentence of stockCostChangeSentences(from, to))
+    lines.push(sentence);
   // TIME-CLOCK slice 1: a time block (addTimeEntries) and the business's
   // time rules (setTimeClockRules), each on its own line.
   for (const sentence of timeClockChangeSentences(from, to))

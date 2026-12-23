@@ -277,6 +277,8 @@ test(
               arrived,
               'dated before the goods arrived',
             );
+            const early = await c.bill(100, await day(-40));
+            const { id } = await c.add(early, args);
             await setClosedThroughAsOwner(
               w.pool,
               'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
@@ -284,6 +286,9 @@ test(
             );
             await assert.rejects(c.plan(old, args), /stockCost\.closed: /u);
             await assert.rejects(c.add(old, args), /stockCost\.closed: /u);
+            const kept = await c.balances();
+            await assert.rejects(c.undo(early, id), /stockCost\.closed: /u);
+            assert.deepEqual(await c.balances(), kept);
           },
         );
       },

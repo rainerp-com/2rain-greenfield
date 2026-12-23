@@ -31,6 +31,7 @@ import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src
 import { translateInventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-service.js';
 import { activateMapFixtureChange } from '../helpers/planner-map-fixture.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { stockCosts } from '../helpers/stock-cost-world.js';
 import { fulfillRequest } from '../helpers/builder-fulfillment.js';
 import {
   enrolBuilderBooks,
@@ -373,6 +374,7 @@ test(
         returnStock,
         archiveRefused,
         republish,
+        scoped,
       }) => {
         const member = [
           { dimensionId: 'costObject', entityId: entity, recordId },
@@ -434,6 +436,69 @@ test(
           assert.match(html, /<td>Stock taken<\/td>/u);
         });
         await t.test(
+          'FREIGHT-COST-1: a later cost of the goods taken counts on the record they were taken for',
+          async () => {
+            const { rows } = await pool.query<{
+              asset: ReturnType<typeof randomUUID>;
+              cost: ReturnType<typeof randomUUID>;
+              movement: string;
+              quantity: string;
+              out: string;
+            }>(
+              `SELECT b.asset_account AS asset,s.cost_account AS cost,m.movement_id AS movement,m.quantity_delta::text AS quantity,
+                  (SELECT -sum(o.quantity_delta) FROM platform.inventory_movement_facts o WHERE o.item_id=m.item_id AND o.effect='issue')::text AS out
+                 FROM platform.stock_accounting_companies b JOIN platform.stock_cost_of_sales_accounts s USING (tenant_id,environment_id,company_id)
+                 JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id) WHERE m.effect='receipt'`,
+            );
+            assert.equal(rows.length, 1);
+            const costs = await stockCosts(
+              { pool, scope: { t: scope[0]!, e: scope[1]! } as never },
+              {
+                scoped,
+                accounts: {
+                  asset: rows[0]!.asset,
+                  cost: rows[0]!.cost,
+                  clearing: randomUUID(),
+                },
+                account: (db, id, code, role, active = true) =>
+                  db.query(
+                    'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$3,$5)',
+                    [
+                      COMPANY,
+                      id,
+                      code,
+                      'northstar.ledger:role.' + role,
+                      active,
+                    ],
+                  ),
+              },
+            );
+            const bill = await costs.bill(1000);
+            // The part of 10.00 that went with the goods taken, in cents.
+            const gone = Math.round(
+              (1000 * Number(rows[0]!.out)) / Number(rows[0]!.quantity),
+            );
+            assert.ok(gone > 0 && gone < 1000, JSON.stringify(rows));
+            const added = await costs.add(bill, {
+              amount: '10',
+              split: 'value',
+              receipts: rows[0]!.movement,
+            });
+            const parts = async () =>
+              ((await panel()).totals as Json[]).map((x) => x.parts);
+            assert.deepEqual(
+              [added.plan.gone, await parts()],
+              [
+                [{ entity, record: recordId, amount: String(gone) }],
+                [((1500 + gone) / 100).toFixed(2)],
+              ],
+              'the later cost did not reach the record',
+            );
+            await costs.undo(bill, added.id);
+            assert.deepEqual(await parts(), ['15.00']);
+          },
+        );
+        await t.test(
           'a put back reverses the cost on the same record',
           async () => {
             // COST-OBJECT-SOURCES-2 (review M2): another design is published
@@ -480,6 +545,8 @@ test(
                 [['0.00', '0.00']],
                 [
                   ['stock', 'debit', '15.00'],
+                  ['stock', 'debit', '6.00'],
+                  ['stock', 'credit', '6.00'],
                   ['stock', 'credit', '15.00'],
                 ],
                 0,

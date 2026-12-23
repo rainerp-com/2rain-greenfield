@@ -96,6 +96,21 @@ test('declareStockCosts writes two by-name rights, two confirmed operations and 
   assert.equal(stockCostDeclarationProblem(compiled as never), null);
 });
 
+test('the approver reads what the new act does to the books, once', () => {
+  const say = (from: unknown[], to: unknown[]) =>
+    customization.renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalizeApplicationPackage(authoredBy(from)) as never,
+      to: normalizeApplicationPackage(authoredBy(to)) as never,
+      storage: [],
+    }).text;
+  const sentence =
+    /“Add Other bill costs to stock” can move an amount an issued Other bill charged to an expense account into the cost of received goods\. .* goes to cost of sales\. .* never in a closed month\./u;
+  assert.match(say([settlement()], [settlement(), member]), sentence);
+  for (const chain of [[settlement()], [settlement(), member]])
+    assert.doesNotMatch(say(chain, chain), sentence);
+});
+
 test('declareStockCosts is refused off a supplier bill the owner built, and twice', () => {
   const refusedWith = (chain: unknown[]) => {
     const result = apply(chain);

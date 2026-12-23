@@ -97,7 +97,10 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
             title,
             true,
             design === COST_BILL_DESIGN
-              ? [/costs be added to stock/u, /Add Carrier bill costs to stock/u]
+              ? [
+                  /can move an amount an issued Carrier bill charged to an expense account into the cost of received goods\./u,
+                  /“Add Carrier bill costs to stock” [^.]*\.[^.]*as given by name only/u,
+                ]
               : [],
           );
           await waitUntilLive(o, title, design.entry);
@@ -236,8 +239,14 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
           /CAD 12\.00 moves out of 6000 Expense on \d{4}-\d\d-\d\d: CAD 7\.20 into stock and CAD 4\.80 into cost of sales, for goods already gone\./u,
         );
         for (const [name, cells] of [
-          ['Delivery 1', ['10.00', '4.07', '14.07', '2.50', '3.5175', '2.44', '1.63']],
-          ['Delivery 2', ['19.50', '7.93', '27.43', '3.25', '4.571667', '4.76', '3.17']],
+          [
+            'Delivery 1',
+            ['10.00', '4.07', '14.07', '2.50', '3.5175', '2.44', '1.63'],
+          ],
+          [
+            'Delivery 2',
+            ['19.50', '7.93', '27.43', '3.25', '4.571667', '4.76', '3.17'],
+          ],
         ] as const) {
           const from = reviewed.indexOf('Arrivals ' + name);
           assert.ok(from > 0, name + ' is not in the review');

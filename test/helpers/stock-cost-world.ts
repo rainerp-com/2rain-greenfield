@@ -38,7 +38,10 @@ export interface CostPlan {
  * the locks, without a page. The bill is one journal entry as an owner-built
  * supplier bill posts it.
  */
-export async function stockCosts(w: World, p: Parts) {
+export async function stockCosts(
+  w: Pick<World, 'pool' | 'scope'>,
+  p: Pick<Parts, 'accounts' | 'scoped' | 'account'>,
+) {
   const { pool, scope } = w;
   const accounts = {
     ...p.accounts,
@@ -95,8 +98,8 @@ export async function stockCosts(w: World, p: Parts) {
     });
     return id;
   };
-  const voidBill = (id: string) =>
-    p.scoped(async (db) => {
+  const voidBill = (id: string, held?: PoolClient) => {
+    const run = async (db: PoolClient) => {
       const { rows } = await db.query<{ entry: string; day: string }>(
         "SELECT entry_id AS entry,accounting_date::text AS day FROM platform.ledger_entries WHERE record_id=$1 AND reason_code='openItem.issue'",
         [id],
@@ -119,7 +122,9 @@ export async function stockCosts(w: World, p: Parts) {
           rows[0]!.entry,
         ],
       );
-    });
+    };
+    return held ? run(held) : p.scoped(run);
+  };
   const plan = (record: string, args: CostArgs, db?: PoolClient) => {
     const read = async (client: PoolClient) =>
       (
