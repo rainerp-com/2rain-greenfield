@@ -10,7 +10,7 @@ Branch `packet/CUSTOMIZE-OPEN-1` from `packet/BATCH-254` `27350d567`. No migrati
 - Cause 3: "Save draft" compiles the live release's own changes again before it compiles the new one.
 - Slice: read the record types alone; keep what is worked out from one exact definition; do cause 3 while the form is filled in.
 
-## (a) Did batch 254 make the first opening slower? Yes, by 28-59%
+## (a) Did batch 254 make the first opening slower? Yes, by 29-59%
 Definition work of one plain opening, replayed without database or browser, fresh process, seconds, first / second opening:
 | owner-built types | main `b582b012b` | batch 254 `27350d567` | urgent fix `779fc4567` | final |
 |---|---|---|---|---|
