@@ -135,6 +135,7 @@ test(
             legalEntityId: COMPANY,
             values: {
               [field('lines_amount')]: amount,
+              [field('lines_line_number')]: '1',
             },
             relations: {
               [`${NS}relation.${CREDIT}_lines_parent`]: id,
@@ -223,6 +224,7 @@ test(
               await hire(HIRES, AGREED, 90),
             ];
             for (const on of shown) await on.out(null);
+            await shown[0]!.elapsed(2 * DAY);
             const records = await Promise.all(
               shown.map(async ({ recordId }) => ({
                 recordId,
