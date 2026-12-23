@@ -150,7 +150,7 @@ export function linePositionWords(
       ...(notAgain ? ['Not sent again'] : []),
       'Still owed',
       ...(billed ? ['Billed by button'] : []),
-      ...(toBill ? ['Still to bill'] : []),
+      ...(toBill ? ['Still to bill by button'] : []),
     ],
     rows: position.lines.map((line) => ({
       line: lineName(line),

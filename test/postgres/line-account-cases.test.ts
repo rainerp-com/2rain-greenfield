@@ -109,7 +109,7 @@ test('QUANTITY-1: the account beside the page, case by case', async (t) => {
           const told = await figure(true);
           assert.deepEqual(told!.columns.slice(-2), [
             'Billed by button',
-            'Still to bill',
+            'Still to bill by button',
           ]);
           assert.deepEqual(told!.rows[0]!.cells.slice(-2), ['7', '0']);
           const hidden = await figure(false);

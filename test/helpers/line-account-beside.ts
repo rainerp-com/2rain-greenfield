@@ -6,6 +6,18 @@
 import type { Pool } from 'pg';
 
 import {
+  PROJECTION_FAMILY_IDS,
+  type StorageTargetPayloadV1,
+} from '../../packages/compiler/src/index.js';
+import { SYSTEM_EXECUTION_PRINCIPAL } from '../../packages/platform-runtime/src/index.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  loadServingRelease,
+  readVerifiedServing,
+} from '../../packages/postgres-provider/src/serving-gateways.js';
+import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+
+import {
   accountsToOrder,
   lineAccounts,
   type LineAccount,
@@ -176,4 +188,43 @@ export async function orderDifferences(
       was === is ? [] : [`${name}: page ${String(was)}, account ${String(is)}`],
     );
   });
+}
+
+/** The account of a record's lines in a company that people run on the staff
+ * pages: read from its database as the application's own login. */
+export async function accountsInCompany(
+  f: BrowserStaffFixture,
+  entityId: string,
+  recordId: string,
+): Promise<readonly LineAccount[]> {
+  const pool = f.review!.runtime;
+  const service = await new AuthenticatedRequestEntryAdapter(async () => ({
+    tenantId: f.realm.tenantId,
+    environmentId: f.realm.environmentId,
+    principalId: SYSTEM_EXECUTION_PRINCIPAL.principalId,
+  })).enter({});
+  const pointer = await readVerifiedServing(pool, service);
+  const serving = await loadServingRelease(pool, service, pointer!.releaseId);
+  const payload = (family: string) =>
+    serving.projection(family).payload as unknown;
+  const catalog = payload(PROJECTION_FAMILY_IDS.operationCatalog);
+  const bound = frozenLineStockBindings(catalog).find(
+    ({ binding }) => binding.host.entity === entityId,
+  )!;
+  return withTrustedRequestRead(pool, service, (client) =>
+    readLineAccounts(
+      client,
+      {
+        target: payload(
+          PROJECTION_FAMILY_IDS.storageTarget,
+        ) as StorageTargetPayloadV1,
+        catalog,
+        ...bound,
+        scope: service,
+        company: f.company,
+      },
+      recordId,
+      true,
+    ),
+  );
 }
