@@ -95,15 +95,12 @@ const CHANGES = [
 ] as unknown as CustomizationPatch[];
 const SET_UNIT = `${TYPES.rental}_set_unit_out`;
 
+const STOPPED = ['in_repair', 'being_prepared', 'out', 'awaiting_check'];
 let opened: ReturnType<typeof edgesWorld> | undefined;
 const shared = () =>
   (opened ??= edgesWorld(
     'booking-edges-back',
-    edgesRelease(
-      CHANGES,
-      ['in_repair', 'being_prepared', 'out', 'awaiting_check'],
-      withLinkChange(TYPES.rental, 'unit_out'),
-    ),
+    edgesRelease(CHANGES, STOPPED, withLinkChange(TYPES.rental, 'unit_out')),
   ));
 after(async () => {
   await (await opened)?.world.close().catch(() => undefined);
@@ -309,6 +306,111 @@ test('a prepared rental whose unit was changed does not go on hire without it', 
   assert.equal(await w.state(TYPES.unit, unit), 'being_prepared');
 });
 
+/** Another block's caller of the hold writer, which this branch does not have:
+ * its facts are planted as it leaves them, the writer is asked as the runtime
+ * login asks, and everything is gone again with the ROLLBACK. */
+async function asCaller(
+  w: Edges,
+  run: (o: {
+    readonly plant: (sql: string, values: unknown[]) => Promise<unknown>;
+    /** The refusal's words, or null once written. */
+    readonly write: (...values: unknown[]) => Promise<string | null>;
+    readonly holders: (unit: string) => Promise<readonly string[]>;
+    /** Each hold of this unit: whose, from where, and when it began or ended. */
+    readonly rows: (
+      unit: string,
+    ) => Promise<
+      readonly { holder: string; source: string; open: boolean; at: string }[]
+    >;
+  }) => Promise<void>,
+) {
+  const who = await w.world.runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    (view) =>
+      Promise.resolve({
+        release: view.release.releaseId,
+        tenant_id: view.tenantId,
+        environment_id: view.environmentId,
+        principal_id: view.principalId,
+      }),
+  );
+  const sql = new pg.Client({ connectionString: w.world.databaseUrl });
+  await sql.connect();
+  try {
+    await sql.query('BEGIN');
+    for (const [name, value] of Object.entries({
+      tenant_id: who.tenant_id,
+      environment_id: who.environment_id,
+      principal_id: who.principal_id,
+      creation_action: op('another_block'),
+    }))
+      await sql.query('SELECT set_config($1,$2,true)', [
+        `north_star.${name}`,
+        value,
+      ]);
+    const asked = async <T>(run: () => Promise<T>) => {
+      await sql.query('SET LOCAL ROLE north_star_runtime');
+      const answer = await run();
+      await sql.query('RESET ROLE');
+      return answer;
+    };
+    await run({
+      plant: async (text, values) => {
+        await sql.query('SET LOCAL session_replication_role = replica');
+        await sql.query(text, values);
+        await sql.query('SET LOCAL session_replication_role = origin');
+      },
+      write: async (...values) => {
+        await sql.query('SAVEPOINT asked');
+        return asked(async () => {
+          const error = await refusal(
+            sql.query(
+              `SELECT platform.record_hold_write(${[who.release, ...values].map((_, i) => `$${String(i + 1)}`).join()})`,
+              [who.release, ...values],
+            ),
+          );
+          if (error) await sql.query('ROLLBACK TO SAVEPOINT asked');
+          return error?.message ?? null;
+        });
+      },
+      holders: (unit) =>
+        asked(async () =>
+          (
+            await sql.query<{ holds: { holders: { recordId: string }[] } }>(
+              'SELECT north_star_internal.record_holds_of($1,$2,$3,$4,$5,$6,$7) AS holds',
+              [
+                who.release,
+                entity(TYPES.unit),
+                unit,
+                [RENTAL_LINK],
+                STOPPED.map((state) => `${NS}:state.${TYPES.unit}_${state}`),
+                null,
+                null,
+              ],
+            )
+          ).rows[0]!.holds.holders.map((one) => one.recordId),
+        ),
+      rows: async (unit) =>
+        (
+          await sql.query<{
+            holder: string;
+            source: string;
+            open: boolean;
+            at: string;
+          }>(
+            `SELECT holder_id::text AS holder, source, let_go_at IS NULL AS open, coalesce(let_go_at,taken_at)::text AS at
+               FROM platform.record_holds WHERE held_id=$1 ORDER BY let_go_at NULLS LAST, taken_at`,
+            [unit],
+          )
+        ).rows,
+    });
+  } finally {
+    await sql.query('ROLLBACK').catch(() => undefined);
+    await sql.end();
+  }
+}
+const RENTAL_LINK = `${NS}:relation.${TYPES.rental}_unit_out`;
+
 test('an exchange inside the booking moves the hold to the other unit at its instant; the link stays, and nobody else may say so', async () => {
   const w = await shared();
   const make = await w.setting('B5');
@@ -327,31 +429,14 @@ test('an exchange inside the booking moves the hold to the other unit at its ins
   await w.book(other, second, at(8), at(9));
   await press(w, TYPES.rental, rental, 'prepare_unit', 'move', 'not prepared');
   await press(w, TYPES.rental, rental, 'start_hire', 'move', 'not started');
-
-  const who = await w.world.runtime.entry.run(
-    { headers: { cookie: 'northstar-demo-actor=manager' } },
-    (view) =>
-      Promise.resolve({
-        release: view.release.releaseId,
-        tenant_id: view.tenantId,
-        environment_id: view.environmentId,
-        principal_id: view.principalId,
-      }),
-  );
-  const link = `${NS}:relation.${TYPES.rental}_unit_out`;
-  const client = new pg.Client({ connectionString: w.world.databaseUrl });
-  await client.connect();
-  try {
-    await client.query('BEGIN');
-    // No screen of this branch exchanges a unit: the engine's own last event
-    // is planted as its `swap` leaves it, and gone again with the ROLLBACK.
+  await asCaller(w, async ({ plant, write, holders, rows }) => {
     const instant = '2026-01-02T03:04:05.000Z';
-    await client.query('SET LOCAL session_replication_role = replica');
-    await client.query(
+    await plant(
       'UPDATE platform.booking_owner_cursors SET record_id=$1 WHERE record_id=$2',
       [rental, booker],
     );
-    await client.query(
+    // The booking's last event, as the engine's own `swap` leaves it.
+    await plant(
       `WITH next AS (
          UPDATE platform.booking_commitments f
             SET state='inUse', out_quantity=f.quantity, revision=f.revision+1,
@@ -365,56 +450,17 @@ test('an exchange inside the booking moves the hold to the other unit at its ins
               jsonb_build_object('state','inUse','resource_key',was_key),to_jsonb(next),'swap',$3,now(),gen_random_uuid() FROM next`,
       [bookingId, second, instant],
     );
-    await client.query('SET LOCAL session_replication_role = origin');
-    for (const [name, value] of Object.entries({
-      tenant_id: who.tenant_id,
-      environment_id: who.environment_id,
-      principal_id: who.principal_id,
-      creation_action: op('exchange'),
-    }))
-      await client.query('SELECT set_config($1,$2,true)', [
-        `north_star.${name}`,
-        value,
-      ]);
-    await client.query('SET LOCAL ROLE north_star_runtime');
-    const exchange = async (holder: string, unit: string, when: string) => {
-      await client.query('SAVEPOINT exchange');
-      const error = await refusal(
-        client.query(
-          'SELECT platform.record_hold_write($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-          [
-            who.release,
-            'exchanged',
-            entity(TYPES.rental),
-            holder,
-            link,
-            op('exchange'),
-            bookingId,
-            unit,
-            when,
-          ],
-        ),
+    const exchange = (holder: string, unit: string, when: string) =>
+      write(
+        'exchanged',
+        entity(TYPES.rental),
+        holder,
+        RENTAL_LINK,
+        op('exchange'),
+        bookingId,
+        unit,
+        when,
       );
-      if (error) await client.query('ROLLBACK TO SAVEPOINT exchange');
-      return error?.message ?? null;
-    };
-    const holders = async (unit: string) =>
-      (
-        await client.query<{ holds: { holders: { recordId: string }[] } }>(
-          'SELECT north_star_internal.record_holds_of($1,$2,$3,$4,$5,$6,$7) AS holds',
-          [
-            who.release,
-            entity(TYPES.unit),
-            unit,
-            [link],
-            ['in_repair', 'being_prepared', 'out', 'awaiting_check'].map(
-              (state) => `${NS}:state.${TYPES.unit}_${state}`,
-            ),
-            null,
-            null,
-          ],
-        )
-      ).rows[0]!.holds.holders.map((one) => one.recordId);
     assert.deepEqual(await holders(first), [rental]);
     const why = 'a unit was written as held that the booking does not name';
     assert.equal(
@@ -434,21 +480,97 @@ test('an exchange inside the booking moves the hold to the other unit at its ins
     assert.equal(await exchange(rental, second, instant), null);
     assert.deepEqual(await holders(first), []);
     assert.deepEqual(await holders(second), [rental]);
-    await client.query('RESET ROLE');
-    const { rows } = await client.query<{ held: string; ends: boolean }>(
-      `SELECT held_id::text AS held, (CASE WHEN let_go_at IS NULL THEN taken_at ELSE let_go_at END)=$2 AS ends
-         FROM platform.record_holds WHERE holder_id=$1 ORDER BY let_go_at NULLS LAST, taken_at`,
-      [rental, instant],
-    );
+    const [ended, begun] = [
+      (await rows(first)).at(-1)!,
+      (await rows(second)).at(-1)!,
+    ];
+    assert.equal(ended.open, false);
     assert.deepEqual(
-      rows.filter((row) => row.ends),
-      [
-        { held: first, ends: true },
-        { held: second, ends: true },
-      ],
+      { ...begun, at: ended.at },
+      { holder: rental, source: 'exchange', open: true, at: ended.at },
     );
-  } finally {
-    await client.query('ROLLBACK').catch(() => undefined);
-    await client.end();
-  }
+    assert.equal(new Date(ended.at).toISOString(), instant);
+    assert.equal(begun.at, ended.at);
+    // It counts by its booking: returned, the unit is nobody's.
+    await plant(
+      "UPDATE platform.booking_commitments SET state='returned', out_quantity=NULL WHERE booking_id=$1",
+      [bookingId],
+    );
+    assert.deepEqual(await holders(second), []);
+  });
+});
+
+test('a step that opens a record about its unit passes the hold on to it at the same moment, and nobody else may', async () => {
+  const w = await shared();
+  const { make, unit, rental } = await onHire(w, 'B6');
+  const job = async (name: string, on: string) =>
+    (await make.job(name, on)).recordId;
+  const opened = await job('Job B6', unit);
+  const elsewhere = await job(
+    'Job B6 elsewhere',
+    (await make.unit('Loader B6 other')).recordId,
+  );
+  await asCaller(w, async ({ plant, write, holders, rows }) => {
+    const occurred = (record: string, type: string, kind: string) =>
+      plant(
+        `INSERT INTO platform.record_creation_occurrences
+           (tenant_id,environment_id,writer_xid,request_id,action_id,record_type,record_id,company_id,kind,from_state,to_state)
+         SELECT tenant_id,environment_id,pg_current_xact_id(),gen_random_uuid(),$3,$2,$1,company_id,$4,$5,$6
+           FROM platform.record_creation_occurrences WHERE record_id=$1 LIMIT 1`,
+        [
+          record,
+          type,
+          op('another_block'),
+          kind,
+          ...(kind === 'created' ? [null, null] : ['state.a', 'state.b']),
+        ],
+      );
+    const open = (holder: string) =>
+      write(
+        'opened',
+        entity(TYPES.job),
+        holder,
+        `${NS}:relation.${TYPES.job}_fleet_unit`,
+        op('end_hire'),
+        null,
+        null,
+        null,
+        rental,
+        RENTAL_LINK,
+      );
+    const why = 'a record was given a unit without having been opened about it';
+    // Made earlier; then made now, but the rental made no move.
+    assert.equal(await open(opened), 'recordHold.notOpened', why);
+    await occurred(opened, entity(TYPES.job), 'created');
+    await occurred(elsewhere, entity(TYPES.job), 'created');
+    assert.equal(await open(opened), 'recordHold.notOpened', why);
+    await occurred(rental, entity(TYPES.rental), 'transitioned');
+    assert.equal(
+      await write(
+        'moved',
+        entity(TYPES.rental),
+        rental,
+        null,
+        op('another_block'),
+      ),
+      null,
+    );
+    assert.equal(await open(elsewhere), 'recordHold.notOpened', why);
+    assert.deepEqual(await holders(unit), [rental]);
+
+    assert.equal(await open(opened), null);
+    assert.deepEqual(await holders(unit), [opened]);
+    const [last, now] = (await rows(unit)).slice(-2);
+    assert.deepEqual(
+      [last!.holder, last!.open, now!.holder, now!.source, now!.open],
+      [rental, false, opened, 'opened', true],
+    );
+    assert.equal(last!.at, now!.at);
+    // Finished, cancelled or archived, it lets go like any other.
+    assert.equal(
+      await write('letGo', entity(TYPES.job), opened, null, op('finish')),
+      null,
+    );
+    assert.deepEqual(await holders(unit), []);
+  });
 });

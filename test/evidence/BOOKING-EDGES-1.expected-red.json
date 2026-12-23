@@ -773,6 +773,24 @@
           "expected": "a unit was written as held that the booking does not name"
         }
       ]
+    },
+    {
+      "name": "be-any-record-is-opened",
+      "file": "db/migrations/0238_record_holds.sql",
+      "claim": "Only a record that a move of this very transaction opened about the same unit gets its hold: without the check any record could be given a unit.",
+      "original": "        THEN RAISE EXCEPTION 'recordHold.notOpened'; END IF; END IF;",
+      "replacement": "        THEN NULL; END IF; END IF;",
+      "test": {
+        "files": ["test/postgres/booking-edges-back.test.ts"],
+        "namePattern": "a step that opens a record about its unit passes the hold on to it at the same moment, and nobody else may"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-back.test.ts",
+          "name": "a step that opens a record about its unit passes the hold on to it at the same moment, and nobody else may",
+          "expected": "a record was given a unit without having been opened about it"
+        }
+      ]
     }
   ]
 }
