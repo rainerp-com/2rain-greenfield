@@ -29,7 +29,7 @@ screens"). Paths: `CU/` `CM/` `CO/` `PG/` `DO/` = `packages/{customization,canon
 | Cost | A company-scoped read and a text field (`CU/apply/ledger-cost-object.ts:113-129`, `CM/ledger-cost-object.ts:29`) | The line | One guard, `:121`, and the offer `CU/targets.ts:626`. [ran] compiles. Work of its own: the header's profit |
 | Approval of an action | A lifecycle, a read, a right to decide | The line's own lifecycle. Its stage is also checked against the header's (`CM/line-rows.ts:69`, `requireParentStates`) | **Not refused at all**: only the form hides it (`CU/move-approval-draft.ts:145`). [ran] compiles with no change. Work of its own: what the yes covers |
 | Approval of edits | The header's stage | The header already (`CM/move-approval.ts:436-461`) | Works on lines today |
-| Price rule | customer, currency, start, end, quantity | Customer and currency: the header. Dates and quantity: the line | **The engine can already do it**: a role may be read from the parent (`CM/engine-role-source.ts:58`, `PG/billing-quote.ts:100, 350`). Customize refuses it in three places and never writes the parent read |
+| Price rule | customer, currency, start, end, quantity | Customer and currency: the header. Dates and quantity: the line | **The engine can already do it**: a role may be read from the parent (`CM/engine-role-source.ts:58`, `PG/billing-quote.ts:100, 350`; compiled in `test/integration/engine-role-binding.test.ts:137`). Customize refuses it in three places and never writes the parent read |
 | Booking | company, a right, stages | The line | Works; a line can book today |
 | Stock | The record, and names its line table (`CM/line-stock.ts:1300`) | Both, on purpose | Works; "hold part of ONE line" is missing |
 | Bills | A header to raise from; "Bill lines" already takes the lines (`PG/docgen-bill.ts:92`) | Lines are billed as part of their record | Right as it is |
@@ -45,7 +45,7 @@ and no longer looks for `parentScopedChild` itself. `EngineRoleSource.parent` is
 | **Need work of their own** (6) | Price rule (`CU/apply/billing-binding.ts:140,147,159,230`, `CU/billing-binding-draft.ts:162,199`). Billing of clocked time (`CU/time-billing-draft.ts:185`). Due again (`CM/due-again.ts:114`, `CU/due-again-offers.ts:48`). A line's move as a linked step (`CO/linked-step-admission.ts:119-127`): the runner must check the header's stage first. A button from one line, and collecting (`CM/document-generation.ts:779, 1772`). A line's action that cancels (`CU/apply/lifecycle.ts:95`, `CM/line-stock.ts:298`): what it lets go is held by the record |
 | **Stay** | No lines on lines (`CU/apply/line-table.ts:60`). Locking belongs to the record (`CU/locked-stages.ts:33`). "Choose the record, not its lines" in stock, copy lines, counts for planning and parts lists (`apply/line-stock.ts:185`, `line-fill.ts:58`, `item-flow.ts:129`, `structure.ts:81`): these blocks are given the record and find the lines. Picking a line as a link target (`linked-document-draft.ts:155`): a line has no name of its own. The customer's yes and the signature |
 
-The note's gap "Lines + Linked steps" is half closed: a line's own action may already START a step (`CU/linked-step.ts:203-240`
+The note's gap "Lines + Linked steps" is half closed: a line's own action may already START a step (`CU/linked-step.ts:200-245`
 does not ask). Only being the target is refused. By reading; I found no test of it.
 
 **What goes silently wrong if only the guards go.** This is why it is a packet and not a deleted line:
@@ -120,8 +120,8 @@ Read, not run:
 **What is deleted at the end:** `DO/sales` and `DO/purchasing` (8,889 lines) and 9,300 lines of engines in `PG/` (fulfilment,
 receiving, payables, receivables, settlement, commercial and credit reads), less helpers that 28 files import from
 `fulfillment*.ts`. 235 of 2,290 test files name one of these types; how many really need it is not known. The guard
-`test/architecture/first-party-names.policy.json` requires `sales_order` and three others by name, so it must change in the
-commit that deletes them. That file is Critical.
+`test/architecture/first-party-names.policy.json` requires six names, five of them documents that go (orders, shipment, invoice, bill), so it must
+change in the commit that deletes them. That file is Critical.
 
 ## 5. Question 4: the way there
 
@@ -129,7 +129,7 @@ commit that deletes them. That file is Critical.
 |---|---|---|---|---|---|
 | **L1** | **LINE-HOST-1**: `blockHost`; clock and work log on a line; the header shows its lines' hours | A crew clocks on the task, not on the whole job | Clock on a line: the header's hours stay 0 | Medium: hours missing from a bill | `CU/time-clock.ts`, `work-log.ts`, `PG/time-clock.ts`, new `CM/block-host.ts`, a migration |
 | L2 | LINE-APPROVE-1: the form offers a line's action; the yes also binds the header's row | Approve one line of an order | Yes, change the customer, press: it still goes | Medium. Every change of the header then ends the yes: safe, sometimes tiresome | `CU/move-approval-draft.ts`, `PG/move-approval*.ts` |
-| L3 | LINE-PRICE-1: customer and currency from the header | Each unit on an order has its own dates and price | Two lines, two periods, one invoice | High: money. The engine exists (`test/integration/engine-role-binding.test.ts`) | `CU/billing-binding*.ts`, `apply/billing-binding.ts`, `billing-charge` forms |
+| L3 | LINE-PRICE-1: customer and currency from the header | Each unit on an order has its own dates and price | Two lines, two periods, one invoice | High: money. The engine exists (`test/integration/engine-role-binding.test.ts`) | `CU/billing-binding*.ts`, `apply/billing-binding.ts`, the price form |
 | L4 | LINE-COST-1: a line collects cost; the header adds its lines | Profit per task | A cost on a line: missing from the header, then counted twice | High: figures. After L1, for labour | `CU/apply/ledger-cost-object.ts`, ledger SQL |
 | **B1** | **HOLDS-HOME-1**: holds live in the stock module and need no shipment (K1, K5) | Stock planning works for own orders alone | Hold on a release without a shipment: refused | High: stock figures | `DO/sales`, `DO/inventory`, `DO/app/list-declarations.ts`, `PG/fulfillment.ts`, `line-stock-hold.ts` |
 | B2 | PRICES-HOME-1: the price finder and its pickers in the catalog (K3) | Price lists survive any change of the sales form | Own priced lines without the sales form: refused | Medium: a wrong price is silent. Same prices before and after | `DO/sales/definition.ts`, `DO/catalog`, `CU/apply/priced-record.ts` |
@@ -173,7 +173,8 @@ applies the starter and compares what breaks with a list that **may only become 
 12. **Assistant:** the same draft functions; both already share the form's list.
 13. **Matrix:** `line+time` becomes together with a limit; correct the evidence of `record+time`. On the three-in-one: with
     lines that take stock, with the job's own clock, and with counting lines (which refuse a clock today; keep that).
-14. **Owner:** section 8, question 4. Until answered, the line's new rights go to nobody, as a new block's do now.
+14. **Owner:** section 8, question 4. The block makes its own rights for the line, as on a record. Named roles do not get them by
+    themselves; a role that holds ALL permissions does, as with every new block today.
 
 **Red tests.** (a) hours on a line are missing from the header's total; (b) a person without the line's right is told a
 smaller total; (c) "nobody is clocked in" passes while a line's clock runs; (d) the same entry counted twice when header and
@@ -201,9 +202,10 @@ in is the first part of the packet. **Stop** if the time list of the header cann
 13. **Matrix:** no answer changes. Run hold, stock and counting on the three-in-one as they are.
 14. **Owner:** nothing new. No account, tax or right moves.
 
-**How.** One new binding for the hold that does not ask for a shipment. Move the five readers to it: `PG/line-stock-hold.ts:115`,
-`release-verification-service.ts:2429`, `stock-numbers-read.ts:331`, `inventory-reconciliation-service.ts:574` and the write
-fences in `module-storage-materializer.ts:7234`. The fence for `reservation_balance` must stay.
+**How.** One new binding for the hold that does not ask for a shipment. Move to it what only needs the hold: `PG/line-stock-hold.ts:115`,
+`release-verification-service.ts:2429`, `stock-numbers-read.ts:331`, `inventory-reconciliation-service.ts:574`, and look at
+`inventory-posting-service.ts:3927` and `fulfillment-projections.ts:268`, which need both halves. The write fence of
+`reservation_balance` (`module-storage-materializer.ts:7234`) stays.
 **Red tests.** (a) hold on a release without a shipment; (b) reconciliation silently skips the holds when there is no shipment,
 because `fulfillmentBinding` is null: **the silent harm of this packet**; (c) free stock equal, row for row, before and after,
 with both kinds of order; (d) the exit list of section 5. **Controls** for (b) and (c).
@@ -217,7 +219,7 @@ with both kinds of order; (d) the exit list of section 5. **Controls** for (b) a
    known. Keep each of the three? May somebody with a named right let an order through anyway?
 3. **Who may learn what a customer owes** from a refusal? "Over the limit by 200" tells it to whoever confirms.
 4. **Clocking on a line:** should everybody who may clock on the job also be able to clock on its lines, or do you give that right
-   separately? The second is what happens if you say nothing.
+   separately? The second is safer: the block makes rights of its own for the lines.
 5. **Costs on a line:** may the people who see a job's profit see it per line?
 6. **An approved line:** should any change to the order's head end the approval, or only customer, currency and dates?
 7. **Freight and fees on an order:** which account and which tax code, once they are ordinary lines? Nothing is chosen for you.
