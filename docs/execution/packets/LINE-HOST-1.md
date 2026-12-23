@@ -1,6 +1,6 @@
 # LINE-HOST-1 — people clock in and keep a log on one line of a record, and the record shows the hours of its lines
 
-Status: PARTIAL (review round 1: code done; gates running)
+Status: PARTIAL ((a), (b) and (c) built on 261 and 262, gates run; (d) rides batch 263)
 CI tier: pending full
 Branch `packet/LINE-HOST-1` from `packet/BATCH-261` b6ec2c682; the first lane merged `packet/BATCH-262` 4b62de237 (all four pieces). Critical by subject (hours that go missing are money not billed). No migration, permission kind, role, grant, Customize change kind, AI exception or dependency. Query reader 192 (provisional: above 191, the highest of any family). PostgreSQL shards of its own (provisional).
 
@@ -50,7 +50,14 @@ Branch `packet/LINE-HOST-1` from `packet/BATCH-261` b6ec2c682; the first lane me
 - J5: a line as the target of a step over a link: one test, or refuse it. J7: read by hand `surface-composition.ts`, `customize-screen.ts`, `targets.ts`, `render.ts`, provider `time-clock.ts`, the counts in `block-pairs.ts`. J8: QUANTITY-1 also edits `line-totals.ts`.
 
 ## Gates
-@@GATES@@
+Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`. Code at 09455879e.
+- On that code: typecheck, eslint and prettier on touched files, `expected-red validate`: clean. PostgreSQL `line-host` 9/9, `line-host-clicks` 1/1. Unit and architecture of this packet and the surface seam: 50/50.
+- On 827e07650 (since then: an import path, a total narrowed by a filter, shards): `line-host-automation` 1/1, `three-in-one-line-hours` 1/1; all 11 controls red and restored (f77471448).
+- On the first join with 262 (43f2dae72, before review round 1): `time-clock`, `time-totals`, `work-log`, `workflow-happened-clock`, `owner-clicks-purchase`, `three-in-one-repair-billed`, `owner-clicks-return-credit`: green. On 261 only: `labour-cost`, `time-billing`, `time-billing-invoice-type`, `merge-clocked-time`, `merge-running-time`, `line-rows`, `three-in-one-repair`: green.
+- **Red, and not from this packet** (the first five fail alike on batch 262's 813d56cfa): `billing-followups`, `billing-many-bindings`, `ready-to-bill` (unit; an import cycle: "Cannot access 'MOST_PERIODS' before initialization"); two unit files listed in two parts (`approved-linked-step`, `record-move-after`), which turns two CI inventory tests red. Two tests of `record-wait-truth` (FACTS-1) failed on the join; not compared with 262 alone. Tests that call `docker ps` cannot run on the stand-in.
+- Not run: full CI, the whole unit suite after review round 1, the browser suites. The two compile time budgets failed once on the busy machine and were not run again.
+- After the review: `document-editor.ts` had imported the composition interpreter past the surface seam (two architecture tests red); it goes through the registry now. R1 cured (a total narrowed by a filter or a window promises nothing), without a test of its own. R2 to R5 are open.
+- Test tables read by clicks leave out the cell that holds only "Open line".
 
 ## Test it yourself
 1. Customize: a "Job" with a line table "Tasks". Add Time entries: the list says "Tasks (lines of Job)". The preview says that the hours are not shown on the Job yet. Make it live.
