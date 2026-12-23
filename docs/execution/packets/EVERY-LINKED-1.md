@@ -1,35 +1,39 @@
-# EVERY-LINKED-1 — A step that waits until every linked record is done, and stays that way
+# EVERY-LINKED-1 — A finished record stays finished, and a line is billed in shares
 
-Status: IN PROGRESS (design, ready to read)
+Status: IN PROGRESS (design, ready to read; written again after the brief's correction of 21:00Z)
 CI tier: pending full
-Branch `packet/EVERY-LINKED-1` from `packet/BATCH-263` (088454c48). Critical by content: who may finish a record, locks. Released from the hold by the owner on 2026-12-23 for this gap only. No table, migration, permission, role, grant or dependency is planned; reader 198.
-Two trades: a repair shop (a job and its tasks, no open defect), a rental company (a hire and its checks). Also deliveries. No industry word is in the code.
+Branch `packet/EVERY-LINKED-1` from `packet/BATCH-263` (088454c48). Critical: money (what is billed), who may finish a record, locks. Released from the hold by the owner on 2026-12-23 for this gap only. No permission, role, grant to a person, ledger account, tax rule or dependency. Migration 0281, readers 198 (actions) and one of the pages' family.
+Trades: a workshop billing a made-to-order job section by section, a repair shop with a long job, a rental company with a fitting-out before the hire. No industry word is in the code.
 
-## Found first: most of S2 stands since FACTS-1
-- `linkedHereIn` IS the note's `everyIn` over linked records: under the record's lock, the children held without waiting, up to three open ones named and "and N more", nothing told to who may not read, no child at all allowed or refused as the owner says. `linesIn` over the choice "Stage" is `everyIn` over lines (GREEN-TAG-1).
-- So neither is built again. Missing are three things:
-  1. **`noneIn`**: "no defect is open". Today the owner must tick every OTHER stage, and a stage added later blocks without anybody having asked for it.
-  2. **After the action.** The approver reads "a record can still be added or reopened afterwards". A task saved one moment after Close leaves a closed job with an open task. For lines the same when the closed stage can be left again (Reopen): the line's own move is then allowed (`lineTransitionGuards`).
-  3. **A total over records the record's own button made** (refused). See the end.
+## Found first
+- `everyIn` stands (FACTS-1 `linkedHereIn`; GREEN-TAG-1 `linesIn` with "Stage" for lines). `noneIn` can be said by ticking the other stages: not built.
+- Missing after the action: a task saved one moment after Close leaves a closed job with an open task, also when the two race.
+- Money: `BILLING-RULES.md` §3.2 (progress billing with a cap) was designed and read, never built. The Bill button bills a line whole, once. What it bills is already claimed, frozen, fenced, freed by a void, and serialised per record. Shares go into that button, not beside it.
 
-## Design
-**(1) `none: true`** on the conditions `linkedHereIn` and `linesIn` (patch, declaration, compiled). The owner ticks the stages that block.
-- The declaration keeps the ticked ones. The compiler writes their complement in `stateIds` / `values` and the ticked ones in `noneOf`, for the sentence only. So the question in the database, the walks that find two rules that wait for each other, and the locks stay one code. The complement is made anew at each release: a stage added later does not block.
-- A line without any answer passes a "none" and fails an "every". Nothing linked at all always passes a "none", so `whenNone` is refused beside it. Ticking every stage is refused in words.
-- Sentence: "Defects D-4 is Open, and 2 more. No Defects record that links to Job 7 may be Open."
+## Part 1: `stays: true` on `linkedHereIn` and `linesIn` (stage of a line), only where the action refuses
+- *Closed* is every stage the record can only come to through this action: not reachable from its first stage once the action's end stage is taken out. The compiler works it out: `stays: { stateFieldId, stateIds }`.
+- Refused: every write that leaves a live linked record or line outside the wanted stages while its record stands in a closed stage: made, reopened, brought back, linked, a line's answer changed. One check, after the write and in its transaction, in the interpreter's writers, so every route meets it.
+- Race: the check reads the record `FOR SHARE`. Closing holds it from its own write to its commit and takes the children `NOWAIT`. Child first: Close sees it or says "Try again". Close first: the child waits, reads Closed, is refused. Closing never waits for a child, so no deadlock.
+- A move whose own required step takes the record out again ("Reopen the task also reopens the job") is left alone.
+- Offered and compiled only where it can be kept: people's own moves only (`guardableMachineIds`), no server writer makes such records (`directlyWrittenEntityIds`), no customer decides them by a link; also when such a writer is added later.
+- The refusal names neither the job nor its stage: the person may not be allowed to read it.
 
-**(2) `stays: true`** on the same two, only where the action is refused (not warned).
-- *Which stages count as closed:* those the record can only come to through this action: every stage not reachable from the first stage once the action's end stage is taken out. Closed and Invoiced after it count; Cancelled, reached another way, does not; Reopen leaves them. Worked out by the compiler, carried in the condition as `stays: { stateFieldId, stateIds }`. An action that ends in the first stage cannot stay: refused in words.
-- *What is refused:* every write that leaves a live linked record (or line) outside the wanted stages while its record stands in a closed stage: created, reopened or moved, brought back from the archive, its link set to a closed record, a line's answer changed. One check, after the write and in its transaction, in the interpreter's five writers (`insertRecord`, `updateRecord`, `transitionRecordState`, `setRecordLink`, `setArchiveState`), so forms, imports, workflows, linked steps and the assistant meet the same one. A linked record that is done may still be added.
-- *The race:* the check reads the record `FOR SHARE`, after the child's own row was written. Closing holds the record from its own write to its commit, and takes the children `FOR SHARE NOWAIT`. So: child first, Close waits for the link's lock or answers "Try again", then sees it; Close first, the child waits, then reads Closed and is refused. Closing never waits for a child, so no deadlock. `FOR SHARE`, not stronger: a line writer holds that lock already, and two of them raising it would lock each other out.
-- *The way back:* "Reopen the task also reopens the job" does it in one press: the check leaves out a move whose own required step takes that record out of the closed stages. A step that may stay undone does not count.
-- *Only where it can be kept:* the other type's stages are moved by people's own moves only (`guardableMachineIds`), no server writer makes its records (`directlyWrittenEntityIds`), and no customer decides its moves by a link. Else the form does not offer it and the compiler refuses it, also when such a writer is added LATER.
-- *Words for the person:* "This Tasks record cannot be Open now: the Jobs record it belongs to was finished on the condition that every one is Done. Nothing was changed. Take that record back first." It names neither the job nor its stage: the person may not be allowed to read it.
-- *Records closed before the rule went live* with an open task stay as they are; that task can be finished, not moved to another open stage. The approver reads this.
+## Part 2: `share` on the Bill button's lines
+`lines: { kind: 'relation', …, share: { percentFieldId, depositFieldId? } }`. The line holds the agreed amount (the amount the button bills), **a percent the person types: "bill up to"**, and, if the owner wants, an agreed deposit in the same currency.
+- **Up to, not "this much more".** The same press twice then bills nothing the second time, and the last bill takes the exact rest.
+- One bill's amount = agreed × percent, to the cent, half a cent up, **less what live bills of this line already charge**. 10,000.00 at 40 % is 4,000.00; at 100 % the next is 6,000.00. 100.00 at 33.33, 66.67 and 100 % is 33.33, 33.34, 33.33.
+- The deposit's share by the same sum: 2,000.00 gives 800.00, then 1,200.00.
+- **Frozen.** The claim of each bill line stores percent, agreed amount, amount and deposit share as they were at the press (0281, columns on the supplied line, never changed after). "Billed so far" is the sum of live claims, never worked out again from the line.
+- **Refused in words:** more than 100 %; a percent below what is billed; an agreed amount changed so that the bills are already more. Raised from 10,000.00 to 12,000.00 at 100 %: the next bill is 8,000.00.
+- A draft takes part: a press again before issue re-drafts that one share. A void frees its percent, amount and deposit share, and the next press bills them again.
+- **The database refuses, for every caller,** under the line's own lock (0262): live shares of a line above 100 %, or above its agreed amount; a line billed in shares and whole or by what was taken.
+- **What the person sees:** on the record, per line: "Billed so far 40 %, CAD 4,000.00. At most 60 % more, CAD 6,000.00. Deposit used 800.00 of 2,000.00." Read under their own rights; else "Not shown to you", never 0. The bill line's text says "40 % (0 to 40 %) of 10,000.00".
 
-**Forms, assistant, approver.** Two ticks on the forms that exist ("None of them may be in the ticked stages", "Keep it so while the record stays finished"), the same two for lines, two optional keys in the assistant's draft, and the approver's sentence. The untrue half sentence ("can still be added afterwards") stays only where `stays` is absent.
+**The deposit is taken off by the action that exists.** The money a customer paid ahead is a receipt; "Apply" uses 800.00 of it on the first bill. The press works out and freezes the 800.00; a person applies it. A negative line on the bill is refused by the ledger in three places, and whether a deposit lowers the taxed amount is the owner's (tax). So no new account and no posting without a yes.
 
-**An app without them:** no byte changes. Both keys are optional and absent; reader 198 is asked only when one is there. Proof: release digests of the configured company and of the FACTS-1 company, before and after.
+**A total over records a button made:** see the end of the record once part 2 stands: `create` buttons may be narrow enough to allow it; if not, what it needs is written down.
+
+**An app without them:** both keys are absent, no byte changes; digests before and after.
 
 ## Silent harm, one control each
-Close passes with an open defect; a closed job gets an open task by create, reopen, restore, relink, a line's move, a line's answer; the two races; crossed company; a stranger told a name; a later writer that goes round the check; an older runtime that ignores the keys; bytes of an app without them.
+A closed job gets an open task by each route and in both races; a share billed twice by two people; more than 100 %; the last bill a cent off; a void that frees nothing or too much; the figure on a bill changed later; the deposit's share used twice; a crossed company; a stranger told an amount; an older runtime that bills the line whole.
