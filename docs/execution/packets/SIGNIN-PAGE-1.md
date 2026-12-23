@@ -1,6 +1,6 @@
 # SIGNIN-PAGE-1 — Customize for a signed-in person, with "Send for review"; shipped switched off
 
-Status: IN PROGRESS (code final; controls and older tests still running)
+Status: IN PROGRESS (round 1 code done; controls and older tests still running)
 Branch `packet/SIGNIN-PAGE-1` from `origin/packet/BATCH-263` `088454c48`. Slices S3 and A1 of `lane-briefs/SIGNIN-BUILD-1.md`. No migration, reader, permission, grant or dependency. No §4 Critical path edited; permissions topic, so a full review is asked for.
 
 ## Nothing changes until the owner's server is opened
@@ -13,12 +13,18 @@ Branch `packet/SIGNIN-PAGE-1` from `origin/packet/BATCH-263` `088454c48`. Slices
 3. The person is a required argument on every draft of the screen; the 16 calls that passed nobody are fixed. In the local demo those drafts now carry the demo person too.
 4. A kind that is not open is not offered, its editor does not open by address, and a posted or pasted one is refused before anything is recorded. A set is refused when any member is closed.
 5. Only the author sees, opens and sends their saved change, with a token for that change, person, release, fence and policy epoch. After any access change it must be opened again.
-6. A person without the environment-wide Customize right gets 403. A record type they may not read is named neither on the page nor to the model.
+6. A person without the environment-wide Customize right gets 403. A record type they may not read is named neither on the page nor to the model, and cannot be drafted on, opened or sent when posted by hand.
 7. "Describe a change" (`changes`): the model receives the person's words and the names of readable record types, moves and stages. No record value left in the test, which compares every text value of the location table. Its draft is stored as the assistant's and only the person sends it. Provider errors show one plain sentence; a request is at most 2,000 characters; access that changes while the model answers saves nothing.
 
+## Review round 1 (REVISE at `b53e3945e`), what changed
+- **B1, fixed.** A change that names a type its author may not read, at any depth, is refused by the page's own draft, by the assistant's draft and for a saved change (not listed, opened or sent). The words are those of a type that does not exist; the test compares the two answers.
+- N1: a failure that is not the service's own refusal shows one plain sentence and goes to the log. N2: `shareImport` and `shareDraft` are unknown actions here. N3: a staff role stays with its own form. N4: a scoped model reads only the code of a refusal, never its words. N5: the assistant's draft is checked against the kinds it was offered.
+- N6, measured on the fixture only: two refused posts took 327 ms together. A full company was not measured.
+- Controls: the text of `customize-no-approve-answers` is its own sentence; five are new (author right, another person's token, and B1 at each of its three places).
+
 ## The list of open kinds (for SIGNIN-KINDS-1)
-- One function, `openReviewKinds` in `apps/api/src/staff-customize.ts`, asked once per request with the person. It answers today's four from the worker's own `STAFF_REVIEWABLE`: a person may draft `addField`, `saveStaffRole`, `requireApproval`; the assistant the last two. The fourth, `changeSet`, passes the worker only in the ready forms' shapes, which this page does not make, so no kind may be in a set here yet.
-- SIGNIN-KINDS-1 is NOT merged: at this writing its S1 had no recorded gates and its S2 was still being written. At the join: take its side in `customization-service.ts` (this lane only added the word `export` to `STAFF_REVIEWABLE`, which it moves to `staff-review-kinds.ts`), and let `openReviewKinds` read `staff_review_open_kinds` for the person. An opened kind then goes into `byPerson`, `byAssistant` and `inSet`.
+- One function, `openReviewKinds` in `apps/api/src/staff-customize.ts`, asked once per request with the person. It answers today's four from the worker's own `STAFF_REVIEWABLE`: a person may draft `addField` and `requireApproval`; the assistant the last one. `saveStaffRole` stays with its own form. The fourth, `changeSet`, passes the worker only in the ready forms' shapes, which this page does not make, so no kind may be in a set here yet.
+- SIGNIN-KINDS-1 is NOT merged: its code is not final (`689550263` changed it during this round; its record says BUILDING). At the join, also use its `everyKindOpened` in `changeIsOpen` (a button that starts a workflow stays closed) and keep sets closed here: take its side in `customization-service.ts` (this lane only added the word `export` to `STAFF_REVIEWABLE`, which it moves to `staff-review-kinds.ts`), and let `openReviewKinds` read `staff_review_open_kinds` for the person. An opened kind then goes into `byPerson`, `byAssistant` and `inSet`.
 - The form table is `SIGNED_IN_FORMS`: fields, list columns, saved list views, metric cards, reports. A kind opened without a row there is accepted but has no form; S4 adds the row with its two cases.
 
 ## [I] points of the design, checked
