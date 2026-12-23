@@ -3,16 +3,14 @@
  * rented unit added as design data: its return opens a check with the
  * questions of its kind, the check's outcome opens a repair with what failed,
  * and the repair lets the unit go when its parts, clocks and re-checks are
- * settled. Every change is drafted by the function the Builder's form and the
- * assistant call; checks, kinds and repairs are words of this test only.
+ * settled. Every opened record is drafted by the function the Builder's form and
+ * the assistant call; checks, kinds and repairs are words of this test only.
  */
 import assert from 'node:assert/strict';
 
 import {
-  draftLinkedStep,
   draftOpenedRecord,
   guardMoveTargets,
-  linkedStepTargets,
   openedRecordTargets,
 } from '../../packages/customization/src/index.js';
 import {
@@ -45,16 +43,17 @@ const UNIT_MOVE = {
   clear: `${NS}:operation.${unit}_action_clear_the_note`,
 } as const;
 
-const linkedMove = (from: string, action: string, operation: string): Step => ({
-  name: `${action} moves the unit too`,
-  draft: (authored) =>
-    draftLinkedStep(linkedStepTargets(authored), {
-      kind: 'addLinkedStep',
-      entity: entity(from),
-      action,
-      link: relation(`${from}_fleet_unit`),
-      operation,
-    }),
+/**
+ * A move that also moves the unit it links to. It comes in the change that
+ * makes the move: BOOKING-EDGES-1 (round 3) refuses a design in which one
+ * stage is reached both with and without the unit, also in between.
+ */
+const alsoMoves = (from: string, action: string, operation: string) => ({
+  kind: 'addLinkedStep',
+  entity: entity(from),
+  action,
+  link: relation(`${from}_fleet_unit`),
+  operation,
 });
 
 /** A step that opens a record, chosen by what the form shows. */
@@ -324,12 +323,12 @@ export const RETURNED_UNIT_STEPS: readonly Step[] = [
             { label: 'Not usable', from: 'Being checked', to: 'Not usable' },
           ],
         },
+        alsoMoves(check, 'Start check', UNIT_MOVE.out),
+        alsoMoves(check, 'Start check of a noted unit', UNIT_MOVE.outNoted),
+        alsoMoves(check, 'Ready', UNIT_MOVE.back),
+        alsoMoves(check, 'Usable with a note', UNIT_MOVE.note),
       ]),
   },
-  linkedMove(check, 'Start check', UNIT_MOVE.out),
-  linkedMove(check, 'Start check of a noted unit', UNIT_MOVE.outNoted),
-  linkedMove(check, 'Ready', UNIT_MOVE.back),
-  linkedMove(check, 'Usable with a note', UNIT_MOVE.note),
   ...['Ready', 'Usable with a note'].map((action) =>
     answered(check, action, {
       table: 'Answers',
@@ -375,11 +374,11 @@ export const RETURNED_UNIT_STEPS: readonly Step[] = [
             },
           ],
         },
+        alsoMoves(job, 'Open with the unit in', UNIT_MOVE.out),
+        alsoMoves(job, 'Take noted unit in', UNIT_MOVE.outNoted),
+        alsoMoves(job, 'Finish and clear the note', UNIT_MOVE.clear),
       ]),
   },
-  linkedMove(job, 'Open with the unit in', UNIT_MOVE.out),
-  linkedMove(job, 'Take noted unit in', UNIT_MOVE.outNoted),
-  linkedMove(job, 'Finish and clear the note', UNIT_MOVE.clear),
   rule(job, 'Return unit to service', { kind: 'partsTaken' }),
   rule(job, 'Return unit to service', { kind: 'clocksStopped' }),
   answered(job, 'Return unit to service', {
@@ -478,18 +477,18 @@ export const composeSecondStop = (): ThreeInOne =>
               },
             ],
           },
+          alsoMoves(
+            check,
+            'Not usable',
+            `${NS}:operation.${unit}_action_queue_for_repair`,
+          ),
+          alsoMoves(
+            job,
+            'Open with a queued unit',
+            `${NS}:operation.${unit}_action_begin_repair`,
+          ),
         ]),
     },
-    linkedMove(
-      check,
-      'Not usable',
-      `${NS}:operation.${unit}_action_queue_for_repair`,
-    ),
-    linkedMove(
-      job,
-      'Open with a queued unit',
-      `${NS}:operation.${unit}_action_begin_repair`,
-    ),
     openedJob('Not usable', ['Open with a queued unit']),
     opening({
       from: check,
