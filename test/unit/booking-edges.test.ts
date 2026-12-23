@@ -364,7 +364,7 @@ test('a cancelled record lets go; one that waits before it gives back still hold
 });
 
 test('a hold ends with the next step out of the stage it began with, also into another blocked stage', () => {
-  const blocked = new Set(['out', 'repair', 'check']);
+  const blocked = new Set(['out', 'repair', 'check', 'ready']);
   type Named = HoldMove & { readonly name: string };
   const read = (
     /** name, own from > to, and the linked record's from > to by the step. */
@@ -419,6 +419,36 @@ test('a hold ends with the next step out of the stage it began with, also into a
       ['in', 'test'],
       ['give', 'test'],
       ['done', 'testing', 'working'],
+    ],
+  );
+  // Review round 3: a step back does not make a finished record hold.
+  const undo = ['undo', 'closed', 'hired', 'check', 'out'] as const;
+  assert.deepEqual(read([hire, toCheck, undo]), [
+    ['start', 'undo'],
+    ['end'],
+    ['hired'],
+  ]);
+  assert.deepEqual(
+    read([
+      ['in', 'open', 'working', 'free', 'repair'],
+      ['give', 'working', 'closed', 'repair', 'check'],
+      ['failed', 'closed', 'working', 'check', 'repair'],
+      ['close', 'open', 'closed'],
+    ]),
+    [['failed', 'in'], ['give'], ['working']],
+  );
+  // Made ready, then out: held all the way, whatever undo there is.
+  assert.deepEqual(
+    read([
+      ['prepare', 'agreed', 'prepared', 'free', 'ready'],
+      ['start', 'prepared', 'hired', 'ready', 'out'],
+      toCheck,
+      undo,
+    ]),
+    [
+      ['prepare', 'start', 'undo'],
+      ['end', 'start'],
+      ['hired', 'prepared'],
     ],
   );
   // What sends it from repair to a check without ever taking it holds nothing.

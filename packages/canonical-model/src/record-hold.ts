@@ -414,7 +414,7 @@ function unclearProblem(
     }. Nobody could tell which. Change “${change.label}” ${on}: ${
       change.step
         ? ''
-        : `give it a linked step that moves the ${b.label} too, or `
+        : `give it, in the same change, a linked step that moves the ${b.label} too, or `
     }let it lead to a stage of its own.`,
   };
 }

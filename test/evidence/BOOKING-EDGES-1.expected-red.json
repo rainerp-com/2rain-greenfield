@@ -6,8 +6,8 @@
       "name": "be-hold-of-another-record-forgotten",
       "file": "packages/canonical-model/src/record-hold.ts",
       "claim": "A unit two jobs hold stays blocked until both let go: were the other holder not looked for, the first job's return would make it bookable.",
-      "original": "  return [...taken].filter((state) => canGive.has(state));",
-      "replacement": "  return [...taken].filter(() => false);",
+      "original": "  const states = [...held].filter((state) =>\n",
+      "replacement": "  const states = [...held].filter(\n    (state) =>\n      held.size < 0 &&\n",
       "test": {
         "files": ["test/postgres/booking-edges-holds.test.ts"],
         "namePattern": "a unit two jobs hold stays in repair until both let go"
@@ -264,8 +264,8 @@
       "name": "be-cannot-let-go-elsewhere",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "claim": "A record that holds a unit always lets go, also when the unit was moved to another stage since: were its step refused there, the unit would be held for good.",
-      "original": "  if (reached === 'alreadyMoved' || !back || b.state === null)",
-      "replacement": "  if (reached !== 'move' || !back || b.state === null)",
+      "original": "  if (does === 'other' || state === null) return { outcome: reached };",
+      "replacement": "  if (reached !== 'move' || does === 'other' || state === null)\n    return { outcome: reached };",
       "test": {
         "files": ["test/postgres/booking-edges-stages.test.ts"],
         "namePattern": "a rental and a job hold one unit; the job finishes first, and the rental brings it back from where it stands|the rental finishes first although the unit is in another stage by then|without a move from where the unit stands the hold ends all the same, and the unit is free to be moved by hand"
@@ -489,9 +489,9 @@
     {
       "name": "be-return-to-a-check-is-no-give-back",
       "file": "packages/canonical-model/src/record-hold.ts",
-      "claim": "A return that sends the unit to a check gives it back, though the check stops bookings too: read as an ordinary move, the rental would hold nothing, a job would free the unit under it, and the rental could not be ended.",
-      "original": "  const ends = between.filter((s) => into.some((one) => takesOut(s, one)));",
-      "replacement": "  const ends = between.filter(\n    (s) => into.length < 0 && into.some((one) => takesOut(s, one)),\n  );",
+      "claim": "A return that sends the unit to a check gives it back, though the check stops bookings too: read as an ordinary move, the rental could not be ended once its unit is in another stage.",
+      "original": "        } else passes.push(m);",
+      "replacement": "        } else if (moves.length < 0) passes.push(m);",
       "test": {
         "files": ["test/postgres/booking-edges-check.test.ts"],
         "namePattern": "the job finishes first: the unit waits for the rental, whose return sends it to the check"
@@ -500,7 +500,7 @@
         {
           "file": "test/postgres/booking-edges-check.test.ts",
           "name": "the job finishes first: the unit waits for the rental, whose return sends it to the check",
-          "expected": "the job freed a unit that is still on hire"
+          "expected": "the rental could not be ended"
         }
       ]
     },
@@ -537,6 +537,78 @@
           "file": "test/postgres/booking-edges-check.test.ts",
           "name": "a Task that moves a record it creates itself says that it could not look at it",
           "expected": "the Task was silent about a record nobody could look at"
+        }
+      ]
+    },
+    {
+      "name": "be-undo-keeps-the-hold",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "A return through a check ends the hold although an undo may follow: were any later step enough, a finished record would go on holding its unit, or an ordinary design would be refused.",
+      "original": "        const on = later.some((s) => goesOn(s.own.to));",
+      "replacement": "        const on = later.length > 0;",
+      "test": {
+        "files": ["test/unit/record-hold-model.test.ts"],
+        "namePattern": "a unit is free exactly when no record holds it, and no finished record holds one: every small design, every order of six presses"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-hold-model.test.ts",
+          "name": "a unit is free exactly when no record holds it, and no finished record holds one: every small design, every order of six presses",
+          "expected": "refused: "
+        }
+      ]
+    },
+    {
+      "name": "be-unclear-hold-accepted",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "claim": "A design in which a stage is reached both with the unit and without it is refused: accepted, the product would guess whether a record in it holds.",
+      "original": "    if (unclear) return unclearProblem(a, b, unclear);",
+      "replacement": "    if (unclear && !blocked.size) return unclearProblem(a, b, unclear);",
+      "test": {
+        "files": ["test/unit/record-hold-model.test.ts"],
+        "namePattern": "a unit is free exactly when no record holds it, and no finished record holds one: every small design, every order of six presses"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-hold-model.test.ts",
+          "name": "a unit is free exactly when no record holds it, and no finished record holds one: every small design, every order of six presses",
+          "expected": "accepted, though nobody could tell when it holds"
+        }
+      ]
+    },
+    {
+      "name": "be-undo-takes-a-held-unit",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "claim": "An undo takes the unit again only when nobody else holds it: without this two rentals have one unit on hire.",
+      "original": "  if (does === 'again')\n    return heldBy.length",
+      "replacement": "  if (does === 'again')\n    return heldBy.length < 0",
+      "test": {
+        "files": ["test/postgres/booking-edges-back.test.ts"],
+        "namePattern": "a rental whose return can be undone holds its unit only until the return"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-back.test.ts",
+          "name": "a rental whose return can be undone holds its unit only until the return",
+          "expected": "two rentals had one unit on hire"
+        }
+      ]
+    },
+    {
+      "name": "be-taken-from-nowhere",
+      "file": "packages/postgres-provider/src/record-holds.ts",
+      "claim": "A step that takes a unit out is refused when the unit is not where the step starts: read as a give-back, the rental goes on hire while its unit stays available.",
+      "original": "      : has(link?.gives) && !has(link?.takes)",
+      "replacement": "      : has(link?.gives)",
+      "test": {
+        "files": ["test/postgres/booking-edges-back.test.ts"],
+        "namePattern": "a prepared rental whose unit was changed does not go on hire without it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-back.test.ts",
+          "name": "a prepared rental whose unit was changed does not go on hire without it",
+          "expected": "the rental went on hire with a unit that stayed available"
         }
       ]
     }

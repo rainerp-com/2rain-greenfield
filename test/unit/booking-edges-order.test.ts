@@ -167,6 +167,48 @@ test('the compiler refuses the dead end too, whatever wrote it', () => {
   );
 });
 
+test('an undo that takes the unit again goes with its step in one change; without it nobody could tell when a job holds, and it is refused', () => {
+  const reopen = {
+    kind: 'extendLifecycle',
+    entity: JOB,
+    states: [],
+    transitions: [
+      { label: 'Repair again', from: 'Closed', to: 'Unit in repair' },
+    ],
+  };
+  const again = {
+    kind: 'addLinkedStep',
+    entity: JOB,
+    action: 'Repair again',
+    link: UNIT_LINK,
+    operation: `${NS}:operation.${TYPES.unit}_action_send_to_repair`,
+  };
+  const both = authored(apply(reopen, again));
+  const alone = apply(reopen);
+  assert.equal(alone.status, 'refused', 'the stage was guessed');
+  const sentence =
+    'A record of Jobs in Unit in repair could hold its Fleet units or not: after “Take unit in” it does, after “Repair again” it does not. Nobody could tell which. Change “Repair again” on Jobs: give it, in the same change, a linked step that moves the Fleet units too, or let it lead to a stage of its own.';
+  assert.equal((alone as { message: string }).message, sentence);
+  // The compiler too, whatever wrote it: the same design without the step.
+  const tampered = structuredClone(both);
+  tampered.package = composed().base.package;
+  const move = (tampered.stateMachines as Row[])
+    .flatMap((machine) => machine.transitions as Row[])
+    .find((one) => one.label === 'Repair again')!;
+  assert.ok(move.linkedSteps);
+  delete move.linkedSteps;
+  assert.throws(
+    () =>
+      nextPlatformRelease(
+        readCompiledRelease('apps/web/release/app.compiled'),
+        tampered,
+        customPermissionBindings(tampered),
+      ),
+    /Nobody could tell which\. Change “Repair again” on Jobs/u,
+    'the compiler accepted a stage nobody could tell',
+  );
+});
+
 test('a move the runtime does in place of a step’s own is one the compiler admits, and the other way round', () => {
   // With a line table that moves, beside the company's own types.
   const lines = `${NS}:entity.${TYPES.rental}_lines`;
