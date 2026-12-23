@@ -183,7 +183,7 @@
         {
           "file": "test/unit/due-again-customize.test.ts",
           "name": "a design with them asks for a runtime that keeps them",
-          "expected": "175"
+          "expected": "179"
         }
       ]
     },
