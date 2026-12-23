@@ -1,3 +1,4 @@
+// postgres-suite: postgres-302 (estimate 260 s)
 /**
  * PRICE-KIND-1 on PostgreSQL: a rule whose prices go by the booked one and its
  * kind. The two sets of the brief, typed on the record's own page, billed for
@@ -11,6 +12,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { COMPANY } from '../agent/agent-world.js';
 import {
   cents,
   confirm,
@@ -299,6 +301,43 @@ test(
             await cents(moved),
             ['60000'],
             'a kind changed in mid-hire repriced the hire',
+          );
+        },
+      );
+
+      await t.test(
+        'one customer, a small and a large one on the same list page: each has its own price',
+        async () => {
+          const party = await world.customer('Both kinds');
+          const pair = [await at(small, 3, party), await at(large, 3, party)];
+          for (const on of pair) await on.out(3 * DAY);
+          const { chargesSoFar, entry } = world.app.runtime;
+          const entity = `northstar.app:entity.${PUMPS.local}`;
+          const records = await Promise.all(
+            pair.map(async ({ recordId }) => ({
+              recordId,
+              revision: (await world.world.read(PUMPS.local, recordId))
+                .revision,
+            })),
+          );
+          // The read a list with a "Charge so far" column makes.
+          const read = await entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              chargesSoFar.read(view, {
+                quoteQueryId: chargesSoFar.quoteFor(view, entity)!,
+                company: COMPANY,
+                records,
+              }),
+          );
+          assert.equal(read.status, 'read');
+          assert.deepEqual(
+            pair.map(({ recordId }) => {
+              const cell = read.status === 'read' && read.cells[recordId];
+              return cell && cell.status === 'charge' ? cell.unbilled : cell;
+            }),
+            ['270.00', '600.00'],
+            'a record of the page took the price of another kind',
           );
         },
       );

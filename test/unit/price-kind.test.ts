@@ -13,6 +13,7 @@ import {
   billingReleaseTerms,
   type BillingRateTable,
 } from '../../packages/canonical-model/src/billing.js';
+import { canonicalizeAndHash } from '../../packages/canonical-model/src/canonicalize.js';
 import { usablePins } from '../../packages/canonical-model/src/billing-charge-set.js';
 import {
   AGREED_FOR_ANOTHER,
@@ -623,4 +624,46 @@ test('the form’s key says the same choice back', () => {
   ])
     assert.deepEqual(pricedByOf(pricedByKey(choice)), choice);
   assert.equal(pricedByOf('a|b|c'), null);
+});
+
+test('a rule without the choice quotes what it quoted before this packet, byte for byte', () => {
+  const plain = compileRatePlan(BillingPlanSchema.parse(drafted()));
+  const table = (
+    version: string,
+    selector: BillingRateTable['selector'],
+    day: string,
+  ) => set(plain as never, selector, { ...SMALL, day }, { version });
+  const { priced, ...read } = evidence(
+    [
+      table('1', { kind: 'base' }, '90.00'),
+      table('2', { kind: 'priceList', listId: 'GOLD' }, '80.00'),
+      table('3', { kind: 'customer', customerId: 'customer-1' }, '85.00'),
+    ],
+    37,
+    undefined,
+    {
+      assignments: [
+        {
+          publishedAt: '2026-01-01T07:00:00.000Z',
+          listId: 'GOLD',
+          priority: 1,
+          effectiveFrom: '2026-01-01T07:00:00.000Z',
+          revision: 'g',
+        },
+      ],
+    },
+  ) as { asOf: string; priced: unknown };
+  assert.ok(priced);
+  const { lines, terms, planDigest, priceSources } = quoteBillingCycle(
+    plain.plan as never,
+    read as never,
+    read.asOf,
+  );
+  // 28 days 840.00, a week 330.00 and 2 x 85.00 of the customer's own.
+  assert.equal(lines[0]!.entitlementCents, '134000');
+  assert.equal(priceSources, undefined);
+  assert.equal(
+    canonicalizeAndHash({ lines, terms, planDigest }).contentHash,
+    '73febde833a162b89159fe79369d073c05eae3f1b7533439813b333bec9830ec',
+  );
 });

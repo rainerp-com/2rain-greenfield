@@ -272,6 +272,7 @@ const suiteDefinitions = [
       'test/unit/postgres-failure-log.test.ts',
       'test/unit/posting-rule.test.ts',
       'test/unit/prepared-template.test.ts',
+      'test/unit/price-kind.test.ts',
       'test/unit/priced-supply.test.ts',
       'test/unit/production-start.test.ts',
       'test/unit/progress-binder.test.ts',

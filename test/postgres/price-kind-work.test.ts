@@ -1,3 +1,4 @@
+// postgres-suite: postgres-302 (estimate 200 s)
 /**
  * PRICE-KIND-1, the second trade on PostgreSQL: a planned visit of an hour of
  * work, billed for its agreed hours at the price of its kind of work, which is
@@ -121,7 +122,8 @@ test(
           'two people at once: a price published after the review stops the confirmation, and a bill made meanwhile keeps its price',
           async () => {
             const on = await visit(electrical, 1);
-            const shown = await enter(on, 'record', ['20.00']);
+            const shown = await percentOff(on, '10');
+            assert.match(words(shown.html), /which is CAD 76\.50 per hour/u);
             const other = await visit(electrical, 1);
             await publish(other, 'group', ['90.00']);
             const late = await on.post(

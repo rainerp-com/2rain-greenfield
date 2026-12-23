@@ -1,0 +1,7 @@
+{
+  "packet": "PRICE-KIND-1",
+  "rationale": {
+    "unobserved": "PRICE-KIND-1: what the prices of a rule may differ by (`bindings.pricedBy`) is written only by a price rule of an owner-built record type; no coverage sample binds one. test/unit/price-kind.test.ts declares it and test/postgres/price-kind.test.ts and price-kind-work.test.ts bill by it."
+  },
+  "obligationKinds": []
+}

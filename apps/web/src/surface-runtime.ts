@@ -11111,9 +11111,20 @@ export function customerPriceReview(
 }
 
 /** What a review said, with the standing a list was given, to compare. */
-const shownDigest = (shown: unknown, own: CustomerRatePrices) =>
+const shownDigest = (
+  shown: unknown,
+  own: CustomerRatePrices,
+  percentage: boolean,
+) =>
   createHash('sha256')
-    .update(JSON.stringify([shown, own.nextPriority]))
+    .update(
+      JSON.stringify([
+        shown,
+        own.nextPriority,
+        // PRICE-KIND-1: a percentage is off these prices and no later ones.
+        ...(percentage ? [own.priced?.before] : []),
+      ]),
+    )
     .digest('hex');
 
 async function submitRatePrice(
@@ -11284,7 +11295,11 @@ async function submitRatePrice(
           return refusedPage(UNREAD_CUSTOMER_PRICES);
         if (
           !now.published(text) &&
-          shownDigest(reviewOf(kind, text, now), now) !== priceShown
+          shownDigest(
+            reviewOf(kind, text, now),
+            now,
+            storedFor(kind, text)?.percentOff !== undefined,
+          ) !== priceShown
         )
           return refusedPage(
             'Another price or price list was published since this review, so what it said may no longer hold. Nothing was published. Enter it again and review it.',
@@ -11437,7 +11452,11 @@ async function submitRatePrice(
         pricePlan: plan.planId,
         ...(kind !== 'base' && {
           priceKind: kind,
-          priceShown: shownDigest(shown, own!),
+          priceShown: shownDigest(
+            shown,
+            own!,
+            storedFor(kind, stored)?.percentOff !== undefined,
+          ),
         }),
         expectedRevision: String(record.revision),
         idempotencyKey: randomUUID(),
