@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "packet": "BATCH-258",
+  "entries": [
+    {
+      "name": "batch-258-waiting-credit-without-the-cost-right",
+      "file": "db/migrations/0251_supplier_credit_goods.sql",
+      "claim": "Wider read: what goods cost is told only to a person who may read everything the return reads. Without the check a person without the cost right reads the amount of every credit that is waited for.",
+      "original": "    WHERE v#>>'{block,effect}'='sendBack' AND north_star_internal.inventory_valued_route(v->>'operationId',c,r) IS NOT NULL;",
+      "replacement": "    WHERE v#>>'{block,effect}'='sendBack';",
+      "test": {
+        "files": [
+          "test/postgres/supplier-credit-edges.test.ts"
+        ],
+        "namePattern": "SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-credit-edges.test.ts",
+          "name": "the return, the arrival, the order and the supplier say what waits",
+          "expected": "a person without the cost right was told"
+        }
+      ]
+    },
+    {
+      "name": "batch-258-sent-back-without-its-number",
+      "file": "packages/postgres-provider/src/document-stock.ts",
+      "claim": "Goods of a lot or serial number leave and come in again under the number their own arrival carried. Without it another number, or none, would be taken off stock.",
+      "original": "    ...(issue !== block\n      ? movementNumber(storage)",
+      "replacement": "    ...(block.effect === 'return'\n      ? movementNumber(storage)",
+      "test": {
+        "files": [
+          "test/postgres/supplier-credit-numbers.test.ts"
+        ],
+        "namePattern": "BATCH-258: goods back to the supplier, by number, and beside a booking and a customer return"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-credit-numbers.test.ts",
+          "name": "a serial billed, sent back, taken in again and sent back once more keeps its number",
+          "expected": "S-1"
+        },
+        {
+          "file": "test/postgres/supplier-credit-numbers.test.ts",
+          "name": "a lot goes back in parts, each under its number",
+          "expected": "S-1"
+        }
+      ]
+    }
+  ]
+}

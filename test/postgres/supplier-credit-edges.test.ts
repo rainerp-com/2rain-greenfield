@@ -134,7 +134,11 @@ test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', as
         assert.ok(lost.rowCount);
         try {
           for (const [entity, id] of pages(sent))
-            assert.equal(await w.waiting(entity, id), null, entity);
+            assert.equal(
+              await w.waiting(entity, id),
+              null,
+              'a person without the cost right was told: ' + entity,
+            );
           assert.equal(await w.offTheBill(lot.lines[0]!), null);
         } finally {
           await w.pool.query(

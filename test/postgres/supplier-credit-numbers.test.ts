@@ -81,8 +81,11 @@ test('BATCH-258: goods back to the supplier, by number, and beside a booking and
         await w.confirm(once.id, op.sendBack);
         assert.deepEqual(await held(drill), { 'S-2': '1' });
         // Gone is gone: the line has nothing left, whatever else is on hand.
-        const more = await w.draftReturn(lot, [{ line: 0, quantity: '1' }]);
-        await assert.rejects(w.review(more.id, op.sendBack));
+        // The order's own count says so already when it is marked ready.
+        await assert.rejects(
+          w.draftReturn(lot, [{ line: 0, quantity: '1' }]),
+          /PROGRESS_QUANTITY_EXCEEDED/u,
+        );
         const credit = await w.draftCredit(supplier, once, [
           { line: once.lines[0]!, quantity: '1', amount: '40' },
         ]);
@@ -106,8 +109,10 @@ test('BATCH-258: goods back to the supplier, by number, and beside a booking and
         const next = await w.draftReturn(lot, [{ line: 1, quantity: '3' }]);
         await w.confirm(next.id, op.sendBack);
         assert.deepEqual(await held(glue), { 'L-1': '10', 'L-2': '3' });
-        const over = await w.draftReturn(lot, [{ line: 1, quantity: '4' }]);
-        await assert.rejects(w.review(over.id, op.sendBack), /Only 3 of this/u);
+        await assert.rejects(
+          w.draftReturn(lot, [{ line: 1, quantity: '4' }]),
+          /PROGRESS_QUANTITY_EXCEEDED/u,
+        );
         // Its draftAgain names the first order line; these goods came for the second.
         await w.confirm(
           await w.draftAgain(
