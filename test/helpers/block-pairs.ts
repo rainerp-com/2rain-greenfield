@@ -319,7 +319,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'cost',
       'together',
-      'Any owner-built type can collect costs.',
+      'An owner-built type can collect costs. Limit: it belongs to one company; never a line or a type every company shares.',
       APPLY + 'ledger-cost-object.ts',
       'This record type already collects costs.',
     ],
@@ -347,9 +347,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'calc',
       'together',
-      'Totals, formulas and calculations on any record type.',
-      APPLY + 'derived-value.ts',
-      'Choose a record type to compute a value on.',
+      'Totals, formulas and calculations on a record type. Limit: a total reads no type that a price rule, a unit stock move, a receipt or an invoice works on, nor any type that links to one of those.',
+      CM + 'filtered-aggregates.ts',
+      'A total cannot count records the server writes itself',
     ],
     [
       'view',
@@ -391,7 +391,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'A rule follows one named link. Limit: not "every record that links here".',
+      'A rule follows one named link. Limit: “every record that links here” only as a count of them, by their fields and not their stage, and no form offers it.',
       CU + 'guard-move.ts',
       'relationIds: [link.link],',
     ],
@@ -413,8 +413,8 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'booking',
       'silent',
       'A record’s link to a unit and the unit it books are two facts. Nothing fills or compares them, so the costs of a unit can miss a record that only booked it.',
-      CM + 'booking-binding-schema.ts',
-      'binding.resourceEntity === binding.ownerEntity',
+      'apps/web/src/record-invoiced.ts',
+      'A record that only books this one, names it on a line',
     ],
     [
       'stock',
@@ -475,7 +475,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'paper',
       'together',
-      'Limit: the signer or reader is a contact named by a link of the record.',
+      'The signer or reader is a contact named by a link of the record. Limit: a link marked for this when it was made.',
       CO + 'documents.ts',
       'The signer must be a contact named on this record through a stored link',
     ],
@@ -489,14 +489,14 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'calc',
       'together',
-      'A line reads its record; a record totals what links to it. Limit: one hop.',
+      'A line reads its record; a record totals what links to it. Limit: one hop, both types in one company, and not from a type an engine writes (jobs that link to a unit whose stock moves cannot be counted).',
       CU + 'derived-value.ts',
       "a number of the line's own header",
     ],
     [
       'view',
       'together',
-      'Group and filter by a link. Limit: "mine" only through a link to a worker.',
+      'A list shows its links. Limit: it filters by a link only as “mine”, through a link to a worker, never by one chosen record.',
       APPLY + 'list-view.ts',
       'Only a link to your workers can mean',
     ],
@@ -624,14 +624,14 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'calc',
       'together',
-      'Formulas on lines, totals on the record.',
-      T + 'logic-block-line-fill.test.ts',
-      'line fill runs the calculation and its guard on every line',
+      'Formulas on lines, totals on the record. Limit: no total of the lines once the record has a price rule, is a receipt or an invoice, or links to such a type.',
+      CM + 'filtered-aggregates.ts',
+      'A total cannot count records the server writes itself',
     ],
     [
       'view',
       'together',
-      'Lines have lists and reports. Limit: no calendar of units for a line’s bookings.',
+      'Lines have lists and reports. Limit: no board, and no calendar of units for a line’s bookings.',
       CU + 'report-revision.ts',
       'export function reportTargets(',
     ],
@@ -654,7 +654,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'A rule holds an action until it is true.',
+      'A rule holds an action until it is true. Limit: the form offers a linked stage or a signature; the record’s own fields only in a typed change.',
       CU + 'guard-move.ts',
       'export function applyGuardMove(',
     ],
@@ -738,9 +738,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'paper',
       'together',
-      'An action waits for a signature, and a customer can approve or decline.',
-      T + 'signed-move.test.ts',
-      'a move waits for the signature on the record as it is now',
+      'An action waits for a signature, and a customer can approve or decline. Limit: the customer’s yes only moves a plain type: no approval, asked values, rule, linked step, posting, stock hold, calculation on the stage or listening automation, and never a line.',
+      CO + 'documents.ts',
+      'no approval block, review fields, guard rule, engine, posting or workflow trigger',
     ],
     [
       'auto',
@@ -752,7 +752,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'calc',
       'together',
-      'A total counts records in chosen stages.',
+      'A total counts records in chosen stages. Limit: no rule can then read that total.',
       APPLY + 'derived-value.ts',
       'has no stages to count by.',
     ],
@@ -847,7 +847,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'time',
       'silent',
-      '"Close only when nobody is clocked in" cannot be asked.',
+      '“Close only when nobody is clocked in” cannot be asked. A rule on the hours is refused in words.',
       ...GUARD_KINDS,
     ],
     [
@@ -867,9 +867,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'calc',
       'together',
-      'A rule reads the value just calculated.',
-      T + 'logic-block-move.test.ts',
-      'recomputes a calculated field and meets its guard',
+      'A rule reads what a calculation wrote, or a total. Limit: never the result of a formula or a total by stage; and no form offers a total for an action.',
+      CM + 'line-totals.ts',
+      'Validate the operands of a derived value, not the derived value.',
     ],
     [
       'view',
@@ -905,20 +905,20 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'booking',
       'refused',
       'Hand over, Return and Confirm cannot need an approval; only the stage before them can.',
-      APPLY + 'approval.ts',
-      'This lifecycle has no action named',
+      CM + 'move-approval.ts',
+      'An action that needs an approval is performed by an active generic move.',
     ],
     [
       'stock',
       'together',
-      'Stock is taken only after the approval. Limit: Take itself cannot need one.',
-      T + 'approval-composes.test.ts',
-      'takes, holds and puts back stock only after the approval',
+      'Stock is taken only after the approval. Limit: Take itself cannot need one, and the owner must first say in which stages Take works, or the design is refused with a code and no sentence.',
+      CM + 'line-stock.ts',
+      "return fail('lineStock.approval');",
     ],
     [
       'count',
-      'refused',
-      'A type the stock engine moves, such as a receipt, takes no approval on any action.',
+      'together',
+      'The action that counts, and the order it counts, can need an approval. Limit: not a type the stock engine moves, such as a receipt.',
       CO + 'move-approvals.ts',
       'An approval is declared only on a lifecycle that no other writer moves undeclared',
     ],
@@ -1025,7 +1025,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'count',
       'refused',
-      'A step cannot be a counting action.',
+      'A step cannot be a counting action; a counting action can do a step.',
       CO + 'linked-step-admission.ts',
       'A move that records progress cannot be a linked step yet.',
     ],
@@ -1099,16 +1099,16 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'stock',
       'together',
-      'Hand over and Return move the unit in stock. Limit: one role per unit, and not in a set.',
+      'Hand over and Return move the unit in stock. Limit: one role per unit, and not in a set: another record can plan the unit and never hand it over.',
       T + 'unit-stock-books.test.ts',
       'the hand-over and the return change no value and no ledger line',
     ],
     [
       'count',
-      'silent',
-      'Units booked, out and back are not a counted quantity; only lines are.',
+      'refused',
+      'A type that counts lines, or whose lines are counted, cannot book anything; and units out and back are not a counted quantity.',
       CM + 'progress.ts',
-      'Match one consuming link to a stored source quantity.',
+      'A capability writer of a progress record requires a posting seat',
     ],
     [
       'raise',
@@ -1254,14 +1254,14 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'auto',
       'refused',
-      'Low stock starts nothing, nor does a confirmed slip.',
-      CM + 'workflow-trigger-events.ts',
-      'stock kept by the inventory engine are unsupported in a condition',
+      'A posted receipt starts an automation. A slip that takes parts does not: its move to Ready is unknown to the check. Nor does low stock.',
+      CO + 'workflows.ts',
+      'Workflow trigger machine has a transition no admitted writer performs.',
     ],
     [
       'calc',
       'together',
-      'Quantities convert between units before stock moves.',
+      'Quantities convert between units before stock moves. Limit: the lines of a receipt have no total.',
       T + 'entered-units-posting.test.ts',
       'posts them valued 10.00',
     ],
@@ -1325,10 +1325,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'time',
-      'silent',
-      'Clocked hours are not counted against planned hours; only a formula compares them.',
+      'refused',
+      'A type that counts lines, or whose lines are counted, can have no clock and no work log; and clocked hours are not counted against planned hours.',
       CM + 'progress.ts',
-      'Match one consuming link to a stored source quantity.',
+      'A capability writer of a progress record requires a posting seat',
     ],
     [
       'paper',
@@ -1346,7 +1346,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'calc',
       'silent',
-      'A formula cannot read what is left to count.',
+      'A formula cannot read what is left to count. A total can add the counting lines, drafts included.',
       APPLY + 'derived-value.ts',
       'Choose the records to total, or the time clocked on this record.',
     ],
@@ -1375,10 +1375,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
   raise: [
     [
       'price',
-      'refused',
-      'A record is billed by a button or by a price rule, never by both.',
-      CM + 'document-generation.ts',
-      'is billed by a rate plan already; bill it one way.',
+      'together',
+      'A button that bills lines or time works beside a price rule. Limit: nothing compares the two; the author and the approver are warned. Only a button that collects many records is refused there.',
+      CU + 'existing-record-cautions.ts',
+      'Check that it and the invoice do not charge for the same work.',
     ],
     [
       'owed',
@@ -1475,10 +1475,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'time',
-      'refused',
-      'Clocked time is billed by its own button, not by a price rule.',
-      CM + 'document-generation.ts',
-      'bill it one way.',
+      'together',
+      '“Bill time” works beside a price rule. Limit: a price rule does not read clocked time, and nothing compares the two; the author and the approver are warned.',
+      CU + 'existing-record-cautions.ts',
+      'Check that it and the invoice do not charge for the same work.',
     ],
     [
       'paper',
@@ -1496,7 +1496,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'calc',
       'silent',
-      'A price rule reads no formula except the quantity.',
+      'A price rule reads no formula except the quantity, and its record can have no total of its lines.',
       APPLY + 'billing-binding.ts',
       'Choose a required number field on ${billedLabel} for the quantity.',
     ],
@@ -1613,7 +1613,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'calc',
       'together',
-      'A posting rule reads stored, calculated amounts.',
+      'A posting rule reads stored, calculated amounts. Limit: never a total of lines; it posts the lines.',
       T + 'line-pricing-posting.test.ts',
       'priced lines post their discounted, half-even amounts',
     ],
@@ -1719,7 +1719,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'auto',
       'refused',
-      'A signature starts no automation.',
+      'A signature starts no automation. And where an automation listens to a move, the customer cannot be asked to make that move.',
       CO + 'documents.ts',
       'A signature slot cannot be used by a formula, rule, workflow, template or other field.',
     ],
@@ -1750,7 +1750,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'calc',
       'together',
-      'A condition reads a stored calculated field.',
+      'A condition reads a stored calculated field. Limit: not a total.',
       CM + 'workflow-condition.ts',
       'has no stored column of its own type on this record type',
     ],
@@ -1780,9 +1780,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'view',
       'together',
-      'Totals are columns, filters and cards.',
-      T + 'customization-governed-reads-today-card.test.ts',
-      'reads the exact sum',
+      'A stored formula is a column and stands in reports. Limit: a total of lines or linked records shows on the record page only: no column, filter, card or document has it.',
+      'apps/web/src/surface-composition.ts',
+      "read && read.queryType === 'get' ? (read.rollups ?? []) : []",
     ],
     [
       'role',
@@ -1849,7 +1849,6 @@ export const CAUSES = {
       'A record is moved through several doors, and only one runs every block',
     pairs: [
       'approval+step',
-      'approval+count',
       'step+count',
       'step+books',
       'step+paper',
@@ -1908,8 +1907,6 @@ export const CAUSES = {
       'count+raise',
       'count+price',
       'count+time',
-      'raise+price',
-      'price+time',
     ],
   },
   read: {
