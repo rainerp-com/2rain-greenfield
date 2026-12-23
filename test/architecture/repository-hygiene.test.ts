@@ -1249,6 +1249,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}architecture:$/mu);
   assert.match(workflow, /^ {2}performance:$/mu);
   assert.match(workflow, /^ {2}postgres:$/mu);
+  assert.match(workflow, /^ {2}postgres-b:$/mu);
   assert.match(workflow, /^ {2}postgres-composed:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-relation-install:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-advancement:$/mu);

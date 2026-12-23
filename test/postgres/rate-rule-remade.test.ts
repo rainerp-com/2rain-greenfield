@@ -1,4 +1,4 @@
-// postgres-suite: postgres-259 (estimate 190 s)
+// postgres-suite: postgres-258 (estimate 190 s)
 /**
  * RATE-START-1 (review B3), on PostgreSQL, through the Customize service a
  * person uses: a rule rolled back and made again under its own name, its time

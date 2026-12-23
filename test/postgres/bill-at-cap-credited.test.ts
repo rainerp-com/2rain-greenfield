@@ -296,7 +296,7 @@ test(
             assert.deepEqual(
               (await ready.standing(on)).map((l) => l.cents),
               ['100000'],
-              said,
+              'the press on one connection billed nothing: ' + said,
             );
           },
         );
