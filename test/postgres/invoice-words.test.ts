@@ -9,7 +9,8 @@
  *   Issue; the issued invoice and its PDF say the corrected words;
  * - an amount changed by hand is refused at Issue, in a sentence that names
  *   the line and the way out, and following it works;
- * - typed words survive a line drafted again for the same claim, and only then;
+ * - typed words survive a line drafted again while the button would still say
+ *   the same, and never stay beside other goods; a dropped text is quoted;
  * - a button drafted before words existed writes none, as before;
  * - a name the person pressing may not read is left out, and said;
  * - one person corrects words while another issues: never an issue of a line
@@ -59,6 +60,9 @@ const parent = physicalNameFor(
   'column',
   `${relation('invoice_lines_parent')}/target-record-id`,
 );
+
+const notKept = (...words: string[]) =>
+  `Words typed on the draft were not kept, because their lines were drafted anew from what is billed now: ${words.map((x) => `“${x}”`).join(', ')}. Read the new words, and type yours again if they still fit.`;
 
 async function openWorld(pool: Pool, app: App, database: string) {
   const world = worldOver(app.runtime, database);
@@ -133,6 +137,8 @@ async function openWorld(pool: Pool, app: App, database: string) {
     lines: readonly {
       product?: string;
       description?: string;
+      quantity?: string;
+      serial?: string;
       amount: string;
     }[],
     local = 'order',
@@ -344,10 +350,20 @@ test(
                 await p.goto(list('invoice'));
                 const name = `Acme · CAD 140.00 on ${w.day}`;
                 await o.open(name);
+                // The name stands in the field that names an invoice only.
+                assert.equal(
+                  (
+                    await pool.query<{ po: string | null }>(
+                      `SELECT ${column('invoice_customer_po')} AS po FROM ${table('invoice')} WHERE record_id=$1`,
+                      [o.record()],
+                    )
+                  ).rows[0]!.po,
+                  null,
+                );
                 const shown = (await o.table('Lines')).rows;
                 assert.deepEqual([...shown].sort(), [
-                  ['—', 'Blue chair (CH-1)', '40.00 CAD'],
-                  ['—', 'Oak table (TB-2)', '100.00 CAD'],
+                  ['—', 'Blue chair (CH-1)', '40.00 CAD', '—', '—'],
+                  ['—', 'Oak table (TB-2)', '100.00 CAD', '—', '—'],
                 ]);
                 const chair = shown.findIndex((row) => /chair/u.test(row[1]!));
                 const invoice = o.record();
@@ -370,8 +386,14 @@ test(
                 await o.press('Confirm Issue');
                 assert.match(await o.text(), /IN-?000001/u);
                 assert.deepEqual([...(await o.table('Lines')).rows].sort(), [
-                  ['—', 'Blue chair, delivered to the hall', '40.00 CAD'],
-                  ['—', 'Oak table (TB-2)', '100.00 CAD'],
+                  [
+                    '—',
+                    'Blue chair, delivered to the hall',
+                    '40.00 CAD',
+                    '—',
+                    '—',
+                  ],
+                  ['—', 'Oak table (TB-2)', '100.00 CAD', '—', '—'],
                 ]);
                 o.assertClean('while billing and issuing');
                 o.stop();
@@ -438,7 +460,7 @@ test(
               const refused = await w.issue(documentId, '130');
               assert.equal(
                 refused,
-                'openItem.lineSourceChanged · “Blue chair (CH-1)” was changed by hand after it was drafted (Amount). Only its words can be corrected here. Use “Bill lines” again to put back what is billed, then correct the words.',
+                'openItem.lineSourceChanged · “Blue chair (CH-1)” was changed by hand after it was drafted (Amount), and that is part of what it bills. Use “Bill lines” again to put back what is billed.',
               );
               const again = await w.press(order);
               assert.deepEqual(
@@ -454,7 +476,7 @@ test(
           );
 
           await t.test(
-            'typed words outlive a line drafted again for the same claim, and only then',
+            'typed words stay while the button would still say the same',
             async () => {
               const order = await w.order('Order 3', [
                 { product: w.chair, amount: '40' },
@@ -464,11 +486,12 @@ test(
               const [chair, oak] = await w.lines(documentId);
               await w.update('invoice_lines', chair!.id, {
                 item: 'Hall chair',
+                remark: 'Second floor',
               });
               await w.update('invoice_lines', oak!.id, { item: 'Hall table' });
               // The order's lines both move; only the table's amount does.
               await w.update('order_lines', order.lines[0]!, {
-                description: 'By the window',
+                site_note: 'By the window',
               });
               await w.update('order_lines', order.lines[1]!, { amount: '90' });
               assert.equal(
@@ -477,13 +500,11 @@ test(
               );
               const again = await w.press(order);
               assert.deepEqual([again.drafted, again.withdrawn], [2, 2]);
-              assert.deepEqual(again.notes, [
-                'The words typed on 1 line were not kept, because what the line bills changed. Check the words on the draft.',
-              ]);
               assert.deepEqual(await w.said(documentId), [
                 ['Hall chair', '40'],
                 ['Oak table (TB-2)', '90'],
               ]);
+              assert.deepEqual(again.notes, [notKept('Hall table')]);
               // Kept words are the new line's own: they may be corrected again.
               const [kept] = await w.lines(documentId);
               await w.update('invoice_lines', kept!.id, {
@@ -494,6 +515,80 @@ test(
                 ['Hall chair 2', '40'],
                 ['Oak table (TB-2)', '90'],
               ]);
+            },
+          );
+
+          await t.test(
+            'typed words never stay beside other goods at the same amount',
+            async () => {
+              const order = await w.order('Order 3b', [
+                { description: 'Oak door', amount: '40' },
+                { product: w.chair, amount: '50' },
+                { description: 'Shelf', quantity: '2', amount: '60' },
+                { description: 'Lamp', amount: '70' },
+              ]);
+              const { documentId } = await w.press(order);
+              const drafted = await w.lines(documentId);
+              const typed = [
+                'Oak door, left hinge',
+                'Hall chair',
+                'Two oak shelves',
+                'Lamp with a green shade',
+              ];
+              for (const [k, item] of typed.entries())
+                await w.update('invoice_lines', drafted[k]!.id, { item });
+              const [door, seat, shelf, lamp] = order.lines;
+              await w.update('order_lines', door!, {
+                description: 'Pine door',
+              });
+              // A link of an owner's own line table has no edit of its own here.
+              await pool.query(
+                `UPDATE ${table('order_lines')} SET ${physicalNameFor('column', `${relation('order_lines_product')}/target-record-id`)}=$2, revision=revision+1 WHERE record_id=$1`,
+                [seat, w.table1],
+              );
+              await w.update('order_lines', shelf!, { quantity: '4' });
+              await w.update('order_lines', lamp!, { site_note: 'Fragile' });
+              const again = await w.press(order);
+              assert.deepEqual(await w.said(documentId), [
+                ['Pine door', '40'],
+                ['Oak table (TB-2)', '50'],
+                ['Shelf', '60'],
+                ['Lamp with a green shade', '70'],
+              ]);
+              assert.equal(again.notes.length, 1);
+              for (const [k, words] of typed.entries())
+                assert.equal(again.notes[0]!.includes(`“${words}”`), k < 3);
+              assert.equal(await w.issue(documentId, '220'), 'succeeded');
+            },
+          );
+
+          await t.test(
+            'what the button copies is billed, not words; a text nothing copies stays free',
+            async () => {
+              const order = await w.order('Order 3c', [
+                { description: 'Pump', serial: 'SN-1', amount: '40' },
+              ]);
+              const { documentId } = await w.press(order);
+              const [line] = await w.lines(documentId);
+              await w.update('invoice_lines', line!.id, {
+                item: 'Pump, fitted',
+                remark: 'In the cellar',
+              });
+              await w.update('invoice_lines', line!.id, { serial: 'SN-2' });
+              assert.equal(
+                await w.issue(documentId, '40'),
+                'openItem.lineSourceChanged · “Pump, fitted” was changed by hand after it was drafted (Serial), and that is part of what it bills. Use “Bill lines” again to put back what is billed.',
+              );
+              const again = await w.press(order);
+              assert.deepEqual(again.notes, [
+                notKept('Pump, fitted', 'In the cellar'),
+              ]);
+              const [fresh] = await w.lines(documentId);
+              await w.update('invoice_lines', fresh!.id, {
+                item: 'Pump, fitted',
+                remark: 'In the cellar',
+              });
+              assert.equal(await w.issue(documentId, '40'), 'succeeded');
             },
           );
 
@@ -513,7 +608,7 @@ test(
               await w.update('invoice_lines', line!.id, { amount: '40' });
               assert.match(
                 await w.issue(documentId, '40'),
-                /^openItem\.lineSourceChanged · “Assembly on site” was changed by hand after it was drafted \(Amount\)\./u,
+                /^openItem\.lineSourceChanged · “Assembly on site” was changed by hand after it was drafted \(Amount\), and/u,
               );
               await w.press(order);
               // Its claim was touched, so the words typed on it are not kept.
@@ -535,7 +630,7 @@ test(
                 [w.scope[0], line!.id],
               );
               const about =
-                'was changed by hand after it was drafted. Only its words can be corrected here. Use “Bill lines” again to put back what is billed, then correct the words.';
+                'was changed by hand after it was drafted, and that is part of what it bills. Use “Bill lines” again to put back what is billed.';
               assert.equal(
                 await w.issue(documentId, '40'),
                 `openItem.lineSourceChanged · “Hall chair” ${about}`,
@@ -679,6 +774,7 @@ test(
                   { client: w.client },
                 )
               ).recordId;
+              let told: string[] = [];
               const collect = async () =>
                 w.world
                   .invoke('custom_invoice_collect_generate', {
@@ -686,8 +782,14 @@ test(
                     expectedRevision: await w.revisionOf('invoice', invoice),
                   })
                   .then(
-                    (result) =>
-                      (result.capabilityResult as { drafted: number }).drafted,
+                    (result) => {
+                      const said = result.capabilityResult as unknown as {
+                        drafted: number;
+                        notes: string[];
+                      };
+                      told = said.notes;
+                      return said.drafted;
+                    },
                     (error: unknown) => (error as Error).message,
                   );
               assert.equal(await collect(), 1);
@@ -704,10 +806,24 @@ test(
               await w.update('invoice_lines', line!.id, { amount: '80' });
               assert.match(
                 await w.issue(invoice, '80'),
-                /“Repair at the hall” was changed by hand after it was drafted \(Amount\)\. .* Use “Collect visits” again/u,
+                /“Repair at the hall” was changed by hand after it was drafted \(Amount\), .* Use “Collect visits” again/u,
               );
               assert.equal(await collect(), 1);
               assert.deepEqual(await w.said(invoice), [['Visit 1', '90']]);
+              // Another name, or other hours at the same amount: fresh words.
+              for (const [patch, says] of [
+                [{ name: 'Visit 2' }, 'Visit 2'],
+                [{ hours: '3', rate: '30' }, 'Visit 2'],
+              ] as const) {
+                const [old] = await w.lines(invoice);
+                await w.update('invoice_lines', old!.id, {
+                  item: 'Repair at the hall',
+                });
+                await w.update('visit', visit.recordId, patch);
+                assert.equal(await collect(), 1);
+                assert.deepEqual(await w.said(invoice), [[says, '90']]);
+                assert.deepEqual(told, [notKept('Repair at the hall')]);
+              }
               const [fresh] = await w.lines(invoice);
               await w.update('invoice_lines', fresh!.id, {
                 item: 'Repair at the hall',
@@ -805,9 +921,10 @@ test(
               }
               const again = await w.press(open);
               assert.equal(again.documentId, draft);
+              assert.deepEqual(again.notes, [notKept('Typed')]);
               assert.deepEqual(await w.said(draft), [
                 ['Blue chair (CH-1)', '40'],
-                ['Typed', '100'],
+                ['Oak table (TB-2)', '100'],
               ]);
               assert.deepEqual(await w.said(issued), [[null, '40']]);
               assert.equal(await w.issue(draft, '140'), 'succeeded');

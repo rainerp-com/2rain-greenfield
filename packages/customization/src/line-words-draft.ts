@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   bindOpenItems,
   docgenLineNumberFieldId,
+  draftNameField,
+  draftNameSentence,
   documentGenerationsOf,
   isOpenItemIssue,
   normalizeApplicationPackage,
@@ -47,6 +49,8 @@ export interface LineWordsOffer {
     readonly code?: string;
   }[];
   readonly suggested: LineWords;
+  /** What a new draft is called, for a button that makes one. */
+  readonly drafts?: string;
 }
 
 const sameName = (a: string, b: string) => {
@@ -71,6 +75,8 @@ export function lineWordsOffer(
     readonly lineEntityId: string;
     /** Fields the button fills already: amount, role, tax code, copies. */
     readonly taken: readonly (string | undefined)[];
+    /** The document a press makes; absent when it adds to one (Collect). */
+    readonly makes?: string;
   },
 ): LineWordsOffer | undefined {
   if (def.languageVersion !== 'v6') return undefined;
@@ -136,9 +142,13 @@ export function lineWordsOffer(
     ];
   });
   if (!into.length || (!own.length && !links.length)) return undefined;
+  // Two texts named alike belong together, when one of them is the first text
+  // of its line: two serial numbers named alike say nothing of what is billed.
   const pair = into.flatMap((to) =>
     own
-      .filter((f) => sameName(f.label, to.label))
+      .filter(
+        (f) => sameName(f.label, to.label) && (to === into[0] || f === own[0]),
+      )
       .map((from) => ({ from, to })),
   )[0];
   const link = links.find((l) => l.required) ?? links[0];
@@ -154,6 +164,12 @@ export function lineWordsOffer(
       name,
       ...(code && { code }),
     })),
+    ...(document.makes !== undefined && {
+      drafts: draftNameSentence(
+        draftNameField(def, document.makes),
+        def.entities.find((e) => e.entityId === document.makes)?.label ?? '',
+      ),
+    }),
     suggested: {
       into: (pair?.to ?? into[0]!).fieldId,
       ...(text && { own: text.fieldId }),
@@ -214,7 +230,7 @@ export function lineWordsSentence(
         ]
       : []),
   ].join(', or, ');
-  return `Each line says what is billed in ${label(offer?.into, words.into)}: ${from}.`;
+  return `Each line says what is billed in ${label(offer?.into, words.into)}: ${from}.${offer?.drafts ? ` ${offer.drafts}` : ''}`;
 }
 
 /** A live button whose words the owner can add, change or take off. */
@@ -264,6 +280,7 @@ export function wordedButtons(source: unknown): WordedButton[] {
           tax?.lineTaxCodeFieldId,
           ...copy.map((m) => m.to),
         ],
+        ...(target.kind === 'bill' && { makes: target.documentEntityId }),
       });
     const row = (
       billed: string,

@@ -74,6 +74,7 @@ import {
 } from './open-item-capability-executor.js';
 import {
   droppedWordsNote,
+  numberFields,
   readableWords,
   wordlessNote,
   wordsOfRows,
@@ -141,6 +142,15 @@ interface Candidate {
   readonly name: string | null;
   readonly cells: Record<string, string | null>;
 }
+
+/** What a collected record bills beside its amount: its numbers and times. */
+const billedNumbers = ({ src, entity }: Candidate): readonly string[] => [
+  ...numberFields(entity),
+  src.earnedFieldId,
+  ...(src.quantity.kind === 'duration'
+    ? [src.quantity.startFieldId, src.quantity.endFieldId]
+    : []),
+];
 
 type LineState = NonNullable<
   ReturnType<Awaited<ReturnType<typeof suppliedLineStates>>['get']>
@@ -402,7 +412,7 @@ export async function executeCollect(
     r.view,
     ctx.queryGateway,
     company,
-    told,
+    [...told, item.lines!.entityId],
   );
   const lineType = entityOf(item.lines!.entityId);
   const requiredOnLine = (fieldId: string) =>
@@ -1043,12 +1053,15 @@ export async function executeCollect(
                 : []),
             ],
           }),
-          ...(row && {
-            replaces: {
-              lineId: row.line_id,
-              claimed: Number(row.line_revision),
+          replaces: row && {
+            lineId: row.line_id,
+            bills: {
+              entityId: c.entity.entityId,
+              recordId: c.recordId,
+              revision: Number(c.revision),
+              fieldIds: billedNumbers(c),
             },
-          }),
+          },
           candidate: c,
           earned: c.cells.earned!,
           digest: lineDigest(c),
@@ -1106,26 +1119,35 @@ export async function executeCollect(
       }
       const batches = [...groups.values()];
       if (!batches.length) batches.push([]);
-      let wordsDropped = 0;
+      const dropped: string[] = [];
+      const claims = suppliedClaims(r.view, open);
+      // Each call takes off the lines its own ones stand for; the first, the
+      // rest too.
+      const replacing = batches.map((batch) =>
+        batch.flatMap((line) => line.replaces?.lineId ?? []),
+      );
       for (const [k, batch] of batches.entries())
-        wordsDropped += (
-          await writeSuppliedDraft(client, {
-            storage,
-            issue,
-            ...tenantScope,
-            company,
-            counterpartyId: party,
-            currency,
-            documentId: batch.length ? invoiceId : undefined,
-            lines: batch,
-            withdraw: k === 0 ? withdraw : [],
-            view: r.view,
-          })
-        ).wordsDropped;
-      if (wordsDropped) {
-        const text = droppedWordsNote(wordsDropped);
-        notes.push({ text, plain: text, about: [] });
-      }
+        dropped.push(
+          ...(
+            await writeSuppliedDraft(client, {
+              storage,
+              issue,
+              ...tenantScope,
+              company,
+              counterpartyId: party,
+              currency,
+              documentId: batch.length ? invoiceId : undefined,
+              lines: batch,
+              withdraw: withdraw.filter((id) =>
+                k === 0
+                  ? !replacing.slice(1).some((ids) => ids.includes(id))
+                  : replacing[k]!.includes(id),
+              ),
+              claims,
+            })
+          ).wordsDropped,
+        );
+      notes.push(...droppedWordsNote(dropped, lineType.entityId));
       // 5. Each collected record, then the invoice, FOR SHARE at what was read.
       await withModuleRuntimeRole(client, async () => {
         for (const plan of plans) {

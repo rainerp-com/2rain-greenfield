@@ -272,6 +272,12 @@ export interface DocumentGenerationBillTarget {
   readonly fenceFieldIds?: readonly string[] | undefined;
   /** N5: the states a drafted line stays issuable in (default: the gate). */
   readonly holdStateIds?: readonly string[] | undefined;
+  /**
+   * INVOICE-WORDS-1: the field a new draft is named in. Never authored: the
+   * compiler writes it from the design (`draftNameField`) for a button that
+   * writes words, so what the approver read is what the press does.
+   */
+  readonly draftNameFieldId?: string | undefined;
 }
 
 export interface DocumentGenerationCreateTarget {
@@ -475,6 +481,8 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         ]),
         fenceFieldIds: z.array(canonicalId).min(1).max(4).optional(),
         holdStateIds: z.array(canonicalId).min(1).max(12).optional(),
+        // Written by the compiler; an authored one is refused (`billProblem`).
+        draftNameFieldId: canonicalId.optional(),
       }),
       z.strictObject({
         kind: z.literal('collect'),

@@ -6,12 +6,16 @@ import type {
   DocumentGenerationLineWords,
 } from '../../canonical-model/src/document-generation.js';
 import {
+  copiedLineFieldIds,
   cutAtWord,
   lineWords,
   wordFieldIds,
   wordsReads,
 } from '../../canonical-model/src/line-words.js';
-import { readableRecordTypes } from '../../runtime/src/press-notes.js';
+import {
+  readableRecordTypes,
+  type PressSentence,
+} from '../../runtime/src/press-notes.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
@@ -114,7 +118,9 @@ export async function editsSinceClaim(
   }>(
     `SELECT d.record_id, d.revision::text,
             array(SELECT c->>'fieldId' FROM jsonb_array_elements(d.changes) c
-                   WHERE c->'oldState' IS DISTINCT FROM c->'newState'
+                   WHERE (c->'oldState' IS DISTINCT FROM c->'newState'
+                          -- A value kept out of the history compares with nothing.
+                          OR c#>>'{oldState,state}' NOT IN ('VALUE','CLEARED','ABSENT'))
                      AND CASE WHEN c->>'fieldId' <> ALL($5::text[])
                                AND c#>>'{oldState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
                                AND c#>>'{newState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
@@ -167,6 +173,124 @@ export async function editsSinceClaim(
     }),
   );
 }
+
+/**
+ * The lines on which the button would write another text now than it wrote
+ * when it drafted them, among the fields a person typed over. What it wrote
+ * is the first earlier value the line's own history keeps since the claim;
+ * the database compares, so no value comes back.
+ */
+export async function saysAnother(
+  client: PoolClient,
+  scope: {
+    readonly line: Entity;
+    readonly tenantId: string;
+    readonly environmentId: string;
+  },
+  asked: readonly {
+    readonly lineId: string;
+    readonly claimed: number;
+    readonly fieldId: string;
+    readonly now: string | null;
+  }[],
+): Promise<Set<string>> {
+  if (!asked.length) return new Set();
+  const { rows } = await client.query<{ line_id: string }>(
+    `SELECT DISTINCT a.line_id
+       FROM jsonb_to_recordset($4::jsonb) AS a(line_id text, claimed bigint, field text, now text)
+       LEFT JOIN LATERAL (
+         SELECT c->'oldState' AS was
+           FROM platform.trust_business_change_documents d, jsonb_array_elements(d.changes) c
+          WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3
+            AND d.record_id=a.line_id AND d.revision>a.claimed
+            AND d.invocation_outcome='SUCCEEDED' AND c->>'fieldId'=a.field
+          ORDER BY d.revision LIMIT 1) first ON true
+      WHERE coalesce(first.was->>'state','') NOT IN ('VALUE','CLEARED')
+         OR coalesce(first.was->>'value','') <> coalesce(a.now,'')`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      scope.line.entityId,
+      JSON.stringify(
+        asked.map((one) => ({
+          line_id: one.lineId,
+          claimed: one.claimed,
+          field: auditFieldId(one.fieldId),
+          now: one.now,
+        })),
+      ),
+    ],
+  );
+  return new Set(rows.map((row) => row.line_id));
+}
+
+/**
+ * Whether one of `fieldIds` (a quantity, a price) of the billed record moved
+ * since the revision it was billed at. A revision its history does not tell
+ * of counts as moved: typed words are then quoted, not kept on a guess.
+ */
+export async function numbersMoved(
+  client: PoolClient,
+  scope: {
+    readonly entity: Entity;
+    readonly tenantId: string;
+    readonly environmentId: string;
+  },
+  asked: {
+    readonly recordId: string;
+    readonly claimed: number | undefined;
+    readonly current: number;
+    readonly fieldIds: readonly string[];
+  },
+): Promise<boolean> {
+  if (asked.claimed === undefined) return true;
+  if (asked.claimed === asked.current) return false;
+  const { rows } = await client.query<{ told: string; moved: boolean }>(
+    `SELECT count(DISTINCT d.revision)::text AS told,
+            coalesce(bool_or(EXISTS (
+              SELECT 1 FROM jsonb_array_elements(d.changes) c
+               WHERE c->>'fieldId' = ANY($7::text[])
+                 AND (c#>>'{oldState,state}' NOT IN ('VALUE','CLEARED','ABSENT')
+                      OR (c->'oldState' IS DISTINCT FROM c->'newState'
+                          AND CASE WHEN c#>>'{oldState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
+                                    AND c#>>'{newState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
+                                   THEN (c#>>'{oldState,value}')::numeric <> (c#>>'{newState,value}')::numeric
+                                   ELSE true END)))), false) AS moved
+       FROM platform.trust_business_change_documents d
+      WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3 AND d.record_id=$4
+        AND d.revision>$5 AND d.revision<=$6 AND d.invocation_outcome='SUCCEEDED'`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      scope.entity.entityId,
+      asked.recordId,
+      asked.claimed,
+      asked.current,
+      asked.fieldIds.map(auditFieldId),
+    ],
+  );
+  const { told, moved } = rows[0]!;
+  return moved || Number(told) !== asked.current - asked.claimed;
+}
+
+/** The numbers of a billed line that its bill stands on: all but its place. */
+export const numberFields = (
+  entity: Entity,
+  lineNumberFieldId?: string,
+): readonly string[] =>
+  entity.columns
+    .filter(
+      (c) =>
+        NUMBER_KINDS.has(c.fieldContract.fieldKind) &&
+        c.canonicalFieldId !== lineNumberFieldId,
+    )
+    .map((c) => c.canonicalFieldId);
+const NUMBER_KINDS = new Set<string>([
+  'exactDecimalFieldType',
+  'integerFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
+]);
 
 /** How many characters a text field of a line holds. */
 export function textLength(entity: Entity, fieldId: string): number {
@@ -319,12 +443,14 @@ export async function readableParty(
  * they have a number: the customer, what was drafted and the day. It states
  * the moment of drafting, so it stays true when the lines change later. It
  * never names the record that is billed: a person who reads invoices may not
- * be allowed to read that. Null when the document has no free text field.
+ * be allowed to read that. It is written into `nameFieldId`, the one field
+ * the release says names the document (`draftNameField`), and into no other;
+ * null when there is none.
  */
 export async function draftName(
   client: PoolClient,
   asked: {
-    readonly view: Pick<RequestRuntimeView, 'projections'>;
+    readonly nameFieldId: string | undefined;
     readonly tenantId: string;
     readonly environmentId: string;
     readonly document: Entity;
@@ -340,10 +466,7 @@ export async function draftName(
   },
 ): Promise<{ readonly fieldId: string; readonly value: string } | null> {
   const { document, party } = asked;
-  const words = lineWordFields(asked.view, document);
-  const title = document.columns.find((c) =>
-    words.has(c.canonicalFieldId),
-  )?.canonicalFieldId;
+  const title = asked.nameFieldId;
   if (title === undefined) return null;
   const customer = nameField(party);
   const column = party.columns.find((c) => c.canonicalFieldId === customer);
@@ -389,9 +512,34 @@ export function wordlessNote(
   return `${lines === 1 ? '1 line does' : `${String(lines)} lines do`} not say what is billed, because ${kept ? 'you may not read the name' : 'no name was found'}. Type the words on the draft before you issue it.`;
 }
 
-/** What a press says when typed words could not go onto the new line. */
-export const droppedWordsNote = (lines: number): string =>
-  `The words typed on ${lines === 1 ? '1 line were' : `${String(lines)} lines were`} not kept, because what the line bills changed. Check the words on the draft.`;
+/**
+ * What a press says when typed words could not go onto the new line: which,
+ * for a person who may read the lines of the document (`line`), so that a
+ * correction can be typed again.
+ */
+export function droppedWordsNote(
+  dropped: readonly string[],
+  line: string,
+): PressSentence[] {
+  if (!dropped.length) return [];
+  const say = (which: string) =>
+    `Words typed on the draft were not kept, because their lines were drafted anew from what is billed now${which}. Read the new words, and type yours again if they still fit.`;
+  const shown = dropped
+    .slice(0, QUOTED)
+    .map(
+      (text) => `“${cutAtWord(text.replace(/\s+/gu, ' '), QUOTED_CHARACTERS)}”`,
+    );
+  const more = dropped.length - shown.length;
+  return [
+    {
+      text: say(
+        `: ${shown.join(', ')}${more ? ` and ${String(more)} more` : ''}`,
+      ),
+      plain: say(''),
+      about: [line],
+    },
+  ];
+}
 
 /** Why the issue fence refuses a supplied line. */
 export type SuppliedLineProblem =
@@ -406,6 +554,8 @@ export type SuppliedLineProblem =
 
 const REFUSED = 'openItem.lineSourceChanged';
 const NAME_CHARACTERS = 60;
+const QUOTED = 10;
+const QUOTED_CHARACTERS = 120;
 
 /** The first words on each line, to name it in a sentence. */
 export async function namesOfLines(
@@ -421,9 +571,16 @@ export async function namesOfLines(
   lineIds: readonly string[],
 ): Promise<ReadonlyMap<string, string>> {
   const words = lineWordFields(request.view, line);
-  const columns = line.columns
-    .filter((c) => words.has(c.canonicalFieldId))
-    .map((c) => `nullif(btrim(${identifier(c.physicalName)}::text), '')`);
+  // A line whose button only copies text is called by that text.
+  const copied = copiedLineFieldIds(request.view.projections.surface.payload);
+  const columns = [
+    ...line.columns.filter((c) => words.has(c.canonicalFieldId)),
+    ...line.columns.filter(
+      (c) =>
+        c.fieldContract.fieldKind === 'textFieldType' &&
+        copied.has(c.canonicalFieldId),
+    ),
+  ].map((c) => `nullif(btrim(${identifier(c.physicalName)}::text), '')`);
   if (!columns.length || !lineIds.length) return new Map();
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{ record_id: string; name: string | null }>(
@@ -522,7 +679,7 @@ export function suppliedLineRefusal(asked: {
         const fields = why.fields.map((id) =>
           fieldLabel(view.projections.surface.payload, id),
         );
-        return `${line} was changed by hand after it was drafted${fields.length ? ` (${fields.slice(0, 5).join(', ')})` : ''}. Only its words can be corrected here. Use ${button} again to put back what is billed, then correct the words.`;
+        return `${line} was changed by hand after it was drafted${fields.length ? ` (${fields.slice(0, 5).join(', ')})` : ''}, and that is part of what it bills. Use ${button} again to put back what is billed.`;
       }
       case 'removed':
         return `A billed line was taken off this invoice by hand, so what it bills would be lost. Use ${button} again: it drafts the line once more, or leaves it out when there is nothing left to bill.`;

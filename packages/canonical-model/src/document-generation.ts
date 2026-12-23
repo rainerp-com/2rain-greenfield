@@ -1248,6 +1248,8 @@ function billProblem(
     if (!fieldOn(source.entityId, fieldId) && !linkOn(source.entityId, fieldId))
       return `Choose fields of ${source.label} itself to hold a billed line.`;
   // N5: hold states.
+  if (bill.draftNameFieldId !== undefined)
+    return 'The name of a new draft is worked out from the design, never chosen.';
   if (bill.holdStateIds) {
     const states = statesOf(def, source.entityId);
     if (bill.holdStateIds.some((s) => !states.has(s)))

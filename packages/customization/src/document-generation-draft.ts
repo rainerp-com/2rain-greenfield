@@ -939,6 +939,7 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
               ...copy.map((m) => m.to),
               ...discounts.map((d) => d.into),
             ],
+            makes: invoice.entityId,
           },
         );
         for (const customer of customers) {

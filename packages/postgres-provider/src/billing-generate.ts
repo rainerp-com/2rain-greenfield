@@ -30,6 +30,14 @@ import {
   runDays,
   type BillingCover,
 } from '../../canonical-model/src/billing-cover.js';
+import {
+  readableRecordTypes,
+  readablePressNotes,
+  sayFor,
+  storedPressNotes,
+} from '../../runtime/src/press-notes.js';
+import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import { droppedWordsNote } from './supplied-line-words.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
@@ -67,6 +75,7 @@ import {
   recordSuppliedLines,
   suppliedLineStates,
   writeSuppliedDraft,
+  type ReplacedLine,
   type SuppliedClaims,
   type OpenItemIssueBinding,
 } from './open-item-capability-executor.js';
@@ -143,7 +152,12 @@ const claimsOf = (
   lines: readonly { readonly lineId: string; readonly lineRevision: number }[],
 ): SuppliedClaims => ({
   view,
-  at: new Map(lines.map((line) => [line.lineId, Number(line.lineRevision)])),
+  at: new Map(
+    lines.map((line) => [
+      line.lineId,
+      { revision: Number(line.lineRevision), sources: new Map() },
+    ]),
+  ),
 });
 
 /** A charge of the record, as stored, under the plan that drafted it. */
@@ -922,7 +936,8 @@ const replacedCharge = (
   },
   withdrawn: readonly string[],
   stored: StoredCoverage['lines'],
-) => {
+  quantity: string | undefined,
+): ReplacedLine | undefined => {
   const was = stored.filter(
     (x) =>
       withdrawn.includes(x.lineId) &&
@@ -932,7 +947,10 @@ const replacedCharge = (
       Date.parse(x.periodEnd) === Date.parse(line.periodEnd),
   );
   return was.length === 1
-    ? { lineId: was[0]!.lineId, claimed: Number(was[0]!.lineRevision) }
+    ? {
+        lineId: was[0]!.lineId,
+        bills: was[0]!.fence.quantity === quantity ? 'same' : 'another',
+      }
     : undefined;
 };
 const reasonKey = (line: {
@@ -1208,6 +1226,13 @@ function generateExecutor(
         tenantId: r.context.tenantId,
         environmentId: r.context.environmentId,
       };
+      // INVOICE-WORDS-1: asked before the transaction opens, as Bill does.
+      const linesReadable = await readableRecordTypes(
+        r.view,
+        ctx.queryGateway,
+        company,
+        [issued.item.lines!.entityId],
+      );
       const mutation = new PostgresTrustService(
         ctx.pool,
       ).executeIdempotentAcceptedMutation(
@@ -1354,6 +1379,7 @@ function generateExecutor(
           if (previews.has(r)) throw new ChargesPreviewed(charges);
           const status = drafting.length ? 'draft' : 'nothingDue';
           let documentId: string | null = null;
+          let dropped: readonly string[] = [];
           let afterReceipt;
           if (drafting.length) {
             // Fix 4: only a live draft of the same counterparty, currency and
@@ -1422,7 +1448,15 @@ function generateExecutor(
               ),
             ];
             const supplied = supplies.flatMap(
-              ({ plan, classify, lines, reasons, set, storedLines }) =>
+              ({
+                plan,
+                classify,
+                lines,
+                reasons,
+                set,
+                storedLines,
+                quantity,
+              }) =>
                 lines.map((line) => {
                   const { roleId, taxCode } = classify(line.componentId);
                   // A blank stored code is refused by name, nothing drafted.
@@ -1431,7 +1465,12 @@ function generateExecutor(
                   return {
                     lineId: line.lineId,
                     cents: line.cents,
-                    replaces: replacedCharge(line, set.withdraw, storedLines),
+                    replaces: replacedCharge(
+                      line,
+                      set.withdraw,
+                      storedLines,
+                      quantity,
+                    ),
                     ...(roleId !== undefined && { roleId }),
                     ...(taxCode !== undefined && { taxCode }),
                     ...(wordsFields.length && {
@@ -1461,8 +1500,12 @@ function generateExecutor(
               }),
               lines: supplied,
               withdraw,
-              view: r.view,
+              claims: claimsOf(
+                r.view,
+                supplies.flatMap(({ storedLines }) => storedLines),
+              ),
             });
+            dropped = written.wordsDropped;
             documentId = written.documentId;
             // The sources, after the draft header (the document core's lock
             // order: header, sources, then service-use cursors).
@@ -1601,7 +1644,18 @@ function generateExecutor(
             }),
           };
           return {
-            mutationResult: { recordId, status, documentId },
+            mutationResult: {
+              recordId,
+              status,
+              documentId,
+              ...(dropped.length &&
+                storedPressNotes(
+                  sayFor(
+                    droppedWordsNote(dropped, issued.item.lines!.entityId),
+                    linesReadable,
+                  ),
+                )),
+            },
             ...(afterReceipt && { afterReceipt }),
             command: {
               actionId: r.definition.operationId,
@@ -1672,6 +1726,15 @@ function generateExecutor(
         operationId: r.definition.operationId,
         outcome: 'succeeded',
         readBack,
+        // Only a press that has something to say carries a result.
+        ...(trust.mutationResult.notes && {
+          capabilityResult: (await readablePressNotes(
+            r.view,
+            ctx.queryGateway,
+            company,
+            trust.mutationResult as unknown as ImmutableJsonValue,
+          ))!,
+        }),
         trust: {
           changeDocumentId: trust.changeDocumentId,
           domainEventId: trust.domainEventId,

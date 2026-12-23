@@ -1,4 +1,5 @@
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
+import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   BOOKING_LIVE_SURFACE_READER,
   BOOKING_TASK_SURFACE_READER,
@@ -1141,7 +1142,10 @@ export function lowerBaseProjectionPayloads(
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      documentGenerations: generations,
+      documentGenerations: namedDrafts(
+        verificationPackageRevision,
+        generations,
+      ),
     };
     surface.requiredRuntimeCapability = {
       ...surface.requiredRuntimeCapability,

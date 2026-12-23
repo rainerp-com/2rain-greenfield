@@ -58,6 +58,7 @@ import {
   suppliedClaims,
   suppliedLineStates,
   writeSuppliedDraft,
+  type ReplacedLine,
   type SuppliedHeaderCell,
   type SuppliedHold,
   type SuppliedLine,
@@ -65,6 +66,7 @@ import {
 import {
   draftName,
   droppedWordsNote,
+  numberFields,
   readableParty,
   readableWords,
   wordlessNote,
@@ -363,6 +365,14 @@ export async function executeBill(
       (c) =>
         c.canonicalFieldId === (bill.earned as { fieldId: string }).fieldId,
     );
+  // INVOICE-WORDS-1: what a line bills beside its amount: its numbers (a
+  // quantity, a price) and the day it was earned.
+  const billedNumbers = [
+    ...numberFields(lineEntity, docgenLineNumberFieldId(lineEntity.entityId)),
+    ...(bill.earned.kind === 'field' && !earnedOnHeader
+      ? [bill.earned.fieldId]
+      : []),
+  ];
   const holdStates = bill.holdStateIds ?? generation.gateStateIds;
   const digest = billDeclarationDigest(bill);
   const scope = [r.context.tenantId, r.context.environmentId] as const;
@@ -457,11 +467,12 @@ export async function executeBill(
   // Who may read what the sentences below tell about, asked before the press
   // opens its transaction (a press never holds two connections).
   const told = [source.entityId, lineEntity.entityId];
+  const invoiceLine = item.lines!.entityId;
   const readable = await readableRecordTypes(
     r.view,
     ctx.queryGateway,
     company,
-    told,
+    [...told, invoiceLine],
   );
   const partyTypeOf = storage.entities.find(
     (e) =>
@@ -789,12 +800,20 @@ export async function executeBill(
         else covered.add(lineId);
       }
       /** INVOICE-WORDS-1: the row a re-drafted line stands for. */
-      const replaced = (lineId: string) => {
-        const row = supplied.find(
-          (x) => x.line_id === stale.get(lineId)?.rowId,
-        );
+      const replaced = (
+        line: (typeof read.lines)[number],
+      ): ReplacedLine | undefined => {
+        const row = stale.get(line.record_id);
         return (
-          row && { lineId: row.line_id, claimed: Number(row.line_revision) }
+          row && {
+            lineId: row.rowId,
+            bills: {
+              entityId: lineEntity.entityId,
+              recordId: line.record_id,
+              revision: Number(line.revision),
+              fieldIds: billedNumbers,
+            },
+          }
         );
       };
       // 3. What to draft: every live line with no live row (new or stale).
@@ -997,7 +1016,7 @@ export async function executeBill(
             ...(roleId !== undefined && { roleId }),
             ...(taxCode !== undefined && { taxCode }),
             ...(copied.length && { cells: copied }),
-            replaces: replaced(line.record_id),
+            replaces: replaced(line),
             sourceLine: line.record_id,
             sourceRevision: Number(line.revision),
             earned: earned ?? undefined,
@@ -1086,6 +1105,7 @@ export async function executeBill(
             issue,
             ...tenantScope,
             company,
+            view: r.view,
             prefix: ['$time', generation.sourceEntityId],
             recordId: sourceId,
             counterpartyId: party ?? '',
@@ -1102,14 +1122,14 @@ export async function executeBill(
         documentId,
         lines,
         withdraw,
-        view: r.view,
+        claims: suppliedClaims(r.view, supplied),
         // A button whose owner chose words also names the draft it makes.
         ...(bill.lines.words &&
           lines.length &&
           partyTypeOf &&
           documentId === undefined && {
             name: await draftName(client, {
-              view: r.view,
+              nameFieldId: bill.draftNameFieldId,
               ...tenantScope,
               document: entityOf(item.entityId),
               party: partyTypeOf,
@@ -1122,10 +1142,7 @@ export async function executeBill(
             }),
           }),
       });
-      if (written.wordsDropped) {
-        const text = droppedWordsNote(written.wordsDropped);
-        notes.push(ofRecord(text, text));
-      }
+      notes.push(...droppedWordsNote(written.wordsDropped, invoiceLine));
       // W1: the source lines, then the header, FOR SHARE at what was read.
       await withModuleRuntimeRole(client, async () => {
         const ids = read.lines.map((l) => l.record_id);

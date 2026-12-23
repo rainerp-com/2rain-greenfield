@@ -1,3 +1,5 @@
+import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import { documentGenerationsOf } from './document-generation.js';
 import type {
   DocumentGenerationDeclaration,
   DocumentGenerationLineWords,
@@ -33,9 +35,11 @@ const SHOWN_OR_TYPED: Readonly<Record<keyof ReleasePayloads, RegExp>> = {
   query:
     /^(?:queries\.(?:selections|resolveMatchKeys)\.fieldId|customerLinks\.purpose\.disclosedFieldIds)$/u,
   // The pages themselves, and the buttons and rate plans that write words
-  // into it or take their own words from it.
+  // into it or take their own words from it. A value a button COPIES there (a
+  // unit, a serial number, an order number) is part of what it bills, so it
+  // is not on this list.
   surface:
-    /^(?:surfaces\..+|customerLinks\.purpose\.disclosedFieldIds|billingPlans\.bindings\.drafts\.wordsFieldId|documentGenerations\.target\.lines\.(?:copy\.to|map\.to|describeFieldId)|documentGenerations\.target\.(?:lines|sources)\.words\.(?:toFieldId|ownFieldId|link\.nameFieldId|link\.codeFieldId)|documentGenerations\.target\.sources\.copy\.to)$/u,
+    /^(?:surfaces\..+|customerLinks\.purpose\.disclosedFieldIds|billingPlans\.bindings\.drafts\.wordsFieldId|documentGenerations\.target\.lines\.describeFieldId|documentGenerations\.target\.(?:lines|sources)\.words\.(?:toFieldId|ownFieldId|link\.nameFieldId|link\.codeFieldId))$/u,
   // A check reads it: never words.
   formulaRule: /^$/u,
 };
@@ -89,6 +93,24 @@ export function wordFieldIds(
       read,
     );
   return new Set([...candidates].filter((id) => !read.has(id)));
+}
+
+/** The fields that a button of this release copies a value into, line by line. */
+export function copiedLineFieldIds(surface: unknown): ReadonlySet<string> {
+  const { documentGenerations = [] } = surface as {
+    documentGenerations?: readonly DocumentGenerationDeclaration[];
+  };
+  return new Set(
+    documentGenerations.flatMap(({ target }) =>
+      target.kind === 'collect'
+        ? target.sources.flatMap((source) =>
+            (source.copy ?? []).map((m) => m.to),
+          )
+        : target.kind === 'bill' && target.lines.kind === 'relation'
+          ? (target.lines.copy ?? []).map((m) => m.to)
+          : [],
+    ),
+  );
 }
 
 /** The longest words one line carries, whatever its field could hold. */
@@ -157,3 +179,84 @@ export const wordsReads = (words: DocumentGenerationLineWords) => ({
     (id): id is string => id !== undefined,
   ),
 });
+
+/** Why a new draft gets no name, or the field that names it. */
+export type DraftName =
+  | { readonly fieldId: string; readonly label: string }
+  | { readonly why: 'unnamed' }
+  | { readonly why: 'filled'; readonly label: string; readonly by: string };
+
+/**
+ * The one field a new draft of `documentEntityId` is named in: the field that
+ * names the type on every page (the first key it is looked up by), when that
+ * is a free text a person may type and no button fills it. Never another
+ * field: the next text may be the customer's own order number.
+ */
+export function draftNameField(
+  def: VersionedNormalizedApplicationPackage,
+  documentEntityId: string,
+): DraftName {
+  const v6 = def as VersionedNormalizedApplicationPackage & {
+    logicalFields?: readonly { fieldId: string; logicalType: string }[];
+    derivedDecimals?: readonly { fieldId: string }[];
+  };
+  const active = (x: { readonly lifecycle?: string }) =>
+    x.lifecycle !== 'retired';
+  const resolve = def.queries.find(
+    (q) =>
+      active(q) &&
+      q.queryType === 'resolve' &&
+      q.sourceEntity.targetId === documentEntityId,
+  );
+  const naming = [...(resolve?.resolveMatchKeys ?? [])].sort(
+    (a, b) => a.orderKey - b.orderKey,
+  )[0]?.field.targetId;
+  const field = def.fields.find((f) => f.fieldId === naming);
+  if (
+    !field ||
+    !active(field) ||
+    field.fieldType.kind !== 'textFieldType' ||
+    (field as { numbering?: unknown }).numbering !== undefined ||
+    // A code (a currency, a time zone) is stored as text and names nothing.
+    (v6.logicalFields ?? []).some(
+      (x) => x.fieldId === naming && x.logicalType !== 'longText',
+    ) ||
+    def.stateMachines.some((m) => m.stateField.fieldId === naming)
+  )
+    return { why: 'unnamed' };
+  const fills = documentGenerationsOf(def).find(
+    ({ target }) =>
+      target.kind === 'create' &&
+      target.entityId === documentEntityId &&
+      (target.header.some((m) => m.to === naming) ||
+        target.stampFieldIds?.includes(field.fieldId)),
+  );
+  return fills
+    ? { why: 'filled', label: field.label, by: fills.label }
+    : { fieldId: field.fieldId, label: field.label };
+}
+
+/** What a new draft is called, for the owner who builds the button. */
+export function draftNameSentence(name: DraftName, document: string): string {
+  if ('fieldId' in name)
+    return `A new draft is named in “${name.label}” by its customer, its amount and the day; a person may type another name.`;
+  return name.why === 'filled'
+    ? `A new draft gets no name, because the button “${name.by}” already fills “${name.label}”.`
+    : `A new draft gets no name, because “${document}” is not called by a text a person types.`;
+}
+
+/** The bill buttons as the release stores them: each with its draft's name. */
+export function namedDrafts(
+  def: VersionedNormalizedApplicationPackage,
+  generations: readonly DocumentGenerationDeclaration[],
+): readonly DocumentGenerationDeclaration[] {
+  return generations.map((generation) => {
+    const { target } = generation;
+    if (target.kind !== 'bill' || !declaresLineWords(generation))
+      return generation;
+    const name = draftNameField(def, target.documentEntityId);
+    return 'fieldId' in name
+      ? { ...generation, target: { ...target, draftNameFieldId: name.fieldId } }
+      : generation;
+  });
+}

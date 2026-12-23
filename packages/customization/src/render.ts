@@ -13,6 +13,11 @@ import {
 import { editLimitChanges, RECEIPT_NAMES } from './signed-terms.js';
 import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
 import type { DocumentGenerationLineWords } from '../../canonical-model/src/document-generation-schema.js';
+import {
+  declaresLineWords,
+  draftNameField,
+  draftNameSentence,
+} from '../../canonical-model/src/line-words.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
@@ -1012,7 +1017,10 @@ export function renderReleaseDiff(input: {
       (g) => g.operationId === generation.operationId,
     );
     if (before) {
-      lines.push(...changedWordsSentences(to, before, generation));
+      lines.push(
+        ...changedWordsSentences(to, before, generation),
+        ...changedDraftName(from, to, before, generation),
+      );
       continue;
     }
     lines.push(documentGenerationSentence(to, generation));
@@ -3545,6 +3553,38 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
   return out;
 }
 
+/** INVOICE-WORDS-1: what a new draft of this button is called. */
+function draftNameWords(
+  def: DiffDefinition,
+  generation: DocumentGenerationDeclaration,
+): string {
+  const { target } = generation;
+  return target.kind === 'bill' && declaresLineWords(generation)
+    ? draftNameSentence(
+        draftNameField(
+          def as unknown as VersionedNormalizedApplicationPackage,
+          target.documentEntityId,
+        ),
+        String(
+          def.entities.find((e) => e.entityId === target.documentEntityId)
+            ?.label ?? '',
+        ),
+      )
+    : '';
+}
+/** A change of another button or field can move or end that name. */
+function changedDraftName(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const now = draftNameWords(to, after);
+  return now === '' || now === draftNameWords(from, before)
+    ? []
+    : [`“${after.label}”: ${now}`];
+}
+
 /** INVOICE-WORDS-1: what the lines of a live button say from now on. */
 function changedWordsSentences(
   to: DiffDefinition,
@@ -3574,8 +3614,8 @@ function changedWordsSentences(
     const where = `“${after.label}” on “${label(after.sourceEntityId)}”${after.target.kind === 'collect' ? ` for each “${label(billed)}”` : ''}`;
     return [
       words
-        ? `${where}: each line it drafts now carries words${lineSays(words, named)}. Amounts, accounts and who may use it do not change. A line already on a draft invoice gets the new words the next time the button is used, unless a person typed its words; an issued invoice never changes. ${WORDS_RULE}`.trim()
-        : `${where}: the lines it drafts no longer say what is billed, only the amounts. A line already on a draft invoice loses its words the next time the button is used, unless a person typed them; an issued invoice never changes.`,
+        ? `${where}: each line it drafts now carries words${lineSays(words, named)}. Amounts, accounts and who may use it do not change. A line already on a draft invoice gets the new words the next time the button is used; words a person typed on it are then replaced, and the press quotes them. An issued invoice never changes. ${WORDS_RULE}`.trim()
+        : `${where}: the lines it drafts no longer say what is billed, only the amounts. A line already on a draft invoice loses its words the next time the button is used; the press quotes those a person typed. An issued invoice never changes.`,
     ];
   });
 }
@@ -3835,6 +3875,7 @@ function documentGenerationSentence(
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}${lineSays(lines.words, named)}. ` +
       wordsRule(lines.words) +
+      (lines.words ? `${draftNameWords(to, generation)} ` : '') +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
       pricedBillWords(to, lines, document, named) +
       'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +

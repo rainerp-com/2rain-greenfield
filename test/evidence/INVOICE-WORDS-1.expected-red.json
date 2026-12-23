@@ -50,16 +50,16 @@
       "name": "invoice-words-kept-for-the-same-claim-only",
       "claim": "Words typed on a line are not carried onto a line that bills another amount.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "    return claim.every(({ fieldId, value }) => same(row.cells[fieldId], value))",
-      "replacement": "    return claim.length",
+      "original": "    if (!claim.every(({ fieldId, value }) => same(row.cells[fieldId], value)))",
+      "replacement": "    if (!claim.length)",
       "test": {
         "files": ["test/postgres/invoice-words.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/invoice-words.test.ts",
-          "name": "typed words outlive a line drafted again for the same claim, and only then",
-          "expected": "typed on 1 line were not kept"
+          "name": "typed words stay while the button would still say the same",
+          "expected": "Hall table"
         }
       ]
     },
@@ -67,26 +67,16 @@
       "name": "invoice-words-correction-not-lost",
       "claim": "Words a person typed on a line are kept when the button drafts that line again for the same claim, never dropped in silence.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "    if (!row || !edit?.wordsOnly) return [];",
-      "replacement": "    if (!row || !edit || edit.wordsOnly) return [];",
+      "original": "    if (!line.replaces || !row || !edit?.wordsOnly) return [];",
+      "replacement": "    if (!line.replaces || !row || !edit || edit.wordsOnly) return [];",
       "test": {
         "files": ["test/postgres/invoice-words.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/invoice-words.test.ts",
-          "name": "typed words outlive a line drafted again for the same claim, and only then",
-          "expected": "typed on 2 lines were not kept"
-        },
-        {
-          "file": "test/postgres/invoice-words.test.ts",
-          "name": "an amount changed and changed back, or beside new words, is still refused",
-          "expected": "Assembly on site"
-        },
-        {
-          "file": "test/postgres/invoice-words.test.ts",
-          "name": "words added to a live button: the next press says them, on its open draft too, and an issued invoice keeps what it said",
-          "expected": "Typed"
+          "name": "typed words stay while the button would still say the same",
+          "expected": "Hall chair"
         }
       ]
     },
@@ -211,6 +201,89 @@
           "file": "test/unit/invoice-words.test.ts",
           "name": "a cost, an amount or a field filled another way is never words",
           "expected": "filled another way"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-fresh-when-the-button-says-another",
+      "claim": "Typed words never stay when the button would write other words now than it wrote when it drafted the line.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "         OR coalesce(first.was->>'value','') <> coalesce(a.now,'')`,",
+      "replacement": "         OR coalesce(first.was->>'value','') <> coalesce(first.was->>'value','')`,",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "typed words never stay beside other goods at the same amount",
+          "expected": "Pine door"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect: each line says the record it is for; its words may be corrected and stay",
+          "expected": "Visit 2"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "words added to a live button: the next press says them, on its open draft too, and an issued invoice keeps what it said",
+          "expected": "Oak table"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-other-numbers-same-amount",
+      "claim": "Two at 20.00 and four at 10.00 are not the same line: typed words do not stay.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "  return moved || Number(told) !== asked.current - asked.claimed;",
+      "replacement": "  return !moved && Number(told) !== asked.current - asked.claimed;",
+      "test": {
+        "files": ["test/postgres/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "typed words never stay beside other goods at the same amount",
+          "expected": "Shelf"
+        },
+        {
+          "file": "test/postgres/invoice-words.test.ts",
+          "name": "Collect: each line says the record it is for; its words may be corrected and stay",
+          "expected": "Visit 2"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-a-copy-is-a-claim",
+      "claim": "A value the button copies onto the line is part of what it bills: changed by hand, Issue refuses it.",
+      "file": "packages/canonical-model/src/line-words.ts",
+      "original": "documentGenerations\\.target\\.lines\\.describeFieldId",
+      "replacement": "documentGenerations\\.target\\.lines\\.(?:copy\\.to|describeFieldId)",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "a text a button copies is what it bills; a text nothing copies stays free",
+          "expected": "serial"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-name-in-its-own-field",
+      "claim": "The name of a draft is written only into the field that names the document, never into the next text.",
+      "file": "packages/canonical-model/src/line-words.ts",
+      "original": "    ? { why: 'filled', label: field.label, by: fills.label }",
+      "replacement": "    ? { fieldId: field.fieldId, label: field.label }",
+      "test": {
+        "files": ["test/unit/invoice-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/invoice-words.test.ts",
+          "name": "a new draft is named only in the field that names an invoice, and the approver reads which",
+          "expected": "invoice_name"
         }
       ]
     }

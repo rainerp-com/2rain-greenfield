@@ -67,6 +67,7 @@ import {
   suppliedClaims,
   suppliedLineStates,
   writeSuppliedDraft,
+  type ReplacedLine,
   type SuppliedHeaderCell,
   type SuppliedHold,
   type SuppliedLine,
@@ -530,6 +531,7 @@ export async function executeBillTime(
           binding,
           tenantScope,
           lineIds,
+          suppliedClaims(r.view, undecided),
         ))
           elsewhere.set(id, {
             binding,
@@ -997,19 +999,21 @@ export async function executeBillTime(
               issue,
               ...tenantScope,
               company,
+              view: r.view,
               prefix: [source.entityId],
               recordId: sourceId,
               counterpartyId: party,
               currency,
             })
           : undefined);
+      const claims = suppliedClaims(r.view, undecided);
       // A removed draft's own line goes with it, in its own type's table.
       for (const binding of invoiceTypes.slice(1)) {
         const gone = withdraw.filter(
           (id) => elsewhere.get(id)?.binding === binding,
         );
-        if (gone.length)
-          await writeSuppliedDraft(client, {
+        if (gone.length) {
+          const { wordsDropped } = await writeSuppliedDraft(client, {
             storage,
             issue: binding,
             ...tenantScope,
@@ -1018,16 +1022,21 @@ export async function executeBillTime(
             currency,
             lines: [],
             withdraw: gone,
+            claims,
           });
+          notes.push(
+            ...droppedWordsNote(wordsDropped, binding.item.lines!.entityId),
+          );
+        }
       }
       // INVOICE-WORDS-1: the withdrawn line of the same time entries.
-      const replacedBy = (supplyKey: string) => {
+      // The words of a time line state its hours, rate and days, so
+      // comparing them is enough.
+      const replacedBy = (supplyKey: string): ReplacedLine | undefined => {
         const row = undecided.find(
           (x) => x.supply_key === supplyKey && withdraw.includes(x.line_id),
         );
-        return (
-          row && { lineId: row.line_id, claimed: Number(row.line_revision) }
-        );
+        return row && { lineId: row.line_id, bills: 'same' };
       };
       const written = await writeSuppliedDraft(client, {
         storage,
@@ -1046,12 +1055,11 @@ export async function executeBillTime(
           replaces: replacedBy(line.supplyKey),
         })),
         withdraw,
-        view: r.view,
+        claims,
       });
-      if (written.wordsDropped) {
-        const text = droppedWordsNote(written.wordsDropped);
-        notes.push({ text, plain: text, about: [] });
-      }
+      notes.push(
+        ...droppedWordsNote(written.wordsDropped, issue.item.lines!.entityId),
+      );
       const still = await withModuleRuntimeRole(client, () =>
         client.query(
           `SELECT 1 FROM ${fulfillmentTable(source)}

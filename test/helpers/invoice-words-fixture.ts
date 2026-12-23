@@ -55,6 +55,8 @@ const order = (local: string, label: string) => [
       { label: 'Description', type: 'text' },
       { label: 'Quantity', type: 'exactDecimal', precision: 12, scale: 2 },
       { label: 'Amount', type: 'money', currency: stored },
+      { label: 'Serial', type: 'text' },
+      { label: 'Site note', type: 'text' },
     ],
   },
   {
@@ -91,6 +93,7 @@ export const invoiceWordsTypes = () => [
       { label: 'Name', type: 'text', required: true },
       { label: 'Currency', type: 'currency', required: true },
       { label: 'Number', type: 'text' },
+      { label: 'Customer PO', type: 'text' },
       { label: 'Document date', type: 'date' },
       { label: 'Period from', type: 'date' },
       { label: 'Period to', type: 'date' },
@@ -120,6 +123,8 @@ export const invoiceWordsTypes = () => [
     fields: [
       { label: 'Item', type: 'text' },
       { label: 'Amount', type: 'money', currency: stored },
+      { label: 'Serial', type: 'text' },
+      { label: 'Remark', type: 'text' },
     ],
   },
   {
@@ -190,6 +195,19 @@ export const invoiceWordsTypes = () => [
     states: [{ label: 'Planned' }, { label: 'Done' }],
     transitions: [{ label: 'Finish', from: 'Planned', to: 'Done' }],
   },
+  {
+    kind: 'addRecordType',
+    label: 'Reminder',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+  {
+    kind: 'addLink',
+    entity: entity('reminder'),
+    label: 'Invoice',
+    target: entity('invoice'),
+    required: true,
+  },
   ...order('order', 'Order'),
   ...order('old_order', 'Old order'),
 ];
@@ -257,6 +275,32 @@ export function billButton(
   );
 }
 
+/** The same button, copying the serial number of each line as well. */
+export function withSerial(button: ReturnType<typeof billButton>) {
+  const member = structuredClone(button.member) as unknown as {
+    target: { lines: Record<string, unknown> };
+  };
+  member.target.lines.copy = [
+    { from: field('order_lines_serial'), to: field('invoice_lines_serial') },
+  ];
+  return member;
+}
+
+/** A button that reads the name of an invoice. */
+export const reminderButton = () => ({
+  kind: 'declareDocumentGeneration',
+  schemaVersion: 'v6',
+  label: 'Raise reminder',
+  source: entity('invoice'),
+  target: {
+    kind: 'create',
+    entity: entity('reminder'),
+    backLink: relation('reminder_invoice'),
+    header: [{ from: field('invoice_name'), to: field('reminder_name') }],
+    repeat: 'eachPress',
+  },
+});
+
 /** "Collect visits" on a draft invoice, as the Customize form drafts it. */
 export function collectButton(words?: null) {
   return draftCollect(collectTargets(wordsAuthored()), 'Collect visits', {
@@ -282,9 +326,10 @@ export function collectButton(words?: null) {
 
 export function invoiceWordsApplication(more: readonly unknown[] = []) {
   const authored = wordsAuthored([
-    billButton('order').member,
+    withSerial(billButton('order')),
     billButton('old_order', null).member,
     collectButton(),
+    reminderButton(),
     invoiceTemplate(),
     ...more,
   ]);

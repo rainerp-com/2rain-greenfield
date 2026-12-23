@@ -9,9 +9,12 @@ import test from 'node:test';
 
 import {
   billDeclarationDigest,
+  copiedLineFieldIds,
   cutAtWord,
   DOCGEN_WORDS_SURFACE_READER,
   documentGenerationsOf,
+  draftNameField,
+  draftNameSentence,
   lineWords,
   normalizeApplicationPackage,
   wordFieldIds,
@@ -41,6 +44,7 @@ import {
   id,
   invoiceWordsApplication,
   relation,
+  reminderButton,
   wordsAuthored,
 } from '../helpers/invoice-words-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
@@ -176,6 +180,113 @@ test('the words are the line’s own, else the name with its code, cut at a word
   );
 });
 
+test('a text a button copies is what it bills; a text nothing copies stays free', () => {
+  const release = payloads(invoiceWordsApplication());
+  const [serial, remark] = ['serial', 'remark'].map((name) =>
+    field(`invoice_lines_${name}`),
+  );
+  assert.deepEqual(
+    [...wordFieldIds(release, [ITEM, serial!, remark!])],
+    [ITEM, remark],
+  );
+  assert.deepEqual([...copiedLineFieldIds(release.surface)], [serial]);
+});
+
+test('a new draft is named only in the field that names an invoice, and the approver reads which', () => {
+  const PO = field('invoice_customer_po');
+  const NAME = field('invoice_name');
+  const def = (authored: unknown) =>
+    normalizeApplicationPackage(authored) as never;
+  const stored = (application: unknown) =>
+    (
+      payloads(application).surface as {
+        documentGenerations: {
+          sourceEntityId: string;
+          target: { draftNameFieldId?: string };
+        }[];
+      }
+    ).documentGenerations.find((g) => g.sourceEntityId === entity('order'))!
+      .target.draftNameFieldId;
+  const read = (authored: unknown, from = wordsAuthored()) =>
+    renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: def(from),
+      to: def(authored),
+      storage: [],
+    }).text;
+  const compiled = (authored: ReturnType<typeof wordsAuthored>) =>
+    rentalApplication(authored, customPermissionBindings(authored));
+
+  // A reminder reads the name: it stays the name, and the order number that
+  // the customer gave is never filled in its place.
+  const plain = wordsAuthored([billButton('order').member, reminderButton()]);
+  assert.equal(stored(compiled(plain)), NAME);
+  assert.match(
+    read(plain),
+    /A new draft is named in “Name” by its customer, its amount and the day; a person may type another name\./u,
+  );
+
+  // A button that fills the name itself: no name, and never the next text.
+  const raise = {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Raise invoice',
+    source: entity('old_order'),
+    target: {
+      kind: 'create',
+      entity: entity('invoice'),
+      header: [
+        { from: field('old_order_name'), to: NAME },
+        { from: field('old_order_currency'), to: field('invoice_currency') },
+        { from: relation('old_order_client'), to: relation('invoice_client') },
+      ],
+      repeat: 'eachPress',
+      backLink: relation('invoice_old_order'),
+    },
+  };
+  const link = {
+    kind: 'addLink',
+    entity: entity('invoice'),
+    label: 'Old order',
+    target: entity('old_order'),
+  };
+  const before = wordsAuthored([billButton('order').member, link]);
+  const filled = applyTo(before, [raise]);
+  assert.ok(filled.status === 'applied', JSON.stringify(filled).slice(0, 300));
+  assert.equal(stored(compiled(filled.authored as never)), undefined);
+  // The change that ends the name says so, on the button it is not about.
+  assert.match(
+    read(filled.authored, before),
+    /“Bill lines”: A new draft gets no name, because the button “Raise invoice” already fills “Name”\./u,
+  );
+
+  // A type that is called by its number, or by nothing a person types.
+  const numbered = structuredClone(plain) as unknown as {
+    queries: { queryId: string; resolveMatchKeys?: Json[] }[];
+  };
+  const keys = numbered.queries.find(
+    (q) => q.queryId === id('query', 'custom_invoice_resolve'),
+  )!.resolveMatchKeys!;
+  (keys[0]!.field as Json).targetId = field('invoice_number');
+  assert.deepEqual(draftNameField(def(numbered), entity('invoice')), {
+    why: 'unnamed',
+  });
+  assert.equal(
+    draftNameSentence({ why: 'unnamed' }, 'Invoice'),
+    'A new draft gets no name, because “Invoice” is not called by a text a person types.',
+  );
+  assert.notEqual(stored(compiled(plain)), PO);
+
+  // Nobody chooses the field.
+  const chosen = structuredClone(plain) as unknown as {
+    documentGenerations: { target: Json }[];
+  };
+  chosen.documentGenerations.find(
+    (g) => g.target.kind === 'bill',
+  )!.target.draftNameFieldId = PO;
+  assert.throws(() => compiled(chosen as never), /worked out from the design/u);
+});
+
 test('the form suggests the words, the owner may change them or choose none', () => {
   const lines = (words?: Parameters<typeof billButton>[1]) =>
     (billButton('order', words).member.target as { lines: Json }).lines.words;
@@ -189,7 +300,7 @@ test('the form suggests the words, the owner may change them or choose none', ()
   );
   assert.equal(
     billButton('order').words,
-    'Each line says what is billed in Item: its own Description, or, when that is blank, the name and code of its Product.',
+    'Each line says what is billed in Item: its own Description, or, when that is blank, the name and code of its Product. A new draft is named in “Name” by its customer, its amount and the day; a person may type another name.',
   );
 });
 
