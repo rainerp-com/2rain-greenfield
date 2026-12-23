@@ -20,7 +20,7 @@ Branch `packet/BATCH-256` from `origin/packet/BATCH-255`, whose final record `53
 - **BOOKED-STOCK-1.** Its new part 2 of `three-in-one-one-unit` won, on shard 235; row N9 of THREE-IN-ONE-1 is closed. The production build was run.
 
 ## Found at the join
-- "Bill lines" names neither the invoice nor its lines unless the design copies a text, and the pickers of a credit show only names, so such an invoice reads "—" there. The owner can type both on the draft before Issue; the journey does. Older than this batch.
+- **"Bill lines" names neither the invoice nor its lines** unless the design copies a text, and the pickers of a credit show only names, so such an invoice reads "—" there and cannot be told from another. A name can be typed on the draft; a line's text cannot: after that Issue answers only "Save unavailable. The semantic operation could not be completed safely." The same clicks give the same answer on batch 255 alone, so it is older than this batch (by reading, the rule that a drafted line may not change, without its words). The goods-back journey therefore types its invoice. Needed: the order line's words on the drafted line, and a plain sentence.
 - The time billing tests dated documents by the UTC day and were red between midnight UTC and midnight in Edmonton; they use the company's day now, as batch 254 did elsewhere.
 
 ## Left

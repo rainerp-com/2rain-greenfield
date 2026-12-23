@@ -16,9 +16,9 @@ import {
 import { minuteAfter } from '../helpers/owner-clicks-distribution.js';
 import {
   applyTo,
+  billShipment,
   buy,
   issue,
-  issueDraftInvoice,
   issueFrom,
   money,
   move,
@@ -30,7 +30,6 @@ import {
   shipWhole,
   stockOf,
   takeBack,
-  task,
   trialBalance,
   withThreeInOne,
 } from '../helpers/three-in-one.js';
@@ -61,12 +60,14 @@ test('a shipment comes back at what it left at and its money goes back', async (
       cost: '3.1',
       receivedAt: () => minuteAfter(Date.now()),
     });
-    await o.visit(order);
-    await task(o, 'Bill lines');
-    const invoice = await issueDraftInvoice(o, 'Customer A', {
-      invoice: 'Order 1, whole',
-      line: 'Kits of Order 1',
-    });
+    // Typed: "Bill lines" names neither the invoice nor its line, and a credit
+    // is pointed at both by name (gap found by BATCH-256).
+    const invoice = await billShipment(
+      o,
+      'Order 1, whole',
+      '35',
+      'Kits of Order 1',
+    );
     const payment = await money(o, 'Customer payments', {
       name: 'Transfer 1',
       customer: 'Customer A',
