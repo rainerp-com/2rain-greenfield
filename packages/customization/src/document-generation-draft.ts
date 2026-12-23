@@ -869,7 +869,7 @@ export function lineBillingMember(
             amount: t.amount,
             ...(t.copy && { copy: t.copy }),
             ...(words && !t.share && { words }),
-            ...(t.share && { share: t.share, lock: 'notIssued' as const }),
+            ...(t.share && { share: t.share }),
           },
       earned: { kind: t.taken ? 'taken' : 'pressDay' },
     },

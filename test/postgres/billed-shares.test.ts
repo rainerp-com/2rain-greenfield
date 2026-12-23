@@ -19,6 +19,7 @@ import {
 import { billedSharesPanel } from '../../apps/web/src/bill-stage-words.js';
 import { billButtonsOf } from '../../packages/runtime/src/bill-stages.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
+import { clicksOn } from '../helpers/happened-world.js';
 import { visibleText } from '../helpers/visible-text.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
@@ -351,14 +352,27 @@ test(
                 /is billed up to 40 % \(4,000\.00\) already, which is more than you typed\./u,
               );
               // The line an issued bill stands on stays as it was agreed.
-              for (const patch of [
-                { [f('project_lines_agreed')]: '5000' },
-                { [SHARE.deposit]: '0' },
-              ])
-                assert.match(
+              for (const [patch, name] of [
+                [{ [f('project_lines_agreed')]: '5000' }, 'Agreed'],
+                [{ [SHARE.deposit]: '0' }, 'Deposit'],
+              ] as const)
+                assert.equal(
                   await said(edit(line, patch)),
-                  /This line is on an issued invoice; void that invoice before changing it\./u,
+                  `“${name}” cannot change: it is on issued invoice FN-000001. Void that invoice first, or leave the record as it is and credit the invoice.`,
                 );
+              assert.match(
+                await said(
+                  world.invoke('custom_project_lines_archive', {
+                    recordId: line,
+                    expectedRevision: await revision(PHASES, line),
+                  }),
+                ),
+                /^This record cannot be archived: it is on issued invoice FN-000001\./u,
+                'a billed line was archived, to be typed and billed again',
+              );
+              // What the bill was not made from stays free.
+              await edit(line, { [f('project_lines_phase')]: 'Frame, east' });
+              await edit(line, { [f('project_lines_phase')]: 'Frame' });
               const last = (await press(p, ['100'])).documentId!;
               assert.notEqual(last, first);
               assert.deepEqual(await billed(last), [
@@ -373,6 +387,11 @@ test(
               );
               assert.equal(await issue(last, '6000'), 'succeeded');
               assert.deepEqual(await left(p.id), { status: 'none' });
+              // Every bill it stands on is named, so none is voided in vain.
+              assert.match(
+                await said(edit(line, { [f('project_lines_agreed')]: '1' })),
+                /it is on issued invoice FN-000001 and issued invoice FN-000002\. Void all of them first/u,
+              );
               assert.deepEqual(await kept(line), [
                 ['0', '40', '1000000', '400000', '80000'],
                 ['40', '60', '1000000', '600000', '120000'],
@@ -574,6 +593,53 @@ test(
                 ),
                 /openItem\.suppliedImmutable/u,
               );
+            },
+          );
+
+          await t.test(
+            'by clicking: a box says what is billed and what is left, and the page the same after it',
+            async () => {
+              const p = await project('Clicked hall', [
+                ['Frame', '10000', '2000'],
+              ]);
+              const { o, page: tab, close } = await clicksOn(app.baseUrl);
+              const fill = async (starts: string, percent: string) => {
+                const label = tab
+                  .locator('label')
+                  .filter({ hasText: 'Frame · bill up to how many percent' });
+                assert.match(await label.innerText(), new RegExp(starts, 'u'));
+                await label.locator('input').fill(percent);
+              };
+              try {
+                await o.home();
+                await o.sidebar('Project');
+                await o.open('Clicked hall');
+                const address = o.address();
+                await o.press('Bill phases');
+                await fill(
+                  '0 % billed, CAD 0\\.00 · at most 100 % more, CAD 10,000\\.00',
+                  '140',
+                );
+                await o.press('Review Bill phases');
+                assert.match(
+                  await o.text(),
+                  /It cannot be billed above 100 %\. Billed so far: 0 % \(0\.00\), so at most 100 % more\./u,
+                );
+                await fill('0 % billed', '40');
+                await o.press('Review Bill phases');
+                await o.press('Confirm Bill phases');
+                assert.match(await o.text(), /Bill phases: done/u);
+                await o.visit(address);
+                assert.match(
+                  await o.text(),
+                  /Billed so far 40 %, CAD 4,000\.00 of CAD 10,000\.00, CAD 4,000\.00 of it on a draft\. At most 60 % more, CAD 6,000\.00, is still to bill\./u,
+                );
+                assert.deepEqual(await kept(p.lines[0]!), [
+                  ['0', '40', '1000000', '400000', '80000'],
+                ]);
+              } finally {
+                await close();
+              }
             },
           );
 

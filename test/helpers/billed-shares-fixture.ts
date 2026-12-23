@@ -97,7 +97,7 @@ export const button = (
       kind: 'relation',
       relation: PARENT,
       amount: f('project_lines_agreed'),
-      ...(share && { share, lock: 'notIssued' }),
+      ...(share && { share }),
     },
     earned: { kind: 'pressDay' },
   },
@@ -168,7 +168,6 @@ export function sharesInCustomize() {
       customPermissionBindings(authored as never),
     ),
     refusals: {
-      unlocked: refusal({ lock: undefined }),
       depositIsAmount: refusal({
         share: { ...SHARE, deposit: f('project_lines_agreed') },
       }),

@@ -622,7 +622,7 @@ test(
           );
 
           await t.test(
-            'LISTED, not fixed here: a line of "Bill lines" whose design declares no lock can still be changed after Issue (the next press says so) and archived and typed again (nobody is told, and it is billed again)',
+            '"Bill lines" without a declared lock: a line on an issued invoice is not changed in what was billed and not archived, so it is billed once; after a void it is free',
             async () => {
               const on = day(-18);
               const jobId = await job('Unlocked lines', on);
@@ -654,25 +654,29 @@ test(
               const id = await line('150');
               const { documentId } = await bill();
               assert.equal(await issue(documentId, '150.00'), 'succeeded');
-              assert.equal(
+              assert.match(
                 await act('job_lines', 'update', id, {
                   patch: { [f('job_lines_amount')]: '250' },
                 }),
-                'succeeded',
+                /“Amount” cannot change: it is on issued invoice IN-?\d+\. Void that invoice first/u,
+                'an amount on an issued invoice was changed on its line',
+              );
+              assert.match(
+                await act('job_lines', 'archive', id),
+                /This record cannot be archived: it is on issued invoice IN-?\d+\./u,
+                'a billed line was archived, typed again and billed twice',
               );
               await line('10');
-              assert.match(
-                (await bill()).notes.join(' '),
-                /already on an issued invoice\. Void that invoice or add a line by hand\./u,
+              const again = await bill();
+              assert.deepEqual(await amounts(again.documentId), ['10.00']);
+              assert.doesNotMatch(again.notes.join(' '), /issued invoice/u);
+              assert.equal(
+                await act('invoice', 'action_void', documentId, {
+                  arguments: {},
+                }),
+                'succeeded',
               );
               assert.equal(await act('job_lines', 'archive', id), 'succeeded');
-              await line('150');
-              const again = await bill();
-              assert.deepEqual(await amounts(again.documentId), [
-                '10.00',
-                '150.00',
-              ]);
-              assert.doesNotMatch(again.notes.join(' '), /issued invoice/u);
             },
           );
         } finally {

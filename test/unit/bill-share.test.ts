@@ -163,7 +163,6 @@ test('Customize lists it, the approver reads it, the binder refuses what it cann
   );
   const { target } = c.member;
   assert.ok(target.kind === 'bill' && target.lines.kind === 'relation');
-  assert.equal(target.lines.lock, 'notIssued');
   const text = renderReleaseDiff({
     diff: { changes: [] } as never,
     from: c.definition(c.without) as never,
@@ -175,10 +174,9 @@ test('Customize lists it, the approver reads it, the binder refuses what it cann
     'More than 100 % over all buttons and kinds of bill is refused.',
     'a credit note gives no share back',
     'nothing is taken off by itself: a person applies that much',
-    'A “Phases” line on an issued invoice cannot be changed or archived.',
+    'A “Phases” line on an issued invoice cannot be archived, or changed in what was billed, until that invoice is void.',
   ])
     assert.ok(text.includes(words), words);
-  assert.match(c.refusals.unlocked, /must be locked/u);
   assert.match(c.refusals.depositIsAmount, /Choose another amount of Phases/u);
   assert.match(c.refusals.noText, /Choose a text field of/u);
   // An older runtime refuses the release instead of billing the line whole.

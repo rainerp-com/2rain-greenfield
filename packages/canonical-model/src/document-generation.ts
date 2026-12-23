@@ -1300,9 +1300,7 @@ function billProblem(
     if ('scale' in amount.fieldType && amount.fieldType.scale > 2)
       return `${amount.label} keeps more than 2 decimals; invoices hold cents.`;
     if (bill.lines.share) {
-      const { share, lock, copy } = bill.lines;
-      if (lock !== 'notIssued')
-        return `${lines.label} is billed in shares, so a line on an issued invoice must be locked: its agreed amount is what every share is a part of.`;
+      const { share, copy } = bill.lines;
       if ((copy ?? []).some((m) => priceOperands.has(m.to)))
         return `${document.label} works out its own amounts, so a share of a line cannot be billed on it.`;
       if (
@@ -2485,6 +2483,32 @@ export function collectedFromIds(
       ...(src.words?.ownFieldId ? [src.words.ownFieldId] : []),
       ...(src.words?.link ? [src.words.link.relationId] : []),
     ]),
+  ];
+}
+
+/**
+ * EVERY-LINKED-1: what a "Bill lines" button makes an invoice line from, on
+ * the billed line itself: its record, its amount and agreed deposit, the
+ * account and tax it posts under, its day and the texts copied. The percent of
+ * a share is a figure of the bill, so it is none of them.
+ */
+export function billedFromIds(
+  bill: DocumentGenerationBillTarget,
+): readonly string[] {
+  const { lines, earned } = bill;
+  if (lines.kind !== 'relation') return [];
+  return [
+    lines.relationId,
+    lines.amountFieldId,
+    ...(lines.share?.depositFieldId ? [lines.share.depositFieldId] : []),
+    ...(lines.role && 'fieldId' in lines.role ? [lines.role.fieldId] : []),
+    ...(lines.taxCode && 'fieldId' in lines.taxCode
+      ? [lines.taxCode.fieldId]
+      : []),
+    ...(earned.kind === 'field' ? [earned.fieldId] : []),
+    ...(lines.copy ?? []).map((cell) => cell.from),
+    ...(lines.words?.ownFieldId ? [lines.words.ownFieldId] : []),
+    ...(lines.words?.link ? [lines.words.link.relationId] : []),
   ];
 }
 

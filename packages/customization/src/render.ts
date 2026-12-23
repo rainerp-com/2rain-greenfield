@@ -4457,7 +4457,7 @@ function documentGenerationSentence(
         ? ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be changed or archived.`
         : lines.lock === 'notOnInvoice'
           ? ` A ${lineTable(lines.relationId)} line on an invoice cannot be changed or archived.`
-          : '') +
+          : ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be archived, or changed in what was billed, until that invoice is void.`) +
       twins
         .map(
           (g) =>

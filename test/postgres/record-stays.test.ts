@@ -16,6 +16,7 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { worldOver } from '../agent/agent-world.js';
+import { clicksOn } from '../helpers/happened-world.js';
 import { edgesOver } from '../helpers/booking-edges-world.js';
 import {
   CHECK,
@@ -23,7 +24,6 @@ import {
   JOB,
   lineRule,
   NS,
-  rule,
   step,
   TASK,
   types,
@@ -105,7 +105,57 @@ test(
           const oldTask = await task('Old task', old);
           await move(JOB, old, 'close');
           await ship(lineRule);
-          await ship(rule);
+          // The owner makes this rule by clicking, on Customize's own form.
+          const { o, page, close } = await clicksOn(app.baseUrl);
+          try {
+            await o.visit(`${app.baseUrl}/?customize`);
+            const form = page.locator('form').filter({
+              has: page.locator('legend').filter({
+                hasText: 'Job waits for every Task record',
+              }),
+            });
+            assert.equal(await form.count(), 1);
+            await form.evaluate((element) => {
+              for (let at: Element | null = element; at; at = at.parentElement)
+                if (at instanceof HTMLDetailsElement) at.open = true;
+            });
+            await form.getByLabel('Action').selectOption({
+              label: 'Close (to Closed)',
+            });
+            for (const label of [
+              /^\s*Done\s*$/u,
+              /A Job without any Task record may still go ahead/u,
+              /^\s*Keep it so: once a Job is finished by this action/u,
+            ])
+              await form
+                .locator('label')
+                .filter({ hasText: label })
+                .locator('input')
+                .check();
+            await Promise.all([
+              page.waitForEvent('load', { timeout: 120_000 }),
+              form
+                .getByRole('button', { name: 'Add rule on an action' })
+                .click(),
+            ]);
+            const preview = await o.text();
+            assert.match(
+              preview,
+              /Close on Job is refused while a Task record that links to it is not Done\./u,
+            );
+            assert.match(
+              preview,
+              /A Job that no Task record links to is not affected\./u,
+            );
+            assert.match(
+              preview,
+              /And it stays so: while a Job is in the stage/u,
+            );
+            await o.press('Approve', 120_000);
+            await o.press('Activate', 300_000);
+          } finally {
+            await close();
+          }
 
           await t.test(
             'an open task is named, with how many more; none at all does not block',
@@ -136,8 +186,16 @@ test(
                 expectedRevision: at,
               });
               await move(JOB, one, 'close');
-              assert.match(await said(task('Task late', one)), FINISHED);
-              assert.match(await said(move(TASK, finished, 'redo')), FINISHED);
+              assert.match(
+                await said(task('Task late', one)),
+                FINISHED,
+                'an open task was made on a closed job',
+              );
+              assert.match(
+                await said(move(TASK, finished, 'redo')),
+                FINISHED,
+                'a task of a closed job was reopened',
+              );
               assert.match(
                 await said(
                   world.invoke(`${TASK}_restore`, {
@@ -174,7 +232,11 @@ test(
                 patch: { [field(`${TASK}_notes`)]: 'Still to do' },
               });
               assert.equal(noted.outcome, 'succeeded');
-              await move(TASK, oldTask, 'start');
+              assert.equal(
+                await said(move(TASK, oldTask, 'start')),
+                'done',
+                'a task that was open before the rule is trapped',
+              );
               await move(TASK, oldTask, 'finish');
               assert.match(await said(move(TASK, oldTask, 'redo')), FINISHED);
             },
@@ -205,6 +267,29 @@ test(
                 await said(move(CHECK, line.recordId, 'fail')),
                 'done',
               );
+            },
+          );
+
+          await t.test(
+            'by clicking: Close says which task is open',
+            async () => {
+              const one = await job('Clicked job');
+              await task('Clicked task', one);
+              const { o, close } = await clicksOn(app.baseUrl);
+              try {
+                await o.home();
+                await o.sidebar('Job');
+                await o.open('Clicked job');
+                // The refusal stands on the review, before anything is confirmed.
+                await o.press('Close');
+                const shown = await o.text();
+                assert.match(
+                  shown,
+                  /Task Clicked task is Planned\. Every Task record that links to Clicked job must be Done\./u,
+                );
+              } finally {
+                await close();
+              }
             },
           );
 
@@ -246,9 +331,10 @@ test(
           );
 
           await t.test(
-            'a task made while the job closes waits for it, and is then refused',
+            'a task made or reopened while the job closes waits for it, and is then refused',
             async () => {
               const one = await job('Job 7');
+              const finished = await done('Task finished', one);
               const holder = new pg.Client({ connectionString: databaseUrl });
               await holder.connect();
               try {
@@ -280,13 +366,18 @@ test(
                   [one],
                 );
                 const late = said(task('Task in between', one));
-                const first = await Promise.race([
-                  late,
-                  new Promise((done) => setTimeout(() => done('waits'), 700)),
-                ]);
-                assert.equal(first, 'waits');
+                const redone = said(move(TASK, finished, 'redo'));
+                const waits = () =>
+                  new Promise((done) => setTimeout(() => done('waits'), 1500));
+                assert.equal(await Promise.race([late, waits()]), 'waits');
+                assert.equal(
+                  await Promise.race([redone, waits()]),
+                  'waits',
+                  'a task was reopened without waiting for the job that closes',
+                );
                 await holder.query('COMMIT');
                 assert.match(await late, FINISHED);
+                assert.match(await redone, FINISHED);
               } finally {
                 await holder.end();
               }
