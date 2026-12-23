@@ -40,7 +40,11 @@ Branch `packet/TOTALS-KEPT-1` from `packet/BATCH-258` 18f22d472. No migration, p
 `totals-kept-generate-makes-invoice`, `-generate-needs-plan`, `-receipt-states-books`, `-unit-move-states-books`, `-return-writes-lines`, `-supplied-stock-unknown`, `-posted-stage-seen`, `-ledger-undeclared-unknown`. A unit test also puts an unclassified writer on each of the three types and is refused.
 
 ## Gates (Node 22.22.2)
-@@GATES@@
+- PostgreSQL, each run here: `totals-kept` 1/0 (all three engines, five totals, three double writes; about 420 s, database 120 MB at the end); `fab-gaps-3-s1` 2/0; `filtered-aggregates` 6/0.
+- Unit: `totals-kept` 10/0, with the three others that test this file 40/0; the 39 unit and compiler files that use the touched functions 848/0 (before the last small rearrangement of `aggregateStageField`, which the 40 and the journey were run after).
+- Architecture: 62/1. The one, `repository-hygiene` "matrix lock and legacy-process waits", needs real Docker and fails on the untouched base 18f22d472 too.
+- Typecheck, eslint, prettier, `regen-shared --check`: clean. `expected-red validate`: 5,563 entries live. The older `fab3-f2-capability-move-named` and `fab3-f1-default-module-wide` red and restored again.
+- **Red first:** the same design and test on the base's product code: all five totals refused ("records the server writes itself"); on this branch all five bind.
 
 ## Not verified
 Full CI. "Two people" are two pages of the owner on two connections, not two sign-ins. Send back and take back rest on the kernel's own check and the reading, not on a run here.
