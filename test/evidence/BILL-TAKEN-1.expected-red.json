@@ -750,6 +750,11 @@
           "file": "test/postgres/bill-taken.test.ts",
           "name": "a discount is said before and after a press of a button published without a line total",
           "expected": "both amounts were not said before Confirm"
+        },
+        {
+          "file": "test/postgres/bill-taken.test.ts",
+          "name": "a total that is always in one currency is compared in it, and said not to be in another",
+          "expected": "the CAD order's agreed total was not told before Confirm"
         }
       ]
     },
