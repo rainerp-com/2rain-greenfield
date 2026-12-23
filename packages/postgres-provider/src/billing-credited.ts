@@ -143,15 +143,18 @@ export async function unusedTimeCreditLines(
   readonly {
     readonly creditLineId: string;
     readonly invoiceLineId: string;
+    readonly count: number;
     readonly issued: boolean;
   }[]
 > {
   const { rows } = await client.query<{
     credit_line: string;
     invoice_line: string;
+    count: number;
     issued: boolean;
   }>(
-    `SELECT s.line_id::text AS credit_line, s.supply_key::jsonb->>3 AS invoice_line, s.issued
+    `SELECT s.line_id::text AS credit_line, s.supply_key::jsonb->>3 AS invoice_line,
+            (s.supply_key::jsonb->>4)::int AS count, s.issued
        FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s WHERE NOT s.released`,
     [
       DOCGEN_CAPABILITY,
@@ -162,6 +165,7 @@ export async function unusedTimeCreditLines(
   return rows.map((row) => ({
     creditLineId: row.credit_line,
     invoiceLineId: row.invoice_line,
+    count: row.count,
     issued: row.issued,
   }));
 }

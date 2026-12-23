@@ -23,6 +23,9 @@ import {
   draftBookedRecord,
   draftBookingStates,
   draftPriceRule,
+  draftRatePlanBinding,
+  ratePlanBindingTargets,
+  withUnusedTimeCredit,
   draftSettlement,
   pricePlan,
   type CustomizationPatch,
@@ -33,6 +36,7 @@ import {
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { AHEAD_PLAN, aheadPlan } from './credit-ahead-plan.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { previewPosting } from './billing-drafts-world.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
@@ -68,6 +72,9 @@ export interface HireRule {
   readonly fee?: string;
   /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
   readonly exchange?: true;
+  /** CREDIT-AHEAD-1: billed 28 days ahead by a rate plan bound as the Customize
+   * form binds it, instead of the price rule of the other form. */
+  readonly ahead?: { readonly keeps?: true; readonly minimumDays?: number };
   /** Its price rule goes live in a release of its own, which `remake`
    * rolls back. Never for the first type, whose rule brings the invoice. */
   readonly later?: true;
@@ -131,6 +138,223 @@ export interface HiresOptions {
   /** CREDIT-PART-1: also a credit note that takes invoice lines back. */
   readonly credits?: boolean;
 }
+/** The two forms' own drafts, for two record types, in one change. */
+export function composeHires(
+  types: readonly HireRule[],
+  eachPeriod: boolean,
+  { unitRates, credits }: Pick<HiresOptions, 'unitRates' | 'credits'> = {},
+) {
+  let authored = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Row;
+  let members: CustomizationPatch[] = [];
+  const later: PriceRuleChoice[] = [];
+  const add = (change: CustomizationPatch) => {
+    const applied = applyCustomizationPatches(
+      authored,
+      [change],
+      undefined,
+      true,
+    );
+    assert.ok(applied.status === 'applied', JSON.stringify(applied));
+    authored = applied.authored as Row;
+    members.push(...(change.kind === 'changeSet' ? change.patches : [change]));
+  };
+  for (const type of types) {
+    add(
+      draftBookedRecord(authored, {
+        label: type.label,
+        customer: { target: NS + 'entity.party', label: 'Customer' },
+        booked: { newLabel: type.tools },
+        ...(type.exchange && { exchange: true as const }),
+      }),
+    );
+    if (type.contracted) {
+      add({
+        kind: 'declareLifecycle',
+        entity: `${NS}entity.${type.local}`,
+        initial: 'Quote',
+        states: [{ label: 'Quote' }, { label: 'Contracted' }],
+        transitions: [{ label: 'Contract', from: 'Quote', to: 'Contracted' }],
+      } as unknown as CustomizationPatch);
+      const [limit] = draftBookingStates(bookingStatesTargets(authored), {
+        kind: 'limitBookingStates',
+        bookingStates: {
+          action: 'limit',
+          slotId: `${NS}slot.${type.local}_${slotOf(type)}`,
+          states: ['Contracted'],
+        },
+      });
+      add(limit!);
+    }
+    const rule: PriceRuleChoice = {
+      record: `${NS}entity.${type.local}`,
+      name: type.rule,
+      unit: type.units[0]!,
+      also: type.units.slice(1),
+      eachPeriod: type.eachPeriod ?? eachPeriod,
+      schedule: type.schedule,
+      currency: 'CAD',
+      customer: `${NS}relation.${type.local}_customer`,
+      currencyField: `${NS}field.${type.local}_currency`,
+      start: `${NS}field.${type.local}_starts_at`,
+      end: `${NS}field.${type.local}_ends_at`,
+      zone: ZONE,
+      slot: `${NS}slot.${type.local}_${slotOf(type)}`,
+      early: type.early ?? 'actualEnd',
+      ...(type.earlyStart && { earlyStart: type.earlyStart }),
+      invoice:
+        type === types[0]
+          ? { newLabel: 'Hire invoice', prefix: 'HI' }
+          : { target: NS + 'entity.custom_hire_invoice' },
+    };
+    if (type.ahead) continue;
+    if (type.later) later.push(rule);
+    else add(draftPriceRule(authored, rule));
+    if (type.fee)
+      add(
+        draftPriceRule(authored, {
+          ...rule,
+          name: type.fee,
+          unit: 'atStart',
+          also: [],
+          schedule: 'end',
+          early: 'actualEnd',
+          invoice: { target: NS + 'entity.custom_hire_invoice' },
+        }),
+      );
+  }
+  const units = (kind: string, local: string) =>
+    `${NS}${kind}.${UNITS.local}_${local}`;
+  add({
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Unit orders',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+          { label: 'Units', type: 'number', required: true },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: `${NS}entity.${UNITS.local}`,
+        label: 'Customer',
+        target: NS + 'entity.party',
+        required: true,
+      },
+      ...['Starts at', 'Ends at'].map((label) => ({
+        kind: 'addDateTimeField',
+        schemaVersion: 'northstar.date-time-field/v1',
+        target: {
+          kind: 'tenantRecordType',
+          recordTypeId: `${NS}entity.${UNITS.local}`,
+        },
+        fieldId: units(
+          'field',
+          label === 'Starts at' ? 'starts_at' : 'ends_at',
+        ),
+        label,
+        required: true,
+        zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+      })),
+      {
+        kind: 'addRatePlanVersion',
+        schemaVersion: 'v6',
+        ratePlan: pricePlan({
+          name: 'Unit rates',
+          unit: 'hour',
+          also: ['day', 'week', 'month'],
+          schedule: 'end',
+          ...unitRates,
+          eachPeriod,
+          currency: 'CAD',
+        }),
+      },
+      {
+        kind: 'bindRatePlan',
+        schemaVersion: 'v6',
+        binding: 'unit_rates',
+        plan: { id: 'Unit rates', version: '1' },
+        billedType: `${NS}entity.${UNITS.local}`,
+        roles: {
+          customer: units('relation', 'customer'),
+          currency: units('field', 'currency'),
+          start: units('field', 'starts_at'),
+          end: units('field', 'ends_at'),
+          quantity: units('field', 'units'),
+          zone: ZONE,
+        },
+        source: { kind: 'agreedInterval' },
+        drafts: {
+          documentType: NS + 'entity.custom_hire_invoice',
+          wordsField: NS + 'field.custom_hire_invoice_lines_item',
+        },
+      },
+    ],
+  } as CustomizationPatch);
+  if (credits)
+    add(
+      draftSettlement(authored, 'Hire credit', {
+        target: NS + 'entity.custom_hire_invoice',
+        applicationLabel: 'Use hire credit',
+        prefix: 'HC',
+        creditRole: CREDIT_INVOICE_LINES,
+      }) as CustomizationPatch,
+    );
+  for (const type of types)
+    if (type.ahead) {
+      add({
+        kind: 'addRatePlanVersion',
+        schemaVersion: 'v6',
+        ratePlan: aheadPlan({ ...type.ahead, bound: false }),
+      } as CustomizationPatch);
+      const own = (name: string) => `${NS}field.${type.local}_${name}`;
+      const targets = ratePlanBindingTargets(authored);
+      add({
+        kind: 'changeSet',
+        patches: withUnusedTimeCredit(
+          targets,
+          draftRatePlanBinding(targets, {
+            kind: 'bindRatePlan',
+            plan: { id: AHEAD_PLAN, version: '1' },
+            billedType: `${NS}entity.${type.local}`,
+            roles: {
+              customer: `${NS}relation.${type.local}_customer`,
+              currency: own('currency'),
+              start: own('starts_at'),
+              end: own('ends_at'),
+              zone: ZONE,
+            },
+            source: {
+              kind: 'bookingPossession',
+              slotId: `${NS}slot.${type.local}_${slotOf(type)}`,
+              earlyReturn: { bill: 'actualEnd' },
+            },
+            timing: {
+              time: {
+                when: 'advance',
+                earlyEnd: type.ahead.keeps
+                  ? 'keepPaidPeriod'
+                  : 'prorateAndRefund',
+              },
+            },
+            drafts: {
+              documentType: NS + 'entity.custom_hire_invoice',
+              wordsField: NS + 'field.custom_hire_invoice_lines_item',
+            },
+          }),
+        ),
+      } as CustomizationPatch);
+    }
+  const first = members;
+  members = [];
+  for (const rule of later) add(draftPriceRule(authored, rule));
+  return { first, second: members, authored };
+}
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 /** The application with these rules live; `types[0]` brings the invoice.
  * `eachPeriod`: month by month from the agreed start, not one stretch. */
@@ -153,177 +377,8 @@ async function openHires(
     await app.close();
   };
   try {
-    // The two forms' own drafts, for two record types, in one change.
-    const drafts = (types: readonly HireRule[]) => {
-      let authored = JSON.parse(
-        readFileSync('apps/web/release/app.authored.json', 'utf8'),
-      ) as Row;
-      let members: CustomizationPatch[] = [];
-      const later: PriceRuleChoice[] = [];
-      const add = (change: CustomizationPatch) => {
-        const applied = applyCustomizationPatches(
-          authored,
-          [change],
-          undefined,
-          true,
-        );
-        assert.ok(applied.status === 'applied', JSON.stringify(applied));
-        authored = applied.authored as Row;
-        members.push(
-          ...(change.kind === 'changeSet' ? change.patches : [change]),
-        );
-      };
-      for (const type of types) {
-        add(
-          draftBookedRecord(authored, {
-            label: type.label,
-            customer: { target: NS + 'entity.party', label: 'Customer' },
-            booked: { newLabel: type.tools },
-            ...(type.exchange && { exchange: true as const }),
-          }),
-        );
-        if (type.contracted) {
-          add({
-            kind: 'declareLifecycle',
-            entity: `${NS}entity.${type.local}`,
-            initial: 'Quote',
-            states: [{ label: 'Quote' }, { label: 'Contracted' }],
-            transitions: [
-              { label: 'Contract', from: 'Quote', to: 'Contracted' },
-            ],
-          } as unknown as CustomizationPatch);
-          const [limit] = draftBookingStates(bookingStatesTargets(authored), {
-            kind: 'limitBookingStates',
-            bookingStates: {
-              action: 'limit',
-              slotId: `${NS}slot.${type.local}_${slotOf(type)}`,
-              states: ['Contracted'],
-            },
-          });
-          add(limit!);
-        }
-        const rule: PriceRuleChoice = {
-          record: `${NS}entity.${type.local}`,
-          name: type.rule,
-          unit: type.units[0]!,
-          also: type.units.slice(1),
-          eachPeriod: type.eachPeriod ?? eachPeriod,
-          schedule: type.schedule,
-          currency: 'CAD',
-          customer: `${NS}relation.${type.local}_customer`,
-          currencyField: `${NS}field.${type.local}_currency`,
-          start: `${NS}field.${type.local}_starts_at`,
-          end: `${NS}field.${type.local}_ends_at`,
-          zone: ZONE,
-          slot: `${NS}slot.${type.local}_${slotOf(type)}`,
-          early: type.early ?? 'actualEnd',
-          ...(type.earlyStart && { earlyStart: type.earlyStart }),
-          invoice:
-            type === types[0]
-              ? { newLabel: 'Hire invoice', prefix: 'HI' }
-              : { target: NS + 'entity.custom_hire_invoice' },
-        };
-        if (type.later) later.push(rule);
-        else add(draftPriceRule(authored, rule));
-        if (type.fee)
-          add(
-            draftPriceRule(authored, {
-              ...rule,
-              name: type.fee,
-              unit: 'atStart',
-              also: [],
-              schedule: 'end',
-              early: 'actualEnd',
-              invoice: { target: NS + 'entity.custom_hire_invoice' },
-            }),
-          );
-      }
-      const units = (kind: string, local: string) =>
-        `${NS}${kind}.${UNITS.local}_${local}`;
-      add({
-        kind: 'changeSet',
-        patches: [
-          {
-            kind: 'addRecordType',
-            label: 'Unit orders',
-            companyOwnership: 'entityOwned',
-            fields: [
-              { label: 'Name', type: 'text', required: true },
-              { label: 'Currency', type: 'currency', required: true },
-              { label: 'Units', type: 'number', required: true },
-            ],
-          },
-          {
-            kind: 'addLink',
-            entity: `${NS}entity.${UNITS.local}`,
-            label: 'Customer',
-            target: NS + 'entity.party',
-            required: true,
-          },
-          ...['Starts at', 'Ends at'].map((label) => ({
-            kind: 'addDateTimeField',
-            schemaVersion: 'northstar.date-time-field/v1',
-            target: {
-              kind: 'tenantRecordType',
-              recordTypeId: `${NS}entity.${UNITS.local}`,
-            },
-            fieldId: units(
-              'field',
-              label === 'Starts at' ? 'starts_at' : 'ends_at',
-            ),
-            label,
-            required: true,
-            zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
-          })),
-          {
-            kind: 'addRatePlanVersion',
-            schemaVersion: 'v6',
-            ratePlan: pricePlan({
-              name: 'Unit rates',
-              unit: 'hour',
-              also: ['day', 'week', 'month'],
-              schedule: 'end',
-              ...unitRates,
-              eachPeriod,
-              currency: 'CAD',
-            }),
-          },
-          {
-            kind: 'bindRatePlan',
-            schemaVersion: 'v6',
-            binding: 'unit_rates',
-            plan: { id: 'Unit rates', version: '1' },
-            billedType: `${NS}entity.${UNITS.local}`,
-            roles: {
-              customer: units('relation', 'customer'),
-              currency: units('field', 'currency'),
-              start: units('field', 'starts_at'),
-              end: units('field', 'ends_at'),
-              quantity: units('field', 'units'),
-              zone: ZONE,
-            },
-            source: { kind: 'agreedInterval' },
-            drafts: {
-              documentType: NS + 'entity.custom_hire_invoice',
-              wordsField: NS + 'field.custom_hire_invoice_lines_item',
-            },
-          },
-        ],
-      } as CustomizationPatch);
-      if (credits)
-        add(
-          draftSettlement(authored, 'Hire credit', {
-            target: NS + 'entity.custom_hire_invoice',
-            applicationLabel: 'Use hire credit',
-            prefix: 'HC',
-            creditRole: CREDIT_INVOICE_LINES,
-          }) as CustomizationPatch,
-        );
-      const first = members;
-      members = [];
-      for (const rule of later) add(draftPriceRule(authored, rule));
-      return { first, second: members };
-    };
+    const drafts = (types: readonly HireRule[]) =>
+      composeHires(types, eachPeriod, { unitRates, credits });
     const ship = async (patches: readonly CustomizationPatch[]) => {
       if (!patches.length) return;
       const change = await opened.service.draft(

@@ -600,6 +600,14 @@ export const BillingPlanSchema = z
           issue(
             'Only a time price can give back what was not used: a fee names no cheaper price for fewer days',
           );
+        if (
+          t.earlyEnd === 'prorateAndRefund' &&
+          arrears?.kind === 'evidenceQuery' &&
+          arrears.earlyReturn?.bill === 'agreedEnd'
+        )
+          issue(
+            'A rule that charges an early return to the agreed end has nothing to give back',
+          );
         if (t.when !== 'advance') {
           // keepPaidPeriod governs an opened advance cycle; arrears never
           // opens one, so the rule would be declared and never read.

@@ -6,6 +6,7 @@
 import { SERVICE_USE_PROTOCOL } from '../../packages/canonical-model/src/service-evidence.js';
 import type { AuthoredBillingPlan } from '../../packages/canonical-model/src/billing.js';
 
+export const AHEAD_PLAN = 'Ahead rates';
 export const AHEAD_RATES = {
   day: '100',
   week: '400',
@@ -19,12 +20,12 @@ export function aheadPlan({
 }: {
   readonly keeps?: true | undefined;
   readonly minimumDays?: number | undefined;
-  /** Whether it says itself when it bills; a binding adds that otherwise. */
+  /** Unbound it bills in arrears, until a binding says otherwise. */
   readonly bound?: boolean;
 }): AuthoredBillingPlan {
   return {
     schemaVersion: 'v6',
-    id: 'Ahead rates',
+    id: AHEAD_PLAN,
     version: '1',
     currency: 'CAD',
     serviceUnit: 'each',
@@ -77,14 +78,13 @@ export function aheadPlan({
           minimumDuration: { period: 'day' as const, count: minimumDays },
           minimumScope: 'perEnrollment' as const,
         }),
-        ...(bound && {
-          timing: {
-            when: 'advance' as const,
-            earlyEnd: keeps
-              ? ('keepPaidPeriod' as const)
-              : ('prorateAndRefund' as const),
-          },
-        }),
+        // A percentage asks every rule for its timing; a binding then sets it.
+        timing: bound
+          ? {
+              when: 'advance',
+              earlyEnd: keeps ? 'keepPaidPeriod' : 'prorateAndRefund',
+            }
+          : { when: 'arrears' },
       },
       {
         id: 'waiver',

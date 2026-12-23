@@ -133,7 +133,7 @@ export interface UnusedTimePlan extends ReturnCreditPlan {
       readonly cursor: string;
     }[];
   };
-  /** Per invoice line: how many of the button's credits it had before. */
+  /** Per invoice line: the number of the button's next credit of it. */
   readonly counts: ReadonlyMap<string, number>;
   /** Credit lines of the button on drafts that were removed since. */
   readonly withdrawn: readonly string[];
@@ -431,7 +431,17 @@ export async function planUnusedTime(
       counts: new Map(
         credits.map((one) => [
           one.lineId,
-          own.filter((c) => c.issued && c.invoiceLineId === one.lineId).length,
+          // One after the last that stands: a voided one frees its number.
+          Math.max(
+            -1,
+            ...own
+              .filter(
+                (c) =>
+                  c.invoiceLineId === one.lineId &&
+                  (c.issued || live.has(c.creditLineId)),
+              )
+              .map((c) => c.count),
+          ) + 1,
         ]),
       ),
       withdrawn: own.flatMap((line) =>

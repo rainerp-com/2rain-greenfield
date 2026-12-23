@@ -827,8 +827,9 @@ function calculate(
     : anchor;
   // CREDIT-AHEAD-1: a rule that gives back what was not used keeps no opened
   // cycle whole once the service has ended or every unit is back. The time is
-  // then rated whole, whichever cycle is reviewed: all that was used, less its
-  // pauses, with what a term or the agreed end still holds.
+  // then rated whole, whichever cycle is reviewed: from the agreed start to
+  // the end, less its pauses, with what a term still holds. A late hand-over
+  // is no early end, so the days before it stay charged.
   const ended =
     (serviceEnd !== null && serviceEnd <= asOf) ||
     Number.isFinite(committedFrom);
@@ -845,6 +846,9 @@ function calculate(
           ).bands.map((b) => [
             b.id,
             union([
+              ...(b.eligible[0]
+                ? [{ start: anchor, end: b.eligible[0].start }]
+                : []),
               ...b.active,
               ...committed.map((s) => ({
                 start: s.start,

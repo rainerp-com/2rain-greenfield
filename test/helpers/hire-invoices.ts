@@ -71,6 +71,38 @@ export async function hireInvoices({
     invoke,
     revision,
     date,
+    /** An invoice with all its lines, dated and issued. */
+    issueAll: async (
+      invoice: string,
+      lines: readonly string[],
+      day: string,
+      total: string,
+    ) => {
+      await date(invoice, day);
+      const operation = HIRE_INVOICE + '_action_issue';
+      const { postingDigest } = await previewPosting(
+        pool,
+        world,
+        operation,
+        invoice,
+      );
+      await invoke(operation, {
+        recordId: invoice,
+        expectedRevision: await revision(HIRE_INVOICE, invoice),
+        arguments: {
+          total,
+          postingDigest,
+          lineSetDigest: openItemLineSetDigest(
+            await Promise.all(
+              lines.map(async (recordId) => ({
+                recordId,
+                revision: await revision(HIRE_INVOICE + '_lines', recordId),
+              })),
+            ),
+          ),
+        },
+      });
+    },
     /** One invoice with one line, dated and issued. */
     issue: async (
       { invoice, line }: { readonly invoice: string; readonly line: string },
