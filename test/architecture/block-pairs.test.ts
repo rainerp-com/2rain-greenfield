@@ -297,42 +297,42 @@ test('every choice inside a connecting kind names the pairs it answers', () => {
 });
 
 test('a widened kind asks for its answers again', () => {
-  // What GREEN-TAG-1 does: a third thing an action can wait for.
-  const requires = [...FOUND['guardMove.requires']!, 'clocksStopped'];
+  // What GREEN-TAG-1 did: one more thing an action can wait for.
+  const requires = [...FOUND['guardMove.requires']!, 'costBelow'];
   const widened = { ...FOUND, 'guardMove.requires': requires };
   assert.deepEqual(choiceProblems(widened, CHOICES, PAIRS), [
-    'guardMove.requires: clocksStopped names no pair; read the answers it changes again',
+    'guardMove.requires: costBelow names no pair; read the answers it changes again',
   ]);
   // Naming it is not enough while the pair is still called silent.
   const named = (choice: readonly string[]): Named => ({
     ...CHOICES,
     'guardMove.requires': {
       ...CHOICES['guardMove.requires'],
-      clocksStopped: choice,
+      costBelow: choice,
     },
   });
-  assert.deepEqual(choiceProblems(widened, named(['rule+time']), PAIRS), [
-    'guardMove.requires: clocksStopped connects rule+time, called silent',
+  assert.deepEqual(choiceProblems(widened, named(['rule+cost']), PAIRS), [
+    'guardMove.requires: costBelow connects rule+cost, called silent',
   ]);
   assert.deepEqual(choiceProblems(widened, named([]), PAIRS), [
-    'guardMove.requires: clocksStopped names no pair',
+    'guardMove.requires: costBelow names no pair',
   ]);
   assert.deepEqual(choiceProblems(FOUND, named(['rule+tolls']), PAIRS), [
-    'guardMove.requires: clocksStopped is named and does not exist',
-    'guardMove.requires: clocksStopped names rule+tolls, which is no pair',
+    'guardMove.requires: costBelow is named and does not exist',
+    'guardMove.requires: costBelow names rule+tolls, which is no pair',
   ]);
   // What an action checks by itself is watched too.
   assert.deepEqual(
     choiceProblems(
       {
         ...FOUND,
-        'action checks': [...FOUND['action checks']!, 'partsTaken'],
+        'action checks': [...FOUND['action checks']!, 'costBelow'],
       },
       CHOICES,
       PAIRS,
     ),
     [
-      'action checks: partsTaken names no pair; read the answers it changes again',
+      'action checks: costBelow names no pair; read the answers it changes again',
     ],
   );
 });
