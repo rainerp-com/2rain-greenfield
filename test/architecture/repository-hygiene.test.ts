@@ -58,6 +58,7 @@ const suiteDefinitions = [
       'test/unit/bank-receipt-selection.test.ts',
       'test/unit/bank-statement-csv.test.ts',
       'test/unit/bill-at-cap-corrected.test.ts',
+      'test/unit/bill-at-cap-late.test.ts',
       'test/unit/bill-at-cap.test.ts',
       'test/unit/bill-differences.test.ts',
       'test/unit/billable-sources-customize.test.ts',

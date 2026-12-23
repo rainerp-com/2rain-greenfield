@@ -51,7 +51,7 @@ export function timeline(
 }
 // A cursor is exact cumulative active milliseconds. The same cursor can be reached
 // by different covers, including fractional elapsed positions across a DST day.
-function advance(
+export function advance(
   segments: readonly Segment[],
   pos: Fraction,
   period: BillingPeriod,

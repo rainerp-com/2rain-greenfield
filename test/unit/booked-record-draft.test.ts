@@ -458,7 +458,16 @@ test('BILL-AT-CAP-1: a 4-week price beside others is billed as soon as it is rea
   const { authored } = first;
   assert.throws(
     () => draftPriceRule(authored, rule({ schedule: 'days28Reached' })),
-    /needs several time prices/u,
+    /beside another time price/u,
+  );
+  // Several prices without one for 28 days: no such price can be reached.
+  assert.throws(
+    () =>
+      draftPriceRule(
+        authored,
+        rule({ also: ['week', 'month'], schedule: 'days28Reached' }),
+      ),
+    /needs a price per 4 weeks \(28 days\)/u,
   );
   const several = rule({
     also: ['week', 'fourWeek'],
@@ -477,6 +486,11 @@ test('BILL-AT-CAP-1: a 4-week price beside others is billed as soon as it is rea
     /at least every 28 days, and as soon as the 28-day price/u,
   );
   assert.match(words, /gives nothing back/u);
+  assert.match(
+    words,
+    /billed then instead of at its end, also before an agreed end/u,
+  );
+  assert.match(words, /a late hand-over does not hold its price back/u);
   assert.equal(usualPriceSchedule(several), 'days28Reached');
   assert.equal(usualPriceSchedule({ ...several, eachPeriod: true }), 'end');
   assert.equal(usualPriceSchedule(rule({ also: ['week', 'month'] })), 'end');

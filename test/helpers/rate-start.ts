@@ -211,7 +211,13 @@ const wall = new Intl.DateTimeFormat('en-CA', {
   hourCycle: 'h23',
 });
 /** The zone's wall clock of an instant, as if it were UTC. */
+const walls = new Map<number, number>();
 export const wallOf = (at: number) => {
+  let local = walls.get(at);
+  if (local === undefined) walls.set(at, (local = readWall(at)));
+  return local;
+};
+const readWall = (at: number) => {
   const p = Object.fromEntries(
     wall.formatToParts(at).map((x) => [x.type, Number(x.value)]),
   );
@@ -294,8 +300,10 @@ export function cheapest(
           least[e] = Math.min(least[e]!, cost + cents);
         if (to >= last) return;
         if (toDay === day && !row.has(to)) {
-          queue.push(to);
-          queue.sort((a, b) => a - b);
+          // Kept in order of time; almost always the last.
+          let k = queue.length;
+          while (queue[k - 1]! > to) k--;
+          queue.splice(k, 0, to);
         }
         reach(toDay, to, cost + cents);
       };

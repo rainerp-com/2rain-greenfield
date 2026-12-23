@@ -333,6 +333,7 @@ export const reachabilityProducers = [
     'test/unit/credit-note-draft.test.ts',
     'test/unit/rate-start-lengths.test.ts',
     'test/unit/ready-to-bill.test.ts',
+    'test/unit/bill-at-cap-late.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

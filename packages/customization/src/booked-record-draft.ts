@@ -602,10 +602,12 @@ export function draftPriceRule(
     );
   if (
     choice.schedule === 'days28Reached' &&
-    (priceRuleUnits(choice).length < 2 || choice.eachPeriod)
+    (priceRuleUnits(choice).length < 2 ||
+      !priceRuleUnits(choice).includes('fourWeek') ||
+      choice.eachPeriod)
   )
     return sentence(
-      'Billing as soon as the 28-day price is reached needs several time prices in this rule, priced as one stretch. Add a time price, such as per 4 weeks (28 days), or choose another time to bill.',
+      'Billing as soon as the 28-day price is reached needs a price per 4 weeks (28 days) beside another time price in this rule, priced as one stretch. Add it, or choose another time to bill.',
     );
   const plans = ((authored as Json).billingPlans as Json[] | undefined) ?? [];
   if (plans.some((p) => slug(String(p.id)) === binding))

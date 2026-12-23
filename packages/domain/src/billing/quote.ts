@@ -59,6 +59,21 @@ function distinct(ids: readonly string[], kind: string) {
   if (new Set(ids).size !== ids.length)
     throw new Error('Ambiguous ' + kind + ' identity');
 }
+/** The time charged until `asOf`, by any band, and from there on the time that
+ * would be until `through` with the unit in use and nothing pausing it. */
+export function chargedTime(
+  e: BillingQuoteEvidence,
+  through: number,
+): readonly Span[] {
+  const anchor = instant(e.anchor),
+    asOf = instant(e.asOf);
+  return union([
+    ...deriveCoverage(e, anchor, asOf).active,
+    ...exclude(deriveCoverage(e, anchor, Math.max(through, asOf)).eligible, [
+      { start: anchor, end: asOf },
+    ]),
+  ]);
+}
 function deriveCoverage(
   e: BillingQuoteEvidence,
   anchor: number,

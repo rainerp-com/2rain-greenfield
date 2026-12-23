@@ -19,8 +19,11 @@ import {
   openedOccurrences,
   owedAdvanceOccurrences,
   termEnd,
+  type Occurrence,
 } from './occurrences.js';
+import { blockReach, reachedPeriods } from './reached-periods.js';
 import {
+  chargedTime,
   isAdvanceFee,
   isAdvanceTime,
   PriceNotReached,
@@ -39,6 +42,20 @@ import { withIssuedStart } from '../../../canonical-model/src/billing-refusals.j
 
 /** The service anchor survives invoice boundaries. A read cannot move the
  * accounting for prior coverage or make the next occurrence due early. */
+type PeriodsOf = (through: number, end: number | null) => Occurrence[];
+/** The invoice periods of a schedule, counted from the service anchor. */
+const scheduled =
+  (
+    plan: BillingPlan,
+    evidence: Pick<BillingQuoteEvidence, 'anchor' | 'zone'>,
+  ): PeriodsOf =>
+  (through, end) =>
+    occurrences(
+      new BillingCalendar(instant(evidence.anchor), evidence.zone),
+      plan.schedule,
+      through,
+      end,
+    );
 export function dueArrearsCycle(
   plan: BillingPlan,
   evidence: Pick<
@@ -48,9 +65,10 @@ export function dueArrearsCycle(
   /** s3b: `periodStart` is a coverage checkpoint; it is moved first
    * (reviewPeriodStart). */
   options?: { readonly checkpoint?: boolean },
+  periodsOf = scheduled(plan, evidence),
 ) {
   if (options?.checkpoint)
-    evidence.periodStart = reviewPeriodStart(plan, evidence);
+    evidence.periodStart = reviewPeriodStart(plan, evidence, periodsOf);
   const anchor = instant(evidence.anchor);
   const asOf = instant(evidence.asOf);
   const start = instant(evidence.periodStart);
@@ -63,12 +81,7 @@ export function dueArrearsCycle(
     );
   const horizon = Math.min(asOf, end ?? asOf);
   if (start >= horizon) return null;
-  const periods = occurrences(
-    new BillingCalendar(anchor, evidence.zone),
-    plan.schedule,
-    horizon,
-    end,
-  );
+  const periods = periodsOf(horizon, end);
   // Service-end occurrences are absent until the service has ended.
   if (plan.schedule.kind === 'onServiceEnd' && !periods.length) return null;
   const next = periods.find((p) => p.start === start);
@@ -99,20 +112,13 @@ export function reviewPeriodStart(
     BillingQuoteEvidence,
     'zone' | 'anchor' | 'asOf' | 'serviceEnd' | 'periodStart'
   >,
+  periodsOf = scheduled(plan, evidence),
 ): string {
   const anchor = instant(evidence.anchor);
   const end =
     evidence.serviceEnd === null ? null : instant(evidence.serviceEnd);
   const horizon = Math.min(instant(evidence.asOf), end ?? Infinity);
-  const periods =
-    horizon > anchor
-      ? occurrences(
-          new BillingCalendar(anchor, evidence.zone),
-          plan.schedule,
-          horizon,
-          end,
-        )
-      : [];
+  const periods = horizon > anchor ? periodsOf(horizon, end) : [];
   const checkpoint = instant(evidence.periodStart);
   // An open occurrence's observed end is clipped at asOf. Its scheduled
   // end also covers a return corrected at the checkpoint instant itself.
@@ -178,60 +184,30 @@ export interface NextDue {
   readonly from: string | null;
 }
 
-/** The period that is running at the review instant, when every period before
- * it is settled (`periodStart` is at or past its start) and the service has
- * not ended. It ends at its boundary, or at an end already agreed. */
-function runningPeriod(
-  plan: BillingPlan,
-  evidence: Pick<
-    BillingQuoteEvidence,
-    'zone' | 'anchor' | 'asOf' | 'serviceEnd' | 'periodStart'
-  >,
-) {
-  const anchor = instant(evidence.anchor),
-    asOf = instant(evidence.asOf),
-    settled = instant(evidence.periodStart);
-  const end =
-    evidence.serviceEnd === null ? Infinity : instant(evidence.serviceEnd);
-  if (asOf <= anchor || end <= asOf) return null;
-  const last = occurrences(
-    new BillingCalendar(anchor, evidence.zone),
-    plan.schedule,
-    asOf,
-    null,
-  ).at(-1);
-  if (!last || last.closed || settled < last.start) return null;
-  return {
-    start: iso(last.start),
-    end: iso(Math.min(last.fullEnd, end)),
-    /** Billed already, whole or up to an earlier end. */
-    billed: settled > last.start,
-  };
-}
-
-/** The running period rated to its end, when its price can no longer change;
- * else when that would be. The calculation decides it, never a day count. */
+/** BILL-AT-CAP-1: the running period rated to its end, when its price can no
+ * longer change; else when that would be. The calculation decides it, never a
+ * day count. Null when nothing runs, or an earlier period is not settled:
+ * those that have ended come first. Beside it the periods of this rule. */
 function reachedPeriod(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   use: ServiceUseInput | undefined,
 ) {
-  const period = runningPeriod(plan, evidence);
-  if (!period) return null;
-  const { start, end, billed } = period;
-  const waits = (from: string | null) => ({
-    billed,
-    quote: null,
-    next: { start, end, from } satisfies NextDue,
-  });
+  const anchor = instant(evidence.anchor),
+    asOf = instant(evidence.asOf),
+    settled = instant(evidence.periodStart),
+    end =
+      evidence.serviceEnd === null ? Infinity : instant(evidence.serviceEnd);
+  const calendar = new BillingCalendar(anchor, evidence.zone);
   // Not handed over yet: nothing runs, and nothing is wrong either.
-  if (use && engagementsWithUse(use.snapshot, use.subjectId).length === 0)
-    return waits(null);
+  const idle =
+    use !== undefined &&
+    engagementsWithUse(use.snapshot, use.subjectId).length === 0;
   const rated: BillingQuoteEvidence = {
     ...evidence,
-    periodStart: start,
     owed: 'priceReached',
     ...(use &&
+      !idle &&
       serviceUseCoverage(
         use,
         plan.serviceUnit,
@@ -239,12 +215,44 @@ function reachedPeriod(
         evidence.serviceEnd,
       )),
   };
-  try {
-    const quote = quoteBillingCycle(plan, rated, end);
-    return { quote, evidence: rated, cycle: { start, end } };
-  } catch (error) {
-    if (error instanceof PriceNotReached) return waits(error.from);
-    throw withIssuedStart(error, use?.issuedFrom);
+  const reach = asOf + blockReach(plan.schedule);
+  const charged = idle || asOf <= anchor ? [] : chargedTime(rated, reach);
+  const periodsOf = (through: number, last: number | null) =>
+    reachedPeriods(calendar, plan.schedule, charged, through, last);
+  const found = (running: ReturnType<typeof rate>) => ({ periodsOf, running });
+  if (asOf <= anchor || end <= asOf) return found(null);
+  const ahead = periodsOf(reach, null);
+  const at = ahead.findIndex((o) => asOf < o.fullEnd);
+  if (at < 0 || settled < ahead[at]!.start) return found(null);
+  return found(rate(ahead.slice(at)));
+
+  function rate(periods: ReturnType<typeof periodsOf>) {
+    const start = iso(periods[0]!.start);
+    /** Billed already, whole or up to an earlier end. */
+    const billed = settled > periods[0]!.start;
+    let reached = null;
+    // The rule's days can end inside a block: when the price of the whole
+    // block is reached at once, it is billed at once.
+    for (const period of periods) {
+      const cycle = { start, end: iso(Math.min(period.fullEnd, end)) };
+      const evidence = { ...rated, periodStart: start };
+      const waits = (from: string | null) =>
+        reached ?? {
+          billed,
+          quote: null,
+          next: { ...cycle, from } satisfies NextDue,
+        };
+      if (idle) return waits(null);
+      try {
+        const quote = quoteBillingCycle(plan, evidence, cycle.end);
+        reached = { quote, evidence, cycle };
+      } catch (error) {
+        if (error instanceof PriceNotReached) return waits(error.from);
+        throw withIssuedStart(error, use?.issuedFrom);
+      }
+      if (period.block || period.fullEnd >= end) break;
+    }
+    return reached;
   }
 }
 
@@ -285,9 +293,10 @@ export function reviewArrearsCharges(
     );
   }
   // The service end is current here (actual use moved it above).
-  const reached = hasBillingPriceReached(plan)
+  const early = hasBillingPriceReached(plan)
     ? reachedPeriod(plan, evidence, use)
-    : null;
+    : undefined;
+  const reached = early?.running;
   if (reached?.quote) {
     const { quote, cycle } = reached;
     Object.assign(evidence, reached.evidence);
@@ -306,7 +315,7 @@ export function reviewArrearsCharges(
   // The running period is billed and its use was corrected since: it is
   // compared again when it ends, never the period before it alone.
   if (reached?.billed) return { status: 'notDue' as const, ...next };
-  const cycle = dueArrearsCycle(plan, evidence, options);
+  const cycle = dueArrearsCycle(plan, evidence, options, early?.periodsOf);
   const timed = plan.components.some(
     (c) => isAdvanceFee(c) || isAdvanceTime(c),
   );
