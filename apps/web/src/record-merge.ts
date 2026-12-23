@@ -40,6 +40,14 @@ export interface MergeStockPreview {
   readonly values: readonly string[];
   readonly uncosted: string;
 }
+/** Billed goods that came back and are not credited; null: not told. */
+interface CreditOwed {
+  readonly recordId: string;
+  readonly label: string | null;
+  /** False: only that something is open. */
+  readonly told: boolean;
+  readonly amount: string | null;
+}
 /** What becomes of goods returned later on the duplicate's documents. */
 interface LaterReturns {
   readonly land: boolean;
@@ -65,6 +73,7 @@ export type RecordMergeAnswer =
       /** Goods received from it can still go back, in a company where the
        * supplier's credit for them has to name it. */
       readonly creditNeedsRestore: boolean;
+      readonly creditsOwed: readonly CreditOwed[];
       readonly lines: readonly {
         readonly typeLabel: string;
         readonly count: number;
@@ -274,6 +283,38 @@ export function mergeReason(
 /** "2026-12-22" of a stored instant. */
 export const mergeDay = (at: string) => at.slice(0, 10);
 
+/** The records named one by one; the rest are counted. */
+const OWED_SHOWN = 5;
+
+/** RETURN-CREDIT-1: goods came back and their customer is merged away. */
+export function creditsOwedWords(
+  owed: readonly CreditOwed[],
+  duplicate: string,
+): readonly string[] {
+  const named = (some: readonly CreditOwed[]) => {
+    const names = some
+      .slice(0, OWED_SHOWN)
+      .map(
+        ({ label, amount }) =>
+          `${label ?? 'a record you cannot open'}${amount === null ? '' : ` (${amount})`}`,
+      );
+    const more = some.length - names.length;
+    return [...names, ...(more ? [`${String(more)} more`] : [])].join(', ');
+  };
+  const told = owed.filter((one) => one.told);
+  const withheld = owed.filter((one) => !one.told);
+  const sentences: string[] = [];
+  if (told.length)
+    sentences.push(
+      `Billed goods came back and are not credited yet on ${named(told)}. Credit them first: once ${duplicate} is merged, no credit can be drafted for it until it is restored. Go on only if they were settled another way.`,
+    );
+  if (withheld.length)
+    sentences.push(
+      `Something is still open on ${named(withheld)} that you may not see. Ask someone who may see all of it before you go on: once ${duplicate} is merged, it may not be possible to settle it until ${duplicate} is restored.`,
+    );
+  return sentences;
+}
+
 /** What the merge does, every effect in one sentence. */
 export function mergeEffects(sides: {
   readonly duplicate: MergeSide;
@@ -282,6 +323,7 @@ export function mergeEffects(sides: {
   readonly laterReturns: LaterReturns | null;
   readonly receivedWithoutBill: boolean;
   readonly creditNeedsRestore: boolean;
+  readonly creditsOwed: readonly CreditOwed[];
   readonly lines: readonly {
     readonly typeLabel: string;
     readonly count: number;
@@ -331,6 +373,7 @@ export function mergeEffects(sides: {
           `If some goods of ${duplicate.label} came in without a supplier bill, a bill made later has to name ${keep.label}: this design has no supplier bill that takes up what was received.`,
         ]
       : []),
+    ...creditsOwedWords(sides.creditsOwed, duplicate.label),
     ...(sides.creditNeedsRestore
       ? [
           `If goods that were received from ${duplicate.label} go back later, its credit for them has to name ${duplicate.label}: restore it before you enter that credit.`,

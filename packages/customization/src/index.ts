@@ -9,6 +9,7 @@ export * from './linked-document-draft.js';
 export * from './stocked-booking-draft.js';
 export * from './booked-record-draft.js';
 export * from './record-additions.js';
+export * from './return-credit-draft.js';
 export * from './supplier-return-draft.js';
 export * from './starter.js';
 export * from './rate-price-words.js';

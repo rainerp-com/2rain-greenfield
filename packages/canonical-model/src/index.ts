@@ -307,6 +307,7 @@ export * from './posting-rule.js';
 export * from './match-variance.js';
 export * from './document-posting.js';
 export * from './line-stock.js';
+export * from './taken-billing-words.js';
 export * from './permission-by-name.js';
 export * from './shared-names.js';
 export * from './item-costs.js';

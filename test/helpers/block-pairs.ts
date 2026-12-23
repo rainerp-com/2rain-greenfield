@@ -1225,14 +1225,14 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'raise',
       'together',
-      'A button makes an order for the short lines only. An order made for a record starts with what its lines are short of and names them.',
-      CU + 'document-generation-draft.ts',
-      'has no two numbers to compare; copy every line.',
+      'A button makes an order for the short lines only (one made for a record starts with what its lines are short of and names them), bills what each slip took, or drafts the credit for billed goods that came back. Limit: a line table is billed whole or by what was taken, never both.',
+      T + 'return-credit-slips.test.ts',
+      'what came back is credited on the bill of its own slip',
     ],
     [
       'price',
       'silent',
-      'Parts taken are not billed by what was taken, and no price rule reads them.',
+      'Parts taken are billed by a button, at the price of their line; no price rule reads them, and nobody says so.',
       CM + 'billing.ts',
       "kind: z.literal('evidenceQuery')",
     ],
@@ -1403,7 +1403,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'owed',
       'together',
-      'Lines and time go onto a draft invoice.',
+      'Lines, what slips took and time go onto a draft invoice; billed goods that came back go onto a draft credit.',
       T + 'time-billing.test.ts',
       'the lines and the time of one record go onto one draft',
     ],
@@ -2185,6 +2185,7 @@ export const CHOICES = {
     create: ['record+raise', 'link+raise', 'line+raise', 'stage+raise'],
     bill: ['raise+owed', 'raise+price', 'raise+time', 'approval+raise'],
     collect: ['raise+owed', 'raise+price'],
+    credit: ['stock+raise', 'raise+owed'],
   },
   /** What a total reads. */
   'total reads': {

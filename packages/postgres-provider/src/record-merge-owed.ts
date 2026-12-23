@@ -3,7 +3,11 @@ import {
   billStagesOf,
   chosenBillStages,
 } from '../../canonical-model/src/bill-stages.js';
-import { documentGenerationsOf } from '../../canonical-model/src/document-generation.js';
+import {
+  documentGenerationsOf,
+  type DocumentGenerationTakenLines,
+} from '../../canonical-model/src/document-generation.js';
+import type { LineStockBinding } from '../../canonical-model/src/line-stock.js';
 import { HELD_MONEY_ROLE } from '../../canonical-model/src/open-item.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { PAYABLES_SETTLEMENT_SPEC } from './payables-capability-executor.js';
@@ -173,6 +177,90 @@ function neverCancelled(
     : [];
 }
 
+/** "At a stage this button bills in AND ", or nothing when it bills in all;
+ * the same for whole lines and for what was taken. */
+function gateOf(
+  release: MergeRelease,
+  entity: MergeEntity,
+  alias: string,
+  bind: Bind,
+  generation: ReturnType<typeof documentGenerationsOf>[number],
+): string {
+  const machine = machineOf(release, entity);
+  const states = generation.gateStateIds;
+  return states?.length && machine
+    ? alias +
+        '.' +
+        quoted(machine.column) +
+        '::text=ANY(' +
+        bind([...states]) +
+        '::text[]) AND '
+    : neverCancelled(release, entity, generation, alias, bind)
+        .map((term) => term + ' AND ')
+        .join('');
+}
+
+const directionOf = (release: MergeRelease, documentEntityId: string) =>
+  definitionOf(release).openItems?.find((i) => i.entityId === documentEntityId)
+    ?.direction ?? 'receivable';
+
+/**
+ * BILL-TAKEN-1: a line billed by what its slips took is open while a slip line
+ * still has goods out that no issued bill claims. What was taken and came back
+ * was never owed, and a slip that is not confirmed has moved nothing. A credit
+ * leaves the claim: goods that were credited and kept are not billed again.
+ */
+function unbilledTaken(
+  release: MergeRelease,
+  entity: MergeEntity,
+  alias: string,
+  bind: Bind,
+  target: { readonly documentEntityId: string },
+  lines: DocumentGenerationTakenLines,
+): string {
+  const { storage } = release;
+  const relationOf = (id: string | undefined) =>
+    storage.relations.find((r) => r.relationId === id);
+  const entityOf = (id: string | undefined) =>
+    storage.entities.find((e) => e.entityId === id);
+  const take = definitionOf(release).operations.find(
+    (o) => o.operationId === lines.takeOperationId,
+  ) as { readonly lineStock?: LineStockBinding } | undefined;
+  const parent = relationOf(lines.relationId);
+  const line = entityOf(parent?.sourceEntityId);
+  const hostLine = relationOf(take?.lineStock?.slip.hostLine);
+  const slipLine = entityOf(hostLine?.sourceEntityId);
+  const price = line && columnOf(storage, line, lines.priceFieldId);
+  const moved = movementsOf(release);
+  // A block that cannot be read cannot say that nothing is open.
+  if (!parent || !line || !hostLine || !slipLine || !price || !moved)
+    return 'true';
+  return [
+    'EXISTS (SELECT FROM',
+    tableOf(line),
+    'b JOIN',
+    tableOf(slipLine),
+    's ON s.' + quoted(hostLine.relationColumn.physicalName),
+    '=' + idOf(line, 'b'),
+    'WHERE b.' + quoted(parent.relationColumn.physicalName),
+    '=' + idOf(entity, alias),
+    'AND',
+    live(line, 'b'),
+    'AND b.' + quoted(price) + ' IS DISTINCT FROM 0',
+    'AND coalesce((SELECT -sum(v.' + quoted(moved.quantity) + ') FROM',
+    tableOf(moved.entity),
+    'v WHERE v.' + quoted(moved.line) + '::text=' + idOf(slipLine, 's'),
+    '::text),0)>0 AND NOT',
+    billed(
+      bind,
+      slipLine.entityId,
+      idOf(slipLine, 's'),
+      moneyLines(release, directionOf(release, target.documentEntityId)),
+    ),
+    ')',
+  ].join(' ');
+}
+
 /** What a button that bills the record's lines would still bill. A last stage
  * that the button does not accept can never be billed by it. */
 function unbilledLines(
@@ -190,6 +278,11 @@ function unbilledLines(
     // Clocked time is no line table: `billableTime` asks for it.
     const { lines } = target;
     if (lines.kind === 'time') return [];
+    if (lines.kind === 'taken')
+      return [
+        gateOf(release, entity, alias, bind, generation) +
+          unbilledTaken(release, entity, alias, bind, target, lines),
+      ];
     const relation = storage.relations.find(
       (r) => r.relationId === lines.relationId,
     );
@@ -199,21 +292,8 @@ function unbilledLines(
     const amount = line && columnOf(storage, line, lines.amountFieldId);
     // A block that cannot be read cannot say that nothing is open.
     if (!relation || !line || !amount) return ['true'];
-    const machine = machineOf(release, entity);
-    const gate =
-      generation.gateStateIds?.length && machine
-        ? alias +
-          '.' +
-          quoted(machine.column) +
-          '::text=ANY(' +
-          bind([...generation.gateStateIds]) +
-          '::text[]) AND '
-        : neverCancelled(release, entity, generation, alias, bind)
-            .map((term) => term + ' AND ')
-            .join('');
-    const direction =
-      definition.openItems?.find((i) => i.entityId === target.documentEntityId)
-        ?.direction ?? 'receivable';
+    const gate = gateOf(release, entity, alias, bind, generation);
+    const direction = directionOf(release, target.documentEntityId);
     return [
       '(' +
         gate +
@@ -371,22 +451,25 @@ const receiptBills = (release: MergeRelease) => {
 export const receivesWithoutBills = (release: MergeRelease): boolean =>
   receiveBlocks(release).length > 0 && receiptBills(release).length === 0;
 
+/** The movements of stock, by the line they were made for. */
+function movementsOf(release: MergeRelease) {
+  const entity = release.storage.entities.find((e) => e.factStorage);
+  const column = (name: string) =>
+    entity?.columns.find((c) =>
+      c.canonicalFieldId.endsWith(':field.inventory_movement_' + name),
+    )?.physicalName;
+  const [quantity, line] = [column('quantity_delta'), column('source_line')];
+  return entity && quantity && line
+    ? { entity, quantity, line, reversal: column('reversal_of_movement_id') }
+    : undefined;
+}
+
 /** What went back of the goods a received line brought in: nobody bills that.
  * Undefined when this release's movements cannot say. */
 function sentBackOf(release: MergeRelease, lineId: string) {
-  const movement = release.storage.entities.find((e) => e.factStorage);
-  const names = [
-    'quantity_delta',
-    'source_line',
-    'reversal_of_movement_id',
-  ].map(
-    (name) =>
-      movement?.columns.find((c) =>
-        c.canonicalFieldId.endsWith(':field.inventory_movement_' + name),
-      )?.physicalName,
-  );
-  const [quantity, line, reversal] = names;
-  if (!movement || !quantity || !line || !reversal) return undefined;
+  const moved = movementsOf(release);
+  if (!moved?.reversal) return undefined;
+  const { entity: movement, quantity, line, reversal } = moved;
   return [
     'coalesce((SELECT -sum(v.' + quoted(quantity) + ') FROM',
     tableOf(movement),

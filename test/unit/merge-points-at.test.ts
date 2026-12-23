@@ -93,6 +93,9 @@ const HISTORY: Answers = {
   'its document is asked: while it is not finished it blocks': words(`
     card_collections progress_allocations signature_obligations
     signature_outcomes`),
+  'what a credit note took back of a bill line; both are documents that are asked':
+    words(`
+    open_item_credited_claims`),
   "bound to the record's revision, which the merge moves on": words(`
     confirmation_grants contact_enrollments`),
   'revenue of an issued invoice, posted by its own schedule; nobody owes it':
@@ -374,8 +377,10 @@ const BLOCKS: Record<
   'button collect': 'what Collect would still bill',
   'button bill': 'what the button would still bill',
   'button create': 'makes a record that is asked like any other',
+  'button credit': 'drafts a credit note, which is asked while it is open',
   'bills relation': 'each line until an issued invoice holds it',
   'bills time': 'each entry until an issued invoice holds it',
+  'bills taken': 'each slip line with goods out until an issued bill holds it',
 };
 
 /** PART-FOR-JOB-1: what "Lines take stock" keeps about a record, by the parts

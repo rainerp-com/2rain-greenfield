@@ -1,4 +1,5 @@
 import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
+import { supplyRefusalSentence } from '../../../packages/runtime/src/refusal-sentences.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 
 /**
@@ -84,6 +85,9 @@ const MAXIMUM_SENTENCE = 600;
 export function plainRefusalSentence(error: unknown): string | null {
   const ledger = ledgerRefusalSentence(error);
   if (ledger) return ledger;
+  // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
+  const supply = supplyRefusalSentence(error);
+  if (supply) return supply;
   if (
     error instanceof Error &&
     (error as { code?: unknown }).code === 'FULFILLMENT_RESERVATION_SHORTAGE' &&

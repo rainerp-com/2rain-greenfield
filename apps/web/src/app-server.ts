@@ -2207,6 +2207,7 @@ const additionControls = [
   'previewAddTime',
   'previewAddCost',
   'previewAddPartReturns',
+  'previewAddReturnCredit',
   'previewAddOrderedOn',
   'previewAddGoodsBack',
   'previewAddGoodsAgain',
@@ -2249,6 +2250,7 @@ const lineControlNames = [
   'previewTimeEntries',
   'previewInvoice',
   'previewInvoiceAmount',
+  'previewInvoicePrice',
   'previewInvoicePrefix',
   ...INVOICE_STAGE_CONTROLS,
   'previewInvoiceReceipt',
@@ -2480,9 +2482,12 @@ function previewAdditions(
     !form.previewAdd?.includes(':entity.') ||
     !CanonicalIdSchema.safeParse(form.previewAdd).success ||
     !form.previewLabel ||
-    ['previewAddTime', 'previewAddCost', 'previewAddPartReturns'].some(
-      (box) => form[box] !== undefined && form[box] !== 'yes',
-    ) ||
+    [
+      'previewAddTime',
+      'previewAddCost',
+      'previewAddPartReturns',
+      'previewAddReturnCredit',
+    ].some((box) => form[box] !== undefined && form[box] !== 'yes') ||
     bill === null ||
     paid === null ||
     (paid && !bill)
@@ -2517,6 +2522,7 @@ function previewAdditions(
     ...(form.previewAddTime && { timeEntries: true as const }),
     ...(form.previewAddCost && { recordCost: true as const }),
     ...(form.previewAddPartReturns && { partReturns: true as const }),
+    ...(form.previewAddReturnCredit && { returnCredit: true as const }),
     ...(orderedOn && {
       orderedOn: { recordType: orderedOn, expected: true as const },
     }),
@@ -2690,8 +2696,16 @@ function previewColumns(
   const label = form.previewInvoice?.trim();
   const amountLabel = form.previewInvoiceAmount;
   const prefix = form.previewInvoicePrefix;
+  // BILL-TAKEN-1: a fourth, optional control; blank bills whole lines.
+  const price = form.previewInvoicePrice;
+  const invoiceFields = price === undefined ? 3 : 4;
   const fields = { columns, pairs, ...links, invoice: undefined };
-  if (label === undefined && amountLabel === undefined && prefix === undefined)
+  if (
+    label === undefined &&
+    amountLabel === undefined &&
+    prefix === undefined &&
+    price === undefined
+  )
     return { ...fields, invoiceFields: 0 };
   // OWNER-REPAIR-1: the payment applied to the invoice, all three or none.
   const receipt = {
@@ -2712,9 +2726,10 @@ function previewColumns(
     label === '' &&
     amountLabel === '' &&
     prefix === '' &&
+    !price &&
     !paid
   )
-    return { ...fields, invoiceFields: 3 + sent + stages.length };
+    return { ...fields, invoiceFields: invoiceFields + sent + stages.length };
   const matches = columns.filter((column) => column.label === amountLabel);
   if (
     !label ||
@@ -2727,6 +2742,11 @@ function previewColumns(
     !amountLabel ||
     matches.length !== 1 ||
     matches[0]?.format !== 'money' ||
+    (!previewOnly && price === '') ||
+    (price &&
+      (price === amountLabel ||
+        columns.filter((c) => c.label === price && c.format === 'money')
+          .length !== 1)) ||
     (paid &&
       (!receipt.label ||
         receipt.label.length > 80 ||
@@ -2738,10 +2758,11 @@ function previewColumns(
     return null;
   return {
     ...fields,
-    invoiceFields: 3 + sent + stages.length,
+    invoiceFields: invoiceFields + sent + stages.length,
     invoice: {
       label,
       amountLabel,
+      ...(price && { priceLabel: price }),
       prefix,
       ...(stages.length && { stages }),
       ...(paid && { receipt: receipt as StaffInvoiceReceipt }),

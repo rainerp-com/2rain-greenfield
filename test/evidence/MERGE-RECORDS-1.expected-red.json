@@ -146,8 +146,8 @@
       "name": "merge-history-rewritten",
       "claim": "A merge writes no other record: a finished order keeps the customer it named, to the byte. The mutant re-points what named the duplicate.",
       "file": "packages/postgres-provider/src/record-merge.ts",
-      "original": "        if (planDigest(pair, locked, stock) !== pair.digest)\n",
-      "replacement": "        for (const e of storage.entities.filter((x) => x.entityId.endsWith(':entity.sales_order')))\n          for (const c of e.columns.filter((x) => x.canonicalFieldId.endsWith('_customer_party_id')))\n            await client.query(`UPDATE north_star_module.\"${e.physicalTableName}\" SET \"${c.physicalName}\"=$2 WHERE \"${c.physicalName}\"=$1`, [pair.duplicateId, pair.keepId]);\n        if (planDigest(pair, locked, stock) !== pair.digest)\n",
+      "original": "        if (planDigest(pair, locked, stock) !== planPart(pair.digest))\n",
+      "replacement": "        for (const e of storage.entities.filter((x) => x.entityId.endsWith(':entity.sales_order')))\n          for (const c of e.columns.filter((x) => x.canonicalFieldId.endsWith('_customer_party_id')))\n            await client.query(`UPDATE north_star_module.\"${e.physicalTableName}\" SET \"${c.physicalName}\"=$2 WHERE \"${c.physicalName}\"=$1`, [pair.duplicateId, pair.keepId]);\n        if (planDigest(pair, locked, stock) !== planPart(pair.digest))\n",
       "test": {
         "files": ["test/postgres/merge-records.test.ts"]
       },

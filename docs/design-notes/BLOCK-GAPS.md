@@ -120,7 +120,7 @@ fixing it.
 **The silent ones that can cost money today**, worst first:
 1. Closing or cancelling a record does not stop its clock, and people can still clock in on it. Only an archived record
    refuses (`db/migrations/0133_time_entries.sql:289`).
-2. "Bill lines" bills a line once and whole, whatever left stock. `packet/BILL-TAKEN-1` closes it for slips.
+2. "Bill lines" bills a line once and whole, whatever left stock. BILL-TAKEN-1 closes it for slips ("Bill what was taken"), and RETURN-CREDIT-1 drafts the credit for billed goods that came back.
 3. A record's link to a unit and the unit it booked are never compared.
 4. A booked technician who never clocks in, or clocks twice the booked hours, is seen by nobody.
 

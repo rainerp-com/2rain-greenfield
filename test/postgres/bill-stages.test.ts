@@ -102,6 +102,7 @@ const approvedTimeType = (
       lineBillingKey(targets[0]!),
       'Bill lines',
       {},
+      undefined,
       stages?.map((s) => state(`${local}_${s}`)),
     ).member;
   },
@@ -165,6 +166,7 @@ function release() {
         lineBillingKey(targets[0]!),
         'Bill order',
         {},
+        undefined,
         [state(`${ORDER}_closed`), state(`${ORDER}_open`)],
       ).member;
     },

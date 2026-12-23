@@ -60,6 +60,7 @@ export const UNTOUCHED_BOOKS_TABLES = Object.freeze([
   'platform.open_item_issued_numbers',
   'platform.open_item_number_counters',
   'platform.open_item_supplied_lines',
+  'platform.open_item_credited_claims',
   'platform.open_item_approval_grants',
   'platform.document_tax_assessments',
   'platform.document_tax_lines',

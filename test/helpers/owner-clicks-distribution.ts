@@ -126,6 +126,8 @@ export async function owedOnOrder(o: OwnerClicks, order: string) {
     'Taken',
     'Put back',
     'Still owed',
+    // BILL-TAKEN-1: the order has a button that bills by quantity.
+    'Billed by button',
   ]);
   return table.rows;
 }
@@ -146,25 +148,43 @@ export async function minuteAfter(instant: number) {
   }
 }
 
-/** A customer bill typed by hand for what one slip took, then issued. */
-export async function clickShipmentBill(
+/** Press the order's billing button; what the task answered. */
+export async function pressBillTaken(o: OwnerClicks, order: string) {
+  await o.sidebar('Dispatch orders');
+  await o.open(order);
+  await o.press('Bill what was taken');
+  await o.press('Review Bill what was taken');
+  assert.match(
+    await o.text(),
+    /Bill what this Dispatch orders took from stock and has not billed yet, onto a draft Customer bill\./u,
+  );
+  await o.press('Confirm Bill what was taken');
+  return o.text();
+}
+
+/**
+ * BILL-TAKEN-1: the bill of what one slip took, drafted by the order's
+ * button, dated and issued. Nothing is typed but its date.
+ */
+export async function billTaken(
   o: OwnerClicks,
-  bill: {
-    readonly name: string;
-    readonly item: string;
-    readonly amount: string;
-  },
+  order: string,
+  expected: { readonly line: string; readonly amount: string },
 ) {
+  assert.match(
+    await pressBillTaken(o, order),
+    /Bill what was taken: done/u,
+    'no bill was drafted for what the slip took',
+  );
   await o.sidebar('Customer bill');
-  await o.press('New');
-  await o.fill('Name', bill.name);
-  await o.fill('Currency', 'CAD');
-  await o.fill('Document date', companyToday());
-  await o.choose('Customer', 'Customer', 'Customer A');
-  await o.fill('Line 1 item', bill.item);
-  await o.fill('Line 1 amount', bill.amount);
-  await o.press('Save draft');
+  await o.openRow('Customer A', 'Draft');
   const record = o.record();
+  const page = await o.text();
+  for (const part of [expected.line, `${expected.amount} CAD`])
+    assert.ok(page.includes(part), `the drafted bill does not show ${part}`);
+  await o.press('Edit');
+  await o.fill('Document date', companyToday());
+  await o.press('Save draft');
   await o.press('Issue');
   const { rows } = await o.preview();
   await o.press('Confirm Issue');

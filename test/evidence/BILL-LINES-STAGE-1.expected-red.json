@@ -263,17 +263,25 @@
       "name": "bls-changed-line-stays",
       "claim": "A line of a cancelled record that changed after it was drafted leaves its draft. The mutant leaves it there.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "          if (moved || !shown) {\n",
+      "original": "          if (changed || !shown) {\n",
       "replacement": "          if (!shown) {\n",
       "test": {
-        "files": ["test/postgres/bill-stages.test.ts"],
-        "namePattern": "a line changed after it was drafted"
+        "files": [
+          "test/postgres/bill-stages.test.ts",
+          "test/postgres/taken-stages.test.ts"
+        ],
+        "namePattern": "a line changed after it was drafted|^a cancelled order bills no slip"
       },
       "kills": [
         {
           "file": "test/postgres/bill-stages.test.ts",
           "name": "a cancelled record: a line changed after it was drafted goes from the draft, a true one stays",
           "expected": "a changed line stays on a draft that Issue refuses"
+        },
+        {
+          "file": "test/postgres/taken-stages.test.ts",
+          "name": "a cancelled order bills no slip, and every place says what is lost",
+          "expected": "goods that came back stay on a draft that Issue refuses"
         }
       ]
     },
