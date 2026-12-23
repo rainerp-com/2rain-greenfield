@@ -9,9 +9,7 @@
       "original": "IF was AND now_out AND same THEN RETURN NULL; END IF;",
       "replacement": "IF was AND now_out THEN RETURN NULL; END IF;",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:no\\ other\\ door\\ commits\\ an\\ exchange\\ without\\ its\\ stock\\:\\ the\\ booking\\ engine\\ alone\\ is\\ refused\\ at\\ commit\\,\\ whole)$"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "            half('back'),\n",
       "replacement": "            null,\n",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:an\\ exchange\\ brings\\ the\\ first\\ unit\\ back\\ and\\ takes\\ the\\ other\\ out\\ at\\ one\\ moment\\,\\ in\\ one\\ booking\\;\\ the\\ return\\ brings\\ the\\ other\\ back)$"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "      AND NOT EXISTS (SELECT FROM platform.inventory_document_grants b WHERE b.consumed_at IS NOT NULL AND b.reviewed ? 'custody'\n        AND (b.tenant_id,b.environment_id,b.reviewed#>>'{custody,bookingId}',b.reviewed#>>'{custody,phase}',coalesce(b.reviewed#>>'{custody,leg}',''))=\n          (a.tenant_id,a.environment_id,f.booking_id::text,'back',coalesce(a.reviewed#>>'{custody,leg}','')))\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:only\\ the\\ unit\\ that\\ is\\ out\\ now\\ is\\ held\\ at\\ its\\ out\\ place\\;\\ the\\ one\\ given\\ back\\ is\\ free\\ to\\ take)$"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "[...stockArgs, ...stockOutArgs].every(",
       "replacement": "[...stockArgs].every(",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:what\\ was\\ reviewed\\ is\\ what\\ moves\\:\\ an\\ unreviewed\\ or\\ changed\\ one\\ is\\ refused\\,\\ and\\ the\\ first\\ unit\\ goes\\ back\\ to\\ where\\ it\\ left\\ from)$"
       },
       "kills": [
@@ -89,9 +81,7 @@
       "original": "\n      AND (g.permission_id,g.resource_id)=(body#>>'{binding,ownerReadPermission}',o.entity_id) LIMIT 1))",
       "replacement": "\n      OR true LIMIT 1))",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:a\\ unit\\ and\\ the\\ record\\ that\\ had\\ it\\ are\\ named\\ only\\ to\\ somebody\\ who\\ may\\ open\\ them)$"
       },
       "kills": [
@@ -109,9 +99,7 @@
       "original": "      byNameOnly: true,\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/unit-exchange-customize.test.ts"
-        ],
+        "files": ["test/unit/unit-exchange-customize.test.ts"],
         "namePattern": "^(?:allowing\\ the\\ exchange\\ adds\\ one\\ Task\\,\\ one\\ operation\\ and\\ one\\ right\\ nobody\\ gets\\ by\\ default\\,\\ and\\ compiles)$"
       },
       "kills": [
@@ -129,9 +117,7 @@
       "original": "if (free !== null && free !== true) {",
       "replacement": "if (free !== null && free !== true && !free.segments) {",
       "test": {
-        "files": [
-          "test/unit/unit-exchange-page.test.ts"
-        ],
+        "files": ["test/unit/unit-exchange-page.test.ts"],
         "namePattern": "^(?:one\\ that\\ is\\ taken\\,\\ blocked\\ or\\ the\\ same\\ is\\ refused\\ with\\ its\\ reason\\ before\\ anybody\\ confirms\\;\\ a\\ free\\ one\\ is\\ described)$"
       },
       "kills": [
@@ -149,9 +135,7 @@
       "original": "booking_stock_matches(a,NEW,'back')) THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF; END IF;",
       "replacement": "booking_stock_matches(a,NEW,'back')) THEN NULL; END IF; END IF;",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:no\\ other\\ door\\ ends\\ a\\ booking\\ whose\\ unit\\ is\\ out\\:\\ a\\ return\\ without\\ its\\ stock\\ is\\ refused\\ at\\ commit\\,\\ also\\ after\\ an\\ exchange)$"
       },
       "kills": [
@@ -169,9 +153,7 @@
       "original": "(phase='back' OR (a.reviewed#>>'{custody,leg}') IS NOT DISTINCT FROM CASE WHEN h.before_fact->>'state'='inUse' THEN h.revision::text END)",
       "replacement": "true",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:a\\ transfer\\ belongs\\ to\\ the\\ leg\\ its\\ unit\\ went\\ out\\ on\\,\\ and\\ to\\ no\\ other)$"
       },
       "kills": [
@@ -189,9 +171,7 @@
       "original": "        AND (sent.reviewed#>>'{custody,leg}') IS NOT DISTINCT FROM (a.reviewed#>>'{custody,leg}')\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:a\\ transfer\\ belongs\\ to\\ the\\ leg\\ its\\ unit\\ went\\ out\\ on\\,\\ and\\ to\\ no\\ other)$"
       },
       "kills": [
@@ -207,11 +187,9 @@
       "claim": "The other unit goes out before the first one comes back. The other way round, the unit coming back stands in for one that is not there, and stock says a unit went out that never was in.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
       "original": "        out,\n        postings[0]!,\n        undefined,\n        { client, identities },\n      );\n      const booking = posted.booking ?? unavailable();\n      if (back)\n        await this.#post(context, actor, back, postings[1]!, undefined, {",
-      "replacement": "        { ...back!, idempotencyKey: out.idempotencyKey },\n        postings[1]!,\n        undefined,\n        { client, identities },\n      );\n      const booking = posted.booking ?? unavailable();\n      if (back)\n        await this.#post(context, actor, { ...out, idempotencyKey: back.idempotencyKey }, postings[0]!, undefined, {",
+      "replacement": "        { ...back!, idempotencyKey: out.idempotencyKey },\n        this.#unitPosting({ ...back!, idempotencyKey: out.idempotencyKey }),\n        undefined,\n        { client, identities },\n      );\n      const booking = posted.booking ?? unavailable();\n      if (back)\n        await this.#post(context, actor, { ...out, idempotencyKey: back.idempotencyKey }, this.#unitPosting({ ...out, idempotencyKey: back.idempotencyKey }), undefined, {",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:a\\ unit\\ that\\ is\\ not\\ in\\ stock\\ at\\ its\\ place\\ is\\ not\\ handed\\ out\\,\\ also\\ when\\ the\\ first\\ one\\ comes\\ back\\ to\\ that\\ very\\ place)$"
       },
       "kills": [
@@ -229,9 +207,7 @@
       "original": "ARRAY[target,CASE WHEN command='swap' THEN (input->>'replacementResourceId')::uuid END]",
       "replacement": "ARRAY[target]",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:the\\ item\\ of\\ the\\ unit\\ that\\ goes\\ out\\ is\\ locked\\ with\\ the\\ records\\,\\ before\\ anything\\ is\\ decided)$"
       },
       "kills": [
@@ -249,9 +225,7 @@
       "original": "            effectiveAt: subject.effectiveAt,\n            lineEntity",
       "replacement": "            effectiveAt: null,\n            lineEntity",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:a\\ late\\ exchange\\ is\\ recorded\\ at\\ the\\ time\\ it\\ happened\\,\\ in\\ the\\ booking\\ and\\ in\\ the\\ stock\\ of\\ both\\ units)$"
       },
       "kills": [
@@ -269,9 +243,7 @@
       "original": "![...BOOKING_LIMITED_COMMANDS, 'swap'].includes(booking.operation)",
       "replacement": "!BOOKING_LIMITED_COMMANDS.includes(booking.operation)",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:a\\ cancelled\\ record\\ is\\ given\\ no\\ other\\ unit)$"
       },
       "kills": [
@@ -289,9 +261,7 @@
       "original": "        north_star_internal.booking_live_resource(to_jsonb(f)||jsonb_build_object('resource_key',u.resource_key)),",
       "replacement": "        (SELECT d.record_id FROM platform.booking_resources d WHERE d.resource_key=u.resource_key),",
       "test": {
-        "files": [
-          "test/postgres/unit-exchange.test.ts"
-        ],
+        "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:a\\ unit\\ and\\ the\\ record\\ that\\ had\\ it\\ are\\ named\\ only\\ to\\ somebody\\ who\\ may\\ open\\ them)$"
       },
       "kills": [
@@ -309,9 +279,7 @@
       "original": "    delete bookingOf(held)!.stock;\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/unit-exchange-customize.test.ts"
-        ],
+        "files": ["test/unit/unit-exchange-customize.test.ts"],
         "namePattern": "^(?:allowed\\,\\ linked\\ to\\ stock\\,\\ stopped\\ and\\ unlinked\\:\\ every\\ step\\ compiles\\,\\ and\\ allowed\\ again\\ it\\ follows\\ the\\ role)$"
       },
       "kills": [
@@ -329,9 +297,7 @@
       "original": "? Math.min(now, Date.parse(statedAt))",
       "replacement": "? now",
       "test": {
-        "files": [
-          "test/unit/unit-exchange-page.test.ts"
-        ],
+        "files": ["test/unit/unit-exchange-page.test.ts"],
         "namePattern": "^(?:the\\ other\\ one\\ is\\ asked\\ for\\ from\\ the\\ stated\\ time\\;\\ past\\ its\\ agreed\\ end\\ the\\ booking\\ says\\ who\\ has\\ it\\ next)$"
       },
       "kills": [
@@ -349,9 +315,7 @@
       "original": "    of.later && of.later !== true\n      ? of.later.segments",
       "replacement": "    of.later === true && of.later !== true\n      ? of.later.segments",
       "test": {
-        "files": [
-          "test/unit/unit-exchange-page.test.ts"
-        ],
+        "files": ["test/unit/unit-exchange-page.test.ts"],
         "namePattern": "^(?:the\\ other\\ one\\ is\\ asked\\ for\\ from\\ the\\ stated\\ time\\;\\ past\\ its\\ agreed\\ end\\ the\\ booking\\ says\\ who\\ has\\ it\\ next)$"
       },
       "kills": [
@@ -369,9 +333,7 @@
       "original": "    declared.push(BOOKING_EXCHANGE_OPERATION_READER);\n",
       "replacement": "    void BOOKING_EXCHANGE_OPERATION_READER;\n",
       "test": {
-        "files": [
-          "test/unit/unit-exchange-customize.test.ts"
-        ],
+        "files": ["test/unit/unit-exchange-customize.test.ts"],
         "namePattern": "^(?:it\\ moves\\ stock\\ exactly\\ when\\ its\\ role\\ does\\,\\ whichever\\ was\\ chosen\\ first)$"
       },
       "kills": [
