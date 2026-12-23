@@ -11,6 +11,7 @@ import {
   coverageEvidence,
   chargeSetOf,
   EMPTY_BILLING_COVERAGE,
+  standingPrices,
   type BillingChargeLine,
   type BillingCoverage,
   type BillingSourceFence,
@@ -108,6 +109,22 @@ export class Hire {
     if (moved.out !== undefined) this.out = moved.out;
     if (moved.back !== undefined) this.back = moved.back;
   }
+  /** The same hire with the same bills, to go on another way. */
+  copy(): Hire {
+    const other = new Hire(
+      this.rule,
+      this.agreed,
+      this.out,
+      this.back,
+      this.quantity,
+      this.carries,
+    );
+    other.published.splice(0, Infinity, ...this.published);
+    other.coverage = this.coverage;
+    other.cursor = this.cursor;
+    other.revision = this.revision;
+    return other;
+  }
   /** An ordinary edit of the record: its agreed start. */
   startAt(start: number) {
     this.revision++;
@@ -122,7 +139,10 @@ export class Hire {
   }
   private reviewed(
     asOf: number,
-    prior?: ReturnType<typeof coverageEvidence>,
+    prior?: Pick<
+      ReturnType<typeof coverageEvidence>,
+      'periodStart' | 'allocations' | 'termPins' | 'pricedAt' | 'billedFrom'
+    > & { readonly pricesOnly?: true },
     issuedFrom?: string,
   ) {
     const { plan, digest } = planOf(this.rule);
@@ -143,7 +163,8 @@ export class Hire {
       serviceUnit: 'each',
       zone: ZONE,
       anchor: iso(this.agreed.start),
-      periodStart: prior?.periodStart ?? iso(this.agreed.start),
+      periodStart:
+        (!prior?.pricesOnly && prior?.periodStart) || iso(this.agreed.start),
       serviceEnd: iso(this.agreed.end),
       asOf: iso(asOf),
       basis: 'agreed',
@@ -187,7 +208,7 @@ export class Hire {
         plan.pricingWindow === 'serviceTerm' && { pricedAt: prior.pricedAt }),
     };
     const side: Parameters<typeof reviewArrearsCharges>[3] = {
-      checkpoint: prior !== undefined,
+      checkpoint: prior !== undefined && !prior.pricesOnly,
       billedFrom: this.carries ? prior?.billedFrom : undefined,
     };
     const owner = { entityId: 'hires', recordId: 'hire', companyId: 'c' };
@@ -232,6 +253,33 @@ export class Hire {
     );
     return { result, evidence, owed: side?.owed };
   }
+  /** The service's one start, as the first read finds it: a list that applies
+   * only later is then read from the standing bills, as the provider does. */
+  private startOf(asOf: number, issuedFrom?: string) {
+    try {
+      return this.reviewed(asOf, undefined, issuedFrom).evidence.anchor;
+    } catch (error) {
+      const live = this.coverage.lines.filter((l) => l.issued && !l.released);
+      if (
+        !live.length ||
+        (error as Error).message !== 'Missing effective rate table'
+      )
+        throw error;
+      const { pricedAt, starts } = standingPrices(this.coverage, live);
+      return this.reviewed(
+        asOf,
+        {
+          periodStart: '',
+          allocations: [],
+          termPins: this.coverage.termPins,
+          pricedAt,
+          billedFrom: starts,
+          pricesOnly: true,
+        },
+        issuedFrom,
+      ).evidence.anchor;
+    }
+  }
   /** What a review with no bill before it says. */
   review(asOf: number) {
     return this.reviewed(asOf);
@@ -242,11 +290,10 @@ export class Hire {
     const issuedFrom = issued.length
       ? iso(Math.min(...issued.map((l) => Date.parse(l.periodStart))))
       : undefined;
-    const first = this.reviewed(asOf, undefined, issuedFrom);
     const prior = coverageEvidence(
       this.coverage,
       this.fence,
-      first.evidence.anchor,
+      this.startOf(asOf, issuedFrom),
       'customer',
     );
     const { result, evidence, owed } = this.reviewed(asOf, prior, issuedFrom);

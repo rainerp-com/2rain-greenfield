@@ -147,6 +147,10 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
         tableDigest: z.string().regex(/^[0-9a-f]{64}$/u),
         version: id,
         assignment: assignment.nullable(),
+        // EARLY-OUT-1, only on a pin carried to another opening because the
+        // start moved: the opening its price list was chosen at. The list may
+        // apply only from a day between the two.
+        readAt: time.optional(),
       }),
     )
     .max(8192)

@@ -303,7 +303,7 @@ test('days billed at two prices in one pricing month: refused with a way out tha
   const hire = make();
   assert.throws(() => hire.pressAll(START + 58 * DAY), {
     message:
-      /^billing\.movedAcrossPrices: Its start was moved by a day or more, .*Put the start back, or void those invoices/u,
+      /^billing\.movedAcrossPrices: Its start was moved, .*Put the start back to 4 May, 09:00, or void the invoices for those days/u,
   });
   hire.startAt(START);
   hire.pressAll(START + 58 * DAY);

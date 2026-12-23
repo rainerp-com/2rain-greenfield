@@ -8,16 +8,6 @@ import { digest } from './terms.js';
 
 type TermPin = NonNullable<BillingQuoteEvidence['termPins']>[number];
 
-/** The one of `openings` nearest to an instant. */
-const nearestOf = (openings: readonly number[], at: number) =>
-  openings.reduce<number | undefined>(
-    (best, opening) =>
-      best === undefined || Math.abs(opening - at) < Math.abs(best - at)
-        ? opening
-        : best,
-    undefined,
-  );
-
 const DAY = 86_400_000;
 
 /**
@@ -57,17 +47,20 @@ const pricesOf = (evidence: BillingQuoteEvidence, pin: TermPin) => {
  * every period opens at another moment, and a price published since would be
  * chosen for time that is already billed. So every period on the new start
  * takes the prices of the billed time in it, whichever start that was counted
- * from: `billed` names every start a live line was counted from and how far it
- * was billed, the oldest first.
+ * from: `billed` names every start a live line was counted from and the time
+ * billed on it, the oldest first.
  *
  * - A pricing window that holds billed time takes that time's price list. When
  *   two of them charge differently no price is right for the whole window, so
  *   it is refused and never guessed. A start moved by less than a day only
  *   shifts the bounds: what a window gains by that alone does not count while
  *   the service goes on into it, for as much leaves it at the other end.
- * - Any other period takes the pin of the nearest opening on the first billed
- *   start that was pinned there.
- * - One never priced before chooses its own.
+ * - A period that opens less than a day from one that was priced is that one.
+ * - Any other was never priced before and chooses its own, so the amount never
+ *   depends on when somebody pressed (round 2, B1).
+ *
+ * A carried list is read as of the opening it was chosen at (`readAt`): it may
+ * apply only from a day between the two (round 2, B2).
  */
 export function movedTermPins(
   plan: BillingPlan,
@@ -78,15 +71,17 @@ export function movedTermPins(
     (evidence.termPins ?? []).map((pin) => [instant(pin.opening), pin]),
   );
   const to = instant(evidence.anchor);
-  const starts = billed.map(({ at, through }) => ({
+  const starts = billed.map(({ at, days }) => ({
     at: instant(at),
-    through: Math.max(instant(through), instant(at)),
+    days: days.map(([from, until]) => [instant(from), instant(until)] as const),
   }));
   if (starts.every(({ at }) => at === to)) return [...pins.values()];
   const through = Math.max(
     instant(evidence.asOf),
-    ...starts.map((start) => start.through),
+    ...starts.flatMap(({ days }) => days.map(([, until]) => until)),
   );
+  const ended =
+    evidence.serviceEnd === null ? Infinity : instant(evidence.serviceEnd);
   const window = plan.pricingWindow;
   /** The windows time is priced in, then the periods of each cadence. */
   const periods = (start: number) => {
@@ -110,57 +105,93 @@ export function movedTermPins(
   };
   const before = starts.map((start) => ({ ...start, ...periods(start.at) }));
   const now = periods(to);
-  const ended =
-    evidence.serviceEnd === null ? Infinity : instant(evidence.serviceEnd);
   const moved = new Map<number, TermPin>();
-  const nearestPin = (
+  const nearPin = (
     opening: number,
     openings: (start: (typeof before)[number]) => readonly { start: number }[],
   ) => {
-    for (const start of before) {
-      const nearest = nearestOf(
-        openings(start).map((period) => period.start),
-        opening,
-      );
-      const pin = nearest === undefined ? undefined : pins.get(nearest);
-      if (pin) return pin;
-    }
+    for (const from of before)
+      for (const { start } of openings(from)) {
+        const pin = pins.get(start);
+        if (pin && Math.abs(start - opening) < DAY) return pin;
+      }
     return undefined;
   };
-  /** The pins of the billed time a window holds. */
-  const heldPins = (
+  /** The billed time a window holds, by the period it was priced in. */
+  const held = (
     { start, fullEnd }: (typeof now.windows)[number],
     counts: (shared: number, from: (typeof before)[number]) => boolean,
   ) =>
     before.flatMap((from) =>
       from.windows.flatMap((period) => {
         const pin = pins.get(period.start);
-        const shared =
-          Math.min(period.fullEnd, from.through, fullEnd) -
-          Math.max(period.start, start);
-        return pin && shared > 0 && counts(shared, from) ? [pin] : [];
+        const parts = from.days
+          .map(
+            ([a, b]) =>
+              [
+                Math.max(a, period.start, start),
+                Math.min(b, period.fullEnd, fullEnd),
+              ] as const,
+          )
+          .filter(([a, b]) => a < b);
+        const shared = parts.reduce((sum, [a, b]) => sum + b - a, 0);
+        return pin && shared > 0 && counts(shared, from)
+          ? [{ pin, parts }]
+          : [];
       }),
     );
   for (const opened of now.windows) {
-    const { start, fullEnd } = opened;
-    const own = heldPins(opened, (shared, { at }) => {
+    const own = held(opened, (shared, { at }) => {
       const shift = Math.abs(to - at);
       return shift >= DAY || shared > shift;
     });
     // The last hours of a service that has ended: nothing in them is new.
-    const held =
-      own.length || ended > fullEnd
+    const found =
+      own.length || ended > opened.fullEnd
         ? own
-        : heldPins(opened, (_, from) => from.through >= ended);
-    if (new Set(held.map((pin) => pricesOf(evidence, pin))).size > 1)
-      throw movedAcrossPrices();
-    const pin = held[0] ?? nearestPin(start, (from) => from.windows);
-    if (pin) moved.set(start, pin);
+        : held(opened, (_, { days }) =>
+            days.some(([, until]) => until >= ended),
+          );
+    const lists = new Map<string, typeof found>();
+    for (const one of found) {
+      const prices = pricesOf(evidence, one.pin);
+      lists.set(prices, [...(lists.get(prices) ?? []), one]);
+    }
+    if (lists.size > 1)
+      throw movedAcrossPrices(
+        evidence.zone,
+        [...lists.values()]
+          .map((same) => {
+            const parts = same.flatMap((one) => one.parts);
+            const { pin } = same[0]!;
+            const table = evidence.tables.find(
+              (t) => t.version === pin.version,
+            );
+            return {
+              from: Math.min(...parts.map(([a]) => a)),
+              to: Math.max(...parts.map(([, b]) => b)),
+              list: {
+                from: table?.effectiveFrom ?? pin.opening,
+                publishedAt: pin.publishedAt,
+              },
+            };
+          })
+          .sort((a, b) => a.from - b.from),
+        billed.at(-1)!.at,
+      );
+    const pin = found[0]?.pin ?? nearPin(opened.start, (from) => from.windows);
+    if (pin) moved.set(opened.start, pin);
   }
-  // The start itself: what is charged once there. The continuous window keeps
-  // its own billed prices (`pricedAt`), also when it opens at this moment.
+  // What is charged once at the start keeps its price however far that moved.
   if (
     !moved.has(to) &&
+    plan.components.some(
+      (c) =>
+        c.kind === 'fixed' &&
+        c.occurrence.kind === 'oneOff' &&
+        c.occurrence.at === 'serviceStart',
+    ) &&
+    // The continuous window keeps its own billed prices, also at this moment.
     !(evidence.pricedAt && instant(evidence.pricedAt) === to)
   ) {
     const pin = before.map(({ at }) => pins.get(at)).find(Boolean);
@@ -169,11 +200,17 @@ export function movedTermPins(
   for (const [k, openings] of now.cadences.entries())
     for (const { start } of openings) {
       if (moved.has(start)) continue;
-      const pin = nearestPin(start, (from) => from.cadences[k]!);
+      const pin = nearPin(start, (from) => from.cadences[k]!);
       if (pin) moved.set(start, pin);
     }
-  for (const [start, pin] of moved)
-    pins.set(start, { ...pin, opening: iso(start) });
+  for (const [start, { readAt, ...pin }] of moved) {
+    const chosen = readAt ?? pin.opening;
+    pins.set(start, {
+      ...pin,
+      opening: iso(start),
+      ...(instant(chosen) !== start && { readAt: chosen }),
+    });
+  }
   return [...pins.values()].sort((a, b) =>
     a.opening < b.opening ? -1 : a.opening > b.opening ? 1 : 0,
   );

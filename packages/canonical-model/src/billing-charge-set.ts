@@ -72,10 +72,10 @@ export interface BillingSourceFence {
   readonly agreedAt?: string | undefined;
 }
 
-/** A start live lines were counted from, and how far time was billed on it. */
+/** A start live lines were counted from, and the time they bill. */
 export interface BilledStart {
   readonly at: string;
-  readonly through: string;
+  readonly days: BillingCover;
 }
 
 export interface BillingCoverageLine {
@@ -178,6 +178,48 @@ export function liveCoverage(
 }
 
 /**
+ * EARLY-OUT-1: what the prices of `live` lines hang on. Time already billed
+ * keeps them when a start is corrected (ADR-0083: under the original rates),
+ * however often. Issued lines decide, the oldest first; a draft that is still
+ * current was charged at the same prices.
+ */
+export function standingPrices(
+  coverage: Pick<BillingCoverage, 'chargeSets' | 'lines'>,
+  live: readonly BillingCoverageLine[],
+): {
+  readonly pricedAt: string | undefined;
+  readonly starts: readonly BilledStart[];
+} {
+  const setOrder = new Map(
+    coverage.chargeSets.map((set, k) => [set.chargeSetId, k]),
+  );
+  const order = (line: BillingCoverageLine) =>
+    (line.issued ? 0 : coverage.chargeSets.length + 1) +
+    (setOrder.get(line.chargeSetId) ?? 0);
+  const oldest = [...live].sort((a, b) => order(a) - order(b));
+  const unnamed = agreedStartOf(coverage.lines);
+  const starts = new Map<string, Span[]>();
+  for (const line of oldest) {
+    const at = line.fence.startedAt ?? line.fence.agreedAt ?? unnamed!;
+    const billed =
+      periodKind(line.occurrence) === 'time'
+        ? coverSpans(line).map(([s, e]): Span => [
+            Math.max(s, Date.parse(at)),
+            e,
+          ])
+        : [];
+    starts.set(at, [
+      ...(starts.get(at) ?? []),
+      ...billed.filter(([s, e]) => s < e),
+    ]);
+  }
+  return {
+    pricedAt: oldest.find((l) => l.fence.pricedAt)?.fence.pricedAt,
+    starts: [...starts].map(([at, days]) => ({ at, days: coverOf(days) })),
+  };
+}
+
+/**
  * The review's prior state: the checkpoint (the latest live charge set's
  * closed cycle end; the anchor when none), the cents of live lines per
  * occurrence, and every pin. A charge set is live when it drafted nothing
@@ -219,38 +261,12 @@ export function coverageEvidence(
     )
       periodStart = set.cycleEnd;
   }
-  // Time already billed keeps its prices when a start is corrected (ADR-0083:
-  // under the original rates), however often. Issued lines decide, the oldest
-  // first; a draft that is still current was charged at the same prices.
-  const setOrder = new Map(
-    coverage.chargeSets.map((set, k) => [set.chargeSetId, k]),
-  );
-  const order = (line: BillingCoverageLine) =>
-    (line.issued ? 0 : coverage.chargeSets.length + 1) +
-    (setOrder.get(line.chargeSetId) ?? 0);
-  const oldest = [...live].sort((a, b) => order(a) - order(b));
-  const pricedAt = oldest.find((l) => l.fence.pricedAt)?.fence.pricedAt;
-  const unnamed = agreedStartOf(coverage.lines);
-  const starts = new Map<string, number>();
-  for (const line of oldest) {
-    const at = line.fence.startedAt ?? line.fence.agreedAt ?? unnamed!;
-    const through =
-      periodKind(line.occurrence) === 'time'
-        ? Math.max(
-            Date.parse(line.periodEnd),
-            ...coverSpans(line).map(([, end]) => end),
-          )
-        : Date.parse(at);
-    starts.set(at, Math.max(starts.get(at) ?? through, through));
-  }
+  const { pricedAt, starts } = standingPrices(coverage, live);
   // Nothing moved: nothing is carried, and the review is what it always was.
-  const billedFrom: readonly BilledStart[] | undefined = [
-    ...starts.keys(),
-  ].some((at) => Date.parse(at) !== Date.parse(anchor))
-    ? [...starts].map(([at, through]) => ({
-        at,
-        through: new Date(through).toISOString(),
-      }))
+  const billedFrom = starts.some(
+    ({ at }) => Date.parse(at) !== Date.parse(anchor),
+  )
+    ? starts
     : undefined;
   const cents = new Map<string, bigint>();
   for (const line of live) {

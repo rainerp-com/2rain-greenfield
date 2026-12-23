@@ -37,7 +37,11 @@ import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
-import type { BilledStart } from '../../canonical-model/src/billing-charge-set.js';
+import {
+  standingPrices,
+  type BilledStart,
+} from '../../canonical-model/src/billing-charge-set.js';
+import type { CoverageRow, StoredCoverage } from './billing-generate.js';
 import type { OwedThrough } from '../../canonical-model/src/billing-cover.js';
 import {
   billingAnswer,
@@ -198,6 +202,9 @@ export interface BillingPriorCoverage {
   readonly pricedAt?: string | undefined;
   /** EARLY-OUT-1: the starts live lines were counted from, when it moved. */
   readonly billedFrom?: readonly BilledStart[] | undefined;
+  /** Only the prices of the standing bills, for a first read that finds none
+   * of its own: no checkpoint and no allocation. */
+  readonly pricesOnly?: true;
 }
 
 type ReadModelRequest = Parameters<SemanticQueryReadModelExecutor>[0];
@@ -248,16 +255,79 @@ export function billingServiceReview(
 ): Promise<BillingServiceReview> {
   const [, { view, definition, result, arguments: args }, prior, issued] =
     input;
+  const [pool, request] = input;
   const review = () =>
-    reviewService(...input).catch((error: unknown) => {
-      throw billingAnswer(error);
-    });
+    reviewService(...input)
+      .catch(async (error: unknown) => {
+        // EARLY-OUT-1: the start moved to a day no price list applies on yet,
+        // but the time was billed: at the lists its bills are pinned to.
+        const standing =
+          prior === undefined &&
+          error instanceof Error &&
+          error.message === 'Missing effective rate table'
+            ? await standingPricesOf(pool, request)
+            : undefined;
+        if (!standing) throw error;
+        return reviewService(pool, request, standing, issued);
+      })
+      .catch((error: unknown) => {
+        throw billingAnswer(error);
+      });
   return prior === undefined && issued === undefined
     ? rowRead(
         `review:${view.requestId}:${definition.queryId}:${String(result.records[0]?.recordId)}:${canonicalize(args)}`,
         review,
       )
     : review();
+}
+
+/** The prices of a record's issued, unreleased charges under this quote's
+ * plan, or undefined when it has none. */
+async function standingPricesOf(
+  pool: Pool,
+  { view, definition, result, arguments: args }: ReadModelRequest,
+): Promise<BillingPriorCoverage | undefined> {
+  const plan = billingPlansIn(view.projections.surface.payload).find(
+    (p) => p.bindings?.quoteQueryId === definition.queryId,
+  );
+  const scope = definition.legalEntityScope;
+  const company =
+    scope?.cardinality === 'exactlyOne'
+      ? (args as Record<string, ImmutableJsonValue>)[scope.operand.parameterId]
+      : undefined;
+  const billed = result.records[0];
+  if (!plan || !billed || typeof company !== 'string') return undefined;
+  const [row] = await withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) =>
+      (
+        await client.query<CoverageRow & { state: StoredCoverage }>(
+          'SELECT * FROM platform.billing_charges_page($1,$2,$3,$4)',
+          [company, billed.entityId, [billed.recordId], [plan.id]],
+        )
+      ).rows,
+  );
+  if (!row) return undefined;
+  const coverage = {
+    chargeSets: row.state.sets,
+    lines: row.state.lines.map((line) => ({
+      ...line,
+      periodStart: new Date(line.periodStart).toISOString(),
+      periodEnd: new Date(line.periodEnd).toISOString(),
+    })),
+  };
+  const live = coverage.lines.filter((line) => line.issued && !line.released);
+  if (!live.length) return undefined;
+  const { pricedAt, starts } = standingPrices(coverage, live);
+  return {
+    periodStart: '',
+    allocations: [],
+    termPins: row.term_pins,
+    pricedAt,
+    billedFrom: starts,
+    pricesOnly: true,
+  };
 }
 
 /**
@@ -484,7 +554,7 @@ async function reviewService(
       serviceUnit: p.serviceUnit,
       zone: fields.zone,
       anchor,
-      periodStart: prior?.periodStart ?? anchor,
+      periodStart: (!prior?.pricesOnly && prior?.periodStart) || anchor,
       serviceEnd: end,
       asOf: snapshot.as_of.toISOString(),
       basis: 'agreed',
@@ -529,7 +599,7 @@ async function reviewService(
       // With prior coverage, periodStart is a checkpoint (s3b fix 1), and
       // a service-use review names the owner cursor it read (fix 2).
       const side: ReviewSide = {
-        checkpoint: prior !== undefined,
+        checkpoint: prior !== undefined && !prior.pricesOnly,
         ...(prior?.billedFrom && { billedFrom: prior.billedFrom }),
         ...(issuedFrom !== undefined && { issuedFrom }),
       };

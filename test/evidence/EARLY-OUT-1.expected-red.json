@@ -368,6 +368,39 @@
           "expected": "This time is charged from 08:00"
         }
       ]
+    },
+    {
+      "name": "eo16-far-month-takes-old-price",
+      "claim": "After a start is moved by days, a pricing month that was never billed takes the list that applies when it opens, not that of a month weeks away (silent harm: 8,100.00 billed for 6,600.00, depending on when somebody pressed).",
+      "file": "packages/domain/src/billing/moved-start.ts",
+      "original": "Math.abs(start - opening) < DAY",
+      "replacement": "Math.abs(start - opening) < 31 * DAY",
+      "test": {
+        "files": ["test/unit/early-out-lists.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "eo17-carried-list-read-at-new-start",
+      "claim": "A price list that applies only from a day between the old and the new start is read as when it was chosen (harm: a billed hire can no longer be billed, although its price is known).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "pin.readAt === undefined ? at : instant(pin.readAt),",
+      "replacement": "pin.readAt === '' ? instant(pin.readAt) : at,",
+      "test": {
+        "files": ["test/unit/early-out-lists.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "eo18-first-read-without-standing-prices",
+      "claim": "The first read of a record, before its bills are compared, also finds the lists those bills are pinned to (harm: Generate and the record's page refuse for want of a price that was charged).",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "          error.message === 'Missing effective rate table'",
+      "replacement": "          error.message === 'No such refusal'",
+      "test": {
+        "files": ["test/postgres/early-out-moves.test.ts"]
+      },
+      "kills": []
     }
   ]
 }

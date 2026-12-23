@@ -210,11 +210,36 @@ export function billingAnswer(error: unknown): unknown {
   );
 }
 
-/** EARLY-OUT-1: a start moved so far that one pricing period now holds days
- * billed at different prices: no price list is right for all of them. */
-export const movedAcrossPrices = () =>
-  new BillingReviewRefusal(
+/** EARLY-OUT-1: a start moved so that one pricing period now holds days billed
+ * at different prices: no price list is right for all of them. It names the
+ * days with their lists, and the start that was billed last: putting it back
+ * always works, for every bill since agrees with it. */
+export function movedAcrossPrices(
+  zone: string,
+  billed: readonly {
+    readonly from: string | number;
+    readonly to: string | number;
+    readonly list: { readonly from: string; readonly publishedAt: string };
+  }[],
+  start: string,
+) {
+  const day = reading(zone);
+  const dated = (at: string) =>
+    new Intl.DateTimeFormat('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: zone,
+    }).format(new Date(at));
+  const names = billed.map(({ list }) => dated(list.from));
+  const said = billed.map(({ from, to, list }, k) => {
+    const twin = names.some((name, i) => i !== k && name === names[k]);
+    return `${day(from)} to ${day(to)} at the price list that applies from ${names[k]!}${twin ? ` (published ${dated(list.publishedAt)})` : ''}`;
+  });
+  return new BillingReviewRefusal(
     'billing.movedAcrossPrices',
     'A moved start puts time billed at different prices into one pricing period',
-    'Its start was moved by a day or more, and days that were billed at different prices now fall into one pricing period; time that is billed is not priced again. Put the start back, or void those invoices (take any payment or credit off them first), then generate charges again.',
+    `Its start was moved, and one pricing period now holds days billed at different prices: ${said.join(' and ')}. Time that is billed is not priced again. Put the start back to ${reading(zone, true)(start)}, or void the invoices for those days (take any payment or credit off them first), then generate charges again.`,
+    { zone },
   );
+}

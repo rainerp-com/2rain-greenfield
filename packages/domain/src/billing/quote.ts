@@ -186,7 +186,11 @@ type CalculationVersion =
   | typeof BILLING_RULES_CALCULATION
   | typeof BILLING_TIMING_CALCULATION;
 
-function termPin(at: number, selection: ReturnType<typeof selectTable>) {
+function termPin(
+  at: number,
+  selection: ReturnType<typeof selectTable>,
+  readAt?: string,
+) {
   const { publishedAt, ...table } = selection.table;
   return {
     opening: iso(at),
@@ -194,6 +198,7 @@ function termPin(at: number, selection: ReturnType<typeof selectTable>) {
     tableDigest: digest(table),
     version: table.version,
     assignment: selection.assignment,
+    ...(readAt !== undefined && { readAt }),
   };
 }
 
@@ -584,10 +589,11 @@ function calculate(
           [table],
           e.customerId,
           assignments,
-          at,
+          // A list carried to a moved start is read as when it was chosen.
+          pin.readAt === undefined ? at : instant(pin.readAt),
           publishedThrough,
         );
-        if (digest(termPin(at, selection)) !== digest(pin))
+        if (digest(termPin(at, selection, pin.readAt)) !== digest(pin))
           throw new Error('Pinned billing terms disagree');
       } else {
         selection = selectTable(
@@ -598,7 +604,7 @@ function calculate(
           publishedThrough,
         );
       }
-      termPins.set(at, termPin(at, selection));
+      termPins.set(at, termPin(at, selection, pin?.readAt));
       prices.set(at, selection);
     }
     return selection;

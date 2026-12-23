@@ -55,8 +55,15 @@ const TYPES = [
     schedule: 'end',
     eachPeriod: true,
   },
+  {
+    ...ONE,
+    local: 'custom_list_hires',
+    label: 'List hires',
+    tools: 'Vans',
+    rule: 'From May',
+  },
 ] as const;
-const [AGREED, OUT, OLD, MONTHS] = TYPES;
+const [AGREED, OUT, OLD, MONTHS, LIST] = TYPES;
 const START = '2026-05-04T09:00';
 const TEN_MINUTES = 10 * 60_000;
 
@@ -77,6 +84,9 @@ test(
         const shown = await review(
           on,
           type.prices.map((price) => String(Number(price) * factor)),
+          undefined,
+          // This one's prices apply only from the day its hires start.
+          type === LIST ? '2026-05-04' : '2026-01-01',
         );
         const done = await on.post(controls(shown.html, 'confirmationGrant'));
         assert.equal(done.status, 303, words(done.html));
@@ -117,7 +127,10 @@ test(
       };
       const edited = await twice(AGREED);
       const corrected = await twice(OUT);
-      const once = async (type: typeof OLD | typeof MONTHS, bill: number) => {
+      const once = async (
+        type: typeof OLD | typeof MONTHS | typeof LIST,
+        bill: number,
+      ) => {
         const on = await hire(type, START, 60);
         await on.out(21 * DAY - 5 * HOUR, 60);
         await on.generate();
@@ -127,6 +140,7 @@ test(
       };
       const old = await once(OLD, 210000);
       const months = await once(MONTHS, 100000);
+      const listed = await once(LIST, 210000);
       for (const [k, type] of TYPES.entries())
         await publish(type, holders[k]!, 1.2);
 
@@ -158,6 +172,13 @@ test(
             await on.startAt('2026-05-04T08:00');
             await nothingMore(on, [bill], 'start 08:00');
           }
+        },
+      );
+      await t.test(
+        'a price list that applies only from the old start, the start moved ten days earlier: nothing more, and no refusal',
+        async () => {
+          await listed.startAt('2026-04-24T09:00');
+          await nothingMore(listed, [210000], 'start 24 April');
         },
       );
       await t.test(
