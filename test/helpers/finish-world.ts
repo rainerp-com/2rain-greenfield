@@ -62,12 +62,15 @@ export const makingJobs = (base: Json): Json =>
     },
   ].reduce<Json>((release, patch) => changed(release, patch), base);
 
-/** The same design without finished goods. */
-export const finishBase = (application?: unknown): Json =>
-  changed(makingJobs(withBills(withOrderingFor(false, application))), {
+/** Jobs that take parts at cost and are billed outside work; no goods made. */
+export const stockCostBase = (application?: unknown): Json =>
+  changed(withBills(withOrderingFor(false, application)), {
     kind: 'declareStockCosts',
     entity: entity(OUTSIDE),
   });
+/** The same, where a job says what it makes. */
+export const finishBase = (application?: unknown): Json =>
+  makingJobs(stockCostBase(application));
 
 /** The box in Customize, on such a design. */
 export const finishChange = (costed: Json) => {
