@@ -56,6 +56,7 @@ import {
   pricedThing,
   selectedValues,
   type PricedThing,
+  type PriceSource,
   type SelectedPrices,
 } from '../../../canonical-model/src/billing-selection.js';
 import {
@@ -245,17 +246,6 @@ function offered(
   return rates.length === all.length
     ? c
     : { ...c, rates: Object.fromEntries(rates) };
-}
-/** PRICE-KIND-1: which published prices a line was charged at. */
-export interface PriceSource {
-  readonly componentId: string;
-  readonly occurrence: string;
-  readonly selector: SelectedPrices['table']['selector'];
-  /** The percentage agreed on this record, when its prices were set by one. */
-  readonly percentOff?: string;
-  /** The time prices the set leaves out, and those the list level supplied. */
-  readonly leftOut: readonly BillingPeriod[];
-  readonly filled: readonly BillingPeriod[];
 }
 
 /** EARLY-OUT-1: a price list that billed a period stays its list when the start

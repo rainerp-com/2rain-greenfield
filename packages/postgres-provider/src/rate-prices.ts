@@ -23,6 +23,7 @@ import {
 import {
   AGREED_FOR_ANOTHER,
   agreedOnRecord,
+  lessPercent,
   pinnedTables,
   optionalPriceSlots,
   selectedValues,
@@ -44,7 +45,6 @@ import {
   billingRoleBindingsIn,
   pricedTermsOf,
 } from './billing-quote.js';
-import { lessPercent } from '../../domain/src/billing/terms.js';
 import {
   listPassedWords,
   noCloserWords,

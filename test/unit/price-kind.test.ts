@@ -17,6 +17,7 @@ import { canonicalizeAndHash } from '../../packages/canonical-model/src/canonica
 import { usablePins } from '../../packages/canonical-model/src/billing-charge-set.js';
 import {
   AGREED_FOR_ANOTHER,
+  lessPercent,
   optionalPriceSlots,
   selectTable,
 } from '../../packages/canonical-model/src/billing-selection.js';
@@ -33,7 +34,6 @@ import {
 } from '../../packages/domain/src/billing/quote.js';
 import {
   compileRatePlan,
-  lessPercent,
   publishRateTable,
 } from '../../packages/domain/src/billing/terms.js';
 

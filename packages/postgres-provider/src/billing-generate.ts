@@ -117,7 +117,7 @@ import {
   timeChargeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
-import type { PriceSource } from '../../domain/src/billing/quote.js';
+import type { PriceSource } from '../../canonical-model/src/billing-selection.js';
 import { pricedNames } from './priced-names.js';
 import { billedCustomerName } from './rate-prices.js';
 import { serviceUseFence, serviceUseSameThings } from './service-use-fence.js';

@@ -1,4 +1,8 @@
-import type { AuthoredBillingPlan, BillingRateTable } from './billing.js';
+import type {
+  AuthoredBillingPlan,
+  BillingPeriod,
+  BillingRateTable,
+} from './billing.js';
 import { canonicalizeAndHash } from './canonicalize.js';
 
 /**
@@ -23,6 +27,34 @@ export function instant(text: string) {
     throw new Error('Invalid billing instant');
   return value;
 }
+/** PRICE-KIND-1: which published prices a line was charged at. */
+export interface PriceSource {
+  readonly componentId: string;
+  readonly occurrence: string;
+  readonly selector: BillingRateTable['selector'];
+  /** The percentage agreed on this record, when its prices were set by one. */
+  readonly percentOff?: string;
+  /** The time prices the set leaves out, and those the list level supplied. */
+  readonly leftOut: readonly BillingPeriod[];
+  readonly filled: readonly BillingPeriod[];
+}
+const scaled = (text: string) => {
+  const [whole = '0', part = ''] = text.split('.');
+  return { units: BigInt(whole + part), scale: 10n ** BigInt(part.length) };
+};
+/** One price less a percentage, half up at the price's own scale. */
+export function lessPercent(value: string, percent: string, scale: number) {
+  const price = scaled(value);
+  const off = scaled(percent);
+  const unit = 10n ** BigInt(scale);
+  const top = price.units * (100n * off.scale - off.units) * unit;
+  const bottom = price.scale * 100n * off.scale;
+  const n = (2n * top + bottom) / (2n * bottom);
+  return scale
+    ? `${String(n / unit)}.${String(n % unit).padStart(scale, '0')}`
+    : String(n);
+}
+
 export interface ListAssignment {
   publishedAt: string;
   listId: string;

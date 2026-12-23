@@ -12,11 +12,12 @@ import {
 import {
   FILLED,
   instant,
+  lessPercent,
   optionalPriceSlots,
   selectTable,
   type ListAssignment,
 } from '../../../canonical-model/src/billing-selection.js';
-import { decimal, Fraction, integer } from './fraction.js';
+import { decimal, integer } from './fraction.js';
 import { capValue } from './cover.js';
 
 export { selectTable, type ListAssignment };
@@ -108,16 +109,6 @@ function selectorFits(
     );
 }
 
-/** One price less a percentage, half up at the price's own scale. */
-export function lessPercent(value: string, percent: string, scale: number) {
-  const kept = integer(100).minus(decimal(percent)).over(integer(100));
-  const unit = 10n ** BigInt(scale);
-  const exact = decimal(value).times(kept).times(new Fraction(unit));
-  const n = (2n * exact.n + exact.d) / (2n * exact.d);
-  return scale
-    ? `${String(n / unit)}.${String(n % unit).padStart(scale, '0')}`
-    : String(n);
-}
 /** An agreed percentage says exactly what its prices are, or is refused. */
 function percentageAgrees(
   plan: BillingPlan,
