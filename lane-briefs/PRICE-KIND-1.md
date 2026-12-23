@@ -12,3 +12,10 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(PRICE-KIND-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration 0295 only if needed; reader 206 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(PRICE-KIND-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## Rulings on the design read (21:25Z)
+GO WITH CHANGES (line 1 of claude/review-PRICE-KIND-1 says REVISE only because the script knows no other word). Build every numbered change. Migration: the next free number without a gap; the join renumbers. Plus:
+- The order, made precise: 1 agreed on this record; 2 the customer's: first a price for this customer, then the price LIST that was given to this customer (GOLD); 3 the unit's own; 4 its kind's; 5 the general list. So a customer on GOLD keeps GOLD on a kind that has its own price; when GOLD has no price for it, the next one down wins, and the page says which one and why.
+- Unit, kind and the prices found are frozen at the hand-over. A new table for that is allowed (no question needed); it is storage, so say so in the record.
+- A price agreed on the record AFTER the first bill counts from the first period not yet invoiced, and the page says from when.
+- You join after PAUSE-RENT-1 and before HIRE-CORRECT-1.
