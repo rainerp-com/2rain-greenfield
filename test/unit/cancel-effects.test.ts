@@ -147,9 +147,7 @@ function client(open: readonly Row[], named = true) {
         if (sql.includes('record_holds_of')) {
           finishing.push(values);
           return {
-            rows: [
-              { now: { who: [], has: [], waiting: 0, links: {}, zone: null } },
-            ],
+            rows: [{ now: { who: [], has: [], waiting: 0, zone: null } }],
           };
         }
         queries.push(sql);

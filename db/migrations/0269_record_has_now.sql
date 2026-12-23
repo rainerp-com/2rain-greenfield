@@ -141,7 +141,7 @@ REVOKE ALL ON FUNCTION north_star_internal.record_hold_value(platform.record_hol
 -- What is stored about one record: `who` has it, what it `has` itself or through its lines,
 -- and how many other records `wait` for it with a live booking. `links`: where something is
 -- stored, the stage of each record that a step of this record's own actions moves, by link;
--- none for an empty link or an archived record.
+-- left out where there is none (an empty link, an archived record).
 CREATE FUNCTION north_star_internal.record_has_now(t uuid, e uuid, r uuid, entity text, record uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE app jsonb; storage jsonb; link jsonb; spec jsonb; found uuid[]; mine uuid[] := ARRAY[record]; who jsonb := '[]'; has jsonb := '[]'; waiting integer;
@@ -190,8 +190,9 @@ DECLARE app jsonb; storage jsonb; link jsonb; spec jsonb; found uuid[]; mine uui
       AND (f.state = 'confirmed' AND upper(f.occupied_interval) > north_star_internal.booking_now()
         OR f.state = 'hold' AND f.deadline > north_star_internal.booking_now())
       AND NOT EXISTS (SELECT FROM jsonb_array_elements(who) w WHERE w#>>'{holder,recordId}' = o.record_id::text);
-  RETURN jsonb_build_object('who', who, 'has', has, 'waiting', waiting, 'links', links,
-    'zone', (SELECT c.time_zone FROM platform.inventory_tenant_calendars c WHERE c.tenant_id = t)); END $$;
+  RETURN jsonb_build_object('who', who, 'has', has, 'waiting', waiting,
+    'zone', (SELECT c.time_zone FROM platform.inventory_tenant_calendars c WHERE c.tenant_id = t))
+    || CASE WHEN links = '{}' THEN '{}' ELSE jsonb_build_object('links', links) END; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.record_has_now(uuid, uuid, uuid, text, uuid) FROM PUBLIC;
 
 -- 0264's body with the first question marked HAS-NOW-1, and pointing rows left out of the

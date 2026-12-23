@@ -123,8 +123,9 @@ const has = (more: Partial<Has> = {}): Has => ({
   ...more,
 });
 const clock = (more: Partial<Has> = {}): Has => {
-  const { relationId: _link, stands: _stage, ...rest } = has();
-  return { ...rest, source: 'clock', by: 'block', ...more };
+  const { holder, held, since, part, canEnd, forgotten } = has();
+  const base = { holder, held, since, part, canEnd, forgotten };
+  return { ...base, source: 'clock', by: 'block', ...more };
 };
 const ask = (
   catalog: Catalog,
@@ -244,7 +245,7 @@ test('the clock the pressing person stops with the same list stops nothing, ever
 
 /** A type a step opens about a unit, with its link copied from the opener. */
 const CHECK = 'x:entity.check';
-const [ABOUT, TAKEN] = ['x:relation.about', 'x:relation.taken'];
+const ABOUT = 'x:relation.about';
 const opens = {
   entityId: CHECK,
   header: [{ from: LINK, to: ABOUT }],
@@ -274,10 +275,7 @@ test('a check a step opened ends without a step, because it lets go of its unit 
     [],
     'Fail is refused and told to press Pass',
   );
-  // Where an action leads on from Failed it has the unit still, and so
-  // nothing is finished; the same check with its own step is not refused.
   assert.deepEqual(press(checks(), 'Pass', held), []);
-  assert.ok(TAKEN);
 });
 
 test('an end that opens a record about its unit hands the unit on to it', () => {

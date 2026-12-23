@@ -227,7 +227,8 @@ const MOST_LINKS = 10;
  *   on the way, but nothing is given back by it or after it: only what was
  *   given back before it counts.
  * Of all ends the one that leaves the fewest out is taken, so whatever is
- * pressed last along the way is itself never refused.
+ * pressed last along the way is itself never refused; among those, the one
+ * that takes the fewest presses until the last thing is given back.
  */
 function wayBack(
   catalog: Catalog,
@@ -364,7 +365,9 @@ function wayBack(
           out.every((link) => leaves.has(link)) &&
           (!best ||
             out.length < best.out.length ||
-            (out.length === best.out.length && best.unsure && !unsure))
+            (out.length === best.out.length &&
+              (next.needed < best.needed ||
+                (next.needed === best.needed && best.unsure && !unsure))))
         )
           best = next;
         continue;

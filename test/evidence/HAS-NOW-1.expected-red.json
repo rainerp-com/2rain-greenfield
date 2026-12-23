@@ -168,7 +168,7 @@
       "name": "hn-clock-nobody-can-stop",
       "file": "packages/postgres-provider/src/record-finish.ts",
       "claim": "A clock whose person can no longer sign in never stops a record: were it asked too, the record could not finish for good.",
-      "original": "        one.canEnd &&\n",
+      "original": "      one.canEnd &&\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/has-now.test.ts"],
@@ -276,7 +276,7 @@
       "name": "hn-forgotten-clock-locks",
       "file": "packages/postgres-provider/src/record-finish.ts",
       "claim": "A clock open longer than the business allows stops nothing: nobody else can stop it, so it would lock the record.",
-      "original": "        !one.forgotten &&\n",
+      "original": "      !one.forgotten &&\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/has-now-finish.test.ts"],

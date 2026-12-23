@@ -7,7 +7,9 @@
  * stands in Both out, whose two ends give back one each, or in a Convoy, where
  * both come back one after the other.
  * A rental takes a trailer with Start and gives it back with Return; its Close
- * also sets the job it names Done, and Write off ends it directly.
+ * also sets the job it names Done, and Write off ends it directly. On site it
+ * ends by a list of steps: Wrap up gives the trailer back and sets the job
+ * Done, Sign off also clocks the person out; Abandon does neither.
  * `moneyWorld`: a type with money owed whose records book a trailer.
  */
 import assert from 'node:assert/strict';
@@ -150,12 +152,16 @@ function changes(base: Readonly<Record<string, unknown>>): Patch[] {
   type(
     'Rentals',
     RENTAL,
-    ['Open', 'On hire', 'Returned', 'Closed', 'Written off'],
+    ['Open', 'On hire', 'Returned', 'Closed', 'Written off', 'On site'],
     [
       ['Start', 'Open', 'On hire'],
       ['Return', 'On hire', 'Returned'],
       ['Close', 'Returned', 'Closed'],
       ['Write off', 'On hire', 'Written off'],
+      ['Go to site', 'On hire', 'On site'],
+      ['Wrap up', 'On site', 'Closed'],
+      ['Sign off', 'On site', 'Closed'],
+      ['Abandon', 'On site', 'Written off'],
     ],
   );
   for (const [owner, label, target] of [
@@ -196,6 +202,14 @@ function changes(base: Readonly<Record<string, unknown>>): Patch[] {
     more,
   );
   add(...time);
+  // BATCH-263: a rental is clocked on too, and its Sign off stops the clock.
+  add(
+    ...customization.draftTimeEntries(
+      now(),
+      { entityId: entity(RENTAL) },
+      more,
+    ),
+  );
   add(
     customization.draftResourceBlock(bookingRuleTargets(now()), {
       kind: 'declareResourceBlock',
@@ -226,6 +240,10 @@ function changes(base: Readonly<Record<string, unknown>>): Patch[] {
         ['Start', 'hand_out', 'loader', RENTAL],
         ['Return', 'take_back', 'loader', RENTAL],
         ['Close', 'finish', 'job', RENTAL, JOB],
+        ['Wrap up', 'take_back', 'loader', RENTAL],
+        ['Wrap up', 'finish', 'job', RENTAL, JOB],
+        ['Sign off', 'take_back', 'loader', RENTAL],
+        ['Sign off', 'finish', 'job', RENTAL, JOB],
       ] as const
     ).map(([action, move, link, owner = HIRE, moved = TRAILER]) => ({
       kind: 'addLinkedStep',
@@ -234,6 +252,12 @@ function changes(base: Readonly<Record<string, unknown>>): Patch[] {
       link: `${NS}:relation.${owner}_${link}`,
       operation: op(`${moved}_action_${move}`),
     })),
+    {
+      kind: 'addLinkedStep',
+      entity: entity(RENTAL),
+      action: 'Sign off',
+      operation: op(`${RENTAL}_clock_out`),
+    },
   );
   return more;
 }
@@ -285,14 +309,14 @@ export async function hasNowWorld(name: string) {
           { ...(unit && { loader: unit }), ...(trailer && { trailer }) },
         )
       ).recordId,
-    /** A rental of this trailer, for a job that is planned. */
-    rental: async (unit: string) => {
+    /** A rental of this trailer, for a job that is planned, if one is named. */
+    rental: async (unit: string, named = true) => {
       const name = `Rental ${String((next += 1))}`;
       const job = (await w.world.create(JOB, { name }, {})).recordId;
       const { recordId } = await w.world.create(
         RENTAL,
         { name },
-        { loader: unit, job },
+        { loader: unit, ...(named && { job }) },
       );
       return { id: recordId, job };
     },

@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "packet": "BATCH-263",
+  "entries": [
+    {
+      "name": "batch-263-job-stands-now",
+      "claim": "A Return that also moves another record is named while that record can still be moved. The mutant does not look where it stands: the rental ends in silence with its loader out.",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "original": "mustGiveBack(catalog, move, given.writer, has, links)",
+      "replacement": "mustGiveBack(catalog, move, given.writer, has)",
+      "test": {
+        "files": ["test/postgres/has-now-lists.test.ts"],
+        "namePattern": "^(?:a way back that also moves the job is named while the job can still be moved)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now-lists.test.ts",
+          "name": "a way back that also moves the job is named while the job can still be moved",
+          "expected": "the rental ended in silence with its loader out, though Wrap up is there"
+        }
+      ]
+    },
+    {
+      "name": "batch-263-own-clock-stops-itself",
+      "claim": "An action whose own list clocks the person out is not refused for that very clock, or it could never be done in one press.",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "original": "      !(one.mine && one.holder.recordId === recordId && stops.has(one.by)),",
+      "replacement": "      stops !== undefined,",
+      "test": {
+        "files": ["test/unit/record-finish-lists.test.ts"],
+        "namePattern": "^(?:the clock the pressing person stops with the same list stops nothing, everybody else’s does)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-finish-lists.test.ts",
+          "name": "the clock the pressing person stops with the same list stops nothing, everybody else’s does",
+          "expected": "Close is refused for the very clock it is about to stop"
+        }
+      ]
+    },
+    {
+      "name": "batch-263-opened-check-lets-go",
+      "claim": "A record a step opened lets go of its unit when it finishes, so finishing it is not refused for that unit.",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "original": "new Set([...own, ...handsOn(catalog, writer)])",
+      "replacement": "own",
+      "test": {
+        "files": ["test/unit/record-finish-lists.test.ts"],
+        "namePattern": "^(?:a check a step opened ends without a step, because it lets go of its unit by itself|an end that opens a record about its unit hands the unit on to it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-finish-lists.test.ts",
+          "name": "a check a step opened ends without a step, because it lets go of its unit by itself",
+          "expected": "Fail is refused and told to press Pass"
+        },
+        {
+          "file": "test/unit/record-finish-lists.test.ts",
+          "name": "an end that opens a record about its unit hands the unit on to it",
+          "expected": "the hire is told to give back what the record it opens takes over"
+        }
+      ]
+    }
+  ]
+}

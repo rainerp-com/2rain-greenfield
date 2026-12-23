@@ -53,7 +53,7 @@ export const HasNow = z.strictObject({
   waiting: z.number().int().nonnegative(),
   /** Where the records stand that this one's own steps move, by link; without
    * an entry where the link is empty or its record is archived. */
-  links: z.record(z.string(), z.string()),
+  links: z.record(z.string(), z.string()).optional(),
   /** The business's own time zone, in which a page writes the times. */
   zone: z.string().nullable(),
 });
