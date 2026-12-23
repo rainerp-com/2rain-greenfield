@@ -8,7 +8,7 @@
 ## HAS-NOW-1: JOIN NOW, second, at e35be22e0 or later (ACCEPTED; see its section at the end)
 - FACTS-1's and GREEN-TAG-1's ways to ask about running clocks go through `hasNow`. `giveBackAction` reads ALL steps of an action.
 
-## HOLDS-HOME-1: JOIN NOW, third, at 6085ece26 or later (ACCEPTED; section at the end). LINE-HOST-1: wait (round 1). STEPS-2: wait (being built)
+## HOLDS-HOME-1: JOIN NOW, third, at 6085ece26 or later (ACCEPTED; section at the end). LINE-HOST-1: JOIN NOW, fourth, at 25145c90f or later (ACCEPTED; section at the end). STEPS-2: wait (round 1)
 
 ## LINE-HOST-1: silent clashes (from its first review; still wait for JOIN NOW)
 1. MOST DANGEROUS: `booking_move_open` (migration 0265 of 262) and the rule "nobody is clocked in" count only clocks on the record itself: somebody clocked in on a LINE passes unseen and no test turns red. Count the lines, with a test. Before that merge, search for EVERY reader of `time_entries` that asks by record.
@@ -43,3 +43,11 @@
 
 ## 262 is accepted at 813d56cfa
 Two small cures follow there ("two small cures, code final"): merge them. A new refusal code that carries a sentence goes into `WORDED`, `refusalForMoveCode` and the page's list in one commit. After any new PostgreSQL file: `scripts/pack-postgres-shards.mjs`, then `scripts/regen-shared.mjs` (261 went red on it).
+
+## LINE-HOST-1 beside the others (ACCEPTED at 25145c90f; review: reviews/LINE-HOST-1.md on origin/claude/review-LINE-HOST-1). Silent first
+1. **An untrue sentence stays.** It tells owner and approver that a rule "does not see people clocked in on its Tasks yet". Your dc09fbed5 makes it see them: remove the sentence, and turn `line-host.test.ts`, which still asserts the old words, into a test that they are gone and that the rule sees the line's clock.
+2. **A dead button (red test first).** "Done" on a Job bills its lines in one press and works. The owner accepts "Hours of its lines": from then on every press of "Done" is refused and undone, no cause named. LINE-HOST-1 repaired the read-back after a press for the clock only; the other engine buttons (bills, documents, stock, bookings) have the same fault, from 262. Cure it once, at the common place, for every engine step AND for the single buttons; a test per engine family with an hours total on the record; one control, also for the repair that came with LINE-HOST-1.
+3. A PostgreSQL test and a control: Close, and a move with the rule, are refused while somebody is clocked in on a LINE and pass after Clock out.
+4. **The race, ruled:** a clock-in on a line locks the line, then its record, in the mode the clock on a record uses today, so Close and a clock-in at one moment come one after the other: Close says who is clocked in on which line, or the clock-in meets the closed record and does what a clock-in on a closed record does today. The packet's own test asserts the old behaviour: change it. Clocking OUT is never refused and never waits longer than today.
+5. Smaller: offer the rule on records whose people clock only on lines; the number of people only to someone who may read the lines' time; a line as the target of a step over a link: test it or refuse it in words; the reviewer's first four small points if quick; shards from 304.
+6. QUANTITY-1 (b315ac1d0 or later) and HAS-NOW-1 have newer tips than those you joined: merge again before you finish.
