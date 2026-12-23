@@ -38,12 +38,11 @@ Migrations: none. Provisional, the integrator renumbers: operation reader rung 1
 - `contract-sign-browser` no longer needs the fixture's permissions: the owner holds them (DOC-GRANTS-1), and the test checks each one.
 
 ## Controls (`test/evidence/BOOKED-STAGES-1.expected-red.json`)
-27. Run red and restored on the joined tree, in the final form of their test files: all but the seven marked *, whose code and tests this round did not change; those were run after round 1 and are left for GitHub.
+27. Red and restored on the joined tree: all but the seven marked *, whose code this round did not change (run after round 1, left for GitHub). bs1-closed-unbilled-untold and the two bs1-cancelled ones ran on round 3's code; most others ran before the last test cases were added.
 - The lock: bs1-lock-page-only* (page), bs1-signed-amount-changed* (server), bs1-lock-lines-open* (lines), bs1-approved-unlocked, bs1-locked-stage-still-edited, bs1-locked-stage-old-reader, bs1-lock-goes-with-a-new-stage.
 - Approval and signature: bs1-old-approval-counts*, bs1-paper-from-a-quote*, bs1-handed-over-unsigned, bs1-asker-decides-unasked.
 - Charges and money: **bs1-charged-as-a-quote** (the server's condition), bs1-charge-limit-left-out, bs1-charge-limit-old-reader, bs1-cancelled-unbilled-untold, bs1-cancelled-zero-untold (these five are new), bs1-contract-never-changed, bs1-hours-not-warned, bs1-refusal-names-no-way, bs1-closed-unbilled-untold, bs1-time-billed-twice, bs1-deposit-left-on-books.
-- The form: bs1-whole-change-compared, bs1-no-stages-unasked, bs1-any-consent, bs1-quote-not-booked*, bs1-booking-given-back* (it also protects "not while the unit is out").
-- Re-pointed, the same claim: close-in-order-throws-at-once (OWNER-JOURNEYS-4).
+- The form: bs1-whole-change-compared, bs1-no-stages-unasked, bs1-any-consent, bs1-quote-not-booked*, bs1-booking-given-back* (it also protects "not while the unit is out"). Re-pointed, the same claim: close-in-order-throws-at-once (OWNER-JOURNEYS-4).
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16, on the joined tree)
 - PostgreSQL, 21 files, passed/failed. The journeys, each alone on the machine: owner-clicks-contract 1/0 (289 s), -stock 1/0 (387 s), -money 1/0 (377 s), -deposit 1/0 (349 s). On a machine twice as slow each stays under 800 s; each has a limit of 1,100 s, and each closing step of the fixture 60 s with the name of what it waited for.
@@ -64,8 +63,7 @@ Full CI, and the times on GitHub's machines. Six architecture tests fail in this
 ## Decisions
 - The three ways to cancel have their own names: one lifecycle cannot hold two actions of one name. Stock is offered only with a new booked type.
 - The test "the rebuild refuses a design..." no longer refuses "the asker may decide": that is a choice now. It refuses an approver the form cannot name and an approval of another action instead.
-- "A stage that would lock a record for good with no move out" is read as: no action leads on to a stage that can be edited, or to an end the owner marked Success or Blocked. Closed and Cancelled are such ends, so this form may lock them. A line table's own stages cannot be locked.
-- Archiving is not an edit and works as before.
+- "A stage that would lock a record for good with no move out" is read as: no action leads on to a stage that can be edited, or to an end the owner marked Success or Blocked. Closed and Cancelled are such ends, so this form may lock them. A line table's own stages cannot be locked. Archiving is not an edit.
 - Outside my files, kept small: `document-attachments.ts`, `surface-runtime.ts`, `customize-screen.ts`, `compiler/documents.ts`, `apply/document.ts` (`settleSignedTerms` is now `settleEditLimits`), `render.ts` (one sentence shared), `customer-signing-services.ts` (an empty permission list owes nothing), two controls of SIGNED-MOVE-1 re-pointed.
 
 ## Join notes
