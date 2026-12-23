@@ -185,7 +185,9 @@ test('PART-FOR-JOB-1: a later change of the lifecycle derives the holding steps 
 
 test('PART-FOR-JOB-1: a way back does not stop the move that ended the record from letting go', () => {
   const short = (ids: unknown) =>
-    (ids as string[]).map((id) => id.replace(/^.*(?:_action_|_jobs_)/u, ''));
+    ((ids ?? []) as string[]).map((id) =>
+      id.replace(/^.*(?:_action_|_jobs_)/u, ''),
+    );
   const back = changed(ordering, {
     kind: 'extendLifecycle',
     entity: entity(JOB),
