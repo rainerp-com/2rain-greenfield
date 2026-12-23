@@ -1,0 +1,565 @@
+// postgres-suite: postgres-1 (estimate 150 s)
+/**
+ * PROOF-1, SCENARIOS-HIRE.md S14 to S16, S18 to S24, S26 to S30 and S44, with
+ * pumps that are stock: booking, hand-over, return, exchange, check, repair,
+ * loss, and removing a hire. "TODAY WRONG" states what the program does now
+ * and what the scenario expects; it turns red when the cure is in.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  CHECK,
+  CHECK_STEPS,
+  HIRE,
+  INVOICE,
+  JOB,
+  PUMP,
+  REPAIR,
+  deliveredHandsOver,
+  refusal,
+  stocked,
+} from '../helpers/proof-hire-stock.js';
+import { later } from '../helpers/proof-hire-price.js';
+import {
+  DAY,
+  N,
+  at,
+  when,
+  withProofWorld,
+  words,
+  type Json,
+} from '../helpers/proof-world.js';
+
+const BLOCKED = /booking\.resourceBlocked/u;
+const TAKEN = /booking\.(?:noLongerAvailable|capacityTaken)/u;
+
+test('hires of pumps that are stock', { timeout: 900_000 }, async (t) => {
+  await withProofWorld('proof-hire-stock', CHECK_STEPS, async (w) => {
+    await w.books();
+    const alder = await w.party('Alder');
+    const birk = await w.party('Birk');
+    const cedar = await w.party('Cedar');
+    const state = (pump: string) => w.state(PUMP, pump);
+    const all = (type: string) => w.world.list(`${N}query.${type}_list`);
+    /** The records of a type that `run` adds. */
+    const opened = async (type: string, run: () => Promise<unknown>) => {
+      const before = new Set((await all(type)).map((r) => r.recordId));
+      await run();
+      return (await all(type))
+        .map((r) => r.recordId)
+        .filter((id) => !before.has(id));
+    };
+    const remove = async (type: string, id: string) =>
+      w.tried(`${type}_archive`, await w.onRecord(type, id));
+
+    // Typed late runs by the real clock, before any test moves it on.
+    const today = later(new Date().toISOString().slice(0, 10) + 'T09:00', 0);
+    const day = (n: number, time = '09:00') =>
+      later(today, n).slice(0, 11) + time;
+    const iso = (civil: string) => new Date(at(civil)).toISOString();
+    const late = await stocked(w, { code: '-L', since: iso(day(-6)) });
+    {
+      const holder = await late.hire(alder, day(-6), day(-5));
+      await w.publish(HIRE, holder.id, 'Hire rate', {
+        day: '90',
+        week: '330',
+        fourWeek: '840',
+      });
+    }
+    /** Agreed and booked some days ago; now it is today. */
+    const bookedEarlier = async (pump: string, from: number, to: number) => {
+      await w.clock(day(-6, '10:00'));
+      const one = await late.booked(birk, pump, day(from), day(to));
+      await w.clock(Date.now());
+      return one;
+    };
+
+    await t.test('S20 a hand-over typed late, the hire still on', async () => {
+      const one = await bookedEarlier(late.p1, -3, 2);
+      await one.out(iso(day(-3)));
+      assert.equal(await late.pieces(), '2/1');
+      await w.clock(Date.now());
+      await one.back(iso(day(-1)));
+      assert.equal(await late.pieces(), '3/0');
+      assert.equal(await one.generate(), 'succeeded');
+      assert.deepEqual(await one.amounts(), ['180.00']);
+    });
+    await t.test(
+      'TODAY WRONG S20: a hand-over typed after the agreed end can never be recorded, expected 2/1 and 90.00',
+      async () => {
+        const one = await bookedEarlier(late.p2, -4, -3);
+        for (let press = 0; press < 2; press += 1)
+          assert.match(
+            await refusal(one.out(iso(day(-4)))),
+            /booking\.staleRevision/u,
+          );
+        assert.equal(await late.pieces(), '3/0');
+        // Any other booking of the pump settles the old one as "no show"; from
+        // then on the page offers no hand-over at all, only a new booking.
+        const other = await late.hire(cedar, day(2), day(3));
+        await other.move('agree');
+        await other.hold(late.p2);
+        const page = await one.page();
+        assert.ok(page.includes('Hold Pump'));
+        assert.ok(!page.includes('Hand over Pump'));
+      },
+    );
+
+    // Every scenario below has three pumps of its own, one week after another.
+    let month = Date.parse('2027-06-01T15:00:00Z');
+    let set = 0;
+    const scenario = async () => {
+      const start = later('2027-06-01T09:00', 30 * set);
+      month = at(start);
+      set += 1;
+      await w.clock(month - 10 * DAY);
+      const y = await stocked(w, { code: `-${String(set)}` });
+      const d = (n: number) => later(start, n - 1);
+      return { ...y, d, go: (n: number) => w.clock(d(n)) };
+    };
+    const agreed = async (
+      y: Awaited<ReturnType<typeof scenario>>,
+      customer: string,
+      from: number,
+      to: number,
+    ) => {
+      const one = await y.hire(customer, y.d(from), y.d(to));
+      await one.move('agree');
+      return one;
+    };
+
+    await t.test('S20 hand-over and return', async () => {
+      const y = await scenario();
+      const one = await y.booked(alder, y.p1, y.d(1), y.d(4));
+      await y.go(1);
+      await one.out();
+      assert.equal(await y.pieces(), '2/1');
+      assert.match(await refusal(one.out()), /booking\.invalidStart/u);
+      assert.equal(await y.pieces(), '2/1');
+      await y.go(4);
+      await one.back();
+      assert.equal(await y.pieces(), '3/0');
+      assert.match(await refusal(one.back()), /booking\.closed/u);
+      assert.equal(await one.generate(), 'succeeded');
+      assert.deepEqual(await one.amounts(), ['270.00']);
+      const [charge] = await w.charges(one.id);
+      assert.equal(
+        await w.issue(INVOICE, charge!.invoice, y.d(4).slice(0, 10)),
+        'succeeded',
+      );
+      assert.equal(await w.voided(INVOICE, charge!.invoice), 'succeeded');
+      assert.equal(await y.pieces(), '3/0');
+      assert.equal(await w.state(HIRE, one.id), 'agreed');
+    });
+
+    await t.test('S14 one pump, no two hires at once', async () => {
+      const y = await scenario();
+      await y.booked(alder, y.p1, y.d(1), y.d(4));
+      const second = await y.booked(birk, y.p1, y.d(4), y.d(6));
+      const third = await agreed(y, cedar, 3, 5);
+      assert.match(await refusal(third.hold(y.p1)), TAKEN);
+      // The page says who has it, before anything is confirmed.
+      const url = w.urlOf(HIRE, third.id);
+      const post = async (body: Record<string, string>) =>
+        (
+          await fetch(url, {
+            method: 'POST',
+            headers: {
+              cookie: 'northstar-demo-actor=manager',
+              origin: url.origin,
+            },
+            body: new URLSearchParams(body),
+          })
+        ).text();
+      const compositionAction = `${N}action.${HIRE}_pump_hold`;
+      const input = `${N}input.${HIRE}_pump_hold`;
+      const task = await post({ compositionAction });
+      const taskToken = /name="taskToken" value="([^"]+)"/u.exec(task)![1]!;
+      const review = words(
+        await post({
+          compositionAction,
+          taskToken,
+          taskStage: 'prepare',
+          [`${input}_when:start`]: y.d(3),
+          [`${input}_when:end`]: y.d(5),
+          [`${input}_resource`]: y.p1,
+        }),
+      );
+      assert.match(
+        review,
+        /P-1-\d+ is not available: booked .* by Hires Hire from /u,
+      );
+      const both = [await agreed(y, alder, 1, 3), await agreed(y, birk, 1, 3)];
+      const said = await Promise.all(both.map((h) => refusal(h.hold(y.p2))));
+      assert.equal(said.filter((one) => one === 'done').length, 1);
+      assert.equal(said.filter((one) => TAKEN.test(one)).length, 1);
+      assert.match(
+        await refusal(
+          w.create(HIRE, {
+            name: 'Nobody',
+            currency: 'CAD',
+            starts_at: when(y.d(1)),
+            ends_at: when(y.d(2)),
+          }),
+        ),
+        /MODULE_REQUIRED_RELATION_MISSING/u,
+      );
+      const backwards = await agreed(y, alder, 5, 4);
+      assert.match(
+        await refusal(backwards.hold(y.p3)),
+        /booking\.elapsedInterval/u,
+      );
+      // Undo: Birk cancels; the 3rd is still Alder's, the 4th is free.
+      await second.cancel();
+      assert.match(await refusal(third.hold(y.p1)), TAKEN);
+      await (await agreed(y, cedar, 4, 5)).hold(y.p1);
+    });
+
+    await t.test('S15 which pumps cannot be booked', async () => {
+      const y = await scenario();
+      for (const [move, undo] of [
+        ['send_to_repair', 'back_in_service'],
+        ['report_lost', 'found_again'],
+        ['move_to_another_depot', 'arrive'],
+      ] as const) {
+        await w.move(PUMP, y.p1, move);
+        const one = await agreed(y, alder, 1, 2);
+        assert.match(await refusal(one.hold(y.p1)), BLOCKED, move);
+        await w.move(PUMP, y.p1, undo);
+        await one.hold(y.p1);
+        await one.cancel();
+      }
+      await w.move(PUMP, y.p1, 'note_a_remark');
+      const noted = await agreed(y, alder, 1, 2);
+      await noted.hold(y.p1);
+      await noted.cancel();
+      // Confirmed, then lost before the hand-over.
+      const one = await y.booked(birk, y.p2, y.d(1), y.d(3));
+      await w.move(PUMP, y.p2, 'report_lost');
+      await y.go(1);
+      assert.match(await refusal(one.out()), BLOCKED);
+      assert.equal(await y.pieces(), '3/0');
+      await w.move(PUMP, y.p2, 'write_off');
+      const last = await agreed(y, alder, 5, 6);
+      assert.match(await refusal(last.hold(y.p2)), BLOCKED);
+    });
+
+    await t.test(
+      'S6 and S15 kept past the agreed end, the next customer booked',
+      async () => {
+        const y = await scenario();
+        const one = await y.booked(alder, y.p1, y.d(1), y.d(4));
+        const next = await y.booked(birk, y.p1, y.d(5), y.d(7));
+        await y.go(1);
+        await one.out();
+        await y.go(5);
+        // Nobody else gets it, not even who booked it, until it is back.
+        assert.match(await refusal(next.out()), TAKEN);
+        const other = await y.hire(cedar, later(y.d(5), 0.1), y.d(6));
+        await other.move('agree');
+        assert.match(await refusal(other.hold(y.p1)), TAKEN);
+        assert.equal(await y.pieces(), '2/1');
+        await y.go(6);
+        await one.back();
+        assert.equal(await y.pieces(), '3/0');
+        assert.equal(await one.generate(), 'succeeded');
+        assert.deepEqual(await one.amounts(), ['330.00']);
+      },
+    );
+
+    await t.test(
+      'TODAY WRONG S16: a pump in repair cannot be booked for next week, expected accepted',
+      async () => {
+        const y = await scenario();
+        const repair = await w.create(
+          REPAIR,
+          { name: 'Repair' },
+          { pump: y.p3 },
+        );
+        await w.move(REPAIR, repair, 'take_the_pump_in');
+        assert.equal(await state(y.p3), 'in_repair');
+        const one = await agreed(y, alder, 6, 9);
+        assert.match(await refusal(one.hold(y.p3)), BLOCKED);
+        // Once it is repaired the rest of the scenario holds.
+        await w.move(REPAIR, repair, 'finish');
+        await one.hold(y.p3);
+        await one.confirm();
+        await y.go(6);
+        await one.out();
+        assert.equal(await y.pieces(), '2/1');
+      },
+    );
+
+    await t.test('S18 changing the end of a hire that is out', async () => {
+      const y = await scenario();
+      const one = await y.booked(alder, y.p1, y.d(1), y.d(4));
+      await y.booked(cedar, y.p1, y.d(7), y.d(9));
+      await y.go(1);
+      await one.out();
+      const to = async (n: number) => {
+        const { rows } = await w.pool.query<{ revision: number }>(
+          'SELECT revision::int FROM platform.booking_commitments WHERE booking_id=$1',
+          [one.booking()!.bookingId],
+        );
+        return refusal(
+          one.step('change_interval', {
+            bookingId: one.booking()!.bookingId,
+            bookingRevision: rows[0]!.revision,
+            interval: { kind: 'time', start: y.d(1), end: y.d(n) },
+          }),
+        );
+      };
+      const agreedEnd = async () => {
+        const [end] = (
+          await w.pool.query<{ end: Date }>(
+            'SELECT upper(agreed_interval) AS "end" FROM platform.booking_commitments WHERE booking_id=$1',
+            [one.booking()!.bookingId],
+          )
+        ).rows;
+        return end!.end.getTime();
+      };
+      assert.equal(await to(6), 'done');
+      assert.match(await to(9), TAKEN);
+      assert.equal(await agreedEnd(), at(y.d(6)));
+      assert.match(await to(0), /booking\.elapsedInterval/u);
+      assert.equal(await to(4), 'done');
+      assert.equal(await agreedEnd(), at(y.d(4)));
+    });
+    await t.test(
+      'TODAY WRONG S18: the hire has its own end, which can be typed past the next customer and changes no booking',
+      async () => {
+        const y = await scenario();
+        const one = await y.booked(alder, y.p1, y.d(1), y.d(4));
+        await y.booked(cedar, y.p1, y.d(7), y.d(9));
+        await y.go(1);
+        await one.out();
+        await w.edit(HIRE, one.id, { ends_at: when(y.d(9)) });
+        const { rows } = await w.pool.query<{ end: Date }>(
+          'SELECT upper(agreed_interval) AS "end" FROM platform.booking_commitments WHERE booking_id=$1',
+          [one.booking()!.bookingId],
+        );
+        assert.equal(rows[0]!.end.getTime(), at(y.d(4)));
+        // And no button of the page changes the booked hours.
+        assert.doesNotMatch(await one.page(), /Change (?:hours|Pump)/u);
+      },
+    );
+
+    await t.test('S19 calling a booking off', async () => {
+      const y = await scenario();
+      const one = await y.booked(alder, y.p1, y.d(1), y.d(3));
+      const job = await w.create(JOB, { name: 'Deliver' }, { hire: one.id });
+      assert.match(
+        await refusal(one.move('back_to_draft')),
+        /MODULE_MOVE_BOOKINGS_OPEN .*Pump \(confirmed\)\. Cancel or return the booking first/u,
+      );
+      await one.cancel();
+      await one.move('back_to_draft');
+      assert.equal(await y.pieces(), '3/0');
+      // The unused delivery job is not called off by it; a person does that.
+      assert.equal(await w.state(JOB, job), 'planned');
+      await w.move(JOB, job, 'call_off');
+      const out = await y.booked(birk, y.p2, y.d(1), y.d(3));
+      await y.go(1);
+      await out.out();
+      assert.match(
+        await refusal(out.move('back_to_draft')),
+        /Pump \(in use\).*a booking in use is returned, not cancelled/u,
+      );
+      await one.move('agree');
+      const again = await y.booked(alder, y.p1, y.d(2), y.d(3));
+      assert.ok(again.id);
+    });
+
+    await t.test(
+      'CANNOT BE SET UP S21: a delivery job that hands over a pump that is stock',
+      async () => {
+        const change = await w.service.draft(
+          deliveredHandsOver.draft({}) as never,
+          'visualBuilder',
+        );
+        assert.equal(change.status, 'rejected');
+        assert.ok(
+          JSON.stringify(change).includes(
+            'A linked step cannot hand over or return a unit whose stock moves with it. Use Hand over or Return on the booking.',
+          ),
+        );
+      },
+    );
+
+    await t.test(
+      'CANNOT BE SET UP S22, S23, S24, S26: no change of Customize makes a button that corrects a hand-over or a return, takes one back, or stops the rent while the pump is down',
+      () => {
+        const made = (
+          w.authored().operations as readonly {
+            readonly booking?: { readonly operation?: string };
+          }[]
+        ).flatMap((operation) => operation.booking?.operation ?? []);
+        assert.deepEqual([...new Set(made)].sort(), [
+          'cancel',
+          'changeInterval',
+          'confirm',
+          'hold',
+          'return',
+          'start',
+          'swap',
+        ]);
+      },
+    );
+
+    await t.test(
+      'S27 and S28 exchange, then the check, then the repair, then the bill',
+      async () => {
+        const y = await scenario();
+        const one = await y.booked(alder, y.p1, y.d(1), y.d(11));
+        await y.go(1);
+        await one.out();
+        await y.go(5);
+        const [check, ...more] = await opened(CHECK, () => one.exchange(y.p2));
+        assert.ok(check && !more.length, 'the exchange opens one check');
+        assert.equal(await y.pieces(), '2/1');
+        assert.deepEqual(
+          [await state(y.p1), await state(y.p2)],
+          ['in_check', 'available'],
+        );
+        const next = await agreed(y, cedar, 12, 13);
+        assert.match(await refusal(next.hold(y.p1)), BLOCKED);
+        // Two points, one of them failed: a repair opens with that one.
+        const points: string[] = [];
+        for (const point of ['Seal', 'Hose'])
+          points.push(
+            await w.create(
+              `${CHECK}_lines`,
+              { line_number: String(points.length + 1), point },
+              { parent: check },
+            ),
+          );
+        await w.move(`${CHECK}_lines`, points[0]!, 'failed');
+        await w.move(`${CHECK}_lines`, points[1]!, 'good');
+        await w.edit(CHECK, check, { damage: true, note: 'Seal torn' });
+        const [repair] = await opened(REPAIR, () =>
+          w.move(CHECK, check, 'damaged'),
+        );
+        const findings = await w.world.list(`${N}query.${REPAIR}_lines_list`, {
+          parentScope: {
+            recordId: repair!,
+            relationId: `${N}relation.${REPAIR}_lines_parent`,
+          },
+        });
+        assert.deepEqual(
+          findings.map((f) => f.values[`${N}field.${REPAIR}_lines_finding`]),
+          ['Seal'],
+        );
+        assert.match(await refusal(next.hold(y.p1)), BLOCKED);
+        await w.move(REPAIR, repair!, 'finish');
+        assert.equal(await state(y.p1), 'available');
+        // Exchanged again, for the third; one bill for the whole hire.
+        await y.go(7);
+        await one.exchange(y.p3);
+        await y.go(11);
+        await one.back();
+        assert.equal(await y.pieces(), '3/0');
+        for (let press = 0; press < 2; press += 1)
+          assert.equal(await one.generate(), 'succeeded');
+        assert.deepEqual(await one.amounts(), ['600.00']);
+      },
+    );
+
+    await t.test('S28 a check that finds the pump in order', async () => {
+      const y = await scenario();
+      const one = await y.booked(alder, y.p1, y.d(1), y.d(3));
+      await y.go(1);
+      await one.out();
+      await y.go(3);
+      const [check] = await opened(CHECK, () => one.back());
+      assert.equal(await y.pieces(), '3/0');
+      const next = await agreed(y, birk, 4, 5);
+      assert.match(await refusal(next.hold(y.p1)), BLOCKED);
+      await w.move(CHECK, check!, 'in_order');
+      await next.hold(y.p1);
+    });
+
+    await t.test('S29 closing: refused while the pump is out', async () => {
+      const y = await scenario();
+      const one = await y.booked(alder, y.p1, y.d(1), y.d(3));
+      await y.go(1);
+      await one.out();
+      assert.match(
+        await refusal(one.move('close')),
+        /MODULE_MOVE_BOOKINGS_OPEN .*Pump \(in use\)/u,
+      );
+      await y.go(3);
+      await one.back();
+      await one.move('close');
+      await one.move('reopen');
+      assert.equal(await w.state(HIRE, one.id), 'agreed');
+    });
+    await t.test(
+      'TODAY WRONG S29: the hire of a pump that was lost cannot be closed without a return, expected closed',
+      async () => {
+        const y = await scenario();
+        const one = await y.booked(alder, y.p1, y.d(1), y.d(3));
+        await y.go(1);
+        await one.out();
+        await w.move(PUMP, y.p1, 'report_lost');
+        await w.move(PUMP, y.p1, 'write_off');
+        await y.go(4);
+        assert.match(
+          await refusal(one.move('close')),
+          /MODULE_MOVE_BOOKINGS_OPEN .*Pump \(in use\)/u,
+        );
+        // Written off as a pump; the stock still says it is with customers.
+        assert.equal(await y.pieces(), '2/1');
+      },
+    );
+
+    await t.test('S30 lost at the customer, and found again', async () => {
+      const y = await scenario();
+      const one = await y.booked(alder, y.p1, y.d(1), y.d(9));
+      await y.go(1);
+      await one.out();
+      await y.go(3);
+      await w.move(PUMP, y.p1, 'report_lost');
+      const next = await agreed(y, birk, 10, 11);
+      assert.match(await refusal(next.hold(y.p1)), BLOCKED);
+      // The rent runs on until it is back.
+      await w.move(PUMP, y.p1, 'found_again');
+      await y.go(4);
+      const [check] = await opened(CHECK, () => one.back());
+      assert.equal(await one.generate(), 'succeeded');
+      assert.deepEqual(await one.amounts(), ['270.00']);
+      await w.move(CHECK, check!, 'in_order');
+      await next.hold(y.p1);
+    });
+
+    await t.test('S44 removing a hire', async () => {
+      const y = await scenario();
+      const empty = await y.hire(alder, y.d(1), y.d(2));
+      const { values, revision } = await w.world.read(HIRE, empty.id);
+      assert.equal(await remove(HIRE, empty.id), 'succeeded');
+      assert.equal(
+        await w.tried(`${HIRE}_restore`, {
+          recordId: empty.id,
+          expectedRevision: revision + 1,
+        }),
+        'succeeded',
+      );
+      assert.deepEqual((await w.world.read(HIRE, empty.id)).values, values);
+      const one = await y.booked(alder, y.p1, y.d(1), y.d(3));
+      const said: Json = { booked: await remove(HIRE, one.id) };
+      await y.go(1);
+      await one.out();
+      said.out = await remove(HIRE, one.id);
+      await y.go(3);
+      await one.back();
+      said.returned = await remove(HIRE, one.id);
+      await one.generate();
+      said.drafted = await remove(HIRE, one.id);
+      await one.move('close');
+      said.closed = await remove(HIRE, one.id);
+      t.diagnostic(`S44: ${JSON.stringify(said)}`);
+      for (const [when, answer] of Object.entries(said))
+        assert.notEqual(answer, 'succeeded', `removed while ${when}`);
+    });
+  });
+});

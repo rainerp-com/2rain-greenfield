@@ -77,24 +77,6 @@ export const JOB_STEPS: readonly Step[] = [
       ),
   },
   {
-    name: 'What a line comes to',
-    draft: () => ({
-      kind: 'addDerivedValue',
-      schemaVersion: 'v6',
-      entity: entity(PART_LINE),
-      value: {
-        kind: 'derived',
-        fieldId: field(`${PART_LINE}_charge`),
-        expression: {
-          kind: 'arithmetic',
-          operator: 'multiply',
-          left: { kind: 'field', fieldId: field(`${PART_LINE}_needed`) },
-          right: { kind: 'field', fieldId: field(`${PART_LINE}_price`) },
-        },
-      },
-    }),
-  },
-  {
     name: 'Pay rates',
     draft: () => ({
       kind: 'declareLabourCost',
