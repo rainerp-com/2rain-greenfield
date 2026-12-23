@@ -238,3 +238,8 @@ RETURN-CREDIT-1 with BILL-TAKEN-1 goes into batch 259 only if it is accepted bef
 3. One control for each. Correct the join notes in the record as the review lists them: `sources()` with a taken button, `billedNow` with goods that came back, `suppliedClaims`, `heldWarning` with four parts.
 The fright at every ordinary Close beside approved time (no hours clocked): say it only when there are hours not billed, if the read you have already tells it; else leave it listed.
 Last commit "review round 2 done".
+
+## SERVICE-DUE-1 ROUND 3 (REVISE at bb559b902; review: reviews/SERVICE-DUE-1.md on origin/claude/review-SERVICE-DUE-1). One line; do nothing wider
+1. Fix (a) of the review: in `useSteps` of `due-again-read.ts` EVERY unexplained drop on the day it was last done counts (`n.day >= b.last_day`). A new meter that began with the service itself reads "not known", names that record and day, and is right once it is marked. The three rows of the review as stored before the block, then the 10 marked new, then each way out followed to its end (7 used on day 12; 37 at 40). The control `due-unexplained-drop-that-day` follows the new line; the point under "Decisions" and the table by hand too.
+2. "Say there that the meter is new" only where the owner declared such a field.
+3. Merge packet/BATCH-258's tip. Record: reader 179. Last commit "review round 3 done". A short read of the fix follows, not a full round.
