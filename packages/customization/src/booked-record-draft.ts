@@ -14,6 +14,11 @@ import {
   draftBookableResource,
   draftBookingSlot,
 } from './booking-slot.js';
+import {
+  slotExchangeMember,
+  slotExchangeSentence,
+} from './booking-slot-exchange.js';
+import { allowsExchange } from './stocked-booking-draft.js';
 import { openDocument } from './linked-document-draft.js';
 import {
   parseCustomizationPatch,
@@ -53,6 +58,8 @@ export interface BookedRecordChoice {
   readonly customer: { readonly target: string; readonly label: string };
   /** What is booked: a listed record type, or a new one by its name. */
   readonly booked: { readonly target: string } | { readonly newLabel: string };
+  /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
+  readonly exchange?: true;
 }
 
 export const PRICE_UNITS = [
@@ -311,8 +318,11 @@ export function draftBookedRecord(
   );
   // A type made bookable by an earlier change is known to the change chain,
   // not to the release alone: the draft service checks that one on Save.
-  if (!resource) return parsedSet([...base, slot]);
-  return applied(authored, [...base, resource, slot]).patch;
+  const exchange = choice.exchange
+    ? [slotExchangeMember(slot.slotId, true)]
+    : [];
+  if (!resource) return parsedSet([...base, slot, ...exchange]);
+  return applied(authored, [...base, resource, slot, ...exchange]).patch;
 }
 
 /** Record types a price rule can bill, and the invoices each may use. */
@@ -675,7 +685,8 @@ export function matchesBookedRecord(
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
   const members = parsed.patch.patches;
-  const slot = members.at(-1);
+  const exchange = allowsExchange(members.at(-1));
+  const slot = members.at(exchange ? -2 : -1);
   const link = members.find((m) => m.kind === 'addLink');
   const types = members.filter((m) => m.kind === 'addRecordType');
   const owner = types.at(-1);
@@ -696,6 +707,7 @@ export function matchesBookedRecord(
         types.length === 2
           ? { newLabel: types[0]!.label }
           : { target: slot.choices.resource.entityId },
+      ...(exchange && { exchange: true as const }),
     }),
   );
 }
@@ -764,6 +776,15 @@ export function bookedRecordSentences(
       ? `Create ${booked}, a list of what can be booked. Each one needs a Name.`
       : `Use the existing ${booked}. Its records stay as they are.`,
     `Each of the ${label} can hold, confirm, hand over and take back one of the ${booked}. One of them cannot be booked twice for the same time.`,
+    ...(choice.exchange
+      ? [
+          slotExchangeSentence({
+            role: booked,
+            ownerLabel: label,
+            resourceLabel: booked,
+          }),
+        ]
+      : []),
     'This does not move stock and does not set a price.',
   ];
 }

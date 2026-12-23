@@ -119,8 +119,11 @@ const CONTROLS = {
  * ticked ones. */
 export const alsoControl = (unit: string) => `designAlso_${unit}`;
 const ALSO = TIME_PRICE_UNITS.map(alsoControl);
+/** UNIT-EXCHANGE-1: a tick, posted only when it is on. */
+const EXCHANGE = 'designExchange';
 export const DESIGN_CONTROLS: readonly string[] = [
   'designKind',
+  EXCHANGE,
   ...ALSO,
   ...CONTROLS.bookedRecord,
   ...CONTROLS.priceRule,
@@ -148,7 +151,8 @@ export function staffDesignChoice(
       (key) =>
         !controls.includes(key) &&
         !(COMMON as readonly string[]).includes(key) &&
-        !(kind === 'priceRule' && ALSO.includes(key) && form[key] === '1'),
+        !(kind === 'priceRule' && ALSO.includes(key) && form[key] === '1') &&
+        !(kind === 'bookedRecord' && key === EXCHANGE && form[key] === '1'),
     )
   )
     return null;
@@ -167,6 +171,7 @@ export function staffDesignChoice(
       booked: booked
         ? { target: booked }
         : { newLabel: value('designBookedLabel') },
+      ...(form[EXCHANGE] && { exchange: true as const }),
     };
   }
   const unit = value('designUnit');
@@ -229,6 +234,7 @@ export function staffDesignControls(
         'designBookedLabel',
         'newLabel' in choice.booked ? choice.booked.newLabel : '',
       ],
+      ...(choice.exchange ? [[EXCHANGE, '1'] as const] : []),
     ];
   const { invoice } = choice;
   return [

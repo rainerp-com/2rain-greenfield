@@ -185,6 +185,19 @@ export function slotExchangeSentence(t: {
   return `A person can exchange the ${t.resourceLabel} booked for “${t.role}” on a ${t.ownerLabel} for another ${t.resourceLabel} that is free for the rest of the booking. Before the hand-over the booking takes the other one. After it, the first one's use ends and the other's begins at the same moment, in the same booking${t.movesStock ? '; in stock the first one goes back to where it left from and the other goes to its out place, both or neither' : ''}. The hours, the price and the ${t.ownerLabel} itself do not change, and time billed by the booking goes on as one stretch. A person reads what goes out and what comes back and confirms it. The right to do it is new and given by name only: a role with all permissions does not get it by itself.`;
 }
 
+/** The member itself, all of it from the role's own ID. */
+export function slotExchangeMember(slotId: string, allow: boolean) {
+  const choices = slotExchangeChoices.parse({
+    exchange: allow ? slotExchangeIds(slotId) : null,
+  });
+  return {
+    kind: 'addBookingSlotTasks' as const,
+    slotId,
+    revision: slotExchangeRevision(slotId, choices),
+    choices,
+  };
+}
+
 /** The member for a listed role. Anything not listed is refused here. */
 export function draftSlotExchange(
   targets: readonly SlotExchangeTarget[],
@@ -203,15 +216,7 @@ export function draftSlotExchange(
   if (!allow && !t.allowed)
     throw new Error(SLOT_EXCHANGE_SENTENCES.absent(t.role));
   if (allow && t.problem) throw new Error(t.problem);
-  const choices = slotExchangeChoices.parse({
-    exchange: allow ? slotExchangeIds(t.slotId) : null,
-  });
-  return {
-    kind: 'addBookingSlotTasks' as const,
-    slotId: t.slotId,
-    revision: slotExchangeRevision(t.slotId, choices),
-    choices,
-  };
+  return slotExchangeMember(t.slotId, allow);
 }
 
 /** Writes or removes one role's exchange. Returns the plain sentence of a
