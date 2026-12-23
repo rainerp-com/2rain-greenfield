@@ -205,10 +205,9 @@ test('BATCH-258: goods back to the supplier, by number, and beside a booking and
           { quantity: '1', cost: '50', number: 'S-1' },
           { quantity: '1', cost: '50', number: 'S-2' },
         ]);
-        const [first, second] = [
-          await w.draftReturn(lot, [{ line: 0, quantity: '1' }]),
-          await w.draftReturn(lot, [{ line: 1, quantity: '1' }]),
-        ];
+        // Drafted in the order they can go: costs are fixed by date and time.
+        const second = await w.draftReturn(lot, [{ line: 1, quantity: '1' }]);
+        const first = await w.draftReturn(lot, [{ line: 0, quantity: '1' }]);
         const bodyOf = async (signature: string) =>
           (
             await w.pool.query<{ def: string }>(
