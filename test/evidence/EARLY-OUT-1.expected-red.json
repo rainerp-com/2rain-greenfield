@@ -224,6 +224,11 @@
           "file": "test/postgres/early-out.test.ts",
           "name": "corrected across the agreed start after a bill, prices raised since: the billed prices stay and no time is billed twice",
           "expected": "under an earlier form of this rule"
+        },
+        {
+          "file": "test/postgres/early-out.test.ts",
+          "name": "exchanged after a bill, then its first hand-over corrected: charged from the first unit out, as without the exchange",
+          "expected": "under an earlier form of this rule"
         }
       ]
     },
