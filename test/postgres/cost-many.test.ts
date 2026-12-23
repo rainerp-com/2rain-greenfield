@@ -428,9 +428,13 @@ test(
               )
             ).rows[0] as Json;
           /** The linked table of a page: its rows, then its words. */
-          const linkedOf = async (type: string, recordId: string) => {
+          const linkedOf = async (
+            type: string,
+            recordId: string,
+            archived = '',
+          ) => {
             const response = await fetch(
-              `${app.baseUrl}/?surface=${NS}surface.${type}_detail&record=${recordId}&${NS}parameter.${type}_get_legal_entity_scope=${COMPANY}`,
+              `${app.baseUrl}/?surface=${NS}surface.${type}_detail&record=${recordId}&${NS}parameter.${type}_get_legal_entity_scope=${COMPANY}${archived}`,
               manager,
             );
             const html = await response.text();
@@ -616,7 +620,7 @@ test(
           );
           assert.equal(merged.kind, 'merged', JSON.stringify(merged));
           assert.deepEqual(
-            await linkedOf(UNIT, unit),
+            await linkedOf(UNIT, unit, '&archived=yes'),
             kept,
             'a merge lost what the finished records of the old name cost',
           );
