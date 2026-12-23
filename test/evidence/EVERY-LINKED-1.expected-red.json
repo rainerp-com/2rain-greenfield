@@ -225,6 +225,16 @@
           "file": "test/postgres/record-stays.test.ts",
           "name": "after it closed: made, reopened, brought back and stepped are refused; a finished one may come",
           "expected": "an open task was made on a closed job"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "a task made or reopened while the job closes waits for it, and is then refused",
+          "expected": "is finished, and it was finished only because"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "without the rule, after a rollback, a task may come again",
+          "expected": "is finished, and it was finished only because"
         }
       ]
     },
