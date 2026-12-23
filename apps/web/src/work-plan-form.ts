@@ -2,10 +2,9 @@ import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
   WORK_PHASES,
   WORK_PLAN_OPTIONS,
-  draftWorkPlan,
   workPlanChoices,
+  type WorkPlanDraftInput,
   type WorkPlanOffer,
-  type WorkPlanRevision,
 } from '../../../packages/customization/src/index.js';
 import { escapeHtml as h } from './html.js';
 
@@ -121,15 +120,16 @@ export function workPlanForm(offer: WorkPlanOffer): string {
   );
 }
 
+/** What the form says, as the drafter's own input (`draftWorkPlan`). */
 export function workPlanSubmission(
   offers: readonly WorkPlanOffer[],
   form: Submission,
-): WorkPlanRevision {
+): WorkPlanDraftInput {
   const offer = offers.find((o) => o.entityId === form.entity);
   if (!offer || token(offer) !== form.source)
     throw new Error('The record type changed. Reopen the work plan.');
   const live = offer.plan && offer.plan.lifecycle !== 'retired';
-  return draftWorkPlan(offers, {
+  return {
     kind: 'addWorkPlan',
     label: form.label ?? '',
     entity: offer.entityId,
@@ -146,5 +146,5 @@ export function workPlanSubmission(
       ]),
     ),
     lifecycle: form.lifecycle === 'retired' ? 'retired' : 'active',
-  });
+  };
 }

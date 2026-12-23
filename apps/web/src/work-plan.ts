@@ -172,7 +172,7 @@ export function workPlanBody(
       return `<section data-plan-resource="${h(row.recordId)}"><h3>${h(row.label)}</h3><table>${heads(['Day', 'Work', 'Planned'])}<tbody>${body}</tbody></table></section>`;
     })
     .join('');
-  return [
+  return `<div class="work-plan">${[
     `<p role="status">${String(planned.length)} planned · ${String(late)} late · ${String(refused.length)} not planned</p>`,
     plan.quotedLeftOut ? '<p>Quoted work is left out.</p>' : '',
     plan.fullHours
@@ -196,7 +196,7 @@ export function workPlanBody(
     }</section>`,
     `<section aria-label="Day by day"><h2>Day by day</h2>${days || `<p>No ${h(words.resource)} to show.</p>`}${plan.moreRows ? `<p>Not every ${h(words.resource)} without work is listed.</p>` : ''}</section>`,
     `<p>Worked out now from the hours needed, the working hours and the bookings. Nothing here is saved.</p>`,
-  ].join('');
+  ].join('')}</div>`;
 }
 
 export async function workPlanSlots(
@@ -258,6 +258,16 @@ export async function workPlanSlots(
     }
     return `<a href="${h('/?' + p.toString())}">${h(label)}</a>`;
   };
+  // The booking calendar of the same machines or people, where there is one.
+  const diary = surfaces.find(
+    (s) =>
+      s.lifecycle === 'active' &&
+      s.calendarResourceRows?.body.sources.some(
+        (x) =>
+          x.kind === 'bookingSlot' &&
+          x.resourceEntityId === source.resourceEntityId,
+      ),
+  );
   const resource =
     surfaces.find(
       (s) =>
@@ -269,11 +279,20 @@ export async function workPlanSlots(
     listState: readDeclaredListState(owner.list, url),
     slots: {
       title: '<h1>' + h(surface.label) + '</h1>',
-      savedViews: source.stages.quoted.length
-        ? leaveOut
-          ? go('Plan quoted work too', { quoted: null })
-          : go('Leave out quoted work', { quoted: 'out' })
-        : '',
+      savedViews: [
+        ...(source.stages.quoted.length
+          ? [
+              leaveOut
+                ? go('Plan quoted work too', { quoted: null })
+                : go('Leave out quoted work', { quoted: 'out' }),
+            ]
+          : []),
+        ...(diary
+          ? [
+              `<a href="${h('/?' + new URLSearchParams({ surface: diary.surfaceId, date: page.date }).toString())}">Bookings of this day</a>`,
+            ]
+          : []),
+      ].join(' '),
       dateNavigator:
         '<nav aria-label="Plan dates">' +
         (page.date > page.plan.today

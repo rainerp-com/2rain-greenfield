@@ -183,6 +183,7 @@ import {
   calendarChoices,
   type CalendarTarget,
   draftTimelineViewRevision,
+  draftWorkPlan,
   timelineViewChoices,
   timelineViewDefaults,
   timelineNotShown,
@@ -2083,18 +2084,17 @@ export async function renderCustomizeScreen(
             timelinePreview(target, revision),
           );
         }
-        if (submission.kind === 'addWorkPlan')
+        if (submission.kind === 'addWorkPlan') {
+          const offers = (await loadTargets()).workPlans ?? [];
           // The draft's own sentences say every choice (workPlanSentences).
           return drafted(
             await service.draft(
-              workPlanSubmission(
-                (await loadTargets()).workPlans ?? [],
-                submission,
-              ),
+              draftWorkPlan(offers, workPlanSubmission(offers, submission)),
               'visualBuilder',
             ),
             '',
           );
+        }
         if (submission.kind === 'addCalendarViewRevision') {
           const targets = (await loadTargets()).calendars ?? [];
           const revision = calendarSubmission(targets, submission);

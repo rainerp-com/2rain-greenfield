@@ -357,7 +357,11 @@ import {
 } from './component-registry.js';
 import type { FormFillTargetResolver } from './form-fill.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
-import { LEDGER_STYLES, RESOURCE_TIMELINE_STYLES } from './ledger-styles.js';
+import {
+  LEDGER_STYLES,
+  RESOURCE_TIMELINE_STYLES,
+  WORK_PLAN_STYLES,
+} from './ledger-styles.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import {
   DocumentRequestError,
@@ -13248,7 +13252,7 @@ function shellDocument(
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${timelineStylesheetHref}">` : ''}
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}
   </head>
   <body>
     <a class="skip-link" href="#surface-content">Skip to content</a>
@@ -13690,6 +13694,13 @@ const timelineStylesheetHref = registerStaticAsset(
   'css',
   'text/css; charset=utf-8',
   Buffer.from(RESOURCE_TIMELINE_STYLES, 'utf8'),
+  true,
+);
+const workPlanStylesheetHref = registerStaticAsset(
+  'work-plan',
+  'css',
+  'text/css; charset=utf-8',
+  Buffer.from(WORK_PLAN_STYLES, 'utf8'),
   true,
 );
 

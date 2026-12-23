@@ -39,6 +39,10 @@ import {
   type CustomizationPatch,
   type WorkPlanRevision,
 } from '../../packages/customization/src/index.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { unsupportedRuntimeCapability } from '../../packages/runtime/src/request-runtime-view.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { changeKindMembers } from '../../packages/customization/src/change-kinds/index.js';
 import { workPlanKind } from '../../packages/customization/src/change-kinds/add-work-plan.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -127,6 +131,37 @@ test('it compiles for a tenant in the isolated worker', async () => {
     'compiled',
     JSON.stringify(compiled).slice(0, 900),
   );
+  // A runtime one number older refuses the release; without the plan, or
+  // rolled back to the release before it, nothing asks for that number.
+  const family = PROJECTION_FAMILY_IDS.surfaceManifest;
+  const floor = (release: unknown) =>
+    parseCompiledApplication(
+      release,
+    ).application.compiled.bundle.releaseManifest.projections.find(
+      (entry) => entry.familyId === family,
+    )!.requiredRuntimeCapability;
+  const release = (authored: Row) => {
+    const next = structuredClone(authored);
+    next.package = base.package;
+    return nextPlatformRelease(
+      readCompiledRelease('apps/web/release/app.compiled'),
+      next,
+      customPermissionBindings(next),
+    );
+  };
+  const needed = floor(release(shop.authored));
+  assert.equal(needed.minimumVersion, WORK_PLAN_READER);
+  assert.equal(unsupportedRuntimeCapability(family, needed), null);
+  assert.match(
+    unsupportedRuntimeCapability(family, needed, {
+      [family]: {
+        capabilityId: needed.capabilityId,
+        maximumSupportedVersion: WORK_PLAN_READER - 1,
+      },
+    }) ?? '',
+    /requires version 207/u,
+  );
+  assert.ok(floor(release(before)).minimumVersion < WORK_PLAN_READER);
 });
 
 test('the declaration is admitted only at its own reader floor', () => {
