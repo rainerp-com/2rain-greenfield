@@ -156,13 +156,15 @@ DECLARE
       EXECUTE format('SELECT %I FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND legal_entity_id=$4',
         spec->'relationColumn'->>'physicalName', (SELECT value->>'physicalTableName' FROM jsonb_array_elements(storage->'entities')
           WHERE value->>'entityId' = spec->>'sourceEntityId')) INTO named USING t, e, opener, company;
-      -- GREEN-TAG-1: the one the opener has now, also when this very move let it go after an exchange.
-      SELECT u.unit INTO named FROM north_star_internal.record_unit_now(r, t, e, spec->>'sourceEntityId', opener, opener_link,
-        relation->>'targetEntityId', named, false) u;
       -- One instant: where the opener's own step let it go in this transaction, the holder has it from then on.
       SELECT max(o.let_go_at) INTO at_instant FROM platform.record_holds o
         WHERE (o.tenant_id, o.environment_id, o.holder_id, o.relation_id, o.held_id) = (t, e, opener, opener_link, held)
           AND o.let_go_by = move AND o.let_go_at >= transaction_timestamp();
+      -- GREEN-TAG-1: first the one this very move let go. Asked afterwards, an opener whose booking exchanged
+      -- it and is over would stand for the one it signed for. Without such a one: the one the opener has now.
+      IF at_instant IS NOT NULL AND named IS NOT NULL THEN named := held;
+      ELSE SELECT u.unit INTO named FROM north_star_internal.record_unit_now(r, t, e, spec->>'sourceEntityId', opener, opener_link,
+        relation->>'targetEntityId', named, false) u; END IF;
       IF opener = holder OR named IS DISTINCT FROM held
         OR NOT EXISTS (SELECT FROM platform.record_creation_occurrences o
           WHERE (o.tenant_id, o.environment_id, o.record_id, o.writer_xid) = (t, e, holder, pg_current_xact_id())

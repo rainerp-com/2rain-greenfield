@@ -9,149 +9,21 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 
-import {
-  applyCustomizationPatches,
-  type CustomizationPatch,
-} from '../../packages/customization/src/index.js';
-import {
-  askedByBlock,
-  bookingRuleTargets,
-  draftResourceStatusChange,
-} from '../../packages/customization/src/booking-rules.js';
 import { NS } from '../agent/agent-world.js';
 import { booked, holds } from '../helpers/booking-edges-exchange.js';
 import {
   BOOKS,
-  changes,
   HIRES,
   loaders,
-  STOPPED,
   type Hire,
 } from '../helpers/booking-edges-hires.js';
-import {
-  edgesRelease,
-  edgesWorld,
-  op,
-} from '../helpers/booking-edges-world.js';
+import { edgesRelease, edgesWorld } from '../helpers/booking-edges-world.js';
 import { onPoolOfOne } from '../helpers/pool-of-one.js';
-import { opening } from '../helpers/returned-unit-setup.js';
-import { composeThreeInOne, TYPES } from '../helpers/three-in-one-setup.js';
-
-const entity = (type: string) => `${NS}:entity.${type}`;
-const CHECKS = {
-  custom_hires: 'custom_hire_checks',
-  custom_loans: 'custom_loan_checks',
-} as const;
-const LABELS = {
-  custom_hires: 'Hire checks',
-  custom_loans: 'Loan checks',
-} as const;
-
-/** The hires of the exchange tests, whose owner lets a check be opened. */
-function withChecks(): CustomizationPatch[] {
-  const { base, changes: own } = composeThreeInOne();
-  const more = changes();
-  const now = () => {
-    const applied = applyCustomizationPatches(base, [
-      ...own.map((change) => change.patch),
-      ...more,
-    ]);
-    assert.ok(applied.status === 'applied', JSON.stringify(applied));
-    return applied.authored as never;
-  };
-  const add = (...patches: unknown[]) =>
-    more.push(...(patches as CustomizationPatch[]));
-  // The stages in which a loader cannot be booked; the hire passes it on.
-  const offers = bookingRuleTargets(now());
-  const block = offers.blocks.find(
-    (one) => one.resourceEntity === entity(TYPES.unit),
-  )!;
-  const stops = {
-    fieldId: block.current!.predicate!.fieldId,
-    values: ['in_repair', ...STOPPED].map(
-      (stage) => `${NS}:state.${TYPES.unit}_${stage}`,
-    ) as [string, ...string[]],
-  };
-  add({
-    kind: 'changeSet',
-    patches: draftResourceStatusChange(
-      offers,
-      entity(TYPES.unit),
-      stops,
-      askedByBlock(block, stops).map(({ entity: of, action, link }) => ({
-        entity: of,
-        action,
-        link,
-        keeps: false,
-      })),
-    ),
-  });
-  for (const type of HIRES) {
-    const check = CHECKS[type];
-    const link = (label: string, target: string) => ({
-      kind: 'addLink',
-      entity: entity(check),
-      label,
-      target: entity(target),
-      required: false,
-    });
-    add(
-      {
-        kind: 'addRecordType',
-        label: LABELS[type],
-        companyOwnership: 'entityOwned',
-        fields: [{ label: 'Name', type: 'text', required: true }],
-      },
-      link('Hire', type),
-      link('Loader', BOOKS[type]),
-      {
-        kind: 'declareLifecycle',
-        entity: entity(check),
-        initial: 'New',
-        states: ['New', 'Checking', 'Done', 'Written off'].map((label) => ({
-          label,
-          role: 'inProgress',
-        })),
-        transitions: [
-          { label: 'Begin check', from: 'New', to: 'Checking' },
-          { label: 'Pass', from: 'Checking', to: 'Done' },
-          { label: 'Write off', from: 'New', to: 'Written off' },
-        ],
-      },
-      ...(
-        [
-          // From one stage that stops bookings into another: it keeps it.
-          ['Begin check', 'take_to_check', true],
-          ['Pass', 'checked', undefined],
-        ] as const
-      ).map(([action, move, keeps]) => ({
-        kind: 'addLinkedStep',
-        entity: entity(check),
-        action,
-        link: `${NS}:relation.${check}_loader`,
-        operation: op(`${BOOKS[type]}_action_${move}`),
-        ...(keeps && { keeps }),
-      })),
-    );
-    for (const step of [
-      opening({
-        from: type,
-        action: /^Exchange/u,
-        opens: check,
-        copies: { Name: 'Name' },
-        moves: ['Begin check'],
-      }),
-      opening({
-        from: type,
-        action: 'End',
-        opens: check,
-        copies: { Name: 'Name', Loader: 'Loader' },
-      }),
-    ])
-      add(step.draft(now()));
-  }
-  return more;
-}
+import {
+  CHECKS,
+  LABELS,
+  withChecks,
+} from '../helpers/returned-unit-exchange.js';
 
 let opened: ReturnType<typeof edgesWorld> | undefined;
 const shared = () =>
