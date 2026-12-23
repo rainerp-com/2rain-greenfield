@@ -613,10 +613,10 @@ test('a refused reading names its figure only to who may open the list', async (
     /^“Last hours” of “Oil” is 3 on 2026-06-09, .* First add a record in “Reading”/u,
   );
   const hidden = await refusedTo(false, true);
-  assert.match(hidden, /at a first figure on a Plan/u);
   assert.doesNotMatch(
     hidden,
     /Oil|2026|\b3\b/u,
     'a first figure was named to somebody who may not read it',
   );
+  assert.match(hidden, /at a first figure on a Plan/u);
 });

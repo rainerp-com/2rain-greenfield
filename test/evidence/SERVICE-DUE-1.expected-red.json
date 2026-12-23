@@ -160,6 +160,11 @@
           "file": "test/postgres/due-again.test.ts",
           "name": "a drop stored before the block is not counted",
           "expected": "the drop itself"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a first figure that is itself a drop",
+          "expected": "3 after 500"
         }
       ]
     },
@@ -237,6 +242,11 @@
         {
           "file": "test/postgres/due-again.test.ts",
           "name": "a drop stored before the block is not counted",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a first figure that is itself a drop",
           "expected": "Missing expected rejection"
         }
       ]
@@ -712,7 +722,7 @@
         {
           "file": "test/postgres/due-again.test.ts",
           "name": "a first figure that is itself a drop",
-          "expected": "to match"
+          "expected": "so this reading is not the first one after that"
         }
       ]
     },
@@ -729,7 +739,7 @@
         {
           "file": "test/unit/due-again-customize.test.ts",
           "name": "a refused reading names its figure only to who may open the list",
-          "expected": "to match"
+          "expected": "a first figure was named to somebody who may not read it"
         }
       ]
     }
