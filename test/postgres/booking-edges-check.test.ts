@@ -22,12 +22,20 @@ import type { CustomizationPatch } from '../../packages/customization/src/index.
 const NS = 'northstar.app';
 const LINE = `${TYPES.rental}_lines`;
 const entity = (type: string) => `${NS}:entity.${type}`;
-const step = (type: string, action: string, link: string, move: string) => ({
+const step = (
+  type: string,
+  action: string,
+  link: string,
+  move: string,
+  /** The owner's word: after it the record still has the unit. */
+  keeps?: 'keeps',
+) => ({
   kind: 'addLinkedStep',
   entity: entity(type),
   action,
   link: `${NS}:relation.${type}_${link}`,
   operation: op(`${TYPES.unit}_action_${move}`),
+  ...(keeps ? { keeps: true } : {}),
 });
 const CHANGES = [
   {
@@ -76,7 +84,7 @@ const CHANGES = [
       },
     ],
   },
-  step(TYPES.job, 'Take unit from hire', 'fleet_unit', 'repair_from_hire'),
+  step(TYPES.job, 'Take unit from hire', 'fleet_unit', 'repair_from_hire', 'keeps'),
   step(TYPES.job, 'Return unit for check', 'fleet_unit', 'send_to_check'),
   // The review's line table: each machine of a rental links to a unit.
   {

@@ -18,6 +18,8 @@ import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
 import { relationLabels } from './relation-labels.js';
+import { betweenStopped, keepsSentence, stepEdge } from './linked-step.js';
+import { stepDoes } from '../../canonical-model/src/record-hold.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
 import {
@@ -2969,6 +2971,31 @@ export function approvalSentences(
   return lines;
 }
 
+/** BOOKING-EDGES-1: what the approver reads about who has the linked record
+ * after a step; nothing for one that has to do with no booking. */
+function holdWords(
+  of: DiffDefinition,
+  step: { operationId: string; keeps?: true },
+  cancels: boolean,
+  a: string,
+  target: string,
+): { readonly unless: string; readonly after: string } {
+  const edge = stepEdge(of, step.operationId);
+  const does = edge
+    ? stepDoes({ ...edge, keeps: step.keeps }, cancels, edge.stopped)
+    : 'other';
+  if (does === 'other') return { unless: '', after: '' };
+  return {
+    unless:
+      does === 'lets'
+        ? `, unless the ${target} was moved elsewhere or another record still has it: then the ${a} moves, the ${target} stays, and the page says so`
+        : `, unless the ${a} has the ${target} already and somebody moved it since: then the ${a} moves, the ${target} stays, and the page says so`,
+    after: betweenStopped(of, step.operationId)
+      ? ` ${keepsSentence(a, target, does === 'keeps')}`
+      : '',
+  };
+}
+
 /** The draft operation that alone writes a minted slip or return type. */
 /**
  * LINKED-STEP S1 (note §2): the sentence the approver reads for each step put
@@ -2985,6 +3012,7 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     relationId: string;
     operationId: string;
     operationKind?: 'move';
+    keeps?: true;
   };
   const stepsOf = (definition: DiffDefinition) => {
     const found = new Map<
@@ -3106,8 +3134,15 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       const from = stateLabel(targetTransition?.fromState);
       const toB = stateLabel(targetTransition?.toState);
       const lower = (text: string) => text.toLowerCase();
+      const hold = holdWords(
+        to,
+        step,
+        transition.meaning === 'cancels',
+        lower(a),
+        lower(target),
+      );
       lines.push(
-        `When a person moves a ${a} to ${toState}, that same confirmation also moves the ${target} it links to from ${from} to ${toB} (${moveLabel}), with the same checks as pressing ${moveLabel}. If the ${lower(target)} was already ${toB} when the person reviewed, the ${lower(a)} moves and both records say so. If the ${lower(target)} cannot be moved — it is not ${from}, its own checks refuse, or the person may not ${lower(moveLabel)} it — the ${lower(a)} does not move. Rules on this move see the ${lower(target)} before it is moved.${approved ? ` ${moveLabel} needs its own approval: without one that covers the ${lower(target)} as it is, neither record moves.` : ''}`,
+        `When a person moves a ${a} to ${toState}, that same confirmation also moves the ${target} it links to from ${from} to ${toB} (${moveLabel}), with the same checks as pressing ${moveLabel}. If the ${lower(target)} was already ${toB} when the person reviewed, the ${lower(a)} moves and both records say so. If the ${lower(target)} cannot be moved — it is not ${from}, its own checks refuse, or the person may not ${lower(moveLabel)} it — the ${lower(a)} does not move${hold.unless}. Rules on this move see the ${lower(target)} before it is moved.${approved ? ` ${moveLabel} needs its own approval: without one that covers the ${lower(target)} as it is, neither record moves.` : ''}${hold.after}`,
         'A person confirms; no workflow or assistant can do this step on its own.',
       );
       continue;

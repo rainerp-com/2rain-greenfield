@@ -207,7 +207,7 @@ import { timeClockDeclarationProblem } from '../../canonical-model/src/time-cloc
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
 import { linkedStepProblem } from './linked-step-admission.js';
 import { guardableMachineIds } from './workflows.js';
-import { recordHoldProblem } from '../../canonical-model/src/record-hold.js';
+import { mutualWaits } from '../../canonical-model/src/record-hold.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
 import {
   compileLiteralFormulaRules,
@@ -1059,9 +1059,10 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
-  // BOOKING-EDGES-1: it is clear when a record holds another, and none waits
-  // for one that waits for it.
-  const mutualWait = recordHoldProblem(packageRevision);
+  // BOOKING-EDGES-1: no record waits for one that waits for it. A design with
+  // only the older guard rules may be live: Customize refuses a new one, and
+  // the compiler does not stop that company's other changes.
+  const mutualWait = mutualWaits(packageRevision).find((one) => !one.older);
   if (mutualWait)
     return failure(
       [

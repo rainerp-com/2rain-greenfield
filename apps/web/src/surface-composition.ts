@@ -31,6 +31,7 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
+  endsRecord,
   type RegisteredOperationDefinition,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
@@ -5265,6 +5266,7 @@ async function submitTaskStage(
       const moves = pinned.filter(
         (operation) =>
           ruled(operation) ||
+          endsRecord(operation) ||
           (operation.effect.kind === 'transitionStateEffect' &&
             (operation.effect.linkedSteps ?? []).some((linked) =>
               pinned.some(

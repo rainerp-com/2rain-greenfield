@@ -36,6 +36,7 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   type OperationReview,
+  endsRecord,
   evaluateRegisteredOperationPrecondition,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type RegisteredOperationDefinition,
@@ -3200,8 +3201,9 @@ function relationIds(catalog: PinnedCatalog): readonly string[] {
  */
 /** Does the owner want a person warned of something before this move? */
 const warnsBeforeMove = (operation: RegisteredOperationDefinition): boolean =>
-  operation.effect.kind === 'transitionStateEffect' &&
-  operation.effect.conditions?.some((c) => c.otherwise === 'warn') === true;
+  endsRecord(operation) ||
+  (operation.effect.kind === 'transitionStateEffect' &&
+    operation.effect.conditions?.some((c) => c.otherwise === 'warn') === true);
 const warningsOf = (step: PlanStep | undefined) =>
   step?.warnings?.length ? { warnings: step.warnings } : {};
 

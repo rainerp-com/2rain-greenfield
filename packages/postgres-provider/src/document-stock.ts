@@ -4,7 +4,11 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import { escapeIdentifier, type PoolClient } from 'pg';
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting-schema.js';
-import type { RegisteredCapabilityOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  parsePinnedOperationCatalog,
+  type RegisteredCapabilityOperationDefinition,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import { writeOwnMove } from './record-holds.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import {
   assertRecordStateMove,
@@ -491,6 +495,14 @@ export async function transitionDocumentStock(
     record,
     b.block.state.from,
     b.block.state.to,
+  );
+  await writeOwnMove(
+    client,
+    b.view,
+    parsePinnedOperationCatalog(b.view.projections.operation.payload),
+    { entityId: b.header.entityId, recordId: record },
+    b.definition.operationId,
+    false,
   );
   return row.relation.split('.').at(-1)!;
 }

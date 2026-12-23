@@ -111,6 +111,7 @@ import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
 import {
   CompiledLinkedSteps,
+  staysWhereItIs,
   type CompiledLinkedStep,
   type LinkedStepRefusal,
   type ReviewedLinkedMove,
@@ -586,7 +587,7 @@ export interface SemanticOperationExecutor {
   previewMoveWarnings?(request: {
     readonly view: IssuedRequestRuntimeView;
     readonly context: TrustedRequestContext;
-    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly definition: SemanticOperationExecutionRequest['definition'];
     readonly recordId: string;
     readonly company: string | null;
     /** The moves its linked steps make on the linked record. */
@@ -721,14 +722,20 @@ export interface LinkedMoveReviewLine {
   readonly targetEntityId: string;
   readonly targetRecordId: string | null;
   readonly outcome:
-    'move' | 'alreadyMoved' | 'stillHeld' | 'letGo' | LinkedStepRefusal;
+    | 'move'
+    | 'alreadyMoved'
+    | 'stillHeld'
+    | 'letGo'
+    | 'goesOn'
+    | LinkedStepRefusal;
   /** BOOKING-EDGES-1 (`letGo`): why B stays where it is. `free` = it can be
    * booked there; `byHand` = `operationId` is the move a person presses on
    * it; `noMove` = its design has no move from there to `toStateId`. */
   readonly stays?: 'free' | 'byHand' | 'noMove';
-  /** BOOKING-EDGES-1: the records that still hold B (`stillHeld`, and
-   * `wrongState` where they are why this one cannot take it again), each with
-   * its ID only where the viewer may read it. */
+  /** BOOKING-EDGES-1: the other records that hold B: why it stays
+   * (`stillHeld`), why this one cannot take it again (`wrongState`), or with
+   * whom it has B from then on. Each with its ID only where the viewer may
+   * read it. */
   readonly heldBy?: readonly {
     readonly entityId: string;
     readonly recordId: string | null;
@@ -1636,18 +1643,22 @@ export class SemanticOperationGateway {
     );
     if (
       definition?.lifecycle !== 'active' ||
-      definition.effect.kind !== 'transitionStateEffect' ||
+      (definition.effect.kind !== 'transitionStateEffect' &&
+        !endsRecord(definition)) ||
       !this.executor?.previewMoveWarnings
     )
       return [];
     const linkedMoveTargets = this.#linkedMoveTargets(
       view,
-      definition.effect.linkedSteps ?? [],
+      definition.effect.kind === 'transitionStateEffect'
+        ? (definition.effect.linkedSteps ?? [])
+        : [],
     );
     if (
-      ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
-        (d) => (d.effect as { conditions?: unknown }).conditions,
-      ) ||
+      (!endsRecord(definition) &&
+        ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
+          (d) => (d.effect as { conditions?: unknown }).conditions,
+        )) ||
       ((await this.previewTaskEligibility(view, [operationId], company)) !==
         'eligible' &&
         !(await this.#mayDecideMove(view, definition, company)))
@@ -1656,7 +1667,7 @@ export class SemanticOperationGateway {
     return this.executor.previewMoveWarnings({
       view,
       context: trustedContextForRequestRuntimeView(view),
-      definition: definition as RegisteredTransitionOperationDefinition,
+      definition: definition as SemanticOperationExecutionRequest['definition'],
       recordId,
       company,
       linkedMoveTargets,
@@ -1723,10 +1734,9 @@ export class SemanticOperationGateway {
         lines.push({ ...base, targetRecordId: null, outcome: 'unavailable' });
         continue;
       }
-      // A record that only lets go moves nothing, so it needs no right on B.
+      // Where B does not move, no right on B is needed.
       if (
-        line.outcome !== 'letGo' &&
-        line.outcome !== 'stillHeld' &&
+        !staysWhereItIs(line.outcome) &&
         (await this.previewTaskEligibility(
           view,
           [line.operationId],
@@ -3317,6 +3327,17 @@ const parentGuardsByCatalog = new WeakMap<
   readonly RegisteredOperationDefinition[],
   readonly SemanticOperationParentGuard[]
 >();
+
+/** BOOKING-EDGES-1: a cancelling move or an archive: whatever the record has
+ * of another, it lets go. */
+export function endsRecord({ effect }: RegisteredOperationDefinition): boolean {
+  return (
+    effect.kind === 'archiveRecordEffect' ||
+    (effect.kind === 'transitionStateEffect' &&
+      (effect as RegisteredTransitionOperationDefinition['effect']).cancels ===
+        true)
+  );
+}
 
 /**
  * BOOKING-EDGES-1: a move a linked step may do in place of its own, by the

@@ -5414,7 +5414,7 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         undefined,
         false,
-        operation.transition
+        operation.transition || operation.intent === 'archive'
           ? await heldWarning(operation.operationId)
           : await operationNotice(operation.operationId),
       );

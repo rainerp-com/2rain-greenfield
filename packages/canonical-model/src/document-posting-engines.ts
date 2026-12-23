@@ -102,8 +102,10 @@ import {
   LINE_PRICING_OPERATION_READER,
 } from './line-pricing.js';
 import {
+  declaresKeptLink,
   declaresLinkedMove,
   declaresLinkedSteps,
+  LINKED_STEP_KEEPS_OPERATION_READER,
   LINKED_STEP_MOVE_OPERATION_READER,
   LINKED_STEP_OPERATION_READER,
   LINKED_STEP_RETURN_OPERATION_READER,
@@ -266,6 +268,9 @@ export function postingOperationReaderFloors(
   // hand-over.
   if (declaresLinkedMove(revision))
     declared.push(LINKED_STEP_MOVE_OPERATION_READER);
+  // BOOKING-EDGES-1: a runtime below rung 148 would let go of a kept record.
+  if (declaresKeptLink(revision))
+    declared.push(LINKED_STEP_KEEPS_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);

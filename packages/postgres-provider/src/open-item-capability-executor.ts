@@ -42,6 +42,7 @@ import {
   parsePinnedOperationCatalog,
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { writeOwnMove } from './record-holds.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
@@ -958,7 +959,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           binding.bindingVersion === 'openItem.void/v1'
         )
           await this.#post(client, request, prepared, grant);
-        for (const move of netMoves(moves))
+        for (const move of netMoves(moves)) {
           await recordTransitions(
             client,
             move.entity,
@@ -968,6 +969,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             move.from,
             move.to,
           );
+          await writeOwnMove(
+            client,
+            request.view,
+            parsePinnedOperationCatalog(
+              request.view.projections.operation.payload,
+            ),
+            { entityId: move.entity.entityId, recordId: move.recordId },
+            request.definition.operationId,
+            false,
+          );
+        }
         const metadata = {
           legalEntityId: {
             classification: 'INTERNAL' as const,

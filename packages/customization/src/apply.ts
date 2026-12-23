@@ -90,7 +90,7 @@ import {
 } from './apply/shared.js';
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
-import { recordHoldProblem } from '../../canonical-model/src/record-hold.js';
+import { mutualWaits } from '../../canonical-model/src/record-hold.js';
 import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
 import {
   applyDescribed,
@@ -195,9 +195,12 @@ export function applyCustomizationPatches(
   const authored = resumed?.authored ?? (structuredClone(base) as Json);
   const previous: SingleCustomizationPatch[] = resumed?.previous ?? [];
   if (applier && !resumed) applier.work.fullReplays += 1;
+  /** BOOKING-EDGES-1: what waited for each other before the last change. */
+  let waitedBefore: ReturnType<typeof mutualWaits> | undefined;
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
     const change = patches[index]!;
     const members = change.kind === 'changeSet' ? change.patches : [change];
+    if (index === patches.length - 1) waitedBefore = mutualWaits(authored);
     // SHARED-RECORD-TYPE-1: a "use an existing record type" choice is
     // resolved into ordinary members before drafting; never applied as is.
     if (change.kind === 'changeSet' && change.reuse)
@@ -295,9 +298,21 @@ export function applyCustomizationPatches(
         message: headerReads.message,
         patchIndex: patches.length - 1,
       });
-    // BOOKING-EDGES-1: a hold nobody could be sure of, and two records that
-    // would wait for each other for good, whichever of the two changes came last; the compiler asks it again.
-    const waiting = recordHoldProblem(authored);
+    // BOOKING-EDGES-1: two records that would wait for each other for good,
+    // whichever of the two changes came last; the compiler asks it again. One
+    // that was so before this change stops nothing: it may be live.
+    const waits = mutualWaits(authored);
+    if (waits.length && !waitedBefore)
+      return applyCustomizationPatches(
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+      );
+    const waiting = waits.find(
+      (one) => !waitedBefore?.some((before) => before.rule === one.rule),
+    );
     if (waiting)
       return Object.freeze({
         status: 'refused' as const,

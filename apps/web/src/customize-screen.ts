@@ -27,6 +27,8 @@ import {
   draftLinkedStep,
   draftLinkedStepRemoval,
   linkedStepRemovalSentence,
+  keepsQuestion,
+  keepsSentence,
   linkedStepSentence,
   type LinkedStepRemoval,
   type LinkedStepTarget,
@@ -1028,6 +1030,12 @@ export async function renderCustomizeScreen(
           }
           const targets = (await loadTargets()).linkedSteps ?? [];
           const member = linkedStepSubmission(submission);
+          const question = linkedStepQuestion(targets, member);
+          if (question)
+            return page(
+              'One question first',
+              `${pageHeading('One question first', 'Nothing is drafted yet')}${question}${backLink()}`,
+            );
           const step = draftLinkedStep(targets, member);
           const target = targets.find((t) => t.entityId === step.entity)!;
           return drafted(
@@ -1039,6 +1047,7 @@ export async function renderCustomizeScreen(
                 target.steps.find(
                   (x) => x.link === step.link && x.operation === step.operation,
                 )!,
+                step.keeps === true,
               ),
             )}</p></section>`,
           );
@@ -5512,7 +5521,33 @@ function linkedStepSubmission(form: CustomizeScreenSubmission) {
     action: String(form.move ?? ''),
     link,
     operation,
+    ...(form.keeps === 'yes' || form.keeps === 'no'
+      ? { keeps: form.keeps === 'yes' }
+      : {}),
   };
+}
+
+/**
+ * BOOKING-EDGES-1: a step between two stages in which the linked record cannot
+ * be booked does not say who has it afterwards, so the owner is asked, with a
+ * proposal: yes when the record goes on from there. Asked for no other step.
+ */
+function linkedStepQuestion(
+  targets: readonly LinkedStepTarget[],
+  member: ReturnType<typeof linkedStepSubmission>,
+): string | null {
+  const target = targets.find((t) => t.entityId === member.entity);
+  const step = target?.steps.find(
+    (s) => s.link === member.link && s.operation === member.operation,
+  );
+  const move = target?.moves.find((m) => m.action === member.action);
+  if (!target || !move || !step?.asksKeeps || member.keeps !== undefined)
+    return null;
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  const answer = (keeps: boolean) =>
+    `<label><input type="radio" name="keeps" value="${keeps ? 'yes' : 'no'}"${keeps === (move.goesOn === true) ? ' checked' : ''}> ${keeps ? 'Yes, it keeps it.' : 'No, it passes it on.'} ${escapeHtml(keepsSentence(target.label, step.targetLabel, keeps))}</label>`;
+  return `<form method="post"><fieldset class="panel" data-linked-step-keeps><legend>${escapeHtml(keepsQuestion(step.targetLabel))}</legend><p>${escapeHtml(`${move.action} on ${target.label} also does ${step.operationLabel} on the ${step.targetLabel}, between two stages in which it cannot be booked. ${move.goesOn ? `${target.label} go on from ${move.to}, so yes is proposed.` : `Nothing follows ${move.to}, so no is proposed.`}`)}</p>${hidden('action', 'draft')}${hidden('kind', member.kind)}${hidden('entity', member.entity)}${hidden('move', member.action)}${hidden('step', pair(member.link, member.operation))}${answer(true)}${answer(false)}<button>Review linked step</button></fieldset></form>`;
 }
 
 function lineStockForms(targets: readonly LineStockTarget[]): string {

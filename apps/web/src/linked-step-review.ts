@@ -141,11 +141,17 @@ export function linkedMoveLine(
   const from = names.state(line.fromStateId);
   const to = names.state(line.toStateId);
   const step = names.step;
+  /** Said where this record then has B together with others. */
+  const shared = line.heldBy?.length
+    ? ` ${cap(stillHeldBy(names.heldBy ?? [null]))}: ${b} comes back when every one of them has let it go.`
+    : '';
   switch (line.outcome) {
     case 'move':
-      return `This will also move ${b} from ${from} to ${to} (${step}), with the same checks as pressing ${step}. ${step}'s own checks run when you confirm.`;
+      return `This will also move ${b} from ${from} to ${to} (${step}), with the same checks as pressing ${step}. ${step}'s own checks run when you confirm.${shared}`;
     case 'alreadyMoved':
-      return `${cap(b)} was already ${to}. Confirming records that; it is not moved again.`;
+      return `${cap(b)} was already ${to}. Confirming records that; it is not moved again.${shared}`;
+    case 'goesOn':
+      return `${cap(b)} stays ${names.state(line.currentStateId)}, not ${to}: it was moved from ${from} in the meantime. Confirming goes on with this record, which still has it.${shared}`;
     case 'stillHeld':
       return `${cap(b)} stays ${names.state(line.currentStateId ?? line.fromStateId)}: ${stillHeldBy(names.heldBy ?? [null])}. Confirming finishes this record's step all the same; ${b} does not move with it.`;
     case 'letGo': {

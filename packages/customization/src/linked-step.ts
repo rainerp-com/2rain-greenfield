@@ -4,6 +4,7 @@ import {
   linkableBooking,
   linkableMove,
 } from '../../canonical-model/src/linked-step.js';
+import { blockedStatesOf } from '../../canonical-model/src/record-hold.js';
 import { isTenantId } from './apply/shared.js';
 import { relationLabels } from './relation-labels.js';
 
@@ -47,6 +48,8 @@ export interface LinkedStepMove {
   readonly action: string;
   readonly from: string;
   readonly to: string;
+  /** Another action goes on from there: what the form proposes to keep for. */
+  readonly goesOn?: true;
 }
 
 export interface LinkedStepChoice {
@@ -60,6 +63,11 @@ export interface LinkedStepChoice {
   readonly operationLabel: string;
   /** The linked move runs only with its own approval (LINKED-STEP-MOVE-2). */
   readonly needsApproval?: true;
+  /**
+   * BOOKING-EDGES-1: the step goes between two stages that stop bookings, so
+   * the owner says whether the record still has the linked one after it.
+   */
+  readonly asksKeeps?: true;
 }
 
 /** A step a move already does, which the owner may take off. */
@@ -85,6 +93,9 @@ export const LinkedStepDraft = z.strictObject({
   action: z.string().trim().min(1).max(80),
   link: z.string().min(1).max(180).meta({ description: 'ID' }).optional(),
   operation: z.string().min(1).max(180).meta({ description: 'ID' }).optional(),
+  /** Only for a step listed with asksKeeps: does the record still have the
+   * linked one afterwards (true), or does it pass it on (false)? */
+  keeps: z.boolean().optional(),
   /** Takes the step the move already does off; link and operation left out. */
   remove: z.literal(true).optional(),
 });
@@ -222,6 +233,11 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
               action: String(t.label),
               from: stateLabel(t.fromState),
               to: stateLabel(t.toState),
+              ...(rows(machine, 'transitions').some(
+                (next) => targetOf(next.fromState) === targetOf(t.toState),
+              )
+                ? { goesOn: true as const }
+                : {}),
             },
           ]
         : [];
@@ -268,6 +284,9 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
               operation: String(op.operationId),
               operationLabel: String(op.label ?? op.operationId),
               ...(move.needsApproval ? { needsApproval: true as const } : {}),
+              ...(betweenStopped(source, String(op.operationId))
+                ? { asksKeeps: true as const }
+                : {}),
             },
           ];
         }
@@ -296,6 +315,58 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
   return targets.sort((a, b) => a.label.localeCompare(b.label));
 }
 
+/** The stages a move goes between, with those of its type that stop bookings. */
+export function stepEdge(
+  source: unknown,
+  operationId: string,
+): {
+  readonly from: string;
+  readonly to: string;
+  readonly stopped: ReadonlySet<string>;
+} | null {
+  const operation = rows(source, 'operations').find(
+    (op) => op.operationId === operationId,
+  );
+  const id = targetOf((operation?.effect as Row | undefined)?.transition);
+  for (const machine of rows(source, 'stateMachines')) {
+    const move = rows(machine, 'transitions').find(
+      (t) => t.transitionId === id,
+    );
+    if (!active(machine) || !move) continue;
+    const stopped = blockedStatesOf(
+      rows(source, 'operations'),
+      String(targetOf(machine.entity)),
+      String(
+        (machine.stateField as Row | undefined)?.fieldId ??
+          String(machine.machineId).replace(':', ':derived_state_field.'),
+      ),
+    );
+    return {
+      from: String(targetOf(move.fromState)),
+      to: String(targetOf(move.toState)),
+      stopped,
+    };
+  }
+  return null;
+}
+/** Does this move go from one stage that stops bookings to another? */
+export function betweenStopped(source: unknown, operationId: string): boolean {
+  const edge = stepEdge(source, operationId);
+  return !!edge && edge.stopped.has(edge.from) && edge.stopped.has(edge.to);
+}
+
+/** The owner's word, in the form, for the approver and for the assistant. */
+export const keepsQuestion = (target: string) =>
+  `After this, does this record still have the ${target}?`;
+export const keepsSentence = (
+  record: string,
+  target: string,
+  keeps: boolean,
+): string =>
+  keeps
+    ? `After this the ${record} still has the ${target}: the ${target} cannot be booked until the ${record} lets it go.`
+    : `After this the ${record} no longer has the ${target}: it passes it on as it stands, for whoever may bring it back.`;
+
 const sameLabel = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -313,6 +384,7 @@ export function draftLinkedStep(
   readonly action: string;
   readonly link: string;
   readonly operation: string;
+  readonly keeps?: true;
 } {
   const choice = LinkedStepDraft.parse(input);
   if (choice.remove)
@@ -334,12 +406,19 @@ export function draftLinkedStep(
     throw new Error(
       `Choose one of the listed steps of ${target.label}: ${target.steps.map((s) => `${s.linkLabel}: ${s.operationLabel}`).join(', ')}.`,
     );
+  if ((choice.keeps !== undefined) !== (step.asksKeeps === true))
+    throw new Error(
+      step.asksKeeps
+        ? `Say yes or no. ${keepsQuestion(step.targetLabel)}`
+        : `${step.operationLabel} does not go between two stages that stop bookings, so there is nothing to say about who has the ${step.targetLabel} afterwards.`,
+    );
   return {
     kind: 'addLinkedStep',
     entity: target.entityId,
     action: move.action,
     link: step.link,
     operation: step.operation,
+    ...(choice.keeps ? { keeps: true as const } : {}),
   };
 }
 
@@ -380,6 +459,7 @@ export function linkedStepSentence(
   target: LinkedStepTarget,
   move: LinkedStepMove,
   step: LinkedStepChoice,
+  keeps = false,
 ): string {
-  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${step.needsApproval ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}`;
+  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${step.needsApproval ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
 }

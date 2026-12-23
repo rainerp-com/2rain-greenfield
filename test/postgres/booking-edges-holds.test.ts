@@ -85,7 +85,7 @@ test('pressed by hand on the unit it is refused, naming the job that holds it', 
   assert.equal(refused?.code, 'MODULE_RECORD_STILL_HELD', String(refused));
   assert.equal(
     refused.message,
-    'Loader H2 stays as it is: Jobs Job H2A still holds it. Finish that first. Nothing was changed.',
+    'Loader H2 stays as it is: Jobs Job H2A still holds it. Finish that first, or archive it if nothing on it is left to do. Nothing was changed.',
   );
   await press(jobs[0]!, GIVE, 'move');
   assert.equal(await w.state(w.TYPES.unit, unit), 'available');

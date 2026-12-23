@@ -23,12 +23,20 @@ import type { CustomizationPatch } from '../../packages/customization/src/index.
 
 const NS = 'northstar.app';
 const entity = (type: string) => `${NS}:entity.${type}`;
-const step = (type: string, action: string, link: string, move: string) => ({
+const step = (
+  type: string,
+  action: string,
+  link: string,
+  move: string,
+  /** The owner's word: after it the record still has the unit. */
+  keeps?: 'keeps',
+) => ({
   kind: 'addLinkedStep',
   entity: entity(type),
   action,
   link: `${NS}:relation.${type}_${link}`,
   operation: op(`${TYPES.unit}_action_${move}`),
+  ...(keeps ? { keeps: true } : {}),
 });
 const CHANGES = [
   {
@@ -72,9 +80,9 @@ const CHANGES = [
     ],
   },
   step(TYPES.rental, 'Prepare unit', 'unit_out', 'prepare'),
-  step(TYPES.rental, 'Start hire', 'unit_out', 'hand_out'),
+  step(TYPES.rental, 'Start hire', 'unit_out', 'hand_out', 'keeps'),
   step(TYPES.rental, 'End hire', 'unit_out', 'take_to_check'),
-  step(TYPES.rental, 'Undo return', 'unit_out', 'out_again'),
+  step(TYPES.rental, 'Undo return', 'unit_out', 'out_again', 'keeps'),
   {
     kind: 'extendLifecycle',
     entity: entity(TYPES.job),
@@ -85,7 +93,7 @@ const CHANGES = [
     ],
   },
   step(TYPES.job, 'Return unit for check', 'fleet_unit', 'send_to_check'),
-  step(TYPES.job, 'Check failed again', 'fleet_unit', 'repair_again'),
+  step(TYPES.job, 'Check failed again', 'fleet_unit', 'repair_again', 'keeps'),
 ] as unknown as CustomizationPatch[];
 const SET_UNIT = op(`${TYPES.rental}_set_unit_out`);
 

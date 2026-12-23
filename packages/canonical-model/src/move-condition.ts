@@ -342,6 +342,9 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
       .map((b) => `${b.by!}, ${BOOKING_WORDS[b.state]}, ${b.start} to ${b.end}`)
       .join('; ')}${more || seen.length > 3 ? '; and more' : ''}.`;
   },
+  /** A cancelled or archived record lets go of what it has. */
+  left: (heldType: string, title: string | null, state: string | null) =>
+    `${title ? `${heldType} ${title}` : `The linked ${heldType}`} stays ${state ?? 'where it is'} and this record no longer has it. Unless another record has it too, somebody who may brings it back by hand.`,
   refused: (move: string, fact: string) =>
     `${move} is not possible now. ${fact} Nothing was changed.`,
   warned: (fact: string) => `${fact} You can still confirm.`,
