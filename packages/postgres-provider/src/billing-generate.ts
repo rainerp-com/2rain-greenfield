@@ -802,20 +802,22 @@ const reasonKey = (line: {
 /** The fence a drafted line keeps: time of a continuous window also keeps the
  * opening of the prices it was charged at. */
 function lineFence(
-  { plan, due, current }: Pick<ReviewedBinding, 'plan' | 'due' | 'current'>,
+  {
+    plan,
+    due,
+    current: read,
+  }: Pick<ReviewedBinding, 'plan' | 'due' | 'current'>,
   componentId: string,
 ): BillingSourceFence {
   const pricedAt =
     plan.components.find((c) => c.id === componentId)?.kind === 'time'
       ? due?.quote.pricedAt
       : undefined;
-  return pricedAt
-    ? {
-        ...current,
-        pricedAt,
-        ...(hasBillingPriceReached(plan) && { reached: true as const }),
-      }
-    : current;
+  const current: BillingSourceFence =
+    pricedAt && hasBillingPriceReached(plan)
+      ? { ...read, reached: true }
+      : read;
+  return pricedAt ? { ...current, pricedAt } : current;
 }
 
 type ReviewedBinding = Omit<
