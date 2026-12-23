@@ -164,6 +164,12 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} is the one this booking has already, or this booking has none to exchange. Choose another one.`,
       returnsToEntry: true,
     },
+    // BOOKING-EDGES-1: nothing brings the other one to the first one's stage.
+    'booking.exchangeNoStage': {
+      sentence: (w) =>
+        `${w.unit} cannot take over the stage of the one this record has: no action goes there from where it stands. Choose another one, or return the first one and book ${w.unit} by itself.`,
+      returnsToEntry: true,
+    },
     // BOOKING-SLOT-2: the hand-over (Start) and the return.
     'booking.invalidStart': {
       sentence: (w) =>

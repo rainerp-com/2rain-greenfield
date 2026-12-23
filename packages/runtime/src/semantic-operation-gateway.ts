@@ -527,6 +527,19 @@ export interface RegisteredCapabilityOperationExecutionRequest {
   readonly authorizeUnitStock?: (
     company: string,
   ) => Promise<'allow' | 'deny' | 'epoch'>;
+  /**
+   * BOOKING-EDGES-1: an exchange brings the unit that goes out to the stage of
+   * the one that comes back, by that type's own ordinary action, which its
+   * review names. This presses it as the person's own press: every permission,
+   * rule and receipt of that action, in the transaction the caller holds open.
+   */
+  readonly pressUnitMove?: (
+    operationId: string,
+    unitId: string,
+    expectedRevision: number,
+    company: string,
+    idempotencyKey: string,
+  ) => Promise<void>;
   readonly confirmationGrant?: string;
   readonly authorization: RegisteredCapabilityOperationAuthorization;
   readonly channel: TrustedInvocationChannel;
@@ -879,6 +892,18 @@ export type TaskStepPreview =
   | ({ readonly kind: 'preview' } & Omit<OperationReview, 'input'>)
   | { readonly kind: 'refused'; readonly message: string };
 
+/** BOOKING-EDGES-1: the stage the unit that goes out in an exchange takes over
+ * from the one the record has, and the action that brings it there. */
+export interface ExchangeStage {
+  readonly entityId: string;
+  readonly fromStateId: string;
+  readonly toStateId: string;
+  /** Null: no ordinary action goes that way, so the exchange is refused. */
+  readonly operationId: string | null;
+  /** This person may not press it. */
+  readonly denied?: true;
+}
+
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
@@ -893,6 +918,10 @@ export interface RegisteredCapabilityOperationExecutor {
   previewUnitStock?(
     request: UnitStockPreviewRequest,
   ): Promise<UnitStockPreview | null>;
+  /** BOOKING-EDGES-1: read-only; null when an exchange moves no stage. */
+  previewExchangeStage?(
+    request: UnitStockPreviewRequest,
+  ): Promise<ExchangeStage | null>;
   previewTaskStep?(
     request: TaskStepPreviewRequest,
   ): Promise<TaskStepPreview | null>;
@@ -2291,6 +2320,94 @@ export class SemanticOperationGateway {
     });
   }
 
+  /**
+   * BOOKING-EDGES-1: which stage the other unit of an exchange takes over, for
+   * the review. Null when none changes. Asked of who may press the exchange.
+   */
+  async previewExchangeStage(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    bookingId: string,
+    company: string,
+    replacementResourceId: string,
+  ): Promise<ExchangeStage | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      !definition ||
+      !isRegisteredCapabilityOperation(definition) ||
+      definition.booking?.operation !== 'swap'
+    )
+      return null;
+    if (
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+      'eligible'
+    )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
+    const stage = await this.#capabilityExecutors
+      .get(definition.effect.capability.targetId)
+      ?.previewExchangeStage?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition,
+        recordId,
+        bookingId,
+        company,
+        replacementResourceId,
+      });
+    return stage?.operationId &&
+      (await this.previewTaskEligibility(
+        view,
+        [stage.operationId],
+        company,
+      )) !== 'eligible'
+      ? { ...stage, denied: true }
+      : (stage ?? null);
+  }
+
+  /** The person's own press of the action an exchange's review named: one
+   * ordinary move of the booked type, nothing wider. */
+  async #pressUnitMove(
+    view: IssuedRequestRuntimeView,
+    exchange: RegisteredCapabilityOperationDefinition,
+    channel: TrustedInvocationChannel,
+    operationId: string,
+    unitId: string,
+    expectedRevision: number,
+    company: string,
+    idempotencyKey: string,
+  ): Promise<void> {
+    const move = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      !move ||
+      move.effect.kind !== 'transitionStateEffect' ||
+      move.effect.entity.targetId !== exchange.booking?.resourceEntity ||
+      !ordinaryMove(move)
+    )
+      throw new NoSuchRegisteredOperationError(operationId, view);
+    const input = { recordId: unitId, expectedRevision };
+    await this.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId,
+        input,
+        idempotencyKey,
+        confirmationGrant: this.mediation.issueOrdinaryGrant(
+          view,
+          operationId,
+          input,
+        ),
+      },
+      this.mediation.issueInvocation(view, channel, company),
+    );
+  }
+
   /** UNIT-STOCK-1: only the stock operation this booking operation names. */
   async #authorizeUnitStock(
     view: IssuedRequestRuntimeView,
@@ -3147,6 +3264,23 @@ export class SemanticOperationGateway {
                       request.input,
                       company,
                       operationDecision.policyVersion,
+                    ),
+                }
+              : {}),
+            ...(definition.booking?.operation === 'swap'
+              ? {
+                  pressUnitMove: (
+                    ...move: Parameters<
+                      NonNullable<
+                        RegisteredCapabilityOperationExecutionRequest['pressUnitMove']
+                      >
+                    >
+                  ) =>
+                    this.#pressUnitMove(
+                      view,
+                      definition,
+                      commonExecution.channel,
+                      ...move,
                     ),
                 }
               : {}),

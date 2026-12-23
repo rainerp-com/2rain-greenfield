@@ -1,6 +1,6 @@
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { ScheduledWorker } from './worker-scheduler.js';
 import { BOOKING_CAPABILITY } from '@north-star/canonical-model';
 import {
@@ -19,8 +19,10 @@ import {
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
 import {
+  ordinaryMove,
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_RESULT_VERSION,
+  type ExchangeStage,
   type RegisteredCapabilityOperationAuthorization as Authorization,
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
   type RegisteredCapabilityOperationExecutionRequest as Execution,
@@ -58,8 +60,18 @@ import {
 } from './inventory-posting-service.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { reservedUnitRefusal } from './reserved-unit-refusal.js';
-import { exchangedLinks, writeExchange } from './record-holds.js';
-import { uuidV5, type LinkedStepState } from './linked-step-runner.js';
+import {
+  ExchangeMoveRefused,
+  exchangedLinks,
+  readHolds,
+  writeExchange,
+} from './record-holds.js';
+import { joinRecordWrites } from './record-writer-transaction.js';
+import {
+  readMoveTarget,
+  uuidV5,
+  type LinkedStepState,
+} from './linked-step-runner.js';
 import {
   withIdempotentTransaction,
   withTrustedRequestRead,
@@ -469,6 +481,26 @@ type AppliedBooking = BookingDecision & {
 };
 
 type Booking = NonNullable<Execution['definition']['booking']>;
+/** A unit's stage and revision, read as a linked step reads them. */
+const readStage = (
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  at: { readonly entity: string; readonly field: string },
+  unitId: string,
+  lock = false,
+) =>
+  readMoveTarget(
+    client,
+    storage,
+    {
+      stepId: at.entity,
+      definition: {
+        effect: { entity: { targetId: at.entity }, stateFieldId: at.field },
+      },
+    } as unknown as Parameters<typeof readMoveTarget>[2],
+    unitId,
+    lock,
+  );
 /** Whose hold an exchange passes on, and to which record; else undefined. */
 function exchangedHold(
   request: Execution,
@@ -684,6 +716,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     await refuseHandedOverStart(this.service, request, command);
     await refuseSecondPossession(this.service, request);
     await refuseCancelledOwner(this.service, request);
+    // BOOKING-EDGES-1: the record that booked has the other one from now on.
+    const settle = await this.#settleExchange(request, command);
     const unitStock = await this.#unitStock(request, command, reviewed);
     const { effectiveAt } = command;
     if (unitStock && effectiveAt)
@@ -731,8 +765,6 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       channel: request.channel,
       policyVersion: request.policyVersion,
     };
-    // BOOKING-EDGES-1: the record that booked has the other one from now on.
-    const exchanged = exchangedHold(request, command);
     const result: AppliedBooking = unitStock
       ? await this.#moveUnitStock(
           request,
@@ -742,6 +774,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           actor,
           bookingActor,
           verifiedGrantId,
+          settle,
         )
       : await withIdempotentTransaction(
           this.service.pool,
@@ -759,11 +792,12 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
               ],
             );
             const applied = response.rows[0]!.result;
-            if (exchanged && !applied.refused)
-              await writeExchange(client, exchanged);
+            if (settle && !applied.refused) await settle(client);
             return applied;
           },
-        );
+        ).catch((error: unknown) => {
+          throw error instanceof ExchangeMoveRefused ? error.cause : error;
+        });
     if (result.refused) return refused(result.refused);
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     try {
@@ -1077,6 +1111,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     >,
     bookingActor: Readonly<Record<string, unknown>>,
     verifiedGrantId: string | undefined,
+    settle: ((client: PoolClient) => Promise<void>) | undefined,
   ): Promise<AppliedBooking> {
     const { context, view } = request;
     const { binding } = unitStock;
@@ -1185,7 +1220,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
             actor,
             half('out') ?? refused(),
             half('back'),
-            exchangedHold(request, command),
+            settle,
           )
         : (await kernel.postUnitTransfer(context, actor, halves[0]!)).booking;
     };
@@ -1210,6 +1245,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
         reread,
       )) as unknown as AppliedBooking;
     } catch (error) {
+      if (error instanceof ExchangeMoveRefused) throw error.cause;
       if (error instanceof CustodyBookingRefused) return refused(error.reason);
       if (
         error instanceof CustodyImageChanged ||
@@ -1245,6 +1281,150 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       }
       throw error;
     }
+  }
+
+  /**
+   * BOOKING-EDGES-1: which stage the unit that goes out takes over from the one
+   * this record has: a record that has a unit out goes on having one that is
+   * out, and its next action finds it where it starts. Null where the record
+   * has none, both stand alike, or this is an earlier press again.
+   */
+  async #exchangeStage(
+    request: Pick<Execution, 'context' | 'view' | 'definition'>,
+    recordId: string,
+    bookingId: string,
+    unitId: string,
+    bookingRevision?: unknown,
+  ) {
+    const { booking } = request.definition;
+    if (booking?.operation !== 'swap') return null;
+    const catalog = parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    );
+    const links = exchangedLinks(catalog, booking);
+    const [link] = links;
+    const back = catalog.find(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'booking' in op &&
+        op.booking?.slotId === booking.slotId &&
+        op.booking.operation === 'return',
+    );
+    if (!link || !back) return null;
+    const booked = await this.#bookedUnit(
+      request,
+      back.operationId,
+      recordId,
+      bookingId,
+    );
+    if (
+      !booked ||
+      booked.unitId === unitId ||
+      (bookingRevision !== undefined && booked.revision !== bookingRevision)
+    )
+      return null;
+    const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
+      .payload as StorageTargetPayloadV1;
+    const at = { entity: link.heldEntityId, field: link.heldStateFieldId };
+    return withTrustedRequestRead(
+      this.service.pool,
+      request.context,
+      async (client) => {
+        const { holders } = await readHolds(
+          client,
+          request.view.release.releaseId,
+          links,
+          booked.unitId,
+          null,
+        );
+        if (!holders.some((one) => one.recordId === recordId)) return null;
+        const [was, now] = await withModuleRuntimeRole(client, async () => [
+          await readStage(client, storage, at, booked.unitId),
+          await readStage(client, storage, at, unitId),
+        ]);
+        if (!was?.state || !now?.state || was.state === now.state) return null;
+        const move = catalog.find(
+          (op) =>
+            op.lifecycle === 'active' &&
+            op.effect.kind === 'transitionStateEffect' &&
+            op.effect.entity.targetId === at.entity &&
+            op.effect.stateFieldId === at.field &&
+            op.effect.fromStateId === now.state &&
+            op.effect.toStateId === was.state &&
+            ordinaryMove(op),
+        );
+        return {
+          entityId: at.entity,
+          fromStateId: now.state,
+          toStateId: was.state,
+          operationId: move?.operationId ?? null,
+          wasId: booked.unitId,
+          revision: now.revision,
+          storage,
+          at,
+        };
+      },
+    );
+  }
+
+  async previewExchangeStage(
+    request: UnitStockPreviewRequest,
+  ): Promise<ExchangeStage | null> {
+    const stage = await this.#exchangeStage(
+      request,
+      request.recordId,
+      request.bookingId,
+      request.replacementResourceId ?? '',
+    );
+    return (
+      stage && {
+        entityId: stage.entityId,
+        fromStateId: stage.fromStateId,
+        toStateId: stage.toStateId,
+        operationId: stage.operationId,
+      }
+    );
+  }
+
+  /** What an exchange writes beside the booking and the stock, in their
+   * transaction: who has the units, and the stage of the one that goes out. */
+  async #settleExchange(
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+  ): Promise<((client: PoolClient) => Promise<void>) | undefined> {
+    const passed = exchangedHold(request, command);
+    if (!passed) return undefined;
+    const stage = await this.#exchangeStage(
+      request,
+      passed.holderId,
+      passed.bookingId,
+      passed.unitId,
+      command.bookingRevision,
+    );
+    if (stage && !stage.operationId) return refused('booking.exchangeNoStage');
+    const [company] = request.authorization.legalEntityReadScopeIds;
+    return async (client) => {
+      if (!(await writeExchange(client, passed)) || !stage) return;
+      const was = await withModuleRuntimeRole(client, () =>
+        readStage(client, stage.storage, stage.at, stage.wasId, true),
+      );
+      if (was?.state !== stage.toStateId || !company || !request.pressUnitMove)
+        return refused('booking.tryAgain');
+      const { pressUnitMove } = request;
+      try {
+        await joinRecordWrites(this.service.pool, request.context, client, () =>
+          pressUnitMove(
+            stage.operationId!,
+            passed.unitId,
+            stage.revision,
+            company,
+            uuidV5(request.idempotencyKey, 'exchange\u0000stage'),
+          ),
+        );
+      } catch (error) {
+        throw new ExchangeMoveRefused(error);
+      }
+    };
   }
 
   /**

@@ -5656,6 +5656,17 @@ async function submitTaskStage(
             current.data.scope,
           )) === 'eligible',
         statedAt,
+        (operationId, bookingId, other) =>
+          current.data.scope
+            ? gateways.operationGateway.previewExchangeStage(
+                view as never,
+                operationId,
+                current.data.record.recordId,
+                bookingId,
+                current.data.scope,
+                other,
+              )
+            : Promise.resolve(null),
       ).catch(() => ({
         refusal:
           'Whether the other one is free could not be read just now. Nothing was changed. Try again.',

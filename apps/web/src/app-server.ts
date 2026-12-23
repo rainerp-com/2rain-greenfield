@@ -1590,11 +1590,6 @@ async function handleRequest(
             view,
             waiting,
             outcome,
-            await recordApprovalWarnings(
-              view,
-              waiting,
-              gateways.operationGateway,
-            ),
             await gateways.recordMerges?.landing(
               view as never,
               waiting
@@ -1604,6 +1599,11 @@ async function handleRequest(
                   recordId: one.recordId,
                   company: one.companyId,
                 })),
+            ),
+            await recordApprovalWarnings(
+              view,
+              waiting,
+              gateways.operationGateway,
             ),
           );
         },

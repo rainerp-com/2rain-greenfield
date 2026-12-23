@@ -12155,10 +12155,10 @@ export function renderRecordApprovals(
   view: RuntimeViewContract.RequestRuntimeView,
   requests: readonly RecordApprovalRequest[],
   outcome: string | { readonly receivedQuantity: string } | null,
-  /** BOOKING-EDGES-1: the warnings of a waiting move, by approval. */
-  warnings: ReadonlyMap<string, string> = new Map(),
   /** MERGE-RECORDS-1: goods to be put back that come in as another part. */
   landing: ReadonlyMap<string, readonly LandingPart[]> = new Map(),
+  /** BOOKING-EDGES-1: the warnings of a waiting move, by approval. */
+  warnings: ReadonlyMap<string, string> = new Map(),
 ): SurfaceRuntimeResponse {
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;

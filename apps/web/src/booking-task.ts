@@ -13,6 +13,7 @@
  * - T6: plain sentences for booking refusals; marked rows return the Task to
  *   its entry step keeping the inputs.
  */
+import { stateLabelFromId } from './linked-step-review.js';
 import {
   offsetLabel,
   resolveTypedEntry,
@@ -40,6 +41,7 @@ import {
 import {
   parsePinnedOperationCatalog,
   type SemanticOperationGateway,
+  type ExchangeStage,
   type UnitStockPreview,
   type UnitStockRecord,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -590,6 +592,12 @@ export async function exchangeReview(
   now: number,
   mayRead: (queryId: string) => Promise<boolean>,
   statedAt: string | null,
+  /** BOOKING-EDGES-1: which stage the other one takes over, if any. */
+  stageOf: (
+    operationId: string,
+    bookingId: string,
+    other: string,
+  ) => Promise<ExchangeStage | null> = () => Promise.resolve(null),
 ): Promise<
   { readonly lines: readonly string[] } | { readonly refusal: string } | null
 > {
@@ -636,7 +644,7 @@ export async function exchangeReview(
     overdue && free === true
       ? await ask(new Date(now + OVERDUE_LOOK_MS))
       : null;
-  return exchangeWords({
+  const words = exchangeWords({
     free,
     overdue,
     later,
@@ -647,6 +655,43 @@ export async function exchangeReview(
     until: booking.agreed.end,
     zone: bookings.zone,
   });
+  const operationId = action.steps[0]?.operation.targetId;
+  if ('refusal' in words || !operationId) return words;
+  const stage = await stageOf(operationId, booking.bookingId, other);
+  if (!stage) return words;
+  const said = exchangeStageWords(
+    stage,
+    bookings.titles.get(booking.bookingId) ?? 'The first one',
+    title,
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (op) => op.operationId === stage.operationId,
+    )?.label ?? 'its own action',
+  );
+  return 'refusal' in said ? said : { lines: [...words.lines, said.line] };
+}
+
+/** BOOKING-EDGES-1: the record goes on having one at the same stage, or the
+ * exchange is refused before the yes, with what to do instead. */
+export function exchangeStageWords(
+  stage: ExchangeStage,
+  first: string,
+  other: string,
+  action: string,
+): { readonly line: string } | { readonly refusal: string } {
+  const [from, to] = [stage.fromStateId, stage.toStateId].map((id) =>
+    stateLabelFromId(id, stage.entityId),
+  );
+  if (!stage.operationId)
+    return {
+      refusal: `${first} is ${to!}, and this record has it. No action moves ${other} from ${from!} to ${to!}, so ${other} cannot take its place. Choose another one, or press Return for ${first} and book ${other} by itself.`,
+    };
+  if (stage.denied)
+    return {
+      refusal: `${first} is ${to!}, and this record has it. ${other} would have to be moved to ${to!} too (${action}), which you may not do. Ask somebody who may.`,
+    };
+  return {
+    line: `This record has ${other} from then on, and ${other} moves from ${from!} to ${to!} (${action}), as ${first} is now. ${first} stays ${to!} until somebody moves it on its own page.`,
+  };
 }
 
 type FreeAnswer =

@@ -955,6 +955,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   }
 
   /** UNIT-STOCK-2: a review read, live like an issue's (never a page snapshot). */
+  override async previewExchangeStage(
+    ...args: Parameters<SemanticOperationGateway['previewExchangeStage']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewExchangeStage(...args));
+  }
   override async previewUnitStock(
     ...args: Parameters<SemanticOperationGateway['previewUnitStock']>
   ) {

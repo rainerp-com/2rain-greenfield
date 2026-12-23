@@ -1,6 +1,6 @@
 /**
  * BOOKING-EDGES-1, round 5: every record that has a bookable record keeps its
- * own stored hold on it (`platform.record_holds`, migration 0257). The state
+ * own stored hold on it (`platform.record_holds`, migration 0261). The state
  * writer writes one in the transaction of the move whose linked step took the
  * other record, and closes it when a step lets go, or when the record is
  * cancelled or archived. While any counts, no move takes the held record out
@@ -216,7 +216,8 @@ export async function unitNow(
  * After an exchange inside a booking, in its transaction: the record that
  * booked has the other one from that instant, where it had the first. Both
  * routes of the booking engine come here, with and without stock. Its writer
- * reads the instant from the booking's own event.
+ * reads the instant from the booking's own event. Answers whether a hold was
+ * passed on: not on the same press again, and not where there was none.
  */
 export async function writeExchange(
   client: PoolClient,
@@ -228,22 +229,23 @@ export async function writeExchange(
     readonly unitId: string;
     readonly operationId: string;
   },
-): Promise<void> {
-  if (!given.links.length) return;
+): Promise<boolean> {
+  if (!given.links.length) return false;
   const action = async (value: string) =>
     client.query("SELECT set_config('north_star.creation_action',$1,true)", [
       value,
     ]);
-  await asRuntime(client, async () => {
+  return asRuntime(client, async () => {
+    let passed = false;
     // The booking engine names no governed action of its own; a posting before
     // this has sealed its own. What stood here stands again afterwards.
     const { rows } = await client.query<{ before: string | null }>(
       "SELECT current_setting('north_star.creation_action',true) AS before",
     );
     await action(given.operationId);
-    for (const link of given.links)
-      await client.query(
-        'SELECT platform.record_hold_write($1,$2,$3,$4,$5,$6,$7,$8)',
+    for (const link of given.links) {
+      const written = await client.query<{ passed: boolean }>(
+        'SELECT platform.record_hold_write($1,$2,$3,$4,$5,$6,$7,$8) AS passed',
         [
           given.releaseId,
           'exchanged',
@@ -255,8 +257,19 @@ export async function writeExchange(
           given.unitId,
         ],
       );
+      passed ||= written.rows[0]!.passed;
+    }
     await action(rows[0]!.before ?? '');
+    return passed;
   });
+}
+
+/** Carries the refusal of the unit's own action through a stock posting, which
+ * would read any other error as its own. */
+export class ExchangeMoveRefused extends Error {
+  constructor(override readonly cause: unknown) {
+    super('exchange stage');
+  }
 }
 
 /** The links over which a record that books may have what it books. */

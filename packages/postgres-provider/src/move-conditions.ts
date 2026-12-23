@@ -14,7 +14,7 @@ import {
   type WaitingBooking,
 } from '../../canonical-model/src/move-condition.js';
 
-/** One live booking of a record as the thing booked (migration 0256). */
+/** One live booking of a record as the thing booked (migration 0260). */
 export interface BookedBy {
   readonly entityId: string;
   readonly recordId: string;
@@ -33,7 +33,7 @@ export async function bookingsOfRecord(
   recordId: string,
   principalId: string,
   company: string | null,
-  /** A page's own snapshot (0256); a writer or a review reads what is
+  /** A page's own snapshot (0260); a writer or a review reads what is
    * committed now. */
   page = false,
 ): Promise<readonly BookedBy[]> {

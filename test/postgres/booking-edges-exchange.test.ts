@@ -256,6 +256,18 @@ async function booked(w: Edges, type: Hire, name: string, unit: string) {
     id,
     handOver: () => go('start'),
     exchange: (other: string) => go('exchange', other),
+    /** What the review says of the stage the other one takes over. */
+    stage: (other: string) =>
+      w.world.runtime.entry.run(manager, (view) =>
+        w.world.runtime.operationGateway.previewExchangeStage(
+          view,
+          op(`${type}_loader_exchange`),
+          id,
+          bookingId,
+          COMPANY,
+          other,
+        ),
+      ),
     giveBack: () => go('return'),
     /** One of its own actions; the unit it says it moves, and how. */
     act: async (action: string) => {
@@ -339,8 +351,12 @@ for (const type of HIRES)
       'the hire does not have the loader that went out',
     );
     assert.equal(was.until, is.from, 'no moment is lost or counted twice');
-    // An exchange moves no stage: somebody says the second one is out.
-    await w.move(UNIT, second, 'hand_out');
+    // And it stands where the first one stood, by its own action.
+    assert.equal(
+      await w.state(UNIT, second),
+      'out',
+      'the loader that went out can still be booked',
+    );
     assert.equal(
       await refused(w.move(UNIT, second, 'take_back')),
       HELD,
@@ -389,11 +405,30 @@ test('returned before the hire ends, and exchanged twice or before the hand-over
   assert.equal(await refused(w.move(UNIT, b, 'take_back')), HELD);
   await hire.exchange(c);
   assert.equal(await refused(w.move(UNIT, b, 'take_back')), null);
-  await w.move(UNIT, c, 'hand_out');
   assert.equal(await refused(w.move(UNIT, c, 'take_back')), HELD);
+  // At a stage no action of the other one leads to, it is refused, in the
+  // review and at the press, and nothing is changed.
+  await w.move(UNIT, c, 'take_to_check');
+  assert.deepEqual(await hire.stage(a), {
+    entityId: entity(UNIT),
+    fromStateId: `${NS}:state.${UNIT}_available`,
+    toStateId: `${NS}:state.${UNIT}_awaiting_check`,
+    operationId: null,
+  });
+  const refusal = await hire.exchange(a).then(
+    () => 'exchanged',
+    (error: unknown) => (error as Error).message,
+  );
+  assert.equal(
+    refusal,
+    'booking.exchangeNoStage',
+    'the hire was given a loader its own next action cannot move',
+  );
+  assert.equal(await w.state(UNIT, a), 'available');
+  assert.equal((await holds(w, c)).at(-1)!.until, null);
   // The return lets go of it; the hire's own end still moves that one.
   await hire.giveBack();
-  assert.deepEqual((await hire.act('end'))[0], c);
+  assert.deepEqual(await hire.act('end'), [c, 'alreadyMoved']);
   assert.equal(await w.state(UNIT, c), 'awaiting_check');
   assert.equal(await w.state(UNIT, a), 'available');
   assert.equal(await refused(w.move(UNIT, c, 'checked')), null);

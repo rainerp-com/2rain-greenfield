@@ -159,10 +159,11 @@ REVOKE ALL ON FUNCTION north_star_internal.record_hold_own_move(uuid, uuid, json
 -- event says them, and only a holder that has the record that came back has the other.
 -- `opened`: the move `opener` makes in this transaction made the holder, about the record
 -- both links name: the opener has it no longer, the holder has it, at one instant.
+-- Answers whether there was something to write.
 CREATE FUNCTION platform.record_hold_write(r uuid, what text, holder_type text, holder uuid, link text, move text,
   by_booking uuid DEFAULT NULL, other_unit uuid DEFAULT NULL, at_instant timestamptz DEFAULT NULL,
   opener uuid DEFAULT NULL, opener_link text DEFAULT NULL)
-RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
   e uuid := north_star_internal.trusted_environment_id();
@@ -179,12 +180,12 @@ DECLARE
     THEN RAISE EXCEPTION 'recordHold.unavailable'; END IF;
   IF what IN ('letGo', 'exchanged') AND NOT EXISTS (SELECT FROM platform.record_holds o
       WHERE (o.tenant_id, o.environment_id, o.holder_id) = (t, e, holder) AND o.let_go_at IS NULL
-        AND (what = 'letGo' OR o.relation_id = link)) THEN RETURN; END IF;
+        AND (what = 'letGo' OR o.relation_id = link)) THEN RETURN false; END IF;
   IF what <> 'moved' THEN storage := north_star_internal.booking_projection(t, e, r, 'storageTargetPayload'); END IF;
   -- The holder's own move, which names no link: the same rule for every mover.
   IF what = 'moved' OR (what = 'letGo' AND link IS NULL) THEN
     PERFORM north_star_internal.record_hold_own_move(t, e, storage, holder_type, holder, move, what = 'letGo');
-    RETURN; END IF;
+    RETURN true; END IF;
   IF what IN ('took', 'exchanged', 'opened') THEN
     SELECT value INTO STRICT relation FROM jsonb_array_elements(storage->'relations')
       WHERE value->>'relationId' = link AND value->>'sourceEntityId' = holder_type;
@@ -211,7 +212,7 @@ DECLARE
       IF NOT event.last OR NOT EXISTS (SELECT FROM platform.record_holds u WHERE (u.tenant_id, u.environment_id, u.holder_id, u.relation_id)
           = (t, e, holder, link) AND (u.held_entity, u.held_id) = (relation->>'targetEntityId', event.returned) AND u.let_go_at IS NULL
         AND north_star_internal.record_hold_counts(u, storage, north_star_internal.record_hold_stopped(
-          platform.document_app(t, e, r), relation->>'targetEntityId'), by_booking)) THEN RETURN; END IF;
+          platform.document_app(t, e, r), relation->>'targetEntityId'), by_booking)) THEN RETURN false; END IF;
       at_instant := event.instant; END IF;
     IF what = 'took' THEN
       SELECT u.unit, u.booking INTO held, by_booking FROM north_star_internal.record_unit_now(t, e, holder_type, holder, link,
@@ -255,6 +256,7 @@ DECLARE
       VALUES (t, e, company, holder_type, holder, link, relation->>'targetEntityId', held,
         CASE WHEN by_booking IS NOT NULL THEN 'exchange' WHEN what = 'took' THEN 'step' ELSE 'opened' END, by_booking, move,
         coalesce(at_instant, statement_timestamp())); END IF;
+  RETURN true;
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'recordHold.unavailable'; END $$;
 REVOKE ALL ON FUNCTION platform.record_hold_write(uuid, text, text, uuid, text, text, uuid, uuid, timestamptz, uuid, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.record_hold_write(uuid, text, text, uuid, text, text, uuid, uuid, timestamptz, uuid, text) TO north_star_runtime;
