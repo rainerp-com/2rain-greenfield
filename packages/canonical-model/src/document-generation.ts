@@ -38,6 +38,7 @@ import {
   pricedOperandIds,
 } from './priced-supply.js';
 import type { LineStockBinding } from './line-stock.js';
+import { lineParent } from './block-host.js';
 import { quantityEntries } from './quantity-entry.js';
 import { withoutTrailing } from './linear-text.js';
 import type { DerivedTerm } from './line-totals-schema.js';
@@ -830,6 +831,10 @@ export function documentGenerationProblem(
   // BUILTIN-LINKS-2: a built-in company document may be the source (a sales
   // order raising a purchase order); it raises, it never bills.
   const builtInSource = builtInGenerationSource(def, decl.sourceEntityId);
+  // LINE-HOST-1: people may clock on a line; its time is not billed yet.
+  const line = lineParent(v6, decl.sourceEntityId);
+  if (line && decl.target.kind === 'bill' && decl.target.lines.kind === 'time')
+    return `Time clocked on ${String(v6.entities.find((e) => e.entityId === decl.sourceEntityId)?.label)} cannot be billed yet: they are lines of ${line.label}, and only time clocked on the ${line.label} itself can.`;
   const source = header(
     decl.sourceEntityId,
     'record to raise from',

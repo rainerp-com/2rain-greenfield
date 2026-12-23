@@ -14,6 +14,12 @@ import type { BlockHostSource } from '@north-star/canonical-model';
 import { z } from 'zod';
 import { recordComposition } from './apply/editor.js';
 import {
+  clockedLines,
+  clockedLineSentences,
+  LINE_HOURS_SENTENCES,
+  type LineHoursSource,
+} from './line-hours.js';
+import {
   RECORD_ACTION_DISPLAY_LIMIT,
   localOf,
   nextOrder,
@@ -82,7 +88,8 @@ export const RECOMMENDED_TIME_CLOCK_RULES: TimeClockRulesChoices =
 
 /** The plain refusal sentences (§5.1), with the type's label filled in. */
 export const TIME_CLOCK_SENTENCES = {
-  notOffered: 'Time entries need a company-owned record type you built, or its lines.',
+  notOffered:
+    'Time entries need a company-owned record type you built, or its lines.',
   declared: '{Type} already records time.',
   pageFull:
     'The {Type} page already shows {count} actions; time entries need 2 more.',
@@ -115,6 +122,7 @@ type Catalog = {
   operations?: readonly Row[] | undefined;
   surfaces?: readonly Row[] | undefined;
   relations?: readonly Row[] | undefined;
+  rollups?: readonly Row[] | undefined;
   timeClockRules?: unknown;
 };
 const active = (row: Row) => row.lifecycle !== 'retired';
@@ -213,11 +221,13 @@ function hasBlock(source: Catalog, entityId: string) {
 export function timeEntriesTargets(source: Catalog) {
   return source.entities.flatMap((entity) => {
     const entityId = String(entity.entityId);
-    if (!blockHost(source, entityId)) return [];
+    const host = blockHost(source, entityId);
+    if (!host) return [];
     return [
       {
         entityId,
         label: String(entity.label),
+        ...(host.parent && { lineOf: host.parent.label }),
         declared: hasBlock(source, entityId),
       },
     ];
@@ -585,16 +595,48 @@ export function timeEntriesSentences(typeLabel: string): readonly string[] {
   ];
 }
 
+/** Whether `to` bills or costs the time of a record for the first time. */
+function newUseOfTime(
+  from: TimeDesign,
+  to: TimeDesign,
+  entityId: string,
+): boolean {
+  const uses = (design: TimeDesign) => [
+    ...(design.operations ?? []).filter(
+      (operation) =>
+        (operation.timeClock as Row | undefined)?.operation === 'setRate' &&
+        (operation.timeClock as Row).entityId === entityId,
+    ),
+    ...((design.documentGenerations ?? []) as readonly Row[]).filter(
+      (generation) => {
+        const made = generation.target as Row | undefined;
+        return (
+          generation.sourceEntityId === entityId &&
+          made?.kind === 'bill' &&
+          (made.lines as Row | undefined)?.kind === 'time'
+        );
+      },
+    ),
+  ];
+  return uses(to).length > uses(from).length;
+}
+interface TimeDesign {
+  readonly operations?: readonly Row[];
+  readonly documentGenerations?: readonly object[] | undefined;
+}
+
 /** The change summary's time lines: new blocks, then changed rules. */
 export function timeClockChangeSentences(
-  from: { readonly operations?: readonly Row[]; timeClockRules?: unknown },
-  to: {
-    readonly operations?: readonly Row[];
-    readonly entities: readonly Row[];
-    timeClockRules?: unknown;
-  },
+  from: TimeDesign & { timeClockRules?: unknown },
+  to: TimeDesign &
+    Omit<LineHoursSource, 'operations' | 'entities'> & {
+      readonly entities: readonly Row[];
+      timeClockRules?: unknown;
+    },
 ): string[] {
   const out: string[] = [];
+  // LINE-HOST-1: whose lines are clocked, and what their record then shows.
+  const onLines = clockedLines(to);
   for (const operation of to.operations ?? []) {
     const binding = operation.timeClock as Row | undefined;
     if (
@@ -612,7 +654,17 @@ export function timeClockChangeSentences(
         ),
       ),
     );
+    const lines = onLines.find((one) => one.entityId === entityId);
+    if (lines) out.push(...clockedLineSentences(lines));
   }
+  for (const lines of onLines)
+    if (newUseOfTime(from, to, lines.parent.entityId)) {
+      const said = LINE_HOURS_SENTENCES.notBilled(
+        lines.label,
+        lines.parent.label,
+      );
+      if (!out.includes(said)) out.push(said);
+    }
   const rules = TimeClockRulesSchema.safeParse(to.timeClockRules);
   if (
     rules.success &&

@@ -1,0 +1,394 @@
+// postgres-suite: postgres-286 (estimate 190 s)
+/**
+ * LINE-HOST-1 on PostgreSQL: people clock in and keep a log on one line of a
+ * record, and the record shows the hours of its lines. One company, one world
+ * (`line-host-fixture.ts`): a job whose lines are tasks. Every test makes its
+ * own job.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import pg from 'pg';
+
+import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
+import {
+  JOB,
+  JOB_ALL,
+  JOB_LINES,
+  JOB_OWN,
+  lineHostRelease,
+  TASK,
+  TASK_HOURS,
+  TASK_PARENT,
+} from '../helpers/line-host-fixture.js';
+import {
+  ENTRIES_PERMISSION,
+  memberships,
+  outcome,
+  timeWorld,
+  type TimeWorld,
+} from '../helpers/time-clock-world.js';
+import { GET, GET_SCOPE } from '../helpers/time-totals-fixture.js';
+
+const { escapeIdentifier } = pg;
+
+let shared: Promise<{ w: TimeWorld; at: (minutes: number) => Promise<void> }>;
+function world() {
+  shared ??= (async () => {
+    const w = await timeWorld('line-host', lineHostRelease());
+    await w.link(w.ana);
+    await w.link(w.ben);
+    let minute = 0;
+    /** Moves the server clock strictly forward by `minutes`. */
+    const at = async (minutes: number) => {
+      minute += minutes;
+      await w.clock(
+        new Date(
+          Date.parse('2031-05-06T06:00:00Z') + minute * 60_000,
+        ).toISOString(),
+      );
+    };
+    await at(0);
+    return { w, at };
+  })();
+  return shared;
+}
+
+let number = 0;
+async function task(
+  w: TimeWorld,
+  job: string,
+  name: string,
+  company = COMPANY,
+) {
+  const recordId = randomUUID();
+  const made = await w.world.invoke(`${TASK}_create`, {
+    recordId,
+    legalEntityId: company,
+    values: {
+      [`${NS}:field.${TASK}_line_number`]: String((number += 1)),
+      [`${NS}:field.${TASK}_description`]: name,
+    },
+    relations: { [TASK_PARENT]: job },
+  });
+  assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+  return recordId;
+}
+
+/** Clocks `who` in and out on the record for `minutes`. */
+async function clocked(
+  { w, at }: Awaited<ReturnType<typeof world>>,
+  local: string,
+  recordId: string,
+  minutes: number,
+  who = w.ana,
+) {
+  await at(1);
+  const opened = await w.clockIn(who, local, recordId);
+  assert.equal(opened.state, 'open', JSON.stringify(opened));
+  await at(minutes);
+  const closed = await w.clockOut(
+    who,
+    local,
+    recordId,
+    String(opened.entryId),
+    1,
+  );
+  assert.equal(closed.seconds, minutes * 60, JSON.stringify(closed));
+}
+
+async function read(
+  w: TimeWorld,
+  actor: DemoActor,
+  local: string,
+  recordId: string,
+) {
+  return w.run(actor, async (view) => {
+    const result = await w.world.runtime.queryGateway.invoke(view, {
+      schemaVersion: 'northstar.semantic-query-request/v1',
+      queryId: GET(local),
+      arguments: { recordId, [GET_SCOPE(local)]: COMPANY },
+    } as never);
+    assert.equal(result.outcome, 'exact', JSON.stringify(result));
+    const record = result.records[0]!;
+    return {
+      values: record.values as Record<string, unknown>,
+      withheld: record.withheldFieldIds ?? [],
+    };
+  });
+}
+
+/** Moves the person to a role with every demo grant except `permission`. */
+async function without(
+  w: TimeWorld,
+  who: TimeWorld['ben'],
+  permission: string,
+) {
+  const role = randomUUID();
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)`,
+    [w.tenant, w.environment, role, `line-host-${role}`],
+  );
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+       SELECT g.tenant_id,g.environment_id,$3,g.permission_id,g.resource_id
+         FROM platform.current_policy_permission_grants g
+         JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+        WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$4) AND m.revoked_at IS NULL AND g.revoked_at IS NULL
+          AND g.permission_id <> $5
+       ON CONFLICT DO NOTHING`,
+    [w.tenant, w.environment, role, who.principal, permission],
+  );
+  await w.admin.query(
+    `UPDATE platform.current_policy_memberships SET revoked_at=statement_timestamp()
+      WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL`,
+    [w.tenant, w.environment, who.principal],
+  );
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+       VALUES($1,$2,gen_random_uuid(),$3,$4,NULL)`,
+    [w.tenant, w.environment, who.principal, role],
+  );
+  return async () => {
+    await w.admin.query(
+      `UPDATE platform.current_policy_memberships SET revoked_at=statement_timestamp()
+        WHERE (tenant_id,environment_id,principal_id,role_id)=($1,$2,$3,$4) AND revoked_at IS NULL`,
+      [w.tenant, w.environment, who.principal, role],
+    );
+    await memberships(w, who, [null]);
+  };
+}
+
+/** Archives the record at its present revision. */
+async function archive(w: TimeWorld, local: string, recordId: string) {
+  const revision = await w.run('manager', async (view) => {
+    const result = await w.world.runtime.queryGateway.invoke(view, {
+      schemaVersion: 'northstar.semantic-query-request/v1',
+      queryId: GET(local),
+      arguments: { recordId, [GET_SCOPE(local)]: COMPANY },
+    } as never);
+    return result.records[0]!.revision;
+  });
+  return w.world.invoke(`${local}_archive`, {
+    recordId,
+    expectedRevision: revision,
+  } as never);
+}
+
+test('the hours of two lines stand on their record, their seconds added and rounded once', async () => {
+  const at = await world();
+  const { w } = at;
+  const job = await w.record(JOB, 'J-HOURS');
+  const paint = await task(w, job, 'Paint the frame');
+  const sand = await task(w, job, 'Sand the frame');
+  await clocked(at, TASK, paint, 20);
+  await clocked(at, TASK, sand, 20, w.ben);
+  assert.equal(
+    (await read(w, 'manager', TASK, paint)).values[TASK_HOURS],
+    '0.33',
+  );
+  const shown = await read(w, 'manager', JOB, job);
+  assert.deepEqual(shown.withheld, []);
+  // 2 x 1200 s = 0.6667 h: 0.67, never 0.33 + 0.33 = 0.66.
+  assert.equal(
+    shown.values[JOB_LINES],
+    '0.67',
+    'the record does not show the hours of its lines, rounded once',
+  );
+  const empty = await read(w, 'manager', JOB, await w.record(JOB, 'J-EMPTY'));
+  assert.equal(empty.values[JOB_LINES], '0.00');
+});
+
+test('time on the record and time on its line are each counted once', async () => {
+  const at = await world();
+  const { w } = at;
+  const job = await w.record(JOB, 'J-BOTH');
+  const line = await task(w, job, 'Paint the frame');
+  await clocked(at, JOB, job, 60);
+  await clocked(at, TASK, line, 30);
+  const { values } = await read(w, 'manager', JOB, job);
+  assert.deepEqual(
+    [values[JOB_OWN], values[JOB_LINES], values[JOB_ALL]],
+    ['1.00', '0.50', '1.5'],
+    'an entry was counted twice, or not at all',
+  );
+});
+
+test('an open clock on a line is not counted, and one person has one clock at a time across a record and its lines', async () => {
+  const { w, at } = await world();
+  const job = await w.record(JOB, 'J-OPEN');
+  const line = await task(w, job, 'Paint the frame');
+  await at(1);
+  assert.equal((await w.clockIn(w.ana, TASK, line)).state, 'open');
+  await at(30);
+  assert.equal(
+    (await read(w, 'manager', JOB, job)).values[JOB_LINES],
+    '0.00',
+    'an open clock was counted',
+  );
+  assert.equal(
+    await outcome(w.clockIn(w.ana, JOB, job)),
+    'timeClock.alreadyClockedIn',
+  );
+  await w.settle();
+  assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '0.50');
+});
+
+test('who may not see the time of the lines reads Hidden on the record, never a smaller number', async () => {
+  const at = await world();
+  const { w } = at;
+  const job = await w.record(JOB, 'J-HIDDEN');
+  await clocked(at, JOB, job, 60);
+  await clocked(at, TASK, await task(w, job, 'Paint the frame'), 30);
+  const none = await w.record(JOB, 'J-HIDDEN-EMPTY');
+  for (const permission of [
+    ENTRIES_PERMISSION(TASK),
+    // Who may not read the lines at all learns nothing of their time either.
+    `${NS}:permission.${TASK}_read`,
+  ]) {
+    const restore = await without(w, w.ben, permission);
+    try {
+      const shown = await read(w, 'buyer', JOB, job);
+      assert.ok(
+        shown.withheld.includes(JOB_LINES),
+        `the hours of the lines were shown without ${permission}`,
+      );
+      assert.equal(Object.hasOwn(shown.values, JOB_LINES), false);
+      // The sum of both is hidden with it: the job's own hour is no total.
+      assert.ok(
+        shown.withheld.includes(JOB_ALL),
+        'the sum was shown without the hours of the lines',
+      );
+      assert.equal(Object.hasOwn(shown.values, JOB_ALL), false);
+      assert.equal(shown.values[JOB_OWN], '1.00');
+      const empty = await read(w, 'buyer', JOB, none);
+      assert.ok(empty.withheld.includes(JOB_LINES), 'no lines read as 0');
+    } finally {
+      await restore();
+    }
+  }
+  assert.equal((await read(w, 'buyer', JOB, job)).values[JOB_LINES], '0.50');
+});
+
+test('a line of another company never adds to a record', async () => {
+  const at = await world();
+  const { w } = at;
+  const job = await w.record(JOB, 'J-WALL');
+  await clocked(at, TASK, await task(w, job, 'Ours'), 30);
+  const theirs = await w.record(JOB, 'J-THEIRS', w.companyB);
+  const foreign = await task(w, theirs, 'Theirs', w.companyB);
+  await clocked(at, TASK, foreign, 60);
+  // Storage refuses it (the key carries the company), so it is forged with
+  // the key's triggers off: the read must not trust storage.
+  const { rows } = await w.admin.query<{
+    plan: {
+      entities: {
+        entityId: string;
+        physicalTableName: string;
+        recordIdentity: { column: string };
+      }[];
+      relations: {
+        relationId: string;
+        relationColumn: { physicalName: string };
+      }[];
+    };
+  }>(
+    `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
+       FROM platform.active_release_pointers p
+       JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
+       JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
+       JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash
+        AND blob.artifact_kind = 'projectionChunk'
+      WHERE p.tenant_id = $1
+        AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
+    [w.tenant],
+  );
+  const { plan } = rows[0]!;
+  const lines = plan.entities.find(
+    (entity) => entity.entityId === `${NS}:entity.${TASK}`,
+  )!;
+  const parent = plan.relations.find(
+    (relation) => relation.relationId === TASK_PARENT,
+  )!.relationColumn.physicalName;
+  const forge = await w.admin.connect();
+  try {
+    await forge.query('BEGIN');
+    await forge.query('SET LOCAL session_replication_role = replica');
+    await forge.query(
+      `UPDATE north_star_module.${escapeIdentifier(lines.physicalTableName)}
+          SET ${escapeIdentifier(parent)} = $1
+        WHERE ${escapeIdentifier(lines.recordIdentity.column)} = $2`,
+      [job, foreign],
+    );
+    await forge.query('COMMIT');
+  } finally {
+    forge.release();
+  }
+  const shown = await read(w, 'manager', JOB, job);
+  assert.ok(
+    shown.withheld.includes(JOB_LINES),
+    'the record added a line of another company',
+  );
+  assert.equal(Object.hasOwn(shown.values, JOB_LINES), false);
+});
+
+test('clocking out still works on an archived line of an archived record, and no new clock starts there', async () => {
+  const { w, at } = await world();
+  const job = await w.record(JOB, 'J-ARCHIVED');
+  const line = await task(w, job, 'Paint the frame');
+  await at(1);
+  const byTask = await w.clockIn(w.ana, TASK, line);
+  const byBar = await w.clockIn(w.ben, TASK, line);
+  assert.equal(byBar.state, 'open');
+  assert.equal((await archive(w, TASK, line)).outcome, 'succeeded');
+  assert.equal((await archive(w, JOB, job)).outcome, 'succeeded');
+  await at(15);
+  const out = await w.clockOut(w.ana, TASK, line, String(byTask.entryId), 1);
+  assert.equal(out.seconds, 900, 'a person was locked into a clock');
+  // The top bar's own clock-out.
+  await w.settle();
+  assert.equal(
+    (await w.heads()).filter((head) => head.state === 'open').length,
+    0,
+  );
+  assert.notEqual(await outcome(w.clockIn(w.ana, TASK, line)), 'succeeded');
+});
+
+test('closing the record while somebody clocks in on its line: neither waits for the other for ever, both are kept', async () => {
+  const { w, at } = await world();
+  const job = await w.record(JOB, 'J-RACE');
+  const line = await task(w, job, 'Paint the frame');
+  await at(1);
+  // The clock-in holds the line and stops at the server clock (its gate)
+  // on one connection; the close runs through on another.
+  const gate = await w.admin.connect();
+  try {
+    await gate.query('SELECT pg_advisory_lock(4242)');
+    await w.admin.query('UPDATE public.time_test_clock SET gate = true');
+    const clocking = w.clockIn(w.ana, TASK, line);
+    for (let tries = 0; ; tries += 1) {
+      const waiting = await w.admin.query(
+        `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`,
+      );
+      if (waiting.rowCount) break;
+      assert.ok(tries < 400, 'the clock-in never reached its gate');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    const closed = await w.world.invoke(`${JOB}_action_close`, {
+      recordId: job,
+      expectedRevision: 1,
+    } as never);
+    assert.equal(closed.outcome, 'succeeded', 'the close waited for the clock');
+    await w.admin.query('UPDATE public.time_test_clock SET gate = false');
+    await gate.query('SELECT pg_advisory_unlock(4242)');
+    assert.equal((await clocking).state, 'open');
+  } finally {
+    await w.admin.query('UPDATE public.time_test_clock SET gate = false');
+    await gate.query('SELECT pg_advisory_unlock_all()');
+    gate.release();
+  }
+  await at(30);
+  await w.settle();
+  // As a clock-in after the close, which a record allows today: it counts.
+  assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '0.50');
+});

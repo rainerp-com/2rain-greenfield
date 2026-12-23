@@ -95,7 +95,10 @@ import {
   offsetLabel,
   SavedDateTimeSchema,
 } from '../../../packages/canonical-model/src/date-time-field.js';
-import { TIME_TOTAL_OPEN_NOTE } from '../../../packages/canonical-model/src/time-totals.js';
+import {
+  LINE_TIME_TOTAL_NOTE,
+  TIME_TOTAL_OPEN_NOTE,
+} from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import {
   lineLinks,
@@ -7785,21 +7788,27 @@ export function clockedTotalCells(
   cells: Readonly<Record<string, string>>,
   withheld: readonly string[],
 ): Readonly<Record<string, string>> {
-  const clocked = new Set(
+  const clocked = new Map(
     rollups
       .filter(
         (rollup) =>
           rollup.source === 'timeEntries' ||
           rollup.aggregandTotal?.source === 'timeEntries',
       )
-      .map((rollup) => rollup.fieldId),
+      // LINE-HOST-1: over the record's own lines, a removed line is out too.
+      .map((rollup) => [
+        rollup.fieldId,
+        rollup.aggregandTotal && rollup.source === undefined
+          ? LINE_TIME_TOTAL_NOTE
+          : TIME_TOTAL_OPEN_NOTE,
+      ]),
   );
   const out: Record<string, string> = { ...cells };
   for (const column of columns) {
     if (!clocked.has(column.field) || !(column.columnId in out)) continue;
     out[column.columnId] = withheld.includes(column.field)
       ? 'Hidden'
-      : `${out[column.columnId]} · ${TIME_TOTAL_OPEN_NOTE}`;
+      : `${out[column.columnId]} · ${clocked.get(column.field)!}`;
   }
   return out;
 }

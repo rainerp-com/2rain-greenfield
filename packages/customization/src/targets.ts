@@ -24,6 +24,7 @@ import type { TimelineViewTarget } from './timeline-view-revision.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
+import { clockedLines, type ClockedLines } from './line-hours.js';
 import {
   timeEntriesChange,
   timeEntriesTargets,
@@ -200,6 +201,8 @@ export interface TimeEntriesOffer {
   readonly entityId: string;
   readonly label: string;
   readonly declared: boolean;
+  /** LINE-HOST-1: the record these are lines of, by name. */
+  readonly lineOf?: string;
   /** The block (and the recommended rules when none exist), drafted now. */
   readonly change: CustomizationPatch | null;
 }
@@ -245,6 +248,8 @@ export interface CustomizationTargets {
   readonly structures?: readonly StructureTarget[];
   /** TIME-CLOCK: record types that may record time, and the rules in force. */
   readonly timeEntries?: readonly TimeEntriesOffer[];
+  /** LINE-HOST-1: lines people clock on, and whether their record says so. */
+  readonly clockedLines?: readonly ClockedLines[];
   readonly timeClockRules?: TimeClockRulesChoices | null;
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
   /**
@@ -1954,6 +1959,7 @@ function signatureSlots(
 /** TIME-CLOCK §5.4: the Customize entries for time, from the definition. */
 function timeClockOffers(definition: unknown): {
   timeEntries?: readonly TimeEntriesOffer[];
+  clockedLines?: readonly ClockedLines[];
   timeClockRules?: TimeClockRulesChoices | null;
 } {
   const source = definition as Parameters<typeof timeEntriesTargets>[0];
@@ -1966,7 +1972,9 @@ function timeClockOffers(definition: unknown): {
   if (!offered.length) return {};
   const rules = (definition as { timeClockRules?: TimeClockRulesChoices })
     .timeClockRules;
+  const lines = clockedLines(source);
   return {
+    ...(lines.length ? { clockedLines: lines } : {}),
     timeEntries: offered.map((target) => {
       let change: CustomizationPatch | null = null;
       if (!target.declared)

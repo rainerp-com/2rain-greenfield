@@ -8,6 +8,7 @@ import {
   WORK_LOG_READ_CAPABILITY,
   WorkLogRulesSchema,
   blockHost,
+  lineParent,
   canonicalize,
   duplicateWorkLogKinds,
 } from '@north-star/canonical-model';
@@ -191,11 +192,13 @@ function hasBlock(source: Catalog, entityId: string) {
 export function workLogTargets(source: Catalog) {
   return source.entities.flatMap((entity) => {
     const entityId = String(entity.entityId);
-    if (!blockHost(source, entityId)) return [];
+    const host = blockHost(source, entityId);
+    if (!host) return [];
     return [
       {
         entityId,
         label: String(entity.label),
+        ...(host.parent && { lineOf: host.parent.label }),
         declared: hasBlock(source, entityId),
       },
     ];
@@ -546,12 +549,17 @@ export function workLogSentences(
   ];
 }
 
+/** LINE-HOST-1: where the log of one line is read. */
+export const workLogLineSentence = (record: string) =>
+  `Each line has a log of its own: open the line from its ${record}. The ${record} does not show these entries.`;
+
 /** The change summary's work-log lines: new blocks only. */
 export function workLogChangeSentences(
   from: { readonly operations?: readonly Row[] },
   to: {
     readonly operations?: readonly Row[];
     readonly entities: readonly Row[];
+    readonly relations?: readonly Row[];
   },
 ): string[] {
   const out: string[] = [];
@@ -575,6 +583,9 @@ export function workLogChangeSentences(
         rules.data,
       ),
     );
+    // LINE-HOST-1: a log on lines stands on each line's own page.
+    const record = lineParent(to, entityId);
+    if (record) out.push(workLogLineSentence(record.label));
   }
   return out;
 }

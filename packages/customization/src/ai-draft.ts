@@ -794,6 +794,23 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             .map((offer) => `- ${offer.entityId} — ${offer.label}`),
         ]
       : []),
+    // LINE-HOST-1: the hours people clock on the lines of a record.
+    ...(targets.clockedLines?.length
+      ? [
+          'Lines people clock on. The record adds their hours with an addDerivedValue total: relationId is its line table\'s parent link and aggregandFieldId the lines\' own hours total. When the lines have none ("hours": null), put a total on the lines with source { kind: "timeEntries" } before it in the same changeSet. Time on lines has no pay rate and cannot be billed:',
+          ...targets.clockedLines.map(
+            ({ entityId, label, parent, hoursFieldId, shown }) =>
+              JSON.stringify({
+                lines: entityId,
+                label,
+                record: parent.entityId,
+                relationId: parent.relationId,
+                hours: hoursFieldId,
+                shownOnRecord: shown,
+              }),
+          ),
+        ]
+      : []),
     'Linkable record types:',
     ...(targets.linkTargets ?? []).map(
       (target) =>

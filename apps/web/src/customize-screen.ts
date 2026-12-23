@@ -1,5 +1,11 @@
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
+import {
+  clockedLineSentences,
+  draftLineHours,
+  LINE_HOURS_SENTENCES,
+  lineHoursSentence,
+} from '../../../packages/customization/src/line-hours.js';
 import { TOTAL_PLACES } from '../../../packages/customization/src/derived-value.js';
 import {
   duplicateKindsSentence,
@@ -98,6 +104,7 @@ import {
   workLogIds,
   workLogRevision,
   workLogRulesFor,
+  workLogLineSentence,
   workLogSentences,
 } from '../../../packages/customization/src/work-log.js';
 import {
@@ -283,6 +290,7 @@ interface CustomizationTargets {
   readonly structures?: ServiceTargets['structures'];
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
+  readonly clockedLines?: ServiceTargets['clockedLines'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
   readonly costObjectTargets?: NonNullable<ServiceTargets['costObjectTargets']>;
   readonly journalCostObjectTargets?: NonNullable<
@@ -880,10 +888,17 @@ export async function renderCustomizeScreen(
           if (!offer?.change)
             return page(
               'Not drafted',
-              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(offer ? `${offer.label} already records time.` : 'Time entries need a company-owned record type you built.')}</p>${backLink()}`,
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(offer ? `${offer.label} already records time.` : 'Time entries need a company-owned record type you built, or its lines.')}</p>${backLink()}`,
             );
           const words = [
             ...timeEntriesSentences(offer.label),
+            ...(offer.lineOf
+              ? clockedLineSentences({
+                  label: offer.label,
+                  parent: { label: offer.lineOf },
+                  shown: false,
+                })
+              : []),
             ...(offer.change.kind === 'changeSet'
               ? [timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES)]
               : []),
@@ -987,10 +1002,10 @@ export async function renderCustomizeScreen(
               },
               'visualBuilder',
             ),
-            `<section class="panel" aria-label="Work log preview"><ul>${workLogSentences(
-              offer.label,
-              rules,
-            )
+            `<section class="panel" aria-label="Work log preview"><ul>${[
+              ...workLogSentences(offer.label, rules),
+              ...(offer.lineOf ? [workLogLineSentence(offer.lineOf)] : []),
+            ]
               .map((w) => `<li>${escapeHtml(w)}</li>`)
               .join('')}</ul></section>`,
           );
@@ -1790,6 +1805,25 @@ export async function renderCustomizeScreen(
             )}</p></section>`,
           );
         }
+        // LINE-HOST-1: the hours of a record's clocked lines, on the record.
+        if (submission.kind === 'addLineHours') {
+          const lines = (await loadTargets()).clockedLines?.find(
+            (one) => one.entityId === submission.entityId,
+          );
+          const change =
+            lines &&
+            draftLineHours(lines, submission.label ?? '', shownOn(submission));
+          if (!change)
+            return failure(
+              'Name the total. If its record shows these hours already, open Customize again.',
+            );
+          return drafted(
+            await service.draft(change, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Total preview"><p>${escapeHtml(
+              lineHoursSentence(lines, String(submission.label).trim()),
+            )}</p></section>`,
+          );
+        }
         if (submission.kind === 'setTimeClockRules') {
           const namespace =
             (await loadTargets()).timeEntries?.[0]?.entityId.split(':')[0] ??
@@ -2275,6 +2309,7 @@ function overviewGroups(
         lineTotalForm(targets) +
         showTotalForm(targets) +
         stageTotalPicker(targets) +
+        lineHoursForm(targets) +
         timeTotalForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
@@ -2307,7 +2342,8 @@ function overviewGroups(
         documentGenerationForms(targets.documentGenerations ?? []),
         lineBillingForm(targets.lineBilling ?? []),
         wordedButtonForm(targets.wordedButtons ?? []),
-        timeBillingForms(targets.timeBilling ?? []),
+        timeBillingForms(targets.timeBilling ?? []) +
+          lineTimeNotBilled(targets),
         collectForms(targets.collect ?? []),
         bookingRoleForm(targets),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
@@ -5647,6 +5683,20 @@ function timeTotalForm(targets: CustomizationTargets): string {
   return `<form method="post" data-customize-form="addTimeTotal"><fieldset class="panel"><legend>Add a total</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeTotal"><label>Of what <select name="entityId">${offers.map((t) => `<option value="${escapeHtml(t.entityId)}">Time clocked on this ${escapeHtml(t.label)}</option>`).join('')}</select></label><label>Name <input name="label" maxlength="80" required value="Actual hours"></label><label>Show <select name="measure"><option value="hours" selected>Hours</option><option value="entries">Number of entries</option></select></label><label>Decimal places (hours) <input name="scale" type="number" min="0" max="4" value="${String(DEFAULT_TIME_TOTAL_SCALE)}"></label><p class="hint">${escapeHtml(TIME_TOTAL_OPEN_NOTE)} People who cannot see a record's time see Hidden.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`;
 }
 
+/**
+ * LINE-HOST-1: "Hours of its lines", for each record whose lines people clock
+ * on and which does not show those hours yet. Offered, never added by itself.
+ */
+function lineHoursForm(targets: CustomizationTargets): string {
+  return (targets.clockedLines ?? [])
+    .filter((lines) => !lines.shown)
+    .map(
+      ({ entityId, label, parent }) =>
+        `<form method="post" data-customize-form="addLineHours"><fieldset class="panel"><legend>${escapeHtml(`Hours of its lines, ${parent.label}: ${label}`)}</legend><p>${escapeHtml(`The hours of these lines are not shown on the ${parent.label} yet. This adds them up there. People who may not see the time of the ${label} read Hidden.`)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLineHours"><input type="hidden" name="entityId" value="${escapeHtml(entityId)}"><label>Name of the total <input name="label" maxlength="80" required value="${escapeHtml(`Hours on ${label}`)}"></label>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`,
+    )
+    .join('');
+}
+
 /** TIME-TOTALS-1: the preview sentence of a total of clocked time. */
 export function timeTotalSentence(
   type: string,
@@ -5800,6 +5850,15 @@ const timeOptions = (choices: readonly TimeBillingChoice[]) =>
     .join('');
 const timeWords = (of: Readonly<Record<string, string>>) =>
   timeOptions(Object.entries(of).map(([id, label]) => ({ id, label })));
+
+/** LINE-HOST-1: why the time of these lines is in no list above. */
+const lineTimeNotBilled = (targets: CustomizationTargets) =>
+  (targets.clockedLines ?? [])
+    .map(
+      ({ label, parent }) =>
+        `<p data-line-time-not-billed>${escapeHtml(LINE_HOURS_SENTENCES.notBilled(label, parent.label))}</p>`,
+    )
+    .join('');
 
 export function timeBillingForms(
   targets: readonly TimeBillingTarget[],
