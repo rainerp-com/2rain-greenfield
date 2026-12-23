@@ -64,7 +64,7 @@ test('a step meets a role that becomes stock: what left before returns without, 
         slotId,
       });
       await publish(unlink);
-      await publish({ kind: 'changeSet', members: jobTypes() });
+      await publish({ kind: 'changeSet', patches: jobTypes() });
       // Each step as the form and the assistant draft it, from one list.
       for (const [type, verb] of [
         ['delivery', 'start'],

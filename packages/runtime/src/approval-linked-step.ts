@@ -1,4 +1,7 @@
-import type { StepFieldValue } from '../../canonical-model/src/linked-step.js';
+import {
+  linkableBooking,
+  type StepFieldValue,
+} from '../../canonical-model/src/linked-step.js';
 import type { RegisteredOperationDefinition } from './semantic-operation-gateway.js';
 import { issuedWords, type StepFigures } from './step-actions.js';
 
@@ -138,5 +141,10 @@ export function approvalStepSentence(
       : step.does === 'lets'
         ? ` After it this record no longer has ${linked}.`
         : ` After it this record ${step.does === 'takes' ? 'has' : 'still has'} ${linked}, and nobody can book it until it is let go.`;
-  return `This action also does ${does} on ${linked}${from}${step.whenRefused ? `${words.listed ? ':' : ', in the same confirmation:'} if the ${target}'s own rules refuse it then, the action goes on without it` : together}.${has} Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
+  // DELIVER-UNIT-1: the approver is told that stock moves with it.
+  const stock =
+    operation && linkableBooking(operation)?.stockOperationId
+      ? ' Stock moves with it: one unit, between the place it is kept at and the place it is out at.'
+      : '';
+  return `This action also does ${does} on ${linked}${from}${step.whenRefused ? `${words.listed ? ':' : ', in the same confirmation:'} if the ${target}'s own rules refuse it then, the action goes on without it` : together}.${stock}${has} Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
 }

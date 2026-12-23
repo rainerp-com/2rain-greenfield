@@ -210,11 +210,16 @@ test('a check for the unit is open already: the action opens what the button ope
     );
     return links.filter((link) => link === unit).length;
   };
-  for (const { unit, name } of [button, action])
+  for (const { unit, name, rental, make } of [button, action])
     await w.world.create(
       w.CHECK,
-      { name: `By hand ${name}` },
-      { fleet_unit: unit },
+      { name: `By hand ${name}`, currency: 'CAD' },
+      {
+        fleet_unit: unit,
+        rental_order: rental,
+        customer: make.customer,
+        location: make.place,
+      },
     );
   const collection = await job(COLLECTION, { rental: action.rental });
   await button.later(async () => {

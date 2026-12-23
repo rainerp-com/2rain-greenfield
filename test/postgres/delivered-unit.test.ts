@@ -9,6 +9,8 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import pg from 'pg';
 
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   COMPANY,
   NS,
@@ -23,8 +25,12 @@ import {
   type JobsWorld,
   type PreparedJob,
 } from '../helpers/delivered-unit-world.js';
-import { MOVE_PERMISSION, UNIT_LINKS } from '../helpers/unit-stock-fixture.js';
-import { statusValue } from '../helpers/booking-rule-fixture.js';
+import {
+  MOVE,
+  MOVE_PERMISSION,
+  UNIT_LINKS,
+} from '../helpers/unit-stock-fixture.js';
+import { equipmentId, statusValue } from '../helpers/booking-rule-fixture.js';
 import { manager } from '../helpers/booking-slot-ui-world.js';
 import { onPoolOfOne, pressedTogether } from '../helpers/pool-of-one.js';
 import {
@@ -455,6 +461,131 @@ test('the company of the job is the only one whose stock moves', async () => {
     [v.bookingId],
   );
   assert.deepEqual(rows, [{ company: COMPANY }]);
+});
+
+test('a job that is another company’s by then moves nothing of this one', async () => {
+  const { s, v, delivery } = await ready();
+  const other = randomUUID();
+  await world.invoke('legal_entity_create', {
+    recordId: other,
+    relations: {},
+    values: {
+      [`${NS}:field.legal_entity_name`]: 'Other company',
+      [`${NS}:field.legal_entity_code`]: `O-${other.slice(0, 8)}`,
+      [`${NS}:field.legal_entity_is_default`]: false,
+      [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+    },
+  });
+  const prepared = await delivery.review();
+  // FIXTURE: no page changes the company of a record; the engine does not
+  // rely on that.
+  const client = await admin.connect();
+  const owner = async (company: string) => {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL session_replication_role='replica'");
+    await client.query(
+      `UPDATE ${u.table('custom_delivery')} SET legal_entity_id=$1 WHERE record_id=$2`,
+      [company, delivery.recordId],
+    );
+    await client.query('COMMIT');
+  };
+  try {
+    await owner(other);
+    await refusedWhole(
+      () => delivery.confirm(prepared),
+      (error: unknown) => error instanceof Error,
+      'the job of another company',
+    );
+    assert.deepEqual(await u.sides(s), [1, 0]);
+    assert.equal((await u.booked(v.bookingId)).state, 'confirmed');
+  } finally {
+    client.release();
+  }
+});
+
+test('0273: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept', async () => {
+  const s = await u.stockedUnit();
+  const url = new URL(world.databaseUrl);
+  const login = new pg.Pool({
+    host: url.hostname,
+    port: Number(url.port),
+    database: url.pathname.slice(1),
+    user: 'north_star_runtime',
+    max: 1,
+  });
+  const before = await stockApprovals();
+  let reached = 0;
+  const attempt = (
+    mode: 'rehearsal' | 'commit' | null,
+    given: { tried?: string; channel?: string; human?: string } = {},
+  ) =>
+    world.runtime.entry.run(manager, (view) =>
+      withTrustedRequestTransaction(
+        login,
+        trustedContextForRequestRuntimeView(view),
+        async (client) => {
+          if (mode)
+            await client.query(
+              'SELECT platform.begin_record_writer_attempt($1,$2)',
+              [randomUUID(), mode],
+            );
+          await client.query(
+            "SELECT set_config('north_star.tried_unit_stock',$1,true)",
+            [
+              given.tried ??
+                '{"custody":{"phase":"out"},"effectiveAt":null,"lines":[]}',
+            ],
+          );
+          await client.query(
+            'SELECT platform.inventory_lock_document_grant($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+            [
+              randomUUID(),
+              view.release.releaseId,
+              view.pointer.fence,
+              MOVE,
+              COMPANY,
+              equipmentId,
+              s.unit,
+              1,
+              'a'.repeat(64),
+              given.channel ?? 'UI',
+              given.human ?? view.principalId,
+            ],
+          );
+          reached += 1;
+        },
+        'read committed',
+      ),
+    );
+  try {
+    for (const mode of [null, 'commit'] as const)
+      await assert.rejects(
+        attempt(mode),
+        /inventory\.documentApprovalRequired/u,
+        'stock was approved without a yes',
+      );
+    for (const given of [
+      { human: randomUUID() },
+      { channel: 'AGENT' },
+      { tried: '' },
+      { tried: '{"lines":[]}' },
+    ])
+      await assert.rejects(
+        attempt('rehearsal', given),
+        /inventory\.documentApprovalRequired/u,
+        `a trial approved ${JSON.stringify(given)}`,
+      );
+    assert.equal(reached, 0);
+    await assert.rejects(
+      attempt('rehearsal'),
+      /import\.rehearsalCannotCommit/u,
+      'an approval of a trial was kept',
+    );
+    assert.equal(reached, 1, 'the trial could not try');
+    assert.equal(await stockApprovals(), before);
+  } finally {
+    await login.end();
+  }
 });
 
 /** Every approval of stock there is, spent or not. */

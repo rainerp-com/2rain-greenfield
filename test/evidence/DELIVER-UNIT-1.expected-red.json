@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "packet": "DELIVER-UNIT-1",
+  "entries": [
+    {
+      "name": "du-hire-without-its-stock",
+      "claim": "No unit moves without its stock. The mutant puts the hire out and posts nothing; the database then refuses the press (0254), so the delivery the person confirmed is not done.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (!now) return false;\n",
+      "replacement": "  if (now || !now) return false;\n",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:one confirmation completes the delivery, puts the hire out and moves exactly one unit; the pickup brings it back)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "one confirmation completes the delivery, puts the hire out and moves exactly one unit; the pickup brings it back",
+          "expected": "stockTransferRequired|stock"
+        }
+      ]
+    },
+    {
+      "name": "du-other-stock-than-read",
+      "claim": "What moves is what the person read. The mutant moves another item, or from another place, under the old yes.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (!stockAsReviewed(now, reviewed.stock))\n    throw",
+      "replacement": "  if (!stockAsReviewed(now, reviewed.stock) && !now)\n    throw",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:a unit kept elsewhere, or with other stock than the person read, is refused whole)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "a unit kept elsewhere, or with other stock than the person read, is refused whole",
+          "expected": ".*"
+        }
+      ]
+    },
+    {
+      "name": "du-right-not-asked",
+      "claim": "The right to move the stock is asked again at the press. The mutant moves it for a person from whom it was taken after the review.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (decision !== 'allow')\n    throw refuse('permission', 'booking.stockNotPermitted');",
+      "replacement": "  if (decision === 'epoch')\n    throw refuse('permission', 'booking.stockNotPermitted');",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:without the right to move that stock there is no yes, and one taken away after the review is refused whole)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "without the right to move that stock there is no yes, and one taken away after the review is refused whole",
+          "expected": ".*"
+        }
+      ]
+    },
+    {
+      "name": "du-down-unit-leaves",
+      "claim": "A unit that is down does not leave, although it was booked before. The mutant asks at the review only, so one marked down after it goes out.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (\n    reviewed.expect === 'handOver' &&\n    (await unitKept(",
+      "replacement": "  if (\n    reviewed.expect !== 'handOver' &&\n    (await unitKept(",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:a unit that went down after it was booked is refused before the yes, and at the press)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "a unit that went down after it was booked is refused before the yes, and at the press",
+          "expected": "a unit that is down"
+        }
+      ]
+    },
+    {
+      "name": "du-down-unit-offered",
+      "claim": "The review offers no yes for a unit that is down. The mutant offers one that the press then refuses.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (kept) return { line:",
+      "replacement": "    if (kept && !unitId) return { line:",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:a unit that went down after it was booked is refused before the yes, and at the press)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "a unit that went down after it was booked is refused before the yes, and at the press",
+          "expected": "a yes was offered for a unit that is down"
+        }
+      ]
+    },
+    {
+      "name": "du-already-out-again",
+      "claim": "A unit that is out already is recorded as that and is not posted again. The mutant sends it to the stock kernel once more.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    const stocked =\n      outcomeActs(reviewed.expect) &&\n",
+      "replacement": "    const stocked =\n      reviewed.expect !== 'return' &&\n",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:a unit already out or already back is recorded as that, and no stock moves)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "a unit already out or already back is recorded as that, and no stock moves",
+          "expected": ".*"
+        }
+      ]
+    },
+    {
+      "name": "du-trial-leaves-approval",
+      "claim": "A review tries the list out and leaves no approval to move stock. The mutant writes one through the issuer’s login, which stays when the trial goes back.",
+      "file": "packages/postgres-provider/src/linked-step-stock.ts",
+      "original": "    await trial(approvedMovement(binding, now, press.requestKey));\n",
+      "replacement": "    await attestUnitStock(release, binding, now, by);\n",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:a review without a yes leaves no approval to move stock, alone or in a list that is tried out)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "a review without a yes leaves no approval to move stock, alone or in a list that is tried out",
+          "expected": "the trial of a list left an approval"
+        }
+      ]
+    },
+    {
+      "name": "du-late-booked-now",
+      "claim": "The hire and the stock carry the time the person stated. The mutant drops it from the stock, so the two would tell two different days.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "        phase: reviewed.expect === 'return' ? 'back' : 'out',\n        at: reviewed.stated?.at ?? null,",
+      "replacement": "        phase: reviewed.expect === 'return' ? 'back' : 'out',\n        at: null,",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:pressed late, the unit goes out and comes back when it really did: hire and stock carry the stated times, to the hour)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "pressed late, the unit goes out and comes back when it really did: hire and stock carry the stated times, to the hour",
+          "expected": ".*"
+        }
+      ]
+    },
+    {
+      "name": "du-second-connection",
+      "claim": "The approval of the stock is given before the transaction. The mutant gives it while the press holds its locks, on a second connection.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      operation && stock\n        ? await attestStepStock(",
+      "replacement": "      operation && stock && !human\n        ? await attestStepStock(",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:one connection is enough: the press asks for no second one while it holds locks)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "one connection is enough: the press asks for no second one while it holds locks",
+          "expected": ".*"
+        }
+      ]
+    },
+    {
+      "name": "du-stock-locked-late",
+      "claim": "The stock of every unit of a list is locked first, in one order. Without it two lists over the same units in opposite order stop each other.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        own?.company\n          ? stepStockIdentities(",
+      "replacement": "        own?.company && !steps.length\n          ? stepStockIdentities(",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:two rounds hand over the same two units in opposite order at once: one wins whole, and nothing deadlocks)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "two rounds hand over the same two units in opposite order at once: one wins whole, and nothing deadlocks",
+          "expected": ".*"
+        }
+      ]
+    },
+    {
+      "name": "du-other-company",
+      "claim": "A job moves only what is its own company’s. The mutant compares no companies and takes the unit of another one.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      movedCompany === null ||\n      state.ownerCompany === null ||\n      state.ownerCompany !== movedCompany\n    )\n      throw new LinkedStepRefusalError('unavailable', step.stepId);\n    if (state.ownerRevision !== reviewed.targetRevision)",
+      "replacement": "      movedCompany === null ||\n      state.ownerCompany === null\n    )\n      throw new LinkedStepRefusalError('unavailable', step.stepId);\n    if (state.ownerRevision !== reviewed.targetRevision)",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:a job that is another company’s by then moves nothing of this one)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "a job that is another company’s by then moves nothing of this one",
+          "expected": ".*"
+        }
+      ]
+    },
+    {
+      "name": "du-trial-approves-a-press",
+      "claim": "Only a review’s own trial writes the approval it needs. The mutant writes it in a confirmed list too, so stock would move without anybody’s yes for it.",
+      "file": "db/migrations/0273_reviewed_unit_steps.sql",
+      "original": "AND m.mode='rehearsal'\n",
+      "replacement": "AND m.mode IN ('rehearsal','commit')\n",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:0273: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "0273: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept",
+          "expected": "stock was approved without a yes"
+        }
+      ]
+    },
+    {
+      "name": "du-trial-approves-for-another",
+      "claim": "A trial approves for the person who reviews. The mutant writes an approval in somebody else’s name.",
+      "file": "db/migrations/0273_reviewed_unit_steps.sql",
+      "original": "        AND m.principal_id=h)",
+      "replacement": "        AND h IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/delivered-unit.test.ts"],
+        "namePattern": "^(?:0273: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit.test.ts",
+          "name": "0273: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept",
+          "expected": "a trial approved"
+        }
+      ]
+    },
+    {
+      "name": "du-two-returns-one-key",
+      "claim": "Two returns in one press open two checks, each about its own unit. The mutant gives both the press’s own key, so the second unit comes back without its check.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "              key: stepRequestKey(request.idempotencyKey, stepId),",
+      "replacement": "              key: request.idempotencyKey,",
+      "test": {
+        "files": ["test/postgres/collected-unit.test.ts"],
+        "namePattern": "^(?:two returns in one press open two checks, each about its own unit)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collected-unit.test.ts",
+          "name": "two returns in one press open two checks, each about its own unit",
+          "expected": "XX"
+        }
+      ]
+    },
+    {
+      "name": "du-return-without-check",
+      "claim": "A return by the action opens its check, as the button does. The mutant opens one only for a unit that was back already, so the unit would come back bookable and unchecked.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "      return told?.expect === 'return'\n        ? [\n            {\n              opens,",
+      "replacement": "      return told && told.expect !== 'return'\n        ? [\n            {\n              opens,",
+      "test": {
+        "files": ["test/postgres/collected-unit.test.ts"],
+        "namePattern": "^(?:the action alone: the unit is back in stock, and one check is open about it with its two questions)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collected-unit.test.ts",
+          "name": "the action alone: the unit is back in stock, and one check is open about it with its two questions",
+          "expected": "XX"
+        }
+      ]
+    },
+    {
+      "name": "du-older-reader",
+      "claim": "A release whose step moves stock or opens a record is refused by an older program, which would hand the unit over alone. The mutant asks only for stock.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "          (op as { readonly opens?: unknown }).opens !== undefined,\n      )\n      .map(",
+      "replacement": "          (op as { readonly opens?: unknown }).opens === null,\n      )\n      .map(",
+      "test": {
+        "files": ["test/unit/unit-stock-compile.test.ts"],
+        "namePattern": "^(?:DELIVER-UNIT-1: a linked step may hand over or return a unit whose stock moves, and an older runtime refuses the design)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-stock-compile.test.ts",
+          "name": "DELIVER-UNIT-1: a linked step may hand over or return a unit whose stock moves, and an older runtime refuses the design",
+          "expected": "XX"
+        }
+      ]
+    }
+  ]
+}

@@ -61,6 +61,7 @@ import {
   keepsSentence,
   liveMoveSteps,
   stepEdge,
+  stepStockSentence,
 } from './linked-step.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import { stepDoes } from '../../canonical-model/src/record-hold.js';
@@ -3457,6 +3458,12 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       } This counts from the next time somebody does it.`,
     ];
   };
+  const operationOfStep = (definition: DiffDefinition, step: Step) =>
+    definition.operations?.find((op) => op.operationId === step.operationId);
+  const bookingOfStep = (definition: DiffDefinition, step: Step) =>
+    operationOfStep(definition, step)?.booking as Json | undefined;
+  const labelOfStep = (definition: DiffDefinition, step: Step) =>
+    String(operationOfStep(definition, step)?.label ?? 'this step');
   for (const [stepId, { step, machine, transition }] of after) {
     const was = before.get(stepId);
     if (was && same(was.step, step)) {
@@ -3471,6 +3478,16 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
             : `${actionOf(to, { machine, transition })} also does ${does(to, step, machine.entity)}, and no longer waits for an approval of it.`,
         );
       lines.push(...holdChange(stepId));
+      // DELIVER-UNIT-1: the step stands; what it hands over is stock now, or
+      // no longer.
+      const [stocked, stocks] = [
+        bookingOfStep(from, was.step),
+        bookingOfStep(to, step),
+      ].map((one) => one?.stock !== undefined);
+      if (stocked !== stocks)
+        lines.push(
+          `${actionOf(to, { machine, transition })} also does ${does(to, step, machine.entity)}. ${stocks ? stepStockSentence(labelOfStep(to, step)) : 'It no longer moves stock.'}`,
+        );
       continue;
     }
     if (was)
@@ -3554,16 +3571,19 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       ? entityLabel(to, String(booking.resourceEntity))
       : 'unit';
     const lower = (text: string) => text.toLowerCase();
+    const stock = booking?.stock
+      ? ` ${stepStockSentence(labelOfStep(to, step))}`
+      : '';
     // LINKED-STEP S2: Return, the second linkable operation.
     if (booking?.operation === 'return') {
       lines.push(
-        `When a person moves a ${a} to ${toState}, that same confirmation also returns the ${resource} on the ${target} it links to (Return), all of it that is out, recorded when they confirm. If the person's review showed it already returned on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who returned it and when. If it cannot be returned — it is not out, or there is no booking — the ${lower(a)} does not move.`,
+        `When a person moves a ${a} to ${toState}, that same confirmation also returns the ${resource} on the ${target} it links to (Return), all of it that is out, recorded when they confirm. If the person's review showed it already returned on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who returned it and when. If it cannot be returned — it is not out, or there is no booking — the ${lower(a)} does not move.${stock}`,
         'A person confirms; no workflow or assistant can do this step on its own.',
       );
       continue;
     }
     lines.push(
-      `When a person moves a ${a} to ${toState}, that same confirmation also marks the ${resource} on the ${target} it links to as Out (Hand over), recorded when they confirm. If the person's review showed the unit already handed over on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who handed it over and when. If the unit cannot be handed over — the booking is not confirmed, there is no open booking, or its hours have not started or have already ended — the ${lower(a)} does not move. A ${lower(a)} completed before the booked hours start cannot be completed until they do.`,
+      `When a person moves a ${a} to ${toState}, that same confirmation also marks the ${resource} on the ${target} it links to as Out (Hand over), recorded when they confirm. If the person's review showed the unit already handed over on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who handed it over and when. If the unit cannot be handed over — the booking is not confirmed, there is no open booking, or its hours have not started or have already ended — the ${lower(a)} does not move. A ${lower(a)} completed before the booked hours start cannot be completed until they do.${stock}`,
       'A person confirms; no workflow or assistant can do this step on its own.',
     );
   }
