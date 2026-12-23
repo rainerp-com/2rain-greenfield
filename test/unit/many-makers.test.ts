@@ -353,6 +353,31 @@ test('(a) the forms offer a second button with the lines that are free', () => {
   );
 });
 
+test('(a) a button that copies no lines stands alone, in either order', () => {
+  const requests = designed(manyMakersDesign().slice(0, 3));
+  const plain = (label: string) => {
+    const member = raiseRequest(label, 'hours', 'work');
+    const { lines: _lines, ...target } = member.target as Json;
+    void _lines;
+    return { ...member, target };
+  };
+  const said = /already has a button that creates a Supply request\.$/u;
+  assert.match(
+    refusal(
+      raiseRequest('Request help', 'hours', 'work'),
+      applied(requests, plain('Request')),
+    ),
+    said,
+  );
+  assert.match(
+    refusal(
+      plain('Request'),
+      applied(requests, raiseRequest('Request help', 'hours', 'work')),
+    ),
+    said,
+  );
+});
+
 test('(a) a line table is not given a second type of invoice, also in one change; what is live stays', () => {
   const [record, more] = [designed(manyMakersDesign().slice(0, 3)), 'Bill it'];
   const saved = (on: Json, member: Json) => {

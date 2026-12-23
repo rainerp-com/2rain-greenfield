@@ -417,9 +417,10 @@ export interface OtherTypeClaim {
 }
 
 /**
- * MANY-MAKERS-1: the lines of this record and line table that a bill of
- * another type holds whole. The database refuses to bill them again (0273);
- * this says where they are, and which of those drafts are gone.
+ * MANY-MAKERS-1: which of these lines a bill of another type holds, whole or
+ * (EVERY-LINKED-1) a share of it. The database refuses to bill them again
+ * (0273); this says where they are, and which of those drafts are gone. `mine`
+ * are the button's own bill lines.
  */
 export async function heldByOtherTypes(
   client: PoolClient,
@@ -427,51 +428,47 @@ export async function heldByOtherTypes(
   others: readonly OpenItemIssueBinding[],
   scope: Scope,
   view: SuppliedClaims['view'],
-  at: {
-    readonly company: string;
-    readonly entityId: string;
-    readonly relationId: string;
-    readonly documentEntityId: string;
-    readonly recordId: string;
-  },
+  company: string,
+  lineIds: readonly string[],
+  mine: readonly string[],
 ): Promise<readonly OtherTypeClaim[]> {
   const { rows } = await client.query<{
     record: string;
-    type: string;
     line_id: string;
     line_revision: string;
     item_id: string;
     issued: boolean;
     share: boolean;
   }>(
-    `SELECT s.share_percent IS NOT NULL AS share, s.sources->0->>'recordId' AS record, s.supply_key::jsonb->>2 AS type, s.line_id::text,
-            s.line_revision::text, s.item_id::text, s.issued
-       FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
-      WHERE NOT s.released AND s.supply_key::jsonb->>3 = $4 AND s.supply_key::jsonb->>2 <> $5
-      ORDER BY s.issued DESC, s.line_id`,
-    [
-      DOCGEN_CAPABILITY,
-      at.company,
-      `${JSON.stringify([at.entityId, at.relationId]).slice(0, -1)},`,
-      at.recordId,
-      at.documentEntityId,
-    ],
+    `SELECT s.record_id::text AS record, s.line_id::text, s.line_revision::text, s.item_id::text, s.issued, s.share
+       FROM (SELECT w.record_id, w.line_id, w.line_revision, w.item_id, w.issued, false AS share
+               FROM platform.open_item_billed_whole($1,$2::text[]) w
+             UNION ALL SELECT p.share_line_id, p.line_id, p.line_revision, p.item_id, p.issued, true
+               FROM platform.open_item_shares_of($1,$2::uuid[]) p) s
+      WHERE s.line_id <> ALL($3::uuid[]) ORDER BY s.issued DESC, s.line_id`,
+    [company, [...lineIds], [...mine]],
   );
+  if (!rows.length) return [];
+  const places = new Map<
+    string,
+    { binding: OpenItemIssueBinding; draft: boolean }
+  >();
+  for (const binding of others)
+    for (const [id, now] of await suppliedLineStates(
+      client,
+      storage,
+      binding,
+      scope,
+      rows.map((row) => row.line_id),
+      suppliedClaims(view, rows),
+    ))
+      places.set(id, {
+        binding,
+        draft: now.documentDraft && !now.documentArchived && !now.archived,
+      });
   const held: OtherTypeClaim[] = [];
   for (const row of rows) {
-    const binding = others.find(({ item }) => item.entityId === row.type);
-    const now = binding
-      ? (
-          await suppliedLineStates(
-            client,
-            storage,
-            binding,
-            scope,
-            [row.line_id],
-            suppliedClaims(view, [row]),
-          )
-        ).get(row.line_id)
-      : undefined;
+    const { binding, draft } = places.get(row.line_id) ?? {};
     const number =
       binding && row.issued
         ? (
@@ -487,12 +484,9 @@ export async function heldByOtherTypes(
       binding,
       share: row.share,
       // Never taken for gone on a guess.
-      live:
-        row.issued ||
-        !now ||
-        (now.documentDraft && !now.documentArchived && !now.archived),
+      live: row.issued || draft !== false,
       name: !binding
-        ? 'a kind of bill this application no longer has'
+        ? 'a kind of bill this application no longer has (bring that kind back in Customize to issue it or to remove the line)'
         : row.issued
           ? (number ?? 'another bill')
           : await draftWords(client, storage, binding, scope, row.item_id),
@@ -532,8 +526,8 @@ export async function openDraftsOf(
   }>(
     `SELECT line_id::text, item_id::text, line_revision::text
        FROM unnest($3::text[]) k(prefix)
-      CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1,$2,k.prefix)
-      WHERE NOT released AND NOT issued AND supply_key::jsonb->>3 = $4`,
+      CROSS JOIN LATERAL platform.open_item_drafted_by_key_prefix($1,$2,k.prefix)
+      WHERE supply_key::jsonb->>3 = $4`,
     [
       DOCGEN_CAPABILITY,
       asked.company,

@@ -58,6 +58,7 @@ import {
   LINKED_STALE,
   planLinked,
   raisedAgainst,
+  readTooMany,
   unseenWords,
   type RaisedFrom,
 } from './docgen-per-linked.js';
@@ -785,6 +786,9 @@ function docgenExecutor(
               planned: [],
               left: 0,
             };
+          const unread =
+            linked && !replay && readTooMany(generation.label, plan.each);
+          if (unread) refused(unread);
           // The plan: lines with no live raised record, in line order.
           const { taken } = await raisedAlready(client, plan.each);
           const open = plan.each.filter((line) => !taken.has(line.id));
@@ -1274,12 +1278,13 @@ async function previewLinked(
       );
       return {
         head: found.head,
+        unread: readTooMany(generation.label, found.rows),
         rows: found.rows.filter((_, k) => !taken.has(k)),
       };
     },
   );
   if (!read) return null;
-  const { head, rows } = read;
+  const { head, rows, unread } = read;
   if (!head || Number(head.revision) !== request.expectedRevision)
     return { kind: 'refused', message: STALE };
   if (
@@ -1290,6 +1295,7 @@ async function previewLinked(
       kind: 'refused',
       message: `${generation.label} is not available in this record's current state.`,
     };
+  if (unread) return { kind: 'refused', message: unread };
   const plan = await planLinked(
     ctx.queryGateway,
     request.view,

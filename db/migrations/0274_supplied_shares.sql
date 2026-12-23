@@ -5,7 +5,7 @@
 -- starts from and bills, the agreed amount it was worked out from, its amount, and its part of
 -- a deposit agreed for the line. A released row (withdrawn, or its item void)
 -- counts no more, so its share is free again.
--- The four functions are the text of 0262 and 0273 with the marked additions; their one
+-- The five functions are the text of 0262 and 0273 with the marked additions; their one
 -- grant (EXECUTE of the reader, to the same role) is stated again. The one new
 -- function, open_item_shares_of, reads the same rows for the same role.
 ALTER TABLE platform.open_item_supplied_lines
@@ -46,23 +46,36 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
      AND (OLD.released_at IS NULL OR NEW.released_at = OLD.released_at) THEN RETURN NEW; END IF;
   RAISE EXCEPTION 'openItem.suppliedImmutable'; END $$;
 
--- 0273's read, of lines billed whole: shares of one line stand on several bills.
+-- 0273's two reads of lines billed whole: shares of one line stand on several bills.
+CREATE OR REPLACE FUNCTION platform.open_item_billed_whole(company uuid, records text[])
+RETURNS TABLE (entity_id text, record_id uuid, line_id uuid, item_id uuid, line_revision bigint, issued boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT s.sources->0->>'entityId', (s.sources->0->>'recordId')::uuid, s.line_id, s.item_id, s.line_revision,
+      s.issued_at IS NOT NULL
+    FROM (SELECT DISTINCT r FROM unnest(records) r) asked CROSS JOIN LATERAL (
+      SELECT l.* FROM platform.open_item_supplied_lines l
+        WHERE l.sources @> jsonb_build_array(jsonb_build_object('recordId', asked.r)) AND l.released_at IS NULL
+          AND (l.tenant_id, l.environment_id, l.legal_entity_id) = (north_star_internal.trusted_tenant_id(),
+            north_star_internal.trusted_environment_id(), company)
+          AND l.consume_once AND l.quantity_line_id IS NULL AND l.share_line_id IS NULL
+          AND jsonb_array_length(l.sources) = 1 AND NOT l.sources->0 ? 'entries') s
+$$;
+
 CREATE OR REPLACE FUNCTION platform.open_item_billed_twice(company uuid, records text[] DEFAULT NULL)
 RETURNS TABLE (entity_id text, record_id uuid, line_id uuid, item_id uuid, issued boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  WITH whole AS (
-    SELECT s.sources->0->>'entityId' AS entity, s.sources->0->>'recordId' AS record, s.line_id, s.item_id,
-        s.issued_at IS NOT NULL AS issued
-      FROM platform.open_item_supplied_lines s
-      WHERE (s.tenant_id, s.environment_id, s.legal_entity_id) = (north_star_internal.trusted_tenant_id(),
-          north_star_internal.trusted_environment_id(), company)
-        AND s.released_at IS NULL AND s.consume_once AND s.quantity_line_id IS NULL AND s.share_line_id IS NULL
-        AND jsonb_array_length(s.sources) = 1 AND NOT s.sources->0 ? 'entries'
-        AND (records IS NULL OR s.sources @> ANY(ARRAY(
-          SELECT jsonb_build_array(jsonb_build_object('recordId', r)) FROM unnest(records) r))))
-  SELECT w.entity, w.record::uuid, w.line_id, w.item_id, w.issued FROM whole w
-    WHERE EXISTS (SELECT FROM whole o WHERE (o.entity, o.record) = (w.entity, w.record) AND o.line_id <> w.line_id)
-    ORDER BY 1, 2, 5 DESC, 3
+  SELECT w.entity_id, w.record_id, w.line_id, w.item_id, w.issued FROM (
+    SELECT o.*, count(*) OVER (PARTITION BY o.entity_id, o.record_id) AS bills FROM (
+      SELECT a.entity_id, a.record_id, a.line_id, a.item_id, a.issued
+        FROM platform.open_item_billed_whole(company, records) a
+      UNION ALL SELECT s.sources->0->>'entityId', (s.sources->0->>'recordId')::uuid, s.line_id, s.item_id,
+          s.issued_at IS NOT NULL
+        FROM platform.open_item_supplied_lines s
+        WHERE records IS NULL AND s.released_at IS NULL AND s.consume_once AND s.quantity_line_id IS NULL AND s.share_line_id IS NULL
+          AND (s.tenant_id, s.environment_id, s.legal_entity_id) = (north_star_internal.trusted_tenant_id(),
+            north_star_internal.trusted_environment_id(), company)
+          AND jsonb_array_length(s.sources) = 1 AND NOT s.sources->0 ? 'entries') o) w
+    WHERE w.bills > 1 ORDER BY 1, 2, 5 DESC, 3
 $$;
 
 CREATE OR REPLACE FUNCTION platform.open_item_supply_lines(supplier text, operation text, request_key uuid,

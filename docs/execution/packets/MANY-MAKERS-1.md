@@ -1,39 +1,44 @@
 # MANY-MAKERS-1 — A second button from one kind of record to another, and one press for all linked records
 
-Status: IN PROGRESS (design, ready to read)
+Status: IN PROGRESS (code accepted; gates and controls are running)
 CI tier: pending full
 Branch `packet/MANY-MAKERS-1` from `packet/BATCH-263` (088454c48). Critical by content: money when the target is a bill, and the once-store of raised records. Released from the hold by the owner on 2026-12-23 for exactly these two gaps.
-Two trades: a repair shop (a job bills its hours and its other costs), a project business (a phase makes a job; a project makes them for all its phases). Also a dealer (one purchase order for parts, one for outside work). No industry word is in the code.
+Two trades: a repair shop (a job bills its hours and its other costs), a project business (a project makes a job for every phase). Also a dealer (one order for goods, one for outside work). No industry word is in the code.
 
-## Found first
-- What a bill took is already kept once: the supply key names the record, its LINE TABLE, the invoice type and the line, unique in the database while the line is on a draft or an issued invoice. Two tables never share a key. The binder already allows two tables on one invoice type, and the press already reuses the open draft another button of the record filled. Clocked time has its own button beside them since HOURS-TO-BILL-1.
-- So for bills **only the name is in the way**: the button's IDs are made from the two record types alone, and the second is refused as a duplicate.
-- For a button that CREATES, the once-store's key is (record, line or none, new type). Two buttons that each copy their own table into one new record share the key "none", so the second would answer "already raised one". That needs the table in the key.
-- (b): `perLine` makes one record for each LINE in one press, all or none, and its store and batch are what linked records need. Nothing reads linked records.
+## Claims
+1. **Two buttons, two tables, one bill.** 3 hours at 90.00 by the first, costs of 40.00 and 15.50 by the second, in either order, are 325.50 on one draft; after the first bill is issued the second table gets its own 55.50. Each line once; a void frees only its own table's lines. A press adds and takes off only its own rows.
+2. **The second button has its own name, right and Task**, named after its line table. The first keeps its IDs to the byte. The IDs are given once, when the change is saved. Refused in words: the same lines, no lines, the first one's name, or another KIND of button to that type (a copy beside a bill).
+3. **A line billed whole stands on one bill, of whatever type** (wrong money that was possible before this packet). The database refuses every new one, whoever made the buttons (0273); the press names the other bill by number or as a draft; Customize refuses the second button when it is saved, never for a recorded change. Old bills stay. `platform.open_item_billed_twice(company)` lists the lines that stand on two, and the press says it.
+4. **A created record says what it answers for** (0272, `source_table`): the copied table, none, or the whole linked record. Two buttons that copy two tables make one each. The rule is one database function, asked under the source's key by the writer, the restore and the press. A row from before counts for its own button, and for every button when that one is gone.
+5. **One press, one record for each linked record** in the chosen stages that has none, by its link back or by the store. The Task shows them by name first and works it out again at Confirm. All or none; at most 50 to be MADE, else refused with the number; pressing again makes the missing ones. The button on a phase and the one on its project never make two jobs for it, either way round.
+6. **What a person may not see** is counted, never named, and gets nothing: they see 4 of 5, 4 are made and it says "1 more you may not see"; they see none, nothing is made and it says how many. A record of another company is in the same count, without a reason.
+7. **Two buttons pressed together** share one draft: one key for the record and the invoice type, also for clocked time.
 
-## (a) A second button
-- *Allowed when* it reads its own line table: a bill of another table (lines, or what lines took), a button that copies another table, or one that makes a record for each line of another table. The first button keeps its IDs to the byte; the second takes the table's name into its own ID, right and Task. The IDs are given once, when the change is saved, as today.
-- *Refused in words when* it reads the same table, or no table: it would do the same thing twice. The sentence names the button that is there. Collect (up to 8 record types in one button already) and credit stay one each.
-- *Once:* bills keep the one existing record of what was used, untouched. For a created record the store gets one column, `source_table` (migration 0292): the line table that was copied, none for a button without one. The unique index, the read and the restore include it. A row from before has none: it counts for the button that made it, and for any button when that one is gone, so a doubt refuses and never raises twice.
-- *Order of presses:* both buttons of a record take the record's locks they take today; onto one draft they add and withdraw only their own rows.
+## The design read (claude/review-MANY-MAKERS-1), each point
+1 and 2: claim 4, in the database. 3: the link back is required for linked records, so one made by a button that may be pressed again, or by hand, counts. 4: claim 3, by the ruling. 5: the 50 counts what will be made; 500 are read at most; 50 with a link and three copies take under 2 s. 6: a press sent again names what it made, by its key, also after a phase left its stage. 7: all keys, the pressed record's too, in one ID order: stronger than "the project first", because a list takes its keys in that order too. A phase added during a press is not in it. 8: claim 7. 9: claim 6. 10: refused in words by the rule that is there ("creates a Job only once for a Phase"). 11: for (a) no reader is asked: bills are safe by their key, and a row an older program writes has no table, which refuses rather than repeats.
 
-## (b) One press for every linked record
-- Declaration, on `create`: `perLinked: { relationId, stateIds }`: the link by which the other records name this one, and the stages they must be in. Copies may read this record or the linked one; the link back names the LINKED record. Reader 199.
-- *Which:* live linked records of the same company, in a chosen stage, that have none yet: no live row in the once-store under the linked record, and no live record of the new type that links back to it by hand. The store row is written under the linked record, so the button on a phase itself and this one share one record of what was made, both ways.
-- *The review* (the Task's own preview, worked out again at Confirm; when it differs the person reviews again) lists every record by name, those left out because they have one, and "1 more you may not see".
-- *May not see:* a person who may not read the linked type is told how many there are and nothing is made. A record of another company that links here is never made and is counted in the same sentence.
-- *All or none:* one transaction, as `perLine`. Above 50 it refuses, with the number. Zero refuses in words.
-- *Races:* the press takes the once key of every linked record in ID order, then holds each row FOR SHARE, and reads stage, revision and store under them. A phase moved, archived or given its job in between refuses the whole press; the store's unique index is the floor.
-- *Not as a step of a list, and not as a due-again follow-up:* refused in words.
+## Decisions
+- `perLinked` asks reader 199, a person's yes for every press, and cannot be a step of a list (a person reads the names first).
+- A link inside one company is already held by the database; the company check here is a second one, tested with that key let go.
+- A draft of the other type that a person removed holds its lines no longer: the next press frees them.
+- Migrations are 0272 and 0273 (the next free ones, by the ruling). No right is added or widened: the new readers answer for the trusted company of the request, as the ones beside them. No row is changed.
+- A second "collect" button and a second credit button stay refused: one collect takes 8 record types.
 
-## Forms, assistant, approver
-The two forms that exist offer the second button (they hid it, because apply refused it); the form for creating gets "One for each linked record", with the link and its stages; the assistant gets the same optional key; the approver reads which table, which link, which stages, the 50 and the "may not see".
+## Open, listed
+- A person who types a job by hand at the very moment of the press can leave two: a create by hand takes no key.
+- One line table billed onto two types was "the owner's choice" in X5-DOCGEN (W3a); the note says it changed.
+- A billing plan and a line button may still charge the same work: they do not know one another, as before.
+- EVERY-LINKED-1 joins after this: its shares give one line several claims, which 0273 refuses until it says how they add up.
 
-## No right is widened
-A new button has its own right, copied from the new type's create right, as every button today. Nothing is issued or posted; a person confirms each bill press.
+## Controls (`test/evidence/MANY-MAKERS-1.expected-red.json`), @@CONTROLS@@
+`mm-line-on-two-types`, `mm-other-button-lines-withdrawn`, `mm-two-drafts`, `mm-linked-made-twice`, `mm-older-row-forgotten`, `mm-lost-button-doubt`, `mm-stage-left-meanwhile`, `mm-other-company-made`, `mm-unseen-made`, `mm-over-the-cap`, `mm-older-runtime-ignores`.
+Re-pointed, because their function or line moved: `docgen3-store-key-by-operation`, `docgen3-line-reread-skipped`, `docgen3-plan-filter-dropped`, `docgen3-under-key-recheck-dropped`, `taken-returned-then-shipped-again`, `taken-billed-other-way`.
 
-## An app without them
-No byte changes: `perLinked` is optional and absent, reader 199 is asked only when it is there, first buttons keep their IDs. Proof: release digests before and after.
+## Gates
+@@GATES@@
 
-## Silent harm, one control each
-A line on two bills by the two buttons in any order; one button's press takes the other's lines off; the second raise button blocked, or the first repeated, by the wrong key; a linked record made twice by its own button and this one, by two people at once, or after a restore; a record of another company; an unseen record made or skipped in silence; part of a batch kept; a stage left at the same moment; an older runtime that ignores the key; bytes of an app without them.
+## Test it yourself
+1. Customize, "Bill lines on an invoice": a button for the lines of a job. Open the form again: the job's second table is offered, the first is not. Name it "Bill costs", put it live.
+2. A job with 3 hours at 90.00 and costs of 40.00 and 15.50: press both, in any order. One draft, 325.50. Press again: nothing new.
+3. Customize, "A button on Project creates a Job for each Phase": tick Approved, put it live. On a project with two approved phases press it: both names stand there first. Confirm, then press again: nothing to make. Add a phase: only that one.
+4. Or run `test/postgres/many-makers.test.ts` and `many-makers-linked.test.ts` (one minute), `many-makers-clicks.test.ts` in a browser.

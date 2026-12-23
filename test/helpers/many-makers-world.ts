@@ -15,6 +15,10 @@ import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  linkedRows,
+  type LinkedMaking,
+} from '../../packages/postgres-provider/src/docgen-per-linked.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -238,7 +242,8 @@ export async function arranged(
     try {
       await run;
     } catch (error) {
-      return (error as Error).message;
+      const said = error as Error & { lineRefusal?: { text: string } };
+      return said.lineRefusal?.text ?? said.message;
     }
     return 'accepted';
   };
@@ -365,12 +370,12 @@ export async function arranged(
     await archive('invoice', id);
   };
   /** The lines the database lists as billed whole twice, one per bill. */
-  const billedTwice = async () =>
+  const billedTwice = async (records?: readonly string[]) =>
     trusted(async (client) =>
       (
         await client.query<{ record: string }>(
-          'SELECT record_id::text AS record FROM platform.open_item_billed_twice($1)',
-          [COMPANY],
+          'SELECT record_id::text AS record FROM platform.open_item_billed_twice($1,$2::text[])',
+          [COMPANY, records ?? null],
         )
       ).rows.map(({ record }) => record),
     );
@@ -590,7 +595,122 @@ export async function arranged(
   /** One of the engine’s keys, in this company. */
   const keyOf = (name: string, ...parts: readonly string[]) =>
     `${name}:${JSON.stringify([...scope, ...parts])}`;
+  /** Changes store rows as only an older program or release could. */
+  const rewriting = async (
+    table: 'docgen_raised_records' | 'open_item_supplied_lines',
+    run: (client: PoolClient) => Promise<unknown>,
+  ) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`ALTER TABLE platform.${table} DISABLE TRIGGER ALL`);
+      await run(client);
+      await client.query(`ALTER TABLE platform.${table} ENABLE TRIGGER ALL`);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
+  /** One order's hours drafted on both types of invoice, from before 0273. */
+  const onTwoDrafts = async (name: string) => {
+    const made = await order(name, [['3', '90']], []);
+    await pressed('hours', made.id);
+    const released = (value: string) =>
+      rewriting('open_item_supplied_lines', (client) =>
+        client.query(
+          `UPDATE platform.open_item_supplied_lines SET released_at=${value}
+            WHERE sources->0->>'recordId'=$1 AND supply_key NOT LIKE '%custom_final_invoice"%'`,
+          [made.hours[0]!],
+        ),
+      );
+    await released('now()');
+    await pressed('finalHours', made.id);
+    await released('NULL');
+    return {
+      order: made,
+      first: (await invoices(name))[0]!.id,
+      second: (await invoices(name, 'final_invoice'))[0]!.id,
+    };
+  };
+  /** So many lines of other records, each on an issued bill of long ago. */
+  const billedLongAgo = (line: string, times: number) =>
+    rewriting('open_item_supplied_lines', async (client) => {
+      await client.query(
+        `INSERT INTO platform.open_item_supplied_lines
+         SELECT (jsonb_populate_record(NULL::platform.open_item_supplied_lines, to_jsonb(s) || jsonb_build_object('line_id', gen_random_uuid(), 'item_id', gen_random_uuid(),
+           'issued_at', now(), 'supply_key', replace(s.supply_key, $1, x.id::text),
+           'sources', jsonb_build_array(s.sources->0 || jsonb_build_object('recordId', x.id::text))))).*
+           FROM (SELECT * FROM platform.open_item_supplied_lines WHERE sources->0->>'recordId'=$1 LIMIT 1) s,
+             LATERAL (SELECT gen_random_uuid() AS id FROM generate_series(1,$2::int)) x`,
+        [line, times],
+      );
+    }).then(() => pool.query('ANALYZE platform.open_item_supplied_lines'));
+  /** What the press reads of the linked records, asked of the database. */
+  const linkedNow = async (projectId: string) => {
+    const client = await pool.connect();
+    const of = (local: string) => ({
+      physicalTableName: physicalNameFor(
+        'table',
+        `${NS}entity.custom_${local}`,
+      ),
+      legalEntity: { column: 'legal_entity_id' },
+    });
+    try {
+      return await linkedRows(
+        client,
+        {
+          entity: of('phase'),
+          created: of('job'),
+          link: link('phase_project'),
+          backLink: link('job_phase'),
+          state: physicalNameFor(
+            'column',
+            `${NS}derived_state_field.machine.custom_phase`,
+          ),
+          stateIds: [`${NS}state.custom_phase_approved`],
+        } as unknown as LinkedMaking,
+        [scope[0]!, scope[1]!],
+        projectId,
+        COMPANY,
+        [],
+      );
+    } finally {
+      client.release();
+    }
+  };
+  /** Every one of these phases has a job the store knows and no link shows. */
+  const forgetLinks = async (
+    phases: number,
+    projectId: string,
+    job: string,
+  ) => {
+    const { rows } = await pool.query<{ name: string }>(
+      `SELECT quote_ident(attname) AS name FROM pg_attribute
+        WHERE attrelid='${table('job')}'::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+    );
+    const names = rows.map(({ name }) => name);
+    await pool.query(
+      `WITH phases AS (SELECT p.record_id AS phase, gen_random_uuid() AS made FROM ${table('phase')} p
+          WHERE p.${link('phase_project')}=$1 ORDER BY 1 LIMIT $2),
+        jobs AS (INSERT INTO ${table('job')} (${names.join(',')})
+          SELECT ${names.map((name) => (name === 'record_id' ? 'phases.made' : name === link('job_phase') ? 'NULL' : `j.${name}`)).join(',')}
+            FROM phases, ${table('job')} j WHERE j.record_id=$3 RETURNING record_id)
+        INSERT INTO platform.docgen_raised_records (tenant_id, environment_id, legal_entity_id, source_entity_id,
+          source_record_id, target_entity_id, target_record_id, operation_id, request_key, source_table)
+        SELECT $4, $5, $6, '${NS}entity.custom_phase', phase, '${NS}entity.custom_job', made,
+          '${NS}operation.custom_project_job_generate', gen_random_uuid(), '*' FROM phases`,
+      [projectId, phases, job, ...scope],
+    );
+  };
   return {
+    rewriting,
+    onTwoDrafts,
+    billedLongAgo,
+    linkedNow,
+    forgetLinks,
     heldAt,
     keyOf,
     toAnotherCompany,

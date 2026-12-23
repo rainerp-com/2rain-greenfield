@@ -7,25 +7,58 @@
 -- (0262) and names one record and nothing of it: clocked time names the entries it bills, and
 -- several bills may each hold some of them. The lock is 0262's, one per billed record.
 
--- The lines billed whole on more than one live bill, one row for each bill line; all of a
--- company, or of these records only.
+-- The live bill lines that hold one of these records whole. Asked record by record through
+-- the index on sources (0159), so it costs what is asked and not what was ever billed.
+CREATE FUNCTION platform.open_item_billed_whole(company uuid, records text[])
+RETURNS TABLE (entity_id text, record_id uuid, line_id uuid, item_id uuid, line_revision bigint, issued boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT s.sources->0->>'entityId', (s.sources->0->>'recordId')::uuid, s.line_id, s.item_id, s.line_revision,
+      s.issued_at IS NOT NULL
+    FROM (SELECT DISTINCT r FROM unnest(records) r) asked CROSS JOIN LATERAL (
+      SELECT l.* FROM platform.open_item_supplied_lines l
+        WHERE l.sources @> jsonb_build_array(jsonb_build_object('recordId', asked.r)) AND l.released_at IS NULL
+          AND (l.tenant_id, l.environment_id, l.legal_entity_id) = (north_star_internal.trusted_tenant_id(),
+            north_star_internal.trusted_environment_id(), company)
+          AND l.consume_once AND l.quantity_line_id IS NULL
+          AND jsonb_array_length(l.sources) = 1 AND NOT l.sources->0 ? 'entries') s
+$$;
+
+-- The lines billed whole on more than one live bill, one row for each bill line, on an issued
+-- one first: of these records, or of all of a company (to run once after an upgrade).
 CREATE FUNCTION platform.open_item_billed_twice(company uuid, records text[] DEFAULT NULL)
 RETURNS TABLE (entity_id text, record_id uuid, line_id uuid, item_id uuid, issued boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  WITH whole AS (
-    SELECT s.sources->0->>'entityId' AS entity, s.sources->0->>'recordId' AS record, s.line_id, s.item_id,
-        s.issued_at IS NOT NULL AS issued
-      FROM platform.open_item_supplied_lines s
-      WHERE (s.tenant_id, s.environment_id, s.legal_entity_id) = (north_star_internal.trusted_tenant_id(),
-          north_star_internal.trusted_environment_id(), company)
-        AND s.released_at IS NULL AND s.consume_once AND s.quantity_line_id IS NULL
-        AND jsonb_array_length(s.sources) = 1 AND NOT s.sources->0 ? 'entries'
-        AND (records IS NULL OR s.sources @> ANY(ARRAY(
-          SELECT jsonb_build_array(jsonb_build_object('recordId', r)) FROM unnest(records) r))))
-  SELECT w.entity, w.record::uuid, w.line_id, w.item_id, w.issued FROM whole w
-    WHERE EXISTS (SELECT FROM whole o WHERE (o.entity, o.record) = (w.entity, w.record) AND o.line_id <> w.line_id)
-    ORDER BY 1, 2, 5 DESC, 3
+  SELECT w.entity_id, w.record_id, w.line_id, w.item_id, w.issued FROM (
+    SELECT o.*, count(*) OVER (PARTITION BY o.entity_id, o.record_id) AS bills FROM (
+      SELECT a.entity_id, a.record_id, a.line_id, a.item_id, a.issued
+        FROM platform.open_item_billed_whole(company, records) a
+      UNION ALL SELECT s.sources->0->>'entityId', (s.sources->0->>'recordId')::uuid, s.line_id, s.item_id,
+          s.issued_at IS NOT NULL
+        FROM platform.open_item_supplied_lines s
+        WHERE records IS NULL AND s.released_at IS NULL AND s.consume_once AND s.quantity_line_id IS NULL
+          AND (s.tenant_id, s.environment_id, s.legal_entity_id) = (north_star_internal.trusted_tenant_id(),
+            north_star_internal.trusted_environment_id(), company)
+          AND jsonb_array_length(s.sources) = 1 AND NOT s.sources->0 ? 'entries') o) w
+    WHERE w.bills > 1 ORDER BY 1, 2, 5 DESC, 3
 $$;
+
+-- The rows of a supplier still on a draft, by the start of their key: what a press looks
+-- through for the draft another button of its record filled. 0159's reader works out the
+-- credits of every bill ever issued on the way.
+CREATE FUNCTION platform.open_item_drafted_by_key_prefix(supplier text, company uuid, prefix text)
+RETURNS TABLE (line_id uuid, item_id uuid, line_revision bigint, supply_key text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT s.line_id, s.item_id, s.line_revision, s.supply_key FROM platform.open_item_supplied_lines s
+    WHERE (s.tenant_id, s.environment_id) = (north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id())
+      AND s.supplier = open_item_drafted_by_key_prefix.supplier AND s.legal_entity_id = company
+      AND s.consume_once AND s.released_at IS NULL AND s.issued_at IS NULL
+      AND length(prefix) BETWEEN 2 AND 2048 AND left(s.supply_key, length(prefix)) = prefix
+$$;
+REVOKE ALL ON FUNCTION platform.open_item_drafted_by_key_prefix(text,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.open_item_drafted_by_key_prefix(text,uuid,text) TO north_star_runtime;
+REVOKE ALL ON FUNCTION platform.open_item_billed_whole(uuid,text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.open_item_billed_whole(uuid,text[]) TO north_star_runtime;
 REVOKE ALL ON FUNCTION platform.open_item_billed_twice(uuid,text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.open_item_billed_twice(uuid,text[]) TO north_star_runtime;
 

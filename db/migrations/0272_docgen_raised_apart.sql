@@ -2,7 +2,8 @@
 -- records of one type from one record, and one press may make them for many linked records.
 -- The once-store of 0160 gets source_table, what a raised record answers for:
 --   a line table  the button copied its lines; another button copies another table beside it
---   ''            the button copied no table, or raised it from one line (source_line_id)
+--   ''            the button copied no table: it stands for every button that raises from the
+--                 whole record; or it was raised from one line (source_line_id)
 --   '*'           one press on another record made it for this whole one: it stands for every
 --                 button of this record that makes that type, and any of theirs for it
 --   NULL          not known: raised before this migration, or by an older program. It stands
@@ -47,7 +48,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       WHEN '*' IN (coalesce(one.source_table, ''), coalesce(two.source_table, '')) THEN true
       WHEN one.source_line_id IS NOT NULL OR two.source_line_id IS NOT NULL
         THEN one.source_line_id IS NOT DISTINCT FROM two.source_line_id
-      WHEN one.source_table IS NOT NULL AND two.source_table IS NOT NULL THEN one.source_table = two.source_table
+      WHEN one.source_table IS NOT NULL AND two.source_table IS NOT NULL
+        THEN one.source_table = two.source_table OR '' IN (one.source_table, two.source_table)
       WHEN one.operation_id = two.operation_id THEN true
       ELSE EXISTS (SELECT FROM (VALUES (one.source_table, one.operation_id), (two.source_table, two.operation_id))
           unknown(source_table, operation_id)

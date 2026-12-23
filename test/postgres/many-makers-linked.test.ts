@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 90 s)
+// postgres-suite: postgres-196 (estimate 60 s)
 /**
  * MANY-MAKERS-1 (b) on PostgreSQL: one press on a project makes one job for
  * each approved phase that has none, all or none, by name first. The button
@@ -192,8 +192,31 @@ test('a phase that leaves the stage at that moment stops the press, or is made w
   assert.deepEqual(await names(two), ['L2']);
 });
 
+test('one made by hand meanwhile stops the press', async () => {
+  const { id, phases } = await w.project('Hand', ['H1', 'H2']);
+  const [press] = await w.heldAt(
+    w.keyOf('northstar.docgen', phases[0]!),
+    1,
+    () => [w.pressOn('project', id)],
+    () =>
+      w.world.create('custom_job', { name: 'By hand' }, { phase: phases[0]! }),
+  );
+  assert.deepEqual(
+    await names(phases),
+    ['By hand'],
+    'a second job was made beside the one made by hand',
+  );
+  assert.match(
+    String((press as PromiseRejectedResult).reason),
+    /Something changed on one of the linked records\./u,
+  );
+  await w.pressOn('project', id);
+  assert.deepEqual(await names(phases), ['By hand', 'H2']);
+});
+
 test('one refused, none made', async () => {
-  const { id, phases } = await w.project('Whole', ['W1', 'W2']);
+  // The first by name is fine; the second has no name to copy.
+  const { id, phases } = await w.project('Whole', ['A one', 'W2']);
   await w.pool.query(
     `UPDATE ${w.table('phase')} SET ${w.col('phase_name')}='' WHERE record_id=$1`,
     [phases[1]!],
@@ -201,6 +224,7 @@ test('one refused, none made', async () => {
   assert.match(
     await w.refusal(w.pressOn('project', id)),
     /^a record with no title: required operation input field is blank$/u,
+    'a press that could not make all of them did not say so',
   );
   assert.deepEqual(await names(phases), []);
 });
@@ -209,6 +233,14 @@ test('one of another company is counted, never named, and gets none', async () =
   const { id, phases } = await w.project('Two', ['T1']);
   phases.push(await w.phase('T2', id, false, false));
   await w.toAnotherCompany('phase', phases[1]!);
+  assert.deepEqual(
+    (await w.linkedNow(id)).map((row) => [row.id, row.own]).sort(),
+    [
+      [phases[0]!, true],
+      [phases[1]!, false],
+    ].sort(),
+    'a record of another company was taken for one of this company',
+  );
   const shown = await w.review(id);
   assert.ok(shown?.kind === 'preview');
   assert.deepEqual(shown.rows, [['T1']]);
@@ -253,4 +285,15 @@ test('fifty are made in one press, fifty-one are refused', async () => {
   const { raised } = await w.said(w.pressOn('project', id));
   assert.equal(raised.length, 50);
   assert.ok(performance.now() - began < 20_000, 'fifty take too long');
+});
+
+test('over five hundred linked records are refused, none left out unsaid', async () => {
+  const { id, phases } = await w.project('Endless', ['N 01']);
+  await w.copyPhase(phases[0]!, 510);
+  const job = await w.world.create('custom_job', { name: 'Forgotten' });
+  await w.forgetLinks(480, id, job.recordId);
+  const said =
+    /More than 500 linked records have none yet, and one press makes at most 50\. Nothing was made\./u;
+  assert.match(await w.refusal(w.pressOn('project', id)), said);
+  assert.match(JSON.stringify(await w.review(id)), said);
 });
