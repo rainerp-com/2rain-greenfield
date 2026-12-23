@@ -6,10 +6,20 @@ import {
   bookingDetailIds,
   bookingWindowIds,
 } from './resource-rows-revision.js';
-import { guardMoveRuleSentence } from './guard-move.js';
+import {
+  guardMoveRuleSentence,
+  signedGuardRemovedSentence,
+} from './guard-move.js';
+import { editLimitChanges, RECEIPT_NAMES } from './signed-terms.js';
+import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
+import {
+  billedAmountWords,
+  chosenDiscounts,
+  otherAmounts,
+} from './priced-bill-copies.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
 import { relationLabels } from './relation-labels.js';
 import { formulaText } from './formula-text.js';
@@ -18,9 +28,17 @@ import {
   derivedOperandIds,
   termHeaderReads,
 } from '../../canonical-model/src/line-totals.js';
-import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
+import type {
+  DerivedDecimalDeclaration,
+  DerivedTerm,
+} from '../../canonical-model/src/line-totals-schema.js';
+import {
+  pricingBehind,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
 import type {
   DocumentGenerationDeclaration,
+  DocumentGenerationRelationLines,
   PostingRuleDeclaration,
 } from '@north-star/canonical-model';
 import {
@@ -101,6 +119,7 @@ import type {
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
+import { PRICING_WINDOW_WORDS } from './pricing-window-words.js';
 
 /**
  * The plain-language release diff an approver reads (plan §11.9 item 9). It is
@@ -153,6 +172,7 @@ export interface DiffDefinition extends LayoutDefinition {
         };
         readonly signers?: readonly {
           readonly label: string;
+          readonly capacityLabel: string;
           readonly party: { readonly relationId?: string };
         }[];
       }
@@ -258,6 +278,17 @@ export interface RenderedReleaseDiff {
   readonly renderedDigest: string;
   readonly text: string;
 }
+
+/**
+ * DOC-GRANTS-1: go-live gives the owner seat the rights a customer link needs
+ * (staff_owner_seat_sync), so approving the link approves that access change.
+ */
+const customerLinkAccess = (label: string, fields: readonly string[]) =>
+  `Access change: when this goes live, the person in the owner seat gets the right to enroll the customer and to send “${label}”, showing ${
+    fields.length
+      ? `the company name and exactly these fields: ${fields.join(', ')}`
+      : 'the company name'
+  }. No other role gets this right from this change. The owner keeps it after the link is retired.`;
 
 export function renderReleaseDiff(input: {
   readonly diff: ReleaseDiffEnvelope;
@@ -516,7 +547,11 @@ export function renderReleaseDiff(input: {
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
         terms =
-          `Best price across ${offers} in each ${plan.pricingWindow} window. Tail policy ${c.partialTime}.` +
+          `Best price across ${offers} in each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow} window. Tail policy ${c.partialTime}.` +
+          (Object.keys(c.rates).length > 1 &&
+          (plan.pricingWindow === 'month' || plan.pricingWindow === 'fourWeek')
+            ? ` ${PRICING_WINDOW_WORDS[plan.pricingWindow]}`
+            : '') +
           (c.cap ? ` Cap at “${c.cap}”.` : '') +
           (c.minimumMoney
             ? ` Minimum “${c.minimumMoney}” ${c.minimumScope}.`
@@ -616,6 +651,29 @@ export function renderReleaseDiff(input: {
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
         fieldId,
     );
+  // BATCH-254: two printed fields with one name are told apart by the record
+  // type they are on, so "exactly these fields" says which.
+  // Two on one record type are told apart by the end of the field's own ID.
+  const printedLabels = (
+    definition: DiffDefinition,
+    ids: readonly string[],
+  ) => {
+    const apart = (names: readonly string[], more: (id: string) => string) =>
+      names.map((name, at) =>
+        names.filter((other) => other === name).length > 1
+          ? `${name} (${more(ids[at]!)})`
+          : name,
+      );
+    const typed = apart(
+      ids.map((id) => fieldLabel(definition, id)),
+      (id) => {
+        const owner = definition.fields.find((field) => field.fieldId === id)
+          ?.entity as Json | undefined;
+        return owner ? entityLabel(definition, String(owner.targetId)) : id;
+      },
+    );
+    return apart(typed, (id) => id.split('.').at(-1)!);
+  };
   // INVENTORY-FOR-CUSTOM-APPS-1: an entered unit and its stock conversion.
   type Entered = {
     entityId: string;
@@ -1006,7 +1064,7 @@ export function renderReleaseDiff(input: {
           link.label +
           '” to ' +
           entityLabel(to, link.entityId) +
-          '. Staff can ask the verified contact on ' +
+          '. A person with the right can ask the verified contact on ' +
           link.contactRelationId +
           ' to upload ' +
           link.purpose.categoryIds.join(', ') +
@@ -1016,6 +1074,7 @@ export function renderReleaseDiff(input: {
           link.maximumLifetimeHours +
           ' hours.',
         'Each upload is scanned before it is published on the Record with its submitter.',
+        customerLinkAccess(link.label, []),
       );
       continue;
     }
@@ -1028,7 +1087,7 @@ export function renderReleaseDiff(input: {
         link.label +
         '” to ' +
         entityLabel(to, link.entityId) +
-        '. Staff can issue the published ' +
+        '. A person with the right can issue the published ' +
         (publication?.label ?? purpose.revisionId) +
         ' to the verified contact on ' +
         link.contactRelationId +
@@ -1036,8 +1095,12 @@ export function renderReleaseDiff(input: {
         link.maximumLifetimeHours +
         ' hours.',
       'The PDF shows the company name and ' +
-        purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)).join(', ') +
+        printedLabels(to, purpose.disclosedFieldIds).join(', ') +
         '. The Record records each authorized read.',
+      customerLinkAccess(
+        link.label,
+        printedLabels(to, purpose.disclosedFieldIds),
+      ),
     );
     // FAB-GAPS-2: a record with no line table is locked after a decision
     // the way a line-table record is: changed only while it is in its first
@@ -1081,7 +1144,9 @@ export function renderReleaseDiff(input: {
     lines.push(
       `Selects revision ${revision.revisionId} of “${revision.label}” (${revision.documentKind}) on ${entityLabel(to, revision.entityId)}.`,
       `Prints on ${format.pageSize} using ${format.locale}, ${format.timeZone}, ${format.dateStyle} dates, ${format.currency} and ${format.numberGrouping ? 'grouped' : 'ungrouped'} numbers. ${revision.pageNumbers ? 'Shows page numbers.' : 'Omits page numbers.'}`,
-      `Reads issued identity ${revision.identityFieldId} through ${revision.headerQueryId}.` +
+      (revision.identityFieldId === null
+        ? `Prints no document number. Reads through ${revision.headerQueryId}.`
+        : `Prints “${fieldLabel(to, revision.identityFieldId)}” at the top as the document’s number. Reads issued identity ${revision.identityFieldId} through ${revision.headerQueryId}.`) +
         (revision.currencyFieldId
           ? ` Checks currency using ${revision.currencyFieldId}.`
           : ''),
@@ -1370,11 +1435,12 @@ export function renderReleaseDiff(input: {
         ...(field.signers ?? []).flatMap((signer) =>
           signer.party.relationId
             ? [
-                `The contact in the link “${relationLinkLabel(to as never, signer.party.relationId)}” signs, shown as “${signer.label}”.`,
+                `The contact in the link “${relationLinkLabel(to as never, signer.party.relationId)}” signs, shown as “${signer.label}”, and signs as “${signer.capacityLabel}”.`,
               ]
             : [],
         ),
         `The signer accepts: ${quoted(field.consent.text)}`,
+        `After signing, the customer can download a signed receipt. ${RECEIPT_NAMES}`,
       );
       continue;
     }
@@ -1695,9 +1761,16 @@ export function renderReleaseDiff(input: {
   for (const rule of from.formulaRules ?? []) {
     if (!to.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
       lines.push(
-        `Removes the save check “${rule.message}” from ${entityLabel(from, rule.targetId)}.`,
+        // SIGNED-MOVE-1: the approver reads that the action is open again.
+        signedGuardRemovedSentence(
+          from as unknown as Parameters<typeof signedGuardRemovedSentence>[0],
+          rule as unknown as Parameters<typeof signedGuardRemovedSentence>[1],
+        ) ??
+          `Removes the save check “${rule.message}” from ${entityLabel(from, rule.targetId)}.`,
       );
   }
+  // SIGNED-MOVE-1 (review B1): where records stop or start being editable.
+  lines.push(...editLimitChanges(from as never, to as never));
   for (const entry of to.operationRoleNarrowings ?? []) {
     if (
       from.operationRoleNarrowings?.some(
@@ -2012,6 +2085,7 @@ export function renderReleaseDiff(input: {
             ? section.label.text + ' (' + fields.join(', ') + ')'
             : section.label.text;
         })
+        .concat(body.fillFromFile === false ? ['"Fill from file" hidden'] : [])
         .join(' → ');
     const modes = new Set(
       [...oldLayouts, ...newLayouts].map((l) => l.body.mode),
@@ -2476,6 +2550,10 @@ function billingBindingSentence(
       ];
       return `${entry.componentId}${classes.length ? ' → ' + classes.join(', ') : ''}`;
     });
+    if (drafts.wordsFieldId)
+      lines.push(
+        `the rates used and why in “${label(to.fields, 'fieldId', drafts.wordsFieldId)}” on each line`,
+      );
     if (joins) adds += `; “${generate!}” drafts these charges too`;
     adds += ` (drafts “${document}”${lines.length ? ': ' + lines.join('; ') : ''})`;
     // The two fields Generate cannot fill become optional (design §1.1): the
@@ -2516,15 +2594,32 @@ function billingBindingSentence(
         )} optional so charges can be drafted.`,
       );
   } else parts.push(adds + '.');
+  const billedLabel = label(to.entities, 'entityId', billed);
+  // BILLING-FOLLOWUPS-1: what Generate does with dates an earlier rule billed
+  // (`refuseChargedBefore`). A rule that was rolled back leaves no trace in the
+  // release, so this is said of every rule that drafts.
+  const forDays = [plan, ...together].some((p) =>
+    p.components.some(
+      (c) =>
+        c.kind === 'time' ||
+        (c.kind === 'fixed' && c.occurrence.kind === 'recurring'),
+    ),
+  );
+  const billedBefore = forDays
+    ? ` An existing “${billedLabel}” already billed for those dates under a rate plan that is no longer bound is refused, with all its charges, until that invoice is voided or that rate plan is bound again.`
+    : '';
+  if (generate && !together.length)
+    parts.push(
+      `Once this is live and priced, “${generate}” on an existing “${billedLabel}” drafts these charges for its earlier dates too.${billedBefore}`,
+    );
   if (beside.length) {
-    const billedLabel = label(to.entities, 'entityId', billed);
     const plans = (list: typeof beside) => listed(list.map((p) => `“${p.id}”`));
     parts.push(
       `“${billedLabel}” is also billed by rate plan ${plans(beside)}.`,
     );
     if (drafts && together.length)
       parts.push(
-        `“${generate!}” drafts every one of them onto the same “${label(to.entities, 'entityId', drafts.documentEntityId)}”: if one cannot be drafted, nothing is. Once this is live and priced, the next “${generate!}” on an existing “${billedLabel}” also drafts these charges for its earlier dates, even when its other charges are already invoiced.`,
+        `“${generate!}” drafts every one of them onto the same “${label(to.entities, 'entityId', drafts.documentEntityId)}”: if one cannot be drafted, nothing is. Once this is live and priced, the next “${generate!}” on an existing “${billedLabel}” also drafts these charges for its earlier dates, even when its other charges are already invoiced.${billedBefore}`,
       );
     const quoted = [plan, ...beside].filter((p) => !p.bindings!.drafts);
     if (quoted.length && quoted.length <= beside.length)
@@ -2748,7 +2843,10 @@ function moveMeaningSentences(
  * put on, taken off, or given another approver, decider right, set of states
  * or requester rule is a sentence the design's reviewer reads.
  */
-function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
+export function approvalSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
   interface Found {
     readonly name: string;
     readonly approval: Json;
@@ -2827,8 +2925,19 @@ function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
     role(definition, approval) ?? right(definition, approval);
   const waits = (approval: Json) =>
     approval.approver
-      ? " Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve."
+      ? " Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place."
       : '';
+  // APPROVAL-FORM-2 (S1): going live takes a retired right out of every
+  // holder's role (0217); only the owner seat keeps it, and putting the
+  // approval back returns it to nobody.
+  const lost = (approval: Json) =>
+    to.permissions?.some(
+      (one) =>
+        one.permissionId === (approval.decider as Json).targetId &&
+        (one as Json).lifecycle !== 'retired',
+    )
+      ? ''
+      : ` When this goes live, everyone but the owner loses the right to approve it. If the approval is put back later, the people who approve must be given ${role(from, approval) ?? 'their staff role'} again.`;
   // A named approver narrows the asker too.
   const ifHeld = (approval: Json) =>
     approval.approver ? ', if they hold that role' : '';
@@ -2871,7 +2980,31 @@ function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
   for (const [id, { name, approval }] of before)
     if (!after.has(id))
       lines.push(
-        `${name}: no longer needs an approval (was decided by ${who(from, approval)}).`,
+        `${name}: no longer needs an approval (was decided by ${who(from, approval)}).${lost(approval)}`,
+      );
+  // BATCH-254: an approval covers the record's documents as they are, and the
+  // signed PDF is one of them, so a move that waits for both has an order.
+  const waitsForBoth = (definition: DiffDefinition) => {
+    const signed = new Set(
+      signedMoveGuards(definition).flatMap((guard) => guard.boundOperationIds),
+    );
+    return new Set(
+      (definition.operations ?? []).flatMap((operation) => {
+        const move = (
+          (operation.effect as Json | undefined)?.transition as Json | undefined
+        )?.targetId;
+        return signed.has(String(operation.operationId)) && move !== undefined
+          ? [String(move)]
+          : [];
+      }),
+    );
+  };
+  const both = waitsForBoth(to);
+  const bothBefore = waitsForBoth(from);
+  for (const [id, { name }] of after)
+    if (both.has(id) && !(before.has(id) && bothBefore.has(id)))
+      lines.push(
+        `${name}: it waits for a signature and for an approval. Get the signature first, then ask for the approval: a document made after the approval ends it, and it must be asked for again.`,
       );
   return lines;
 }
@@ -3245,7 +3378,7 @@ function lineStockSentences(
       (machine) => (machine.entity as Json).targetId === hostId,
     );
     out.push(
-      `Lines of "${host}" take stock: "${takeLabel}" prepares a slip from every line with a stocked item, and a person confirms the slip before anything leaves stock. ${block.costing === 'movingAverage' ? 'Use moving average cost and keep the cost recorded for each issue.' : 'Quantity only, without cost.'}`,
+      `Lines of "${host}" take stock: "${takeLabel}" offers what is still to take of every line with a stocked item, the person chooses how much per line, and a person confirms the slip before anything leaves stock. ${block.costing === 'movingAverage' ? 'Use moving average cost and keep the cost recorded for each issue.' : 'Quantity only, without cost.'}`,
       `While a slip waits, the lines of that ${host} cannot be changed${guarded ? ' and it cannot be moved back to where it started' : ''}. Nobody can make or change a slip by hand.`,
     );
     // COST-OBJECT-SOURCES-1
@@ -3288,6 +3421,51 @@ function structureSentences(from: DiffDefinition, to: DiffDefinition) {
 }
 
 /**
+ * PRICED-SUPPLY-1: how a Bill button prices a line of a document with pricing
+ * rules, and what happens to a discount on a taxed document. Empty for a
+ * button that does neither, so earlier previews keep their words.
+ */
+function pricedBillWords(
+  to: DiffDefinition,
+  lines: DocumentGenerationRelationLines,
+  document: string,
+  named: (id: string) => string,
+): string {
+  const def = to as unknown as VersionedNormalizedApplicationPackage;
+  const priced = chosenDiscounts(def, lines.copy);
+  const others = billedAmountWords(
+    named(lines.amountFieldId),
+    otherAmounts(def, lines.amountFieldId).map(named),
+  );
+  const discounted =
+    pricingBehind(
+      (
+        to as unknown as {
+          derivedDecimals?: readonly DerivedDecimalDeclaration[];
+        }
+      ).derivedDecimals ?? [],
+      lines.amountFieldId,
+    ).length > 0;
+  return (
+    (priced
+      ? `${document} works out each line's amount with its own pricing from the copied values, once, rounded half to even. ` +
+        `That must equal the line's own ${named(lines.amountFieldId)} to the cent; a line where it does not is not billed, and the press names both figures. ` +
+        priced
+          .map(({ into, from }) =>
+            from === undefined
+              ? `Nothing is copied into ${named(into)}, so it stays blank: a discount on the source line is not carried over. `
+              : `The discount ${named(into)} is filled from ${named(from)}. `,
+          )
+          .join('')
+      : '') +
+    (lines.taxCode && (priced || discounted)
+      ? `${document} is taxed, and how tax applies to a discount is not decided yet, so a line with a discount is refused. `
+      : '') +
+    (others && `${others} `)
+  );
+}
+
+/**
  * BUILDER-EXISTING-1 (review N1-N4): a type in use gains billing of lines it
  * already has, or the cost of its takes. The approver reads what the author
  * was told; a type made in the same change has no older records.
@@ -3298,10 +3476,15 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
     const { target } = button;
     if (
       target.kind !== 'bill' ||
+      target.lines.kind !== 'relation' ||
       from.documentGenerations?.some(
         (g) => g.operationId === button.operationId,
       ) ||
-      !from.relations?.some((r) => r.relationId === target.lines.relationId)
+      !from.relations?.some(
+        (r) =>
+          target.lines.kind === 'relation' &&
+          r.relationId === target.lines.relationId,
+      )
     )
       continue;
     out.add(
@@ -3445,8 +3628,61 @@ function documentGenerationSentence(
       'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice; the press reads the chosen record types, the records their prices link to and the rate tables they look up for that person, without checking that person’s own read on them, and names a record it cannot bill. A person confirms each press, also when the assistant proposes it.'
     );
   }
+  const time =
+    target.kind === 'bill' && target.lines.kind === 'time'
+      ? target.lines
+      : undefined;
+  if (target.kind === 'bill' && time) {
+    const { rate } = time;
+    const said =
+      rate.kind === 'field'
+        ? `its ${named(rate.fieldId)}`
+        : rate.kind === 'linked'
+          ? `the ${named(rate.fieldId)} of its ${named(rate.relationId)}`
+          : `the ${named(rate.valueFieldId)} of the one ${entity(rate.tableEntityId)} row${
+              rate.personRelationId || rate.match?.length
+                ? ` whose ${and([
+                    ...(rate.personRelationId
+                      ? [
+                          `${named(rate.personRelationId)} is the person who clocked the time`,
+                        ]
+                      : []),
+                    ...(rate.match ?? []).map(
+                      (m) =>
+                        `${named(m.tableKey)} is its ${named(m.recordKey)}`,
+                    ),
+                  ])}`
+                : ''
+            }`;
+    const detail = {
+      entry:
+        'one line per time entry, naming the person, the time, the rate and the day',
+      person:
+        'one line per person, naming them, their time, the rate and the days',
+      total:
+        'one line for all of it, with the time, the rate and the days, and no names',
+    }[time.detail];
+    const rounding =
+      time.rounding === 'exact'
+        ? 'Time is billed exactly as clocked'
+        : 'Each time entry is billed up to the next quarter of an hour';
+    const approved = time.approvedStateIds
+      ? `Only approved time is billed: the record must be ${stateNames(time.approvedStateIds)}, and time that ended after it got there is left out and named. `
+      : 'All finished time is billed; nobody has to approve it first. ';
+    const holds = target.holdStateIds?.length
+      ? ` or it leaves ${stateNames(target.holdStateIds)}`
+      : '';
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: the time clocked on it becomes lines on a draft ${entity(target.documentEntityId)} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}: ${detail}, written in ${named(time.describeFieldId)}${time.role ? `, posting to ${postingRoleLabel(time.role.roleId)}` : ''}${!time.taxCode ? '' : 'code' in time.taxCode ? `, tax ${time.taxCode.code}` : `, tax code from ${named(time.taxCode.fieldId)}`}. ` +
+      `An hour is sold at ${said}, read at each press, in the record’s currency, so time clocked before a new rate is billed at the new one; a draft follows it at the next press, and an issued invoice never changes. The press reads the rate without checking that the person may open the record it is kept on; the invoice line shows it. This is a selling rate: pay rates are not read and not shown. ` +
+      `${rounding}; each line’s amount is rounded once, to the cent. ${approved}` +
+      `Each time entry is billed once; voiding the invoice frees it. Time that changes after it was invoiced is named at the next press, never billed again by itself. A drafted line stays on its invoice until the customer, currency or company changes${holds}; then press again. ` +
+      'Time also typed as a charge on the record’s own lines is billed there too; use one of the two. ' +
+      'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission), may read the record and may see its time. A person confirms each press, also when the assistant proposes it.'
+    );
+  }
   if (target.kind === 'bill') {
-    const lines = target.lines;
+    const lines = target.lines as DocumentGenerationRelationLines;
     const role = lines.role;
     const roleText = !role
       ? ''
@@ -3499,7 +3735,9 @@ function documentGenerationSentence(
     const earned =
       target.earned.kind === 'pressDay'
         ? 'Each line counts as earned on the day of the press, so the invoice day must be that day or later.'
-        : `Each line counts as earned on its ${named(target.earned.fieldId)} date; a line dated after the invoice's day keeps the invoice from issuing.`;
+        : target.earned.kind === 'worked'
+          ? ''
+          : `Each line counts as earned on its ${named(target.earned.fieldId)} date; a line dated after the invoice's day keeps the invoice from issuing.`;
     const twins = (
       (to as { documentGenerations?: readonly DocumentGenerationDeclaration[] })
         .documentGenerations ?? []
@@ -3507,11 +3745,13 @@ function documentGenerationSentence(
       (g) =>
         g.operationId !== generation.operationId &&
         g.target.kind === 'bill' &&
+        g.target.lines.kind === 'relation' &&
         g.target.lines.relationId === lines.relationId,
     );
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
+      pricedBillWords(to, lines, document, named) +
       'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +
       (lines.lock === 'notIssued'
         ? ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be changed or archived.`

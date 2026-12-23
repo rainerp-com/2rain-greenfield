@@ -139,6 +139,8 @@ export interface CustomizeDrafter {
         status: 'drafted';
         renderedDiff: string;
         reused: boolean;
+        /** CONTRACT-DRAFT-1: what the assistant filled in unasked, in words. */
+        assumed?: readonly string[];
         /** PUBLISH-SET-1 review M4: a set's effects, listed first. */
         changeSet?: {
           readonly effects: readonly {
@@ -886,7 +888,7 @@ export function createAssistantEndpoint(
       );
       if (drafted.status === 'drafted' && 'renderedDiff' in drafted)
         return {
-          text: `That is a change to the application. I drafted it${drafted.reused ? ' (the same draft already existed)' : ''}; nothing is live yet. Read the change below, then approve and activate it on the Customize screen.${setEffectsText(drafted.changeSet)}`,
+          text: `That is a change to the application. I drafted it${drafted.reused ? ' (the same draft already existed)' : ''}; nothing is live yet. Read the change below, then approve and activate it on the Customize screen.${(drafted.assumed ?? []).map((words) => ` ${words}`).join('')}${setEffectsText(drafted.changeSet)}`,
           draft: { diff: drafted.renderedDiff },
         };
       return {

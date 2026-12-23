@@ -1,5 +1,9 @@
 import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
+import {
+  timeBillingTargets,
+  type TimeBillingTarget,
+} from './time-billing-draft.js';
 import { POSTING_RULE_ROLES } from '@north-star/canonical-model';
 import {
   bookingStatesTargets,
@@ -204,6 +208,8 @@ export interface CustomizationTargets {
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
   readonly lineBilling?: readonly LineBillingTarget[];
+  /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
+  readonly timeBilling?: readonly TimeBillingTarget[];
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
   readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
@@ -258,6 +264,16 @@ export interface CustomizationTargets {
   readonly customerReceipts?: readonly {
     readonly target: string;
     readonly label: string;
+  }[];
+  /**
+   * OWNER-PURCHASE-2: bill and invoice types a credit note may be applied to,
+   * recomputed by the drafter from the same readable list as the receipts;
+   * never taken from the caller.
+   */
+  readonly creditNotes?: readonly {
+    readonly target: string;
+    readonly label: string;
+    readonly direction: 'receivable' | 'payable';
   }[];
   /**
    * BUILDER-EXISTING-1: record types the signed-in author can read that can
@@ -399,6 +415,17 @@ export interface CustomizationTargets {
     readonly roleKey: string;
     readonly label: string;
     readonly permissions: 'all' | readonly string[];
+  }[];
+  /**
+   * APPROVAL-FORM-1: the moves that need an approval now, with the settings
+   * a change of who approves must repeat (the Customize form shows them too).
+   */
+  readonly approvedMoves?: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    readonly action: string;
+    readonly roleKey?: string;
+    readonly requesterMayDecide: boolean;
   }[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
@@ -553,6 +580,56 @@ export function journalCostObjectTargets(definition: {
   });
 }
 
+type RecordTypeSource = {
+  readonly entities: readonly Json[];
+  readonly relations?: readonly Json[];
+};
+
+const eligible = (entityId: string) =>
+  isTenantId(entityId) ||
+  (CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
+    (entityId.split(':')[1] ?? '').split('.').slice(1).join('.'),
+  );
+
+/** Each line table's record type and the link to it. */
+const lineParents = (definition: RecordTypeSource) =>
+  new Map(
+    (definition.relations ?? [])
+      .filter(
+        (r) => r.ownership === 'parentScopedChild' && r.lifecycle !== 'retired',
+      )
+      .map((r) => [
+        (r.sourceEntity as Json).targetId,
+        {
+          entityId: String((r.targetEntity as Json).targetId),
+          relationId: String(r.relationId),
+        },
+      ]),
+  );
+
+/**
+ * CUSTOMIZE-OPEN-1: the record types a person may change, alone. A page that
+ * needs one type's label reads this and not `customizationTargets`, which
+ * works out what every kind of change could be pointed at (3 s with ten
+ * record types).
+ */
+export function customizableRecordTypes(
+  definition: RecordTypeSource,
+): CustomizationTargets['recordTypes'] {
+  const parents = lineParents(definition);
+  return definition.entities
+    .filter((entity) => eligible(String(entity.entityId)))
+    .map((entity) => ({
+      entityId: String(entity.entityId),
+      label: String(entity.label),
+      tenantAuthored: isTenantId(String(entity.entityId)),
+      ...(parents.has(entity.entityId)
+        ? { parent: parents.get(entity.entityId)! }
+        : {}),
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label));
+}
+
 export function customizationTargets(definition: {
   readonly customerLinks?:
     | readonly {
@@ -604,41 +681,14 @@ export function customizationTargets(definition: {
   readonly stateMachines?: readonly Json[];
   readonly surfaces: readonly Json[];
 }): CustomizationTargets {
-  const eligible = (entityId: string) =>
-    isTenantId(entityId) ||
-    (CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
-      (entityId.split(':')[1] ?? '').split('.').slice(1).join('.'),
-    );
   const entityLabel = new Map(
     definition.entities.map((entity) => [
       String(entity.entityId),
       String(entity.label),
     ]),
   );
-  const parents = new Map(
-    (definition.relations ?? [])
-      .filter(
-        (r) => r.ownership === 'parentScopedChild' && r.lifecycle !== 'retired',
-      )
-      .map((r) => [
-        (r.sourceEntity as Json).targetId,
-        {
-          entityId: String((r.targetEntity as Json).targetId),
-          relationId: String(r.relationId),
-        },
-      ]),
-  );
-  const recordTypes = definition.entities
-    .filter((entity) => eligible(String(entity.entityId)))
-    .map((entity) => ({
-      entityId: String(entity.entityId),
-      label: String(entity.label),
-      tenantAuthored: isTenantId(String(entity.entityId)),
-      ...(parents.has(entity.entityId)
-        ? { parent: parents.get(entity.entityId)! }
-        : {}),
-    }))
-    .sort((left, right) => left.label.localeCompare(right.label));
+  const parents = lineParents(definition);
+  const recordTypes = customizableRecordTypes(definition);
   const recordQueryIds = new Set(
     definition.surfaces
       .filter(
@@ -1522,6 +1572,26 @@ export function customizationTargets(definition: {
         .sort((left, right) => left.label.localeCompare(right.label))
     : [];
   const journalTargets = journalCostObjectTargets(definition);
+  const approvedMoves = (
+    (definition.stateMachines ?? []) as readonly Json[]
+  ).flatMap((machine) => {
+    if (machine.lifecycle === 'retired') return [];
+    const entityId = String((machine.entity as Json).targetId);
+    return (machine.transitions as readonly Json[]).flatMap((transition) => {
+      const approval = transition.approval as Json | undefined;
+      if (!approval) return [];
+      const roleKey = (approval.approver as Json | undefined)?.roleKey;
+      return [
+        {
+          entityId,
+          label: entityLabel.get(entityId) ?? entityId,
+          action: String(transition.label),
+          ...(roleKey !== undefined && { roleKey: String(roleKey) }),
+          requesterMayDecide: approval.requesterMayDecide === true,
+        },
+      ];
+    });
+  });
   const postingTargets = (definition.openItems ?? []).flatMap((item) => {
     const shape = targetPostingShape(definition, item.entityId);
     if (
@@ -1670,6 +1740,7 @@ export function customizationTargets(definition: {
           ),
         }
       : {}),
+    ...(approvedMoves.length ? { approvedMoves } : {}),
     lists,
     recordTypes,
     ...childLifecycleOffers(definition),
@@ -1830,6 +1901,7 @@ function formOffers(definition: unknown): {
   lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
+  timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
@@ -1880,6 +1952,11 @@ function formOffers(definition: unknown): {
     () => lineBillingTargets(definition),
     [],
   );
+  const timeBilling = safe(
+    'clocked time billing',
+    () => timeBillingTargets(definition),
+    [],
+  );
   const collect = safe('collect', () => collectTargets(definition), []);
   const documentGenerations = safe(
     'document generation',
@@ -1898,6 +1975,7 @@ function formOffers(definition: unknown): {
   );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
+    ...(timeBilling.length ? { timeBilling } : {}),
     ...(collect.length ? { collect } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),

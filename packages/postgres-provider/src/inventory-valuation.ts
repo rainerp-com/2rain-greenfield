@@ -117,6 +117,21 @@ const scaledEffect = (
     ]),
   ),
 });
+const plus = (a: ValuationEffect, b: ValuationEffect): ValuationEffect => {
+  const pools = new Map(a.pools);
+  for (const [currency, change] of b.pools) {
+    const pool = pools.get(currency) ?? { quantity: zero, value: zero };
+    pools.set(currency, {
+      quantity: add(pool.quantity, change.quantity),
+      value: add(pool.value, change.value),
+    });
+  }
+  return {
+    quantity: add(a.quantity, b.quantity),
+    unvalued: add(a.unvalued, b.unvalued),
+    pools,
+  };
+};
 
 /** Costs frozen when stock documents posted, by movement, and how the kernel
  * rounds the movements that have none (`freezeStockCosts`). */
@@ -138,6 +153,8 @@ export function replayInventoryValue(
 ): ValuationReplay {
   const items = new Map<string, ItemValuation>();
   const effects = new Map<string, ValuationEffect>();
+  // What is already back of each original movement, by every kind of undoing.
+  const returned = new Map<string, ValuationEffect>();
   const movementById = new Map(
     movements.map((movement) => [movement.id, movement]),
   );
@@ -244,19 +261,32 @@ export function replayInventoryValue(
     } else if (quantity.n < 0n && positive(state.quantity) && state.complete) {
       effect = scaledEffect(state, divide(quantity, state.quantity));
     } else effect = { ...emptyEffect(quantity), unvalued: quantity };
+    const before = movement.reversal
+      ? (returned.get(movement.reversal) ?? emptyEffect())
+      : undefined;
     if (book && !stored && !book.withheldItems?.has(movement.item)) {
+      const original = effects.get(movement.reversal ?? '');
       for (const [currency, pool] of effect.pools)
-        pool.value = book.round(pool.value, currency);
+        // SUPPLIER-RETURN-1: a part that goes back takes the cents due for
+        // everything back so far (half up) less the cents already back, so
+        // the last part takes exactly the rest. The rule of `stock_part_minor`
+        // and `putBack` (RETURN-PART-1), for movements with no stored cost.
+        pool.value =
+          before && original
+            ? add(
+                book.round(
+                  multiply(
+                    original.pools.get(currency)!.value,
+                    divide(add(before.quantity, quantity), original.quantity),
+                  ),
+                  currency,
+                ),
+                neg(before.pools.get(currency)?.value ?? zero),
+              )
+            : book.round(pool.value, currency);
     }
-    state.quantity = add(state.quantity, effect.quantity);
-    state.unvalued = add(state.unvalued, effect.unvalued);
-    for (const [currency, change] of effect.pools) {
-      const pool = state.pools.get(currency) ?? { quantity: zero, value: zero };
-      state.pools.set(currency, {
-        quantity: add(pool.quantity, change.quantity),
-        value: add(pool.value, change.value),
-      });
-    }
+    if (before) returned.set(movement.reversal!, plus(before, effect));
+    Object.assign(state, plus(state, effect));
     // A correction can remove original cost after other units were relieved.
     // Never claim money from negative coverage, even when total stock is positive.
     const complete =

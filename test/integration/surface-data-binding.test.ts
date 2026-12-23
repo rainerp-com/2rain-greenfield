@@ -958,7 +958,9 @@ test('FORMS-UX-1: a record form carries a required legend and an id per field, a
     /<p class="form-legend" data-form-required-legend>Fields marked with an asterisk \(\*\) are required\.<\/p>/u,
   );
   const ids = [
-    ...html.matchAll(/<div class="form-field" id="(form-field-\d+)">/gu),
+    ...html.matchAll(
+      /<div class="form-field" id="(form-field-\d+)"(?: data-fillable="[^"]+")?>/gu,
+    ),
   ].map((match) => match[1]);
   assert.ok(ids.length > 1);
   assert.equal(new Set(ids).size, ids.length);
@@ -4657,7 +4659,8 @@ test('v6 composition refuses undeclared context, operation fields and cyclic chi
 });
 
 test('composed tasks retain reviewed inputs and retry keys, and stop on committed withheld read-back', async () => {
-  for (const withheld of [false, true]) {
+  for (const outcome of ['lost', 'withheld', 'refused'] as const) {
+    const withheld = outcome === 'withheld';
     const definition = workshopComposition('Work title');
     const authoredSurface = (
       definition.surfaces as Array<Record<string, unknown>>
@@ -4779,6 +4782,10 @@ test('composed tasks retain reviewed inputs and retry keys, and stop on committe
         {
           async execute(request) {
             calls.push(request);
+            if (outcome === 'refused')
+              throw Object.assign(new Error('Nothing new to bill on Job 7.'), {
+                code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+              });
             if (!withheld && calls.length === 1)
               throw new Error('Simulated lost transport after acceptance');
             return {
@@ -4862,7 +4869,14 @@ test('composed tasks retain reviewed inputs and retry keys, and stop on committe
       preparedId: hiddenValue(preview.html, 'preparedId'),
     });
     assert.equal(calls.length, 1);
-    if (withheld) {
+    if (outcome === 'refused') {
+      // BILL-TAKEN-1: the engine's own words, not "Save unavailable".
+      assert.match(
+        result.html,
+        /data-plain-refusal><p>Nothing new to bill on Job 7\.<\/p>/u,
+      );
+      assert.doesNotMatch(result.html, /COMPOSITION_UNCERTAIN|value="retry"/u);
+    } else if (withheld) {
       assert.match(result.html, /COMPOSITION_COMMITTED_WITHHELD/);
       await submit({ taskToken, taskStage: 'retry' });
       assert.equal(
@@ -15137,7 +15151,9 @@ test('LOCATIONS: a location changes its status with a reason in one update, its 
   );
   // UX-FORM-QUIET: the new form shows only its three fields, no fact card.
   assert.equal(
-    blank.html.match(/<div class="form-field" id="form-field-\d+">/gu)?.length,
+    blank.html.match(
+      /<div class="form-field" id="form-field-\d+"(?: data-fillable="[^"]+")?>/gu,
+    )?.length,
     3,
   );
   assert.doesNotMatch(blank.html, /key-fact-grid/u);

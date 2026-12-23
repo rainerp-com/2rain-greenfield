@@ -4745,7 +4745,7 @@ test('signed-in money columns share one required document currency and preserve 
   );
   assert.equal(bills.length, 1, 'expected one compiled billing action');
   const action = bills[0]!.target;
-  assert.ok(action.kind === 'bill');
+  assert.ok(action.kind === 'bill' && action.lines.kind === 'relation');
   assert.equal(action.counterpartyRelationId, charge.customer);
   assert.deepEqual(action.currency, charge.currency);
   assert.equal(

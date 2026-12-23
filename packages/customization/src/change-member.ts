@@ -133,6 +133,7 @@ const KIND_EFFECTS: Readonly<
  * compile here.
  */
 const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
+  guardMove: 'Adds a rule on an action',
   declareJournalCostObject: 'Posts a cost object to the journal',
   declareResourceBlock: 'Plans a resource',
   declareResourceEligibility: 'Sets who a resource may serve',
@@ -222,7 +223,6 @@ function labelOf(member: unknown): string | null {
 const REFUSED_IN_SETS: Readonly<Record<string, string>> = {
   addCalculatedDisplayField: 'Adds a calculated display',
   addValidation: 'Adds a validation',
-  guardMove: 'Adds a rule on an action',
   narrowPermission: 'Restricts an action to a role',
   unNarrowPermission: 'Lifts an action restriction',
 };

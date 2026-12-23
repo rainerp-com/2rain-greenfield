@@ -29,6 +29,18 @@ export {
   type StaffRoleRequest,
   type StaffRoleTerms,
 } from './staff-role-selection.js';
+export {
+  composeMoveApproval,
+  draftMoveApproval,
+  matchesMoveApproval,
+  moveApprovalTargets,
+  olderApprovalSpelling,
+  recordedApprovals,
+  savedMoveApproval,
+  storedAs,
+  type MoveApprovalChoice,
+  type MoveApprovalTarget,
+} from './move-approval-draft.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
 export * from './label-key.js';
@@ -143,6 +155,7 @@ export * from './item-flow.js';
 export { ITEM_FLOW_SENTENCES } from './apply/item-flow.js';
 export * from './time-clock.js';
 export * from './work-log.js';
+export * from './contract-draft.js';
 export * from './guard-move.js';
 export * from './document-generation.js';
 export * from './learn-guide.js';
@@ -157,6 +170,7 @@ export {
 } from './apply/move-meaning.js';
 export * from './billing-binding-draft.js';
 export * from './document-generation-draft.js';
+export * from './time-billing-draft.js';
 export * from './booking-slot-tasks-draft.js';
 export * from './logic-block-draft.js';
 export * from './logic-block-review.js';

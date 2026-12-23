@@ -191,6 +191,24 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'a value the generation wrote at create; a later change is an ordinary edit',
   },
+  // HOURS-TO-BILL-1: the selling rate of clocked time is looked up through
+  // these links at every press; an issued invoice keeps what it was sold at.
+  'documentGenerations[].target.lines.rate.relationId': {
+    class: 'emit',
+    reason: 'the rate is read through the link at each press (docgen-time.ts)',
+  },
+  'documentGenerations[].target.lines.rate.personRelationId': {
+    class: 'emit',
+    reason: 'the rate row of a person is found at each press (docgen-time.ts)',
+  },
+  'documentGenerations[].target.lines.rate.match[].tableKey': {
+    class: 'emit',
+    reason: 'the rate row is matched at each press (docgen-time.ts)',
+  },
+  'documentGenerations[].target.lines.rate.match[].recordKey': {
+    class: 'emit',
+    reason: 'the rate row is matched at each press (docgen-time.ts)',
+  },
   // Validation rules are re-read at run time against the new target (S1, P4).
   'formulaRules[].predicate.left.relationIds[]': {
     class: 'emit',

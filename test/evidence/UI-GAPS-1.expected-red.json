@@ -62,6 +62,11 @@
           "file": "test/integration/surface-data-binding.test.ts",
           "name": "UI-GAPS-1: the freeze of an issued value on the page",
           "expected": "data-plain-refusal"
+        },
+        {
+          "file": "test/integration/surface-data-binding.test.ts",
+          "name": "UI-GAPS-1: a stock action nobody enabled (STOCK-BOOKS-CARRY-2) on the page",
+          "expected": "data-plain-refusal"
         }
       ]
     },

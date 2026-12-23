@@ -31,7 +31,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   applyCustomizationPatches,
-  customizationTargets,
+  customizableRecordTypes,
   draftSettlement,
   draftChargeRecord,
   draftReceiptPayable,
@@ -517,9 +517,9 @@ export function pairedBuilderEntity(
     )
   )
     return null;
-  const entity = customizationTargets(
-    definition as unknown as Parameters<typeof customizationTargets>[0],
-  ).recordTypes.find((candidate) => candidate.entityId === target.entityId);
+  const entity = customizableRecordTypes(
+    definition as unknown as Parameters<typeof customizableRecordTypes>[0],
+  ).find((candidate) => candidate.entityId === target.entityId);
   return entity ?? null;
 }
 
@@ -599,6 +599,9 @@ export function staffFieldPreview(
         readonly target: string;
         readonly prefix: string;
         readonly applicationLabel: string;
+        /** OWNER-PURCHASE-2: a credit note against this account. */
+        readonly creditRole?: string;
+        readonly goesTo?: 'bank';
       };
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];
@@ -756,12 +759,13 @@ export function staffFieldPreview(
       const receiptChoices = staffSettlementTargets(
         definition,
         referenceChoices,
-      ).map(({ target, label, partyLabel, direction, stock }) => ({
+      ).map(({ target, label, partyLabel, direction, stock, recognized }) => ({
         target,
         label,
         customerLabel: partyLabel,
         direction,
         stock,
+        ...(recognized && { recognized: true as const }),
       }));
       const chargeChoices: {
         comparisons?: { target: string; label: string; account: string }[];

@@ -743,6 +743,8 @@ export interface LinkedStepPreviewRequest {
 export interface IssueReviewRequest {
   readonly targetIssueSourceRead?: RegisteredQueryDefinition;
   readonly application?: TargetIssueApplication;
+  /** MONEY-TO-BANK-1: the cash account the person picked, by its ID. */
+  readonly cashAccount?: string;
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
   readonly definition: RegisteredCapabilityOperationDefinition;
@@ -1315,6 +1317,29 @@ export class ReceiptCostRefusal extends Error {
   }
 }
 
+/** One cash account a person may pick for a posting. */
+export interface CashAccountChoice {
+  readonly accountId: string;
+  readonly code: string;
+  readonly label: string;
+}
+
+/**
+ * MONEY-TO-BANK-1: the posting moves cash and this company has several cash
+ * accounts, so a person must pick one; none is ever picked for them. It keeps
+ * the ledger's own refusal, so a caller that cannot ask still refuses.
+ */
+export class CashAccountChoiceNeeded extends Error {
+  override readonly name = 'CashAccountChoiceNeeded';
+  readonly code = 'P0001' as const;
+  constructor(
+    reason: string,
+    readonly choices: readonly CashAccountChoice[],
+  ) {
+    super(reason);
+  }
+}
+
 export class SemanticOperationConfirmationRequiredError extends Error {
   readonly code = 'SEMANTIC_OPERATION_CONFIRMATION_REQUIRED' as const;
   override readonly name = 'SemanticOperationConfirmationRequiredError';
@@ -1736,6 +1761,7 @@ export class SemanticOperationGateway {
     recordId: string,
     company: string,
     application?: IssueReviewRequest['application'],
+    cashAccount?: string,
   ) {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -1773,6 +1799,7 @@ export class SemanticOperationGateway {
             application: Object.freeze({ ...application }),
           }
         : {}),
+      ...(cashAccount !== undefined && { cashAccount }),
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,

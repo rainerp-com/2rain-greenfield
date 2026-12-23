@@ -216,12 +216,12 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         const owes = async (cells: readonly string[], when: string) =>
           assert.deepEqual(
             await owedOnOrder(o, 'Order 1'),
-            [['Line 1 · Seal kit', ...cells]],
+            [['Line 1 · Seal kit', 'EA', ...cells]],
             'the order page ' + when,
           );
         await owes(['10', '0', '0', '10'], 'before anything shipped');
         const part = await shipNext(o, 'Order 1', shown('7', 'CAD -19.75'), {
-          box: 'Line 1 · Seal kit · 10 left to take, at most 8 per slip',
+          box: 'Line 1 · Seal kit · 10 EA left to take, at most 8 per slip',
           refused: ['9', /At most 8 per slip, not 9\./u],
           quantity: '7',
         });

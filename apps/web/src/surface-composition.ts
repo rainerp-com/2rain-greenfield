@@ -1,5 +1,21 @@
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
+import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import {
+  FORM_FILL_UNAVAILABLE,
+  formFillOffered,
+  type FillMode,
+  type FormFillTarget,
+  type FormFillTargetResolver,
+} from './form-fill.js';
+import {
+  FileReadRefusal,
+  isFillableKind,
+  isNeverFilled,
+  type FillField,
+  type FillableFieldKind,
+} from '../../../packages/runtime/src/file-read.js';
+import { dateTimeBindings } from './date-time-field.js';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
 import {
   BOOKING_LIMITED_COMMANDS,
@@ -9,7 +25,11 @@ import {
   cancelledOnlyStates,
   compiledStateField,
 } from '../../../packages/canonical-model/src/cancel-effects.js';
-import { LINE_STOCK_DRAFT_CAPABILITY } from '../../../packages/canonical-model/src/line-stock.js';
+import {
+  LINE_STOCK_DRAFT_CAPABILITY,
+  type LineStockBinding,
+} from '../../../packages/canonical-model/src/line-stock.js';
+import { lineStockStepRefusal } from '../../../packages/runtime/src/line-stock-step-words.js';
 import { calculatedDisplaysForQuery } from '../../../packages/runtime/src/calculated-display.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -26,6 +46,7 @@ import {
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type RegisteredOperationDefinition,
+  type RegisteredOperationInputContract,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -37,10 +58,14 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
+import { readablePressNotes } from '../../../packages/runtime/src/press-notes.js';
 
 import {
   type CompiledSurfaceDefinition,
   type CompiledSurfaceInputField,
+  type CompiledSurfaceOperationBinding,
+  formFieldIds,
+  readCompiledSurfaceDataBinding,
   readCompiledSurfaceManifest,
   surfaceSourceEntityId,
 } from './surface-contract.js';
@@ -67,6 +92,12 @@ import {
 import { TIME_TOTAL_OPEN_NOTE } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { plainRefusalSentence } from './plain-refusals.js';
+import {
+  joinedPressNotes,
+  pressNotes,
+  pressNotesHtml,
+  pressOutcomeWords,
+} from './press-notes.js';
 import { uncertainFailure } from './task-refusal-certainty.js';
 import {
   actionBookingSlot,
@@ -157,6 +188,18 @@ import {
   type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
+
+/**
+ * NARROW-SCREENS-1, BATCH-254: the rows a person reads before Confirm. A
+ * table on a wide screen; on a phone each row reads as label and value pairs
+ * (`table.review-pairs` in ledger-styles.ts), so no figure is out of view. The
+ * roles are written out because a table shown as blocks loses its own.
+ */
+export const reviewPairs = (
+  columns: readonly string[],
+  rows: readonly (readonly string[])[],
+): string =>
+  `<table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${columns.map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((row) => `<tr role="row">${row.map((cell, at) => `<td role="cell" data-column-label="${h(columns[at] ?? '')}">${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
 export { displayFieldValue, logicalSuffix } from './field-value-format.js';
 
@@ -763,16 +806,17 @@ function takeStepAllows(
  * TAKE-OFFER-1: Put back is pressed on the slip's page and waits for the same
  * steps of the record the slip was taken for. The record is reached through
  * the slip's own link and read with its own get, under the viewer's policy;
- * anything that cannot be read keeps the offer.
+ * anything that cannot be read keeps the offer. Answers the binding whose
+ * steps are not met, or null where Put back may be offered.
  */
-export async function putBackStepHolds(
+export async function putBackStepBlock(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
   slip: SemanticRecordDto,
   action: SurfaceComposition['actions'][number],
   scope: string | null,
   gateways: CompositionGateways,
-): Promise<boolean> {
+): Promise<LineStockBinding | null> {
   try {
     const catalog = parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -786,7 +830,7 @@ export async function putBackStepHolds(
       put.effect.kind !== 'registeredCapabilityEffect' ||
       put.effect.capability.targetId !== LINE_STOCK_DRAFT_CAPABILITY
     )
-      return true;
+      return null;
     const made = registeredSemanticQueryFromPinnedView(
       view as never,
       put.readBackQueryId,
@@ -807,7 +851,7 @@ export async function putBackStepHolds(
         : [];
     });
     const binding = takes.length === 1 ? takes[0]! : null;
-    if (!binding?.host.takeIn) return true;
+    if (!binding?.host.takeIn) return null;
     // The slip's own get, asked to state its link to the record.
     const linked = await query(
       view,
@@ -824,7 +868,7 @@ export async function putBackStepHolds(
       linked.outcome === 'exact' && linked.records.length === 1
         ? linked.records[0]!.relationLabels?.[binding.slip.host]?.recordId
         : null;
-    if (!recordId) return true;
+    if (!recordId) return null;
     const read = await query(
       view,
       gateways,
@@ -836,13 +880,48 @@ export async function putBackStepHolds(
       read.outcome === 'exact' && read.records.length === 1
         ? read.records[0]!
         : null;
-    return (
-      host?.entityId !== binding.host.entity ||
+    return host?.entityId !== binding.host.entity ||
       takeStepAllows(binding.host.takeIn, host)
-    );
+      ? null
+      : binding;
   } catch {
-    return true;
+    return null;
   }
+}
+
+/**
+ * REPAIR-EDGES-1: a press from an old page of a stock action its record's
+ * state no longer allows says which state it needs, in the engine's own
+ * sentence. Null for every other refusal, which keeps the general message.
+ */
+async function stockStepRefusal(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  record: SemanticRecordDto,
+  action: SurfaceComposition['actions'][number],
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<string | null> {
+  const operationId = action.steps[0]?.operation.targetId;
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === operationId);
+  const take =
+    operation && 'lineStock' in operation ? operation.lineStock : undefined;
+  if (take)
+    return take.host.entity === surfaceSourceEntityId(view, surface) &&
+      !takeStepAllows(take.host.takeIn, record)
+      ? lineStockStepRefusal(view, take, 'taken')
+      : null;
+  const back = await putBackStepBlock(
+    view,
+    surface,
+    record,
+    action,
+    scope,
+    gateways,
+  );
+  return back && lineStockStepRefusal(view, back, 'put back');
 }
 
 export async function loadSurfaceComposition(
@@ -883,7 +962,7 @@ export async function loadSurfaceComposition(
               action.steps.map((step) => step.operation.targetId),
               scope,
             )) === 'eligible' &&
-            (await putBackStepHolds(
+            !(await putBackStepBlock(
               view,
               surface,
               record,
@@ -3178,6 +3257,8 @@ interface TaskSession {
    * confirmation shows what the person entered.
    */
   boundInputs?: Record<string, string>;
+  /** The same for the per-row steps, by row. */
+  boundRowInputs?: Record<string, Record<string, string>>;
   /**
    * A multi-row Task's rows, frozen with the context when the Task started,
    * in the dataset's order, and what was entered on each (per-row inputs).
@@ -3218,12 +3299,18 @@ interface TaskSession {
     readonly rowInputs: Readonly<
       Record<string, Readonly<Record<string, string>>>
     >;
+    /** What the review binds on each row in place of what was typed. */
+    readonly boundRowInputs?: Readonly<
+      Record<string, Readonly<Record<string, string>>>
+    >;
     /** PRICE-FORMS-2: exactly what the step's own preview showed, if it did. */
     readonly stepShown?: string;
   } | null;
   /** BOOKING-TIMES-1: when it happened, as typed. */
   when?: { readonly at: string; readonly offset: string };
   receipt: string | null;
+  /** PRICED-SUPPLY-1: what the Task's presses returned as they committed. */
+  presses?: ImmutableJsonValue[];
   /** Reviewed reference inputs by their labels, for a refusal sentence. */
   labels?: Readonly<Record<string, string>>;
   requestedApproval?: string;
@@ -3246,6 +3333,8 @@ interface TaskJournalFrame {
   readonly scope: string | null;
   readonly inputs: Record<string, string>;
   readonly boundInputs: Record<string, string> | null;
+  /** Absent in a frame written before SUPPLIER-RETURN-1: nothing was bound. */
+  readonly boundRowInputs?: Record<string, Record<string, string>>;
   readonly labels: Readonly<Record<string, string>> | null;
   readonly rowIds: readonly string[];
   readonly rowInputs: Record<string, Record<string, string>>;
@@ -3599,6 +3688,26 @@ export async function submitCompositionAction(
  * there is no such journal for this person, page, action and record.
  */
 /**
+ * BILL-TAKEN-1: the sentence a Task's engine refused with (bill, collect,
+ * raise: `SEMANTIC_OPERATION_INPUT_INVALID` in words, plain-refusals.ts).
+ * It is thrown inside the step's own transaction, which rolled back, so it is
+ * a certain "no". Null for anything else, a message that is only a key
+ * included.
+ */
+function engineRefusalSentence(failure: unknown): string | null {
+  if (
+    !(failure instanceof Error) ||
+    failure.name !== 'Error' ||
+    !('code' in failure) ||
+    failure.code !== 'SEMANTIC_OPERATION_INPUT_INVALID'
+  )
+    return null;
+  // Only the engine's own words: a key the page has words for stays as it was.
+  const words = plainRefusalSentence(failure);
+  return words === failure.message.trim() ? words : null;
+}
+
+/**
  * TASKS-SURVIVE-3 (B1): an answer from the door itself that it refused, as
  * opposed to an error whose outcome is unknown (a lost connection, an
  * executor failure, anything unrecognised). BATCH-249F (R1): an allow-list
@@ -3610,6 +3719,7 @@ export async function submitCompositionAction(
 export function typedRefusal(failure: unknown): boolean {
   if (!(failure instanceof Error)) return false;
   if (uncertainFailure(failure)) return false;
+  if (engineRefusalSentence(failure)) return true;
   if (failure.message === 'The operation was refused.') return true;
   if (
     [
@@ -3831,6 +3941,7 @@ async function resumeTask(
       identity: identity(view),
       inputs: { ...frame.inputs },
       ...(frame.boundInputs ? { boundInputs: { ...frame.boundInputs } } : {}),
+      ...(frame.boundRowInputs ? { boundRowInputs: frame.boundRowInputs } : {}),
       ...(frame.labels ? { labels: frame.labels } : {}),
       rowIds: Object.freeze([...frame.rowIds]),
       rowInputs: frame.rowInputs,
@@ -3882,6 +3993,7 @@ async function submitTaskStage(
   let displayInputs: Record<string, string> = {};
   let displayChoices: Record<string, SemanticRecordDto[]> = {};
   let displaySuggestions: Readonly<Record<string, readonly string[]>> = {};
+  let displayOffers: TaskInputOffers | null = null;
   let impactRows = '';
   // Presentation is reloaded through governed reads at every response boundary.
   // Never refresh the frozen execution context, step inputs, keys or outcomes.
@@ -3968,6 +4080,13 @@ async function submitTaskStage(
               ?.suggestions(view, session.action, session.data.record.recordId)
               .catch(() => null))) ||
           {};
+        displayOffers =
+          (!preparation &&
+            !session.confirmed &&
+            (await gateways.taskInputReview
+              ?.offers?.(view, session.action, session.data.record.recordId)
+              .catch(() => null))) ||
+          null;
         const defaults = { ...inputs };
         for (const input of session.action.inputs)
           if (!(input.inputId in defaults) && input.type === 'reference')
@@ -4078,7 +4197,7 @@ async function submitTaskStage(
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
@@ -4299,10 +4418,31 @@ async function submitTaskStage(
         ).length) ||
       !applicable(action, data) ||
       !action.steps.length
-    )
+    ) {
+      // Only to somebody who may do it: no words about steps to anyone else.
+      const step =
+        (await gateways.operationGateway
+          .previewTaskEligibility(
+            view,
+            action.steps.map((step) => step.operation.targetId),
+            scope,
+          )
+          .catch(() => null)) === 'eligible'
+          ? await stockStepRefusal(
+              view,
+              surface,
+              data.record,
+              action,
+              scope,
+              gateways,
+            )
+          : null;
       return taskDocument(() =>
-        compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        step
+          ? `<div role="alert" data-stock-step-refusal><p>${h(step)} Nothing was changed.</p></div><p><a href="${h(url.pathname + url.search)}">Back to the record</a></p>`
+          : compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
       );
+    }
     // TASKS-SURVIVE-3 (B1, M2): no new Task while one started on this record
     // and action is unfinished; the record page offers its Finish or Dismiss.
     if (gateways.taskJournal) {
@@ -4791,7 +4931,7 @@ async function submitTaskStage(
     const collected: Record<string, string> = {};
     for (const input of headerInputs) {
       const presentation = input.presentation;
-      let value = (submission[input.inputId] ?? '').trim();
+      let value = submittedInput(submission, input.inputId);
       if (presentation?.kind === 'derived') {
         // Read on the server from the selected row; the submission is ignored.
         value =
@@ -4995,7 +5135,20 @@ async function submitTaskStage(
       // input binds what it resolved, and the review shows what it found.
       const reviewed = gateways.taskInputReview
         ? await gateways.taskInputReview
-            .review(view, current.action, current.data.record.recordId, inputs)
+            .review(
+              view,
+              current.action,
+              current.data.record.recordId,
+              inputs,
+              {
+                company: current.data.scope,
+                rows: includedRows.map((rowId) => ({
+                  rowId,
+                  values: frozenRow(rowId)?.record.values ?? {},
+                  inputs: preparedRows[rowId]!,
+                })),
+              },
+            )
             .catch(() => ({
               kind: 'refused' as const,
               message: 'The inputs could not be reviewed. Try again.',
@@ -5063,7 +5216,7 @@ async function submitTaskStage(
       const stepHtml = stepPreview
         ? `${reviewAgain ? '<div role="alert" data-task-review-changed><p>What this would do has changed since you reviewed it. Nothing was done. Review it again and confirm.</p></div>' : ''}<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
             stepPreview.rows.length
-              ? `<table><thead><tr>${stepPreview.columns.map((c) => `<th scope="col">${h(c)}</th>`).join('')}</tr></thead><tbody>${stepPreview.rows.map((row) => `<tr>${row.map((cell) => `<td>${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+              ? reviewPairs(stepPreview.columns, stepPreview.rows)
               : ''
           }</section>`
         : '';
@@ -5100,6 +5253,8 @@ async function submitTaskStage(
             ]),
           ),
         ),
+        ...(reviewed?.kind === 'reviewed' &&
+          reviewed.rowInputs && { boundRowInputs: reviewed.rowInputs }),
         ...(stepPreview && { stepShown: shownStep(stepPreview) }),
       });
       current.prepared = prepared;
@@ -5107,7 +5262,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -5140,6 +5295,12 @@ async function submitTaskStage(
       const prepared = current.prepared!;
       current.rowInputs = Object.fromEntries(
         prepared.rows.map((rowId) => [rowId, { ...prepared.rowInputs[rowId] }]),
+      );
+      current.boundRowInputs = Object.fromEntries(
+        Object.entries(prepared.boundRowInputs ?? {}).map(([rowId, bound]) => [
+          rowId,
+          { ...bound },
+        ]),
       );
       const runs: TaskRun[] = current.action.steps.flatMap(
         (step, index): TaskRun[] =>
@@ -5181,7 +5342,13 @@ async function submitTaskStage(
         : current.data;
       const bound = current.boundInputs ?? current.inputs;
       const values =
-        run.row === null ? bound : { ...bound, ...current.rowInputs[run.row] };
+        run.row === null
+          ? bound
+          : {
+              ...bound,
+              ...current.rowInputs[run.row],
+              ...current.boundRowInputs?.[run.row],
+            };
       const object: Record<string, ImmutableJsonValue> = {};
       for (const binding of step.bindings) {
         let target = object;
@@ -5291,6 +5458,9 @@ async function submitTaskStage(
           scope: current.data.scope,
           inputs: current.inputs,
           boundInputs: current.boundInputs ?? null,
+          ...(current.boundRowInputs
+            ? { boundRowInputs: current.boundRowInputs }
+            : {}),
           labels: current.labels ?? null,
           rowIds: current.rowIds,
           rowInputs: current.rowInputs,
@@ -5522,11 +5692,13 @@ async function submitTaskStage(
         if (result.outcome !== 'succeeded')
           throw new Error('The operation was refused.');
         current.receipt = JSON.stringify(result.trust);
+        const press = pressNotes(result.capabilityResult);
+        (current.presses ??= []).push(result.capabilityResult ?? null);
         if (!result.readBack) {
           current.committedWithheld = true;
           return taskDocument(
             () =>
-              `${compositionMessage('COMPOSITION_COMMITTED_WITHHELD', 'status')}<pre>${h(JSON.stringify(result.trust))}</pre>${back}`,
+              `${compositionMessage('COMPOSITION_COMMITTED_WITHHELD', 'status')}${press.notes.length ? '<p data-task-notes-withheld>It also left notes about lines it did not bill or took off. Ask someone who may read this record to check its draft.</p>' : ''}<pre>${h(JSON.stringify(result.trust))}</pre>${back}`,
           );
         }
         // A per-row run's read-back is its row's alone: only that row's later
@@ -5564,9 +5736,25 @@ async function submitTaskStage(
           );
         current.journaled = journalLeft;
       }
+      // An earlier step may have run in an earlier request: its notes are
+      // shown as this person may read them now.
+      const press = joinedPressNotes(
+        await Promise.all(
+          (current.presses ?? []).map(async (stored) =>
+            pressNotes(
+              await readablePressNotes(
+                view,
+                gateways.queryGateway,
+                current.data.scope,
+                stored,
+              ),
+            ),
+          ),
+        ),
+      );
       // Only a wholly verified Task can put its outcome on the record.
       const outcome = () =>
-        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: done`}</h3>${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}${journalLeft ? '<p data-task-journal-left>Every step is done. Its progress note could not be cleared, so the record page may still list this task: Finish there closes it without doing anything again.</p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
+        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: ${pressOutcomeWords(press)}`}</h3>${pressNotesHtml(press)}${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}${journalLeft ? '<p data-task-journal-left>Every step is done. Its progress note could not be cleared, so the record page may still list this task: Finish there closes it without doing anything again.</p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
       return taskDocument(
         () =>
           `${outcome()}<p>Closing this task does not undo submitted work.</p>${back}`,
@@ -5764,6 +5952,12 @@ async function submitTaskStage(
               returnsToEntry: true,
             }
           : null;
+      // MONEY-TO-BANK-1: another person banked or undid it first.
+      const depositSentence =
+        current.next === 0 ? depositChangedSentence(failure) : null;
+      const depositChanged = depositSentence
+        ? { sentence: depositSentence, returnsToEntry: true }
+        : null;
       // TAKE-QUANTITY-1: the Take step refused before it wrote anything; its
       // sentence names only lines and slips of this record. Back to the boxes.
       const takeRefused =
@@ -5774,6 +5968,7 @@ async function submitTaskStage(
           : null;
       const refusal =
         reviewChanged ??
+        depositChanged ??
         takeRefused ??
         logRefusal ??
         (code && slot
@@ -5826,6 +6021,14 @@ async function submitTaskStage(
             `<div role="alert" data-booking-refusal><p>${h(refusal.sentence)}</p></div>${previewInputs()}${back}`,
         );
       else {
+        // BILL-TAKEN-1: the first step's engine said no, in its own words.
+        const words =
+          current.next === 0 ? engineRefusalSentence(failure) : null;
+        if (words)
+          return taskDocument(
+            () =>
+              `<div role="alert" data-plain-refusal><p>${h(words)}</p></div>${previewInputs()}${back}`,
+          );
         const ref = operationMessageRef(failure);
         const rule = runningOperationId
           ? validationRefusalForOperation(view, runningOperationId, failure)
@@ -5861,6 +6064,9 @@ async function submitTaskStage(
       const required = input.required ? ' required' : '';
       const value = current.inputs[input.inputId] ?? '';
       let control: string;
+      const offeredHere = displayOffers?.inputs[input.inputId];
+      if (offeredHere?.options.length)
+        return `<div class="composition-input">${renderOfferedInput(input, offeredHere, value, invalid, input.required)}${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
       if (input.type === 'interval')
         return renderIntervalInput(
           input.inputId,
@@ -5980,7 +6186,7 @@ async function submitTaskStage(
       : (current.action.presentation?.task?.confirmation.reviewLabel ??
         `Review ${taskLabel(current.action, current.data)}`);
     const liveReview = !direct;
-    return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
+    return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${displayOffers ? `<p data-task-offers-note>${h(displayOffers.note)}</p>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
   });
 }
 
@@ -6327,7 +6533,64 @@ export function renderTaskJournals(
     .join('');
 }
 
+/**
+ * MONEY-TO-BANK-1: what a Task's own review offers to pick from, read as the
+ * signed-in person. An input with offers is picked, not typed: one of them, or
+ * with `many` any number, joined by commas. The note stands above the form.
+ */
+export interface TaskInputOffers {
+  readonly note: string;
+  readonly inputs: Readonly<
+    Record<
+      string,
+      {
+        readonly many: boolean;
+        /** The list was cut short: a value it lacks may be typed. */
+        readonly typed?: boolean;
+        readonly options: readonly {
+          readonly value: string;
+          readonly label: string;
+        }[];
+      }
+    >
+  >;
+}
+const offerField = (inputId: string, value: string) => `${inputId}@${value}`;
+/** A submitted input: typed, or every offer ticked, still offered or not. */
+export function submittedInput(
+  submission: Readonly<Record<string, string>>,
+  inputId: string,
+): string {
+  if (submission[inputId] !== undefined) return submission[inputId].trim();
+  const prefix = offerField(inputId, '');
+  return Object.keys(submission)
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => key.slice(prefix.length))
+    .join(', ');
+}
+export function renderOfferedInput(
+  input: { readonly inputId: string; readonly label: string },
+  offered: TaskInputOffers['inputs'][string],
+  value: string,
+  attributes: string,
+  required: boolean,
+): string {
+  if (!offered.many && offered.typed) {
+    const list = `${input.inputId}-offers`;
+    return `<label class="field">${h(input.label)}<input name="${h(input.inputId)}" list="${h(list)}" autocomplete="off" value="${h(value)}"${required ? ' required' : ''}${attributes}></label><datalist id="${h(list)}">${offered.options.map((option) => `<option value="${h(option.value)}">${h(option.label)}</option>`).join('')}</datalist>`;
+  }
+  if (!offered.many)
+    return `<label class="field">${h(input.label)}<select name="${h(input.inputId)}"${required ? ' required' : ''}${attributes}><option value="">Select…</option>${offered.options.map((option) => `<option value="${h(option.value)}"${option.value === value ? ' selected' : ''}>${h(option.label)}</option>`).join('')}</select></label>`;
+  const ticked = new Set(value.split(',').map((one) => one.trim()));
+  return `<fieldset data-task-offers${attributes}><legend>${h(input.label)}</legend><ul class="choice-list">${offered.options.map((option) => `<li><label><input type="checkbox" name="${h(offerField(input.inputId, option.value))}" value="yes"${ticked.has(option.value) ? ' checked' : ''}> ${h(option.label)}</label></li>`).join('')}</ul></fieldset>`;
+}
+
 export interface TaskInputReviewGateway {
+  offers?(
+    view: RequestRuntimeView,
+    action: Action,
+    recordId: string,
+  ): Promise<TaskInputOffers | null>;
   suggestions(
     view: RequestRuntimeView,
     action: Action,
@@ -6338,6 +6601,15 @@ export interface TaskInputReviewGateway {
     action: Action,
     recordId: string,
     inputs: Readonly<Record<string, string>>,
+    /** The page's company and the rows entered, with their values. */
+    context?: {
+      readonly company: string | null;
+      readonly rows: readonly {
+        readonly rowId: string;
+        readonly values: Readonly<Record<string, unknown>>;
+        readonly inputs: Readonly<Record<string, string>>;
+      }[];
+    },
   ): Promise<
     | null
     | {
@@ -6350,9 +6622,22 @@ export interface TaskInputReviewGateway {
          * next page of the same review must match).
          */
         readonly carried?: Readonly<Record<string, string>>;
+        /** Values the per-row steps bind in place of the typed, by row. */
+        readonly rowInputs?: Readonly<
+          Record<string, Readonly<Record<string, string>>>
+        >;
+        /** Said on the review, before the confirmation. */
+        readonly notice?: string;
       }
     | { readonly kind: 'refused'; readonly message: string }
   >;
+  /** What a person is told before confirming one operation on a record. */
+  operationNotice?(
+    view: RequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ): Promise<string | undefined>;
 }
 
 /**
@@ -6363,14 +6648,33 @@ export interface TaskInputReviewGateway {
  */
 const REVIEW_CHANGED =
   /(?:^|\s)(?:bank\.reviewChanged|bank\.outstandingChanged|ledger\.previewChanged)(?::|$|\s)/u;
-export function reviewChangedRefusal(error: unknown): boolean {
+const refusedAs = (error: unknown, codes: RegExp): boolean => {
   for (let e: unknown = error, depth = 0; e && depth < 8; depth++) {
     const message = (e as { message?: unknown }).message;
-    if (typeof message === 'string' && REVIEW_CHANGED.test(message))
-      return true;
+    if (typeof message === 'string' && codes.test(message)) return true;
     e = (e as { cause?: unknown }).cause;
   }
   return false;
+};
+export const reviewChangedRefusal = (error: unknown): boolean =>
+  refusedAs(error, REVIEW_CHANGED);
+
+/**
+ * MONEY-TO-BANK-1: what a person reads when somebody else banked the same
+ * payment, or undid the same deposit, between their review and their
+ * confirmation. Two deposits at the same moment end in the once-only index.
+ */
+export function depositChangedSentence(error: unknown): string | null {
+  if (
+    refusedAs(
+      error,
+      /\b(?:bank\.receiptAlreadyDeposited|bank\.notUndepositedReceipt)\b/u,
+    )
+  )
+    return 'A chosen payment no longer waits to be banked: since you reviewed this it was put in another deposit, or voided. This deposit was not posted. Choose again from what still waits.';
+  if (refusedAs(error, /\bbank\.depositVoided\b/u))
+    return 'This deposit was already undone since you reviewed it. It was not undone twice.';
+  return null;
 }
 
 /**
@@ -6795,3 +7099,410 @@ export function recordApprovalForm(
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;
 }
+// ---------------------------------------------------------------------------
+// FILL-FROM-FILE-2: the form's fillable set, its button and the fill route's
+// target. One `fillableFieldIds` marks the inputs and builds the reader's
+// schema, so the page and the route cannot disagree.
+
+/**
+ * THE fillable set of a record form: the inputs the form draws, the operation
+ * accepts from a person and nothing else writes. Never bank or terms fields,
+ * and never one that picks another record.
+ */
+export function fillableFieldIds(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  operation: CompiledSurfaceOperationBinding,
+  mode: FillMode,
+  labelOf: (fieldId: string) => string,
+): string[] {
+  const contract = fillInputContract(view, operation.operationId);
+  if (!contract || operation.inputFields === null) return [];
+  // With a stored layout the form draws only the fields it places.
+  const layout = surface.layouts?.find((l) => l.body.mode === mode)?.body;
+  // The owner hid "Fill from file" on this form in Customize.
+  if (layout?.fillFromFile === false) return [];
+  const placed = layout
+    ? new Set(layout.sections.flatMap((s) => s.fields.map((f) => f.id)))
+    : null;
+  const rendered = new Map(
+    operation.inputFields.map((field) => [field.fieldId, field]),
+  );
+  const writable = new Set(contract.writableFieldIds);
+  // Fields a write assigns, derives or resolves itself are never an input.
+  const owned = new Set<string>([
+    ...(contract.assignedFields ?? []).map((field) => field.fieldId),
+    ...(contract.derivedFields ?? []).map((field) => field.fieldId),
+    ...(contract.resolvedValues ?? []).map((rule) => rule.fieldId),
+    ...(operation.derivedFields ?? []).map((field) => field.fieldId),
+    ...(mode === 'edit'
+      ? [
+          ...(contract.createOnlyFieldIds ?? []),
+          ...(operation.createOnlyFieldIds ?? []),
+        ]
+      : []),
+  ]);
+  const dateTimes = dateTimeBindings(view.projections.surface.payload);
+  const picksRecord = recordPickingFieldIds(view);
+  return formFieldIds(surface).filter((fieldId) => {
+    const field = rendered.get(fieldId);
+    return (
+      field !== undefined &&
+      writable.has(fieldId) &&
+      !owned.has(fieldId) &&
+      !dateTimes.has(fieldId) &&
+      !picksRecord.has(fieldId) &&
+      (placed === null || placed.has(fieldId)) &&
+      !isNeverFilled(fieldId, labelOf(fieldId)) &&
+      isFillableKind(field.kind)
+    );
+  });
+}
+
+/**
+ * Text fields whose value is another record's id, picked from a list on some
+ * form: a file's words are never a record, so they are left out everywhere.
+ */
+function recordPickingFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
+  return new Set(
+    readCompiledSurfaceManifest(view).surfaces.flatMap((surface) =>
+      (surface.form?.references ?? []).map((reference) =>
+        String(reference.field),
+      ),
+    ),
+  );
+}
+
+function fillInputContract(
+  view: RequestRuntimeView,
+  operationId: string,
+): RegisteredOperationInputContract | null {
+  const definition = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === operationId);
+  return definition?.lifecycle === 'active'
+    ? (definition.inputContract ?? null)
+    : null;
+}
+
+/** What the form draws beside a field's box: its one currency, its unit. */
+function countedIn(view: RequestRuntimeView, fieldId: string) {
+  const logical = presentedField(view, fieldId)?.logical;
+  return {
+    // A currency each record names for itself is not known before the save.
+    currency:
+      logical?.logicalType === 'money' && logical.currency?.kind === 'fixed'
+        ? logical.currency.currencyCode
+        : null,
+    unit:
+      logical?.logicalType === 'quantity'
+        ? (logical.unit?.label ?? null)
+        : null,
+  };
+}
+
+/**
+ * Every field and record picker the form draws, fillable or not: a file's
+ * headings are judged by these names. Filling is by `fillableFieldIds` alone.
+ */
+function drawnFormFieldIds(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  mode: FillMode,
+): string[] {
+  const { relationInputs } = readCompiledSurfaceDataBinding(view, surface);
+  const placed = surface.layouts
+    ?.find((l) => l.body.mode === mode)
+    ?.body.sections.flatMap((s) => s.fields.map((f) => f.id));
+  return (
+    placed ?? [
+      ...formFieldIds(surface),
+      ...(relationInputs.status === 'known'
+        ? relationInputs.relationInputs.map((one) => one.relationId)
+        : []),
+    ]
+  );
+}
+
+/** The fields as the reader is told about them: labels, types, options. */
+function describeFillFields(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  operationId: string,
+  labelOf: (fieldId: string) => string,
+  ids: readonly string[],
+): FillField[] {
+  const contract = fillInputContract(view, operationId);
+  const byId = new Map(contract?.fields.map((f) => [f.fieldId, f]));
+  const declared = new Map(
+    (surface.form?.fields ?? []).map((f) => [String(f.fieldId), f]),
+  );
+  const shown = new Map(
+    (surface.fields ?? []).map((f) => [f.fieldId, f as FillShownField]),
+  );
+  return ids.flatMap((fieldId) => {
+    const field = byId.get(fieldId);
+    if (!field || !isFillableKind(field.fieldKind)) return [];
+    const help = (declared.get(fieldId) as { help?: unknown } | undefined)
+      ?.help;
+    return [
+      {
+        fieldId,
+        label: labelOf(fieldId),
+        help: typeof help === 'string' && help.trim() ? help : null,
+        kind: field.fieldKind as FillableFieldKind,
+        maximumLength: field.bounds.maximumLength,
+        precision: field.bounds.precision,
+        scale: field.bounds.scale,
+        ...countedIn(view, fieldId),
+        // The words the form offers; its reader maps them back to the option.
+        options: field.enumOptionIds.map((id) => ({
+          id,
+          label:
+            shown
+              .get(fieldId)
+              ?.options?.find((option) => option.optionId === id)?.label ?? id,
+        })),
+        allowedTexts: field.allowedTexts ?? null,
+      },
+    ];
+  });
+}
+
+interface FillShownField {
+  readonly options?: readonly {
+    readonly optionId: string;
+    readonly label: string;
+  }[];
+}
+
+/** What a pop-up calls each input the person types, by the field it writes. */
+const popupLabel = (popup: CompiledPopup) => (fieldId: string) =>
+  popup.task?.inputs.find((input) => input.inputId === fieldId)?.label ??
+  fieldId;
+
+/**
+ * A pop-up's fillable set: the inputs the person types, never one the button
+ * takes from the record or fixes, on the same terms as a form's fields.
+ */
+export function popupFillableFieldIds(
+  view: RequestRuntimeView,
+  popup: CompiledPopup,
+): string[] {
+  const contract = fillInputContract(view, popup.revision.target.operationId);
+  if (!contract) return [];
+  const writable = new Set(contract.writableFieldIds);
+  const owned = new Set<string>([
+    ...(contract.assignedFields ?? []).map((field) => field.fieldId),
+    ...(contract.derivedFields ?? []).map((field) => field.fieldId),
+    ...(contract.resolvedValues ?? []).map((rule) => rule.fieldId),
+  ]);
+  const dateTimes = dateTimeBindings(view.projections.surface.payload);
+  const kinds = new Map(contract.fields.map((f) => [f.fieldId, f.fieldKind]));
+  const labelOf = popupLabel(popup);
+  const picksRecord = new Set<string>([
+    ...recordPickingFieldIds(view),
+    ...(popup.task?.inputs ?? [])
+      .filter((input) => input.type === 'reference')
+      .map((input) => input.inputId),
+  ]);
+  return popup.revision.inputs
+    .filter(({ source }) => source.kind === 'userEntry')
+    .map(({ binding }) => binding)
+    .filter(
+      (fieldId) =>
+        writable.has(fieldId) &&
+        !owned.has(fieldId) &&
+        !dateTimes.has(fieldId) &&
+        !picksRecord.has(fieldId) &&
+        !isNeverFilled(fieldId, labelOf(fieldId)) &&
+        isFillableKind(kinds.get(fieldId) ?? ''),
+    );
+}
+
+const renderPopupFillButton = (
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  popup: CompiledPopup,
+  recordId: string,
+) =>
+  renderFillButton({
+    surfaceId: surface.surfaceId,
+    operationId: popup.revision.target.operationId,
+    mode: 'popup',
+    recordId,
+    actionId: popup.revision.actionId,
+    fieldIds: popupFillableFieldIds(view, popup),
+  });
+
+/** The button, drawn only where the fill route serves this request. */
+export function renderFillButton(target: {
+  readonly surfaceId: string;
+  readonly operationId: string;
+  readonly mode: FillMode | 'popup';
+  readonly recordId: string | null;
+  readonly actionId?: string;
+  readonly fieldIds: readonly string[];
+}): string {
+  if (!formFillOffered() || target.fieldIds.length === 0) return '';
+  const attributes = [
+    ['data-form-fill', ''],
+    ['data-fill-surface', target.surfaceId],
+    ['data-fill-operation', target.operationId],
+    ['data-fill-mode', target.mode],
+    ['data-fill-record', target.recordId ?? ''],
+    ['data-fill-action', target.actionId ?? ''],
+  ]
+    .map(([name, value]) => ` ${name}="${h(value!)}"`)
+    .join('');
+  return `<div class="form-fill"${attributes} hidden><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png,text/csv,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" multiple hidden data-fill-input aria-label="Files to fill this form from"><span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF, picture or spreadsheet. Nothing is saved until you save it yourself.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><template data-fill-mark-template><button type="button" class="form-fill__mark" data-fill-mark></button><span class="form-fill__source" data-fill-source hidden></span></template></div>`;
+}
+
+/**
+ * Resolves the browser's claim (surface, operation, mode, record, page)
+ * against the pinned release, as this person, in the page's own company.
+ * Every refusal happens here, before any file is read.
+ */
+export const resolveFormFillTarget = async (
+  options: Parameters<FormFillTargetResolver>[0],
+  view: RequestRuntimeView,
+  claim: URLSearchParams,
+  labelsOf: (
+    surface: CompiledSurfaceDefinition,
+    surfaces: readonly CompiledSurfaceDefinition[],
+    mode: FillMode,
+  ) => (fieldId: string) => string,
+): Promise<FormFillTarget> => {
+  const refuse = (): never => {
+    throw new FileReadRefusal(404, FORM_FILL_UNAVAILABLE);
+  };
+  const str = (key: string) => claim.get(key) ?? '';
+  const mode = str('mode');
+  const { surfaces } = readCompiledSurfaceManifest(view);
+  const surface = surfaces.find(
+    (s) => s.surfaceId === str('surface') && s.lifecycle === 'active',
+  );
+  if (!surface || !['create', 'edit', 'popup'].includes(mode)) return refuse();
+  const query = registeredSemanticQueryFromPinnedView(
+    view,
+    surface.dataSourceQueryId,
+  );
+  const popup =
+    mode === 'popup'
+      ? surface.popupActions?.find(
+          ({ revision }) => revision.actionId === str('action'),
+        )
+      : undefined;
+  const operation =
+    mode === 'popup'
+      ? undefined
+      : readCompiledSurfaceDataBinding(view, surface).operations.find(
+          (candidate) =>
+            candidate.operationId === str('operation') &&
+            candidate.intent === (mode === 'edit' ? 'update' : 'create'),
+        );
+  const operationId =
+    popup?.revision.target.operationId ?? operation?.operationId;
+  if (!query || !operationId) return refuse();
+  // The company is the page's, proved through the person's workspace entry;
+  // one the request merely names is never used.
+  let scope: string | null = null;
+  if (query.legalEntityScope) {
+    const search = str('page');
+    const company = await options.company(view, {
+      surfaceId: surface.surfaceId,
+      search: search.length <= 2000 ? search : '',
+    });
+    scope = company?.companyId ?? null;
+    if (scope === null) return refuse();
+  }
+  if (mode !== 'create') {
+    // The record is read as this person, and the change still applies to it.
+    const recordId = str('record');
+    if (!/^[0-9a-f-]{36}$/u.test(recordId)) return refuse();
+    const result = await options.queryGateway
+      .invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: surface.dataSourceQueryId,
+        arguments: {
+          recordId,
+          includeArchived: false,
+          ...(query.legalEntityScope
+            ? { [query.legalEntityScope.operand.parameterId]: scope }
+            : {}),
+        },
+      })
+      .catch(() => null);
+    const record =
+      result?.outcome === 'exact' && result.records.length === 1
+        ? result.records[0]
+        : undefined;
+    if (
+      !record ||
+      (operation &&
+        evaluateRegisteredOperationPrecondition(
+          operation.precondition,
+          record.values,
+        ).outcome !== 'holds')
+    )
+      return refuse();
+    if (popup) {
+      // Offered exactly as the page offers it, conditions included.
+      const { search } = new URL(str('page') || '/', 'http://fill.local');
+      const data = surface.composition
+        ? await loadSurfaceComposition(
+            view,
+            surface,
+            record,
+            `/${search}`,
+            scope,
+            options,
+          ).catch(() => undefined)
+        : undefined;
+      const offered = await availablePopups(
+        view,
+        [popup],
+        record,
+        scope,
+        options.operationGateway,
+        compositionValueResolver(data),
+      );
+      if (offered.length === 0) return refuse();
+    }
+  }
+  const eligible = await options.operationGateway
+    .previewTaskEligibility(view, [operationId], scope)
+    .catch(() => 'ineligible');
+  if (eligible !== 'eligible')
+    throw new FileReadRefusal(
+      403,
+      'You cannot save this form, so it cannot be filled.',
+    );
+  const formMode = mode as FillMode;
+  const labelOf = popup
+    ? popupLabel(popup)
+    : labelsOf(surface, surfaces, formMode);
+  const fields = describeFillFields(
+    view,
+    surface,
+    operationId,
+    labelOf,
+    popup
+      ? popupFillableFieldIds(view, popup)
+      : fillableFieldIds(view, surface, operation!, formMode, labelOf),
+  );
+  const filled = new Set(fields.map((field) => field.fieldId));
+  const drawn = popup
+    ? (popup.task?.inputs ?? []).map((input) => input.inputId)
+    : drawnFormFieldIds(view, surface, formMode);
+  return {
+    formName: popup?.revision.label.text ?? surface.label,
+    fields,
+    others: drawn
+      .filter((fieldId) => !filled.has(fieldId))
+      .map((fieldId) => ({
+        label: labelOf(fieldId),
+        ...countedIn(view, fieldId),
+      })),
+  };
+};

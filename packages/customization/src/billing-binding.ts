@@ -132,6 +132,9 @@ export const BindRatePlanSchema = z.strictObject({
         .min(1)
         .max(32)
         .optional(),
+      /** RATE-CARD-1: a text field of the invoice's lines that takes which
+       * rates a time charge used and why. */
+      wordsField: id.optional(),
     })
     .optional(),
   /** Recorded once before the change is saved; never authored. */

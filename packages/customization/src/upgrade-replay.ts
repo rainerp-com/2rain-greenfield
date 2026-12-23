@@ -636,7 +636,14 @@ function applyRefusal(
       patch.target.kind === 'create'
         ? [patch.target.entity]
         : patch.target.kind === 'bill'
-          ? [patch.target.document]
+          ? [
+              patch.target.document,
+              // HOURS-TO-BILL-1: a retired rate table refuses the replay too.
+              ...(patch.target.lines.kind === 'time' &&
+              'table' in patch.target.lines.rate
+                ? [patch.target.lines.rate.table]
+                : []),
+            ]
           : patch.target.sources.flatMap((src) => [
               src.entity,
               // RATED-SOURCES-1: a retired looked-up table refuses the replay too.
@@ -788,8 +795,26 @@ function applyRefusal(
   // CROSS-RECORD-RULES S1: a guardMove replays by labels; a retired record
   // type or linked type is absent, anything else is a changed contract.
   if (patch.kind === 'guardMove') {
+    const { requires } = patch;
+    // SIGNED-MOVE-1: the slot it waits for is gone or retired, or the
+    // record type is; anything else is a changed contract.
+    if (requires.kind === 'signed') {
+      const live = (target.entities as Member[]).some(
+        (e) => e.entityId === patch.entity && e.lifecycle !== 'retired',
+      );
+      const slot = (target.documentFields as Member[] | undefined)?.some(
+        (field) =>
+          field.fieldId === requires.field && field.lifecycle !== 'retired',
+      );
+      return {
+        code: live && slot ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+        subject: live ? requires.field : patch.entity,
+        expected: { action: patch.action, requires },
+        observed: outcome.message,
+      };
+    }
     const relation = (target.relations as Member[] | undefined)?.find(
-      (r) => r.relationId === patch.requires.link,
+      (r) => r.relationId === requires.link,
     );
     const linked = relation
       ? String((relation.targetEntity as Member).targetId)
@@ -803,8 +828,8 @@ function applyRefusal(
     );
     return {
       code: retired || !relation ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
-      subject: retired ?? patch.requires.link,
-      expected: { action: patch.action, requires: patch.requires },
+      subject: retired ?? requires.link,
+      expected: { action: patch.action, requires },
       observed: outcome.message,
     };
   }

@@ -325,13 +325,27 @@ open-item core's and is engine-neutral, so an issue of a supplied line still com
 nothing billed twice. The plan id itself may stay declared (its plan was added by an earlier release), so
 Generate counts coverage as known only under a plan the live release **binds** to that record type
 (BILLING-MANY-1 fix round 2; before it, a declared plan was enough and the same days were billed twice).
-Rolling back and then binding a **different** plan id on that type therefore refuses Generate
-`billing.coverageUnknown`, naming the old plan, on each record that still holds drafted or issued charges
-under it, and drafts nothing. A record the old plan never billed bills normally. The way out, record by
-record, is to void the invoice that carries the old charges (a draft is issued first, then voided); the
+Since BILLING-FOLLOWUPS-1 the charges of every other plan are read and compared by what they billed (their
+stored occurrence). Generate refuses `billing.coverageUnknown`, naming the old plan and the new, and drafts
+nothing, on each record whose old charges are for work a plan it drafts would bill again: time beside time,
+the same meter, or a fee with the same component ID (the rule `billedTwiceProblem` applies when binding).
+The same holds for a plan id used again for other work. Other old charges, such as a fee whose rule was
+rolled back, leave the record billable; a draft that still carries one takes no new line. But days a plan
+that is gone billed, by time or a recurring fee, are never billed again by a time or recurring-fee charge of
+whatever kind (`periodBilledBefore`; a flat weekly price after a daily one), unless that charge already
+billed some of them while the old one stood, on a line that may since have been withdrawn or voided. The
+days are those an amount is for (`covers`), and Generate, its preview and the charge so far ask one function
+(`refuseChargedBefore`). An old charge for a day the record no longer runs on (its start, end, hand-over or a
+pause changed since), or for another quantity, counts for every day until it is voided: a running total may have
+set it against other days, and that is stored nowhere. So does such a charge of a plan still drafted when an old
+plan's charge stands. A charge also stood beside an old one when one press drafted both plans, which keeps time
+billable beside a fee billed in advance. A record the old plan never billed bills normally. The way out, record by
+record, is to void the invoice that carries the old charges (a draft is issued first, then voided; one whose record
+changed can no longer be sent, so only the earlier rule bound again helps); the
 next Generate bills the record once under the new plan. The same plan id bound again with a version that
 lacks a component it billed refuses the same way (BATCH-251L B1); one that keeps the component id for
-another kind of charge is not recognised until coverage returns the stored plan version (a migration).
+another kind of charge is recognised by the old charge's own occurrence when any drafted plan would bill
+that work or those days again (BILLING-FOLLOWUPS-1).
 The member adds one text field and no table; a planner refusal of it is a
 re-baseline.
 
@@ -512,8 +526,8 @@ owner should know them before slice 1a merges:
 2. **Coverage belongs to a plan id.** Once Generate writes coverage rows, they are keyed by plan id
    (`billing_coverage_lock(company, entity, record, plan.id)`). Several plans may be bound to one type at
    once (BILLING-MANY-1), each with its own coverage. But a plan that is no longer bound to the type,
-   declared or not, leaves its charges behind: every record holding drafted or issued charges under it
-   refuses Generate `billing.coverageUnknown` until they are voided (§5.3).
+   declared or not, leaves its charges behind: a record holding drafted or issued charges under it refuses
+   Generate `billing.coverageUnknown` until they are voided, when another plan would bill the same work (§5.3).
 3. **The generated permission IDs.** Once slice 2b lets staff roles list them, renaming them would
    silently drop those grants.
 4. **Binding bytes enter the price digest.** The plan digest covers its bindings except `drafts.lines`

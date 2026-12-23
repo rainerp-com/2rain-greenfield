@@ -8,6 +8,7 @@ import {
 } from './signature-consent.js';
 import {
   consentWords,
+  DEFAULT_SIGNS_AS,
   draftSignatureSlot,
   findSignatureSlot,
   resolveSignatureSlot,
@@ -85,9 +86,11 @@ import {
 import {
   draftLinkedDocument,
   draftCustomerReceipt,
+  draftSettlement,
   draftSupplierSettlement,
   staffLineReferenceTargets,
   staffReceiptTargets,
+  staffSettlementTargets,
 } from './linked-document-draft.js';
 import {
   distinctStaffReferences,
@@ -198,6 +201,8 @@ export type DraftedRequest =
       readonly guided?: ChangeSetSelectionKind;
       /** AI-NEW-RECORD-1: the form choices behind a `linkedDocument` patch. */
       readonly proposal?: LinkedDocumentProposal;
+      /** CONTRACT-DRAFT-1: what the drafter filled in unasked, to be said. */
+      readonly assumed?: readonly string[];
     }
   | { readonly draft: WorkflowDraft; readonly status: 'workflowDraft' }
   | UnsupportedCustomization
@@ -316,6 +321,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Customer invoice record types a receipt can be linked to; receipts wait in undeposited funds for a bank deposit (changeSet selection customerReceipt; target is the ID):',
           ...targets.customerReceipts.map((choice) =>
             JSON.stringify({ target: choice.target, label: choice.label }),
+          ),
+        ]
+      : []),
+    ...(targets.creditNotes?.length
+      ? [
+          'Bill and invoice record types a credit note can be applied to (changeSet selection creditNote; target is the ID):',
+          ...targets.creditNotes.map((choice) =>
+            JSON.stringify({
+              target: choice.target,
+              label: choice.label,
+              direction: choice.direction,
+            }),
           ),
         ]
       : []),
@@ -439,10 +456,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.guardMoves?.length
       ? [
-          'Move rule targets (guardMove): record type, its actions, its links to record types with stages:',
+          'Move rule targets (guardMove): record type, its actions, its links to record types with stages, its signature slots:',
           ...targets.guardMoves.map(
-            ({ entityId, label, moves, linkedLifecycles }) =>
-              `- ${entityId} — ${label}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}`,
+            ({ entityId, label, moves, linkedLifecycles, signatures }) =>
+              `- ${entityId} — ${label}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -614,8 +631,23 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             JSON.stringify({
               billMapping: lineBillingKey(t),
               description: t.description,
+              ...(t.discounts?.length && {
+                billDiscounts: t.discounts.map((d) => ({
+                  into: d.into,
+                  label: d.intoLabel,
+                  from: d.from,
+                  preselected: d.preselected ?? null,
+                })),
+              }),
             }),
           ),
+        ]
+      : []),
+    // HOURS-TO-BILL-1: the Customize screen's clocked-time button choices.
+    ...(targets.timeBilling?.length
+      ? [
+          'Buttons that bill the time clocked on a record (declareDocumentGeneration with label and time: {mapping, rate, rounding: exact or quarterHourUp, detail: entry, person or total, approvedStates?, describe?, roleId? when roles are listed, taxCode? when taxed}); copy mapping and rate exactly:',
+          ...targets.timeBilling.map((t) => JSON.stringify(t)),
         ]
       : []),
     // RATED-SOURCES-1: the Customize screen's collect button choices.
@@ -728,6 +760,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.approverRoles.map(
             ({ roleKey, label, permissions }) =>
               `- ${roleKey} — ${label}: ${permissions === 'all' ? 'all, except those given by name only' : permissions.join(', ')}`,
+          ),
+        ]
+      : []),
+    ...(targets.approvedMoves?.length
+      ? [
+          'Moves that need an approval now (requireApproval; to change only who approves, repeat the same entity, action and requesterMayDecide):',
+          ...targets.approvedMoves.map(
+            (move) =>
+              `- ${move.entityId} "${move.action}" — ${move.label}: approver ${move.roleKey ?? 'not named (anyone who may approve)'}, requesterMayDecide ${String(move.requesterMayDecide)}`,
           ),
         ]
       : []),
@@ -1124,6 +1165,7 @@ function withGuidedChoices<T>(
     heldMoneyTargets: _held,
     supplierSettlements: _planted,
     customerReceipts: _receipts,
+    creditNotes: _credits,
     recordAdditions: _additions,
     linkedDocuments: _documents,
     ...rest
@@ -1132,6 +1174,7 @@ function withGuidedChoices<T>(
   void _held;
   void _planted;
   void _receipts;
+  void _credits;
   void _additions;
   void _documents;
   const suppliers =
@@ -1142,12 +1185,17 @@ function withGuidedChoices<T>(
     options.definition && options.receiptReadable
       ? customerReceiptChoices(options.definition, options.receiptReadable)
       : [];
+  const credits =
+    options.definition && options.receiptReadable
+      ? creditNoteChoices(options.definition, options.receiptReadable)
+      : [];
   const additions =
     options.definition && options.receiptReadable
       ? recordAdditionChoices(options.definition, options.receiptReadable)
       : [];
   const withSuppliers = {
     ...rest,
+    ...(credits.length ? { creditNotes: credits } : {}),
     ...(suppliers.length ? { supplierSettlements: suppliers } : {}),
     ...(invoices.length ? { customerReceipts: invoices } : {}),
     ...(additions.length ? { recordAdditions: additions } : {}),
@@ -1168,6 +1216,28 @@ function withGuidedChoices<T>(
         ...(heldTargets.length ? { heldMoneyTargets: heldTargets } : {}),
       }
     : withSuppliers;
+}
+
+/**
+ * OWNER-PURCHASE-2: the bill and invoice types the Customize credit form
+ * offers (staffSettlementTargets), over the same readable list.
+ */
+function creditNoteChoices(
+  definition: Readonly<Record<string, unknown>>,
+  readable: readonly StaffLineReference[],
+) {
+  return staffSettlementTargets(
+    canonicalAuthoredProjection(catalogDefinition(definition)),
+    readable,
+  ).flatMap(({ target, label, direction, recognized }) => {
+    if (recognized) return [];
+    const shown = label
+      .replace(/[\p{Cc}\p{Cf}]/gu, '')
+      .normalize('NFC')
+      .replace(/\s+/gu, ' ')
+      .trim();
+    return shown ? [{ target, label: shown, direction }] : [];
+  });
 }
 
 /**
@@ -1408,6 +1478,11 @@ export function kindChoiceSystemPrompt(
     ...(targets.customerReceipts?.length
       ? [
           'Customer receipts deposited to the bank later, and their application to invoices, are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
+        ]
+      : []),
+    ...(targets.creditNotes?.length
+      ? [
+          'Credit notes from a supplier or to a customer, and their application to bills or invoices, are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
         ]
       : []),
     ...(targets.recordAdditions?.length
@@ -1818,6 +1893,32 @@ function guardMoveMember(
 ): unknown {
   const target = targets.guardMoves?.find((t) => t.entityId === req.entity);
   const move = target?.moves.find((m) => m.operationId === req.action);
+  const message =
+    typeof req.message === 'string' && req.message.trim()
+      ? { message: req.message.trim() }
+      : {};
+  if (req.signature !== undefined) {
+    const signature = target?.signatures?.find(
+      (s) => s.field === req.signature,
+    );
+    if (
+      !target ||
+      !move ||
+      !signature ||
+      req.link !== undefined ||
+      req.states !== undefined
+    )
+      throw new Error(
+        'Choose a listed record type, one of its listed actions and one of its listed signature slots, with no link or stages.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: { kind: 'signed', field: signature.field },
+      ...message,
+    };
+  }
   const link = target?.linkedLifecycles.find((l) => l.link === req.link);
   const states = Array.isArray(req.states) ? req.states.map(String) : [];
   const labels = states.map(
@@ -1832,9 +1933,7 @@ function guardMoveMember(
     entity: target.entityId,
     action: move.label,
     requires: { kind: 'linkedIn', link: link.link, states: labels },
-    ...(typeof req.message === 'string' && req.message.trim()
-      ? { message: req.message.trim() }
-      : {}),
+    ...message,
   };
 }
 
@@ -2287,6 +2386,25 @@ function signatureChoice(req: Record<string, unknown>) {
   };
 }
 
+/** What a draft holds that nobody asked for, in words for the person. */
+function assumedWords(input: unknown): readonly string[] {
+  const patches = (input as { patches?: unknown } | null)?.patches;
+  const members: unknown[] =
+    kindOf(input) === 'changeSet' && Array.isArray(patches) ? patches : [input];
+  return members.some((member) => {
+    const req = member as Record<string, unknown> | null;
+    return (
+      kindOf(member) === 'addDocumentField' &&
+      req?.type === 'signature' &&
+      req.capacityLabel === undefined
+    );
+  })
+    ? [
+        `You did not say what the signer signs as, so the draft says “${DEFAULT_SIGNS_AS}”, which fits a person who signs for a company. For a private person, ask again and give the words, such as “Customer”.`,
+      ]
+    : [];
+}
+
 /** The consent IDs this turn's selections need a stored maximum for. */
 function wantedConsentIds(
   input: unknown,
@@ -2578,7 +2696,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use exactly kind, target, label, prefix and applicationLabel with the number prefix in capitals.',
+        'selection: use exactly kind, target, label, prefix, applicationLabel and optionally goesTo, with the number prefix in capitals.',
       );
     // The same builder as the Customize receipt form (draftSettlement for a
     // receivable target), so the reviewed change is the form's change.
@@ -2595,6 +2713,43 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
     return parsed.status === 'parsed'
       ? { status: 'parsed', patch: parsed.patch, guided: 'customerReceipt' }
       : invalid('selection: the customer receipt does not parse.');
+  },
+  creditNote(selection, context, invalid) {
+    if (!context.definition || !context.receiptReadable)
+      return invalid(
+        'selection: no credit note can be set up here; draft another change or report unsupported.',
+      );
+    const offered = offeredChangeSetSelections({
+      creditNotes: creditNoteChoices(
+        context.definition,
+        context.receiptReadable,
+      ),
+    }).creditNote;
+    if (!offered || !offered.some((id) => id === selection.target))
+      return invalid(
+        'selection: target is not a bill or invoice type you can use; choose a listed one.',
+      );
+    const request = CHANGE_SET_SELECTIONS.creditNote
+      .input(offered)
+      .safeParse(selection);
+    if (!request.success)
+      return invalid(
+        'selection: use exactly kind, target, label, prefix, applicationLabel and creditRole with the number prefix in capitals.',
+      );
+    // The Customize credit form's own builder, so approval replays it.
+    const change = draftSettlement(
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
+      request.data.label,
+      request.data,
+    );
+    if (!change)
+      return invalid(
+        'selection: use two different names of at most 80 characters and expense or other_expense for a payable document, revenue or discounts_given for a receivable one.',
+      );
+    const parsed = parseCustomizationPatch(change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'creditNote' }
+      : invalid('selection: the credit note does not parse.');
   },
   recordAdditions(selection, context, invalid) {
     if (!context.definition || !context.receiptReadable)
@@ -2779,6 +2934,7 @@ function readToolInput(
   if (parsed.status === 'unsupported') return parsed;
   if (parsed.status === 'invalid')
     return { issues: parsed.issues, status: 'invalid' };
+  const assumed = assumedWords(input);
   return (
     checkCreateTimeLinks(
       parsed.patch,
@@ -2794,6 +2950,7 @@ function readToolInput(
     ) ?? {
       patch: parsed.patch,
       status: 'parsed',
+      ...(assumed.length ? { assumed } : {}),
     }
   );
 }
