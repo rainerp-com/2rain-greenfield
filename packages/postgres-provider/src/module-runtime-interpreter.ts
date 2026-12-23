@@ -1,3 +1,4 @@
+import { standingAuthorityOf } from '@north-star/runtime';
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
   linkedMoveBypassesRule,
@@ -8775,6 +8776,18 @@ function acceptedCommand(
     operationId: classified('INTERNAL', request.definition.operationId),
     requestKind: classified('INTERNAL', requestKind),
   });
+  // SCHED-3A: with nobody present the audit row names the company written to,
+  // so the database can hold it to the authority's own (0245). The owner is
+  // the record's: stored and locked, or the one a create is bound to.
+  const owner =
+    preparation.input.editCompany ?? preparation.input.systemInput?.value;
+  const decidedOn: EvidenceMetadataInput =
+    owner && standingAuthorityOf(request.context)
+      ? Object.freeze({
+          ...metadata,
+          legalEntityId: classified('INTERNAL', owner),
+        })
+      : metadata;
   return Object.freeze({
     actionId: request.definition.operationId,
     causationId,
@@ -8809,7 +8822,7 @@ function acceptedCommand(
       decision: 'ALLOW',
       evaluatorVersion: 'northstar.semantic-gateway-policy-evaluator/v1',
       policyVersion: request.policyVersion,
-      relevantInputs: metadata,
+      relevantInputs: decidedOn,
       schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
     }),
     releaseContentHash: request.view.release.contentHash,

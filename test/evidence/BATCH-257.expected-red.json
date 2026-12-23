@@ -70,6 +70,42 @@
           "expected": "a lot without a quantity was taken as 1"
         }
       ]
+    },
+    {
+      "name": "batch-257-send-recorded-by-a-robot",
+      "file": "db/migrations/0245_standing_authority.sql",
+      "claim": "Wider grant: A robot never stands as the person who took back a recorded send. The test must see the column when nobody added it to the list.",
+      "original": "    ('open_item_sends', '{recorded_by}'), ('open_item_send_withdrawals', '{recorded_by}'),\n",
+      "replacement": "    ('open_item_sends', '{recorded_by}'),\n",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:a robot is refused in every column that records a person or their yes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a robot is refused in every column that records a person or their yes",
+          "expected": "a new person column must refuse a robot"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-tracking-yes-by-a-robot",
+      "file": "db/migrations/0245_standing_authority.sql",
+      "claim": "Wider grant: A robot never stands as the owner who gave the one-way yes to lots and serial numbers. The test must see the column when nobody added it to the list.",
+      "original": ", ('open_item_send_withdrawals', '{recorded_by}'),\n    ('stock_tracking_switches', '{principal_id}')\n",
+      "replacement": ", ('open_item_send_withdrawals', '{recorded_by}')\n",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:a robot is refused in every column that records a person or their yes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a robot is refused in every column that records a person or their yes",
+          "expected": "a new person column must refuse a robot"
+        }
+      ]
     }
   ]
 }

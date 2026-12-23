@@ -89,7 +89,10 @@ import {
   type PredicateKernelReceipt,
 } from '@north-star/canonical-model';
 
-import type { TrustedRequestContext } from './request-context.js';
+import {
+  standingAuthorityOf,
+  type TrustedRequestContext,
+} from './request-context.js';
 import {
   LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
@@ -1140,6 +1143,10 @@ export class SemanticOperationMediationAuthority {
     reviewed?: typeof reviewedGrant,
   ): string {
     assertRequestRuntimeView(view);
+    // SCHED-3A (BILL-RUN read, change 13): this token is a person's yes, signed
+    // with the process's own key. With nobody present there is none to sign.
+    if (standingAuthorityOf(trustedContextForRequestRuntimeView(view)))
+      throw new SemanticOperationConfirmationRequiredError(operationId);
     const definition = readPinnedOperationCatalog(view).find(
       (operation) => operation.operationId === operationId,
     );

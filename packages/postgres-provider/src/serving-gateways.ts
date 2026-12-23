@@ -79,6 +79,7 @@ import { monotonicMilliseconds } from '@north-star/observability';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import {
   agentDelegationOf,
+  standingAuthorityOf,
   type TrustedRequestContext,
 } from '@north-star/runtime';
 import {
@@ -1067,6 +1068,30 @@ function humanActorIssuer(): TrustedActorEnvelopeIssuer {
           initiatingHumanId: agent.humanId,
           subject: null,
         };
+      // SCHED-3A: scheduled work is recorded as what carried it out (a robot is
+      // AUTOMATION, never HUMAN), acting for the authority's holder, with no
+      // approving person. SQL re-checks all of it (0245 standing guard).
+      const standing = standingAuthorityOf(context);
+      if (standing) {
+        const executor = {
+          kind: standing.executor === 'robot' ? 'AUTOMATION' : 'AGENT',
+          principalId: context.principalId,
+        } as const;
+        return {
+          approvingHumanId: null,
+          delegation: {
+            delegationId: standing.authorityId,
+            delegatingPrincipal: {
+              kind: 'HUMAN',
+              principalId: standing.holderId,
+            },
+            delegatedTo: executor,
+          },
+          executionPrincipal: executor,
+          initiatingHumanId: standing.holderId,
+          subject: null,
+        };
+      }
       return {
         approvingHumanId: null,
         delegation: null,
