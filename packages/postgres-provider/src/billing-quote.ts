@@ -31,6 +31,7 @@ import {
   readsBeyondRecord,
   runtimeBillingRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
+import type { PausesOfUse } from '../../customization/src/pause-words.js';
 import type { BilledUse } from '../../canonical-model/src/billed-period.js';
 import { isPlainRoleSource } from '../../canonical-model/src/engine-role-source.js';
 import { readEngineRoles } from './engine-role-reader.js';
@@ -223,6 +224,7 @@ export type BillingServiceReview =
       readonly evidence: BillingQuoteEvidence;
       readonly use: ReviewSide['use'];
       readonly period: ReviewSide['period'];
+      readonly notCharged: ReviewSide['notCharged'];
       readonly owed: OwedThrough | undefined;
       readonly source: {
         readonly entityId: string;
@@ -609,6 +611,7 @@ async function reviewService(
         evidence,
         use: side.use,
         period: side.period,
+        notCharged: side.notCharged,
         owed: side.owed,
         source: {
           entityId: row.entityId,
@@ -726,6 +729,9 @@ export interface ReviewSide {
   use?: BillingUseFence;
   /** BOOKING-EDGES-1 (N5): when it was really out, for the words only. */
   period?: BilledUse;
+  /** PAUSE-RENT-1: the time of that use that is not charged, for the words
+   * only; absent when there is none. */
+  notCharged?: PausesOfUse;
   /** What a due review owed through earlier instants. */
   owed?: OwedThrough | undefined;
 }
@@ -999,9 +1005,16 @@ async function readServiceUseArrearsCycle(
     side,
   );
   // Read after the review accepted the use, so it holds one engagement.
-  const legs = snapshot.engagements
-    .filter((e) => e.subjectId === source.subjectId)
-    .flatMap((e) => e.legs);
+  const engaged = snapshot.engagements.filter(
+    (e) => e.subjectId === source.subjectId && e.legs.length,
+  );
+  const legs = engaged.flatMap((e) => e.legs);
+  const notCharged = {
+    pauses: engaged.flatMap((e) => e.pauses),
+    takenBack: engaged.flatMap((e) => e.pausesTakenBack ?? []),
+  };
+  if (notCharged.pauses.length || notCharged.takenBack.length)
+    side.notCharged = notCharged;
   if (legs.length)
     side.period = {
       start: legs.map((leg) => leg.start).reduce((a, b) => (a < b ? a : b)),

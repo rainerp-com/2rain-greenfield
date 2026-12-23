@@ -26,6 +26,7 @@ import {
 import {
   agreedStartToKeep,
   chargeSetOf,
+  type BillingChargeSet,
   countedFromOtherStart,
   chargeDigest,
   chargedBefore,
@@ -43,6 +44,7 @@ import {
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
 import {
+  coverSpans,
   runDays,
   type BillingCover,
 } from '../../canonical-model/src/billing-cover.js';
@@ -103,6 +105,7 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
+import { pausedChargeWords } from '../../customization/src/pause-words.js';
 import { earlyChargeWords } from '../../customization/src/early-start-words.js';
 import {
   nextDueWords,
@@ -110,6 +113,7 @@ import {
   timeChargeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
+import { quoteBillingCycle } from '../../domain/src/billing/quote.js';
 import { serviceUseFence, serviceUseSameThings } from './service-use-fence.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -1038,6 +1042,11 @@ export async function reviewChargeBinding(
             plan,
             due.quote,
             earlyHandOver(reviewed.evidence),
+            notChargedOn(
+              { reviewed, set, coverage, current, stored: stored.lines },
+              plan,
+              due.quote,
+            ),
             together
               ? []
               : liveCoverage(coverage, current).live.filter(
@@ -1102,18 +1111,26 @@ function chargeReasons(
     })[];
   },
   early: ReturnType<typeof earlyHandOver>,
+  /** PAUSE-RENT-1: by line, the time of it that is not charged, in words. */
+  paused: ReadonlyMap<string, string>,
   planned: readonly BillingCoverageLine[],
 ): ReadonlyMap<string, string> {
   const reasons = new Map<string, string>();
   const said =
     early && earlyChargeWords(early, plan.bindings!.agreedInterval!.zone);
-  if ((planPriceUnits(plan)?.length ?? 0) < 2 && !said) return reasons;
+  if ((planPriceUnits(plan)?.length ?? 0) < 2 && !said && !paused.size)
+    return reasons;
   const windows = quote.timeWindows ?? [];
   const time = new Set(
     plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
   );
   for (const line of quote.lines) {
-    const lead = said && time.has(line.componentId) ? said : '';
+    const lead = [
+      said && time.has(line.componentId) ? said : '',
+      paused.get(reasonKey(line)) ?? '',
+    ]
+      .filter(Boolean)
+      .join(' ');
     const words = timeChargeWords(
       plan,
       windows.filter(
@@ -1139,6 +1156,105 @@ function chargeReasons(
     if (words) reasons.set(reasonKey(line), words);
   }
   return reasons;
+}
+/**
+ * PAUSE-RENT-1: what each drafted time line says of time that is not charged,
+ * from the facts the review was rated on. A line that settles a pause entered
+ * after an earlier bill says that too; whether it does is asked of the
+ * calculation, never guessed. Empty for a use without a pause.
+ */
+function notChargedOn(
+  {
+    reviewed,
+    set,
+    coverage,
+    current,
+    stored,
+  }: {
+    readonly reviewed: Extract<
+      Awaited<ReturnType<typeof billingServiceReview>>,
+      { readonly kind: 'review' }
+    >;
+    readonly set: BillingChargeSet;
+    readonly coverage: BillingCoverage;
+    readonly current: BillingSourceFence;
+    readonly stored: StoredCoverage['lines'];
+  },
+  plan: ChargePlan,
+  quote: Pick<ReturnType<typeof quoteBillingCycle>, 'lines' | 'inputs'>,
+): ReadonlyMap<string, string> {
+  const words = new Map<string, string>();
+  const { notCharged, evidence, owed } = reviewed;
+  if (!notCharged || set.status !== 'draft') return words;
+  const time = new Set(
+    plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
+  );
+  const suppliedAt = new Map(stored.map((line) => [line.lineId, line]));
+  const { live } = liveCoverage(coverage, current);
+  let unpaused: ReturnType<typeof quoteWithoutPauses> | undefined;
+  for (const line of set.lines) {
+    if (!time.has(line.componentId)) continue;
+    const start = Date.parse(line.periodStart);
+    const prior = live.filter(
+      (one) =>
+        one.componentId === line.componentId &&
+        one.occurrence === line.occurrence,
+    );
+    const due = owed?.(line.componentId, line.occurrence, start) ?? null;
+    unpaused ??= quoteWithoutPauses(plan, evidence, quote);
+    const said = pausedChargeWords(
+      notCharged,
+      {
+        spans: line.covers?.length
+          ? coverSpans(line)
+          : [[start, Date.parse(line.periodEnd)]],
+        earlier: prior.flatMap((one) => {
+          const kept = suppliedAt.get(one.lineId);
+          return kept
+            ? [{ spans: coverSpans(one), suppliedAt: iso(kept.suppliedAt)! }]
+            : [];
+        }),
+        corrects:
+          due !== null &&
+          due !== prior.reduce((sum, one) => sum + BigInt(one.cents), 0n),
+        samePrice: unpaused.get(reasonKey(line)) === true,
+      },
+      plan.bindings!.agreedInterval!.zone,
+    );
+    if (said) words.set(reasonKey(line), said);
+  }
+  return words;
+}
+/** By line, whether its time costs the same with the pauses counted as use. */
+function quoteWithoutPauses(
+  plan: ChargePlan,
+  evidence: BillingQuoteEvidence,
+  quote: Parameters<typeof notChargedOn>[2],
+): ReadonlyMap<string, boolean> {
+  const { coverageThrough, owed: _reached, ...rest } = quote.inputs.evidence;
+  void _reached;
+  if (coverageThrough === undefined) return new Map();
+  try {
+    const { lines } = quoteBillingCycle(
+      quote.inputs.plan,
+      { ...rest, asOf: evidence.asOf, pauses: [] },
+      coverageThrough,
+      false,
+    );
+    return new Map(
+      quote.lines.map((line) => [
+        reasonKey(line),
+        lines.some(
+          (other) =>
+            reasonKey(other) === reasonKey(line) &&
+            other.entitlementCents === line.entitlementCents,
+        ),
+      ]),
+    );
+  } catch {
+    // Not an answer about this record: then nothing is said about the price.
+    return new Map();
+  }
 }
 /** INVOICE-WORDS-1: the withdrawn line of the same charge and period. */
 const replacedCharge = (

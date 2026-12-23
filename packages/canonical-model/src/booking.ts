@@ -25,6 +25,7 @@ import {
   type EngineFactDeclaration,
 } from './engine-facts.js';
 import {
+  PauseReason,
   registerServiceUseProvider,
   SERVICE_USE_SNAPSHOT_VERSION,
   type ServiceUseProvider,
@@ -1222,6 +1223,8 @@ const ownerUsage = z.object({
       effectiveEnd: z.string().nullable(),
       quantity: z.string().nullable(),
       unit: z.string().nullable(),
+      recordedAt: z.string().optional(),
+      reason: z.string().nullish(),
     }),
   ),
 });
@@ -1235,7 +1238,21 @@ export function bookingServiceUse(value: unknown): ServiceUseSnapshot {
     usage.evidence.filter(
       (r) => r.bookingId === bookingId && !r.voided && r.kind === kind,
     );
-  const span = (r: (typeof usage.evidence)[number]) => ({
+  type Fact = (typeof usage.evidence)[number];
+  const recorded = (r: Fact) =>
+    r.recordedAt === undefined
+      ? {}
+      : { recordedAt: effectiveInstant(r.recordedAt) };
+  const takenBack = (bookingId: string) =>
+    usage.evidence.flatMap((r) =>
+      r.bookingId === bookingId &&
+      r.kind === 'pause' &&
+      r.voided &&
+      r.recordedAt !== undefined
+        ? [{ ...span(r), recordedAt: effectiveInstant(r.recordedAt) }]
+        : [],
+    );
+  const span = (r: Fact) => ({
     id: r.id,
     revision: String(r.revision),
     start: effectiveInstant(r.effectiveStart),
@@ -1261,7 +1278,14 @@ export function bookingServiceUse(value: unknown): ServiceUseSnapshot {
         quantity: r.quantity,
         unit: r.unit,
       })),
-      pauses: facts(b.bookingId, 'pause').map(span),
+      pauses: facts(b.bookingId, 'pause').map((r) => ({
+        ...span(r),
+        ...recorded(r),
+        ...(r.reason && { reason: PauseReason.parse(r.reason) }),
+      })),
+      ...(takenBack(b.bookingId).length && {
+        pausesTakenBack: takenBack(b.bookingId),
+      }),
     })),
   };
 }
