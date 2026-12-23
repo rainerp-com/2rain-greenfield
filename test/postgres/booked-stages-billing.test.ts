@@ -662,7 +662,12 @@ test(
                   toStateId: id(`state.${visit}_filed`),
                 },
               };
-              operation.payload.operations.push(file);
+              // In this form's own design Cancelled is the end.
+              if (
+                reason === undefined &&
+                ['contracted', 'cancelled'].includes(from)
+              )
+                operation.payload.operations.push(file);
               return moveUnbilledWarning(
                 {
                   ...view,
