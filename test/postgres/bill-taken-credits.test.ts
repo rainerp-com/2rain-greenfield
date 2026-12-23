@@ -365,6 +365,57 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
     );
 
     await t.test(
+      'INVOICE-WORDS-1: words on a line taken off because its goods came back are quoted once, as gone',
+      async () => {
+        const gone = (words: string) =>
+          `Words typed on the draft went with the lines that were taken off it: “${words}”.`;
+        const typed = (notes: readonly string[]) =>
+          notes.filter((note) => /Words typed/u.test(note));
+        const correct = async (documentId: string, item: string) => {
+          const [line] = await billLines(documentId);
+          await invoke(`${BILL}_lines_update`, {
+            recordId: line!.id,
+            expectedRevision: line!.revision,
+            patch: { [`${NS}field.${BILL}_lines_item`]: item },
+          });
+        };
+        // The press is refused for an older bill, and takes the line off.
+        const sold = await billedSeven('Order 10b');
+        await partBack(sold.id, sold.slip, '2');
+        const all = await credit(sold.bill, sold.billLine, '35', '2');
+        await confirm(issueCredit, all);
+        const slip = await take(sold, '3');
+        const draft = await press(sold.id);
+        await correct(draft.documentId!, 'Kits for the yard');
+        await partBack(sold.id, slip, '1');
+        await partBack(sold.id, sold.slip, '1');
+        const refused = await press(sold.id);
+        assert.equal(refused.drafted, 0);
+        assert.deepEqual(typed(refused.notes), [gone('Kits for the yard')]);
+        await voided(CREDIT, all);
+        await voided(BILL, sold.bill);
+        const again = await press(sold.id);
+        assert.deepEqual((await shown(again.documentId!)).toSorted(), [
+          ['2 EA · Order 10b/2', '10.00'],
+          ['4 EA · Order 10b/1', '20.00'],
+        ]);
+        assert.deepEqual(typed(again.notes), [], 'they are quoted twice');
+
+        // All of it comes back: nothing is drafted in its place.
+        const other = await order('Order 10c', [
+          { quantity: '7', price: '10', total: '70', perSlip: '7' },
+        ]);
+        const sent = await ship(other.id);
+        const { documentId } = await press(other.id);
+        await correct(documentId!, 'Kits for the hall');
+        await partBack(other.id, sent, '7');
+        const back = await press(other.id);
+        assert.deepEqual([back.drafted, back.withdrawn], [0, 1]);
+        assert.deepEqual(typed(back.notes), [gone('Kits for the hall')]);
+      },
+    );
+
+    await t.test(
       'a credit beside an older bill whose goods came back is voided',
       async () => {
         // Bill A for 7 and bill B for 3 stand before anything is credited.

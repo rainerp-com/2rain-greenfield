@@ -508,6 +508,23 @@
           "expected": "unique"
         }
       ]
+    },
+    {
+      "name": "invoice-words-taken-off-said-truly",
+      "claim": "Words that went with a line only taken off are quoted as gone, never said to be drafted anew.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      .filter((lineId) => !drafted.has(lineId))\n",
+      "replacement": "      .filter((lineId) => drafted.has(lineId) && !carried.has(lineId))\n",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "INVOICE-WORDS-1: words on a line taken off because its goods came back are quoted once, as gone",
+          "expected": "Kits for the yard"
+        }
+      ]
     }
   ]
 }
