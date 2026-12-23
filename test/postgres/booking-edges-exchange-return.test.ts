@@ -115,15 +115,15 @@ function changes(): Patch[] {
   type(
     'Rents',
     RENT,
-    ['Agreed', 'On hire', 'Checking', 'Washing', 'Closed'],
+    ['Agreed', 'On hire', 'Checking', 'Washing', 'Signed', 'Closed'],
     [
       ['Start', 'Agreed', 'On hire'],
       ['End', 'On hire', 'Checking'],
       ['Close', 'Checking', 'Closed'],
       ['Wash', 'On hire', 'Washing'],
       ['Finish', 'Washing', 'Closed'],
-      ['Sign off', 'On hire', 'Checking'],
-      ['Settle', 'Checking', 'Closed'],
+      ['Sign off', 'On hire', 'Signed'],
+      ['Settle', 'Signed', 'Closed'],
     ],
   );
   const link = (from: string, label: string, to: string) => ({
