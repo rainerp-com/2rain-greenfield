@@ -41,6 +41,11 @@
           "file": "test/postgres/stock-issue-cost-object.test.ts",
           "name": "parts and other cost on one record add up to its cost",
           "expected": "parts and other cost did not partition"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "FREIGHT-COST-1: a later cost of the goods taken counts on the record they were taken for",
+          "expected": "the later cost did not reach the record"
         }
       ]
     },
