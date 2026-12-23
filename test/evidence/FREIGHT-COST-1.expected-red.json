@@ -212,8 +212,8 @@
       "name": "late-cost-books-lock",
       "claim": "A void and an added cost of one bill wait for each other.",
       "file": "db/migrations/0248_stock_cost_additions.sql",
-      "original": "  PERFORM FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c) FOR NO KEY UPDATE; END $$;",
-      "replacement": "  PERFORM FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c); END $$;",
+      "original": "PERFORM FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c) FOR NO KEY UPDATE;",
+      "replacement": "PERFORM FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);",
       "test": {
         "files": ["test/postgres/stock-cost-races.test.ts"]
       },
