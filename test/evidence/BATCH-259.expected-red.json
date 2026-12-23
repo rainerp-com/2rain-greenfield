@@ -19,6 +19,42 @@
           "expected": "the cost titled the groups"
         }
       ]
+    },
+    {
+      "name": "batch-259-run-is-told-costs",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "Wider read: a refusal to a run names its company only when the owner holds that read and the run was given it. Without that, work with nobody present reads what every item costs with the right to read items alone.",
+      "original": "          ...(allowed ? {} : heldIn(held ? [company] : [])),",
+      "replacement": "          ...(allowed ? {} : heldIn([company])),",
+      "test": {
+        "files": ["test/postgres/daily-step-run.test.ts"],
+        "namePattern": "^(?:the daily run works through the application’s own gateways, in its company, once per record|a record of no company is read as its holder may, and never written)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step-run.test.ts",
+          "name": "a record of no company is read as its holder may, and never written",
+          "expected": "the item with its cost"
+        }
+      ]
+    },
+    {
+      "name": "batch-259-unreachable-is-refused",
+      "file": "packages/runtime/src/operation-fault.ts",
+      "claim": "Work left undone: a database that cannot be found or reached judged nothing. Called a refusal, every record of that evening ends as failed at once and is not tried again.",
+      "original": "ECONN[A-Z]+|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|ENOTFOUND|EPIPE",
+      "replacement": "ECONN[A-Z]+|EPIPE",
+      "test": {
+        "files": ["test/unit/daily-work.test.ts"],
+        "namePattern": "^a fault of the machinery is tried again; a refusal is said in words, without the record’s text$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/daily-work.test.ts",
+          "name": "a fault of the machinery is tried again; a refusal is said in words, without the record’s text",
+          "expected": "EHOSTUNREACH"
+        }
+      ]
     }
   ]
 }
