@@ -457,7 +457,7 @@ test(
             const open = () =>
               pool.query(
                 `INSERT INTO north_star_internal.staff_workflow_decision_openings(tenant_id,environment_id,ruling)
-                 VALUES($1,$2,'test ruling')`,
+                 VALUES($1,$2,'test ruling') ON CONFLICT DO NOTHING`,
                 [tenantId, environmentId],
               );
 
