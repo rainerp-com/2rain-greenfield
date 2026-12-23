@@ -1,4 +1,4 @@
-// postgres-suite: postgres-263 (estimate 120 s)
+// postgres-suite: postgres-259 (estimate 120 s)
 /**
  * PART-FOR-JOB-1 on PostgreSQL: what the pages say was ordered, came and is
  * held for a record, what a new order for it starts with, and what an order's
@@ -20,10 +20,10 @@ import {
   FOR_JOB,
   JOB,
   ORDER,
-  partForRecordWorld,
   relation,
   withOrderingFor,
-} from '../helpers/part-for-record-world.js';
+} from '../helpers/part-for-record-designs.js';
+import { partForRecordWorld } from '../helpers/part-for-record-world.js';
 import { withReadSnapshot } from '../../packages/postgres-provider/src/request-context.js';
 import { orderedForRead } from '../../packages/postgres-provider/src/ordered-for-read.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';

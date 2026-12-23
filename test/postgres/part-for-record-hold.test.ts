@@ -1,4 +1,4 @@
-// postgres-suite: postgres-262 (estimate 200 s)
+// postgres-suite: postgres-258 (estimate 200 s)
 /**
  * PART-FOR-JOB-1 on PostgreSQL: a part ordered for a record's line is held for
  * that line when its receipt is confirmed, never more than the line still
@@ -15,9 +15,9 @@ import {
 import {
   entity,
   JOB,
-  partForRecordWorld,
   withOrderingFor,
-} from '../helpers/part-for-record-world.js';
+} from '../helpers/part-for-record-designs.js';
+import { partForRecordWorld } from '../helpers/part-for-record-world.js';
 
 const refusal = async (work: Promise<unknown>) => {
   try {

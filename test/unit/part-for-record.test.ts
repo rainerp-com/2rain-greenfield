@@ -45,7 +45,7 @@ import {
   relation,
   withoutOrderingFor,
   type Json,
-} from '../helpers/part-for-record-world.js';
+} from '../helpers/part-for-record-designs.js';
 
 const base = withoutOrderingFor();
 const boxes = {

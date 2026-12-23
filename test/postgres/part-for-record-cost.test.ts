@@ -1,4 +1,4 @@
-// postgres-suite: postgres-264 (estimate 130 s)
+// postgres-suite: postgres-260 (estimate 130 s)
 /**
  * PART-FOR-JOB-1 on PostgreSQL: the cost of what is bought for a record
  * reaches it once. By hand:
@@ -33,11 +33,11 @@ import {
   JOB,
   ns,
   ORDER,
-  partForRecordWorld,
   relation,
   withOrderingFor,
   type Json,
-} from '../helpers/part-for-record-world.js';
+} from '../helpers/part-for-record-designs.js';
+import { partForRecordWorld } from '../helpers/part-for-record-world.js';
 
 const BILL = 'custom_supplier_bill';
 const OUTSIDE = 'custom_outside_bill';
