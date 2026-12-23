@@ -261,3 +261,8 @@ Since f5dab30ea only its record, the shard lists and test files changed, no prog
 
 ## BATCH 261, point 6 (goes with points 1 to 5)
 The control `invoice-words-corrected-is-not-touched` (run 51383232355) also "failed for a different reason than the one declared", in "INVOICE-WORDS-1: another quantity and the next period in one press: the list quotes the words that went". It may belong to the same change of titles and texts as `bc9-list-writes-over-a-person`. Read the log, correct the declaration to the message the mutation really gives, or the test if the message is a crash. About 56 controls of that run are still waiting: look once more before your push.
+
+## BATCH 262: safety checks, run 51417965134 at 0d17e0e20 (205 controls), and PR 362's full run
+1. `batch-262-stays-of-no-family` is red for the right reason, but its text is out of date since your last cure: the test now asks a booking step first. Expect exactly `“stillHeld”, promised of a move step, on a booking step`.
+2. The full run of PR 362 is red in three files that 261 is curing (`price-difference-account`, `standing-authority`, `owner-clicks-merge-customer`): do not cure them twice, merge 261's `code final`.
+Collect: do NOT push for one control. Wait until both runs have ended, correct all of it with 261's merge and your record in ONE push (every push restarts the full run).
