@@ -33,9 +33,13 @@ import {
 } from '../../packages/customization/src/unused-time-draft.js';
 import { slotPauseTargets } from '../../packages/customization/src/booking-slot-pause.js';
 import { slotStopTargets } from '../../packages/customization/src/booking-slot-stop.js';
-import { AHEAD_PLAN, aheadPlan } from '../helpers/credit-ahead-plan.js';
-import { AHEAD, BRINGS_INVOICE } from '../helpers/credit-ahead-world.js';
-import { composeHires } from '../helpers/rate-hires.js';
+import {
+  AHEAD,
+  AHEAD_PLAN,
+  aheadPlan,
+  BRINGS_INVOICE,
+} from '../helpers/credit-ahead-plan.js';
+import { composeHires } from '../helpers/hire-design.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app:';

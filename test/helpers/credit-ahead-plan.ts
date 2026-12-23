@@ -5,6 +5,7 @@
  */
 import { SERVICE_USE_PROTOCOL } from '../../packages/canonical-model/src/service-evidence.js';
 import type { AuthoredBillingPlan } from '../../packages/canonical-model/src/billing.js';
+import type { HireRule } from './hire-design.js';
 
 export const AHEAD_PLAN = 'Ahead rates';
 export const AHEAD_RATES = {
@@ -97,3 +98,23 @@ export function aheadPlan({
     ],
   };
 }
+/** Its price rule only brings the invoice type. */
+export const BRINGS_INVOICE = {
+  local: 'custom_loans',
+  label: 'Loans',
+  tools: 'Saws',
+  schedule: 'end',
+  rule: 'Loan rates',
+  units: ['day'],
+  prices: ['100'],
+} as const satisfies HireRule;
+export const AHEAD = {
+  local: 'custom_hires',
+  label: 'Hires',
+  tools: 'Tools',
+  schedule: 'days28',
+  rule: AHEAD_PLAN,
+  units: ['day', 'week', 'fourWeek'],
+  prices: [],
+  ahead: {},
+} as const satisfies HireRule;

@@ -12,7 +12,12 @@ import { escapeIdentifier } from 'pg';
 import { BillingPlansSchema } from '../../packages/canonical-model/src/billing.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { AHEAD_PLAN, AHEAD_RATES } from './credit-ahead-plan.js';
+import {
+  AHEAD,
+  AHEAD_PLAN,
+  AHEAD_RATES,
+  BRINGS_INVOICE,
+} from './credit-ahead-plan.js';
 import { hireInvoices, publishedEarlier } from './hire-invoices.js';
 import {
   DAY,
@@ -24,29 +29,9 @@ import {
   type HiresOptions,
 } from './rate-hires.js';
 
+export { AHEAD, BRINGS_INVOICE };
 const NS = 'northstar.app:';
 export const AGREED = '2026-05-04T10:00';
-/** Its price rule only brings the invoice type. */
-export const BRINGS_INVOICE = {
-  local: 'custom_loans',
-  label: 'Loans',
-  tools: 'Saws',
-  schedule: 'end',
-  rule: 'Loan rates',
-  units: ['day'],
-  prices: ['100'],
-} as const satisfies HireRule;
-export const AHEAD = {
-  local: 'custom_hires',
-  label: 'Hires',
-  tools: 'Tools',
-  schedule: 'days28',
-  rule: AHEAD_PLAN,
-  units: ['day', 'week', 'fourWeek'],
-  prices: [],
-  ahead: {},
-} as const satisfies HireRule;
-
 type Books = Awaited<ReturnType<typeof hireInvoices>>;
 type Hire = Pick<Awaited<ReturnType<Hires['hire']>>, 'recordId' | 'post'>;
 const CREDIT = 'custom_hire_credit';
