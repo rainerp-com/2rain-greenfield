@@ -526,7 +526,7 @@
       "claim": "No item is called failed or stopped while the receipt of its request exists.",
       "file": "db/migrations/0248_daily_items.sql",
       "original": "    IF receipt IS NOT NULL THEN NEW.state := 'done'; NEW.reason := NULL; NEW.result := receipt; END IF; END IF;",
-      "replacement": "    END IF;",
+      "replacement": "    NULL; END IF;",
       "test": {
         "files": ["test/postgres/daily-step-faults.test.ts"],
         "namePattern": "^(?:the answer to COMMIT is lost: the receipt is found and nothing is asked again)$"
@@ -571,7 +571,7 @@
         {
           "file": "test/postgres/daily-step-faults.test.ts",
           "name": "one lease is one request: another key or another record is refused by the database",
-          "expected": "a request under another key writes"
+          "expected": "another key was let through"
         }
       ]
     },

@@ -273,8 +273,8 @@ test('one lease is one request: another key or another record is refused by the 
       .catch((error: unknown) => codes.push(error));
     return { succeeded: false, result: {} };
   }, 1);
+  assert.equal(await w.written(), before, 'another key was let through');
   assert.equal(codes.length, 1);
   assert.equal(operationFaultOf(codes[0]), null);
-  assert.equal(await w.written(), before, 'a request under another key writes');
   assert.equal((await itemOf(w, record!)).state, 'failed');
 });
