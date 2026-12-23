@@ -27,6 +27,12 @@ import {
   type FulfillmentBinding,
   type FulfillmentRow,
 } from './fulfillment.js';
+import {
+  PROJECTION_FAMILY_IDS,
+  type StorageTargetPayloadV1,
+} from '../../compiler/src/index.js';
+import { lineStockHoldLetGo } from './line-stock-hold.js';
+import { recordTransitions } from './record-creation-occurrences.js';
 import { acquireStockIdentityLocks } from './stock-serializer.js';
 import {
   auditFieldId,
@@ -106,7 +112,7 @@ export async function executeFulfillmentLifecycle(
           action === 'reserve'
             ? await reserve(client, binding, request, prepared)
             : action === 'release'
-              ? await release(client, binding, request, prepared)
+              ? await release(client, binding, request, prepared, context)
               : await changeOrder(client, binding, request, prepared, action);
         const metadata = {
           legalEntityId: {
@@ -503,6 +509,7 @@ async function release(
   binding: FulfillmentBinding,
   request: RegisteredCapabilityOperationExecutionRequest,
   prepared: PreparedFulfillmentTarget,
+  context: PostgresCapabilityOperationExecutorContext,
 ): Promise<TransitionResult> {
   const reservation = await fulfillmentRow(
     client,
@@ -515,15 +522,34 @@ async function release(
   assertCurrent(reservation, prepared);
   // CUSTOM-RESERVATION-SOURCE-1: a hold (no order line) is released only by
   // its own record's moves, so the record never holds less than it shows.
-  if (
+  // PART-FOR-JOB-1: where no move of the record holds, what arrived for its
+  // line has no such move, and a person lets it go here.
+  const hold =
     typeof reservation[
       fulfillmentRelation(
         binding,
         binding.reservation,
         'reservation_order_line',
       )
-    ] !== 'string'
-  )
+    ] !== 'string';
+  const letGo = hold
+    ? await lineStockHoldLetGo(
+        client,
+        context.projection(PROJECTION_FAMILY_IDS.storageTarget)
+          .payload as StorageTargetPayloadV1,
+        request.view.projections.operation.payload,
+        prepared.legalEntityId,
+        String(
+          reservation[
+            fulfillmentColumn(
+              binding.reservation,
+              'reservation_held_for_record',
+            )
+          ],
+        ),
+      )
+    : null;
+  if (letGo && !letGo.allowed)
     throw fulfillmentError(
       'FULFILLMENT_RESERVATION_STATE_CONFLICT',
       'A hold is released by its own record, not here',
@@ -565,6 +591,7 @@ async function release(
   const updated = await client.query<{ revision: number }>(
     `UPDATE ${fulfillmentTable(binding.reservation)}
         SET ${q(fulfillmentColumn(binding.reservation, 'reservation_state'))}=$5,
+            ${q(fulfillmentColumn(binding.reservation, 'reservation_reason'))}=$7,
             revision=revision+1
       WHERE tenant_id=$1 AND environment_id=$2
         AND ${q(binding.reservation.legalEntity!.column)}=$3
@@ -577,12 +604,25 @@ async function release(
       prepared.recordId,
       after,
       prepared.expectedRevision,
+      letGo?.allowed ? letGo.reason : reason,
     ],
   );
   if (updated.rows.length !== 1)
     throw fulfillmentError(
       'FULFILLMENT_RESERVATION_STATE_CONFLICT',
       'Reservation changed while it was being released',
+    );
+  // As every other release of a hold: a "reservation released" workflow
+  // never misses one.
+  if (letGo)
+    await recordTransitions(
+      client,
+      binding.reservation,
+      fulfillmentColumn(binding.reservation, 'reservation_state'),
+      prepared.legalEntityId,
+      prepared.recordId,
+      before,
+      after,
     );
   await writeReservationBalance(
     client,
@@ -1122,6 +1162,99 @@ export function reservedAtIdentity(
     itemId,
     locationId,
   });
+}
+
+/**
+ * PART-FOR-JOB-1: what stands at each of these items and places and is held by
+ * no live reservation, for a page: one read however many there are, without
+ * locks. The states and the remaining quantity are the ones `reservedQuantity`
+ * and `reservationRemaining` count for a write; a test compares the two.
+ */
+export async function freeAtIdentities(
+  client: PoolClient,
+  binding: FulfillmentBinding,
+  scope: ScopedRequest['context'],
+  legalEntityId: string,
+  identities: readonly { readonly item: string; readonly location: string }[],
+): Promise<
+  readonly {
+    readonly item: string;
+    readonly location: string;
+    readonly free: string;
+  }[]
+> {
+  if (!identities.length) return [];
+  const { balance, movement, reservation, shipmentLine } = binding;
+  const { rows } = await client.query<{
+    item: string;
+    location: string;
+    free: string;
+    broken: boolean;
+  }>(
+    `WITH wanted AS (
+       SELECT DISTINCT item, location
+         FROM unnest($4::text[], $5::text[]) AS w(item, location)
+     ), live AS (
+       SELECT r.record_id, w.item, w.location,
+              r.${q(fulfillmentColumn(reservation, 'reservation_quantity'))} AS quantity
+         FROM wanted w JOIN ${fulfillmentTable(reservation)} r
+           ON r.${q(fulfillmentColumn(reservation, 'reservation_item_id'))}=w.item
+          AND r.${q(fulfillmentColumn(reservation, 'reservation_location_id'))}=w.location
+        WHERE r.tenant_id=$1 AND r.environment_id=$2
+          AND r.${q(reservation.legalEntity!.column)}=$3
+          AND r.${q(fulfillmentColumn(reservation, 'reservation_state'))}=ANY($6::text[])
+          AND r.archived_at IS NULL
+     ), consumed AS (
+       SELECT l.record_id,
+              sum(-m.${q(fulfillmentColumn(movement, 'inventory_movement_quantity_delta'))}) AS quantity
+         FROM live l
+         JOIN ${fulfillmentTable(shipmentLine)} sl
+           ON sl.${q(fulfillmentRelation(binding, shipmentLine, 'shipment_line_reservation'))}=l.record_id
+          AND sl.tenant_id=$1 AND sl.environment_id=$2
+          AND sl.${q(shipmentLine.legalEntity!.column)}=$3
+         JOIN ${fulfillmentTable(movement)} m
+           ON m.${q(fulfillmentColumn(movement, 'inventory_movement_source_line'))}=sl.record_id::text
+          AND m.tenant_id=$1 AND m.environment_id=$2
+          AND m.${q(movement.legalEntity!.column)}=$3
+        WHERE m.${q(fulfillmentColumn(movement, 'inventory_movement_source_type'))}='shipment'
+          AND m.archived_at IS NULL
+        GROUP BY 1
+     ), held AS (
+       SELECT l.item, l.location,
+              sum(l.quantity-coalesce(c.quantity,0)) AS quantity,
+              bool_or(l.quantity<coalesce(c.quantity,0)) AS broken
+         FROM live l LEFT JOIN consumed c USING (record_id) GROUP BY 1,2
+     ), stands AS (
+       SELECT w.item, w.location,
+              sum(b.${q(fulfillmentColumn(balance, 'posted_stock_balance_posted_quantity'))}) AS quantity
+         FROM wanted w JOIN ${fulfillmentTable(balance)} b
+           ON b.${q(fulfillmentColumn(balance, 'posted_stock_balance_item_id'))}=w.item
+          AND b.${q(fulfillmentColumn(balance, 'posted_stock_balance_location_id'))}=w.location
+        WHERE b.tenant_id=$1 AND b.environment_id=$2
+          AND b.${q(balance.legalEntity!.column)}=$3 AND b.archived_at IS NULL
+        GROUP BY 1,2
+     )
+     SELECT w.item, w.location, coalesce(h.broken,false) AS broken,
+            trim_scale(coalesce(s.quantity,0)-coalesce(h.quantity,0))::text AS free
+       FROM wanted w LEFT JOIN stands s USING (item,location)
+       LEFT JOIN held h USING (item,location)`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      legalEntityId,
+      identities.map(({ item }) => item),
+      identities.map(({ location }) => location),
+      ['active', 'partially_consumed', 'consumed'].map((state) =>
+        fulfillmentOption(reservation, 'reservation_state', state),
+      ),
+    ],
+  );
+  if (rows.some(({ broken }) => broken))
+    throw fulfillmentError(
+      'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+      'Reservation history reconstructs a negative remaining quantity',
+    );
+  return rows;
 }
 
 /** CUSTOM-RESERVATION-SOURCE-1: the one coverage writer, for a hold too. */

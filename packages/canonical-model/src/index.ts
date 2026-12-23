@@ -23,6 +23,7 @@ export {
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
   LIST_FILTER_SURFACE_READER,
+  SHOWN_TOTAL_SURFACE_READER,
   CURRENCY_MINOR_UNITS_V0,
   REPORT_SOURCE_READER,
   ACCOUNT_LINK_TARGET_MODEL_READER,
@@ -267,6 +268,9 @@ export {
   listNeedsListFilterReader,
   listNeedsRunningChargeReader,
   RUNNING_CHARGE_PAGE_LIMIT,
+  LIST_TOTAL_PAGE_LIMIT,
+  listShowsTotals,
+  surfacesShowTotals,
 } from './surface-list.js';
 export * from './surface-presentation.js';
 export {
