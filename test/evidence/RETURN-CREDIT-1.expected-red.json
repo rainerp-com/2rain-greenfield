@@ -463,7 +463,7 @@
         {
           "file": "test/postgres/return-credit-rest.test.ts",
           "name": "a bill that can give nothing more",
-          "expected": "nothing can be drafted on that bill"
+          "expected": "what the bill cannot give is not named"
         }
       ]
     },

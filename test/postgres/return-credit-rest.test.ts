@@ -242,7 +242,7 @@ test('what a bill cannot give back is named, and an open amount is asked for fir
           said.includes(
             `CAD 15.00 of these goods cannot be credited on ${s.second.number}, because ${one.number} took 15.00 there that was taken off for goods of ${s.first.number}. Credit CAD 15.00 on ${s.first.number} without a quantity as well.`,
           ),
-          said,
+          `what the bill cannot give is not named: ${said}`,
         );
         await given(s.first, '15');
         // 15.00 + 5.00 + 15.00 for 7 at 5.00.
