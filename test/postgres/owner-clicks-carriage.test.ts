@@ -339,15 +339,25 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
           inventory_asset: '1245',
           payable: '-1300',
         });
-        const [agreed] = (
-          await f.pool.query<{ difference: string; wrong: string | null }>(
-            `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
-               r.difference,r.first_movement AS wrong
-               FROM platform.stock_accounting_companies c
-               CROSS JOIN LATERAL north_star_internal.stock_books_reconcile(c.company_id) r`,
-            [realm.tenantId, realm.environmentId],
-          )
-        ).rows;
+        const db = await f.pool.connect();
+        const [agreed] = await (async () => {
+          try {
+            await db.query('BEGIN');
+            await db.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+              [realm.tenantId, realm.environmentId],
+            );
+            return (
+              await db.query<{ difference: string; wrong: string | null }>(
+                `SELECT r.difference,r.first_movement AS wrong FROM platform.stock_accounting_companies c
+                   CROSS JOIN LATERAL north_star_internal.stock_books_reconcile(c.company_id) r`,
+              )
+            ).rows;
+          } finally {
+            await db.query('ROLLBACK');
+            db.release();
+          }
+        })();
         assert.deepEqual([agreed?.difference, agreed?.wrong], ['0', null]);
         o.assertClean('while a cost was added to stock');
         assertBrowserOnly(requests, o.takeRequests(), o.aborted());
