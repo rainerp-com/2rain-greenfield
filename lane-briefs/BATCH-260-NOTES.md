@@ -64,3 +64,12 @@ Do not join it before its JOIN NOW line. When it comes it already contains your 
 
 ## RETURN-CREDIT-1 with BILL-TAKEN-1 brings itself onto packet/BATCH-260 (its lane runs round 3)
 Do not join it before its JOIN NOW line. READERS, a correction: ONE-DOOR-1's 173 is an OPERATION rung (not surface). From now on whoever joins 260 takes numbers above the highest of ANY family on your tip, in the order of joining; SERVICE-DUE-1, RETURN-CREDIT-1, INVOICE-WORDS-1, FREIGHT-COST-1 and PART-FOR-JOB-1 all have promised numbers below that. Write the final list into your record.
+
+## PART-FOR-JOB-1 1a85efae5 (code), or its branch's tip when only its record moved: ACCEPT (round 3). JOIN NOW, fourth of 260
+Review: reviews/PART-FOR-JOB-1.md on origin/claude/review-PART-FOR-JOB-1. Join it now; do not wait for the others.
+- **Silent:** its migration `0255_arrival_holds_rollback.sql` lands beside 259's `0255_daily_items.sql` without a conflict: it takes the next free number above 0259 (0260 when it is first), with its two rollback controls, comments, tests, snapshot and record. Its reader 164 (operation) moves above the highest of ANY family on your tip (173 today).
+- Shards 268 and 269 are taken on your tip: pack with the script.
+- **Three small repairs at the join, each with a test:** (a) the check "this cost would land a second time" runs only for what a SUPPLIER bills: not for customer invoices and customer credits, and a supplier credit that undoes a double cost is allowed; (b) its words also offer "or take the order line off"; a freight line that names the job and the job's own order line is told what to do; (c) a part sent back lowers the job's hold only by what the free stock cannot serve (need 3, 2 taken, 3 arrive: 1 held, 2 free; 1 goes back: still 1 held). If (c) is not simple, list it.
+- **Tests to add:** a booked item where 3 arrive for the job and 1 goes back; the merge of a part with a live hold or an open order line, and its lines in `merge-points-at.test.ts`; free stock taken by another job before a held part goes back; the half of the cost check that stands under the lock.
+- FREIGHT-COST-1, when it comes: a freight bill line that links the arrival's line and names the job is refused today: decide it by one rule, the job gets its share once, with one test.
+- A person who may not read supplier returns loses the whole "ordered for" panel: say what is not shown, and show the rest.
