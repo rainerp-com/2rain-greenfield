@@ -161,6 +161,7 @@ export const reachabilityProducers = [
     'test/unit/part-for-record.test.ts',
     'test/unit/stored-release-reads.test.ts',
     'test/unit/taken-billing.test.ts',
+    'test/unit/stock-hold-binding.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',

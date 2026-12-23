@@ -68,20 +68,30 @@ type OutboundLinks = Readonly<{
 export type FulfillmentRoleIds = StockLineRoles &
   OutboundLinks & { readonly movement: string };
 
-export interface FulfillmentBinding extends StockLineColumns {
-  readonly relations?: ReadonlyMap<string, Relation>;
+/**
+ * HOLDS-HOME-1: what holding goods needs, whatever orders the release has: the
+ * hold, what is left of it, the stock it is counted against, and the item,
+ * place and company it is in.
+ */
+export interface StockHoldBinding {
   readonly target: StorageTargetPayloadV1;
   readonly reservation: Entity;
   readonly reservationBalance: Entity;
+  readonly movement: Entity;
+  readonly balance: Entity;
+  readonly item: Entity;
+  readonly location: Entity;
+  /** The lines that use a hold up by shipping it; absent without shipments. */
+  readonly shipmentLine?: Entity;
+}
+
+export interface FulfillmentBinding extends StockHoldBinding, StockLineColumns {
+  readonly relations?: ReadonlyMap<string, Relation>;
   readonly shipment: Entity;
   readonly shipmentLine: Entity;
   readonly order: Entity;
   readonly orderLine: Entity;
   readonly shipped: Entity;
-  readonly movement: Entity;
-  readonly balance: Entity;
-  readonly item: Entity;
-  readonly location: Entity;
   readonly party: Entity;
   readonly partyRole: Entity;
 }
@@ -126,6 +136,129 @@ function suppliedNamespace(target: StorageTargetPayloadV1) {
   return namespaces[0]!;
 }
 
+/** One table of its own for each record type a binding names. */
+function entityResolver(target: StorageTargetPayloadV1, namespace: string) {
+  const tables = new Set<string>();
+  const resolve = (id: string, company = true) => {
+    const matches = target.entities.filter((entry) => entry.entityId === id);
+    const entity = matches[0];
+    if (
+      !id.startsWith(`${namespace}:entity.`) ||
+      !entity ||
+      matches.length !== 1 ||
+      Boolean(entity.legalEntity) !== company ||
+      tables.has(entity.physicalTableName) ||
+      target.entities.some(
+        (other) =>
+          other !== entity &&
+          other.physicalTableName === entity.physicalTableName,
+      )
+    )
+      invalidBinding(`Invalid storage for ${id}`);
+    tables.add(entity.physicalTableName);
+    return entity;
+  };
+  const projection = (id: string) => {
+    const entity = resolve(id);
+    if (entity.consumerWriterRoots.writerOperationIds.length !== 0)
+      invalidBinding('A mutable record cannot be a stock projection');
+    return entity;
+  };
+  return { resolve, projection };
+}
+
+/** The part of a binding that a hold needs, for one hold and its balance. */
+function holdParts(
+  { resolve, projection }: ReturnType<typeof entityResolver>,
+  namespace: string,
+  holdId: string,
+  balanceId: string,
+) {
+  return {
+    reservation: resolve(holdId),
+    reservationBalance: projection(balanceId),
+    movement: resolve(stockDocumentMembers(namespace).movementEntity),
+    balance: resolve(`${namespace}:entity.posted_stock_balance`),
+    item: resolve(`${namespace}:entity.item`, false),
+    location: resolve(`${namespace}:entity.location`, false),
+  };
+}
+
+/**
+ * HOLDS-HOME-1: the holds of a release, with or without shipments. Null only
+ * where the release has neither the hold nor its balance; one without the
+ * other, or two of one, is refused and never read as "nothing is held". With
+ * shipments it is `fulfillmentBinding`, so what they shipped of a hold counts.
+ */
+export function stockHoldBinding(
+  target: StorageTargetPayloadV1,
+): StockHoldBinding | null {
+  const shipping = fulfillmentBinding(target);
+  if (shipping) return shipping;
+  const named = (local: string) =>
+    target.entities.filter((e) => e.entityId.endsWith(`:entity.${local}`));
+  const holds = named('reservation');
+  const balances = named(coverageFamily);
+  const covers = target.relations.filter((r) =>
+    r.relationId.endsWith(`:relation.${coverageFamily}_reservation`),
+  );
+  if (!holds.length && !balances.length && !covers.length) return null;
+  const [hold, balance, cover] = [holds[0], balances[0], covers[0]];
+  if (
+    holds.length !== 1 ||
+    balances.length !== 1 ||
+    covers.length !== 1 ||
+    !hold ||
+    !balance ||
+    !cover
+  )
+    return invalidBinding('Expected one stock hold with its one balance');
+  const namespace = hold.entityId.split(':')[0]!;
+  if (
+    !stockNamespaces.includes(namespace) ||
+    cover.relationId !==
+      `${namespace}:relation.${coverageFamily}_reservation` ||
+    cover.ownership !== 'reference' ||
+    cover.relationColumn.nullable !== false ||
+    cover.sourceEntityId !== balance.entityId ||
+    cover.targetEntityId !== hold.entityId
+  )
+    invalidBinding('The balance of a stock hold does not name its hold');
+  const binding: StockHoldBinding = {
+    target,
+    ...holdParts(
+      entityResolver(target, namespace),
+      namespace,
+      hold.entityId,
+      balance.entityId,
+    ),
+  };
+  holdOrderLineColumn(binding);
+  return binding;
+}
+
+/**
+ * The hold's link to a sales order line, where the release has one. Without it
+ * every hold is one an owner-built record holds.
+ */
+export function holdOrderLineColumn(binding: StockHoldBinding): string | null {
+  const suffix = 'reservation_order_line';
+  const namespace = binding.reservation.entityId.split(':')[0];
+  return binding.shipmentLine ||
+    binding.target.relations.some(
+      (r) => r.relationId === `${namespace}:relation.${suffix}`,
+    )
+    ? fulfillmentRelation(binding, binding.reservation, suffix)
+    : null;
+}
+
+/** The shipping half of a hold's binding, in a release that has shipments. */
+export function shippingOf(
+  binding: StockHoldBinding,
+): FulfillmentBinding | null {
+  return 'shipped' in binding ? (binding as FulfillmentBinding) : null;
+}
+
 /** The released edges identify the connected graph. Historical releases
  * still use the registered writer families and their exact relation IDs. */
 export function fulfillmentBinding(
@@ -148,26 +281,8 @@ export function fulfillmentBinding(
     invalidBinding(
       'Expected a complete binding with the registered stock movement',
     );
-  const tables = new Set<string>();
-  const resolve = (id: string, company = true) => {
-    const matches = target.entities.filter((entry) => entry.entityId === id);
-    const entity = matches[0];
-    if (
-      !id.startsWith(`${namespace}:entity.`) ||
-      !entity ||
-      matches.length !== 1 ||
-      Boolean(entity.legalEntity) !== company ||
-      tables.has(entity.physicalTableName) ||
-      target.entities.some(
-        (other) =>
-          other !== entity &&
-          other.physicalTableName === entity.physicalTableName,
-      )
-    )
-      invalidBinding(`Invalid storage for ${id}`);
-    tables.add(entity.physicalTableName);
-    return entity;
-  };
+  const entities = entityResolver(target, namespace);
+  const { resolve, projection } = entities;
   const entityId = (local: string) => `${namespace}:entity.${local}`;
   const relations = new Map<string, Relation>();
   const link = (
@@ -260,28 +375,22 @@ export function fulfillmentBinding(
       invalidBinding('A correction must refer to the same document family');
   }
 
-  const projection = (id: string) => {
-    const entity = resolve(id);
-    if (entity.consumerWriterRoots.writerOperationIds.length !== 0)
-      invalidBinding('A mutable record cannot be a stock projection');
-    return entity;
-  };
   const selectedLine = resolve(line.sourceEntityId);
   return {
     ...bindStockLineFields(target, selectedLine, roles),
     target,
     ...(roles ? { relations } : {}),
-    reservation: resolve(reserved.sourceEntityId),
-    reservationBalance: projection(coverage.sourceEntityId),
+    ...holdParts(
+      entities,
+      namespace,
+      reserved.sourceEntityId,
+      coverage.sourceEntityId,
+    ),
     shipment: resolve(header.sourceEntityId),
     shipmentLine: selectedLine,
     order: resolve(header.targetEntityId),
     orderLine: resolve(line.targetEntityId),
     shipped: projection(counted.sourceEntityId),
-    movement: resolve(stockDocumentMembers(namespace).movementEntity),
-    balance: resolve(entityId('posted_stock_balance')),
-    item: resolve(entityId('item'), false),
-    location: resolve(entityId('location'), false),
     party: resolve(entityId('party'), false),
     partyRole: resolve(entityId(roleFamily), false),
   };
@@ -356,7 +465,7 @@ export function canonicalNumber(value: unknown): string | null {
 
 /** LOT-SERIAL-2: the number a hold names, or null when it holds a quantity. */
 export function heldNumberOf(
-  binding: FulfillmentBinding,
+  binding: Pick<StockHoldBinding, 'reservation'>,
   reservation: Readonly<Record<string, unknown>>,
 ): string | null {
   const column = optionalColumn(
@@ -367,11 +476,12 @@ export function heldNumberOf(
 }
 
 export function fulfillmentRelation(
-  binding: FulfillmentBinding,
+  binding: StockHoldBinding &
+    Partial<Pick<FulfillmentBinding, 'relations' | 'party'>>,
   entity: Entity,
   suffix: string,
 ): string {
-  const namespace = binding.order.entityId.split(':')[0];
+  const namespace = binding.reservation.entityId.split(':')[0];
   if (binding.relations) {
     const edge = binding.relations.get(suffix);
     if (edge) {
@@ -389,7 +499,7 @@ export function fulfillmentRelation(
   );
   if (
     relation.sourceEntityId !== entity.entityId ||
-    (binding.relations && relation.targetEntityId !== binding.party.entityId)
+    (binding.relations && relation.targetEntityId !== binding.party?.entityId)
   )
     invalidBinding(`Missing relation ${suffix}`);
   return relation.relationColumn.physicalName;

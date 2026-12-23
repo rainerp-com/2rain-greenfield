@@ -341,6 +341,7 @@ const suiteDefinitions = [
       'test/unit/starter-install.test.ts',
       'test/unit/stock-action-meaning.test.ts',
       'test/unit/stock-dimensions.test.ts',
+      'test/unit/stock-hold-binding.test.ts',
       'test/unit/stock-issue-cost-object.test.ts',
       'test/unit/stock-tracking-binding.test.ts',
       'test/unit/stock-tracking-screen.test.ts',
