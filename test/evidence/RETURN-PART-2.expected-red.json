@@ -233,13 +233,18 @@
       "original": "  IF found.confirmed+found.waiting>0 THEN\n",
       "replacement": "  IF found.confirmed+found.waiting<0 THEN\n",
       "test": {
-        "files": ["test/postgres/put-back-rollback.test.ts"]
+        "files": ["test/postgres/put-back-rollback-used.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/put-back-rollback.test.ts",
+          "file": "test/postgres/put-back-rollback-used.test.ts",
           "name": "a return of 2 of 7, confirmed after the check and before the switch: the switch itself refuses",
           "expected": "the switch went through although a return used the change"
+        },
+        {
+          "file": "test/postgres/put-back-rollback-used.test.ts",
+          "name": "after 2 of 7 came back it is refused, and nothing is read otherwise",
+          "expected": "the whole slip reads as back"
         }
       ]
     }
