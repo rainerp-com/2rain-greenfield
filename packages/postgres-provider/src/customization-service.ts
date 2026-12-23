@@ -6498,6 +6498,8 @@ export class PostgresCustomizationService {
         context,
         chain.slice(offset).map((record) => record.resultingReleaseId),
       ),
+      false,
+      true,
     );
     if (compiled.status !== 'compiled') {
       throw new CustomizationServiceRefusal(
@@ -6529,6 +6531,7 @@ export class PostgresCustomizationService {
         context,
         last.map((record) => record.resultingReleaseId),
       ),
+      true,
       true,
     );
     if (sections.status !== 'compiled')
@@ -6850,6 +6853,8 @@ export class PostgresCustomizationService {
     stepProfiles?: readonly CompilerSemanticProfileVersion[],
     /** PUBLISH-SET-1: a draft's change-set member sections. */
     changeSetPreview = false,
+    /** BOOKING-EDGES-1: `#reproduce` alone says it (`SandboxRequest`). */
+    recorded = false,
   ): Promise<
     | { readonly status: 'compiled'; readonly steps: readonly SandboxStep[] }
     | Exclude<DraftOutcome, { status: 'drafted' }>
@@ -6882,6 +6887,7 @@ export class PostgresCustomizationService {
         startAt,
         ...(upgrade ? { upgradeBaseRoot: base.compiled.releaseRoot } : {}),
         ...(changeSetPreview && !upgrade && { changeSetPreview: true }),
+        ...(recorded && { recorded: true }),
       },
       this.#steps,
       this.options.sandbox,

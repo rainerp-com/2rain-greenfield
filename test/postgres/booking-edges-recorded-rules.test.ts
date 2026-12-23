@@ -1,0 +1,10 @@
+// postgres-suite: postgres-271 (estimate 260 s)
+/** BOOKING-EDGES-1, review round 9: two recorded rules that wait for each other
+ * (`test/helpers/booking-edges-recorded.ts`). */
+import { company } from '../helpers/booking-edges-recorded.js';
+
+company(
+  'waiting',
+  'two recorded rules that wait for each other stop no later change, review or upgrade; a new second one is refused',
+  /^“Close” on Jobs waits until the linked Visits is Finished, and “Finish” on Visits waits until the linked Jobs is Closed\. Neither could ever be done\./u,
+);
