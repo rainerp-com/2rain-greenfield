@@ -98,7 +98,17 @@ test('the daily run works through the application’s own gateways, in its compa
           await list(schedule, '2027-05-03');
           assert.equal((await rows(schedule)).length, 1);
           await drain(async (view) => {
-            seen[`${who} reads`] = await nameOf(getItem(view));
+            let cost = 'nothing';
+            seen[`${who} reads`] = await nameOf(
+              getItem(view).then((result) => {
+                cost = result.records[0]!.withheldFieldIds?.includes(
+                  f('item_standard_cost_cad'),
+                )
+                  ? 'the item without its cost'
+                  : 'the item with its cost';
+              }),
+            );
+            seen[`${who} is shown`] = cost;
             seen[`${who} lists companies`] = await nameOf(
               world.runtime.queryGateway.invoke(view as never, {
                 schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -122,9 +132,12 @@ test('the daily run works through the application’s own gateways, in its compa
         }
         assert.deepEqual(seen, {
           'ann reads': 'SemanticQueryPolicyDeniedError',
+          'ann is shown': 'nothing',
           'ann lists companies': 'SemanticQueryPolicyDeniedError',
           'ann writes': 'SemanticOperationPolicyDeniedError',
           'cora reads': 'ok',
+          // The run was not given the reads of what items cost (COST-HIDDEN-1).
+          'cora is shown': 'the item without its cost',
           'cora lists companies': 'SemanticQueryPolicyDeniedError',
           'cora writes': 'SemanticOperationPolicyDeniedError',
         });
