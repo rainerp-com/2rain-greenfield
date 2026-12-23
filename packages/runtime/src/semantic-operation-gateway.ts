@@ -486,7 +486,7 @@ export interface SemanticOperationResultEnvelope {
     readonly outboxId: string;
   } | null;
   readonly unsupportedReason: string | null;
-  /** GREEN-TAG-1: the record this step opened, in the same transaction. */
+  /** GREEN-TAG-1: the record this step opened, in the same commit. */
   readonly opened?: { readonly entityId: string; readonly recordId: string };
 }
 
@@ -663,7 +663,7 @@ export interface LineFillPreview {
   };
 }
 export interface SemanticOperationExecutor {
-  /** GREEN-TAG-1: runs a step and the record it opens in one transaction. */
+  /** GREEN-TAG-1: runs a step and the record it opens in one commit. */
   readonly openedRecords?: OpenedRecordHost | undefined;
   previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
   /** LINKED-STEP S1: read-only; reads A, its link and B's live booking. */
@@ -770,7 +770,7 @@ export interface SemanticOperationExecutor {
   }): Promise<number | null>;
   /**
    * STEPS-1 (c): runs one step of `runTogether`'s work under a request of its
-   * own, in the same transaction and without a savepoint.
+   * own, in the same commit and without a savepoint.
    */
   withStepRequest?<T>(
     view: IssuedRequestRuntimeView,
@@ -3056,7 +3056,7 @@ export class SemanticOperationGateway {
     invocation: TrustedSemanticOperationInvocation,
   ): Promise<SemanticOperationResultEnvelope> {
     assertRequestRuntimeView(view);
-    const definition = readPinnedOperationCatalog(view).find(
+    const definition = this.#pinnedForInvoke(view).find(
       (op) => op.operationId === attemptedOperationId(requestInput),
     );
     if (definition?.opens && definition.lifecycle === 'active')
@@ -3068,7 +3068,7 @@ export class SemanticOperationGateway {
         definition.opens,
       );
     // STEPS-1 (c): a list with an engine action is one commit around the
-    // ordinary door of each. The compiler refuses one that also opens a record.
+    // ordinary door of each. A design where one also opens a record is refused.
     const listed = this.#actionListOf(view, requestInput);
     return listed
       ? this.#invokeActionList(view, listed, requestInput, invocation)
@@ -3077,7 +3077,7 @@ export class SemanticOperationGateway {
 
   /**
    * GREEN-TAG-1: the step and the record it opens, all or nothing. A refused
-   * attempt is written after the transaction rolled back, so it is kept.
+   * attempt is written after all of it was undone, so it is kept.
    */
   async #invokeOpening(
     view: IssuedRequestRuntimeView,
@@ -3353,7 +3353,7 @@ export class SemanticOperationGateway {
     view: IssuedRequestRuntimeView,
     requestInput: unknown,
     invocation: TrustedSemanticOperationInvocation,
-    /** A part of a host transaction: its refusal rolls back with the rest, so
+    /** A part of a host's commit: its refusal rolls back with the rest, so
      * the host writes it afterwards. */
     part = false,
   ): Promise<SemanticOperationResultEnvelope> {
@@ -3367,16 +3367,21 @@ export class SemanticOperationGateway {
     return readBackWithoutItemCosts(this.currentPolicy, view, result);
   }
 
+  /** The pinned operations as `invoke` looks at them before any policy: a
+   * malformed catalog is refused by the ordinary door, after its policy. */
+  #pinnedForInvoke(
+    view: IssuedRequestRuntimeView,
+  ): readonly RegisteredOperationDefinition[] {
+    try {
+      return readPinnedOperationCatalog(view);
+    } catch {
+      return [];
+    }
+  }
+
   /** The pinned move this request presses, when its list has an action. */
   #actionListOf(view: IssuedRequestRuntimeView, requestInput: unknown) {
-    let catalog: readonly RegisteredOperationDefinition[];
-    try {
-      catalog = readPinnedOperationCatalog(view);
-    } catch {
-      // A malformed catalog is refused by the ordinary door, after its policy.
-      return null;
-    }
-    const definition = catalog.find(
+    const definition = this.#pinnedForInvoke(view).find(
       (op) =>
         isRecord(requestInput) && op.operationId === requestInput.operationId,
     );
