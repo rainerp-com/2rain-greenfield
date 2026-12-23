@@ -598,7 +598,7 @@ test(
             duplicateId: unit,
             keepId: stays,
           };
-          const before = await linkedOf(UNIT, unit);
+          const kept = await linkedOf(UNIT, unit);
           const merges = runtime.recordMerges;
           const seen = await runtime.entry.run(manager, (view) =>
             merges.preview(view, pair),
@@ -617,7 +617,7 @@ test(
           assert.equal(merged.kind, 'merged', JSON.stringify(merged));
           assert.deepEqual(
             await linkedOf(UNIT, unit),
-            before,
+            kept,
             'a merge lost what the finished records of the old name cost',
           );
           assert.deepEqual(
