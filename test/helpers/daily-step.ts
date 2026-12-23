@@ -123,6 +123,7 @@ export async function installDailyEffects(admin: pg.Pool) {
 
 export interface AuditRow {
   readonly action?: string;
+  readonly outcome?: 'SUCCEEDED' | 'FAILED';
   readonly company?: string;
 }
 
@@ -240,18 +241,24 @@ export async function dailyWorld(
   const audit = (
     client: pg.PoolClient,
     context: TrustedRequestContext,
-    { action = TOUCH.operation!, company = west }: AuditRow = {},
+    {
+      action = TOUCH.operation!,
+      company = west,
+      outcome = 'SUCCEEDED',
+    }: AuditRow = {},
   ) =>
     client.query(
       `INSERT INTO platform.trust_action_invocations(tenant_id,environment_id,invocation_id,invocation_version,request_id,action_id,
          channel,outcome,correlation_id,release_id,release_content_hash,execution_principal_kind,execution_principal_id,
          initiating_human_id,delegation_id,delegating_principal_kind,delegating_principal_id,delegated_to_principal_kind,
          delegated_to_principal_id,policy_evidence_version,policy_decision,policy_version,policy_evaluator_version,policy_inputs,
-         metadata,change_document_id,domain_event_id,outbox_id)
-       SELECT $1,$2,gen_random_uuid(),'northstar.action-invocation/v1',$3,$4,'SYSTEM','SUCCEEDED',gen_random_uuid(),$5,repeat('a',64),
+         metadata,failure_code,change_document_id,domain_event_id,outbox_id)
+       SELECT $1,$2,gen_random_uuid(),'northstar.action-invocation/v1',$3,$4,'SYSTEM',$9,gen_random_uuid(),$5,repeat('a',64),
          'AUTOMATION',$6,a.holder,a.id,'HUMAN',a.holder,'AUTOMATION',$6,
-         'northstar.policy-decision-evidence/v1','ALLOW','1','test/v1',$7,'{}',gen_random_uuid(),gen_random_uuid(),gen_random_uuid()
-         FROM (SELECT current_setting('north_star.standing_authority_id')::uuid AS id, $8::uuid AS holder) a`,
+         'northstar.policy-decision-evidence/v1','ALLOW','1','test/v1',$7,'{}',CASE $9 WHEN 'FAILED' THEN 'TEST_REFUSED' END,
+         doc,doc,doc
+         FROM (SELECT current_setting('north_star.standing_authority_id')::uuid AS id, $8::uuid AS holder,
+               CASE $9::text WHEN 'SUCCEEDED' THEN gen_random_uuid() END AS doc) a`,
       [
         tenantId,
         environmentId,
@@ -267,6 +274,7 @@ export async function dailyWorld(
           },
         }),
         ann.principalId,
+        outcome,
       ],
     );
   /** The operation: found by its request key, or done with its audit row. */
@@ -301,7 +309,12 @@ export async function dailyWorld(
       )
     ).rows[0]!.company;
   /** The schedule falls due `daysAgo` days back; one pass lists it. */
-  const list = async (work: DailyWork, scheduleId: string, day: string) => {
+  const list = async (
+    work: DailyWork,
+    scheduleId: string,
+    day: string,
+    limits: Parameters<typeof dailyListing>[3] = {},
+  ) => {
     await admin.query(
       `UPDATE platform.schedules SET next_key=$2::date, next_due_at=clock_timestamp()-interval '1 minute',
               armed_at=clock_timestamp()-interval '30 days' WHERE schedule_id=$1`,
@@ -310,7 +323,7 @@ export async function dailyWorld(
     return runSchedulePass(
       { ...postgresScheduleWorkPort(worker), scopes: async () => [scope] },
       {
-        kinds: [dailyListing(work, port(), dailyRefusalWords)],
+        kinds: [dailyListing(work, port(), dailyRefusalWords, limits)],
         recurrence: () => ({
           key: new Date(Date.parse(day) + 86_400_000)
             .toISOString()

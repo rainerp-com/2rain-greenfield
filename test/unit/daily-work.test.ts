@@ -17,12 +17,18 @@ import {
   dailyListing,
   dailyRunLines,
   drainDailyItems,
-  isPassingFault,
   type ClaimedItem,
   type DailyItemsPort,
   type DailyWork,
 } from '../../packages/runtime/src/daily-work.js';
 import {
+  carryFault,
+  noteLostCommit,
+  operationFaultOf,
+} from '../../packages/runtime/src/operation-fault.js';
+import { SemanticOperationExecutionFailedError } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  runSchedulePass,
   scheduleOccurrencesThrough,
   scheduleRecurrenceFrom,
   type ClaimedOccurrence,
@@ -195,7 +201,8 @@ const port = (over: Partial<DailyItemsPort> = {}): DailyItemsPort => ({
   list: async () => ({ already: 0, total: 0, last: null }),
   claim: async () => null,
   request: async (_, input) => input,
-  finish: async () => true,
+  rest: async () => undefined,
+  finish: async (_, end) => end.state,
   lapse: async () => null,
   ...over,
 });
@@ -302,6 +309,7 @@ test('a pass is bounded by count and by monotonic time', async () => {
     recordId: id(1),
     because: 'x',
     request: null,
+    receipt: null,
     itemId: 'i',
     leaseToken: 'l',
     attempts: 1,
@@ -345,21 +353,305 @@ test('a pass is bounded by count and by monotonic time', async () => {
 });
 
 test('a fault of the machinery is tried again; a refusal is said in words, without the record’s text', () => {
-  for (const code of ['40P01', '57014', '08006', '53300', 'ECONNRESET'])
-    assert.ok(isPassingFault(Object.assign(new Error('x'), { code })), code);
-  assert.ok(
-    isPassingFault(
+  const coded = (code: string, more: object = {}) =>
+    Object.assign(new Error('x'), { code, ...more });
+  for (const code of [
+    '40P01',
+    '40001',
+    '55P03',
+    '57014',
+    '57P01',
+    '08006',
+    '53300',
+    'ECONNRESET',
+    'NO_SPARE_CONNECTION',
+    'MODULE_WRITE_RETRYABLE',
+  ])
+    assert.equal(operationFaultOf(coded(code)), 'passing', code);
+  assert.equal(
+    operationFaultOf(
       new Error('outer', {
         cause: new Error('Connection terminated unexpectedly'),
       }),
     ),
+    'passing',
   );
-  for (const code of ['P0001', '23505', 'MODULE_X'])
-    assert.ok(!isPassingFault(Object.assign(new Error('x'), { code })), code);
+  for (const code of ['P0001', '23505', '42501', 'MODULE_X'])
+    assert.equal(operationFaultOf(coded(code)), null, code);
+  // The provider's wrapper keeps the SQLSTATE beside it, and the stock posting's.
+  assert.equal(
+    operationFaultOf(
+      coded('MODULE_PROVIDER_FAILURE', {
+        providerMetadata: { sqlstate: '40P01' },
+      }),
+    ),
+    'passing',
+  );
+  assert.equal(
+    operationFaultOf(
+      coded('INVENTORY_POSTING_STORAGE_REJECTED', {
+        details: { sqlstate: '23514' },
+      }),
+    ),
+    null,
+  );
+  // A failure that does not say what it was is not a refusal.
+  for (const error of [
+    new Error('x'),
+    coded('MODULE_PROVIDER_FAILURE'),
+    new SemanticOperationExecutionFailedError(),
+    'thrown words',
+  ])
+    assert.equal(operationFaultOf(error), 'unknown');
   assert.equal(
     dailyRefusalWords(new Error('Ann Smith owes 40.00')),
     'The app refused this step (Error).',
   );
+});
+
+test('the gateway’s wrapper keeps the class of what it hides, and nothing else', () => {
+  const wrapped = (cause: unknown) =>
+    new SemanticOperationExecutionFailedError(cause);
+  const raw = (code: string) =>
+    Object.assign(new Error('private words'), { code });
+  assert.equal(
+    operationFaultOf(wrapped(raw('40P01'))),
+    'passing',
+    'a deadlock is still a deadlock behind the wrapper',
+  );
+  assert.equal(operationFaultOf(wrapped(raw('23505'))), null);
+  assert.equal(
+    operationFaultOf(wrapped(new Error('Connection terminated unexpectedly'))),
+    'passing',
+  );
+  assert.deepEqual(
+    [Object.keys(wrapped(raw('40P01'))), wrapped(raw('40P01')).message],
+    [
+      Object.keys(new SemanticOperationExecutionFailedError()),
+      'semantic operation execution failed',
+    ],
+    'a person’s answer does not change by a byte',
+  );
+  // COMMIT was sent: only the server's own ERROR says that it was undone.
+  const lost = new Error('Connection terminated unexpectedly');
+  noteLostCommit(lost);
+  const both = new AggregateError([
+    new AggregateError([lost, new Error('Client was closed')]),
+    new Error('Connection terminated'),
+  ]);
+  assert.equal(operationFaultOf(wrapped(both)), 'unknown');
+  const undone = Object.assign(raw('23514'), { severity: 'ERROR' });
+  noteLostCommit(undone);
+  assert.equal(operationFaultOf(wrapped(undone)), null);
+  const ended = Object.assign(raw('57P01'), { severity: 'FATAL' });
+  noteLostCommit(ended);
+  assert.equal(operationFaultOf(wrapped(ended)), 'unknown');
+  assert.equal(
+    operationFaultOf(carryFault(lost, Object.assign(raw('MODULE_X')))),
+    'unknown',
+    'a wrapper with a code of its own is not taken for a refusal',
+  );
+});
+
+test('a fault leaves the item leased; its receipt answers before anything is asked', async () => {
+  const item: ClaimedItem = {
+    scope,
+    companyId: 'c',
+    scheduleId: 's',
+    kind: 'test.daily',
+    payload: {},
+    day: '2027-01-01',
+    step: 'o',
+    recordId: id(1),
+    because: 'x',
+    request: null,
+    receipt: null,
+    itemId: 'i',
+    leaseToken: 'l',
+    attempts: 1,
+  };
+  const run = async (
+    error: unknown,
+    claimed: Partial<ClaimedItem> = {},
+    input: object = {},
+  ) => {
+    const said: unknown[] = [];
+    let left = 1;
+    let asked = 0;
+    const report = await drainDailyItems(
+      port({
+        claim: async () => (left-- > 0 ? { ...item, ...claimed } : null),
+        finish: async (_, end) => {
+          said.push(end);
+          return end.state;
+        },
+        lapse: async (_, unsure) => {
+          said.push(unsure);
+          return null;
+        },
+      }),
+      {
+        works: [
+          {
+            kind: 'test.daily',
+            due: { read: async () => ({ due: [], next: null }) },
+            step: {
+              operationId: 'o',
+              prepare: async () => ({ input: input as never }),
+            },
+          },
+        ],
+        act: async () => {
+          asked += 1;
+          throw error;
+        },
+        words,
+      },
+    ).catch(() => 'fault');
+    return { report, said, asked };
+  };
+  const lost = new Error('Connection terminated unexpectedly');
+  noteLostCommit(lost);
+  assert.deepEqual(await run(lost), {
+    report: 'fault',
+    said: [true],
+    asked: 1,
+  });
+  assert.deepEqual(
+    (await run(Object.assign(new Error('x'), { code: '40P01' }))).said,
+    [false],
+  );
+  const receipt = { invocationId: 'n' };
+  assert.deepEqual((await run(lost, { attempts: 2, receipt })).said, [
+    { state: 'done', reason: null, result: receipt },
+  ]);
+  assert.equal((await run(lost, { attempts: 2, receipt })).asked, 0);
+  // An item is one record's own.
+  const other = await run(lost, {}, { recordId: id(2) });
+  assert.equal(other.asked, 0, 'another record’s input is never sent');
+  assert.deepEqual(other.said, [
+    false,
+    { state: 'failed', reason: 'daily.otherRecord', result: null },
+  ]);
+});
+
+test('a long list takes turns: it rests, keeps its place, and is not a failure', async () => {
+  const places: (string | null)[] = [];
+  let place: string | null = null;
+  let rested = 0;
+  let now = 0;
+  const listing = dailyListing(
+    {
+      kind: 'test.daily',
+      due: {
+        async read({ after }) {
+          places.push(after);
+          now += 8_000;
+          const n = after === null ? 0 : Number(after.slice(-3));
+          return n >= 9
+            ? { due: [], next: null }
+            : { due: [], next: id(n + 1) };
+        },
+      },
+      step: { operationId: 'o', prepare: async () => ({ nothing: '-' }) },
+    },
+    port({
+      list: async (_, __, ___, looked) => {
+        place = looked ?? place;
+        return { already: 0, total: 0, last: place };
+      },
+      rest: async () => {
+        rested += 1;
+      },
+    }),
+    words,
+    { monotonic: () => now },
+  );
+  let turns = 0;
+  let finished = 0;
+  const report = await runSchedulePass(
+    {
+      scopes: async () => [scope],
+      claim: async () =>
+        finished === 0 && turns++ < 20 ? [occurrence('2027-01-01')] : [],
+      finish: async () => {
+        finished += 1;
+        return true;
+      },
+    },
+    { kinds: [listing], recurrence: () => null },
+  );
+  assert.deepEqual(report, { claimed: 4, finished: 1, stoppedBy: 'idle' });
+  assert.equal(rested, 3);
+  assert.deepEqual(
+    places,
+    [null, ...Array.from({ length: 9 }, (_, n) => id(n + 1))],
+    'no place is looked at twice',
+  );
+});
+
+test('the pass budget does not cut a handler that has a limit of its own', async () => {
+  const pass = async (options: { handlerLimitMs?: number }) => {
+    let left = 1;
+    return runSchedulePass(
+      {
+        scopes: async () => [scope],
+        claim: async () => (left-- > 0 ? [occurrence('2027-01-01')] : []),
+        finish: async () => true,
+      },
+      {
+        kinds: [
+          {
+            id: 'test.daily',
+            run: () =>
+              new Promise((resolve) =>
+                setTimeout(resolve, 60, { state: 'done', outcome: {} }),
+              ),
+          },
+        ],
+        recurrence: () => null,
+        passBudgetMs: 20,
+        ...options,
+      },
+    ).then(
+      ({ finished }) => finished,
+      () => 'cut off',
+    );
+  };
+  assert.equal(await pass({}), 'cut off');
+  assert.equal(await pass({ handlerLimitMs: 5_000 }), 1);
+});
+
+test('a run that a pause, an end or a switched-off AI employee stopped says so', async () => {
+  const said = async (code: string) => {
+    const outcome = await dailyListing(
+      {
+        kind: 'test.daily',
+        due: { read: async () => ({ due: [], next: null }) },
+        step: { operationId: 'o', prepare: async () => ({ nothing: '-' }) },
+      },
+      port({
+        asRun: async () => {
+          throw new Error('nobody');
+        },
+        lapse: async () => code,
+      }),
+      words,
+    ).run(occurrence('2027-01-01'), {} as never);
+    assert.equal(outcome!.state, 'withheld');
+    return (outcome!.outcome as { words: string }).words;
+  };
+  for (const [code, pattern] of [
+    ['paused', /^The schedule was paused/u],
+    ['ended', /^The schedule was ended/u],
+    ['suspended', /^The schedule was suspended/u],
+    ['schedule', /^The schedule is no longer there/u],
+    ['executor', /^The AI employee .* switched off/u],
+  ] as const) {
+    assert.match(await said(code), pattern);
+    assert.doesNotMatch(await said(code), /permission/u, code);
+  }
+  assert.match(await said('right'), /permission .* no longer stands/u);
 });
 
 test('each day reads differently: found nothing, missed, paused, withheld, failed', () => {

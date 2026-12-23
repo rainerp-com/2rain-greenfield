@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/daily-step.test.ts",
           "name": "another item’s lease, a stale token and an unleased item carry nothing",
-          "expected": "AuthenticationRequired|Expected values|standing"
+          "expected": "only the current token of a leased item names anybody"
         }
       ]
     },
@@ -150,8 +150,8 @@
       "name": "daily-step-finish-by-token",
       "claim": "A worker that lost its lease cannot say how an item ended.",
       "file": "db/migrations/0248_daily_items.sql",
-      "original": "  UPDATE platform.daily_items i SET state = final_state, reason = words, result = outcome,\n      lease_token = NULL, lease_until = NULL, finished_at = clock_timestamp()\n    WHERE (i.tenant_id, i.environment_id, i.item_id, i.state, i.lease_token)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), item, 'claimed', token);",
-      "replacement": "  UPDATE platform.daily_items i SET state = final_state, reason = words, result = outcome,\n      lease_token = NULL, lease_until = NULL, finished_at = clock_timestamp()\n    WHERE (i.tenant_id, i.environment_id, i.item_id, i.state)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), item, 'claimed');",
+      "original": "    WHERE (i.tenant_id, i.environment_id, i.item_id, i.state, i.lease_token)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), item, 'claimed', token)\n    RETURNING i.state INTO ended;",
+      "replacement": "    WHERE (i.tenant_id, i.environment_id, i.item_id, i.state)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), item, 'claimed')\n    RETURNING i.state INTO ended;",
       "test": {
         "files": ["test/postgres/daily-step.test.ts"],
         "namePattern": "^(?:another item’s lease, a stale token and an unleased item carry nothing)$"
@@ -160,7 +160,7 @@
         {
           "file": "test/postgres/daily-step.test.ts",
           "name": "another item’s lease, a stale token and an unleased item carry nothing",
-          "expected": "false"
+          "expected": "a stale token cannot say how an item ended"
         }
       ]
     },
@@ -446,6 +446,366 @@
           "file": "test/unit/daily-work.test.ts",
           "name": "off 4: the default configuration leaves it off, and \"on\" needs its own two logins",
           "expected": "NORTH_STAR_DAILY_RUN must be on or off"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-fault-is-no-ending",
+      "claim": "A deadlock, a timeout or a lost connection inside the gateway never ends a record as failed.",
+      "file": "packages/runtime/src/daily-work.ts",
+      "original": "    if (fault) throw error;\n    return failed(options.words(error));",
+      "replacement": "    return failed(options.words(error));",
+      "test": {
+        "files": ["test/postgres/daily-step-faults.test.ts"],
+        "namePattern": "^(?:a deadlock, a timeout, a lost connection inside the gateway: tried again, never called refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step-faults.test.ts",
+          "name": "a deadlock, a timeout, a lost connection inside the gateway: tried again, never called refused",
+          "expected": "a fault is not an ending"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-gateway-carries-the-class",
+      "claim": "The gateway's wrapper, which drops the cause, keeps the class of the fault: a refusal stays final.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    if (cause !== undefined) carryFault(cause, this);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/daily-work.test.ts"],
+        "namePattern": "^(?:the gateway’s wrapper keeps the class of what it hides, and nothing else)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/daily-work.test.ts",
+          "name": "the gateway’s wrapper keeps the class of what it hides, and nothing else",
+          "expected": "a deadlock is still a deadlock behind the wrapper"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-lost-commit-is-unknown",
+      "claim": "A COMMIT whose answer was lost is marked as unknown where it happens, not as undone.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "    if (committing && transactionOpen) noteLostCommit(error);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/daily-step-faults.test.ts"],
+        "namePattern": "^(?:a deadlock, a timeout, a lost connection inside the gateway: tried again, never called refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step-faults.test.ts",
+          "name": "a deadlock, a timeout, a lost connection inside the gateway: tried again, never called refused",
+          "expected": "ended at the commit"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-receipt-before-asking",
+      "claim": "After a lost answer the receipt is taken before the gateway is asked again.",
+      "file": "packages/runtime/src/daily-work.ts",
+      "original": "  if (item.receipt)\n    return finish({ state: 'done', reason: null, result: item.receipt });\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/daily-step-faults.test.ts"],
+        "namePattern": "^(?:the answer to COMMIT is lost: the receipt is found and nothing is asked again)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step-faults.test.ts",
+          "name": "the answer to COMMIT is lost: the receipt is found and nothing is asked again",
+          "expected": "the receipt answers before the gateway is asked"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-receipt-before-failed",
+      "claim": "No item is called failed or stopped while the receipt of its request exists.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "    IF receipt IS NOT NULL THEN NEW.state := 'done'; NEW.reason := NULL; NEW.result := receipt; END IF; END IF;",
+      "replacement": "    END IF;",
+      "test": {
+        "files": ["test/postgres/daily-step-faults.test.ts"],
+        "namePattern": "^(?:the answer to COMMIT is lost: the receipt is found and nothing is asked again)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step-faults.test.ts",
+          "name": "the answer to COMMIT is lost: the receipt is found and nothing is asked again",
+          "expected": "the third attempt used up is not a failure when the receipt is there"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-unsure-is-said",
+      "claim": "Work stopped while its answer is unknown says that it may have been done.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "        x.request_key IS NOT NULL AND (unsure OR x.attempts > 1)),",
+      "replacement": "        false),",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a stop while the answer is unknown says that the step may have been done)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a stop while the answer is unknown says that the step may have been done",
+          "expected": "look at the record before you do it by hand"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-one-lease-one-request",
+      "claim": "One lease carries one accepted request, the one kept on the item.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "    THEN RAISE EXCEPTION 'standing.otherRequest'; END IF;",
+      "replacement": "    THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/daily-step-faults.test.ts"],
+        "namePattern": "^(?:one lease is one request: another key or another record is refused by the database)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step-faults.test.ts",
+          "name": "one lease is one request: another key or another record is refused by the database",
+          "expected": "a request under another key writes"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-own-record",
+      "claim": "The database refuses an item's input that names another record.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "THEN RAISE EXCEPTION 'daily.otherRecord'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:the input first tried is kept, names no other record, and its write holds the item)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "the input first tried is kept, names no other record, and its write holds the item",
+          "expected": "the database refuses an input that names another record"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-input-first-tried",
+      "claim": "A retry sends the input first tried, whatever it is given now.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "SET request = coalesce(i.request, input), request_key",
+      "replacement": "SET request = input, request_key",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:the input first tried is kept, names no other record, and its write holds the item)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "the input first tried is kept, names no other record, and its write holds the item",
+          "expected": "the input first tried is the one that is kept"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-write-holds-the-item",
+      "claim": "While an item's write is under way nobody else claims or ends it.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "    PERFORM 1 FROM platform.daily_items i WHERE (i.tenant_id, i.environment_id, i.item_id::text)\n      = (a.tenant_id, a.environment_id, substr(work, 6)) FOR SHARE; END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:the input first tried is kept, names no other record, and its write holds the item)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "the input first tried is kept, names no other record, and its write holds the item",
+          "expected": "a write under way holds its item"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-pause-stops-what-waits",
+      "claim": "A pause stops the items that wait, however short it was.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "= (t, e, schedule, 'waiting')\n",
+      "replacement": "= (t, e, schedule, 'none')\n",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a pause stops what waits, and the work under way is the last of its lease)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a pause stops what waits, and the work under way is the last of its lease",
+          "expected": "a pause stops what waits, however short it was"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-executor-off",
+      "claim": "Work given to an AI employee stops when that employee is switched off, and its schedule with it.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "    THEN code := 'executor'; END IF;",
+      "replacement": "    THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:an AI employee that is switched off stops the work it was given)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "an AI employee that is switched off stops the work it was given",
+          "expected": "a switched-off AI employee stops what is left"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-list-under-own-lease",
+      "claim": "Records are listed only under the run's own live lease.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "  a := north_star_internal.standing_open(a.authority_id, coalesce(a.robot_principal_id, a.ai_principal_id),\n    'occurrence:' || schedule::text || ':' || key::text, token, true);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a run answers only under its own live lease)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a run answers only under its own live lease",
+          "expected": "a stranger’s lease lists nothing and decides nothing"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-run-lapse-own-lease",
+      "claim": "Only the run's own live lease may say that its authority is gone.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "      AND o.lease_until > clock_timestamp()) THEN RETURN 'lease'; END IF;",
+      "replacement": "      AND o.lease_until > clock_timestamp()) THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a run answers only under its own live lease)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a run answers only under its own live lease",
+          "expected": "a stranger’s lease lists nothing and decides nothing"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-refusal-vouches-for-nothing",
+      "claim": "The audit row of a refusal does not let a run's write through.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "  WHEN (NEW.outcome = 'SUCCEEDED' AND current_setting('north_star.standing_authority_id', true) <> '')\n  EXECUTE FUNCTION north_star_internal.standing_write_recorded();",
+      "replacement": "  WHEN (current_setting('north_star.standing_authority_id', true) <> '')\n  EXECUTE FUNCTION north_star_internal.standing_write_recorded();",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a run commits no write without its audit row, and no call that cannot name it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a run commits no write without its audit row, and no call that cannot name it",
+          "expected": "a refusal’s row vouches for no write"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-row-taken-back",
+      "claim": "An audit row taken back with its savepoint lets no write through.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "OR coalesce(current_setting('north_star.standing_recorded', true), '') = 'yes' AS settled",
+      "replacement": "OR pg_catalog.pg_stat_get_xact_tuples_inserted('platform.trust_action_invocations'::regclass) > 0 AS settled",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a run commits no write without its audit row, and no call that cannot name it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a run commits no write without its audit row, and no call that cannot name it",
+          "expected": "an audit row that was taken back vouches for no write"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-stock-posting-asks",
+      "claim": "The stock posting, which commits its own transaction, asks a run's commit check.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      if (settleRun) await settleRun();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/inventory-stock-count.test.ts"],
+        "namePattern": "^(?:DAILY-STEP: a run that asks for an existing posting under a new key leaves no receipt)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-stock-count.test.ts",
+          "name": "DAILY-STEP: a run that asks for an existing posting under a new key leaves no receipt",
+          "expected": "a run left a receipt of its own"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-commit-census",
+      "claim": "A new place that sets a request's identity and commits by itself is found.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      settleRun = await runWriteCheck(client, context);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/architecture/run-commit-check.test.ts"],
+        "namePattern": "^(?:whoever sets the trusted identity of a request asks the check before COMMIT)$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/run-commit-check.test.ts",
+          "name": "whoever sets the trusted identity of a request asks the check before COMMIT",
+          "expected": "the stock posting asks as soon as the identity is set"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-list-keeps-its-place",
+      "claim": "A long list is never begun again: its place is kept, due records or not.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "list_progress = jsonb_build_object('after', looked,",
+      "replacement": "list_progress = jsonb_build_object('after', NULL,",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a long list goes on over many turns and is never a failed day)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a long list goes on over many turns and is never a failed day",
+          "expected": "what was looked at is never looked at again"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-list-progress-is-no-failure",
+      "claim": "A run that got further has not failed, however often it is cut off.",
+      "file": "db/migrations/0248_daily_items.sql",
+      "original": "  UPDATE platform.schedule_occurrences o SET attempts = 1,\n      list_progress",
+      "replacement": "  UPDATE platform.schedule_occurrences o SET\n      list_progress",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a long list goes on over many turns and is never a failed day)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a long list goes on over many turns and is never a failed day",
+          "expected": "it was cut off six times|a long list is not a failed day"
         }
       ]
     }

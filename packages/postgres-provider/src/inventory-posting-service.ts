@@ -38,7 +38,10 @@ import {
 } from './document-stock-custody.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
-import { carryFault, noteLostCommit } from '../../runtime/src/operation-fault.js';
+import {
+  carryFault,
+  noteLostCommit,
+} from '../../runtime/src/operation-fault.js';
 import { runWriteCheck, setTrustedIdentity } from './request-context.js';
 import { recordCreations } from './record-creation-occurrences.js';
 import {

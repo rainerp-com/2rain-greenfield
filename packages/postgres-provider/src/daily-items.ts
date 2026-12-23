@@ -131,7 +131,8 @@ export function postgresDailyItemsPort(
         policy,
       );
       const until =
-        performance.now() + (isItem(work) ? ITEM_LIMIT_MS : DAILY_LIST_LIMIT_MS);
+        performance.now() +
+        (isItem(work) ? ITEM_LIMIT_MS : DAILY_LIST_LIMIT_MS);
       return requestDeadline.run(
         () => {
           const left = Math.ceil(until - performance.now());

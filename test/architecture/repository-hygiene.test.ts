@@ -482,6 +482,7 @@ const suiteDefinitions = [
       'test/architecture/renumber.test.ts',
       'test/architecture/repository-hygiene.test.ts',
       'test/architecture/request-runtime-view-boundary.test.ts',
+      'test/architecture/run-commit-check.test.ts',
       'test/architecture/storage-grant-lock-order.test.ts',
       'test/architecture/surface-data-binding.test.ts',
       'test/architecture/surface-grammar-conformance.test.ts',

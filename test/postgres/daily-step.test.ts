@@ -391,6 +391,7 @@ test('a pause stops what waits, and the work under way is the last of its lease'
     assert.deepEqual(
       rows.slice(1).map(({ state, reason }) => [state, reason]),
       Array(2).fill(['stopped', 'Stopped: the schedule was paused.']),
+      'a pause stops what waits, however short it was',
     );
     assert.deepEqual(await w.tally(scheduleId), { stopped: 3 });
     assert.equal(await w.scheduleState(scheduleId), 'active');
@@ -536,6 +537,236 @@ test('a run cut off in the middle goes on after the last record it listed', () =
     assert.deepEqual(first!.outcome, { listed: 50, already: 0 });
   }));
 
+test('a long list goes on over many turns and is never a failed day', () =>
+  withWorld(async (w) => {
+    const { scheduleId } = await w.daily();
+    const places: (string | null)[] = [];
+    // 300 records to look at, 10 at a time; only the last two are due. One page a turn.
+    const work = {
+      ...testDailyWork(() => []),
+      due: {
+        async read({ after }: { after: string | null }) {
+          places.push(after);
+          const from = after === null ? 0 : Number(after.slice(-12));
+          const upTo = from + 10;
+          return {
+            due: dueRecords(300).slice(Math.max(from, 298), upTo),
+            next: upTo < 300 ? recordNo(upTo) : null,
+          };
+        },
+      },
+    };
+    await w.list(work, scheduleId, DAY, { sliceMs: 0 });
+    assert.equal(
+      new Set(places).size,
+      places.length,
+      'what was looked at is never looked at again',
+    );
+    assert.equal(places.length, 30);
+    const [run] = await w.schedules.occurrences(
+      w.ann.context,
+      w.west,
+      scheduleId,
+    );
+    assert.equal(run!.state, 'done', 'a long list is not a failed day');
+    assert.deepEqual(run!.outcome, { listed: 2, already: 0 });
+    // Cut off again and again, each time further on: still no failed day.
+    let left = 6;
+    const cut = {
+      ...work,
+      due: {
+        async read(question: { after: string | null }) {
+          const page = await work.due.read(question);
+          if (places.length % 2 === 0 && left > 0) {
+            left -= 1;
+            throw lostConnection();
+          }
+          return page;
+        },
+      },
+    };
+    places.length = 0;
+    await w.list(cut, scheduleId, NEXT).catch(() => undefined);
+    for (let turn = 0; turn < 8; turn += 1) {
+      await w.admin.query(
+        "UPDATE platform.schedule_occurrences SET lease_until=clock_timestamp()-interval '1 second' WHERE schedule_id=$1 AND state='claimed'",
+        [scheduleId],
+      );
+      await w
+        .list(cut, scheduleId, `2028-01-${String(turn + 10)}`)
+        .catch(() => undefined);
+    }
+    assert.equal(left, 0, 'it was cut off six times');
+    const second = (
+      await w.schedules.occurrences(w.ann.context, w.west, scheduleId)
+    ).find(({ occurrenceKey }) => occurrenceKey === NEXT);
+    assert.equal(second!.state, 'done');
+    assert.deepEqual(second!.outcome, { listed: 0, already: 2 });
+  }));
+
+test('a run answers only under its own live lease', () =>
+  withWorld(async (w) => {
+    const { scheduleId } = await w.daily();
+    const port = w.port();
+    const seen: unknown[] = [];
+    const base = testDailyWork(() => dueRecords(1));
+    const work = {
+      ...base,
+      due: {
+        async read(question: Parameters<typeof base.due.read>[0]) {
+          const run = {
+            scope: w.scope,
+            companyId: w.west,
+            scheduleId,
+            occurrenceKey: DAY,
+          };
+          const stranger = { ...run, leaseToken: randomUUID() } as never;
+          seen.push(
+            await outcomeOf(port.list(stranger, TOUCH.operation!, [], null)),
+            await port.lapse(stranger, false),
+          );
+          await port.rest(stranger);
+          return base.due.read(question);
+        },
+      },
+    };
+    await w.list(work, scheduleId, DAY);
+    assert.deepEqual(
+      seen,
+      ['daily.notOpen', 'lease'],
+      'a stranger’s lease lists nothing and decides nothing',
+    );
+    assert.deepEqual(await w.tally(scheduleId), { waiting: 1 });
+  }));
+
+test('the input first tried is kept, names no other record, and its write holds the item', () =>
+  withWorld(async (w) => {
+    const { scheduleId } = await w.daily();
+    const work = testDailyWork(() => dueRecords(2));
+    await w.list(work, scheduleId, DAY);
+    const port = w.port();
+    const item = (await port.claim(w.scope, null))!;
+    const own = { recordId: item.recordId, revision: 1 };
+    const key = dailyRequestKey(item);
+    assert.equal(
+      await outcomeOf(port.request(item, { recordId: recordNo(2) }, key)),
+      'daily.otherRecord',
+      'the database refuses an input that names another record',
+    );
+    assert.deepEqual(await port.request(item, own, key), own);
+    assert.equal(
+      await port
+        .request(item, { ...own, revision: 2 }, randomUUID())
+        .then((kept) => JSON.stringify(kept), String),
+      JSON.stringify(own),
+      'the input first tried is the one that is kept',
+    );
+    // While the write is under way nobody else ends or claims the item.
+    const context = await new AuthenticatedRequestEntryAdapter(() =>
+      dailyWorkIdentity(w.worker, item),
+    ).enter({});
+    const touched = await withTrustedRequestTransaction(
+      w.runtime,
+      context,
+      async (client) => {
+        await w.audit(client, context);
+        const other = await w.admin.connect();
+        try {
+          await other.query("SET lock_timeout='300ms'");
+          return await outcomeOf(
+            other.query(
+              "UPDATE platform.daily_items SET lease_until=clock_timestamp()-interval '1 second' WHERE item_id=$1",
+              [item.itemId],
+            ),
+          );
+        } finally {
+          await other.query('RESET lock_timeout');
+          other.release();
+        }
+      },
+    );
+    assert.equal(
+      touched,
+      'canceling statement due to lock timeout',
+      'a write under way holds its item',
+    );
+  }));
+
+test('a stop while the answer is unknown says that the step may have been done', () =>
+  withWorld(async (w) => {
+    const reasonAfter = async (error: Error) => {
+      const { scheduleId, authority } = await w.daily();
+      const work = testDailyWork(() => dueRecords(1, error.message));
+      await w.list(work, scheduleId, DAY);
+      await w.drain(work, async () => {
+        await w.authorities.end(w.ann.context, authority);
+        throw error;
+      });
+      const [item] = await w.items(scheduleId);
+      assert.equal(item!.state, 'stopped');
+      return item!.reason;
+    };
+    const plain = 'Stopped: an owner took back the permission for this work.';
+    assert.equal(
+      await reasonAfter(
+        Object.assign(new Error('deadlock'), { code: '40P01' }),
+      ),
+      plain,
+      'the write was undone, so nothing is in doubt',
+    );
+    assert.equal(
+      await reasonAfter(new Error('nobody knows')),
+      `${plain} It may have been done all the same: look at the record before you do it by hand.`,
+    );
+  }));
+
+test('an AI employee that is switched off stops the work it was given', () =>
+  withWorld(async (w) => {
+    const rae = randomUUID();
+    await w.admin.query(
+      `INSERT INTO platform.ai_employee_accounts(tenant_id,environment_id,principal_id,display_name,created_by) VALUES($1,$2,$3,'Rae',$4)`,
+      [w.scope.tenantId, w.scope.environmentId, rae, w.ann.principalId],
+    );
+    const scheduleId = randomUUID();
+    await w.save(w.west, scheduleId, 0);
+    const authority = await w.authorities.prepare(w.ann.context, {
+      companyId: w.west,
+      scheduleId,
+      scheduleRevision: 1,
+      allowed: [TOUCH],
+      aiEmployeeId: rae,
+    });
+    await w.desk.sign(w.ann, w.west, authority);
+    const work = testDailyWork(() => dueRecords(3));
+    await w.list(work, scheduleId, DAY);
+    let done = 0;
+    await w
+      .drain(work, async (view) => {
+        assert.equal(w.contextOf(view).principalId, rae);
+        done += 1;
+        await w.admin.query(
+          'UPDATE platform.ai_employee_accounts SET stopped=true WHERE principal_id=$1',
+          [rae],
+        );
+        return { succeeded: true, result: {} };
+      })
+      .catch(() => undefined);
+    assert.equal(done, 1, 'nothing more is done once it is switched off');
+    assert.deepEqual(
+      await w.tally(scheduleId),
+      { done: 1, stopped: 2 },
+      'a switched-off AI employee stops what is left',
+    );
+    assert.equal(
+      (await w.items(scheduleId))[2]!.reason,
+      'Stopped: the AI employee this work was given to is switched off.',
+    );
+    assert.equal(
+      await w.scheduleState(scheduleId),
+      'suspended: standing.executor',
+    );
+  }));
+
 test('its owner can tell a missed run, one that found nothing and a paused one apart', () =>
   withWorld(async (w) => {
     const { scheduleId } = await w.daily();
@@ -608,6 +839,26 @@ test('a run commits no write without its audit row, and no call that cannot name
           }),
         ),
         /^scheduled work wrote without an audit row/u,
+        'an audit row that was taken back vouches for no write',
+      );
+      // Nor is the row of a refusal, which may only stand alone.
+      const refusal = (client: pg.PoolClient) =>
+        w.audit(client, context, { outcome: 'FAILED' });
+      assert.equal(
+        await outcomeOf(
+          withTrustedRequestTransaction(w.runtime, context, refusal),
+        ),
+        'ok',
+      );
+      assert.equal(
+        await outcomeOf(
+          withTrustedRequestTransaction(w.runtime, context, async (client) => {
+            await refusal(client);
+            await insert(client);
+          }),
+        ),
+        'scheduled work wrote without an audit row: public.daily_test_effects',
+        'a refusal’s row vouches for no write',
       );
       assert.equal((await w.effects()).length, 0);
       // A read that locks is no write, and a person's write is not asked.
