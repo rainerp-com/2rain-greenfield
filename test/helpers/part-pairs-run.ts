@@ -15,12 +15,7 @@ import {
   pinCompiledPostings,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
-import {
-  companyAuthored,
-  recorded,
-  shipped,
-  type Row,
-} from './part-pairs-company.js';
+import { companyAuthored, recorded, type Row } from './part-pairs-company.js';
 import { PARTS, type Part } from './part-pairs-parts.js';
 import { acknowledgement, tip } from './rental-discovery-steps.js';
 
@@ -270,7 +265,7 @@ export function compiles(
 }
 
 /** Where a thing is shown, and the running numbers of a query's columns. */
-const PLACES = new Set(['orderKey', 'selectionId']);
+const PLACES = new Set(['orderKey', 'priority', 'selectionId']);
 const strip = (value: unknown): unknown =>
   Array.isArray(value)
     ? value.map(strip)
@@ -341,4 +336,13 @@ export function differences(one: unknown, other: unknown, at = ''): string[] {
     );
   return [`${at}: ${bytes(one).slice(0, 90)} / ${bytes(other).slice(0, 90)}`];
 }
-void shipped;
+/** The same numbers from 0 up to 1 for the same seed (mulberry32). */
+export function seededNumbers(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}

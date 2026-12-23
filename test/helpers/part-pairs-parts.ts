@@ -872,7 +872,10 @@ part(
         action: 'declare',
         resource: { entityId: ITEM },
         member: { entityId: entity(UNIT) },
-        owner: { entityId: entity(ORDER) },
+        owner: {
+          entityId: entity(ORDER),
+          writePermission: `${NS}:permission.${ORDER}_update`,
+        },
       },
     }),
 );
@@ -2141,7 +2144,7 @@ part(
   STEP,
   step(ORDER, 'Finish', (authored) => ({
     operation: operationWhere(authored, 'the billing button', (op) =>
-      String(op.label).startsWith('Bill '),
+      /^Bill (?:lines|what)/u.test(String(op.label)),
     ),
   })),
   { needs: ['stages', 'billsLines'] },
