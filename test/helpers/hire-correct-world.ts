@@ -10,7 +10,13 @@ import {
   draftSlotDates,
   slotDatesTargets,
 } from '../../packages/customization/src/booking-slot-dates.js';
-import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import {
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  draftBookingSlot,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { slotPeriodRevision } from '../../packages/customization/src/booking-slot-period.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { openingStock } from '../agent/arrange.js';
@@ -33,6 +39,40 @@ export const typed = (start: string, end: string) => ({
 export const preparedId = (html: string) =>
   /name="preparedId" value="([^"]+)"/u.exec(html)?.[1] ?? '';
 
+/** A second role by the order's same two dates: a spare for the hire. */
+export function spareRole(authored: unknown): CustomizationPatch[] {
+  const resources = bookableResourceTargets(authored as never);
+  const slot = draftBookingSlot(
+    resources,
+    bookingOwnerTargets(authored as never),
+    {
+      kind: 'declareBookingSlot',
+      bookingSlot: {
+        action: 'declare',
+        ownerEntityId: `${NS}:entity.${RENTAL}`,
+        resourceEntityId: `${NS}:entity.${TYPES.unit}`,
+        role: 'spare',
+        roleLabel: 'Spare unit',
+      },
+    },
+  );
+  const period = {
+    period: {
+      start: `${NS}:field.${RENTAL}_starts_at`,
+      end: `${NS}:field.${RENTAL}_ends_at`,
+    },
+  };
+  return [
+    slot,
+    {
+      kind: 'addBookingSlotTasks',
+      slotId: slot.slotId,
+      revision: slotPeriodRevision(slot.slotId, period),
+      choices: period,
+    },
+  ] as CustomizationPatch[];
+}
+
 export function datesChange(
   authored: unknown,
   follow = true,
@@ -49,6 +89,7 @@ export async function correctWorld(
   name: string,
   more: (authored: unknown) => readonly CustomizationPatch[] = (authored) => [
     datesChange(authored),
+    ...spareRole(authored),
   ],
 ) {
   const company = composeThreeInOne();
@@ -112,7 +153,7 @@ export async function correctWorld(
       }>(
         `SELECT f.booking_id::text AS id,f.state,f.revision,lower(f.agreed_interval) AS start,upper(f.agreed_interval) AS "end"
            FROM platform.booking_commitments f JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
-          WHERE o.record_id=$1 ORDER BY f.state='cancelled',upper(f.agreed_interval) DESC LIMIT 1`,
+          WHERE o.record_id=$1 AND f.slot_id='${SLOT}' ORDER BY f.state='cancelled',upper(f.agreed_interval) DESC LIMIT 1`,
         [rental],
       )
     ).rows[0]!;

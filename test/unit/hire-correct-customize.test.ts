@@ -298,7 +298,8 @@ test('the signed-in Builder design carries the choice, and is read back only as 
     kind: 'bookedRecord',
     ...choice,
   });
-  const { dates: _, ...without } = choice;
+  const without = { ...choice };
+  delete (without as { dates?: unknown }).dates;
   const plainChange = preparePatchForRecording(
     draftBookedRecord(company.base, without),
   );

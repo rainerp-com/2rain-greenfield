@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "HIRE-CORRECT-1",
+  "entries": [
+    {
+      "name": "hc1-dates-order-left-behind",
+      "claim": "The order's own dates, by which it is billed, move with the booking in one press.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "    if (!follows) return undefined;\n    // Two bookings",
+      "replacement": "    if (follows) return undefined;\n    // Two bookings",
+      "test": {
+        "files": ["test/postgres/hire-dates.test.ts"],
+        "namePattern": "^(?:longer and shorter: the page opens with the booked dates, shows the price before the yes, and booking and order change together)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-dates.test.ts",
+          "name": "longer and shorter: the page opens with the booked dates, shows the price before the yes, and booking and order change together",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hc1-dates-shared-left-behind",
+      "claim": "A second booking by the same dates of the order is never left behind in silence: the engine side refuses even a press that skipped the page.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "    if (live.others.some((b) => shared.has(b.slotId)))",
+      "replacement": "    if (!live)",
+      "test": {
+        "files": ["test/postgres/hire-dates.test.ts"],
+        "namePattern": "^(?:a second booking by the same dates of the order is named, and nothing moves)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-dates.test.ts",
+          "name": "a second booking by the same dates of the order is named, and nothing moves",
+          "expected": "datesShared"
+        }
+      ]
+    },
+    {
+      "name": "hc1-dates-unread",
+      "claim": "A press that did not read whether the order's dates follow is refused.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "    if (typeof reviewed !== 'boolean')",
+      "replacement": "    if (reviewed === null)",
+      "test": {
+        "files": ["test/postgres/hire-dates.test.ts"],
+        "namePattern": "^(?:the same press twice is one change; of two people one wins; a press that did not read whether the order follows is refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-dates.test.ts",
+          "name": "the same press twice is one change; of two people one wins; a press that did not read whether the order follows is refused",
+          "expected": "datesReviewRequired"
+        }
+      ]
+    },
+    {
+      "name": "hc1-dates-booking-first",
+      "claim": "When the order cannot be written, the booking does not move either.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "        throw new ExchangeMoveRefused(error);\n      }\n    };\n  }\n\n  /** The live booking",
+      "replacement": "        void error;\n      }\n    };\n  }\n\n  /** The live booking",
+      "test": {
+        "files": ["test/postgres/hire-dates.test.ts"],
+        "namePattern": "^(?:when the order cannot be written the booking does not move either)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-dates.test.ts",
+          "name": "when the order cannot be written the booking does not move either",
+          "expected": "done"
+        }
+      ]
+    },
+    {
+      "name": "hc1-dates-other-hire-unnamed",
+      "claim": "The booking that stands in the way is named before the yes.",
+      "file": "apps/web/src/booking-dates-review.ts",
+      "original": "  if (taken?.length)",
+      "replacement": "  if (taken === undefined)",
+      "test": {
+        "files": ["test/postgres/hire-dates.test.ts"],
+        "namePattern": "^(?:another booking in the way is named and refused; one made after the review is refused too, and neither the booking nor the order moves)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-dates.test.ts",
+          "name": "another booking in the way is named and refused; one made after the review is refused too, and neither the booking nor the order moves",
+          "expected": "is not free for these dates"
+        }
+      ]
+    },
+    {
+      "name": "hc1-dates-start-after-hand-over",
+      "claim": "Once handed over, the start stays.",
+      "file": "apps/web/src/booking-dates-review.ts",
+      "original": "  if (live.state === 'inUse' && !same('start'))",
+      "replacement": "  if (live.state === 'hold' && !same('start'))",
+      "test": {
+        "files": ["test/postgres/hire-dates.test.ts"],
+        "namePattern": "^(?:once handed over only the end changes, also when the start was a moment and not a minute)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-dates.test.ts",
+          "name": "once handed over only the end changes, also when the start was a moment and not a minute",
+          "expected": "can no longer change"
+        }
+      ]
+    },
+    {
+      "name": "hc1-dates-price-of-old-dates",
+      "claim": "The price before the yes is the price of the new dates.",
+      "file": "apps/web/src/booking-dates-review.ts",
+      "original": "          { record: written, booked: isoPeriod(next) },",
+      "replacement": "          { record: {}, booked: isoPeriod(now) },",
+      "test": {
+        "files": ["test/postgres/hire-dates.test.ts"],
+        "namePattern": "^(?:longer and shorter: the page opens with the booked dates, shows the price before the yes, and booking and order change together)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-dates.test.ts",
+          "name": "longer and shorter: the page opens with the booked dates, shows the price before the yes, and booking and order change together",
+          "expected": "CAD 325.00 before tax"
+        }
+      ]
+    },
+    {
+      "name": "hc1-dates-older-program",
+      "claim": "A program that would move the booking and leave the order's dates may not read the button.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "        action.inputs.some((input) => input.periodOf),",
+      "replacement": "        action.inputs.some((input) => !input),",
+      "test": {
+        "files": ["test/unit/hire-correct-customize.test.ts"],
+        "namePattern": "^(?:a program that would move the booking and leave the record may not read it; a design without the button asks for no newer one)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/hire-correct-customize.test.ts",
+          "name": "a program that would move the booking and leave the record may not read it; a design without the button asks for no newer one",
+          "expected": "AssertionError"
+        }
+      ]
+    }
+  ]
+}

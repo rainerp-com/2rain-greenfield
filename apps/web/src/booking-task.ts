@@ -14,6 +14,7 @@
  *   its entry step keeping the inputs.
  */
 import { stateLabelFromId } from './linked-step-review.js';
+import { bookingStateLimit } from '../../../packages/canonical-model/src/booking.js';
 import {
   offsetLabel,
   resolveTypedEntry,
@@ -981,6 +982,34 @@ async function freeFor(
   }
 }
 
+/** HIRE-CORRECT-1: why the dates of a live booking cannot be changed in the
+ * record's present stage, where the owner limits the stages; or null. The
+ * button is withheld there; the limit itself is not widened. */
+function datesStageNotice(
+  view: RequestRuntimeView,
+  composition: SurfaceComposition,
+  booking: LiveBooking,
+  role: string,
+  owner: string,
+  value: (fieldId: string) => unknown,
+): string | null {
+  const action = composition.actions.find((a) =>
+    a.inputs.some((i) => i.periodOf?.slotId === booking.slotId),
+  );
+  const operation =
+    action &&
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (op) => op.operationId === action.steps[0]?.operation.targetId,
+    );
+  const limit = operation && bookingStateLimit(operation.precondition);
+  const entity = slotBinding(view, booking.slotId)?.ownerEntity;
+  if (!limit || !entity) return null;
+  const now = value(limit.fieldId);
+  if (typeof now !== 'string' || limit.states.includes(now)) return null;
+  const words = limit.states.map((s) => stateLabelFromId(s, entity));
+  return `The dates of ${role} can be changed only while this ${owner} is ${words.join(' or ')}. It is ${stateLabelFromId(now, entity)} now.`;
+}
+
 /** The page's booking notices: an unreadable read's sentence, and each role
  * booked by a group (the record Tasks of that role do not show). */
 export function bookingNotices(
@@ -1005,26 +1034,30 @@ export function bookingNotices(
           sentence: `${role} is booked with a group; change it from the group.`,
         },
       ];
+    const locked = datesStageNotice(view, composition, b, role, owner, value);
+    const stage = locked ? [{ kind: 'dates', sentence: locked }] : [];
     // BOOKING-EDGES-1 (N3): the record's dates and the booked hours no longer
     // agree. Said, never acted on.
     const from = composition.actions
       .filter((a) => actionBookingSlot(a) === b.slotId)
       .flatMap((a) => a.inputs)
       .find((i) => i.periodFrom)?.periodFrom;
-    if (!from) return [];
+    if (!from) return stage;
     const { period, problem } = recordHours(from, value, bookings.zone);
-    if (period && samePeriod(period, b.agreed)) return [];
+    if (period && samePeriod(period, b.agreed)) return stage;
     const said = problem ?? `says ${periodWords(period!, bookings.zone)}`;
     // HIRE-CORRECT-1: where the page can change the dates, it says so.
     const change = composition.actions.find((a) =>
       a.inputs.some((i) => i.periodOf?.slotId === b.slotId),
     );
-    const next = change
-      ? `To book other hours, press “${change.label}”.`
-      : b.state === 'inUse'
-        ? 'It is handed over already and keeps its hours.'
-        : `To book other hours, ${problem ? `correct the dates of this ${owner}, ` : ''}cancel the booking and hold again.`;
+    const next =
+      change && !locked
+        ? `To book other hours, press “${change.label}”.`
+        : b.state === 'inUse'
+          ? 'It is handed over already and keeps its hours.'
+          : `To book other hours, ${problem ? `correct the dates of this ${owner}, ` : ''}cancel the booking and hold again.`;
     return [
+      ...stage,
       {
         kind: 'period',
         sentence: `${role} is booked for ${periodWords(b.agreed, bookings.zone)}, but this ${owner} ${said}. The booking was not moved. ${next}`,

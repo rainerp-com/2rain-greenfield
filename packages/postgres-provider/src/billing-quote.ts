@@ -23,6 +23,7 @@ import {
   type BillingEvidenceQuery,
 } from '../../canonical-model/src/billing.js';
 import {
+  engagementsWithUse,
   SERVICE_USE_EARLIEST,
   serviceUseProvider,
 } from '../../canonical-model/src/service-evidence.js';
@@ -56,6 +57,10 @@ import {
   quoteBillingCycle,
   quoteBillingService,
 } from '../../domain/src/billing/quote.js';
+import {
+  serviceUseCoverage,
+  type ServiceUseInput,
+} from '../../domain/src/billing/service-use.js';
 import {
   canonicalize,
   canonicalizeAndHash,
@@ -284,16 +289,17 @@ export function billingServiceReview(
  * model's (periodStart at the anchor, no allocations, no pins).
  */
 /**
- * HIRE-CORRECT-1: what one price rule asks for the whole of some agreed time,
- * if the record is in use from its start to its end: the record's own customer,
- * quantity, prices and lists, by the calculation that bills. Nothing is stored,
- * and what is billed already is not looked at.
+ * HIRE-CORRECT-1: what one price rule asks for a whole service that ends as it
+ * is planned now: the record's own customer, quantity, lists and the prices
+ * already pinned for it, by the review and the calculation that bill. A use
+ * that has begun counts from when it really began, with its pauses; one that
+ * has not, from the first to the last booked moment. Nothing is stored.
  */
 export interface PlannedDates {
   /** Instants that stand in for the record's own dates, by field. */
   readonly record: Readonly<Record<string, string>>;
-  /** When a rule bills from hand-over to return: when it comes back. */
-  readonly backAt: string | null;
+  /** The booked time, for a rule that bills from hand-over to return. */
+  readonly booked: { readonly start: string; readonly end: string } | null;
 }
 export async function billingPlannedPrice(
   pool: Pool,
@@ -421,7 +427,7 @@ async function reviewService(
     const customerId = role('customer').value,
       currency = role('currency').value,
       anchor = dated('start'),
-      end = planned?.backAt ?? dated('end');
+      end = dated('end');
     // BILLING-MANY-1 fix round 1 (L5, ruled): with no agreed start there is
     // no service to bill, and the refusal says so.
     if (anchor === null)
@@ -563,22 +569,31 @@ async function reviewService(
           hasBillingServiceTerm(plan) && { pricedAt: prices.pricedAt }),
       });
     if (planned) {
-      if (typeof end !== 'string')
-        throw new BillingReviewRefusal(
-          'billing.endNotAgreed',
-          'The billed record has no agreed end',
-          'This record has no agreed end yet, so no price can be worked out for it.',
-        );
-      // Whole and delivered: as the review would find it once it has ended.
-      const whole = { ...evidenceAt(undefined), agreedEnd: end };
-      const asOf = Date.parse(whole.asOf) > Date.parse(end) ? whole.asOf : end;
-      const quote = hasBillingTiming(p)
-        ? quoteBillingCycle(plan, { ...whole, asOf }, end, false)
-        : quoteBillingService(p, { ...whole, agreedEnd: undefined, asOf });
-      planned.answer.currency = p.currency;
-      planned.answer.cents = String(
-        quote.lines.reduce((sum, l) => sum + BigInt(l.entitlementCents), 0n),
+      const { cents } = await plannedPrice(
+        { view, gateway },
+        plan,
+        // What is billed keeps its prices.
+        (prices, until) => ({
+          ...evidenceAt(prices ?? undefined),
+          asOf: new Date(
+            Math.max(Date.parse(until), snapshot.as_of.getTime()),
+          ).toISOString(),
+        }),
+        row,
+        billingEvidenceQuery(b.arrearsSource) ?? null,
+        planned.booked,
+        pricesOfBilled(
+          await billedCoverageOf(pool, view, [
+            company,
+            row.entityId,
+            row.recordId,
+            p.id,
+          ]),
+          customerId,
+        ),
       );
+      planned.answer.currency = p.currency;
+      planned.answer.cents = cents;
       return { kind: 'quote' as const, result };
     }
     let evidence = evidenceAt(prior);
@@ -975,25 +990,16 @@ async function issuedStartOf(
     : undefined;
 }
 
-async function readServiceUseArrearsCycle(
-  pool: Pool,
+/** The use one rule bills by, under the caller's own read of it. */
+async function readServiceUse(
   {
     view,
     gateway,
   }: Pick<Parameters<SemanticQueryReadModelExecutor>[0], 'view' | 'gateway'>,
-  plan: BillingPlan,
-  evidence: BillingQuoteEvidence,
+  evidence: Pick<BillingQuoteEvidence, 'companyId' | 'asOf'>,
   row: SemanticRecordDto,
   source: BillingEvidenceQuery,
-  side: ReviewSide = { checkpoint: false },
 ) {
-  // Charged from an early hand-over, it may be due before the agreed start:
-  // the review itself then says from when.
-  if (
-    source.earlyHandOver !== 'handOver' &&
-    Date.parse(evidence.asOf) <= Date.parse(evidence.anchor)
-  )
-    return { status: 'notDue' as const };
   const found = registeredSemanticQueryFromPinnedView(view, source.queryId);
   const usage = found?.queryType === 'get' ? found : undefined;
   const provider = serviceUseProvider(usage?.readModel?.binding);
@@ -1037,6 +1043,139 @@ async function readServiceUseArrearsCycle(
   )
     throw new Error('Incomplete or stale service-use owner');
   const snapshot = provider.decode(owner.values[field]);
+  return { snapshot, usage, fence, owner, binding: provider.binding };
+}
+
+/** The whole price of a service as it is planned (`PlannedDates`). */
+async function plannedPrice(
+  reads: Pick<
+    Parameters<SemanticQueryReadModelExecutor>[0],
+    'view' | 'gateway'
+  >,
+  plan: BillingPlan,
+  evidenceAt: (
+    prices: ReturnType<typeof pricesOfBilled> | undefined,
+    until: string,
+  ) => BillingQuoteEvidence,
+  row: SemanticRecordDto,
+  source: BillingEvidenceQuery | null,
+  booked: PlannedDates['booked'],
+  billed: ReturnType<typeof pricesOfBilled>,
+): Promise<{ readonly cents: string }> {
+  const first = evidenceAt(billed ?? undefined, SERVICE_USE_EARLIEST);
+  const until = source ? booked?.end : first.serviceEnd;
+  if (typeof until !== 'string')
+    throw new BillingReviewRefusal(
+      'billing.endNotAgreed',
+      'The billed record has no agreed end',
+      'This record has no agreed end yet, so no price can be worked out for it.',
+    );
+  const evidence = evidenceAt(billed ?? undefined, until);
+  let use: ServiceUseInput | undefined;
+  if (source && booked) {
+    const { snapshot, owner } = await readServiceUse(
+      reads,
+      { companyId: evidence.companyId, asOf: first.asOf },
+      row,
+      source,
+    );
+    const [begun] = engagementsWithUse(snapshot, source.subjectId);
+    const ends = (leg: {
+      readonly start: string;
+      readonly end: string | null;
+    }) => leg.end ?? (leg.start > until ? leg.start : until);
+    const planned = begun
+      ? snapshot.engagements.map((e) =>
+          e.id === begun.id
+            ? {
+                ...e,
+                agreedEnd: until,
+                legs: e.legs.map((leg) => ({ ...leg, end: ends(leg) })),
+                pauses: e.pauses.map((p) => ({ ...p, end: ends(p) })),
+              }
+            : e,
+        )
+      : [
+          {
+            id: 'planned',
+            subjectId: source.subjectId,
+            mode: 'actual' as const,
+            unit: evidence.serviceUnit,
+            agreedEnd: until,
+            legs: [
+              {
+                id: 'planned.use',
+                revision: '1',
+                start: booked.start,
+                end: until,
+                quantity: '1',
+                unit: evidence.serviceUnit,
+              },
+            ],
+            pauses: [],
+          },
+        ];
+    use = {
+      snapshot: { ...snapshot, asOf: evidence.asOf, engagements: planned },
+      subjectId: source.subjectId,
+      ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
+      ...(source.earlyHandOver && { earlyHandOver: source.earlyHandOver }),
+      owner: {
+        entityId: owner.entityId,
+        recordId: owner.recordId,
+        companyId: evidence.companyId,
+      },
+    };
+    // The review itself: where the service starts and ends under this rule.
+    reviewArrearsCharges(plan, evidence, use, {
+      ...(billed?.billedFrom && { billedFrom: billed.billedFrom }),
+    });
+  } else if (hasBillingTiming(plan)) evidence.agreedEnd = evidence.serviceEnd;
+  const end = evidence.serviceEnd ?? until;
+  const { lines } = quoteBillingCycle(
+    plan,
+    {
+      ...evidence,
+      periodStart: evidence.anchor,
+      ...(use && serviceUseCoverage(use, plan.serviceUnit, end, end)),
+      // A minimum term can end after the unit is back.
+      asOf: Date.parse(end) > Date.parse(evidence.asOf) ? end : evidence.asOf,
+    },
+    end,
+    false,
+  );
+  return {
+    cents: String(
+      lines.reduce((sum, line) => sum + BigInt(line.entitlementCents), 0n),
+    ),
+  };
+}
+
+async function readServiceUseArrearsCycle(
+  pool: Pool,
+  {
+    view,
+    gateway,
+  }: Pick<Parameters<SemanticQueryReadModelExecutor>[0], 'view' | 'gateway'>,
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  row: SemanticRecordDto,
+  source: BillingEvidenceQuery,
+  side: ReviewSide = { checkpoint: false },
+) {
+  // Charged from an early hand-over, it may be due before the agreed start:
+  // the review itself then says from when.
+  if (
+    source.earlyHandOver !== 'handOver' &&
+    Date.parse(evidence.asOf) <= Date.parse(evidence.anchor)
+  )
+    return { status: 'notDue' as const };
+  const { snapshot, usage, fence, owner, binding } = await readServiceUse(
+    { view, gateway },
+    evidence,
+    row,
+    source,
+  );
   const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;
   const review = reviewArrearsCharges(
     plan,
@@ -1068,7 +1207,7 @@ async function readServiceUseArrearsCycle(
       agreedEnd,
     };
   side.use = {
-    binding: provider.binding,
+    binding,
     queryId: usage.queryId,
     entityId: owner.entityId,
     recordId: owner.recordId,

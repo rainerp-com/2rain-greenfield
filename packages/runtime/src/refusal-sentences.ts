@@ -334,6 +334,11 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `This also changes the dates of the ${w.owner}, or they are locked in its present stage. Nothing was changed. Use Change dates on its page, which says which.`,
       returnsToEntry: false,
     },
+    'booking.datesShared': {
+      sentence: (w) =>
+        `Something else on this ${w.owner} is booked by the same dates, and would be left behind. Nothing was changed. Cancel that booking first, change the dates, and hold it again.`,
+      returnsToEntry: false,
+    },
     'booking.datesReviewChanged': {
       sentence: (w) =>
         `This ${w.owner} or its booking changed after you reviewed it, so its own dates would no longer follow as you read. Nothing was changed. Review it again before you confirm.`,

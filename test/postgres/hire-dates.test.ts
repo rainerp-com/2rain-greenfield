@@ -1,4 +1,4 @@
-// postgres-suite: postgres-269 (estimate 90 s)
+// postgres-suite: postgres-302 (estimate 90 s)
 /**
  * HIRE-CORRECT-1, slice 1: "Change dates" on the record that carries the
  * booking. Prices worked out by hand: a day is 100.00 and each order has one
@@ -75,7 +75,10 @@ test('longer and shorter: the page opens with the booked dates, shows the price 
   assert.equal((await w.booking(rental)).revision, revision, 'moved twice');
 
   const sooner = at(11);
-  const shorter = await page.post(DATES, typed(starts, sooner));
+  const shorter = await pageOf(w.world, RENTAL, rental).post(
+    DATES,
+    typed(starts, sooner),
+  );
   assert.ok(
     shorter.includes('CAD 125.00 before tax. For the dates now: CAD 325.00.'),
     shorter,
@@ -124,9 +127,9 @@ test('once handed over only the end changes, also when the start was a moment an
     bookingId: held.bookingId,
     bookingRevision: held.revision,
   });
-  const page = pageOf(w.world, RENTAL, rental);
-  const handOver = await page.post('unit_start', { taskStage: 'prepare' });
-  const out = await page.post('unit_start', {
+  const start0 = pageOf(w.world, RENTAL, rental);
+  const handOver = await start0.post('unit_start', { taskStage: 'prepare' });
+  const out = await start0.post('unit_start', {
     taskStage: 'confirm',
     preparedId: preparedId(handOver),
   });
@@ -135,10 +138,14 @@ test('once handed over only the end changes, also when the start was a moment an
   assert.equal(before.state, 'inUse');
   assert.ok(agreed.revision < before.revision);
   const start = await w.wall(before.start);
+  const page = pageOf(w.world, RENTAL, rental);
   const moved = await page.post(DATES, typed(at(1), at(4)));
   assert.match(moved, /its booking can no longer change/u, moved);
   const review = await page.post(DATES, typed(start, at(4)));
-  assert.match(review, /data-task-prepared/u, review);
+  assert.ok(
+    review.includes(`Price if it comes back on ${shown(at(4))}: CAD `),
+    review,
+  );
   const done = await page.post(DATES, {
     taskStage: 'confirm',
     preparedId: preparedId(review),
@@ -189,6 +196,41 @@ test('the same press twice is one change; of two people one wins; a press that d
   assert.equal(after.revision, booked.revision + 1);
   assert.deepEqual(await w.dates(rental), await w.booked(rental));
   assert.equal(await w.revision(rental), revision + 1);
+});
+
+test('a second booking by the same dates of the order is named, and nothing moves', async () => {
+  const { w, make, rental, starts, ends, booked } = await hired('H6', 50, 52);
+  const spare = (await make.unit('Loader H6 spare')).recordId;
+  await w.world.invoke(`${RENTAL}_spare_hold`, {
+    recordId: rental,
+    expectedRevision: await w.revision(rental),
+    arguments: {
+      resourceId: spare,
+      quantity: '1',
+      interval: { kind: 'time', start: starts, end: ends },
+    },
+  });
+  const page = pageOf(w.world, RENTAL, rental);
+  const review = await page.post(DATES, typed(starts, at(53)));
+  assert.ok(
+    review.includes(
+      `The dates of this Rental orders are also those of Loader H6 spare (booked ${shown(starts)} to ${shown(ends)}), which would be left behind.`,
+    ),
+    review,
+  );
+  assert.match(
+    await refused(
+      w.press(rental, 'change_interval', {
+        bookingId: booked.bookingId,
+        bookingRevision: booked.revision,
+        interval: { kind: 'time', start: starts, end: at(53) },
+        ownerDates: true,
+      }),
+    ),
+    /datesShared/u,
+  );
+  assert.deepEqual(await w.booked(rental), [starts, ends]);
+  assert.deepEqual(await w.dates(rental), [starts, ends]);
 });
 
 test('when the order cannot be written the booking does not move either', async () => {

@@ -18,6 +18,7 @@ import {
   BOOKING_AVAILABILITY_BINDING,
   type SurfaceComposition,
 } from '../../../packages/canonical-model/src/index.js';
+import { rolesByDates } from '../../../packages/runtime/src/booking-dates.js';
 import { pinnedRecordReadQuery } from '../../../packages/runtime/src/record-read-state.js';
 import type {
   ImmutableJsonValue,
@@ -118,7 +119,7 @@ export interface DatesReview {
 }
 
 /** The price before and after, in words; the amounts are the engine's. */
-export function datesPriceWords(price: DatesPrice): string {
+export function datesPriceWords(price: DatesPrice, back: string): string {
   switch (price.status) {
     case 'none':
       return 'No price rule bills this record, so no price is worked out.';
@@ -129,7 +130,7 @@ export function datesPriceWords(price: DatesPrice): string {
     case 'price': {
       const [now, then] = price.amounts as [string, string];
       const amount = (cents: string) => `${price.currency} ${cents}`;
-      return `${price.byUse ? 'Price if it goes out and comes back at these times' : 'Price for the new dates'}: ${amount(then)} before tax. ${now === then ? 'That is the same as for the dates now.' : `For the dates now: ${amount(now)}.`}${price.byUse ? ' It is billed by when it really goes out and comes back.' : ''} An invoice that was issued does not change; the next charge settles the difference.`;
+      return `${price.byUse ? `Price if it comes back on ${back}` : 'Price for the new dates'}: ${amount(then)} before tax. ${now === then ? 'That is the same as for the dates now.' : `For the dates now: ${amount(now)}.`}${price.byUse ? ' It is billed by when it really goes out and comes back.' : ''} An invoice that was issued does not change; the next charge settles the difference.`;
     }
   }
 }
@@ -155,10 +156,15 @@ export async function datesReview(
   const input = action.inputs.find((i) => i.periodOf);
   const { slotId, record: dates } = input?.periodOf ?? {};
   const live = slotId ? liveOf(bookings, slotId) : undefined;
-  if (!input || !slotId || !live || bookings?.status !== 'ready') return null;
+  if (!input || !slotId) return null;
+  if (!live || bookings?.status !== 'ready')
+    return {
+      refusal:
+        'This booking cannot be read here now, so its dates cannot be changed. Nothing was changed. Open the record again.',
+    };
   const { zone } = bookings;
-  const next = intervalInstants(inputs[input.inputId] ?? '', zone);
-  if (!next) return null;
+  const next = intervalInstants(toMillis(inputs[input.inputId] ?? ''), zone);
+  if (!next) return { refusal: 'Enter a start and an end.' };
   const now: Period = live.agreed;
   const same = (end: 'start' | 'end') =>
     Date.parse(next[end]) === Date.parse(now[end]);
@@ -199,6 +205,14 @@ export async function datesReview(
   const written: Record<string, string> = {};
   if (dates && follows)
     for (const end of changed) written[dates[end]] = iso(next[end]);
+  const shared = rolesByDates(view, slotId, Object.keys(written));
+  const behind = [...bookings.slots.values()].filter((b) =>
+    shared.has(b.slotId),
+  );
+  if (behind.length)
+    return {
+      refusal: `The dates of this ${ask.owner} are also those of ${behind.map((b) => `${bookings.titles.get(b.bookingId) ?? slotBinding(view, b.slotId)?.roleLabel ?? 'another booking'} (booked ${periodWords(b.agreed, zone)})`).join(' and ')}, which would be left behind. Nothing was changed. Cancel that booking first, change the dates, and hold it again.`,
+    };
   if (dates)
     for (const end of changed)
       lines.push(
@@ -215,15 +229,15 @@ export async function datesReview(
         company: scope,
         slotId,
         dates: [
-          { record: {}, backAt: iso(now.end) },
-          { record: written, backAt: iso(next.end) },
+          { record: {}, booked: isoPeriod(now) },
+          { record: written, booked: isoPeriod(next) },
         ],
       })
       .catch((): DatesPrice => ({
         status: 'refused',
         reason: 'Try again, or ask somebody who may see the prices.',
       }));
-    lines.push(datesPriceWords(price));
+    lines.push(datesPriceWords(price, zoned(next.end, zone)));
   }
   return {
     lines,
@@ -233,6 +247,9 @@ export async function datesReview(
 }
 /** The availability answer states wall times of the business calendar. */
 const wall = (civil: string) => civil.replace('T', ' ').slice(0, 16);
+/** A booking keeps microseconds; a wall time is read to the millisecond. */
+const toMillis = (value: string) => value.replace(/(:\d{2}\.\d{3})\d+/gu, '$1');
+const isoPeriod = (p: Period) => ({ start: iso(p.start), end: iso(p.end) });
 const iso = (instant: string) => new Date(instant).toISOString();
 
 interface InTheWay extends Period {
@@ -276,6 +293,9 @@ async function inTheWay(
       : undefined;
   if (!unit || !query || !field || !(await ask.mayRead(query.queryId)))
     return null;
+  // What is over cannot be in the way; the engine looks at it by itself.
+  const from = Math.max(Date.now(), Date.parse(dates.start));
+  if (Date.parse(dates.end) <= from) return [];
   try {
     const { records } = await ask.invoke(view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -289,7 +309,7 @@ async function inTheWay(
               : [scope],
         }),
         availability: {
-          from: iso(dates.start),
+          from: new Date(from).toISOString(),
           until: iso(dates.end),
           taken: true,
         },

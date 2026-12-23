@@ -11,6 +11,7 @@ import {
 import {
   ownerBookingsQuery,
   ownerDatesOf,
+  rolesByDates,
 } from '../../runtime/src/booking-dates.js';
 import { wayToEdit } from '../../runtime/src/way-to-edit.js';
 import type { Pool, PoolClient } from 'pg';
@@ -615,7 +616,7 @@ function changedOwnerDates(
   const values: Record<string, ImmutableJsonValue> = {};
   for (const end of ['start', 'end'] as const) {
     const at = resolveTypedEntry(
-      typed.data[end],
+      typed.data[end].replace(/(\.\d{3})\d+$/u, '$1'),
       zone,
       typed.data[`${end}OffsetSeconds`],
     );
@@ -1529,6 +1530,14 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       wayToEdit(request.view, booking.ownerEntity, record.values) === null;
     if (follows !== reviewed) return refused('booking.datesReviewChanged');
     if (!follows) return undefined;
+    // Two bookings by one pair of dates: they would no longer say the same.
+    const shared = rolesByDates(
+      request.view,
+      booking.slotId,
+      Object.keys(values),
+    );
+    if (live.others.some((b) => shared.has(b.slotId)))
+      return refused('booking.datesShared');
     const [company] = request.authorization.legalEntityReadScopeIds;
     const { editOwnerDates } = request;
     if (!company || !editOwnerDates) return refused();
@@ -1564,6 +1573,29 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     booking: Booking,
     recordId: string,
   ) {
+    const answer = await this.#ownerBookings(
+      request,
+      booking,
+      recordId,
+      request.authorization.legalEntityReadScopeIds,
+    );
+    const live = answer.bookings.find((b) => b.slotId === booking.slotId);
+    return (
+      live && {
+        ...live,
+        zone: answer.zone,
+        others: answer.bookings.filter((b) => b !== live),
+      }
+    );
+  }
+
+  /** The bookings of a record, by the person's own read of them. */
+  async #ownerBookings(
+    request: Pick<Execution, 'view'>,
+    booking: Booking,
+    recordId: string,
+    companies: readonly string[],
+  ) {
     const queryId = ownerBookingsQuery(request.view, booking.ownerEntity);
     const query = queryId
       ? registeredSemanticQueryFromPinnedView(request.view, queryId)
@@ -1573,7 +1605,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
         ? query.readModel?.resultFields.usage
         : undefined;
     if (!query || !field) return refused();
-    const [company] = request.authorization.legalEntityReadScopeIds;
+    const [company] = companies;
     const { records } = await this.service.queryGateway.invoke(request.view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
       queryId: query.queryId,
@@ -1589,9 +1621,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           }),
       },
     });
-    const answer = BookingOwnerLiveSchema.parse(records[0]?.values[field]);
-    const live = answer.bookings.find((b) => b.slotId === booking.slotId);
-    return live && { ...live, zone: answer.zone };
+    return BookingOwnerLiveSchema.parse(records[0]?.values[field]);
   }
 
   /** What an exchange writes beside the booking and the stock, in their

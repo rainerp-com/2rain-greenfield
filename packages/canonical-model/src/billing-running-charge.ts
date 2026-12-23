@@ -106,8 +106,8 @@ export interface DatesPriceRequest {
   readonly dates: readonly {
     /** What the record's own dates would say, by field; others stay. */
     readonly record: Readonly<Record<string, string>>;
-    /** The end of the booking, for a rule that bills until it is back. */
-    readonly backAt: string;
+    /** The booked time, for a rule that bills from hand-over to return. */
+    readonly booked: { readonly start: string; readonly end: string };
   }[];
 }
 export type DatesPrice =

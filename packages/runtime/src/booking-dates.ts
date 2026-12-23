@@ -34,6 +34,66 @@ export function ownerDatesOf(
   );
 }
 
+/**
+ * HIRE-CORRECT-1: the other roles of a record that are booked by one of these
+ * dates of it: their Hold takes its hours from it, or their own Change dates
+ * writes it. Moving the dates for one booking would leave theirs behind.
+ */
+export function rolesByDates(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  slotId: string,
+  fieldIds: readonly string[],
+): ReadonlySet<string> {
+  const { operations } = view.projections.operation.payload as {
+    readonly operations?: readonly {
+      readonly operationId: string;
+      readonly booking?: { readonly slotId?: string };
+    }[];
+  };
+  const slotOf = new Map(
+    (operations ?? []).flatMap((op) =>
+      op.booking?.slotId ? [[op.operationId, op.booking.slotId] as const] : [],
+    ),
+  );
+  const { surfaces } = view.projections.surface.payload as {
+    readonly surfaces?: readonly {
+      readonly composition?: {
+        readonly actions?: readonly {
+          readonly steps?: readonly {
+            readonly operation: { readonly targetId: string };
+          }[];
+          readonly inputs?: readonly {
+            readonly periodFrom?: Pair;
+            readonly periodOf?: { readonly record?: Pair };
+          }[];
+        }[];
+      } | null;
+    }[];
+  };
+  return new Set(
+    (surfaces ?? [])
+      .flatMap((surface) => surface.composition?.actions ?? [])
+      .flatMap((action) => {
+        const slot = slotOf.get(action.steps?.[0]?.operation.targetId ?? '');
+        return slot &&
+          slot !== slotId &&
+          (action.inputs ?? []).some((input) =>
+            [input.periodFrom, input.periodOf?.record].some(
+              (pair) =>
+                pair &&
+                fieldIds.some((f) => f === pair.start || f === pair.end),
+            ),
+          )
+          ? [slot]
+          : [];
+      }),
+  );
+}
+interface Pair {
+  readonly start: string;
+  readonly end: string;
+}
+
 /** The owner's one bookings read (§3.2.1); the compiler requires exactly one. */
 export function ownerBookingsQuery(
   view: RequestRuntimeView,
