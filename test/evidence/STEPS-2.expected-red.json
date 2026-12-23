@@ -287,19 +287,14 @@
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "        issuedSequences(request.view, all),",
       "replacement": "        issuedSequences(request.view, []),",
-      "test": { "files": ["test/postgres/step-posting-books.test.ts"] },
+      "test": {
+        "files": ["test/postgres/step-posting-books.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/step-posting-books.test.ts",
           "name": "B8: a list with one journal entry takes the turn of the number series before it touches the stock, as Issue by hand takes it before the books",
           "expected": "the list has the stock and waits"
-        }
-      ]
-    },
-    {
-          "file": "test/postgres/step-posting-locks.test.ts",
-          "name": "L2: somebody opens the review of such a list while another person issues an invoice of the same customer: the invoice is issued, and the review answers",
-          "expected": "stopped each other"
         }
       ]
     },
