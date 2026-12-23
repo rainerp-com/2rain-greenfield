@@ -292,8 +292,6 @@ export function finishedGoodsSource(authored: unknown, entityId: string) {
   });
   if (!takes.some(({ block }) => block?.costing === 'movingAverage'))
     return NOTHING_MADE;
-  if (takes.some(({ block }) => block?.costObjectLink === undefined))
-    return 'Record the cost of taken parts on it first: finished goods take their cost from there.' as const;
   const addCost = operations
     .filter((op) => (op.stockCost as Row | undefined)?.act === 'add')
     .map((op) => String(op.operationId))
@@ -354,6 +352,9 @@ export function draftFinishedGoods(
   authored: unknown,
   entityId: string,
   box: FinishedGoodsBox,
+  /** What lets the cost of taken parts stand on the record, when it does not
+   * yet: finished goods take their cost from there. */
+  recordsCost: readonly unknown[],
 ): { kind: 'changeSet'; patches: unknown[] } | null {
   const source = finishedGoodsSource(authored, entityId);
   const { makes } = box;
@@ -382,6 +383,7 @@ export function draftFinishedGoods(
   return {
     kind: 'changeSet',
     patches: [
+      ...recordsCost,
       ...(makes
         ? []
         : [
@@ -427,7 +429,9 @@ export function savedFinishedGoods(
     box: {
       label: String(types[0]!.label),
       undoLabel: String(types[1]!.label),
-      ...(all[0]!.kind === 'addRecordType' && {
+      ...(!all.some(
+        (m) => m.kind === 'addField' && m.entity === button.source,
+      ) && {
         makes: { item: String(item), quantity: String(quantity) },
       }),
     },

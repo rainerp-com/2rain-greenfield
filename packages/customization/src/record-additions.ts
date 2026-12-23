@@ -501,18 +501,22 @@ function additionOffersOf(
           ? undefined
           : no(goods);
   const making = finishedGoodsSource(base, entityId);
+  // Its parts' cost must stand on the record: the change brings that too.
+  const makingCost = typeof cost === 'string' ? cost : null;
   const linkLabel = relationLabels(base);
   const finishedGoods: RecordAdditionOffers['finishedGoods'] =
     making === 'present'
       ? { state: 'present', choices: [] }
       : typeof making !== 'string'
-        ? {
-            ...OFFERED,
-            choices: making.choices.map((c) => ({
-              ...c,
-              itemLabel: linkLabel(c.item),
-            })),
-          }
+        ? makingCost
+          ? { ...no(makingCost), choices: [] }
+          : {
+              ...OFFERED,
+              choices: making.choices.map((c) => ({
+                ...c,
+                itemLabel: linkLabel(c.item),
+              })),
+            }
         : making === NOTHING_MADE
           ? undefined
           : { ...no(making), choices: [] };
@@ -693,11 +697,14 @@ export function draftRecordAdditions(
       offers.goodsBack?.state === 'offered'
       ? draftGoodsBack(authored, entityId, choice.goodsBack)
       : null;
-  if (choice.finishedGoods !== undefined)
+  if (choice.finishedGoods !== undefined) {
+    const cost = costMembers(authored, entityId);
     return Object.keys(choice).length === 1 &&
-      offers.finishedGoods?.state === 'offered'
-      ? draftFinishedGoods(authored, entityId, choice.finishedGoods)
+      offers.finishedGoods?.state === 'offered' &&
+      typeof cost !== 'string'
+      ? draftFinishedGoods(authored, entityId, choice.finishedGoods, cost)
       : null;
+  }
   for (const box of ADDITION_BOXES)
     if (
       choice[box] !== undefined &&

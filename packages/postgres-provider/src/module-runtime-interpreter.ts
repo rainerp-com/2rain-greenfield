@@ -2612,6 +2612,30 @@ export class PostgresModuleRuntimeInterpreter
             ? parsedInput.systemInput.value
             : null,
         );
+    // MAKE-STOCK-1: a rule of a raised line that reads a record the line links
+    // to is decided as when a person adds the line: with that person's own
+    // reads, in the record's company, at this write's policy.
+    const raisedLineCreate = raised?.lines
+      ? parsePinnedOperationCatalog(
+          request.view.projections.operation.payload,
+        ).find(
+          (op) =>
+            op.effect.kind === 'createRecordEffect' &&
+            op.effect.entity.targetId === raised.lines!.lineEntityId,
+        )
+      : undefined;
+    const raisedLineReads = raisedLineCreate
+      ? await this.#authorizeValidationReads(
+          {
+            ...request,
+            definition: raisedLineCreate as RegisteredRecordOperationDefinition,
+          },
+          parsedInput,
+          typeof parsedInput.systemInput?.value === 'string'
+            ? parsedInput.systemInput.value
+            : null,
+        )
+      : new Set<string>();
     const actor = await this.actorIssuer.issue(request.context);
     const creating =
       request.definition.effect.kind === 'createRecordEffect' &&
@@ -2702,12 +2726,14 @@ export class PostgresModuleRuntimeInterpreter
               this.#workflowRunId,
             );
           if (
-            authorizedValidationReads.size &&
+            (authorizedValidationReads.size || raisedLineReads.size) &&
             this.#documentNumbers !== 'verificationSentinel' &&
             (await lockedPolicyVersion(client, request)) !==
               request.policyVersion
-          )
+          ) {
             authorizedValidationReads.clear();
+            raisedLineReads.clear();
+          }
           if (readsAggregates)
             aggregatePolicyCurrent =
               this.#documentNumbers === 'verificationSentinel' ||
@@ -3187,7 +3213,7 @@ export class PostgresModuleRuntimeInterpreter
                       line,
                       derivedLine.input,
                       verifier,
-                      new Set(),
+                      raisedLineReads,
                       this.#boundWriteInvariants(currentStorage),
                     );
                     refuseDerivedOverflow(

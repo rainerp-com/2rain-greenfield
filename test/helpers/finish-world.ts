@@ -189,7 +189,7 @@ export async function finishWorld(
   };
   /** A button that makes a document of a record; the document, made ready. */
   const pressed = async (type: string, record: string, made: string) => {
-    const { recordId } = w.succeeded(
+    w.succeeded(
       await w.press(
         `${ns}operation.${type}_${made.slice('custom_'.length)}_generate`,
         {
@@ -198,6 +198,14 @@ export async function finishWorld(
         },
       ),
     );
+    const back = made === FINISHED ? 'made_on' : 'finish';
+    const { rows } = await pool.query<{ id: string }>(
+      `SELECT record_id::text AS id FROM ${w.table(entity(made)).name}
+        WHERE ${w.table(entity(made)).link(relation(`${made}_${back}`))} = $1
+        ORDER BY age(xmin) LIMIT 1`,
+      [record],
+    );
+    const recordId = rows[0]!.id;
     await w.move(made, recordId, 'mark_ready');
     return recordId;
   };
