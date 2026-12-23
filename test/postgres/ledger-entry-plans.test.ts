@@ -192,23 +192,13 @@ test('several entries of one transaction', async (t) => {
           );
         const plan = (
           client: PoolClient,
-          companies: readonly Company[],
+          c: Company,
           sequences: readonly string[] = ['invoices'],
           invoices = 2,
         ) =>
           client.query(
-            'SELECT platform.ledger_plan_entries(gen_random_uuid(),$1)',
-            [
-              JSON.stringify(
-                companies.map(({ id }) => ({
-                  companyId: id,
-                  slips: 0,
-                  items: [],
-                  invoices,
-                  sequences,
-                })),
-              ),
-            ],
+            "SELECT platform.ledger_plan_entries(gen_random_uuid(),$1,0,'{}',$2,$3)",
+            [c.id, invoices, sequences],
           );
         /** What the old kernel would do if its tripwire did not stand there. */
         const withoutTripwire = (client: PoolClient) =>
@@ -302,7 +292,7 @@ test('several entries of one transaction', async (t) => {
               between: () => Promise<unknown>,
             ) =>
               inOne(client, async () => {
-                await plan(client, [c]);
+                await plan(client, c);
                 await post(client, c, ids[0]!, days[0]!);
                 await between();
                 await post(client, c, ids[1]!, days[1]!);
@@ -338,7 +328,7 @@ test('several entries of one transaction', async (t) => {
               await numbered(c),
             ];
             const list = inOne(w1, async () => {
-              await plan(w1, [c]);
+              await plan(w1, c);
               await post(w1, c, a, '2026-02-10');
               await waits(w2);
               await post(w1, c, b, '2026-03-10');
@@ -354,35 +344,16 @@ test('several entries of one transaction', async (t) => {
         );
 
         await t.test(
-          'two companies in one transaction, and another person has them the other way round',
+          'two companies in one transaction are refused by name, and nothing of either stays',
           async () => {
             const [c, d] = [await company(), await company()];
-            const made = async () =>
-              [await numbered(c), await numbered(d)] as const;
-            const [mine, theirs] = [await made(), await made()];
-            const first = inOne(w1, async () => {
-              await plan(w1, [c, d]);
-              await post(w1, c, mine[0], '2026-02-10');
-              await waits(w2);
-              await post(w1, d, mine[1], '2026-02-10');
+            const outcome = await inOne(w1, async () => {
+              await plan(w1, c);
+              await post(w1, c, await numbered(c), '2026-02-10');
+              await plan(w1, d);
             });
-            await new Promise((next) => setTimeout(next, 50));
-            const second = inOne(w2, async () => {
-              await plan(w2, [d, c]);
-              await post(w2, d, theirs[1], '2026-02-10');
-              await post(w2, c, theirs[0], '2026-02-10');
-            });
-            assert.deepEqual(await Promise.all([first, second]), [
-              'admitted',
-              'admitted',
-            ]);
-            assert.deepEqual(
-              [await numbers(c), await numbers(d)],
-              [
-                [1, 2],
-                [1, 2],
-              ],
-            );
+            assert.equal(outcome, 'ledger.planOneCompany');
+            assert.deepEqual([await numbers(c), await numbers(d)], [[], []]);
           },
         );
 
@@ -414,34 +385,34 @@ test('several entries of one transaction', async (t) => {
               await post(w1, c, b, at);
             });
             await refused('an entry of a company not in the plan', async () => {
-              await plan(w1, [c]);
+              await plan(w1, c);
               await post(w1, c, a, at);
               await post(w1, d, abroad, at);
             });
             await refused('a number of a series not in the plan', async () => {
-              await plan(w1, [c]);
+              await plan(w1, c);
               await post(w1, c, a, at);
               await post(w1, c, other, at);
             });
             await refused('an entry nobody planned, before one', async () => {
-              await plan(w1, [c]);
+              await plan(w1, c);
               await post(w1, c, other, at);
               await post(w1, c, a, at);
             });
             await refused('an invoice without a number', async () => {
-              await plan(w1, [c]);
+              await plan(w1, c);
               await post(w1, c, a, at);
               await post(w1, c, randomUUID(), at);
             });
             await refused('a supplier’s bill', async () => {
-              await plan(w1, [c]);
+              await plan(w1, c);
               await post(w1, c, a, at);
               await post(w1, c, b, at, { payable: true });
             });
             await refused(
               'a credit note or a receipt, whose series is in the plan',
               async () => {
-                await plan(w1, [c]);
+                await plan(w1, c);
                 await post(w1, c, a, at);
                 await post(w1, c, b, at, { turned: true });
               },
@@ -458,7 +429,7 @@ test('several entries of one transaction', async (t) => {
                   [tenant, environment, c.id, taken],
                 );
                 await admin.query('RESET session_replication_role');
-                await plan(w1, [c]);
+                await plan(w1, c);
                 await post(w1, c, a, at);
                 await post(w1, c, taken, at);
               },
@@ -466,7 +437,7 @@ test('several entries of one transaction', async (t) => {
             await refused(
               'an entry nobody planned, after the marker was cleared',
               async () => {
-                await plan(w1, [c]);
+                await plan(w1, c);
                 await post(w1, c, a, at);
                 await withoutTripwire(w1);
                 await post(w1, c, other, at);
@@ -477,16 +448,16 @@ test('several entries of one transaction', async (t) => {
               async () => {
                 await post(w1, c, a, at);
                 await withoutTripwire(w1);
-                await plan(w1, [c]);
+                await plan(w1, c);
               },
             );
             await refused('a plan for one entry is no plan', async () => {
-              await plan(w1, [c], ['invoices'], 1);
+              await plan(w1, c, ['invoices'], 1);
               await post(w1, c, a, at);
               await post(w1, c, b, at);
             });
             await refused('a journal by hand', async () => {
-              await plan(w1, [c]);
+              await plan(w1, c);
               await post(w1, c, a, at);
               await w1.query(
                 "SELECT north_star_internal.ledger_write_entry(gen_random_uuid(),$1,'manual',$2,'CAD',$3,$4,NULL)",
@@ -506,17 +477,17 @@ test('several entries of one transaction', async (t) => {
             });
             await refused('a plan after the first entry', async () => {
               await post(w1, c, a, at);
-              await plan(w1, [c]);
+              await plan(w1, c);
             });
             await refused('a second, wider plan', async () => {
-              await plan(w1, [c]);
-              await plan(w1, [c], ['invoices', 'other']);
+              await plan(w1, c);
+              await plan(w1, c, ['invoices', 'other']);
             });
             // The plan of a transaction that is over is no plan of this one.
             assert.equal(
               await inOne(w1, async () => {
-                await plan(w1, [d]);
-                await plan(w1, [d]);
+                await plan(w1, d);
+                await plan(w1, d);
               }),
               'admitted',
             );
@@ -534,7 +505,7 @@ test('several entries of one transaction', async (t) => {
             const [a, b] = [await numbered(c), await numbered(c)];
             const both = (second: () => Promise<unknown>, day = '2026-03-10') =>
               inOne(w1, async () => {
-                await plan(w1, [c]);
+                await plan(w1, c);
                 await post(w1, c, a, day);
                 await second();
               });
@@ -583,7 +554,7 @@ test('several entries of one transaction', async (t) => {
             const c = await company();
             const [a, b] = [await numbered(c), await numbered(c)];
             const list = inOne(w1, async () => {
-              await plan(w1, [c]);
+              await plan(w1, c);
               await post(w1, c, a, '2026-02-10');
               await waits(w2);
               await post(w1, c, b, '2026-02-11');
@@ -611,7 +582,7 @@ test('several entries of one transaction', async (t) => {
             await w1.query('BEGIN');
             await w2.query('BEGIN');
             try {
-              await plan(w1, [c]);
+              await plan(w1, c);
               const { rows } = await w2.query<{ free: boolean }>(
                 'SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS free',
                 [
@@ -654,18 +625,8 @@ test('several entries of one transaction', async (t) => {
               );
               await assert.rejects(
                 runtime.query(
-                  'SELECT platform.ledger_plan_entries(gen_random_uuid(),$1)',
-                  [
-                    JSON.stringify([
-                      {
-                        companyId: c.id,
-                        slips: 0,
-                        items: [],
-                        invoices: 2,
-                        sequences: [],
-                      },
-                    ]),
-                  ],
+                  "SELECT platform.ledger_plan_entries(gen_random_uuid(),$1,0,'{}',2,'{}')",
+                  [c.id],
                 ),
                 /ledger\.invalidPlan/u,
               );

@@ -4,9 +4,10 @@
 -- Entry 1 keeps the company's counter to commit; entry 2 then waited for rows of somebody
 -- who waits for that counter. Cure: one plan per transaction takes, before the first entry
 -- and for all entries together, every lock that precedes the counter and that another
--- posting may hold, in this order: number series; item rows; stock period rows; the books
--- rows (platform.ledger_companies) of all companies. Rows ascending by ID and FOR NO KEY
--- UPDATE: with FOR SHARE two plans would each hold a share and wait for the other. Every
+-- posting may hold, in this order: number series; item rows; the company's stock
+-- period row; its books row (platform.ledger_companies). Items ascending by ID, and all
+-- FOR NO KEY UPDATE: with FOR SHARE two plans would each hold a share and wait for the
+-- other. One company: a second one is refused (LEDGER-ENTRIES-2). Every
 -- writer of an entry, Close, books start, the chart, the map, stock setup and freight take
 -- the books row before a balance, a dimension set or the counter, which only
 -- ledger_write_entry writes, and nobody holds an account or the map exclusively without
@@ -34,55 +35,43 @@ CREATE TABLE north_star_internal.ledger_entry_plans (
   began_at timestamptz NOT NULL DEFAULT transaction_timestamp(),
   items uuid[] NOT NULL,
   sequences text[] NOT NULL,
-  PRIMARY KEY (tenant_id, environment_id, company_id, planned_xact),
+  PRIMARY KEY (tenant_id, environment_id, planned_xact),
   FOREIGN KEY (tenant_id, environment_id, company_id)
     REFERENCES platform.ledger_companies (tenant_id, environment_id, company_id)
 );
 COMMENT ON TABLE north_star_internal.ledger_entry_plans IS
-  'LEDGER-ENTRIES-1: the locks one transaction took for all its journal entries, per company.';
+  'LEDGER-ENTRIES-1: the locks one transaction took for all its journal entries, in its one company.';
 ALTER TABLE north_star_internal.ledger_entry_plans ENABLE ROW LEVEL SECURITY;
 ALTER TABLE north_star_internal.ledger_entry_plans FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON north_star_internal.ledger_entry_plans FROM PUBLIC;
 
--- `plan`: one object a company: {"companyId": uuid, "slips": n, "items": [uuid],
--- "invoices": n, "sequences": [text]}. Items: of the slips, and those a new record names.
-CREATE FUNCTION platform.ledger_plan_entries(released uuid, plan jsonb)
+-- One company. `slips`: how many slips at cost, `items`: what they take, and items a new
+-- record of this transaction names; `invoices`: how many, `sequences`: their number series.
+CREATE FUNCTION platform.ledger_plan_entries(released uuid, company uuid, slips integer, items uuid[], invoices integer, sequences text[])
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '4s' AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  storage jsonb; item_table text; period_table text; series text; held uuid[]; wanted uuid[]; BEGIN
+  storage jsonb; item_table text; period_table text; series text; held uuid[]; stored north_star_internal.ledger_entry_plans; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
-  IF t IS NULL OR e IS NULL OR released IS NULL OR jsonb_typeof(plan) IS DISTINCT FROM 'array'
-     OR jsonb_array_length(plan) = 0
-     OR EXISTS (SELECT FROM jsonb_array_elements(plan) p WHERE jsonb_typeof(p) <> 'object'
-          OR p - ARRAY['companyId','slips','items','invoices','sequences'] <> '{}' OR p->>'companyId' IS NULL
-          OR jsonb_typeof(p->'items') IS DISTINCT FROM 'array' OR jsonb_typeof(p->'sequences') IS DISTINCT FROM 'array'
-          OR jsonb_typeof(p->'slips') IS DISTINCT FROM 'number' OR jsonb_typeof(p->'invoices') IS DISTINCT FROM 'number')
-     OR (SELECT count(*) <> count(DISTINCT (p->>'companyId')::uuid) FROM jsonb_array_elements(plan) p) THEN
-    RAISE EXCEPTION 'ledger.invalidPlan'; END IF;
+  IF t IS NULL OR e IS NULL OR released IS NULL OR company IS NULL OR items IS NULL OR sequences IS NULL
+     OR (slips >= 0 AND invoices >= 0) IS NOT TRUE THEN RAISE EXCEPTION 'ledger.invalidPlan'; END IF;
+  SELECT * INTO stored FROM north_star_internal.ledger_entry_plans s
+    WHERE (s.tenant_id, s.environment_id, s.planned_xact) = (t, e, pg_current_xact_id()) AND s.began_at = transaction_timestamp();
+  IF stored.company_id <> company THEN RAISE EXCEPTION 'ledger.planOneCompany'; END IF;
+  -- Asked again for what is held already (a list opens itself, then its action): nothing to do.
+  IF stored.items @> items AND stored.sequences @> sequences THEN RETURN; END IF;
   -- Enrolled in between: the slip then writes an entry nobody planned, which is refused.
-  IF (SELECT sum((p->>'invoices')::integer + CASE WHEN EXISTS (SELECT FROM platform.stock_accounting_companies b
-        WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, (p->>'companyId')::uuid)) THEN (p->>'slips')::integer ELSE 0 END)
-      FROM jsonb_array_elements(plan) p) < 2 THEN RETURN; END IF;
-  -- Asked again for what is held already (the list opens itself, then its action): nothing to do.
-  IF NOT EXISTS (SELECT FROM jsonb_array_elements(plan) p WHERE NOT EXISTS (
-      SELECT FROM north_star_internal.ledger_entry_plans s
-        WHERE (s.tenant_id, s.environment_id, s.company_id, s.planned_xact) = (t, e, (p->>'companyId')::uuid, pg_current_xact_id())
-          AND s.began_at = transaction_timestamp()
-          AND s.items @> ARRAY(SELECT i::uuid FROM jsonb_array_elements_text(p->'items') i)
-          AND s.sequences @> ARRAY(SELECT q FROM jsonb_array_elements_text(p->'sequences') q))) THEN RETURN; END IF;
-  -- A plan after an entry, or a second and wider one, would take locks out of order.
+  IF stored.company_id IS NULL AND (invoices + CASE WHEN EXISTS (SELECT FROM platform.stock_accounting_companies b
+      WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, company)) THEN slips ELSE 0 END) < 2 THEN RETURN; END IF;
+  -- A second and wider plan, or a plan after an entry, would take locks out of order.
   -- The counter's own row says that an entry was written, also when the setting was cleared.
-  IF coalesce(current_setting('north_star.ledger_entry_written', true), '') <> '' OR EXISTS (
-      SELECT FROM north_star_internal.ledger_entry_plans s WHERE (s.tenant_id, s.environment_id, s.planned_xact) = (t, e, pg_current_xact_id()))
+  IF stored.company_id IS NOT NULL OR coalesce(current_setting('north_star.ledger_entry_written', true), '') <> ''
       OR EXISTS (SELECT FROM platform.ledger_entry_counters n WHERE (n.tenant_id, n.environment_id) = (t, e)
         AND n.last_number > 0 AND n.xmin = pg_current_xact_id()::xid) THEN
     RAISE EXCEPTION 'ledger.oneEntryPerTransaction'; END IF;
   -- The key Issue by hand takes for a series (issue-locks.ts), sorted as there.
-  FOR series IN SELECT DISTINCT 'northstar.openitem:number:' || t || ':' || e || ':' || (p->>'companyId')::uuid || ':' || q
-      FROM jsonb_array_elements(plan) p, jsonb_array_elements_text(p->'sequences') q ORDER BY 1 LOOP
+  FOR series IN SELECT DISTINCT 'northstar.openitem:number:' || t || ':' || e || ':' || company || ':' || q FROM unnest(sequences) q ORDER BY 1 LOOP
     PERFORM pg_advisory_xact_lock(hashtextextended(series, 0)); END LOOP;
-  wanted := ARRAY(SELECT DISTINCT i::uuid FROM jsonb_array_elements(plan) p, jsonb_array_elements_text(p->'items') i);
-  IF cardinality(wanted) > 0 THEN
+  IF cardinality(items) > 0 THEN
     storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
     SELECT i->>'physicalTableName' INTO item_table FROM jsonb_array_elements(storage->'entities') f
       JOIN jsonb_array_elements(storage->'entities') i ON i->>'entityId' = split_part(f->>'entityId', ':', 1) || ':entity.item'
@@ -91,21 +80,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     IF item_table IS NULL OR period_table IS NULL THEN RAISE EXCEPTION 'ledger.invalidPlan'; END IF;
     EXECUTE format('SELECT array_agg(i.record_id) FROM (SELECT record_id FROM north_star_module.%I'
       ' WHERE (tenant_id, environment_id) = ($1, $2) AND record_id = ANY($3) ORDER BY record_id FOR NO KEY UPDATE) i', item_table)
-      INTO held USING t, e, wanted;
-    -- Of EVERY planned company: a stock movement takes one key of the whole environment
-    -- (0020), which a slip in another planned company would hold behind its period row.
-    EXECUTE format('SELECT count(*) FROM (SELECT FROM north_star_module.%I WHERE (tenant_id, environment_id) = ($1, $2)'
-      ' AND legal_entity_id = ANY($3) AND archived_at IS NULL ORDER BY legal_entity_id FOR NO KEY UPDATE) p', period_table)
-      USING t, e, ARRAY(SELECT (p->>'companyId')::uuid FROM jsonb_array_elements(plan) p); END IF;
-  PERFORM FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id) = (t, e)
-    AND c.company_id IN (SELECT (p->>'companyId')::uuid FROM jsonb_array_elements(plan) p)
-    ORDER BY c.company_id FOR NO KEY UPDATE;
+      INTO held USING t, e, items;
+    EXECUTE format('SELECT count(*) FROM (SELECT FROM north_star_module.%I WHERE (tenant_id, environment_id, legal_entity_id) = ($1, $2, $3)'
+      ' AND archived_at IS NULL FOR NO KEY UPDATE) p', period_table) USING t, e, company; END IF;
+  PERFORM FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company) FOR NO KEY UPDATE;
   -- A company without books has no row to hold, and no entry is written for it.
-  INSERT INTO north_star_internal.ledger_entry_plans (tenant_id, environment_id, company_id, items, sequences)
-    SELECT t, e, c.company_id, ARRAY(SELECT i::uuid FROM jsonb_array_elements_text(p->'items') i WHERE i::uuid = ANY(held)),
-        ARRAY(SELECT q FROM jsonb_array_elements_text(p->'sequences') q)
-      FROM jsonb_array_elements(plan) p JOIN platform.ledger_companies c
-        ON (c.tenant_id, c.environment_id, c.company_id) = (t, e, (p->>'companyId')::uuid); END $$;
+  IF FOUND THEN INSERT INTO north_star_internal.ledger_entry_plans (tenant_id, environment_id, company_id, items, sequences)
+    VALUES (t, e, company, coalesce(held, '{}'), sequences); END IF; END $$;
 
 -- One entry against the plan of its own transaction. Only two kinds: another kind locks
 -- more rows (a credit its invoice, a supplier bill its clearing rows), so a kind is added
@@ -113,13 +94,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- the reason of Issue too: the debit of the receivable tells an invoice from them.
 CREATE FUNCTION north_star_internal.ledger_entry_planned(company uuid, kind text, lines jsonb, provenance jsonb, original uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT CASE WHEN EXISTS (SELECT FROM north_star_internal.ledger_entry_plans p WHERE (p.tenant_id, p.environment_id, p.planned_xact) =
-      (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), pg_current_xact_id())
-      AND p.began_at = transaction_timestamp())
-  THEN kind = 'posting' AND original IS NULL AND EXISTS (SELECT FROM north_star_internal.ledger_entry_plans s
-    WHERE (s.tenant_id, s.environment_id, s.company_id, s.planned_xact) =
-        (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, pg_current_xact_id())
-      AND s.began_at = transaction_timestamp()
+  SELECT coalesce(kind = 'posting' AND original IS NULL AND s.company_id = company
       AND CASE provenance->>'reasonCode'
         -- A slip at cost: each item its stock movements name.
         WHEN 'stock.shipment' THEN provenance->>'sourceTypeId' = 'northstar.stock:transaction'
@@ -138,7 +113,10 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
           -- A line that bills what was taken holds the key of its order line (0262): no class of the plan.
           AND NOT EXISTS (SELECT FROM platform.open_item_supplied_lines o WHERE (o.tenant_id, o.environment_id, o.item_id) =
             (s.tenant_id, s.environment_id, (provenance->>'recordId')::uuid) AND o.origin_line_id IS NOT NULL AND o.released_at IS NULL)
-        ELSE false END) END $$;
+        ELSE false END, false)
+    FROM north_star_internal.ledger_entry_plans s WHERE (s.tenant_id, s.environment_id, s.planned_xact) =
+      (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), pg_current_xact_id())
+      AND s.began_at = transaction_timestamp() $$;
 
 CREATE OR REPLACE FUNCTION north_star_internal.ledger_write_entry(
   released uuid, company uuid, kind text, date_basis jsonb, currency text, lines jsonb, provenance jsonb, original_entry uuid
@@ -371,7 +349,7 @@ DECLARE
     RAISE EXCEPTION 'ledger.projectionMismatch'; END IF;
   RETURN entry; END $$;
 
-REVOKE ALL ON FUNCTION platform.ledger_plan_entries(uuid, jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform.ledger_plan_entries(uuid, uuid, integer, uuid[], integer, text[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_entry_planned(uuid, text, jsonb, jsonb, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.ledger_plan_entries(uuid, jsonb) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.ledger_plan_entries(uuid, uuid, integer, uuid[], integer, text[]) TO north_star_runtime;
