@@ -13,3 +13,11 @@ Numbers promised: SERVICE-DUE-1 reader 163, shards 266 to 268; PART-FOR-JOB-1 re
 - Also with UNIT-EXCHANGE-1: `booking_stock_numbers` narrows to the unit's own hand-over that has not come back (exact clauses in reviews/BOOKED-NUMBER-1.md); a test: after an exchange the new unit does not carry the old unit's number.
 - Before joining, list again which live functions GREEN-TAG-1 and BOOKING-EDGES-1 replace: `booked_stock_plan`, `booking_stock_keep`, `reservation_stock_keep`, `booking_stock_shown`.
 - All 12 controls must be red in the full run (only 2 ran after the rewrite). Take batch 258's split ci.yml and regenerate.
+
+## BILL-TAKEN-1 (r5 ACCEPT at 641c4e07e) and RETURN-CREDIT-1
+- They join TOGETHER, as packet/RETURN-CREDIT-1, whose lane merges BILL-TAKEN-1 (rulings at the end of ROUND-254.md). Do not join either alone.
+- With INVOICE-WORDS-1: `replaced(line.record_id)` must use the slip line's ID, or corrected words are lost at the next press; call `takenDescription`. Its surface reader is 169.
+- With BILL-LINES-STAGE-1: `covered.add(lineId)` must be `unitId`.
+- With MERGE-RECORDS-1: `unbilledLines` stops at the type check and needs a rule for the `taken` source.
+- `open-item-capability-executor.ts`: keep `frees` beside `creditedGoods`. `line-stock-position-read.ts`, `line-position.ts`, `line-stock.ts`: keep both sides.
+## FREIGHT-COST-1: under review; reader 170.
