@@ -5,10 +5,10 @@
 - Shards 281 and 286 are used on both sides: pack again. STEPS-1 conflicts in `line-stock-hold.ts` and `block-pairs.ts`; `BLOCK-GAPS.md` with four pieces.
 - Its record must show gates and control runs of the final code before you finish.
 
-## HAS-NOW-1: wait (round 2 under way)
+## HAS-NOW-1: JOIN NOW, second, at e35be22e0 or later (ACCEPTED; see its section at the end)
 - FACTS-1's and GREEN-TAG-1's ways to ask about running clocks go through `hasNow`. `giveBackAction` reads ALL steps of an action.
 
-## HOLDS-HOME-1, LINE-HOST-1: wait (in review). STEPS-2: wait (being built)
+## HOLDS-HOME-1: JOIN NOW, third, at 6085ece26 or later (ACCEPTED; section at the end). LINE-HOST-1: wait (round 1). STEPS-2: wait (being built)
 
 ## LINE-HOST-1: silent clashes (from its first review; still wait for JOIN NOW)
 1. MOST DANGEROUS: `booking_move_open` (migration 0265 of 262) and the rule "nobody is clocked in" count only clocks on the record itself: somebody clocked in on a LINE passes unseen and no test turns red. Count the lines, with a test. Before that merge, search for EVERY reader of `time_entries` that asks by record.
@@ -19,3 +19,17 @@
 
 ## From 262's join review
 262 gets one more code commit ("join review done, code final"): merge it as soon as it stands. STEPS-2: a new outcome word goes into the catalogue AND the family check in one commit (a missing word made every press of three outcomes impossible). If a list may ever move one link twice or hold an exchange, `passedLinks`, `stagePutBy`, `holdLinks`, `pairProblem` ask the LAST step. HAS-NOW-1 reads holds through `record_hold_counts` and `unitNow`, never through the link. A new way to open a record asks "already open" and says who gets the unit in all three cases. Migrations from 0269, readers from 192.
+
+## HAS-NOW-1 beside the others (review: reviews/HAS-NOW-1.md on origin/claude/review-HAS-NOW-1). Nothing turns red by itself: a red test first for each
+1. Its 0261 and 0262 ARE 262's 0263 and 0264: keep 262's. Its own 0263 goes above 0268 and runs after 0266; its controls point at the new names.
+2. STEPS-1: Return may also move the job, or name a trailer the hire never took: the check then drops Return and Write off is silent again. Decide by where the OTHER record stands now. Red test: Return takes the loader back AND sets the job Done.
+3. A step marked "only when it can" never stops its action: it does not count as unsure. Steps that are not moves (a slip) can refuse: they do.
+4. Close with "Clock out" in its own list is refused for the very clock it is about to stop: leave out the pressing person's own clock when the list stops it.
+5. GREEN-TAG-1: an opened record lets go of its unit when it finishes; HAS-NOW-1 does not know: an inspection's "Fail" would be refused and told to press "Pass". Leave out the links `finishedLinks` returns.
+6. `clocksStopped` reads `hasNow`, or clocks on lines are missed and forgotten clocks lock records there. The sentence names the line. Tests: a fresh and a forgotten clock on a line; Close at the same moment as a clock-in on a line.
+7. The random test again with lists of steps, BOTH directions.
+
+## HOLDS-HOME-1 beside the others (review: reviews/HOLDS-HOME-1.md on origin/claude/review-HOLDS-HOME-1)
+1. Its 0263 becomes the next free number (0269 or later, 262 goes to 0268); `rollback-counts-every-hold`, comments, record and a fresh snapshot move with it.
+2. The exit test turns red on the joined tree with four more steps. "A job does not close while its unit is in repair" is a new step on the same cost wire: add it. The two Rental roles and "The named role approves a rental quote" are NOT wires: 262 names the right by the label "Rental orders read (Rental orders)", which exists only while the built-in orders are there. Name the right by its permission ID; do not put these three on the list.
+3. STEPS-2: `last-piece-held-twice` now sits in `takeIdentities`: run it again; new kernel code asks `binding.holds`.
