@@ -141,6 +141,23 @@ test(
               controls(review.html, 'confirmationGrant'),
             );
             assert.notEqual(refused.status, 303, 'a price for billed time');
+            // Past the page, the database itself refuses the reviewed price.
+            const past = await ops
+              .invoke('custom_visits_work_rate_billing_override', {
+                recordId: billed.recordId,
+                expectedRevision: (
+                  await ops.read(VISITS.local, billed.recordId)
+                ).revision,
+              })
+              .then(
+                (r) => r.outcome,
+                (error: unknown) => String(error),
+              );
+            assert.match(
+              past,
+              /billed time keeps its price/u,
+              'a price for billed time was published',
+            );
             assert.deepEqual(await cents(billed), ['4000']);
           },
         );

@@ -244,7 +244,7 @@
         {
           "file": "test/postgres/price-kind-work.test.ts",
           "name": "two people at once: a price published after the review stops the confirmation, and a bill made meanwhile keeps its price",
-          "expected": "a price for billed time"
+          "expected": "a price for billed time was published"
         }
       ]
     },
