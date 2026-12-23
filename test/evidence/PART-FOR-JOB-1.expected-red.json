@@ -110,6 +110,11 @@
         },
         {
           "file": "test/postgres/part-for-record-pages.test.ts",
+          "name": "ordered twice is never without a word",
+          "expected": "still to order"
+        },
+        {
+          "file": "test/postgres/part-for-record-pages.test.ts",
           "name": "only what still fits counts for a line",
           "expected": "an order of another part or for another place counts for the line"
         },
