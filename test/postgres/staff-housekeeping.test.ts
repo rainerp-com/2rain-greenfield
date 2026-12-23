@@ -29,46 +29,6 @@ test('the staff worker reverses a journal only when its deployment names it', as
       const later = await books.post('2026-01-12', '2099-01-31', unit);
       const [original] = await books.stored(draft);
       assert.ok(original);
-      const passes = (output: string) =>
-        output.split('{"decisions":').length - 1;
-
-      await t.test('absent: nothing runs, as before this packet', async () => {
-        const worker = startStaffWorkerProcess(f);
-        await worker.until(
-          () => Promise.resolve(passes(worker.output()) >= 4),
-          'the worker made no passes',
-        );
-        await worker.stop();
-        assert.deepEqual(
-          await books.stored(draft),
-          [original],
-          'a worker nobody told to do so posted to the books',
-        );
-        assert.doesNotMatch(worker.output(), /HOUSEKEEPING/u);
-        const connected = await f.pool.query(
-          "SELECT FROM platform.ledger_scheduled_reversals WHERE state <> 'due' OR attempts <> 0",
-        );
-        assert.equal(connected.rowCount, 0);
-      });
-
-      await t.test(
-        'a wrong name stops the worker, with the names it takes',
-        async () => {
-          const worker = startStaffWorkerProcess(f, 1, {
-            STAFF_WORKER_HOUSEKEEPING: 'reversal@2026-12-23/9',
-          });
-          const deadline = Date.now() + 30_000;
-          while (
-            !worker.output().includes('STAFF_SERVICE_EXITED') &&
-            Date.now() < deadline
-          )
-            await new Promise((resolve) => setTimeout(resolve, 200));
-          await worker.stop();
-          assert.match(worker.output(), /STAFF_SERVICE_EXITED/u);
-          assert.equal(passes(worker.output()), 0);
-        },
-      );
-
       const settings = async () =>
         panelText(
           (await visit('/?customize=activation')).html,
@@ -88,29 +48,6 @@ test('the staff worker reverses a journal only when its deployment names it', as
       const COMPANY =
         '/?surface=northstar.app%3Asurface.legal_entity_detail&record=' +
         f.company;
-
-      await t.test(
-        'without its ruling the job does not start, and the worker does',
-        async () => {
-          const worker = startStaffWorkerProcess(f, 1, {
-            STAFF_WORKER_HOUSEKEEPING: 'reversals',
-          });
-          await worker.until(
-            () => Promise.resolve(passes(worker.output()) >= 4),
-            'the worker made no passes',
-          );
-          await worker.stop();
-          assert.deepEqual(
-            await books.stored(draft),
-            [original],
-            'a job opened without a ruling posted to the books',
-          );
-          assert.match(
-            worker.output(),
-            /STAFF_HOUSEKEEPING_REFUSED \{"work":"reversals"/u,
-          );
-        },
-      );
 
       await t.test(
         'before it is opened, the command and the pages say what waits',
@@ -153,6 +90,70 @@ test('the staff worker reverses a journal only when its deployment names it', as
             panelText((await visit(COMPANY)).html, 'data-reversals-waiting') ??
               'no notice on the company page',
             notice,
+          );
+        },
+      );
+
+      const passes = (output: string) =>
+        output.split('{"decisions":').length - 1;
+
+      await t.test('absent: nothing runs, as before this packet', async () => {
+        const worker = startStaffWorkerProcess(f);
+        await worker.until(
+          () => Promise.resolve(passes(worker.output()) >= 4),
+          'the worker made no passes',
+        );
+        await worker.stop();
+        assert.deepEqual(
+          await books.stored(draft),
+          [original],
+          'a worker nobody told to do so posted to the books',
+        );
+        assert.doesNotMatch(worker.output(), /HOUSEKEEPING/u);
+        const connected = await f.pool.query(
+          "SELECT FROM platform.ledger_scheduled_reversals WHERE state <> 'due' OR attempts <> 0",
+        );
+        assert.equal(connected.rowCount, 0);
+      });
+
+      await t.test(
+        'a wrong name stops the worker, with the names it takes',
+        async () => {
+          const worker = startStaffWorkerProcess(f, 1, {
+            STAFF_WORKER_HOUSEKEEPING: 'reversal@2026-12-23/9',
+          });
+          const deadline = Date.now() + 30_000;
+          while (
+            !worker.output().includes('STAFF_SERVICE_EXITED') &&
+            Date.now() < deadline
+          )
+            await new Promise((resolve) => setTimeout(resolve, 200));
+          await worker.stop();
+          assert.match(worker.output(), /STAFF_SERVICE_EXITED/u);
+          assert.equal(passes(worker.output()), 0);
+        },
+      );
+
+      await t.test(
+        'without its ruling the job does not start, and the worker does',
+        async () => {
+          const before = await books.stored(draft);
+          const worker = startStaffWorkerProcess(f, 1, {
+            STAFF_WORKER_HOUSEKEEPING: 'reversals',
+          });
+          await worker.until(
+            () => Promise.resolve(passes(worker.output()) >= 4),
+            'the worker made no passes',
+          );
+          await worker.stop();
+          assert.deepEqual(
+            await books.stored(draft),
+            before,
+            'a job opened without a ruling posted to the books',
+          );
+          assert.match(
+            worker.output(),
+            /STAFF_HOUSEKEEPING_REFUSED \{"work":"reversals"/u,
           );
         },
       );
