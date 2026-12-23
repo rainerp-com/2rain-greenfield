@@ -1,4 +1,4 @@
-// postgres-suite: postgres-253 (estimate 190 s)
+// postgres-suite: postgres-253 (estimate 230 s)
 /**
  * LOT-SERIAL-2: a booked record leaves and comes back under its own number,
  * and part of an owner-built slip comes back under the number it left with.
@@ -174,9 +174,8 @@ test(
                   return (
                     await w.world.invoke(`${host}_${role}_${verb}`, {
                       recordId: visit,
-                      expectedRevision: (
-                        await w.world.read(host!, visit)
-                      ).revision,
+                      expectedRevision: (await w.world.read(host!, visit))
+                        .revision,
                       arguments: { ...args, ...stock?.arguments },
                     } as Record<string, ImmutableJsonValue>)
                   ).capabilityResult as unknown as {
