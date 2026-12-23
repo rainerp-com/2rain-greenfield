@@ -177,7 +177,7 @@ test('BOOKED-NUMBER-1', { timeout: 1_200_000 }, async (t) => {
         for (const { id } of rows)
           if ((await w.pages.movementsOf(id)).length) receipt = id;
         const came = await w.pages.movementsOf(receipt);
-        const back = async (number: string) => {
+        const back = async (number: 'D-1' | 'D-2') => {
           const header = await w.world.create(
             'goods_receipt',
             {
@@ -433,8 +433,10 @@ test('BOOKED-NUMBER-1', { timeout: 1_200_000 }, async (t) => {
 
     await t.test(
       'BOOKED-NUMBER-1 at once: one books D-2 while another ships it; exactly one gets it and nothing is stuck',
-      async () => {
-        for (let round = 0; round < 6; round += 1) {
+      async (inner) => {
+        const ROUNDS = 6;
+        let booker = 0;
+        for (let round = 0; round < ROUNDS; round += 1) {
           const drill = await two(`Race ${String(round)}`);
           const unit = await w.tool('D-2', drill);
           const leave = await w.move(
@@ -445,18 +447,23 @@ test('BOOKED-NUMBER-1', { timeout: 1_200_000 }, async (t) => {
             w.yard,
             null,
           );
+          // First the booking whole, last the other whole; between them both at
+          // once, the other a little later each time.
+          const book = () => w.book(unit, 'Smith');
+          const later = () =>
+            new Promise((go) => setTimeout(go, round * 40)).then(leave);
+          const leaving = round === ROUNDS - 1 ? leave() : null;
+          const booking = leaving ? leaving.then(book) : book();
           const [booked, left] = await Promise.allSettled([
-            w.book(unit, 'Smith'),
-            // Later by a little more each time, so both orders are met.
-            new Promise((go) => setTimeout(go, round * 40)).then(leave),
+            booking,
+            leaving ?? (round === 0 ? booking.then(leave) : later()),
           ]);
           // A booking made is never undone by the other: it is there, or it
           // lost the moment and is made again.
           const visit =
-            booked.status === 'fulfilled'
-              ? booked.value
-              : await w.book(unit, 'Smith');
+            booked.status === 'fulfilled' ? booked.value : await book();
           if (left.status === 'rejected') {
+            booker += 1;
             assert.equal(
               (left.reason as { code?: string }).code,
               'INVENTORY_STOCK_BOOKED',
@@ -479,6 +486,8 @@ test('BOOKED-NUMBER-1', { timeout: 1_200_000 }, async (t) => {
             assert.deepEqual(await w.held(drill), { 'D-1': '1' });
           }
         }
+        assert.ok(booker > 0 && booker < ROUNDS, 'both orders were met');
+        inner.diagnostic(`the booking had it ${booker} times of ${ROUNDS}`);
       },
     );
 

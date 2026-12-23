@@ -139,7 +139,7 @@ async function bookedNumberWorld(
           ),
   } as never);
 
-  const tool = async (name: string, item: string, at = yard) => {
+  const tool = async (name: string, item: string, at: string = yard) => {
     const recordId = randomUUID();
     succeeded(
       await world.invoke('custom_tool_create', {
@@ -265,12 +265,52 @@ async function bookedNumberWorld(
       });
   };
 
+  /** One adjustment that takes one of each number from the yard. */
+  const slip = async (item: string, numbers: readonly string[]) => {
+    const recordId = randomUUID();
+    const at = new Date().toISOString();
+    await world.create(
+      'inventory_transaction',
+      {
+        actor_id: 'fixture',
+        effective_at: at,
+        recorded_at: at,
+        reason_code: 'MOVE',
+        reason_narrative: 'Moved',
+        source_id: recordId,
+        source_type: 'inventoryTransaction',
+        state: `${NS}option.inventory_transaction_state_draft`,
+        type: `${NS}option.inventory_transaction_type_adjustment`,
+      },
+      {},
+      recordId,
+    );
+    for (const [index, number] of numbers.entries())
+      await world.create(
+        'inventory_transaction_line',
+        {
+          item_id: item,
+          from_location_id: yard,
+          line_number: String(index + 1),
+          quantity: '-1',
+          unit_id: 'EA',
+          tracking_number: number,
+        },
+        { transaction: recordId },
+      );
+    return () =>
+      world.invoke('inventory_transaction_post', {
+        recordId,
+        expectedRevision: 1,
+      });
+  };
+
   /** An order line's hold, made and reserved. */
   const reserve = async (
     item: string,
     number: string,
     quantity = '1',
-    at = yard,
+    at: string = yard,
   ) => {
     const sale = await pages.sell([[item, quantity]]);
     const { recordId } = await world.create(
@@ -306,7 +346,7 @@ async function bookedNumberWorld(
     item: string,
     number: string,
     quantity = '1',
-    at = yard,
+    at: string = yard,
   ) => {
     const header = await world.create(
       'shipment',
@@ -360,9 +400,10 @@ async function bookedNumberWorld(
     rename,
     book,
     move,
+    slip,
     reserve,
     ship,
-    held: (item: string, home = yard) => ledger(pool, item, home),
+    held: (item: string, home: string = yard) => ledger(pool, item, home),
   };
 }
 export type BookedNumberWorld = Awaited<ReturnType<typeof bookedNumberWorld>>;
