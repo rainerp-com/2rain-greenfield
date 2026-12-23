@@ -92,7 +92,7 @@ test('one press takes the parts, issues the invoice and finishes the job', async
   );
 
   await t.test(
-    'BATCH-263: after such a press the one count of a line and its page agree: all taken, all billed, nothing left to take or to bill',
+    'BATCH-263: after such a press the one count of a line and its page agree: all is taken, nothing is left to take, and the line is billed whole',
     async () => {
       const url = new URL(s.world.databaseUrl);
       url.username = 'north_star_runtime';
@@ -118,7 +118,7 @@ test('one press takes the parts, issues the invoice and finishes the job', async
             a.asked.quantity,
             a.out.quantity,
             a.toTake.quantity,
-            a.toBill.quantity,
+            'why' in a.billed ? a.billed.why : a.billed.quantity,
           ]);
         };
         await s.stock('3');
@@ -126,14 +126,16 @@ test('one press takes the parts, issues the invoice and finishes the job', async
           ['2', '20'],
           ['1', '5'],
         ]);
-        console.log(await said(id));
         const { outcome, why } = await confirm(
           'work_order',
           'finish',
           await finish(id),
         );
         assert.equal(outcome, 'done', why);
-        console.log(await said(id), JSON.stringify(await beside(id)));
+        assert.deepEqual(await said(id), [
+          ['2', '2', '0', 'billedWhole'],
+          ['1', '1', '0', 'billedWhole'],
+        ]);
       } finally {
         await reader.end();
       }
