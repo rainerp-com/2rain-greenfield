@@ -919,6 +919,11 @@
           "file": "test/postgres/bill-taken-credits-walk.test.ts",
           "name": "a generated walk bills exactly what is out, also with two at once",
           "expected": "what is stored is not what the model allows"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "INVOICE-WORDS-1: words on a line taken off because its goods came back are quoted once, as gone",
+          "expected": "more of the line is billed though its first bill is not settled"
         }
       ]
     },

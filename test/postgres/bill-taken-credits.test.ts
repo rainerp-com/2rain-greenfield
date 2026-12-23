@@ -427,7 +427,11 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
         await partBack(sold.id, slip, '1');
         await partBack(sold.id, sold.slip, '1');
         const refused = await press(sold.id);
-        assert.equal(refused.drafted, 0);
+        assert.equal(
+          refused.drafted,
+          0,
+          'more of the line is billed though its first bill is not settled',
+        );
         assert.deepEqual(typed(refused.notes), [gone('Kits for the yard')]);
         await voided(CREDIT, all);
         await voided(BILL, sold.bill);
