@@ -149,6 +149,8 @@ export function finishes(catalog: Catalog, move: FinishingMove): boolean {
   return !leadsOn(catalog, move, move.toStateId);
 }
 
+type Stands = Readonly<Record<string, string | undefined>>;
+
 /** More links than this at once are not walked: the record finishes. */
 const MOST_LINKS = 10;
 
@@ -160,8 +162,12 @@ const MOST_LINKS = 10;
  *   to close it;
  * - an action that gives something back and is itself the end counts only
  *   where nothing stays out: else two of them would each name the other;
- * - an action with a step on another record than those it has, or on one that
- *   is archived, may not be possible to press.
+ * - an action with a step on something it has that is archived cannot be
+ *   pressed, nor one whose step has nothing to do with bookings and begins
+ *   where the thing does not stand then;
+ * - of an action with a step on another record than those it has it is not
+ *   known. It may stand on the way, but nothing is given back by it or after
+ *   it: only what was given back before it counts.
  * Of all ends the one that leaves the fewest out is taken, so whatever is
  * pressed last along the way is itself never refused.
  */
@@ -172,6 +178,10 @@ function wayBack(
    * those of them this move leaves out. */
   links: readonly string[],
   leaves: ReadonlySet<string>,
+  /** The links over which what is out is archived since. */
+  gone: ReadonlySet<string>,
+  /** The stage each thing that is out stands in now, by link. */
+  stands: Stands,
 ): { readonly press: readonly string[]; readonly given: Set<string> } | null {
   if (links.length > MOST_LINKS) return null;
   const own = edgesOf(catalog).known.filter(
@@ -198,6 +208,8 @@ function wayBack(
               link: step.relationId,
               does: stepOf(catalog, edge.move!, step.relationId, target.effect)
                 .does,
+              from: target.effect.fromStateId,
+              to: target.effect.toStateId,
             },
           ]
         : [];
@@ -205,12 +217,23 @@ function wayBack(
   interface At {
     readonly stage: string;
     readonly out: readonly string[];
+    /** Where the things then stand, as far as its own steps tell. */
+    readonly stands: Stands;
+    /** An action on the way may not be possible to press. */
+    readonly unsure: boolean;
     readonly pressed: readonly string[];
     /** How many of those it takes until the last thing is given back. */
     readonly needed: number;
   }
   const walk: At[] = [
-    { stage: move.fromStateId, out: links, pressed: [], needed: 0 },
+    {
+      stage: move.fromStateId,
+      out: links,
+      stands,
+      unsure: false,
+      pressed: [],
+      needed: 0,
+    },
   ];
   const seen = new Set<string>();
   let best: At | null = null;
@@ -220,21 +243,33 @@ function wayBack(
       if (
         does.some(
           (one) =>
-            // Of a record it does not have it is not known that it is there.
-            !links.includes(one.link) ||
+            gone.has(one.link) ||
             // It would take something anew.
-            (one.does === 'keeps' && !at.out.includes(one.link)),
+            (one.does === 'keeps' && !at.out.includes(one.link)) ||
+            (one.does === 'other' &&
+              links.includes(one.link) &&
+              ![one.from, one.to].includes(at.stands[one.link] ?? '')),
         )
       )
         continue;
+      const unsure = at.unsure || does.some((one) => !links.includes(one.link));
       const out = at.out.filter(
         (link) => !does.some((one) => one.link === link && one.does === 'lets'),
       );
       const gives = out.length < at.out.length;
+      if (gives && unsure) continue;
       const pressed = [...at.pressed, edge.operationId];
       const next: At = {
         stage: edge.to,
         out,
+        stands: does.reduce<Stands>(
+          (now, { link, from, to }) => ({
+            ...now,
+            [link]: [from, to].includes(now[link] ?? '') ? to : undefined,
+          }),
+          at.stands,
+        ),
+        unsure,
         pressed,
         needed: gives ? pressed.length : at.needed,
       };
@@ -243,12 +278,14 @@ function wayBack(
           (!gives || !out.length) &&
           out.length < leaves.size &&
           out.every((link) => leaves.has(link)) &&
-          (!best || out.length < best.out.length)
+          (!best ||
+            out.length < best.out.length ||
+            (out.length === best.out.length && best.unsure && !unsure))
         )
           best = next;
         continue;
       }
-      const key = JSON.stringify([edge.to, out]);
+      const key = JSON.stringify([edge.to, out, next.stands, unsure]);
       if (seen.has(key)) continue;
       seen.add(key);
       walk.push(next);
@@ -335,21 +372,25 @@ export function mustGiveBack(
   has: readonly Has[],
 ): StillHas {
   const { effect } = writer;
-  const own =
+  const steps =
     effect.kind === 'transitionStateEffect' ? (effect.linkedSteps ?? []) : [];
   const cancels =
     effect.kind === 'transitionStateEffect' && effect.cancels === true;
-  // A unit this very action gives back by its own step is not kept: End takes
-  // the loader to its check, and the booking is returned before or after.
+  // What this very action gives back by its own step is not kept: End takes
+  // the loader to its check, and its booking is returned before or after. A
+  // step its owner marked "still has it" gives nothing back.
+  const own = new Set(
+    steps.flatMap((step) =>
+      step.operationKind === 'move' && letsGo(catalog, writer as Move, step)
+        ? [step.relationId]
+        : [],
+    ),
+  );
   const givenBack = new Set(
     has.flatMap((one) =>
       one.holder.recordId === move.recordId &&
-      own.some(
-        (step) =>
-          step.operationKind === 'move' &&
-          step.relationId === one.relationId &&
-          letsGo(catalog, writer as Move, step),
-      )
+      one.relationId !== undefined &&
+      own.has(one.relationId)
         ? [one.held.recordId]
         : [],
     ),
@@ -392,7 +433,8 @@ export function mustGiveBack(
 function stepsToGiveBack(
   catalog: Catalog,
   move: FinishingMove & { readonly recordId: string },
-  own: readonly { readonly relationId: string }[],
+  /** The links of which this move's own steps let go. */
+  own: ReadonlySet<string>,
   has: readonly Has[],
 ): StillHas['steps'] {
   const taken = has.filter(
@@ -405,11 +447,16 @@ function stepsToGiveBack(
   const links = new Set(
     taken.map((one) => one.relationId!).filter((link) => !gone.has(link)),
   );
-  const leaves = new Set(
-    [...links].filter((link) => !own.some((step) => step.relationId === link)),
-  );
+  const leaves = new Set([...links].filter((link) => !own.has(link)));
   if (!leaves.size) return null;
-  const way = wayBack(catalog, move, [...links], leaves);
+  const way = wayBack(
+    catalog,
+    move,
+    [...links],
+    leaves,
+    gone,
+    Object.fromEntries(taken.map((one) => [one.relationId!, one.stands])),
+  );
   return (
     way && {
       has: taken.filter((one) => way.given.has(one.relationId!)),

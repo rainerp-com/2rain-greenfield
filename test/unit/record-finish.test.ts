@@ -14,6 +14,10 @@ import {
   finishes,
   mustGiveBack,
 } from '../../packages/postgres-provider/src/record-finish.js';
+import {
+  stepDoes,
+  stepOutcome,
+} from '../../packages/canonical-model/src/record-hold.js';
 import type { Has } from '../../packages/postgres-provider/src/who-has.js';
 import {
   compileOpenItems,
@@ -250,8 +254,8 @@ test('an action is named as the way back only where it can be pressed and leads 
 test('from every stage of any design the sentence can be followed to the end of the record', () => {
   let seed = 20261223;
   const random = (below: number) => {
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return Math.floor((seed / 2147483648) * below);
+    seed = (seed * 48271) % 2147483647;
+    return Math.floor((seed / 2147483647) * below);
   };
   const LINKS = [LINK, SECOND, 'x:relation.third'];
   let refusals = 0;
@@ -329,7 +333,15 @@ test('from every stage of any design the sentence can be followed to the end of 
           for (const [here, still] of walk) {
             if (end(here)) ended = true;
             for (const one of moves.filter(({ from }) => from === here)) {
-              const next = after(one, still);
+              // A step on a record it does not have may be stopped by that
+              // one; then it is the owner's own rule, in its own words.
+              const other = LINKS[one.link];
+              const next =
+                other !== undefined &&
+                other === archived &&
+                !out.includes(other)
+                  ? still
+                  : after(one, still);
               if (!next || one.cancels || refused(one, still).length) continue;
               const key = JSON.stringify([one.to, [...next].sort()]);
               if (!seen.has(key)) {
@@ -347,6 +359,269 @@ test('from every stage of any design the sentence can be followed to the end of 
   }
   assert.ok(refusals > 500, `only ${String(refusals)} refusals were followed`);
   assert.ok(long > 20, `only ${String(long)} of them had an order`);
+});
+
+/**
+ * The same with the unit's own stages, steps that keep it or have nothing to
+ * do with bookings, and steps on a job, a record that is never held. What a
+ * step does to a unit is answered by the function the engine itself asks.
+ */
+test('where one action gives everything back and the record can end after it, no other end is silent', () => {
+  let seed = 20261224;
+  const random = (below: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return Math.floor((seed / 2147483647) * below);
+  };
+  const LINKS = [LINK, SECOND];
+  const JOB = 'x:relation.job';
+  const blocked = new Set(['out', 'park']);
+  const STEPS = {
+    'Hand out': ['in', 'out'],
+    'Take back': ['out', 'in'],
+    Look: ['in', 'seen'],
+    Park: ['out', 'park'],
+    'Finish job': ['plan', 'done'],
+  } as const;
+  type Step = keyof typeof STEPS;
+  type Units = Readonly<Record<string, { stage: string; has: boolean }>>;
+  const parked = role('hold');
+  parked.booking.resourceBlocks.values.push('park');
+  let refusals = 0;
+  let asked = 0;
+  for (let round = 0; round < 1500; round += 1) {
+    const stages = 2 + random(4);
+    const moves = Array.from({ length: 2 + random(7) }, (_, n) => {
+      const kind = random(10);
+      const step: Step | null =
+        kind < 2
+          ? null
+          : kind < 3
+            ? 'Hand out'
+            : kind < 6
+              ? 'Take back'
+              : kind < 7
+                ? 'Look'
+                : kind < 8
+                  ? 'Park'
+                  : 'Finish job';
+      return {
+        label: `M${String(n)}`,
+        from: random(stages),
+        to: random(stages),
+        step,
+        link: step === 'Finish job' ? JOB : LINKS[random(LINKS.length)]!,
+        cancels: random(8) === 0,
+      };
+    }).filter((one) => one.from !== one.to);
+    type Action = (typeof moves)[number];
+    const catalog = [
+      ...Object.entries(STEPS).map(([label, [from, to]]) =>
+        move(label, label === 'Finish job' ? 'x:entity.job' : UNIT, from, to),
+      ),
+      parked,
+      ...moves.map((one) =>
+        move(one.label, HIRE, String(one.from), String(one.to), {
+          ...(one.step
+            ? step(one.step, one.step === 'Park' ? true : undefined, one.link)
+            : {}),
+          ...(one.cancels ? { cancels: true } : {}),
+        }),
+      ),
+    ] as unknown as RegisteredOperationDefinition[];
+    const end = (stage: number) => !moves.some(({ from }) => from === stage);
+    const out = (units: Units) => LINKS.filter((link) => units[link]!.has);
+    /** What pressing it leaves, or null where its own step refuses. */
+    const after = (one: Action, units: Units): Units | null => {
+      if (!one.step || one.link === JOB) return units;
+      const [from, to] = STEPS[one.step];
+      const { stage, has: had } = units[one.link]!;
+      const does = stepDoes(
+        { from, to, keeps: one.step === 'Park' },
+        one.cancels,
+        blocked,
+      );
+      const outcome = stepOutcome(does, { from, to }, blocked, {
+        state: stage,
+        has: had,
+        had,
+        others: false,
+      });
+      if (outcome === 'wrongState' || outcome === 'held') return null;
+      return {
+        ...units,
+        [one.link]: {
+          stage: outcome === 'move' ? to : stage,
+          has: does === 'keeps' ? true : does === 'lets' ? false : had,
+        },
+      };
+    };
+    const refused = (one: Action, units: Units) =>
+      end(one.to)
+        ? (ask(
+            catalog,
+            one.label,
+            out(units).map((relationId) =>
+              has('step', { relationId, stands: units[relationId]!.stage }),
+            ),
+          )[2] as string[])
+        : [];
+    /**
+     * Whether the record comes to an end from here that is not refused.
+     * `strict`: by its own actions alone, taking nothing again. Otherwise a
+     * unit nobody has may be brought by hand to where a step begins.
+     */
+    const ends = (stage: number, from: Units, strict: boolean) => {
+      const walk: [number, Units][] = [[stage, from]];
+      const seen = new Set<string>();
+      for (const [here, units] of walk) {
+        if (end(here)) return true;
+        for (const one of moves.filter(({ from }) => from === here)) {
+          const next =
+            after(one, units) ??
+            (!strict && one.step === 'Look' && !units[one.link]!.has
+              ? { ...units, [one.link]: { stage: 'seen', has: false } }
+              : null);
+          if (!next || one.cancels || refused(one, units).length) continue;
+          if (strict && out(next).length) continue;
+          const key = JSON.stringify([one.to, next]);
+          if (!seen.has(key)) {
+            seen.add(key);
+            walk.push([one.to, next]);
+          }
+        }
+      }
+      return false;
+    };
+    const design = JSON.stringify(moves);
+    for (let stage = 0; stage < stages; stage += 1)
+      for (const first of ['in', 'seen', 'out', 'park'])
+        for (const second of ['in', 'out']) {
+          const units: Units = {
+            [LINK]: { stage: first, has: blocked.has(first) },
+            [SECOND]: { stage: second, has: blocked.has(second) },
+          };
+          const here = moves.filter(
+            (one) => one.from === stage && after(one, units),
+          );
+          for (const last of here.filter(({ to }) => end(to))) {
+            const said = () =>
+              `${last.label} at ${String(stage)}, ${first} and ${second}: ${design}`;
+            const press = refused(last, units);
+            if (press.length) {
+              refusals += 1;
+              let [at, left] = [stage, units];
+              for (const label of press) {
+                const one = moves.find((move) => move.label === label)!;
+                const next = after(one, left);
+                assert.equal(one.from, at, `not there: ${said()}`);
+                assert.equal(one.cancels, false, `cancels: ${said()}`);
+                assert.deepEqual(refused(one, left), [], `refused: ${said()}`);
+                assert.ok(next, `its step cannot be done: ${said()}`);
+                [at, left] = [one.to, next];
+              }
+              assert.ok(out(left).length < out(units).length, said());
+              assert.ok(ends(at, left, false), `locked in: ${said()}`);
+            } else if (
+              !last.cancels &&
+              // What it had and keeps; what the last action itself takes is new.
+              out(units).some((link) => after(last, units)![link]!.has)
+            ) {
+              const way = here.find((one) => {
+                const next = after(one, units)!;
+                return (
+                  !one.cancels && !out(next).length && ends(one.to, next, true)
+                );
+              });
+              asked += 1;
+              assert.equal(way?.label, undefined, `ends in silence: ${said()}`);
+            }
+          }
+        }
+  }
+  assert.ok(refusals > 500, `only ${String(refusals)} refusals were followed`);
+  assert.ok(asked > 500, `only ${String(asked)} silent ends were looked at`);
+});
+
+test('a step on another record spoils only what is given back after it', () => {
+  const JOB = 'x:relation.job';
+  const jobs = [
+    role('hold'),
+    move('Finish job', 'x:entity.job', 'plan', 'done'),
+    move('Write off', HIRE, 'hire', 'off'),
+  ];
+  const job = step('Finish job', undefined, JOB);
+  const held = [has('step', { stands: 'out' })];
+  // The review's: Return gives the loader back, Close after it moves the job.
+  const closes = design(
+    ...jobs,
+    move('Return', HIRE, 'hire', 'back', step('Take back')),
+    move('Close', HIRE, 'back', 'closed', job),
+  );
+  assert.deepEqual(
+    ask(closes, 'Write off', held),
+    [0, 0, ['Return']],
+    'the hire ends in silence, though Return can be pressed now',
+  );
+  // The job first: whether that can be pressed is not known.
+  const before = design(
+    ...jobs,
+    move('Report', HIRE, 'hire', 'told', job),
+    move('Return', HIRE, 'told', 'closed', step('Take back')),
+  );
+  assert.deepEqual(ask(before, 'Write off', held), [0, 0, []]);
+  // Of two ends after it, the sure one does not change what is named.
+  const either = design(
+    ...jobs,
+    move('Return', HIRE, 'hire', 'back', step('Take back')),
+    move('Close', HIRE, 'back', 'closed', job),
+    move('File', HIRE, 'back', 'filed'),
+  );
+  assert.deepEqual(ask(either, 'Write off', held), [0, 0, ['Return']]);
+});
+
+test('a step that cannot begin where the unit stands is never named', () => {
+  const seen = (from: string, to: string, more?: object) =>
+    design(
+      role('hold'),
+      move('Look over', UNIT, 'in', 'seen'),
+      move('Check', HIRE, from, 'checked', step('Look over')),
+      move('Return', HIRE, 'checked', to, step('Take back')),
+      ...(more ? [more] : []),
+    );
+  const held = [has('step', { stands: 'out' })];
+  // The loader is out, so nobody can press Check, which looks it over at home.
+  assert.deepEqual(
+    ask(seen('hire', 'closed'), 'Drop', held),
+    [0, 0, []],
+    'an action is named whose step cannot begin where the unit stands',
+  );
+  // Once it is back, Check can be pressed, and leads on to the end.
+  const first = move('Bring', HIRE, 'hire', 'home', step('Take back'));
+  assert.deepEqual(ask(seen('home', 'closed', first), 'Drop', held), [
+    0,
+    0,
+    ['Bring'],
+  ]);
+});
+
+test('an end whose own step still has the unit does not give it back', () => {
+  const keeping = design(
+    role('hold', {
+      booking: {
+        ...role('hold').booking,
+        resourceBlocks: { fieldId: `${UNIT}.state`, values: ['out', 'park'] },
+      },
+    }),
+    move('Park', UNIT, 'out', 'park'),
+    move('Stop', HIRE, 'hire', 'closed', step('Park', true)),
+    move('Return', HIRE, 'hire', 'back', step('Take back')),
+    move('File', HIRE, 'back', 'filed'),
+  );
+  assert.deepEqual(
+    ask(keeping, 'Stop', [has('step', { stands: 'out' })]),
+    [0, 0, ['Return']],
+    'a hire ends and keeps its unit, though Return gives it back',
+  );
 });
 
 test('a forgotten clock, and a unit that never comes back, stop nothing', () => {

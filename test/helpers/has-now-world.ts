@@ -6,6 +6,8 @@
  * off" is the only way on for one that was lent. With a second trailer it
  * stands in Both out, whose two ends give back one each, or in a Convoy, where
  * both come back one after the other.
+ * A rental takes a trailer with Start and gives it back with Return; its Close
+ * also sets the job it names Done, and Write off ends it directly.
  * `moneyWorld`: a type with money owed whose records book a trailer.
  */
 import assert from 'node:assert/strict';
@@ -39,6 +41,8 @@ type Patch = customization.CustomizationPatch;
 export const TRAILER = 'custom_trailers';
 export const HIRE = 'custom_hires';
 export const LINE = 'custom_hires_lines';
+export const RENTAL = 'custom_rentals';
+export const JOB = 'custom_jobs';
 export const NOTE = 'custom_fee_note';
 const entity = (type: string) => `${NS}:entity.${type}`;
 
@@ -142,12 +146,29 @@ function changes(base: Readonly<Record<string, unknown>>): Patch[] {
       ['Give up', 'Convoy', 'Dropped'],
     ],
   );
-  for (const label of ['Loader', 'Trailer'])
+  type('Jobs', JOB, ['Planned', 'Done'], [['Finish', 'Planned', 'Done']]);
+  type(
+    'Rentals',
+    RENTAL,
+    ['Open', 'On hire', 'Returned', 'Closed', 'Written off'],
+    [
+      ['Start', 'Open', 'On hire'],
+      ['Return', 'On hire', 'Returned'],
+      ['Close', 'Returned', 'Closed'],
+      ['Write off', 'On hire', 'Written off'],
+    ],
+  );
+  for (const [owner, label, target] of [
+    [HIRE, 'Loader', TRAILER],
+    [HIRE, 'Trailer', TRAILER],
+    [RENTAL, 'Loader', TRAILER],
+    [RENTAL, 'Job', JOB],
+  ] as const)
     add({
       kind: 'addLink',
-      entity: entity(HIRE),
+      entity: entity(owner),
       label,
-      target: entity(TRAILER),
+      target: entity(target),
       required: false,
     });
   add({
@@ -202,13 +223,16 @@ function changes(base: Readonly<Record<string, unknown>>): Patch[] {
         ['Add escort', 'lend_out', 'trailer'],
         ['Unhitch', 'take_back', 'trailer'],
         ['Finish', 'take_back', 'loader'],
+        ['Start', 'hand_out', 'loader', RENTAL],
+        ['Return', 'take_back', 'loader', RENTAL],
+        ['Close', 'finish', 'job', RENTAL, JOB],
       ] as const
-    ).map(([action, move, link]) => ({
+    ).map(([action, move, link, owner = HIRE, moved = TRAILER]) => ({
       kind: 'addLinkedStep',
-      entity: entity(HIRE),
+      entity: entity(owner),
       action,
-      link: `${NS}:relation.${HIRE}_${link}`,
-      operation: op(`${TRAILER}_action_${move}`),
+      link: `${NS}:relation.${owner}_${link}`,
+      operation: op(`${moved}_action_${move}`),
     })),
   );
   return more;
@@ -261,6 +285,17 @@ export async function hasNowWorld(name: string) {
           { ...(unit && { loader: unit }), ...(trailer && { trailer }) },
         )
       ).recordId,
+    /** A rental of this trailer, for a job that is planned. */
+    rental: async (unit: string) => {
+      const name = `Rental ${String((next += 1))}`;
+      const job = (await w.world.create(JOB, { name }, {})).recordId;
+      const { recordId } = await w.world.create(
+        RENTAL,
+        { name },
+        { loader: unit, job },
+      );
+      return { id: recordId, job };
+    },
     line: async (hire: string) =>
       (
         await w.world.create(

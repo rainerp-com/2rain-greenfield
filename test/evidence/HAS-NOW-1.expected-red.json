@@ -325,6 +325,24 @@
           "expected": "the hire may not give back its unit by its own End"
         }
       ]
+    },
+    {
+      "name": "hn-later-step-hides-the-way",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "claim": "A step on another record spoils only what is given back after it: were the whole way thrown away for it, a rental would end in silence with its unit out although Return can be pressed now.",
+      "original": "      if (gives && unsure) continue;",
+      "replacement": "      if (unsure) continue;",
+      "test": {
+        "files": ["test/postgres/has-now-finish.test.ts"],
+        "namePattern": "an action that gives it back is named also where the end after it moves another record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/has-now-finish.test.ts",
+          "name": "an action that gives it back is named also where the end after it moves another record",
+          "expected": "the rental ended in silence with its loader out, though Return is there"
+        }
+      ]
     }
   ]
 }
