@@ -879,7 +879,10 @@
       "original": "coalesce(sum(c.quantity), 0) FROM",
       "replacement": "coalesce(sum(c.quantity) * 1000, 0) FROM",
       "test": {
-        "files": ["test/postgres/bill-taken-credits.test.ts"]
+        "files": [
+          "test/postgres/bill-taken-credits.test.ts",
+          "test/postgres/bill-taken-credits-walk.test.ts"
+        ]
       },
       "kills": [
         {
@@ -893,7 +896,7 @@
           "expected": "the words of an edited line do not count what was credited"
         },
         {
-          "file": "test/postgres/bill-taken-credits.test.ts",
+          "file": "test/postgres/bill-taken-credits-walk.test.ts",
           "name": "a generated walk bills exactly what is out, also with two at once",
           "expected": "what is stored is not what the model allows"
         }
@@ -911,7 +914,7 @@
       "kills": [
         {
           "file": "test/postgres/bill-taken-credits.test.ts",
-          "name": "a credit without a quantity frees nothing, and the page says so",
+          "name": "a credit without a quantity frees nothing, and says how it is settled",
           "expected": "a credit without a quantity freed goods to bill"
         }
       ]
@@ -923,7 +926,10 @@
       "original": "AND c.line_id = line AND c.released_at IS NULL AND",
       "replacement": "AND c.line_id = line AND",
       "test": {
-        "files": ["test/postgres/bill-taken-credits.test.ts"]
+        "files": [
+          "test/postgres/bill-taken-credits.test.ts",
+          "test/postgres/bill-taken-credits-walk.test.ts"
+        ]
       },
       "kills": [
         {
@@ -932,7 +938,7 @@
           "expected": "a voided credit still frees what it took back"
         },
         {
-          "file": "test/postgres/bill-taken-credits.test.ts",
+          "file": "test/postgres/bill-taken-credits-walk.test.ts",
           "name": "a generated walk bills exactly what is out, also with two at once",
           "expected": "what is stored is not what the model allows"
         }
@@ -945,7 +951,10 @@
       "original": "AND n.released_at IS NULL AND n.line_id <> ALL (c.beside)",
       "replacement": "AND false",
       "test": {
-        "files": ["test/postgres/bill-taken-credits.test.ts"]
+        "files": [
+          "test/postgres/bill-taken-credits.test.ts",
+          "test/postgres/bill-taken-credits-walk.test.ts"
+        ]
       },
       "kills": [
         {
@@ -954,9 +963,120 @@
           "expected": "a credit was voided although its goods were billed elsewhere"
         },
         {
-          "file": "test/postgres/bill-taken-credits.test.ts",
+          "file": "test/postgres/bill-taken-credits-walk.test.ts",
           "name": "a generated walk bills exactly what is out, also with two at once",
           "expected": "what is stored is not what the model allows"
+        }
+      ]
+    },
+    {
+      "name": "taken-amount-credit-settled-first",
+      "file": "packages/canonical-model/src/taken-billing-words.ts",
+      "claim": "While a credit without a quantity stands on a bill line nobody is asked for more credit: with \"2 more\" the customer is credited twice for the same goods.",
+      "original": "  return credit.amounts.length\n",
+      "replacement": "  return !credit\n",
+      "test": {
+        "files": [
+          "test/postgres/bill-taken-credits.test.ts",
+          "test/unit/taken-billing.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a credit without a quantity frees nothing, and says how it is settled",
+          "expected": "asks for more credit beside one without a quantity"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "the whole amount without a quantity, and a price reduction, are settled as the sentence says",
+          "expected": "asks for a credit of which nothing is left"
+        },
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "a credit without a quantity is settled first; nobody is asked for more",
+          "expected": "more credit is asked for beside one without a quantity"
+        }
+      ]
+    },
+    {
+      "name": "taken-credits-voided-in-turn",
+      "file": "db/migrations/0243_supplied_quantity_claims.sql",
+      "claim": "A later credit answers for what was billed because of the earlier one it stands in for: otherwise both are voided and 10 stay billed for 8 goods.",
+      "original": "AND p.released_at IS NULL AND p.quantity IS NOT NULL AND o.line_id <> ALL (p.beside)))",
+      "replacement": "AND false))",
+      "test": {
+        "files": [
+          "test/postgres/bill-taken-credits.test.ts",
+          "test/postgres/bill-taken-credits-walk.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "credits voided one after the other never leave more billed than was taken",
+          "expected": "10 stay billed for 8 goods: the last credit was voided"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits-walk.test.ts",
+          "name": "a generated walk bills exactly what is out, also with two at once",
+          "expected": "what is stored is not what the model allows"
+        }
+      ]
+    },
+    {
+      "name": "taken-credit-not-over-quantity",
+      "file": "db/migrations/0243_supplied_quantity_claims.sql",
+      "claim": "A credit never takes back a greater quantity than the bill line was billed for, less what other credits took: both the review and the issue ask this one figure.",
+      "original": "      s.quantity, s.amount_minor, north_star_internal.open_item_credited(s.line_id, $3),",
+      "replacement": "      s.quantity, s.amount_minor, north_star_internal.open_item_credited(s.line_id, $3) - 1000,",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a credit never frees more than the bill line was billed for",
+          "expected": "Only 7 of what an invoice line was billed for"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "goods credited but not back are named, and the last third takes the last cent",
+          "expected": "a cent stays billed for nothing without a word"
+        }
+      ]
+    },
+    {
+      "name": "taken-credited-still-out",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "claim": "Goods credited by quantity that never came back are named on the order page: no button bills them again.",
+      "original": "(claim.credited !== '0' && more < 0n ? -more : 0n)",
+      "replacement": "0n",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "goods credited but not back are named, and the last third takes the last cent",
+          "expected": "goods that are out and billed nowhere are not named"
+        }
+      ]
+    },
+    {
+      "name": "taken-last-cent",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "The last part of a bill line is compared with what is left of its amount, so no cent stays billed for nothing without a word.",
+      "original": "      const last = taken + decimalUnits(earlier) === of;",
+      "replacement": "      const last = taken < 0n;",
+      "test": {
+        "files": ["test/unit/taken-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "the review of a credit asks how many came back, and counts the last cent",
+          "expected": "is the last of it"
         }
       ]
     }
