@@ -271,11 +271,12 @@ test('BATCH-258: no matrix is longer than GitHub runs, and two jobs hold every s
     shards,
   );
   const [a, b] = lists(written);
-  assert.deepEqual([a!.length, b!.length], [133, 132]);
   assert.deepEqual(
     [...a!, ...b!].sort((x, y) => x - y),
     shards.map(({ number }) => number),
+    'a shard stands in no job, or in two',
   );
+  assert.deepEqual([a!.length, b!.length], [133, 132]);
   const seconds = (n: number) => shards[n - 1]!.seconds;
   for (const list of [a!, b!])
     assert.deepEqual(

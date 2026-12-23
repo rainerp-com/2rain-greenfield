@@ -147,7 +147,7 @@
         {
           "file": "test/unit/pack-postgres-shards.test.ts",
           "name": "BATCH-258: no matrix is longer than GitHub runs, and two jobs hold every shard once",
-          "expected": "deepEqual"
+          "expected": "a shard stands in no job"
         }
       ]
     }
