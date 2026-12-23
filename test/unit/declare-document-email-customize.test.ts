@@ -188,7 +188,7 @@ test('what does not hold together is refused in words', () => {
     [{ customer: EMAIL.quoteClient }, /link from Fee note to the customer/u],
     [
       {
-        action: ISSUE_NOTE,
+        finalAction: ISSUE_NOTE,
         stages: ['northstar.app:state.custom_fee_note_draft'],
       },
       /has its own Issue/u,
@@ -198,10 +198,10 @@ test('what does not hold together is refused in words', () => {
   ] as const)
     assert.match(String(refusal(noteEmail(over))), words);
   for (const [over, words] of [
-    [{ action: undefined, stages: undefined }, /has no Issue/u],
+    [{ finalAction: undefined, stages: undefined }, /has no Issue/u],
     [{ stages: [EMAIL.quoteState('draft')] }, /a new one and a cancelled one/u],
     [{ stages: [] }, /Choose both the action/u],
-    [{ action: ISSUE_NOTE }, /action of Quote that makes it final/u],
+    [{ finalAction: ISSUE_NOTE }, /action of Quote that makes it final/u],
   ] as const)
     assert.match(String(refusal(quoteEmail(over))), words);
   assert.match(
@@ -278,6 +278,8 @@ test('one address, one subject line, and values that are not read as names', () 
     versionId: '74000000-0000-4000-8000-000000000001',
     digest: 'a'.repeat(64),
     earlier: 0,
+    standingSend: 0,
+    sender: 'noMailService',
   };
   assert.ok(DocumentEmailArguments.safeParse(said).success);
   for (const over of [
@@ -328,7 +330,7 @@ test('the builder form and the AI drafter propose the same change', async () => 
       template: member.template,
       customer: member.customer,
       address: member.address,
-      action: member.action,
+      finalAction: member.finalAction,
       [`stages:${EMAIL.quoteState('offered')}`]: 'yes',
       subject: member.subject,
       words: member.words.replaceAll('\n', '\r\n'),

@@ -39,7 +39,7 @@ export function applyDocumentEmail(
     return fail('Choose the link to the customer it is sent to.');
   if (patch.subject === undefined || patch.words === undefined)
     return fail('Write the subject and the words each email starts with.');
-  if ((patch.action === undefined) !== !patch.stages?.length)
+  if ((patch.finalAction === undefined) !== !patch.stages?.length)
     return fail(
       'Choose both the action that makes it final and the stages it may be sent in, or neither.',
     );
@@ -48,10 +48,13 @@ export function applyDocumentEmail(
     templateId: patch.template,
     customerRelationId: patch.customer,
     ...(patch.address === undefined ? {} : { addressFieldId: patch.address }),
-    ...(patch.action === undefined
+    ...(patch.finalAction === undefined
       ? {}
       : {
-          final: { operationId: patch.action, stateIds: [...patch.stages!] },
+          final: {
+            operationId: patch.finalAction,
+            stateIds: [...patch.stages!],
+          },
         }),
     subject: patch.subject,
     words: patch.words,

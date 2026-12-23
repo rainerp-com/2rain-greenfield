@@ -96,7 +96,6 @@ import {
   type EmailDraft,
 } from './document-email.js';
 import { documentEmailOf } from '../../../packages/runtime/src/document-email-operations.js';
-import { presentedField } from './field-value-format.js';
 import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-model/src/documents.js';
 import {
   DOCUMENT_EMAIL_LABEL,
@@ -5018,9 +5017,7 @@ async function submitDocumentEmail(
     const stored =
       email.addressFieldId && customer.values[email.addressFieldId];
     const own = typeof stored === 'string' ? stored.trim() : '';
-    const field = email.addressFieldId
-      ? (presentedField(view, email.addressFieldId)?.label ?? 'Email')
-      : null;
+    const field = email.addressLabel ?? null;
 
     const emails =
       (

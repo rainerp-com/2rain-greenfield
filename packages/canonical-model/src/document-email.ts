@@ -39,6 +39,8 @@ export const DocumentEmailBindingSchema = z.strictObject({
   templateId: canonicalId,
   customerRelationId: canonicalId,
   addressFieldId: canonicalId.optional(),
+  /** What people call that field. */
+  addressLabel: z.string().optional(),
   subject: z.string(),
   words: z.string(),
   /** The action whose permission this uses. */
@@ -294,7 +296,12 @@ export function bindDocumentEmails(
       customerRelationId: email.customerRelationId,
       ...(email.addressFieldId === undefined
         ? {}
-        : { addressFieldId: email.addressFieldId }),
+        : {
+            addressFieldId: email.addressFieldId,
+            addressLabel: String(
+              field(email.addressFieldId, counterpartyEntityId)!.label,
+            ),
+          }),
       subject: email.subject,
       words: email.words,
       ...gate,

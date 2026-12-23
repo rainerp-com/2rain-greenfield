@@ -103,7 +103,7 @@ export async function openEmailWorld(input: {
     assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
     return result.readBack!;
   };
-  const read = (type: string, recordId: string, company = COMPANY) =>
+  const read = (type: string, recordId: string, company: string = COMPANY) =>
     runtime.entry.run(MANAGER, async (view) => {
       const found = await runtime.queryGateway.invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -141,14 +141,13 @@ export async function openEmailWorld(input: {
     await invoke('custom_account_update', {
       recordId,
       expectedRevision: revision,
-      values,
-      relations: {},
+      patch: values,
     });
   };
   const draftNote = async (
     accountId: string,
     name = 'Visit',
-    company = COMPANY,
+    company: string = COMPANY,
     amount = '40',
   ) => {
     const { recordId } = await invoke('custom_fee_note_create', {
@@ -172,7 +171,7 @@ export async function openEmailWorld(input: {
   const issuedNote = async (
     accountId: string,
     name?: string,
-    company = COMPANY,
+    company: string = COMPANY,
     amount = '40',
   ) => {
     const { recordId, lines } = await draftNote(
@@ -198,7 +197,7 @@ export async function openEmailWorld(input: {
       arguments: {},
     });
 
-  const path = (type: string, recordId: string, company = COMPANY) =>
+  const path = (type: string, recordId: string, company: string = COMPANY) =>
     `/?${new URLSearchParams({
       surface: `${NS}:surface.custom_${type}_detail`,
       record: recordId,

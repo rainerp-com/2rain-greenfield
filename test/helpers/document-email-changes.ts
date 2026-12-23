@@ -22,7 +22,7 @@ export const pdfLayout = (
   documentKind: 'quote' | 'invoice',
   fields: readonly { readonly fieldId: string; readonly label: string }[],
   identity: string,
-  currencyFieldId: string | null = null,
+  table: Readonly<Record<string, unknown>> | null = null,
 ) => ({
   kind: 'addDocumentTemplateRevision',
   schemaVersion: 'northstar.document-template-revision/v1',
@@ -34,7 +34,7 @@ export const pdfLayout = (
   documentKind,
   headerQueryId: id('query', entityLocal + '_get'),
   identityFieldId: id('field', identity),
-  currencyFieldId,
+  currencyFieldId: null,
   format: {
     locale: 'en-CA',
     timeZone: 'America/Edmonton',
@@ -46,6 +46,7 @@ export const pdfLayout = (
   layout: [
     { kind: 'heading', text: label },
     ...fields.map((field) => ({ kind: 'field', ...field })),
+    ...(table ? [table] : []),
   ],
   pageNumbers: true,
 });
@@ -68,6 +69,15 @@ export const quoteTypes = () => [
     fields: [
       { label: 'Name', type: 'text', required: true },
       { label: 'Notes', type: 'text' },
+    ],
+  },
+  {
+    kind: 'addLineTable',
+    entity: EMAIL.quote,
+    label: 'Lines',
+    fields: [
+      { label: 'Item', type: 'text' },
+      { label: 'Price', type: 'decimal', scale: 2 },
     ],
   },
   {
@@ -94,6 +104,17 @@ export const quoteTypes = () => [
     'quote',
     [{ fieldId: id('field', 'custom_quote_notes'), label: 'Notes' }],
     'custom_quote_name',
+    {
+      kind: 'table',
+      label: 'Lines',
+      queryId: id('query', 'custom_quote_lines_list'),
+      parentRelationId: id('relation', 'custom_quote_lines_parent'),
+      currencyFieldId: null,
+      columns: [
+        { fieldId: id('field', 'custom_quote_lines_item'), label: 'Item' },
+        { fieldId: id('field', 'custom_quote_lines_price'), label: 'Price' },
+      ],
+    },
   ),
 ];
 
@@ -103,7 +124,7 @@ export const quoteEmail = (over: Readonly<Record<string, unknown>> = {}) => ({
   template: EMAIL.quoteTemplate,
   customer: EMAIL.quoteClient,
   address: EMAIL.address,
-  action: EMAIL.quoteFinal,
+  finalAction: EMAIL.quoteFinal,
   stages: [EMAIL.quoteState('offered')],
   subject: 'Quote {number}',
   words: 'Hello {customer},\n\nYour quote {number} is attached.',

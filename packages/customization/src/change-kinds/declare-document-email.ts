@@ -31,7 +31,7 @@ export const DocumentEmailPatch = z.strictObject({
   /** The customer's text field with its email address. */
   address: draftId.optional(),
   /** Only without an Issue: the action that makes it final. */
-  action: draftId.optional(),
+  finalAction: draftId.optional(),
   /** Only without an Issue: the stages it may be sent in. */
   stages: z.array(draftId).max(32).optional(),
   subject: oneLine(EMAIL_SUBJECT_MAXIMUM).optional(),
@@ -62,7 +62,7 @@ export const documentEmailKind = defineChangeKind({
   apply: applyDocumentEmail,
   drafter: {
     input: DocumentEmailPatch,
-    guidance: `Use declareDocumentEmail when people want to send a document (an invoice, a credit note, a quote) to its customer by email from the app. It adds "Send by email" to that record type: a person reads the address, subject, words and attached PDF, may change them, and says yes; nothing is ever sent without that yes and nothing is sent on its own. \`template\` is the PDF layout that is attached; add one with draftDocumentTemplate first when the type has none. \`customer\` is the document's link to the customer. \`address\` is the text field of that customer that holds its email address; add such a field to the customer first when there is none, or leave it out and the person types the address each time. \`subject\` and \`words\` are what each email starts with: ${names}. Leave \`action\` and \`stages\` out for a type with an Issue; for any other type \`action\` is the action that makes it final and \`stages\` are the stages it may be sent in. Declaring it again changes it; \`remove: "yes"\` takes it off. Publishing adds no permissions.`,
+    guidance: `Use declareDocumentEmail when people want to send a document (an invoice, a credit note, a quote) to its customer by email from the app. It adds "Send by email" to that record type: a person reads the address, subject, words and attached PDF, may change them, and says yes; nothing is ever sent without that yes and nothing is sent on its own. \`template\` is the PDF layout that is attached; add one with draftDocumentTemplate first when the type has none. \`customer\` is the document's link to the customer. \`address\` is the text field of that customer that holds its email address; add such a field to the customer first when there is none, or leave it out and the person types the address each time. \`subject\` and \`words\` are what each email starts with: ${names}. Leave \`finalAction\` and \`stages\` out for a type with an Issue; for any other type \`finalAction\` is the action that makes it final and \`stages\` are the stages it may be sent in. Declaring it again changes it; \`remove: "yes"\` takes it off. Publishing adds no permissions.`,
     examples: [
       {
         kind: 'declareDocumentEmail',
@@ -99,7 +99,7 @@ export const documentEmailKind = defineChangeKind({
         options: pick('addresses'),
       },
       {
-        name: 'action',
+        name: 'finalAction',
         label: 'It is final after (only for a document without an Issue)',
         control: 'select',
         options: pick('actions'),

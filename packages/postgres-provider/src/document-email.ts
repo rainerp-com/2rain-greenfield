@@ -32,7 +32,6 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { documentPressFactory } from './document-send.js';
 import { withTrustedRequestRead } from './request-context.js';
-import { workerLogDetail } from './worker-log-detail.js';
 import type { ScheduledWorker } from './worker-scheduler.js';
 import { workerScopes, withWorkflowTransaction } from './workflow-consumer.js';
 
@@ -183,6 +182,17 @@ type Next =
       readonly bytes: string;
     };
 
+/**
+ * What kind of error it was, never its text: a mail service's message quotes
+ * the address or the words it refused.
+ */
+const errorKind = (error: unknown): string => {
+  const said = (value: unknown) =>
+    typeof value === 'string' && /^\w{1,64}$/u.test(value) ? value : 'unknown';
+  const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
+  return `name=${said(name)} code=${said(code)}`;
+};
+
 /** How long a sender may take; its message is unknown after twice that. */
 const SENDER_LIMIT_SECONDS = 60;
 /** At most this many messages per environment in one pass. */
@@ -238,7 +248,7 @@ export function registerDocumentEmailWork(
             } catch (error) {
               // It may have gone: said as unknown when its time is over.
               report(
-                `DOCUMENT_EMAIL_NO_ANSWER email=${next.messageId} detail=${workerLogDetail(error)}\n`,
+                `DOCUMENT_EMAIL_NO_ANSWER email=${next.messageId} ${errorKind(error)}\n`,
               );
               continue;
             }

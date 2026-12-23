@@ -9,8 +9,10 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { escapeIdentifier } from 'pg';
+
 import { emailSaidDigest } from '../../packages/canonical-model/src/document-email.js';
-import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { NO_MAIL_SERVICE } from '../../packages/runtime/src/mail-sender.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { ACCOUNT_EMAIL } from '../helpers/document-email-fixture.js';
@@ -342,15 +344,10 @@ test(
             'a payment on an issued document does not stop its email',
             async () => {
               const id = await w.issuedNote(harbour, 'Paid later');
+              await w.work();
               await w.send(w.path('fee_note', id));
               await pool.query(
-                `UPDATE north_star_module.${
-                  (
-                    await pool.query<{ t: string }>(
-                      `SELECT table_name AS t FROM information_schema.tables WHERE table_schema='north_star_module' AND table_name LIKE '%custom_fee_note%' AND table_name NOT LIKE '%lines%' LIMIT 1`,
-                    )
-                  ).rows[0]!.t
-                } SET revision = revision + 1 WHERE record_id = $1`,
+                `UPDATE north_star_module.${escapeIdentifier(physicalNameFor('table', NOTE))} SET revision = revision + 1 WHERE record_id = $1`,
                 [id],
               );
               const { sender, handed } = testSender();
@@ -544,12 +541,19 @@ test(
               assert.equal(await direct(), 'written');
               const person = 'openItem.emailPerson';
               for (const channel of ['AGENT', 'API', 'WORKFLOW'])
-                assert.notEqual(await direct({ channel }), 'written', channel);
+                assert.equal(await direct({ channel }), person, channel);
               assert.equal(await direct({ human: randomUUID() }), person);
               assert.equal(
                 await direct({
-                  before: `INSERT INTO platform.ai_employee_accounts SELECT (jsonb_populate_record(NULL::platform.ai_employee_accounts,
-                    '{}'::jsonb)).* WHERE false; UPDATE platform.current_policy_memberships SET legal_entity_id='${companyB}'
+                  before: `INSERT INTO platform.ai_employee_accounts (tenant_id,environment_id,principal_id,display_name,created_by)
+                    VALUES ('${w.scope.slice(0, 2).join("','")}','${w.scope[2]!}','Robot',gen_random_uuid())`,
+                }),
+                person,
+                'an AI employee said yes to an email',
+              );
+              assert.equal(
+                await direct({
+                  before: `UPDATE platform.current_policy_memberships SET legal_entity_id='${companyB}'
                     WHERE principal_id='${w.scope[2]!}' AND revoked_at IS NULL`,
                 }),
                 'openItem.emailNotPermitted',
@@ -597,6 +601,8 @@ test(
           await t.test(
             'two companies, two customers of one name: each document goes to its own',
             async () => {
+              // What earlier parts left waiting goes first.
+              await w.work();
               const [north, south] = [
                 await w.account('Same Name', 'north@same.test'),
                 await w.account('Same Name', 'south@same.test'),
@@ -669,7 +675,6 @@ test(
                 `/?${new URLSearchParams({ surface: `${NS}:surface.custom_fee_note_list` }).toString()}`,
               );
               assert.ok(!html.includes('.send_email'));
-              void OperationsAgentSession;
               const agent = JSON.stringify(
                 await w.runtime.entry.run(
                   { headers: { cookie: 'northstar-demo-actor=manager' } },
@@ -684,7 +689,7 @@ test(
           await t.test(
             'no log line, audit row or confirmation holds an address, a subject or a word',
             async () => {
-              assert.ok(w.logs.length >= 6, w.logs.join(''));
+              await w.work();
               const secret = 'zebrafish';
               const own = await w.account('Quiet', `${secret}@quiet.test`);
               const id = await w.issuedNote(own, 'Quiet');
@@ -698,6 +703,12 @@ test(
                   throw new Error(`could not reach ${secret}@quiet.test`);
                 }).sender,
               );
+              const reasons = w.logs.join('');
+              for (const word of ['NO_ANSWER', 'STOPPED', 'UNKNOWN'])
+                assert.match(
+                  reasons,
+                  new RegExp(`DOCUMENT_EMAIL_${word} email=`, 'u'),
+                );
               for (const text of w.logs) {
                 assert.ok(!text.includes(HARBOUR), text);
                 assert.ok(!text.includes('Harbour'), text);

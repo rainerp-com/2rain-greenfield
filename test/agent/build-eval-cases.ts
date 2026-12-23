@@ -945,7 +945,7 @@ export const BUILD_CASES: readonly BuildCase[] = [
         template: EMAIL.quoteTemplate,
         customer: EMAIL.quoteClient,
         address: EMAIL.address,
-        action: EMAIL.quoteFinal,
+        finalAction: EMAIL.quoteFinal,
         stages: [EMAIL.quoteState('offered')],
         subject: 'Quote {number}',
       },
