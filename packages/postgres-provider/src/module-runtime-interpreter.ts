@@ -17607,8 +17607,7 @@ function resolveAggregatePlan(
   // added over the record's own lines too.
   if (
     spec.aggregandTotal &&
-    ((spec.source !== 'link' &&
-      spec.aggregandTotal.source !== 'timeEntries') ||
+    ((spec.source !== 'link' && spec.aggregandTotal.source !== 'timeEntries') ||
       spec.operator === 'count' ||
       spec.aggregandFieldId !== undefined ||
       spec.aggregandTotal.aggregandTotal)

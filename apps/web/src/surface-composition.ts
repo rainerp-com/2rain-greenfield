@@ -2739,6 +2739,9 @@ function hoursAddedOn(view: RequestRuntimeView, lineEntityId: string) {
         ? get.rollups?.find(
             (one) =>
               one.source === undefined &&
+              // One narrowed to some lines may never have added this one.
+              !one.filter &&
+              !one.window &&
               one.lineEntityId === lineEntityId &&
               one.aggregandTotal?.source === 'timeEntries',
           )
