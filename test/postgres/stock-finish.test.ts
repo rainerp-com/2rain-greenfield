@@ -1,4 +1,4 @@
-// postgres-suite: postgres-300 (estimate 200 s)
+// postgres-suite: postgres-303 (estimate 200 s)
 /**
  * MAKE-STOCK-1: what a job made goes into stock at what the job cost. By hand,
  * for a frame of 4 bars at 12.50 and 1 kit at 30.00, with 45.00 of work done
