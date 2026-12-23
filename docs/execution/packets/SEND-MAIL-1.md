@@ -1,29 +1,56 @@
 # SEND-MAIL-1 — A document goes to the customer by email, after a person's yes
 
-Status: DESIGN (building goes on; a reader answers on claude/review-SEND-MAIL-1)
-Tier Critical (leaves the company, personal data). Branch `packet/SEND-MAIL-1` from `origin/packet/BATCH-263` `088454c48`.
+Status: IN REVIEW (code final next; gates and controls still running)
+Tier Critical (leaves the company, personal data, migration `0272_document_emails`, operation reader 203). Branch `packet/SEND-MAIL-1` from `origin/packet/BATCH-263` `088454c48`. No real email is sent: the only sender is a stand-in without network, key or dependency.
 
-## Start
-- Exists: "Mark as sent" and its append-only row (`platform.open_item_sends`, 0243); a record's PDF, made from a released layout and stored as an unchangeable version with its SHA-256 (0044, 0060); frozen customer statements (0124); single-use confirmations (0076, 0213); the shared worker, in the demo and in the staff deployment.
-- Missing: nothing in the app sends or prepares an email. ADR-0088 describes it; no code of it exists on any branch.
-- Used by at least two trades: a rental company and a repair shop both send quotes, invoices and reminders. No trade is named in code.
+## What exists now
+- **Added, not switched on.** One Customize change, `declareDocumentEmail`: this record type, this PDF layout, this customer link, the address from this field of the customer, starting subject and words, reminder days. An app without it has the same release root, no button and no new kind on Decisions.
+- **Who may send:** whoever may issue. The action is worked out from the type's own Issue. A type without one (a quote) names the action that makes it final. A statement uses the permission to issue statements. No new permission; the new functions have EXECUTE for existing logins, no table has a grant.
+- **Before the yes** the person reads address, subject, words and the PDF, made anew by that press, and may change the first three. The page says "Nothing will leave: no mail service is set up".
+- **The yes and the outbox are one commit.** The worker claims a message in a commit of its own, then calls the sender, then writes the answer.
+- **Reminders:** a list per company of unpaid documents whose chosen day has come. Each is read and approved by itself. Nothing is stored or sent for it before that.
+- Used by at least two trades: rental and repair both send quotes, invoices, statements and reminders.
 
-## Design
-1. **Added, not switched on.** One new Customize change, `declareDocumentEmail`: for this record type, with this PDF layout, to the customer behind this link, address from this field of the customer, starting subject and words, and (slice 3) reminder days. An app without it has the same release bytes and no button. A release that has it needs operation reader 203.
-2. **Who may.** Whoever may issue the document: the button is an operation worked out from the type's own Issue, with that Issue's permission and role exclusions, as "Mark as sent" is. A type without an Issue (a quote) names the move that makes it final; whoever may make that move may send. No new permission.
-3. **What is read before the yes.** Press *Send by email*. The app makes the PDF of the document as it stands (or takes the one already made of this same revision), and shows address, subject, words and that file. The person may change address, subject and words. The next page shows them exactly as they will go; *Send* is the yes. The confirmation binds address, where it came from, subject, words, file version, SHA-256, document revision, and how many emails of this document existed.
-4. **The yes and the outbox are one commit** (`platform.email_messages`, 0285, append-only). SQL locks the document and checks again: right, state, revision, the file is this record's own of this revision, the customer is the document's own and of its company, the address still stands on the customer when it came from there, and the count of earlier emails. A second person, or a second press, is refused by that count or answered by the same receipt.
-5. **Handing over.** The worker claims a message by writing its single *handing* event, commits, then calls the sender, then writes the outcome. That event can exist once, so a message is handed over at most once. If the worker dies in between, the message becomes **"unknown, check"** after its lease and is never handed over again.
-6. **Stopped by name** at the claim, behind the document's lock: voided or no longer in a stage it may be sent in, archived, changed (a type without Issue), customer changed, address on the customer changed, the person may no longer send, or the live release no longer has the change (rollback).
-7. **The sender** is an interface with one implementation, a fake: no network, no key, no dependency. It answers "not sent", and the page says "Not sent: no mail service is set up". Only a real acceptance writes the MARK-SENT-1 row (same table, same key, `way = email`, in the name of the person who said yes), and only if none stands. The fake never marks a document as sent.
-8. **Nothing in a document or a customer's text becomes a recipient or a header.** One address, strict form; subject on one line; control and hidden characters refused in TypeScript and in SQL; address, subject, words and file reach the sender as separate values, never as a composed header.
-9. **History** on the document: who, when, to whom, subject and words, which file, what became of it. To whom and the words are shown only to somebody who sees the customer's name (the BATCH-257 ruling). Logs carry message IDs and reason codes only.
+## Claims
+1. **Once per yes.** The event "handing over" exists once per message. If the worker dies after it, the email is "Unknown, check" and never goes again; only the holder of that handing over can still answer late.
+2. **Always a person,** the one who acts, on the page. Where people sign in, the same person's passkey signs exactly those terms before the worker sees it.
+3. **What was read is what goes:** address, words (by digest), file, revision, lines, number of earlier emails, standing send, sender, and for a reminder the amount still to pay. SQL compares all of it behind the document's lock.
+4. **Stopped by name** at the handing over: voided, archived, changed (also only a line), another customer or address, marked as sent meanwhile, paid or part paid (reminder), corrected (statement), right lost, taken off or rolled back, another sender than the person was told of.
+5. **One address,** strict form; hidden characters and line breaks refused in TypeScript and SQL; every part reaches the sender on its own, never as a header. A field with two addresses is refused in words.
+6. **Another company's** document, customer or reminder is never offered or sent.
+7. **"Sent" is only a real acceptance.** It writes the MARK-SENT-1 row, same key, in the name of who said yes. A quote and a statement have no such row; their history is the outbox alone.
+8. **Logs** carry message IDs and codes, never an address, a word or a mail service's own text.
 
-## Slices
-1. Outbox, fake sender, worker, one issued invoice, Customize form and draft. 2. Credit note, quote, customer statement. 3. Reminders: a list worked out from issued, unpaid documents whose due date passed by the chosen number of days; each is read and approved, one by one or ticked together, every one with its own confirmation; a paid or voided one leaves the list by itself.
+## Personal data: where it stands
+Address, subject and words: the outbox `document_emails` (kept as long as the document, read only through a function, shown to somebody who sees the customer's name); the confirmation page's grant (deleted within a day after it expires); where a passkey signs, the decision's terms (kept, as every decision); the address also in `open_item_sends` once accepted. The lasting confirmation keeps a digest. Audit rows hold the email's ID and the file version.
 
-## Where this differs from ADR-0088 (for the reader and the owner)
-The brief (released by the owner 2026-12-23) allows a typed address and changed words, and asks for the ordinary confirmation. ADR-0088 allows neither and wants a passkey for each outward send, on CONNECT-1's message record. While the only sender is the fake nothing can leave, so nothing irreversible is decided here. **Before a real sender is connected the owner decides whether the yes needs the passkey**; it would be asked at step 3, and the outbox stays as it is.
+## Design read (GO WITH CHANGES) and rulings: all eleven built
+Two need a word. Change 10: ADR-0088 has a dated amendment. Change 11: senders that accept, die or answer late live under `test/` only; the two servers name the stand-in in code and no setting chooses another. Rulings: one yes is one document, so ticking several reminders together is **not** built.
+
+## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
+@@GATES@@
+
+## Controls (`test/evidence/SEND-MAIL-1.expected-red.json`)
+@@CONTROLS@@
+
+## Test it yourself
+1. Customize, "Send by email": choose the invoice, its PDF, the customer, the field with the address, write a subject and words with `{number}` and `{customer}`. Approve and activate.
+2. Open an issued invoice, press *Send by email*, open the PDF, change a word, *Review the email*, *Yes, send it*.
+3. A moment later the page says "Not sent: no mail service is set up", with who, when, to whom and what.
+4. Approve another and void the invoice at once: "Stopped before it was handed over".
+5. With reminder days 7 and 14, open the list of invoices: *Reminders to send (n)*. Pay one and look again.
+
+## Not verified
+Full CI, a real browser, a narrow screen, the passkey ceremony itself for this decision (the proof is issued and consumed through the product's functions; the ceremony is proven by the staff tests), a list of many thousand unpaid documents.
 
 ## What a real sender needs (the owner chooses it later)
-The company's sender address and the proof that it owns the domain (SPF, DKIM); a key in the host's secret store, never in the release or a log; the message ID given to the provider as its idempotency key; a way to look a message up by that ID, to answer "unknown, check"; a signed webhook for bounces and complaints, which stops later sends to that address; size and rate limits.
+The company's sender address and proof that it owns the domain (SPF, DKIM); a key in the host's secret store; the message ID as the service's idempotency key; a look-up by that ID to answer "Unknown, check"; a signed webhook for bounces and complaints that stops later sends to that address; consent; size and rate limits.
+
+## Questions for the owner
+Which mail service. May several reminders go out on one yes.
+
+## Follow-ups
+- A sent email cannot be taken back; one that waits is stopped by voiding or changing the document.
+- The built-in customer invoice has no "Send by email": its Issue is not the shared one.
+- A PDF cannot be made when a field it prints is empty; the page says so.
+- The assistant cannot prepare an email. Words are plain text. One address, no copy to others.

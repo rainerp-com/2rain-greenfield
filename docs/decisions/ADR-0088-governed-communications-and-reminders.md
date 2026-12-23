@@ -96,3 +96,15 @@ Each amendment carries the Fable wording of its fix, with the orchestrator's rul
 **R12. Slice plan.** Slice 1 adds the typed email-endpoint field on contact records and the consent and suppression store. Slice 2 is jointly gated on SIGNIN-1 slice 2b and DOCS-1 version handles. Slices 3 and 4 are local-demo only while the scheduler is off. Slice 4 acceptance adds the gap case (R8) and the moved-anchor case (R9). See [COMMS-1](../execution/packets/COMMS-1.md).
 
 **Nits.** N3: a message shows bounced when any recipient bounced, with the per-recipient facts authoritative. N4: the person who prepared a message may also approve it. The owner ruling requires no maker-checker. N5: an approval refused because the approver cannot read a merged field refuses entirely and never shows a redacted message.
+
+## Amendment of 2026-12-23: the first email slice (SEND-MAIL-1)
+
+The owner released one gap: a document goes to its customer by email after a person's yes. It is built with a stand-in for the mail service, so nothing leaves. For this path the following replaces what stands above; everything else stands.
+
+- **Typed address and changed words (item 1, R5).** The person who says yes may type another address and change the subject and the words. A typed address is shown as typed, not as the customer's. An assistant, an AI employee, an automation or a workflow can neither supply an address nor say yes. The database refuses them, whatever the owner's AI settings allow.
+- **One message for each yes (R4) stands.** Reminders are listed together and approved one at a time. Several on one yes is a question for the owner.
+- **The passkey (items 3 and 4) stands.** Where people sign in, the yes on the page is recorded and the same person signs exactly that address, subject, words and file as the decision `documentEmail` within an hour. Until then the worker does not see it. The local demo has no passkeys and uses the ordinary confirmation.
+- **The message record.** `platform.document_emails` (0272) is the canonical outbound message for documents. CONNECT-1 takes it over with its provider worker and adds no second table. The threads and participants of 0063 and the inbox of 0066 are not used yet.
+- **Reminder days (R2, R8, R9)** are whole days after the document's due date in the company's own calendar, worked out when somebody looks. No timer, registration or bounded automation principal exists. A moved due date changes the list by itself.
+
+**To be done before any real sender is connected:** consent and a stop for customers who do not want mail or whose address bounced (R6, R12 slice 1), a looked-up answer for "unknown, check", and the owner's choice of the provider.

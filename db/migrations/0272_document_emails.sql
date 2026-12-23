@@ -82,7 +82,8 @@ CREATE TABLE platform.document_email_signatures (
   PRIMARY KEY (tenant_id,environment_id,message_id),
   FOREIGN KEY (tenant_id,environment_id,message_id) REFERENCES platform.document_emails
 );
--- What a pass of the worker looks for, however long the history grows.
+-- What a pass of the worker looks for, however long the history grows: when
+-- each message is next due; 'infinity' is an end.
 CREATE TABLE platform.document_email_queue (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
   message_id uuid NOT NULL,
@@ -90,7 +91,8 @@ CREATE TABLE platform.document_email_queue (
   PRIMARY KEY (tenant_id,environment_id,message_id),
   FOREIGN KEY (tenant_id,environment_id,message_id) REFERENCES platform.document_emails
 );
-CREATE INDEX document_email_queue_due ON platform.document_email_queue (tenant_id,environment_id,due_at);
+CREATE INDEX document_email_queue_due ON platform.document_email_queue (tenant_id,environment_id,due_at)
+  WHERE due_at < 'infinity';
 ALTER TABLE platform.document_emails ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.document_emails FORCE ROW LEVEL SECURITY;
 ALTER TABLE platform.document_email_events ENABLE ROW LEVEL SECURITY;
@@ -286,7 +288,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF NOT FOUND OR platform.document_generated_allowed(version.generated_source,version.release_id,doc.company::text,entity,record,NOT statement)
      IS DISTINCT FROM true THEN RAISE EXCEPTION 'openItem.emailFile'; END IF;
   IF EXISTS (SELECT FROM platform.document_emails m JOIN platform.document_email_queue q USING (tenant_id,environment_id,message_id)
-      WHERE (m.tenant_id,m.environment_id,m.entity_id,m.record_id)=(t,e,entity,record)) THEN RAISE EXCEPTION 'openItem.emailWaiting'; END IF;
+      WHERE (m.tenant_id,m.environment_id,m.entity_id,m.record_id)=(t,e,entity,record) AND q.due_at < 'infinity') THEN RAISE EXCEPTION 'openItem.emailWaiting'; END IF;
   SELECT count(*) INTO sent_before FROM platform.document_emails m
     WHERE (m.tenant_id,m.environment_id,m.entity_id,m.record_id)=(t,e,entity,record);
   IF sent_before IS DISTINCT FROM (args->>'earlier')::integer
@@ -396,7 +398,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (v.tenant_id,v.environment_id,v.message_id,v.event_no)=(t,e,due,1)) THEN
     INSERT INTO platform.document_email_events (tenant_id,environment_id,message_id,event_no,state,reason)
       VALUES (t,e,due,2,'unknown','interrupted');
-    DELETE FROM platform.document_email_queue q WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,due);
+    UPDATE platform.document_email_queue q SET due_at = 'infinity' WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,due);
     RETURN jsonb_build_object('messageId',due,'state','unknown','reason','interrupted'); END IF;
   -- The release that is live now, held until this commit: a rollback waits.
   SELECT p.release_id INTO live FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e) FOR SHARE;
@@ -436,7 +438,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF why IS NOT NULL THEN
     INSERT INTO platform.document_email_events (tenant_id,environment_id,message_id,event_no,state,reason)
       VALUES (t,e,due,1,'stopped',why);
-    DELETE FROM platform.document_email_queue q WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,due);
+    UPDATE platform.document_email_queue q SET due_at = 'infinity' WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,due);
     RETURN jsonb_build_object('messageId',due,'state','stopped','reason',why); END IF;
   INSERT INTO platform.document_email_events (tenant_id,environment_id,message_id,event_no,state,answer_by,ticket)
     VALUES (t,e,due,1,'handing',clock_timestamp() + make_interval(secs => answer_seconds),holder);
@@ -465,7 +467,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF last_event.state NOT IN ('handing','unknown') THEN RETURN false; END IF;
   INSERT INTO platform.document_email_events (tenant_id,environment_id,message_id,event_no,state,reason,reference)
     VALUES (t,e,message,last_event.event_no+1,answered,why,service_reference);
-  DELETE FROM platform.document_email_queue q WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,message);
+  UPDATE platform.document_email_queue q SET due_at = 'infinity' WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,message);
   IF answered <> 'sent' OR NOT m.marks_sent THEN RETURN true; END IF;
   -- Behind the same lock as "Mark as sent", where the live release still has
   -- the type; without it nobody can mark it either.

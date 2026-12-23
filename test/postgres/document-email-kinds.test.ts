@@ -359,7 +359,8 @@ test(
               await pool.query(
                 "UPDATE north_star_internal.staff_store_mode SET mode='pilot'",
               );
-              const { sender, handed } = testSender();
+              const { sender, handed: sent } = testSender();
+              const handed: readonly { messageId: string }[] = sent;
               const signer = await openSigner(connection, pool, w.scope);
               try {
                 assert.equal((await w.send(at)).status, 303);
@@ -402,7 +403,10 @@ test(
                 await w.work(sender);
                 await w.work(sender);
                 assert.equal(handed.length, 1);
-                assert.equal(handed.at(0)?.messageId, email!.id);
+                assert.equal(
+                  handed.map(({ messageId }) => messageId)[0],
+                  email!.id,
+                );
                 // Approved again and never signed: replaced by the next yes.
                 assert.equal((await w.send(at)).status, 303);
                 assert.equal((await w.send(at)).status, 303);
