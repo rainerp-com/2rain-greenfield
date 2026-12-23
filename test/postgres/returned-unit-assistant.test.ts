@@ -259,7 +259,7 @@ test('a check lets go into a second stage that cannot be booked; the repair take
 test('a line failed at the moment of the release never leaves the unit free with a failed line', async () => {
   const { w, unit, rental, booking } = await out('S6');
   const { CHECK, LINES, TYPES } = w;
-  const check = (await later(() => w.press(rental, 'return', booking))).opened!;
+  const check = (await w.press(rental, 'return', booking)).opened!;
   await w.answer(LINES, check, ['pass']);
   const [line] = await w.linesOf(LINES, check);
   const reviewed = await w.review(CHECK, check, 'ready');
