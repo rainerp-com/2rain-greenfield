@@ -122,13 +122,14 @@
       "original": "    if (step.madeBy) {\n      now.push(",
       "replacement": "    if (step.madeBy === '') {\n      now.push(",
       "test": {
-        "files": ["test/postgres/step-posting-approval.test.ts"]
+        "files": ["test/unit/steps-beside-others.test.ts"],
+        "namePattern": "^an approval binds a step on what the list has yet to make as it is designed, and looks for no record of it$"
       },
       "kills": [
         {
-          "file": "test/postgres/step-posting-approval.test.ts",
-          "name": "an approval of an action that posts covers its figures",
-          "expected": "the release with the approved list is not installed"
+          "file": "test/unit/steps-beside-others.test.ts",
+          "name": "an approval binds a step on what the list has yet to make as it is designed, and looks for no record of it",
+          "expected": "the step on what is not made yet stops the approval"
         }
       ]
     },
