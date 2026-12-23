@@ -57,24 +57,6 @@
       ]
     },
     {
-      "name": "du-down-unit-leaves",
-      "claim": "A unit that is down does not leave, although it was booked before. The mutant asks at the review only, so one marked down after it goes out.",
-      "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "  if (\n    reviewed.expect === 'handOver' &&\n    (await unitKept(",
-      "replacement": "  if (\n    reviewed.expect !== 'handOver' &&\n    (await unitKept(",
-      "test": {
-        "files": ["test/postgres/delivered-unit.test.ts"],
-        "namePattern": "^(?:a unit that went down after it was booked is refused before the yes, and at the press)$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/delivered-unit.test.ts",
-          "name": "a unit that went down after it was booked is refused before the yes, and at the press",
-          "expected": "a unit that is down"
-        }
-      ]
-    },
-    {
       "name": "du-down-unit-offered",
       "claim": "The review offers no yes for a unit that is down. The mutant offers one that the press then refuses.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
@@ -166,7 +148,7 @@
     },
     {
       "name": "du-other-company",
-      "claim": "A job offers and moves only what is its own company’s. The mutant compares no companies at the review, so the unit of another company is read for this one.",
+      "claim": "A job offers and moves only what is its own company’s, and says so. The mutant compares no companies at the review: the unit of one company is then read for another, and only the stock reader’s own company check still stands in the way.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "  if (state.ownerCompany !== a.company) {\n    return { line: { ...base, outcome: 'unavailable' } };",
       "replacement": "  if (state.ownerCompany === '') {\n    return { line: { ...base, outcome: 'unavailable' } };",
@@ -178,7 +160,7 @@
         {
           "file": "test/postgres/delivered-unit.test.ts",
           "name": "a job that is another company’s by then moves nothing of this one",
-          "expected": ".*"
+          "expected": "Unavailable"
         }
       ]
     },

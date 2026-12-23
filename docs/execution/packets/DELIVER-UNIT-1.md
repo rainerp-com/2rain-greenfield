@@ -27,7 +27,7 @@ Two trades use the same part: rental (delivery and pick-up of a hire) and repair
 
 ## Decisions
 - Undo is the booking's own Return. The job stays done; pressing it again hands nothing over.
-- A unit marked down does not leave by a job, unless one of the two records of the press has it there. The booking's own button still lets it go, as before: not changed here.
+- A unit marked down is refused by the booking engine, as on the booking's own button. The job says so before the yes, with the stage and the record that has it, as far as the person may read that.
 - The real time is asked only where the unit is stock; other linked steps keep recording the moment of the yes.
 - 0273 replaces the body of one function (0099) and gives nobody anything new. Next free number, without a gap.
 - The refusal "Remove that linked step first" is gone from the stock setting: a role may become stock while a step uses it. The approver reads that those steps move stock from then on.

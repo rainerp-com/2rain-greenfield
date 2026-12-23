@@ -127,8 +127,8 @@ export async function readStepStock(
 /**
  * Why this unit is not to leave: it stands in a stage or a state that stops
  * bookings (in repair, say), and neither the pressed record nor the one whose
- * booking it is has it there. A booking confirmed before the unit went down
- * keeps it, so the booking alone does not say so. Null: it may leave.
+ * booking it is has it there. The booking engine refuses such a unit when it is
+ * handed over; this says it before the yes, and who has it. Null: it may leave.
  */
 export async function unitKept(
   client: PoolClient,
