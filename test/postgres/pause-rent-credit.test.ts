@@ -11,6 +11,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { pauseSteps } from '../helpers/pause-steps.js';
 import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
 import {
   controls,
@@ -60,53 +61,7 @@ test(
           new Date(
             Date.parse('2026-05-04T15:00:00.000Z') + days * DAY,
           ).toISOString();
-        /** A step on the hire's booking, as its page makes it. */
-        const step = async (
-          on: Hire,
-          verb: 'down' | 'down_undo' | 'return',
-          args: Record<string, unknown>,
-        ) => {
-          const {
-            rows: [booking],
-          } = await pool.query<{ id: string; revision: number }>(
-            `SELECT f.booking_id AS id, f.revision FROM platform.booking_commitments f
-               JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.record_id=$1`,
-            [on.recordId],
-          );
-          const result = await world.invoke(`${TYPE.local}_machines_${verb}`, {
-            recordId: on.recordId,
-            expectedRevision: (await world.read(TYPE.local, on.recordId))
-              .revision,
-            arguments: {
-              bookingId: booking!.id,
-              bookingRevision: booking!.revision,
-              reason: 'It stopped',
-              ...args,
-            } as never,
-          });
-          assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
-        };
-        const twoDays = {
-          pauseReason: 'serviceInterrupted',
-          effectiveAt: at(2),
-          until: at(4),
-        };
-        const undo = async (on: Hire) => {
-          const {
-            rows: [last],
-          } = await pool.query<{ id: string; revision: number }>(
-            `SELECT u.evidence_id AS id, u.revision FROM platform.booking_use_revisions u
-               JOIN platform.booking_commitments f USING (tenant_id,environment_id,booking_id)
-               JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
-              WHERE o.record_id=$1 AND u.evidence_kind='pause' ORDER BY u.recorded_at DESC, u.revision DESC LIMIT 1`,
-            [on.recordId],
-          );
-          await step(on, 'down_undo', {
-            evidenceId: last!.id,
-            evidenceRevision: last!.revision,
-            void: true,
-          });
-        };
+        const steps = pauseSteps({ pool, world }, TYPE);
         const cents = async (on: Hire) =>
           (await on.lines()).map((line) => line.cents);
         /** Week 1 billed and issued at 7 x 30.00 = 210.00. */
@@ -125,7 +80,7 @@ test(
           async () => {
             const { on } = await billed(await customer('Goes on'));
             await on.elapsed(8 * DAY);
-            await step(on, 'down', twoDays);
+            await steps.down(on, at(2), at(4));
             const shown = await on.generate();
             // 8 days less 2 are 6 x 30.00 = 180.00 so far, 210.00 is billed.
             const said =
@@ -155,11 +110,7 @@ test(
             const { on } = await billed(await customer('Long down'));
             await on.elapsed(14 * DAY);
             // Day 5 to noon on day 13: 5.5 of 14 days are 6 started days, 180.00.
-            await step(on, 'down', {
-              ...twoDays,
-              effectiveAt: at(5),
-              until: at(13.5),
-            });
+            await steps.down(on, at(5), at(13.5));
             await on.elapsed(14 * DAY + HOUR);
             assert.match(await on.generate(), /do not credit it/u);
             assert.deepEqual(await cents(on), ['21000']);
@@ -175,8 +126,8 @@ test(
           async () => {
             const party = await customer('Over');
             const { on, line } = await billed(party);
-            await step(on, 'return', { effectiveAt: at(7) });
-            await step(on, 'down', twoDays);
+            await steps.step(on, 'return', { effectiveAt: at(7) });
+            await steps.down(on, at(2), at(4));
             // 5 x 30.00 = 150.00 against 210.00.
             const owed =
               'Billed 60.00 more than the time costs, because some of it is not charged. No later bill can take it off, so credit it.';
@@ -189,7 +140,7 @@ test(
               /credited|credit it|more than the time/u,
             );
             assert.deepEqual(await cents(on), ['21000']);
-            await undo(on);
+            await steps.undo(on);
             // 210.00 is owed again, 210.00 less 60.00 stands: the person bills
             // the 60.00, because no bill counts a credit.
             const byHand =

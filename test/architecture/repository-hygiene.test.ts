@@ -295,6 +295,7 @@ const suiteDefinitions = [
       'test/unit/rate-start-search.test.ts',
       'test/unit/rate-start.test.ts',
       'test/unit/rated-sources.test.ts',
+      'test/unit/reached-percentages.test.ts',
       'test/unit/reader-rung-registry.test.ts',
       'test/unit/ready-to-bill.test.ts',
       'test/unit/receipt-issue-reversal.test.ts',

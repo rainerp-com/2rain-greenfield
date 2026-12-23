@@ -1,4 +1,8 @@
-import { hasBillingPriceReached, type BillingPlan } from './billing.js';
+import {
+  hasBillingPriceReached,
+  reachedPercentages,
+  type BillingPlan,
+} from './billing.js';
 import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
@@ -74,6 +78,10 @@ export interface BillingSourceFence {
    * price is reached. Its periods are shorter than those of the same rule
    * without that. Kept with the line, never compared. */
   readonly reached?: true | undefined;
+  /** FEE-28-1: beside `reached`, the percentages the rule charged on this time
+   * (`reachedPercentages`); absent without any. Kept with the line, never
+   * compared. */
+  readonly percentages?: readonly string[] | undefined;
 }
 
 /** A start live lines were counted from, and how far time was billed on it. */
@@ -917,6 +925,8 @@ export function chargedBefore<Charge extends RecordCharge>(
  * draft line is drafted again. BILL-AT-CAP-1: a rule that also bills once its
  * price is reached is another form too. It has price lists of its own, and
  * the periods it billed can be shorter than those of the rule without it.
+ * FEE-28-1: so is one that charged other percentages on that time: a fee would
+ * be worked out on time that was invoiced without it.
  */
 export function otherFormLines<
   L extends Pick<BillingCoverageLine, 'componentId' | 'released' | 'fence'>,
@@ -931,6 +941,7 @@ export function otherFormLines<
     }[];
   },
 ): L[] {
+  const percentages = reachedPercentages(plan).join();
   const time = new Set(
     plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
   );
@@ -940,7 +951,9 @@ export function otherFormLines<
       !line.released &&
       (plan.pricingWindow === 'serviceTerm'
         ? time.has(line.componentId) &&
-          (!line.fence.pricedAt || !!line.fence.reached !== reached)
+          (!line.fence.pricedAt ||
+            !!line.fence.reached !== reached ||
+            (line.fence.percentages ?? []).join() !== percentages)
         : !!line.fence.pricedAt),
   );
 }

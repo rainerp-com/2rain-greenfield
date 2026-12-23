@@ -85,13 +85,16 @@ const money = (cents: bigint) => {
 };
 /** More is billed than the time costs because of time that is not charged. While
  * the time goes on the next bills give it back, so nobody has to credit it. */
-export const overBilledByPauseWords = (over: {
-  readonly cents: string;
-  readonly goesOn: boolean;
-}): string =>
-  over.goesOn
-    ? `Billed ${money(BigInt(over.cents))} more than the time costs so far, because some of it is not charged. The next bills are smaller by it: do not credit it.`
-    : `Billed ${money(BigInt(over.cents))} more than the time costs, because some of it is not charged. No later bill can take it off, so credit it.`;
+export function overBilledByPauseWords(
+  over: { readonly cents: string; readonly goesOn: boolean },
+  /** FEE-28-1: percentages of the time are in the amount too. */
+  percentages = false,
+): string {
+  const amount = `${money(BigInt(over.cents))}${percentages ? ' (with its percentages)' : ''}`;
+  return over.goesOn
+    ? `Billed ${amount} more than the time costs so far, because some of it is not charged. The next bills are smaller by it: do not credit it.`
+    : `Billed ${amount} more than the time costs, because some of it is not charged. No later bill can take it off, so credit it.`;
+}
 /** Time given back by a credit, and then billed or given back by the bills once
  * more: the bills never count a credit, so the amount is named for a person. */
 export const creditedBesidePauseWords = (cents: bigint): string =>
