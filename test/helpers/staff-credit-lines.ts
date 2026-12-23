@@ -47,10 +47,18 @@ const drafted = (
  * is drafted by the function the Builder's form calls, so a case spends its
  * minutes on credits and not on publishing one design after another.
  */
-export function billInitial(
-  ...types: readonly (
-    'payment' | 'lineCredit' | 'typedCredit' | 'typedRefund'
-  )[]
+type BillStep = Parameters<typeof composeSteps>[0][number];
+type BillType = 'payment' | 'lineCredit' | 'typedCredit' | 'typedRefund';
+export function billInitial(...types: readonly BillType[]) {
+  return billInitialWith({}, ...types);
+}
+/** The same with other choices on the order, and changes made after it. */
+export function billInitialWith(
+  choice: {
+    readonly order?: Partial<Parameters<typeof draftLinkedDocument>[4]>;
+    readonly after?: readonly BillStep[];
+  },
+  ...types: readonly BillType[]
 ) {
   const offered = {
     payment: drafted('Customer receipt', 'RC', 'Payment allocation'),
@@ -105,10 +113,12 @@ export function billInitial(
                 prefix: 'CB',
                 amountLabel: 'Charge',
               },
+              ...choice.order,
             },
           ),
       },
       ...types.map((type) => offered[type]),
+      ...(choice.after ?? []),
     ]),
   );
 }

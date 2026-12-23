@@ -68,15 +68,18 @@ export function creditedQuantity(
 }
 
 const min = (left: bigint, right: bigint) => (left < right ? left : right);
+const above0 = (value: bigint) => (value > 0n ? value : 0n);
 
 /**
  * What is still to credit of `returned`, on the newest invoice first and on
- * each at most what it billed less what was credited. `unbilled` is what came
- * back and no invoice line has room for; `unknown` that a billed quantity
- * cannot be told, and then nothing is worked out.
+ * each at most what it billed less what was credited. What is `out` with the
+ * customer now is never credited: goods that came back and were sent again
+ * stand on the bill they were on (`outAgain`). `unbilled` is what came back
+ * and no invoice line has room for; `unknown` that a billed quantity cannot be
+ * told, and then nothing is worked out.
  */
 export function returnedCredits(
-  returned: bigint,
+  moved: { readonly returned: bigint; readonly out: bigint },
   billed: readonly BilledLine[],
   step: bigint,
 ):
@@ -86,6 +89,7 @@ export function returnedCredits(
       readonly due: readonly LineCreditDue[];
       readonly credited: bigint;
       readonly unbilled: bigint;
+      readonly outAgain: bigint;
     } {
   if (billed.some((line) => line.quantity === null || line.quantity <= 0n))
     return { status: 'unknown' };
@@ -99,11 +103,17 @@ export function returnedCredits(
     return { ...line, quantity, before };
   });
   const credited = lines.reduce((sum, line) => sum + line.before, 0n);
-  let left = returned > credited ? returned - credited : 0n;
+  const room = lines.reduce(
+    (sum, line) => sum + above0(line.quantity - line.before),
+    0n,
+  );
+  const back = above0(moved.returned - credited);
+  const onBill = min(back, room);
+  let left = min(onBill, above0(room - moved.out));
+  const outAgain = onBill - left;
   const due: LineCreditDue[] = [];
   for (const line of lines) {
-    const room = line.quantity - line.before;
-    const quantity = min(left, room > 0n ? room : 0n);
+    const quantity = min(left, above0(line.quantity - line.before));
     if (quantity <= 0n) continue;
     left -= quantity;
     const taken = line.credits.reduce((sum, credit) => sum + credit.cents, 0n);
@@ -116,9 +126,9 @@ export function returnedCredits(
       invoiceId: line.invoiceId,
       before: line.before,
       quantity,
-      cents: open > 0n ? min(full, open) : 0n,
+      cents: min(full, above0(open)),
       full,
     });
   }
-  return { status: 'known', due, credited, unbilled: left };
+  return { status: 'known', due, credited, unbilled: back - onBill, outAgain };
 }

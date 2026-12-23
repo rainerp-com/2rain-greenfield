@@ -381,6 +381,8 @@ interface LineBack {
   readonly number: string;
   readonly returned: bigint;
   readonly sentAgain: bigint;
+  /** What the customer has of it now. */
+  readonly out: bigint;
 }
 
 /** What confirmed returns put back, by line of the record. */
@@ -400,19 +402,23 @@ async function backOf(
     hostId,
     r.company,
   );
-  const totals = new Map<string, { returned: bigint; sentAgain: bigint }>();
+  const totals = new Map<string, Omit<LineBack, 'lineId' | 'number'>>();
   for (const line of slipLines) {
     if (line.slipState !== 'taken') continue;
-    const returned = decimalUnits(
-      line.returned ? line.quantity : (line.returnedQuantity ?? '0'),
-    );
-    if (returned <= 0n) continue;
-    const had = totals.get(line.hostLineId) ?? { returned: 0n, sentAgain: 0n };
+    const taken = decimalUnits(line.quantity);
+    const returned = line.returned
+      ? taken
+      : decimalUnits(line.returnedQuantity ?? '0');
+    const had = totals.get(line.hostLineId);
     totals.set(line.hostLineId, {
-      returned: had.returned + returned,
-      sentAgain: had.sentAgain + returned - decimalUnits(line.notAgain ?? '0'),
+      returned: (had?.returned ?? 0n) + returned,
+      sentAgain:
+        (had?.sentAgain ?? 0n) + returned - decimalUnits(line.notAgain ?? '0'),
+      out: (had?.out ?? 0n) + taken - returned,
     });
   }
+  for (const [line, { returned }] of totals)
+    if (returned <= 0n) totals.delete(line);
   if (!totals.size) return [];
   const number = `${stock.host.lineEntity.replace(':entity.', ':field.')}_line_number`;
   return (
@@ -969,7 +975,7 @@ export async function planReturnCredit(
         ...b,
         credits: credits.filter((c) => c.invoiceLineId === b.lineId),
       }));
-      const worked = returnedCredits(line.returned, asked, step);
+      const worked = returnedCredits(line, asked, step);
       if (worked.status === 'unknown') {
         notes.push(
           ofInvoice(
@@ -988,6 +994,15 @@ export async function planReturnCredit(
               ? `${name}: ${count} that came back ${are(count)} on an invoice that is still a draft. Nothing was billed for ${count === '1' ? 'it' : 'them'}: correct that draft instead.`
               : `${name}: nothing was billed for ${count} that came back, so there is nothing to credit for ${count === '1' ? 'it' : 'them'}.`,
             'Nothing was billed for some of what came back.',
+          ),
+        );
+      }
+      if (worked.outAgain > 0n) {
+        const count = unitsDecimal(worked.outAgain);
+        notes.push(
+          ofInvoice(
+            `${name}: ${count} that came back ${count === '1' ? 'was' : 'were'} sent again and ${are(count)} with the customer on the same bill, so ${count === '1' ? 'it is' : 'they are'} not credited.`,
+            'Some of what came back was sent again and is not credited.',
           ),
         );
       }
@@ -1171,7 +1186,7 @@ export async function returnedQuantityProblem(
           (c) => !c.draft,
         );
         const worked = returnedCredits(
-          returned,
+          { returned, out: 0n },
           mine.map((l) => ({
             ...l,
             credits: issued.filter((c) => c.invoiceLineId === l.lineId),

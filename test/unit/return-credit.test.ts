@@ -1,0 +1,317 @@
+/**
+ * RETURN-CREDIT-1: billed goods that came back offer a filled-in credit draft.
+ * The arithmetic is checked against figures worked out here by hand; the
+ * setting is one more box of "Add to <record type>", there only where part of
+ * a slip can come back and a credit note takes back lines of the same invoice.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { decimalUnits } from '../../packages/canonical-model/src/line-stock.js';
+import { DOCGEN_CREDIT_SURFACE_READER } from '../../packages/canonical-model/src/document-generation.js';
+import {
+  creditedQuantity,
+  returnedCredits,
+  type BilledLine,
+} from '../../packages/canonical-model/src/return-credit.js';
+import {
+  compileInSandbox,
+  draftLinkedDocument,
+  draftRecordAdditions,
+  draftSettlement,
+  preparePatchForRecording,
+  recordAdditionOffers,
+  renderReleaseDiff,
+  RETURN_CREDIT_SENTENCE,
+  savedRecordAdditions,
+} from '../../packages/customization/src/index.js';
+import {
+  acknowledgement,
+  applyChain,
+  base,
+  parse,
+  serializeRelease,
+  tip,
+  type Authored,
+} from '../helpers/line-stock-fixture.js';
+
+type Row = Record<string, unknown>;
+const ns = 'northstar.app:';
+const ORDER = `${ns}entity.custom_orders`;
+const u = decimalUnits;
+const ONE = u('1');
+
+/** One billed line and what credits took of it, in words a person writes. */
+const billed = (
+  quantity: string,
+  cents: number,
+  ...credits: readonly (readonly [string | null, number])[]
+): BilledLine => ({
+  lineId: `line-${quantity}-${String(cents)}`,
+  invoiceId: `invoice-${quantity}-${String(cents)}`,
+  quantity: u(quantity),
+  cents: BigInt(cents),
+  credits: credits.map(([q, c]) => ({
+    quantity: q === null ? null : u(q),
+    cents: BigInt(c),
+  })),
+});
+const worked = (
+  returned: string,
+  lines: readonly BilledLine[],
+  out = '0',
+  step = ONE,
+) => {
+  const plan = returnedCredits(
+    { returned: u(returned), out: u(out) },
+    lines,
+    step,
+  );
+  assert.equal(plan.status, 'known');
+  return plan as Extract<typeof plan, { status: 'known' }>;
+};
+const due = (...args: Parameters<typeof worked>) =>
+  worked(...args).due.map((d) => [d.quantity / (ONE / 1000n), Number(d.cents)]);
+
+test('the cents of each part, worked out by hand', () => {
+  // 7 at 40.00 less 10%: 36.00 each, 252.00 for the line.
+  // back | credited before         | to credit
+  //    2 | nothing                 | 2 for  72.00
+  //    3 | 1 by hand, 36.00        | 2 for  72.00
+  //    3 | 2 for 72.00             | 1 for  36.00
+  //    3 | 1 by hand, 2 drafted    | nothing
+  //    7 | 3 for 108.00            | 4 for 144.00
+  assert.deepEqual(due('2', [billed('7', 25200)]), [[2000n, 7200]]);
+  assert.deepEqual(due('3', [billed('7', 25200, [null, 3600])]), [
+    [2000n, 7200],
+  ]);
+  assert.deepEqual(due('3', [billed('7', 25200, ['2', 7200])]), [
+    [1000n, 3600],
+  ]);
+  assert.deepEqual(
+    due('3', [billed('7', 25200, [null, 3600], ['2', 7200])]),
+    [],
+    'goods credited before were credited a second time',
+  );
+  assert.deepEqual(due('7', [billed('7', 25200, ['3', 10800])]), [
+    [4000n, 14400],
+  ]);
+});
+
+test('three for ten cents: every order of parts adds up to what was billed', () => {
+  // 0.10 / 3: the first is 0.03, two are 0.07, all are 0.10.
+  assert.deepEqual(due('1', [billed('3', 10)]), [[1000n, 3]]);
+  assert.deepEqual(due('2', [billed('3', 10, ['1', 3])]), [[1000n, 4]]);
+  assert.deepEqual(due('3', [billed('3', 10, ['1', 3], ['1', 4])]), [
+    [1000n, 3],
+  ]);
+  assert.deepEqual(due('3', [billed('3', 10, ['1', 3])]), [[2000n, 7]]);
+});
+
+test('money taken off a line that is no number of goods lowers the credit once', () => {
+  // 10.00 off by hand is no unit of 36.00: 3 back are 108.00 less 10.00.
+  assert.deepEqual(due('3', [billed('7', 25200, [null, 1000])]), [
+    [3000n, 9800],
+  ]);
+  // It was taken off then; the next one is credited whole.
+  assert.deepEqual(due('4', [billed('7', 25200, [null, 1000], ['3', 9800])]), [
+    [1000n, 3600],
+  ]);
+  // A person lowered 108.00 to 90.00 (a fee kept back): it stays kept back.
+  assert.deepEqual(due('3', [billed('7', 25200, ['3', 9000])]), []);
+  assert.deepEqual(due('4', [billed('7', 25200, ['3', 9000])]), [
+    [1000n, 3600],
+  ]);
+  // More was given than the goods were worth: never more than is left.
+  assert.deepEqual(due('2', [billed('7', 25200, ['1', 5000])]), [
+    [1000n, 2200],
+  ]);
+});
+
+test('several invoices: the newest first, each up to what it billed', () => {
+  const newest = billed('2', 5000);
+  const older = billed('5', 10000);
+  const plan = worked('3', [newest, older]);
+  assert.deepEqual(
+    plan.due.map((d) => [d.invoiceId, d.quantity / ONE, Number(d.cents)]),
+    [
+      [newest.invoiceId, 2n, 5000],
+      [older.invoiceId, 1n, 2000],
+    ],
+  );
+  assert.equal(plan.unbilled, 0n);
+  // 8 back and 7 billed: one was never billed.
+  assert.equal(worked('8', [newest, older]).unbilled, ONE);
+  assert.deepEqual(worked('1', []), {
+    status: 'known',
+    due: [],
+    credited: 0n,
+    unbilled: ONE,
+    outAgain: 0n,
+  });
+});
+
+test('goods that were sent again are on the bill they were on', () => {
+  // 7 billed. 1 came back and 1 went out again: the customer has all 7.
+  const resent = worked('1', [billed('7', 25200)], '7');
+  assert.deepEqual([resent.due, resent.outAgain], [[], ONE]);
+  // Before it goes out again it is credited.
+  assert.deepEqual(due('1', [billed('7', 25200)], '6'), [[1000n, 3600]]);
+  // 5 billed, 5 back, 5 sent again, 2 of those back: 3 stay with the customer.
+  const twice = worked('7', [billed('5', 10000)], '3');
+  assert.deepEqual(
+    twice.due.map((d) => [d.quantity / ONE, Number(d.cents)]),
+    [[2n, 4000]],
+  );
+  assert.deepEqual([twice.unbilled, twice.outAgain], [2n * ONE, 3n * ONE]);
+  // 10 billed whole, 7 shipped, 2 back: the 3 never shipped are no return.
+  assert.deepEqual(due('2', [billed('10', 10000)], '5'), [[2000n, 2000]]);
+});
+
+test('a line whose billed quantity is not known is left alone', () => {
+  assert.deepEqual(
+    returnedCredits(
+      { returned: u('1'), out: 0n },
+      [{ ...billed('7', 25200), quantity: null }],
+      ONE,
+    ),
+    { status: 'unknown' },
+  );
+});
+
+test('an amount by hand stands for goods only when it pays for a number of them', () => {
+  const line = { quantity: u('7'), cents: 25200n };
+  const of = (cents: number, step = ONE) =>
+    creditedQuantity(line, { quantity: null, cents: BigInt(cents) }, step);
+  assert.equal(of(3600), u('1'));
+  assert.equal(of(7200), u('2'));
+  assert.equal(of(1800), 0n, 'half a unit was read as one');
+  assert.equal(of(1800, u('0.5')), u('0.5'));
+  assert.equal(of(3700), 0n);
+});
+
+const order = (over: Row = {}) =>
+  draftLinkedDocument(
+    base(),
+    `${ns}entity.location`,
+    'Orders',
+    'exactDecimal',
+    {
+      linesLabel: 'Entries',
+      valueLabel: 'Requested',
+      stock: 'demandAndTakeWithCost',
+      reference: { label: 'Product', target: `${ns}entity.item` },
+      headerReference: { label: 'Customer', target: `${ns}entity.party` },
+      columns: [{ label: 'Charge', format: 'money' }],
+      invoice: { label: 'Bill', prefix: 'CB', amountLabel: 'Charge' },
+      partReturns: true,
+      ...over,
+    },
+  );
+const authored = (chain: readonly unknown[]): Authored => {
+  const result = applyChain(chain);
+  assert.equal(
+    result.status,
+    'applied',
+    JSON.stringify(result.status === 'applied' ? '' : result),
+  );
+  return (result as { authored: Authored }).authored;
+};
+const credit = (
+  on: Authored,
+  role = 'northstar.openitem:credit.invoice_lines',
+) =>
+  draftSettlement(on, 'Bill credit', {
+    target: `${ns}entity.custom_bill`,
+    applicationLabel: 'Use bill credit',
+    prefix: 'CN',
+    creditRole: role as never,
+  });
+
+test('the box is there only where part returns and a credit by lines both are', () => {
+  const offer = (chain: readonly unknown[]) =>
+    recordAdditionOffers(authored(chain), ORDER)?.returnCredit;
+  const orders = authored([order()]);
+  assert.equal(offer([order()]), undefined, 'offered without a credit note');
+  assert.equal(
+    offer([order(), credit(orders, 'northstar.ledger:role.revenue')]),
+    undefined,
+    'offered for a credit that names no invoice line',
+  );
+  const whole = order({ partReturns: undefined });
+  assert.equal(
+    offer([whole, credit(authored([whole]))]),
+    undefined,
+    'offered where only whole slips come back',
+  );
+  assert.deepEqual(offer([order(), credit(orders)]), { state: 'offered' });
+});
+
+test('the box adds a number and a button, is rebuilt whole and said in words', async () => {
+  const chain = [order(), credit(authored([order()]))];
+  const before = authored(chain);
+  const change = draftRecordAdditions(before, ORDER, { returnCredit: true });
+  assert.ok(change);
+  assert.deepEqual(
+    (change.patches as Row[]).map((m) => m.kind),
+    ['addField', 'declareDocumentGeneration'],
+  );
+  const stored = preparePatchForRecording(parse(change));
+  assert.deepEqual(savedRecordAdditions(before, stored), {
+    target: ORDER,
+    boxes: { returnCredit: true },
+  });
+  const after = authored([...chain, change]);
+  assert.deepEqual(recordAdditionOffers(after, ORDER)?.returnCredit, {
+    state: 'present',
+  });
+  assert.equal(
+    draftRecordAdditions(after, ORDER, { returnCredit: true }),
+    null,
+    'the button was added twice',
+  );
+  const [button] = (after.documentGenerations as Row[]).filter(
+    (g) => (g.target as Row).kind === 'credit',
+  );
+  assert.deepEqual(button?.target, {
+    kind: 'credit',
+    documentEntityId: `${ns}entity.custom_bill_credit`,
+    takeOperationId: `${ns}operation.custom_orders_lines_stock_draft_take`,
+    quantityFieldId: `${ns}field.custom_bill_credit_lines_quantity_back`,
+    describeFieldId: `${ns}field.custom_bill_credit_lines_item`,
+  });
+  const said = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: before as never,
+    to: after as never,
+    storage: [],
+  }).lines.join('\n');
+  assert.ok(
+    said.includes(RETURN_CREDIT_SENTENCE),
+    'the approver does not read what the button does',
+  );
+  const compiled = await compileInSandbox({
+    acknowledgement: acknowledgement(),
+    base: base(),
+    chain: [...chain, change]
+      .map(parse)
+      .map((patch) => preparePatchForRecording(patch)),
+    tip: serializeRelease(tip()),
+  });
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? '' : compiled).slice(
+      0,
+      1500,
+    ),
+  );
+  assert.match(
+    JSON.stringify(compiled),
+    new RegExp(
+      `"?minimumVersion\\\\*"?:${String(DOCGEN_CREDIT_SURFACE_READER)}`,
+      'u',
+    ),
+    'an older program would accept a release it cannot read',
+  );
+});
