@@ -46,10 +46,11 @@ test('an owner adds a field on the signed-in Customize page and it goes live onl
           (await page.getByRole('button').allInnerTexts()).join('|');
         assert.doesNotMatch(await names(), /Approve|Activate|Roll back/u);
 
-        await page.getByLabel('On', { exact: true }).selectOption({
-          label: 'Location',
-        });
-        await page.getByLabel('Field name', { exact: true }).fill('Dock code');
+        const form = page.locator('form[data-customize-form=addField]');
+        await form
+          .locator('select[name=entity]')
+          .selectOption({ label: 'Location' });
+        await form.locator('[name=field_1_label]').fill('Dock code');
         page.setDefaultTimeout(COMPILE_WAIT);
         await page.getByRole('button', { name: 'Draft fields' }).click();
         await page

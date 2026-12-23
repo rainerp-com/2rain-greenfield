@@ -236,6 +236,34 @@ export function describedNames(
   };
 }
 
+/** The longest request "Describe a change" passes on, as on the Builder. */
+const DESCRIBE_LIMIT = 2000;
+const MADE_ELSEWHERE =
+  'This change was made with a form of its own. Open that form in Customize on a record to send it for review.';
+
+/**
+ * A provider's failure reads as one plain sentence; its own words, which may
+ * carry anything, never reach the page.
+ */
+export function plainlyFailing(model: DraftingModel): DraftingModel {
+  return {
+    modelId: model.modelId,
+    next: async (turn) => {
+      try {
+        return await model.next(turn);
+      } catch {
+        console.error('STAFF_ASSISTANT_UNAVAILABLE');
+        throw Object.assign(
+          new Error(
+            'The assistant is not available right now. Nothing was saved. Use a form, or try again later.',
+          ),
+          { code: 'CUSTOMIZE_AI_UNAVAILABLE' },
+        );
+      }
+    },
+  };
+}
+
 const DESCRIBE_NOTE =
   'What you type here, and the names of your record types, fields and stages, are sent to the AI provider this company uses. No record is sent. You read the change and send it for review yourself.';
 
@@ -363,9 +391,10 @@ export function staffCustomize(
         const { rows } = await client.query<{
           patch_id: string;
           channel: PatchRecord['channel'];
+          patch_kind: string;
           payload: Buffer;
         }>(
-          `SELECT patch_id::text, channel, payload
+          `SELECT patch_id::text, channel, patch_kind, payload
              FROM platform.customization_patches
             WHERE tenant_id=$1 AND environment_id=$2 AND authored_by=$3
               AND ($4::uuid IS NULL OR patch_id=$4)
@@ -389,6 +418,7 @@ export function staffCustomize(
       const parsed = parseCustomizationPatch(change);
       return {
         change,
+        kind: row.patch_kind,
         byAssistant: row.channel === 'conversationalAi',
         open:
           parsed.status === 'parsed' &&
@@ -407,14 +437,23 @@ export function staffCustomize(
     ) => {
       if (outcome.status !== 'drafted') return outcome;
       const { patchId } = outcome;
-      const withheld = (await saved(patchId))?.open
+      const row = await saved(patchId);
+      const withheld = row?.open
         ? await drafting.staffReviewWithheld(patchId, person)
-        : NOT_OPEN;
+        : row?.kind === 'changeSet' && !row.byAssistant
+          ? MADE_ELSEWHERE
+          : NOT_OPEN;
       const review: CustomizeReviewOffer = withheld
         ? { withheld }
         : { token: patchId + '.' + signature(patchId).toString('hex') };
       return { ...outcome, review };
     };
+    const policyEpoch = () =>
+      withReadSnapshot(pool, () =>
+        withTrustedRequestRead(pool, person, (_client, snapshot) =>
+          Promise.resolve(snapshot?.policyVersion),
+        ),
+      );
     const targets = async () =>
       withoutHidden(await source.targets(person), read.hidden);
     const describe = options.describe;
@@ -486,6 +525,12 @@ export function staffCustomize(
         describable.length && {
           async draftFromRequest(request, signal, actor) {
             const author = required(actor);
+            if (!request.trim() || request.length > DESCRIBE_LIMIT)
+              return {
+                status: 'refused',
+                code: 'CUSTOMIZE_REQUEST_LENGTH',
+                message: `Describe the change in 1 to ${String(DESCRIBE_LIMIT)} characters.`,
+              };
             return offered(
               await source.draftFromRequest(
                 request,
@@ -493,17 +538,26 @@ export function staffCustomize(
                 author,
                 undefined,
                 {
-                  model: describe,
+                  model: async () => plainlyFailing(await describe()),
                   kinds: describable,
                   targets: (listed) =>
                     describedNames(
                       withoutHidden(listed, read.hidden),
                       read.definition,
                     ),
-                  draft: (change) =>
-                    changeIsOpen(change, open, 'byAssistant')
+                  draft: async (change) => {
+                    if (!changeIsOpen(change, open, 'byAssistant'))
+                      return notOpen();
+                    // A right that ended while the model answered.
+                    return (await policyEpoch()) === read.policyEpoch
                       ? drafting.draftByAi(change, author)
-                      : Promise.resolve(notOpen()),
+                      : {
+                          status: 'refused',
+                          code: 'CUSTOMIZE_DRAFT_STALE',
+                          message:
+                            'Your access changed while the assistant answered. Nothing was saved. Ask again.',
+                        };
+                  },
                 },
               ),
             );

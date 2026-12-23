@@ -23,7 +23,7 @@ import {
 
 const ns = 'northstar.app:';
 const LOCATION = ns + 'entity.location';
-const ORDER = ns + 'entity.sales_order';
+const ORDER = ns + 'entity.purchase_order';
 const PAGE = '/?customize';
 const REFUSED = /data-customize-refusal="CUSTOMIZE_KIND_NOT_OPEN"/u;
 const NO_SUCH_ACTION = /That is not something this screen can do\./u;
@@ -326,7 +326,7 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
   const approval = {
     kind: 'requireApproval',
     entity: ORDER,
-    action: 'Confirm order',
+    action: 'Release order',
   };
   let model = describing([approval], turns);
   let open = await openReviewKinds();
@@ -352,14 +352,14 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
       assert.match(opened.html, /data-customize-form="ask"/u);
       assert.match(opened.html, /sent to the AI provider this company uses/u);
       const ask = (request: string) => owner.post({ action: 'ask', request });
-      const drafted = await ask('Confirming an order needs an approval');
+      const drafted = await ask('Releasing an order needs an approval');
       assert.equal(drafted.status, 200, drafted.html);
       assert.match(drafted.html, /data-customize-result="drafted"/u);
 
       // What left: the words, and the names of records, moves and stages.
       const told = JSON.stringify(turns);
-      assert.match(told, /Confirming an order needs an approval/u);
-      assert.ok(told.includes(ORDER) && told.includes('Confirm order'));
+      assert.match(told, /Releasing an order needs an approval/u);
+      assert.ok(told.includes(ORDER) && told.includes('Release order'));
       for (const value of values)
         assert.ok(!told.includes(value), 'a record value left: ' + value);
       const { tenantId, environmentId } = f.realm;
@@ -400,6 +400,35 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
       );
       const refused = await ask('Add a bay to locations');
       assert.match(refused.html, /data-customize-result="refused"/u);
+      assert.equal((await saved(f)).length, 1);
+
+      // The provider fails: a plain sentence, never its own words.
+      const scripted = model;
+      model = {
+        modelId: 'failing',
+        next: () => Promise.reject(new Error('secret provider detail')),
+      };
+      const failed = await ask('Releasing an order needs an approval');
+      assert.match(failed.html, /The assistant is not available right now/u);
+      assert.doesNotMatch(failed.html, /secret provider detail/u);
+      const asked = turns.length;
+      model = scripted;
+      assert.match(
+        (await ask('x'.repeat(2001))).html,
+        /data-customize-refusal="CUSTOMIZE_REQUEST_LENGTH"/u,
+      );
+      assert.equal(turns.length, asked, 'an overlong request was sent');
+      // Access changes while the model answers: nothing is saved.
+      const slow = describing([{ ...approval, action: 'Close order' }], turns);
+      model = {
+        modelId: 'slow',
+        next: async (turn) => {
+          await anotherApprover(f.pool, { tenantId, environmentId });
+          return slow.next(turn);
+        },
+      };
+      const late = await ask('Closing an order needs an approval');
+      assert.match(late.html, /CUSTOMIZE_DRAFT_STALE/u);
       assert.equal((await saved(f)).length, 1);
 
       // Opened, a kind gets its form and saves under the person; the staff
@@ -450,7 +479,7 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
       assert.ok(hidden.rowCount! > 0);
       const from = turns.length;
       model = describing([approval], turns);
-      await ask('Confirming an order needs an approval');
+      await ask('Releasing an order needs an approval');
       assert.ok(turns.length > from);
       assert.ok(
         !JSON.stringify(turns.slice(from)).includes(LOCATION),
