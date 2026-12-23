@@ -2,8 +2,10 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Lane 2026-12-23, `packet/COMPANY-RULES-1` with `packet/BATCH-263` b783863fe merged. Tier: Critical. Product code final at 8a67f1a47. No permission, grant, dependency or migration. Operation reader 194 (provisional). One change kind: `removeCompanyRule`.
+Lane 2026-12-23, `packet/COMPANY-RULES-1` with `packet/BATCH-263` b783863fe merged. Tier: Critical. Code final at 8a67f1a47; round 1 at bcad91838. No permission, grant, dependency or migration. Operation reader 194 (provisional). One change kind: `removeCompanyRule`.
 Charter and design: `COMPANY-RULES-1-charter.md`, `COMPANY-RULES-1-design.md`. Design section 9, slice 1 only.
+
+Round 1 (REVISE at 8a67f1a47, `reviews/COMPANY-RULES-1.md` on `origin/claude/review-COMPANY-RULES-1`): B1, the control `logic-block-review-quoting` names its moved line again and is red; `validate` also found `evidence-download-unbounded`, lost by this packet's CI edit, now on batches 3 and 4. B2, the approver reads first that nobody can do the action while this version cannot ask the rule. N1 to N5 are slice 2's, by the ruling in the brief.
 
 ## OPEN, for the owner and the orchestrator
 `COMPANY-RULES-1-question.md`: our setup can put a rule into a customer's application **only before their sign-in is opened**. Afterwards the database refuses it by design (0055, SQLSTATE 42501). Slice 2 can run on the staff server with a customer set up that way; a customer who already signs in cannot get a rule, or lose one, before slice 4.
@@ -28,13 +30,16 @@ Charter and design: `COMPANY-RULES-1-charter.md`, `COMPANY-RULES-1-design.md`. D
 - Plan 5.14, 10.4, 10.6 and ADR-0073 carry the design's texts, word for word.
 - CI: the new shard 302 made one evidence download 33 suites long (limit 32); that batch is now two.
 
-## Controls (`test/evidence/COMPANY-RULES-1.expected-red.json`, 18)
-@@CONTROLS@@
+## Controls (`test/evidence/COMPANY-RULES-1.expected-red.json`, 19)
+All 19 run red for the declared reason and restored in the lane: 15 unit or architecture, 4 on PostgreSQL. Also the four older ones this packet touched: `logic-block-review-quoting` and the three `evidence-download-*`. `validate`: 6287 entries name live text.
+- No control: the refusals "needs an approval" and "a step of another action", and "the assistant drafts no rule"; each has a test.
 - "Checked for every combination of answers" is built (`everyAnswerProblem`), but has no control: with today's two kinds, leaving a step out never makes a list worse, so no design shows it.
 - "Already raised for all" and the other rows marked 2 belong to slice 2.
 
 ## Gates
-@@GATES@@
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`: clean.
+- `company-rule.test.ts` 18, `merged-steps.test.ts` 3; 76 unit and architecture files around steps, calculations, holds and Customize: green, except the Docker-guard tests below. Three hand-kept lists there were updated for the new kind and run again.
+- PostgreSQL 16 here: `company-rule-setup` 1, `company-rule-release` 1 (run again after round 1), `company-rule-engine` 1; unchanged and green: `step-list` 8, `linked-step` 14, `linked-step-move` 14, `step-actions` 11, `step-posting` 7, `logic-block-record` 1, `logic-block-customize` 1, `customization-world` 3, `returned-unit-rules`, `returned-unit-holds`.
 
 ## Not verified
 - A real platform update with a rule in place: only that it passes the same admission (`refuseReleaseFailingItsExamples`), proved by an install.
