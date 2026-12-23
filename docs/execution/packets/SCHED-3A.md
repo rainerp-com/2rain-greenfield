@@ -1,7 +1,7 @@
 # SCHED-3A — the authority of work that runs without a person
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51266147224
 Branch `packet/SCHED-3A` from `packet/BATCH-254` `abe1ec436`. Access: Critical. Migration **0245** (0237 on this branch) and shard 252 were given by BATCH-257.
 
 **What existed.** Schedules, occurrences and leases (0143, 0162) with no authority, no caller of `scheduleWorkRegistration` and no kind of work. A delegation pattern for AI chats (0156). "Is this a person" asked in about twenty SQL functions, each keyed on workflow automations or AI employees.
