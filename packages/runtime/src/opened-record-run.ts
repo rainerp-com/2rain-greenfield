@@ -82,6 +82,8 @@ export interface OpenedRecordHost {
     readonly opens: OpenedRecordDefinition;
     readonly recordId: string;
     readonly openedId: string;
+    /** `openedId` was open before this step (SERVICE-DUE-1). */
+    readonly already?: true;
     readonly before: OpeningBefore;
   }): Promise<void>;
   plan(request: {

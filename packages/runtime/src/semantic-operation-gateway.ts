@@ -2840,8 +2840,16 @@ export class SemanticOperationGateway {
         const opened = { entityId: opens.entityId, recordId: openedId };
         if (plan.nothing) return result;
         if (plan.done) return withOpened(result, opened);
-        if (plan.already)
+        if (plan.already) {
+          await host.takeOver({
+            ...asked,
+            opens,
+            openedId: plan.already,
+            already: true,
+            before,
+          });
           return withOpened(result, { ...opened, recordId: plan.already });
+        }
         const part = async (
           kind: 'add' | 'line' | 'move',
           run: (child: IssuedRequestRuntimeView) => Promise<unknown>,

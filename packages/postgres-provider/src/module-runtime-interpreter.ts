@@ -11045,8 +11045,31 @@ async function openingAhead(
   const catalog = parsePinnedOperationCatalog(
     request.view.projections.operation.payload,
   );
-  for (const one of await aheadOfOpening(client, storage, request)) {
-    if (one.passes) passed.add(one.heldEntityId);
+  const { ahead, already } = await aheadOfOpening(client, storage, request);
+  if (already) {
+    const get = catalog.find(
+      ({ lifecycle, effect }) =>
+        lifecycle !== 'retired' &&
+        effect.kind === 'createRecordEffect' &&
+        effect.entity.targetId === opens.entityId,
+    );
+    const reads = new Map(
+      get ? [[opens.entityId, get.readBackQueryId] as const] : [],
+    );
+    const granted = await readable(reads);
+    sentences.push(
+      await withModuleRuntimeRole(client, async () => {
+        const names = recordNames(client, storage, reads, granted);
+        return MOVE_CONDITION_SENTENCES.openAlready(
+          names.type(opens.entityId),
+          await names.title(opens.entityId, already),
+        );
+      }),
+    );
+  }
+  for (const one of ahead) {
+    // Said here either way: what becomes of it is not left out, nor said twice.
+    if (one.passes || already) passed.add(one.heldEntityId);
     const reads = new Map(
       holdLinks(catalog)
         .filter((link) => link.heldEntityId === one.heldEntityId)
@@ -11065,8 +11088,12 @@ async function openingAhead(
         const type = names.type(one.heldEntityId);
         const title = await names.title(one.heldEntityId, one.heldId);
         const say = one.passes
-          ? MOVE_CONDITION_SENTENCES.passesOn
-          : MOVE_CONDITION_SENTENCES.sharedWith;
+          ? already
+            ? MOVE_CONDITION_SENTENCES.openTakes
+            : MOVE_CONDITION_SENTENCES.passesOn
+          : already
+            ? MOVE_CONDITION_SENTENCES.openLeaves
+            : MOVE_CONDITION_SENTENCES.sharedWith;
         return say(
           names.type(opens.entityId),
           title ? `${type} ${title}` : `the linked ${type}`,

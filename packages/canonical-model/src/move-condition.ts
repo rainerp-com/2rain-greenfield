@@ -406,6 +406,13 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
    * else still has it, in words (`stillHeldBy`). */
   passesOn: (opened: string, held: string, others: string | null) =>
     `The ${opened} record it opens then has ${held}, and this record no longer has it.${others ? ` ${comesBackLater(others)}` : ''}`,
+  /** SERVICE-DUE-1: while one is open no second one is made. */
+  openAlready: (opened: string, title: string | null) =>
+    `It opens no other ${opened} record: ${title ? `${opened} ${title}` : `a ${opened} record`} is open already.`,
+  openTakes: (opened: string, held: string) =>
+    `That ${opened} record then has ${held}, and this record no longer has it.`,
+  openLeaves: (opened: string, held: string, others: string | null) =>
+    `This record no longer has ${held}, and the ${opened} record that is open already does not take it.${others ? ` ${comesBackLater(others)}` : ''}`,
   sharedWith: (opened: string, held: string, others: string | null) =>
     `The ${opened} record it opens takes ${held}, which is not free.${others ? ` ${comesBackLater(others)}` : ''}`,
   /** A cancelled or archived record lets go of what it has. */

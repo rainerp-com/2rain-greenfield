@@ -55,6 +55,42 @@
           "expected": "an approved action left the loader where it was not approved to stay"
         }
       ]
+    },
+    {
+      "name": "batch-262-open-job-takes-nothing",
+      "claim": "A unit in repair is never without the record that says so. The mutant only names the job that is open already; the finished check has let go and anybody may press the unit back into service.",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "original": "      request.already &&\n      (!had ||",
+      "replacement": "      request.already &&\n      (had ||",
+      "test": {
+        "files": ["test/postgres/open-already-takes-over.test.ts"],
+        "namePattern": "^(?:a job that is open already has the unit from the moment the check lets it go, and no second one is made)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-already-takes-over.test.ts",
+          "name": "a job that is open already has the unit from the moment the check lets it go, and no second one is made",
+          "expected": "a unit in repair is held by nobody"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-second-job-made",
+      "claim": "While a follow-up is open no second one is made, by a step neither. The mutant forgets to ask.",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "original": "    if (already) return { ...base, already: already.id };",
+      "replacement": "    if (already && base.done) return { ...base, already: already.id };",
+      "test": {
+        "files": ["test/postgres/open-already-takes-over.test.ts"],
+        "namePattern": "^(?:a job that is open already has the unit from the moment the check lets it go, and no second one is made)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-already-takes-over.test.ts",
+          "name": "a job that is open already has the unit from the moment the check lets it go, and no second one is made",
+          "expected": "the step names the open job"
+        }
+      ]
     }
   ]
 }

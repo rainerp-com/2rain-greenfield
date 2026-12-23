@@ -166,9 +166,16 @@ DECLARE
       ELSE SELECT u.unit INTO named FROM north_star_internal.record_unit_now(r, t, e, spec->>'sourceEntityId', opener, opener_link,
         relation->>'targetEntityId', named, false) u; END IF;
       IF opener = holder OR named IS DISTINCT FROM held
-        OR NOT EXISTS (SELECT FROM platform.record_creation_occurrences o
-          WHERE (o.tenant_id, o.environment_id, o.record_id, o.writer_xid) = (t, e, holder, pg_current_xact_id())
-            AND o.kind = 'created' AND o.record_type = holder_type)
+        -- Or a record that was open already (SERVICE-DUE-1), about the very one this move let go
+        -- and that no other record has: it takes that one over and nothing else.
+        OR NOT (EXISTS (SELECT FROM platform.record_creation_occurrences o
+            WHERE (o.tenant_id, o.environment_id, o.record_id, o.writer_xid) = (t, e, holder, pg_current_xact_id())
+              AND o.kind = 'created' AND o.record_type = holder_type)
+          OR (at_instant IS NOT NULL AND NOT EXISTS (SELECT FROM platform.record_holds u
+            WHERE (u.tenant_id, u.environment_id, u.held_entity, u.held_id) = (t, e, relation->>'targetEntityId', held)
+              AND u.let_go_at IS NULL AND u.holder_id NOT IN (holder, opener)
+              AND north_star_internal.record_hold_counts(u, storage, north_star_internal.record_hold_stopped(
+                platform.document_app(t, e, r), relation->>'targetEntityId')))))
         OR NOT EXISTS (SELECT FROM platform.record_creation_occurrences o
           WHERE (o.tenant_id, o.environment_id, o.record_id, o.writer_xid) = (t, e, opener, pg_current_xact_id())
             AND o.kind = 'transitioned' AND o.record_type = spec->>'sourceEntityId')

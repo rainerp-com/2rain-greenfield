@@ -30,6 +30,7 @@ import { openFollowUpOfNew } from './due-follow-up.js';
 import type { LinkedStepState } from './linked-step-runner.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
+  finishedLinks,
   holdLinks,
   passedLinks,
   readHolds,
@@ -338,7 +339,7 @@ export async function takeOver(
     // signed for, not the one an exchange brought.
     const heldId = request.before.stands[link.from.relationId];
     if (!heldId) continue;
-    const { state } = await heldNow(
+    const { state, holders } = await heldNow(
       client,
       storage,
       request,
@@ -346,9 +347,17 @@ export async function takeOver(
       link.from.heldEntityId,
       heldId,
     );
+    const had = request.before.had.includes(link.from.relationId);
+    // One that was open already takes over only what this record let go of now
+    // and nobody else has, and only what it is about itself.
     if (
-      takesOver(link, request.before.had.includes(link.from.relationId), state)
+      request.already &&
+      (!had ||
+        holders.length > 0 ||
+        !(await isAbout(client, storage, request, link, heldId)))
     )
+      continue;
+    if (takesOver(link, had, state))
       await writeOpened(
         client,
         request.view.release.releaseId,
@@ -358,6 +367,84 @@ export async function takeOver(
         request.definition.operationId,
       );
   }
+}
+
+/** Whether the record that is open already names this one over the same link. */
+async function isAbout(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  {
+    opens,
+    openedId,
+  }: { readonly opens: OpenedRecordDefinition; readonly openedId: string },
+  { to }: PassedLink,
+  heldId: string,
+): Promise<boolean> {
+  const tables = new Tables(storage);
+  const row = await withModuleRuntimeRole(client, () =>
+    tables.row(client, tables.entity(opens.entityId), openedId, [to]),
+  );
+  return row?.cells[0] === heldId;
+}
+
+/**
+ * SERVICE-DUE-1, before the yes: the record that is open already, so that the
+ * step will open none; asked with the links the new one would have.
+ */
+async function openBefore(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: Step,
+  opens: OpenedRecordDefinition,
+  catalog: Catalog,
+): Promise<string | null> {
+  const tables = new Tables(storage);
+  const { definition, recordId, view } = request;
+  const booking = bookingOf(definition);
+  const own =
+    definition.effect.kind === 'transitionStateEffect'
+      ? definition.effect.entity.targetId
+      : booking?.ownerEntity;
+  if (!own) return null;
+  const pairs = (opens.header ?? []).filter(
+    ({ from, to }) =>
+      tables.isRelation(from) &&
+      tables.isRelation(to) &&
+      tables.relation(from).sourceEntityId === own,
+  );
+  const row = await withModuleRuntimeRole(client, () =>
+    tables.row(
+      client,
+      tables.entity(own),
+      recordId,
+      pairs.map(({ from }) => from),
+    ),
+  );
+  if (!row) return null;
+  const stands = await standsFor(client, storage, request, catalog);
+  const booked = opens.links.some(({ to }) => to === 'booked')
+    ? (await bookingState(client, catalog, request))?.live?.resourceId
+    : null;
+  const relations: Record<string, string> = {};
+  pairs.forEach(({ from, to }, index) => {
+    const id = stands[from] ?? row.cells[index];
+    if (id) relations[to] = id;
+  });
+  for (const { relationId, to } of opens.links) {
+    const id = to === 'booked' ? booked : recordId;
+    if (id) relations[relationId] = id;
+  }
+  const open = await withModuleRuntimeRole(client, () =>
+    alreadyOpen({
+      client,
+      storage,
+      view,
+      entityId: opens.entityId,
+      relations,
+      company: row.company,
+    }),
+  );
+  return open?.id ?? null;
 }
 
 /** What a person reads of the other records before a step opens one. */
@@ -373,11 +460,16 @@ export async function aheadOfOpening(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   request: Step,
-): Promise<readonly OpeningAhead[]> {
+): Promise<{
+  readonly ahead: readonly OpeningAhead[];
+  /** The one that is open already: the step opens none. */
+  readonly already: string | null;
+}> {
   const { definition, recordId } = request;
   const { opens } = definition;
-  if (!opens) return [];
+  if (!opens) return { ahead: [], already: null };
   const catalog = catalogOf(request);
+  const already = await openBefore(client, storage, request, opens, catalog);
   const others = (holders: readonly RecordHolder[]) =>
     holders.filter((one) => one.recordId !== recordId);
   /** One of its first moves takes what this link of the new record names. */
@@ -410,6 +502,54 @@ export async function aheadOfOpening(
     const now = await overNow(client, storage, request, catalog, link);
     if (!now) continue;
     const { heldId, state, holders } = now;
+    if (already) {
+      const had = holders.some((one) => one.recordId === recordId);
+      const rest = holders.filter(
+        ({ recordId: id }) => id !== recordId && id !== already,
+      );
+      const { effect } = definition;
+      const lets = link.step
+        ? stepOf(
+            catalog,
+            definition as RegisteredTransitionOperationDefinition,
+            link.from.relationId,
+            (
+              catalog.find(
+                (one) =>
+                  one.operationId ===
+                  (
+                    effect as RegisteredTransitionOperationDefinition['effect']
+                  ).linkedSteps?.find(
+                    (step) => step.relationId === link.from.relationId,
+                  )?.operationId,
+              ) as RegisteredTransitionOperationDefinition
+            ).effect,
+          ).does === 'lets'
+        : finishedLinks(catalog, effect).some(
+            (one) => one.relationId === link.from.relationId,
+          );
+      const about = await isAbout(
+        client,
+        storage,
+        { opens, openedId: already },
+        link,
+        heldId,
+      );
+      if (had && lets && about)
+        ahead.push({
+          heldEntityId: link.from.heldEntityId,
+          heldId,
+          passes:
+            !rest.length &&
+            takesOver(
+              link,
+              had,
+              link.step && state === link.step.from ? link.step.to : state,
+            ),
+          others: rest,
+        });
+      continue;
+    }
     const passes = takesOver(
       link,
       holders.some((one) => one.recordId === recordId),
@@ -424,10 +564,10 @@ export async function aheadOfOpening(
       });
   }
   const booked = opens.links.find((one) => one.to === 'booked');
-  if (!booked || !bookingOf(definition) || !takes(booked.relationId))
-    return ahead;
+  if (already || !booked || !bookingOf(definition) || !takes(booked.relationId))
+    return { ahead, already };
   const live = (await bookingState(client, catalog, request))?.live;
-  if (live?.state !== 'inUse' || !live.resourceId) return ahead;
+  if (live?.state !== 'inUse' || !live.resourceId) return { ahead, already };
   const heldEntityId = bookingOf(definition)!.resourceEntity;
   const now = await heldNow(
     client,
@@ -444,7 +584,7 @@ export async function aheadOfOpening(
       passes: false,
       others: others(now.holders),
     });
-  return ahead;
+  return { ahead, already };
 }
 
 /** The lines to copy, in their own order. */
