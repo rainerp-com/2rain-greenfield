@@ -3,6 +3,7 @@
  * goods sent back must be, the two Customize changes rebuilt from what was
  * stored, and the words of every refusal.
  */
+import { stockUnitsOut } from '../../packages/postgres-provider/src/customization-service.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -224,4 +225,18 @@ test('every refusal is a sentence that names no code', () => {
     said('supplierCredit.stockNotInBooks')!,
     /does not keep its stock in the books.*ordinary credit note/u,
   );
+});
+
+test('BATCH-258: going to a design without the return is refused in words while a credit is expected', () => {
+  const refused = (n: string) =>
+    stockUnitsOut(
+      Object.assign(new Error('stock.creditsWaiting'), { detail: n }),
+    );
+  assert.equal(refused('1')?.code, 'CUSTOMIZE_SUPPLIER_CREDITS_WAITING');
+  assert.match(
+    refused('1')!.message,
+    /1 return waits for the supplier’s credit.*Enter the credit for the goods sent back, or take the goods in again, then try again\./u,
+  );
+  assert.match(refused('2')!.message, /2 returns wait .* show them\./u);
+  assert.equal(refused('0'), null);
 });

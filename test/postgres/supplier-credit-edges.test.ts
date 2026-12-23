@@ -122,6 +122,53 @@ test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', as
           null,
         );
         assert.equal(await w.agree('one waits'), '500');
+        // BATCH-258: no switch to a design that would show this nowhere.
+        const before = (
+          await w.pool.query<{ id: string }>(
+            `SELECT r.release_id AS id FROM platform.tenant_releases r JOIN platform.active_release_pointers p USING (tenant_id,environment_id)
+              WHERE r.release_id<>p.release_id LIMIT 1`,
+          )
+        ).rows[0]!.id;
+        const stranded = async (next: string) =>
+          (
+            await w.pool.query<{ n: string }>(
+              'SELECT north_star_internal.supplier_credits_stranded($1,$2,$3)::text AS n',
+              [w.scope.t, w.scope.e, next],
+            )
+          ).rows[0]!.n;
+        const live = (
+          await w.pool.query<{ id: string }>(
+            'SELECT release_id AS id FROM platform.active_release_pointers',
+          )
+        ).rows[0]!.id;
+        assert.deepEqual(
+          [await stranded(before), await stranded(live)],
+          ['1', '0'],
+        );
+        const swap = async () => {
+          const db = await w.pool.connect();
+          try {
+            await db.query('BEGIN');
+            return await db
+              .query(
+                'UPDATE platform.active_release_pointers SET release_id=$1, fence=fence+1 WHERE (tenant_id,environment_id)=($2,$3)',
+                [before, w.scope.t, w.scope.e],
+              )
+              .then(
+                () => 'switched',
+                (e: Error & { detail?: string }) =>
+                  `${e.message} ${String(e.detail)}`,
+              );
+          } finally {
+            await db.query('ROLLBACK');
+            db.release();
+          }
+        };
+        assert.equal(
+          await swap(),
+          'stock.creditsWaiting 1',
+          'a design that shows no waiting credit went live',
+        );
         // BATCH-258: without the right to read costs (or one other read of the
         // return) the question answers nothing: no amount, no quantity.
         // What goods cost is read from the supplier invoices among others.
@@ -147,6 +194,7 @@ test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', as
         await w.confirm(await w.draftAgain(sent, lot, '1'), op.takeBack);
         for (const [entity, id] of pages(sent))
           assert.equal(await w.waiting(entity, id), null, entity);
+        assert.equal(await stranded(before), '0', 'nothing waits any more');
         assert.deepEqual(
           told,
           [],
