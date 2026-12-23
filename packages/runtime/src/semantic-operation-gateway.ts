@@ -2297,6 +2297,18 @@ export class SemanticOperationGateway {
     );
   }
 
+  /** STEPS-2: whether an action of these records posts by its list. Told from
+   * the design alone, so a page of any other record asks nothing. */
+  recordsPostByStep(view: IssuedRequestRuntimeView, entityId: string): boolean {
+    assertRequestRuntimeView(view);
+    return readPinnedOperationCatalog(view).some(
+      ({ effect }) =>
+        effect.kind === 'transitionStateEffect' &&
+        effect.entity.targetId === entityId &&
+        postsWhatItMakes(effect.linkedSteps),
+    );
+  }
+
   /**
    * STEPS-2, S1: what the presses of this record's own actions posted and still
    * stands. For the page of a record the person has read; it names IDs only.
@@ -2306,14 +2318,11 @@ export class SemanticOperationGateway {
     entityId: string,
     recordId: string,
   ): Promise<readonly StepPosting[]> {
-    assertRequestRuntimeView(view);
-    const posts = readPinnedOperationCatalog(view).some(
-      ({ effect }) =>
-        effect.kind === 'transitionStateEffect' &&
-        effect.entity.targetId === entityId &&
-        postsWhatItMakes(effect.linkedSteps),
-    );
-    if (!posts || !this.executor?.readStepPostings) return [];
+    if (
+      !this.recordsPostByStep(view, entityId) ||
+      !this.executor?.readStepPostings
+    )
+      return [];
     return this.executor.readStepPostings({
       view,
       context: trustedContextForRequestRuntimeView(view),

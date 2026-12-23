@@ -231,12 +231,6 @@ export type BoundStep = CompiledLinkedStep & {
   readonly about?: string | null;
 };
 
-/**
- * X2: what a decision is bound to besides the record: the operation and the
- * reviewed arguments. A move's arguments are its input without the record id
- * and revision (the image binds those); a staged change's are its whole input,
- * the target's expected revision included.
- */
 /** STEPS-2: the digest of each posting step's figures, as the review that is
  * approved, or confirmed, showed them. */
 function approvedFigures(
@@ -256,6 +250,12 @@ function approvedFigures(
   );
 }
 
+/**
+ * X2: what a decision is bound to besides the record: the operation and the
+ * reviewed arguments. A move's arguments are its input without the record id
+ * and revision (the image binds those); a staged change's are its whole input,
+ * the target's expected revision included.
+ */
 export function approvalArgumentsDigest(
   kind: 'move' | 'change',
   input: unknown,

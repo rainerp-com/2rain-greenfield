@@ -985,6 +985,8 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['readStepPostings']>
   ) {
     const gateway = await this.#gateway(args[0]);
+    // The page's snapshot ends only where there can be something to read.
+    if (!gateway.recordsPostByStep(args[0], args[1])) return [];
     return withoutReadSnapshot(() => gateway.readStepPostings(...args));
   }
 

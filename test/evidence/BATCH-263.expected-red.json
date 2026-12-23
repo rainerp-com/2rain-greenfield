@@ -131,6 +131,24 @@
           "expected": "the release with the approved list is not installed"
         }
       ]
+    },
+    {
+      "name": "batch-263-undo-asked-of-every-record",
+      "claim": "A page of a record whose actions post nothing pays nothing for \"How to undo it\". The mutant leaves the page's one read for it on every record.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "    if (!gateway.recordsPostByStep(args[0], args[1])) return [];\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/performance/page-budget.test.ts"],
+        "namePattern": "^SPEED-1 page budget: each page and task step stays within its database work ceilings$"
+      },
+      "kills": [
+        {
+          "file": "test/performance/page-budget.test.ts",
+          "name": "SPEED-1 page budget: each page and task step stays within its database work ceilings",
+          "expected": "purchase order detail: statements 39 exceeds 38"
+        }
+      ]
     }
   ]
 }
