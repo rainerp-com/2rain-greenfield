@@ -147,6 +147,16 @@ async function join<T>(
   }
 }
 
+/** The child's request on the parent's own connection and transaction. */
+async function enterChildRequest(
+  client: PoolClient,
+  parent: TrustedRequestContext,
+  child: TrustedRequestContext,
+): Promise<void> {
+  bindWriterChildSession(parent, child);
+  await setTrustedIdentity(client, child);
+}
+
 /** Keep a distinct outbox/occurrence batch for each row of the same action.
  * Only this host can bind a child request to its parent's transaction. */
 export async function withRecordWriterChildRequest<T>(
@@ -172,8 +182,7 @@ export async function withRecordWriterChildRequest<T>(
     const client = parent.client;
     await client.query('SAVEPOINT record_writer_request');
     try {
-      bindWriterChildSession(parent.context, child.context);
-      await setTrustedIdentity(client, child.context);
+      await enterChildRequest(client, parent.context, child.context);
       const result = await held.run(child, () => run(viewForRow));
       if (child.pending) throw new Error('A row outlived its request');
       await client.query("SELECT set_config('north_star.request_id',$1,true)", [
@@ -235,8 +244,7 @@ export async function withConfirmedStepRequest<T>(
       context: trustedContextForRequestRuntimeView(stepView),
     };
     try {
-      bindWriterChildSession(parent.context, child.context);
-      await setTrustedIdentity(client, child.context);
+      await enterChildRequest(client, parent.context, child.context);
       const result = await held.run(child, () => run(stepView));
       if (child.pending) throw new Error('A step outlived its request');
       await client.query("SELECT set_config('north_star.request_id',$1,true)", [
