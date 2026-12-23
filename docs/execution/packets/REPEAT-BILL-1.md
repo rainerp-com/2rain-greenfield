@@ -1,39 +1,50 @@
-# REPEAT-BILL-1 — invoices that repeat are prepared on their day; a person checks and issues them
+# REPEAT-BILL-1 — invoices that repeat are prepared when they are due; a person checks and issues them
 
-Status: STOP (design only; the build follows on this branch)
+Status: BUILDING (code final follows; gates and controls below are filled in as they finish)
 Branch `packet/REPEAT-BILL-1` from `packet/BATCH-263` 088454c48. Critical: money. Released from the hold by the owner on 2026-12-23, for exactly this gap.
-Used by at least three trades: equipment rental (28 days), storage or property rent (a month), service contracts (a quarter). No trade word is in the code.
+Used by at least three trades: equipment rental (28 days), storage or property rent (a month), service contracts (3 months). No trade word is in the code.
 
-## What exists, what is missing
-- Exists: price rules bill every month or 28 days, or as soon as the 28-day price is reached; Generate charges bills a period once, behind a lock per record; DAILY-STEP lists records each day, leases them and tries again; SCHED-3A gives a run the standing of one owner, who signs for it; Issue has a review with its figures.
-- Missing: a real due reader and step; a fixed amount per month, 28 days or quarter in the price rule form; a list of what was prepared; one review that issues several.
+## What a person gets
+- **A customization, not a setting.** Change kind `declarePreparedBills` (its own Customize form, a tick on the price rule form, the assistant's draft). It writes one word, `bindings.drafts.prepared`, on the price rules of one record type. Reader 204. Without it no byte of a release moves.
+- **A fixed amount** every month, every 28 days or every 3 months in the price rule form, billed when its period has ended.
+- **"Ready to check"** beside the invoice list: every prepared draft with customer, record, period, amount, why now, its date, and that the system prepared it, for which rule and in whose name. What could not be prepared stands below it in words, then the daily run: listed, missed, or stopped and why.
+- **"Prepare what is due"**: a person presses; one draft for each period, under that person's own rights.
+- **Issue several:** tick, one page with every invoice, its date, its figures and the total for each currency, one yes. Each invoice is its own Issue, transaction and entry. The oldest period of a record goes first; when it is refused its later ones wait. The result says what was issued beside what was checked.
+- **The daily run** (DAILY-STEP, SCHED-3A): built and tested, started by nothing except the local demo when told to (`NORTH_STAR_PREPARE_BILLS=on`), and refused in a store people sign in to.
 
-## What is built
-1. **A customization, not a setting.** Change kind `prepareBills` (Customize, and the assistant's draft) on a record type that a price rule bills. It writes `bindings.drafts.prepared` on its rules; taking it off removes that again. Without it no byte of a release moves. It is left out of the pricing identity, so prices already published stay. Reader 204: an older reader refuses the release by name.
-2. **Two keys.** The released part alone does nothing. An owner also saves the daily schedule and signs for it (SCHED-3A). The run lists only the reads of those rules and their one Generate charges.
-3. **Due reader:** pages through the records with the charge so far, under the run's own standing. It leaves out records with nothing due, held after a void, with a draft a person changed, or in a stage that is not billed.
-4. **Step:** the existing Generate charges, no second formula. As a run it makes one draft for each period, oldest first, all in one transaction, dated the company's day. It never adds to a draft that stands. After the record changed it renews only a draft a run made and nobody touched. A person's draft is left, in words.
-5. **ADR-0073, one exception:** a run may carry out Generate charges of a record type that declares `prepared`, and no other operation that needs a person. No approving person is recorded. Issue, a price, a stock move by the same run stay refused.
-6. **Price rule form:** a fixed amount every month, every 28 days or every quarter from the start, billed when the period has ended. A started period is charged whole, and the form says so.
-7. **"Ready to check"** beside the list of the invoice type, only where something is `prepared`: each draft with customer, period, amount, why now, which rule, when it was prepared and for whom the run acts. Below it: what could not be prepared, in words, and whether the daily run happened, was missed or stopped, and why.
-8. **Issue several:** tick, then one review with every invoice, its lines and the total per currency. Each invoice keeps its own Issue, its own review and its own single-use yes. One that changed since is named and not issued; the others go on. Nothing is sent.
+## How it differs from the two presses that exist
+Generate charges on a record drafts one period onto the standing draft of that customer. "Ready to bill" puts all periods on one invoice. Both keep their bytes. Preparing is the third way: one invoice for each period, dated the company's day, in one transaction.
 
-## Must hold, and what holds it
-| Claim | Held by |
+## Rules, with the numbers the tests hold (250.00 a month, January to June)
+| What happens | Result |
 | --- | --- |
-| A period is prepared once: two workers, a restart, by hand at the same moment | the coverage lock, not the day or the item |
-| Missed days: one draft for each period | the periods are worked out from the record, never from the calendar |
-| Price or end changed between two drafts | each draft is worked out anew; a standing one that no longer fits is renewed or refused at Issue |
-| A stopped agreement | the same stop that Generate charges has |
-| The company's time zone | the schedule's calendar for the day, the rule's zone for the period |
-| The person left or lost the right | the authority is suspended when that commits; the list says so |
-| Another company | authority, coverage and list are each one company's |
+| Nothing; two workers; a lost answer; the same press twice; by hand at the same moment | six drafts of 250.00, on 1 February to 1 July, each once |
+| Nothing ran for three months | three drafts, oldest first |
+| The customer's own price is 275.00 from 1 April | 250, 250, 250, 275, 275, 275, by the run alone |
+| The price list says 300.00 from 1 April | the run stops in words; after a person generates April on that record: 250, 250, 250, 300, 300, 300 |
+| The end moves to 10 May after March was invoiced | five times 250; the May that had begun is charged whole |
+| 2 units at 250.00 become 3 after January and February were invoiced | the run stops in words; the two months stay at 500.00 |
+| A draft the run made, the record changed | renewed on the same invoice; twice in a row, then the next period |
+| A draft a person made or changed, a voided invoice | left alone, and named with the reason |
+| 28 days at 1,000.00, reached after 15 days and 4 hours | one draft that day for the whole 28 days |
 
-## Migration 0272 (0290 is reserved; a branch must be contiguous, so the join renumbers)
-`billing_has_grant` also answers for a run: its holder's live rights, cut to the signed list and the one company, never more. `billing_projection` leaves out `prepared`. Two read functions for the list. No table, role or permission.
+## What holds "never twice"
+The coverage lock of Generate charges, not the day, the item or the key. The key of an item names the record's revision, its charges and voids, the use it bills by, since when and how much, so an old receipt never answers for a renewal.
 
-## Left off
-The real sign-in: no page signs, no deployment starts a run, and the host refuses there as today. The demo composition starts it only when told to.
+## Rights (migration 0272; the join renumbers it)
+- `billing_has_grant` answers for a run with its holder's live rights, cut to the signed list and the one company. Its other callers only read: quote terms (one and a page), charges of a page, page facts, and the two new reads. The read of a record's own bookings (`booking_usage_owner`) asks the same rule. `billing_publish` refuses a run by name, first.
+- ADR-0073 has the one exception: a run may carry out Generate charges of a type that says `prepared`. Issue, void, a price, a stock movement and a booking stay refused, by the application and by the database.
+- Three new functions for the runtime login. No table, role or permission, and no confirmation is ever signed for a run.
 
-## For the owner
-An amount billed at the **start** of its period can be prepared on that day, but the books refuse to issue it before the period has ended (`openItemPost.unearnedSuppliedLine`). The form therefore offers "when the period has ended" only. Issuing on the first day needs a decision on how income is spread, which is not taken here.
+## Limits, listed
+- An amount billed at the START of its period is drafted then; the books take it only when it is earned. The list says from which day. How that income would be spread is the owner's to decide.
+- The run works once a day: a price reached after its hour is prepared the next day. Nobody can sign for a run on a page yet; in the demo only a test does.
+- On the signed-in Builder the tick comes with a new price rule. For a rule that is live already, the assistant's draft or the local Customize form is needed.
+- A renewed record whose period is no longer owed leaves an empty draft invoice. A date a person gives a draft counts as a person's change: nothing more is prepared for that record until it is issued.
+- PAUSE-RENT-1 and a fixed amount on agreed dates exclude each other, and FEE-28-1's percentages come with the same Generate: both need their test at the join.
+- Changing the agreed end does not say beforehand that a period that has begun is charged whole; the price rule's own words do.
+
+## Test it yourself
+1. Customize, "Price rule for ...": "a fixed amount every month", tick "Prepare its draft invoices when they are due". Send, approve, wait for Live, enter 250.
+2. Make an agreement that began two months ago. Open the list of the invoices, "Ready to check", "Prepare what is due": two drafts.
+3. Tick both, "Check the ticked invoices", read the total, issue.

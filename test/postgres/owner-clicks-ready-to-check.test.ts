@@ -57,6 +57,8 @@ const day = (back: number) => {
 const on = (back: number) => reading('UTC')(day(back));
 const DESIGN = {
   ...TIME_RATES_DESIGN,
+  // One change more than the same rule without the tick.
+  title: 'Rental invoice: new record type and 8 more changes',
   ticks: [
     'Also per day',
     'Also per week',
