@@ -11,3 +11,9 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(SHOP-PLAN-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration 0296 only if needed; reader 207 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(SHOP-PLAN-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## Rulings on the design read (21:25Z)
+GO WITH CHANGES (line 1 of claude/review-SHOP-PLAN-1 says REVISE only because the script knows no other word). Build every numbered change. Migration: the next free number without a gap; the join renumbers. Plus:
+- Use `platform.booking_resource_window` (already granted) so that booked time is never shown as free; a machine that is down has 0 hours; "other work" is one sum per machine and day.
+- One set-based read for the whole plan, measured with 1,000 jobs, figure in the record.
+- "Use these dates" (slice 2): compares what the person SAW (the jobs, their dates and free hours of whole days), not what is left of today; refuses dates that a booking or a price rule reads.
