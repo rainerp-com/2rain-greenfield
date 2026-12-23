@@ -9,10 +9,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
+import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { NS } from '../agent/agent-world.js';
 import { docgenBillPosting } from '../helpers/docgen-fixture.js';
+import { clicksOn } from '../helpers/happened-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import {
   dateInvoice,
@@ -269,6 +272,46 @@ test('a list issues into the books, or does nothing', async (t) => {
         text(html),
         /No button undoes all of it at once\..*1?.*Void the Invoice it issued.*Put the parts back/u,
       );
+    },
+  );
+
+  await t.test(
+    'B6: by clicking: a person opens the job, presses Finish, reads the figures and confirms once',
+    async () => {
+      const { id } = await newOrder('B6', [['1', '30']], parts);
+      const { entry, queryGateway, operationGateway, operationMediation } =
+        s.world.runtime;
+      const server = createSurfaceRuntimeServer(entry, {
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      });
+      await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+      const { port } = server.address() as AddressInfo;
+      const { o, close } = await clicksOn(`http://127.0.0.1:${String(port)}`);
+      try {
+        await o.home();
+        await o.sidebar('Work order');
+        await o.open('B6');
+        await o.press('Finish');
+        assert.match(await o.text(), /Total CAD 31\.50/u);
+        assert.deepEqual((await left('B6', id)).slips, []);
+        await o.press('Confirm Finish');
+        assert.match(await o.text(), /Finish complete\./u);
+        const done = await left('B6', id);
+        assert.deepEqual(
+          [done.stage, done.slips, done.invoices.map((row) => row.slice(1))],
+          ['done', ['taken'], [['31.5', 'open']]],
+        );
+        o.assertClean('while the job is finished');
+      } catch (error) {
+        (error as Error).message += `\n${await o.text().catch(() => '')}`;
+        throw error;
+      } finally {
+        await close();
+        server.closeAllConnections();
+        server.close();
+      }
     },
   );
 });

@@ -15,6 +15,7 @@ import {
 } from '../../packages/canonical-model/src/linked-step.js';
 import {
   applyCustomizationPatches,
+  customizationTargets,
   draftLinkedStep,
   linkedStepTargets,
   type CustomizationPatch,
@@ -31,13 +32,19 @@ import {
   figuresDigest,
   nothingToPost,
 } from '../../packages/runtime/src/step-actions.js';
+import { approvalStepSentence } from '../../packages/runtime/src/approval-linked-step.js';
 import { approvalArgumentsDigest } from '../../packages/postgres-provider/src/move-approval.js';
+import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
 import { stepActionLine } from '../../apps/web/src/step-actions.js';
 import {
   billOp,
   dateInvoice,
   DOCUMENT_DATE,
   EDIT_INVOICE,
+  EDIT_ORDER,
   ISSUE,
   MAKE_SLIP,
   ORDER,
@@ -387,5 +394,117 @@ test('the form and the assistant offer that date only where the invoice is made,
     without.status,
     'applied',
     JSON.stringify(without).slice(0, 300),
+  );
+});
+
+test('the Customize page: the owner chooses each line of the three forms as it is printed there', async () => {
+  let authored = before;
+  const choose = async (move: string, pick: RegExp, field: string) => {
+    let drafted: unknown;
+    const service = {
+      draft: (member: unknown) => {
+        drafted = member;
+        return Promise.resolve({
+          canonicalDiffDigest: 'c'.repeat(64),
+          patchId: '11111111-1111-4111-8111-111111111111',
+          releaseId: 'r',
+          releaseRoot: 'b'.repeat(64),
+          renderedDigest: 'd'.repeat(64),
+          renderedDiff: 'drafted',
+          revisionId: 'v',
+          reused: false,
+          status: 'drafted',
+        });
+      },
+      status: () =>
+        Promise.resolve({
+          rollbackAvailable: false,
+          activeChain: [],
+          activeFence: 1,
+          upgrades: [],
+          upgradeRefusal: null,
+          activeReleaseId: 'r',
+          patches: [],
+        }),
+      targets: () => Promise.resolve(customizationTargets(authored as never)),
+    } as unknown as CustomizeScreenService;
+    const url = 'http://local/?customize';
+    const { html } = await renderCustomizeScreen(service, url, null);
+    // The form of this record type with that choice, exactly as posted.
+    const found = [...html.matchAll(/<form method="post">.*?<\/form>/gsu)]
+      .map(([text]) => text)
+      .filter(
+        (text) =>
+          text.includes(`name="entity" value="${ORDER}"`) &&
+          text.includes(`name="${field}"`),
+      )
+      .map((form) => ({
+        form,
+        value: [
+          ...form.matchAll(/<option value="([^"]*)"[^>]*>(.*?)</gsu),
+        ].find(([, , words]) => pick.test(words!))?.[1],
+      }))
+      .find(({ value }) => value !== undefined);
+    assert.ok(found, `no form offers ${String(pick)}`);
+    const { form } = found;
+    const hidden = Object.fromEntries(
+      [...form.matchAll(/type="hidden" name="([^"]+)" value="([^"]*)"/gu)].map(
+        (m) => [m[1]!, m[2]!],
+      ),
+    );
+    const answer = await renderCustomizeScreen(service, url, {
+      ...hidden,
+      move,
+      [field]: found.value!,
+    });
+    assert.equal(answer.statusCode, 200, answer.html);
+    const applied = applyCustomizationPatches(authored as never, [
+      drafted as CustomizationPatch,
+    ]);
+    assert.equal(applied.status, 'applied', JSON.stringify(applied));
+    authored = (applied as { authored: Row }).authored;
+    return answer.html;
+  };
+  await choose('Finish', /^Bill work order on the Work order itself/u, 'step');
+  const issue = await choose(
+    'Finish',
+    /^Issue on the Invoice that Bill work order makes/u,
+    'step',
+  );
+  assert.match(issue, /An automation never does it/u);
+  await choose(
+    'Finish',
+    /^Document date to the day they confirm, on the Invoice that Bill work order makes/u,
+    'setField',
+  );
+  await choose(
+    'Finish',
+    /^Closed on to the day they confirm, on the Work order itself/u,
+    'setField',
+  );
+  assert.deepEqual(
+    (finishOf(authored).linkedSteps as Row[]).map(
+      ({ operationId }) => operationId,
+    ),
+    [EDIT_ORDER, BILL, EDIT_INVOICE, ISSUE],
+  );
+  assert.equal(compiledLinkedSteps(authored as never).problem, null);
+});
+
+test('the approver reads the date the list writes on the invoice it makes, and nothing about a linked record', () => {
+  assert.equal(
+    approvalStepSentence(
+      {
+        operationId: EDIT_INVOICE,
+        targetEntityId: 'northstar.app:entity.custom_invoice',
+        access: 'read',
+        acts: true,
+        made: true,
+        setField: { fieldId: DOCUMENT_DATE, value: { kind: 'today' } },
+      },
+      [],
+      { target: 'Invoice', state: String, listed: true, field: () => 'Date' },
+    ),
+    'This action also does “Set Date to the day the person confirms” on the Invoice it makes. Your approval covers this step and its value.',
   );
 });
