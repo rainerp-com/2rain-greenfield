@@ -343,6 +343,7 @@ const suiteDefinitions = [
       'test/unit/stock-dimensions.test.ts',
       'test/unit/stock-hold-binding.test.ts',
       'test/unit/stock-issue-cost-object.test.ts',
+      'test/unit/stock-lists-without-orders.test.ts',
       'test/unit/stock-tracking-binding.test.ts',
       'test/unit/stock-tracking-screen.test.ts',
       'test/unit/stored-release-reads.test.ts',
@@ -495,6 +496,7 @@ const suiteDefinitions = [
     expectedFiles: [
       'test/architecture/block-pairs.test.ts',
       'test/architecture/build-mode.test.ts',
+      'test/architecture/built-in-orders-exit.test.ts',
       'test/architecture/business-calendar.test.ts',
       'test/architecture/canonical-contracts-purity.test.ts',
       'test/architecture/ci-main-push.test.ts',

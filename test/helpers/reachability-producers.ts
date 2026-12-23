@@ -282,6 +282,7 @@ export const reachabilityProducers = [
     'test/unit/bill-stage-issue-words.test.ts',
     'test/unit/totals-shown.test.ts',
     'test/unit/record-read-query.test.ts',
+    'test/unit/stock-lists-without-orders.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
