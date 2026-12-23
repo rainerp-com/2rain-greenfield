@@ -2407,10 +2407,10 @@ export function matchesLinkedDocument(
       // from the bill or invoice type, the account and the names.
       // SUPPLIER-CREDIT-1: one for goods sent back has two links more, as a
       // credit of invoice lines has.
-      const byLine = rest[1]?.kind === 'addLink' && rest[2]?.kind === 'addLink';
-      const [, credit, against, use, , target] = byLine
-        ? [rest[0], ...rest.slice(3)]
-        : rest;
+      const [, credit, against, use, , target] =
+        rest[1]?.kind === 'addLink' && rest[2]?.kind === 'addLink'
+          ? [rest[0], ...rest.slice(3)]
+          : rest;
       if (
         credit?.kind === 'declareOpenItem' &&
         credit.side === 'credit' &&
@@ -2423,7 +2423,9 @@ export function matchesLinkedDocument(
             target: target.target,
             applicationLabel: use.label,
             prefix: credit.numbering.prefix,
-            creditRole: byLine ? CREDIT_INVOICE_LINES : against.defaultRoleId,
+            creditRole: credit.creditsLines
+              ? CREDIT_INVOICE_LINES
+              : against.defaultRoleId,
           }),
         );
         return (
