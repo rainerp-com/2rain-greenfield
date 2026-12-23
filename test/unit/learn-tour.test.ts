@@ -257,8 +257,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // Choose a credit for review, then confirm on a separate page.
     // TASKS-SURVIVE-1: Review again on an expired review.
     // OWNER-REPAIR-1: + Ask for approval, on a move that needs one.
-    // MONEY-TO-BANK-1: + Review, after the bank account is chosen (found by
-    // BATCH-256: the count was already short on batch 255).
+    // MONEY-TO-BANK-1: + Review, after picking the cash account.
     '<button class="primary-action" type="submit">': 5,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,

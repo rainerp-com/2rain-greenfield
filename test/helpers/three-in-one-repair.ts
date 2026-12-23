@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 
+import type { Page } from '@playwright/test';
 import type { OwnerClicks } from './owner-clicks.js';
 import { clockedEntries } from './owner-clicks-repair.js';
 import {
@@ -41,16 +42,18 @@ export async function jobWithTechnician(
     parts: '3',
     charge: '45',
   });
+  let technicianPage!: Page;
   const technician = await invitePerson(shop, {
     name: 'Terry Tech',
     role: TECHNICIAN_ROLE.name,
     company,
     contact,
+    onPage: (page) => (technicianPage = page),
   });
   await technician.home();
   await technician.sidebar('Jobs');
   await technician.open('Job 1');
-  return { job, technician };
+  return { job, technician, technicianPage };
 }
 
 /** The technician clocks a few seconds on the job on screen. */

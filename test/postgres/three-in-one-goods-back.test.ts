@@ -70,7 +70,7 @@ test('a shipment comes back at what it left at and its money goes back', async (
       amount: '35',
     });
     await issue(o);
-    await applyTo(o, `${invoice.number} · CAD 35.00`, '35.00');
+    await applyTo(o, `Order 1, whole · ${invoice.number} · CAD 35.00`, '35.00');
     mark('bought, shipped, billed and paid');
 
     await takeBack(o, slip, 'CAD 17.50');
@@ -84,6 +84,12 @@ test('a shipment comes back at what it left at and its money goes back', async (
     // is paid, so the credit is the customer's, and it is paid back from it.
     // PLACE FOR RETURN-PART-1 slice 3: a confirmed return offers this credit
     // with its lines and amounts filled in; here they are typed.
+    // What the invoice calls the line is what the credit's picker calls it.
+    await o.visit(invoice.address);
+    const line = (await o.tables())
+      .flatMap((table) => table.rows.flat())
+      .find((cell) => cell.includes('Goods of Order 1'));
+    assert.ok(line, 'the invoice does not name the order line it bills');
     await ownList(o, 'Credit notes');
     await o.press('New');
     await o.fill('Name', 'Kits back');
@@ -93,7 +99,7 @@ test('a shipment comes back at what it left at and its money goes back', async (
     await o.choose('Invoice', 'whole', 'Order 1, whole');
     await o.fill('Line 1 item', ITEM);
     await o.fill('Line 1 amount', '35');
-    await o.choose('Line 1 invoice line', 'Goods', 'Goods of Order 1');
+    await o.choose('Line 1 invoice line', 'Goods of', line);
     await o.press('Save draft');
     const credit = o.record();
     assert.deepEqual(

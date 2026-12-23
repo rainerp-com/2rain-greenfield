@@ -121,6 +121,16 @@ export function oneSentenceEach(
   const whole = refusals.join(' ');
   if (whole.length <= REFUSAL_CHARACTERS) return whole;
   const last = refusals.at(-1)!;
+  const briefly = (text: string) =>
+    [...new Set(names)]
+      .filter((name) => [...name].length > BRIEFEST_NAME)
+      .sort((a, b) => b.length - a.length)
+      .reduce(
+        (said, name) => said.replaceAll(name, cut(name, BRIEFEST_NAME)),
+        text,
+      );
+  // One reason alone is said once.
+  if (refusals.length === 1) return cut(briefly(last), REFUSAL_CHARACTERS);
   const said: string[] = [];
   let room = REFUSAL_CHARACTERS - last.length - 40;
   for (const refusal of refusals.slice(0, -1)) {
@@ -130,14 +140,6 @@ export function oneSentenceEach(
   }
   const left = refusals.length - 1 - said.length;
   if (!said.length) {
-    const briefly = (text: string) =>
-      [...new Set(names)]
-        .filter((name) => [...name].length > BRIEFEST_NAME)
-        .sort((a, b) => b.length - a.length)
-        .reduce(
-          (said, name) => said.replaceAll(name, cut(name, BRIEFEST_NAME)),
-          text,
-        );
     const end = [
       ...(left > 1 ? [`${String(left - 1)} more like this.`] : []),
       briefly(last),

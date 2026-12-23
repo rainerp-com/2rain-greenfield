@@ -1,7 +1,7 @@
 # PRICED-SUPPLY-1 — Bill puts lines onto a document that prices its own lines, and a discount is taken once
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
 Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-controls-254` a970f63e3 merged. Review rounds 1 (69b26211c), 2 (f4e3aa9ac) and 3 (cd2916579), all REVISE, are answered below; round 4 ACCEPTED a85fbd36d, and its two wordings are added. Money: Critical. No migration (0242 unused), permission, role or grant. Surface reader rung 148 (BATCH-255).
 
 ## What existed, what was missing, what this builds

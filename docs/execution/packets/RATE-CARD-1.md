@@ -1,7 +1,7 @@
 # RATE-CARD-1 — hourly, daily, weekly and monthly prices in one rule; the cheapest is charged and the bill says why
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51199509367
 Branch `packet/RATE-CARD-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older-controls-254` merged. Money: Critical. No migration, permission, grant, Customize change kind, AI exception or dependency. One surface reader rung (149, provisional).
 
 ## What exists, what was missing, what is built
