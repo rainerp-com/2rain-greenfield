@@ -86,8 +86,10 @@ export async function hasOpenFollowUp(
   return rows[0]?.open === true;
 }
 
-/** Parameters: `$1` company, `$2` today, `$3` record, `$4` subjects. */
-const FIXED = 4;
+/** Parameters: `$1` company, `$2` today, `$3` record, `$4` subjects, `$5` drops. */
+const FIXED = 5;
+/** More unexplained drops than this are not carried from read to read. */
+const DROPS = 20_000;
 
 /** The steps and the rows of a set of rules, over one pass for each meter. */
 function dueSteps(
@@ -96,7 +98,12 @@ function dueSteps(
   rules: readonly BoundDueRule[],
   asked: DueRequest,
   values: unknown[],
-): { readonly steps: string; readonly rows: string } {
+): {
+  readonly steps: string;
+  readonly rows: string;
+  /** The lower readings nobody explained, of every meter; null without one. */
+  readonly drops: string | null;
+} {
   const bind = (value: unknown) => {
     values.push(value);
     return '$' + String(FIXED + values.length);
@@ -142,14 +149,26 @@ function dueSteps(
   return {
     steps: steps.join(',\n'),
     rows: found.map(({ rows }) => rows).join('\nUNION ALL\n'),
+    drops:
+      [...meters.values()]
+        .map(({ as }) => `SELECT '${as}' AS meter, * FROM ${as}drops`)
+        .join(' UNION ALL ') || null,
   };
 }
 
-/** One meter: its readings until today, the last one, and each new meter. */
+/**
+ * One meter: its readings until today, the last one, and each new meter. The
+ * drops need every reading in its order, the one sort here, so they are asked
+ * for in a statement of their own before (`drops`) and given to this one as
+ * `$5` (`fell`): a step nobody names costs nothing.
+ */
 const meterSteps = (readings: string, as: string, starts?: string) => `
   ${as}readings AS NOT MATERIALIZED (SELECT * FROM (${readings}) every_reading WHERE day <= $2::date),
   ${placedReadings(`${as}readings`, as, starts)},
-  ${as}fell AS MATERIALIZED (SELECT owner_id, day, last_value FROM (
+  ${as}fell AS MATERIALIZED (SELECT owner_id, day, last_value
+      FROM json_to_recordset($5::json) AS x(meter text, owner_id uuid, day date, last_value numeric)
+     WHERE meter = '${as}'),
+  ${as}drops AS (SELECT owner_id, day, last_value FROM (
       SELECT owner_id, day, value, fresh, reasoned,
              lag(value) OVER (PARTITION BY owner_id ORDER BY ${READING_ORDER}) AS last_value
         FROM ${as}readings) told
@@ -564,30 +583,47 @@ export function createDueAgainGateway(options: {
         const today = (await companyAccountHorizon(client, asked.company))
           .businessDate;
         const values: unknown[] = [];
-        const { steps, rows: union } = dueSteps(
-          storage,
-          binding,
-          rules,
-          asked,
-          values,
-        );
+        const {
+          steps,
+          rows: union,
+          drops,
+        } = dueSteps(storage, binding, rules, asked, values);
         const show = '$' + String(FIXED + values.length + 1);
         const until = '$' + String(FIXED + values.length + 2);
-        const { rows } = await withModuleRuntimeRole(client, async () =>
-          (await activeReportCompany(
-            client,
-            storage.entities,
-            view.tenantId,
-            view.environmentId,
-            asked.company,
-          ))
-            ? client.query<{
-                counts: Partial<Record<DueStatus, number>> | null;
-                found: Stored[] | null;
-              }>(
-                `WITH what AS (SELECT $1::uuid, $2::date, $3::uuid, $4::uuid[]),
+        const fixed = [
+          asked.company,
+          today,
+          asked.record?.id ?? null,
+          asked.subjects ?? null,
+        ];
+        // Both statements hold the same steps and values; a step the asked
+        // rows do not name is never run.
+        const given = `WITH what AS (SELECT $1::uuid, $2::date, $3::uuid, $4::uuid[], $5::json),
                  ${steps},
-                 all_due AS MATERIALIZED (${union}),
+                 all_due AS MATERIALIZED (${union})`;
+        const { rows } = await withModuleRuntimeRole(client, async () => {
+          if (
+            !(await activeReportCompany(
+              client,
+              storage.entities,
+              view.tenantId,
+              view.environmentId,
+              asked.company,
+            ))
+          )
+            return { rows: [] };
+          const { rows: fell } = drops
+            ? await client.query(
+                `${given} SELECT meter, owner_id, to_char(day, 'YYYY-MM-DD') AS day, last_value::text AS last_value FROM (${drops}) found LIMIT ${String(DROPS + 1)}`,
+                [...fixed, null, ...values],
+              )
+            : { rows: [] };
+          if (fell.length > DROPS) return { rows: ['narrow' as const] };
+          return client.query<{
+            counts: Partial<Record<DueStatus, number>> | null;
+            found: Stored[] | null;
+          }>(
+            `${given},
                  every_due AS (SELECT * FROM all_due WHERE ${until}::date IS NULL
                    OR status = 'overdue' OR due_on <= ${until}::date OR near_use),
                  shown AS (SELECT * FROM every_due WHERE status = ANY(${show}::text[])
@@ -608,20 +644,18 @@ export function createDueAgainGateway(options: {
                            ORDER BY array_position(ARRAY['overdue','soon','unknown','later'], status),
                              due_on NULLS LAST, left_use / NULLIF(every_use, 0) NULLS LAST, title, record_id)
                          FROM shown) AS found`,
-                [
-                  asked.company,
-                  today,
-                  asked.record?.id ?? null,
-                  asked.subjects ?? null,
-                  ...values,
-                  asked.show ?? ['overdue', 'soon', 'later', 'unknown'],
-                  asked.until ?? null,
-                ],
-              )
-            : { rows: [] },
-        );
+            [
+              ...fixed,
+              JSON.stringify(fell),
+              ...values,
+              asked.show ?? ['overdue', 'soon', 'later', 'unknown'],
+              asked.until ?? null,
+            ],
+          );
+        });
         const row = rows[0];
         if (!row) return { kind: 'unavailable' };
+        if (row === 'narrow') return { kind: 'narrow' };
         const counts = {
           overdue: 0,
           soon: 0,
