@@ -85,3 +85,11 @@ The join notes stand in reviews/BOOKING-EDGES-1.md on origin/claude/review-BOOKI
 
 ## Second integrator lane of 260 (from 11:50Z)
 The first lane went idle with ac019821d pushed and its last gates not written down (@@GATES@@, @@RUN@@, @@LATER259@@). You go on from that tip: (1) merge origin/packet/BATCH-259 a5ee243ea (record BUILT, two small test repairs); (2) join PART-FOR-JOB-1 (JOIN NOW above, with its three small repairs); (3) join whatever has a JOIN NOW line by then; TOTALS-SHOWN-1 may come into 260 too, it already contains ac019821d and its reader 187 stands above all: what joins after it goes above 187; (4) run the gates again on the final code and fill in the record. What the first lane may still push is only its record; merge it.
+
+## TOTALS-SHOWN-1 ce4839ec1: ACCEPT (round 2). JOIN NOW, fifth of 260 (right after PART-FOR-JOB-1); no longer for 261
+It already contains ac019821d. Join notes: end of reviews/TOTALS-SHOWN-1.md on origin/claude/review-TOTALS-SHOWN-1.
+- **Reader: do NOT keep 187.** Give `SHOWN_TOTAL_SURFACE_READER` the next number above the highest of ANY family on your tip, so that what comes later is not pushed above 187 for nothing. Its tests and controls that name 187 move with it. Every later piece still takes numbers above your tip's highest; `renumber-rungs.mjs` works one family at a time, so check each by hand.
+- Shard 270 is also claimed by PART-FOR-JOB-1 and SERVICE-DUE-1.
+- SERVICE-DUE-1 later, at `renderDeclaredList`: keep `totalled.*` AND its `dueListLink(context)`; the refusal asks `charged.refusal` first, then `totalled.missing`.
+- FREIGHT-COST-1 later: run a total over an item's cost again for a person without the cost right.
+- Measure once: a list of 25 jobs that are cost objects with a total (each row also reads stock facts, profit and loss and labour cost that the list does not use). If it is slow, read only what the list shows.
