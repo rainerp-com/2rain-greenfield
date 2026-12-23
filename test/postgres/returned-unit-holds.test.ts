@@ -1,4 +1,4 @@
-// postgres-suite: postgres-236 (estimate 170 s)
+// postgres-suite: postgres-275 (estimate 170 s)
 /**
  * GREEN-TAG-1 (review round 3) with BOOKING-EDGES-1's stored holds: the record
  * a step opens about a unit has that unit from then on. It needs no step of
@@ -16,7 +16,7 @@ import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic
 import { holds } from '../helpers/booking-edges-exchange.js';
 import { edgesRelease, op } from '../helpers/booking-edges-world.js';
 import { manager } from '../helpers/booking-slot-ui-world.js';
-import { composeSecondStop } from '../helpers/returned-unit-setup.js';
+import { composeSecondStop, LOOK } from '../helpers/returned-unit-setup.js';
 import { returnedUnitWorld } from '../helpers/returned-unit-world.js';
 
 let opened: ReturnType<typeof returnedUnitWorld> | undefined;
@@ -123,6 +123,42 @@ test('its own moves keep the hold, its own step brings the unit back, and archiv
   });
   assert.deepEqual(await two.has(), []);
   assert.equal(await two.byHand(), null);
+});
+
+test('a record that opens a further one passes the unit on although it is not finished, and one without any step on the unit has it until it is', async () => {
+  const one = await inCheck('H7');
+  const { w, name, unit } = one;
+  const { TYPES } = w;
+  const job = await one.toWorkshop();
+  assert.deepEqual(await w.warnings(TYPES.job, job, 'ask_for_a_second_look'), [
+    'The Second looks record it opens then has Fleet units Loader H7, and this record no longer has it.',
+  ]);
+  const look = (await w.move(TYPES.job, job, 'ask_for_a_second_look')).opened!
+    .recordId;
+  assert.equal(await w.state(TYPES.job, job), 'second_look');
+  assert.deepEqual(
+    await one.has(),
+    [look],
+    'the record that passed the unit on still has it',
+  );
+  // Its own moves are told to its hold, though none has a step on the unit.
+  await w.move(LOOK, look, 'look');
+  assert.match(
+    (await one.byHand()) ?? 'the unit was freed while a record has it',
+    new RegExp(`Second looks ${name} still holds it`, 'u'),
+  );
+  await w.move(LOOK, look, 'seen');
+  assert.deepEqual(await one.has(), []);
+  assert.equal(await one.byHand(), null);
+  assert.equal(await w.state(TYPES.unit, unit), 'available');
+  // The job goes on without it, and may take it again.
+  await w.move(TYPES.job, job, 'go_on');
+  await w.confirm(
+    TYPES.job,
+    'take_unit_in',
+    await w.review(TYPES.job, job, 'take_unit_in'),
+  );
+  assert.deepEqual(await one.has(), [job]);
 });
 
 test('a unit another job has when it comes back: said before the yes, named only to who may read it, free when all let go', async () => {

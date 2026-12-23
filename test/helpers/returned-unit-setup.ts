@@ -38,6 +38,8 @@ export const CHECK_TYPES = {
   check: 'custom_unit_checks',
 } as const;
 const { unit, rental, job } = TYPES;
+/** Only in the company with a second stage that cannot be booked. */
+export const LOOK = 'custom_second_looks';
 const { kind, check } = CHECK_TYPES;
 const UNIT_MOVE = {
   out: `${NS}:operation.${unit}_action_send_to_repair`,
@@ -500,7 +502,10 @@ export const composeSecondStop = (): ThreeInOne =>
           {
             kind: 'extendLifecycle',
             entity: entity(job),
-            states: [{ label: 'Given up', role: 'blocked' }],
+            states: [
+              { label: 'Given up', role: 'blocked' },
+              { label: 'Second look' },
+            ],
             transitions: [
               {
                 label: 'Open with a queued unit',
@@ -509,6 +514,13 @@ export const composeSecondStop = (): ThreeInOne =>
               },
               // Finished without a word on the unit.
               { label: 'Give up', from: 'Open', to: 'Given up' },
+              // Not finished, and still without the unit from then on.
+              {
+                label: 'Ask for a second look',
+                from: 'Open',
+                to: 'Second look',
+              },
+              { label: 'Go on', from: 'Second look', to: 'Open' },
             ],
           },
         ]),
@@ -531,6 +543,33 @@ export const composeSecondStop = (): ThreeInOne =>
           ),
         ]),
     },
+    {
+      name: 'A second look, whose record has no step on the unit at all',
+      draft: () =>
+        set([
+          recordType('Second looks', [
+            { label: 'Name', type: 'text', required: true },
+          ]),
+          link(entity(LOOK), 'Job', entity(job), false),
+          link(entity(LOOK), 'Fleet unit', entity(unit), false),
+          {
+            kind: 'declareLifecycle',
+            entity: entity(LOOK),
+            initial: 'New',
+            states: ['New', 'Looking', 'Seen'].map((label) => ({ label })),
+            transitions: [
+              { label: 'Look', from: 'New', to: 'Looking' },
+              { label: 'Seen', from: 'Looking', to: 'Seen' },
+            ],
+          },
+        ]),
+    },
+    opening({
+      from: job,
+      action: 'Ask for a second look',
+      opens: LOOK,
+      copies: { Name: 'Name', 'Fleet unit': 'Fleet unit' },
+    }),
     openedJob('Not usable', ['Open with a queued unit']),
     opening({
       from: check,

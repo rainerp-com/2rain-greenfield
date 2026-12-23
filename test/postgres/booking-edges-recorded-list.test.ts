@@ -1,4 +1,4 @@
-// postgres-suite: postgres-270 (estimate 240 s)
+// postgres-suite: postgres-275 (estimate 240 s)
 /** BOOKING-EDGES-1, review round 9: a recorded list that nobody was asked about
  * (`test/helpers/booking-edges-recorded.ts`). */
 import { company } from '../helpers/booking-edges-recorded.js';

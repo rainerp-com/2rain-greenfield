@@ -296,6 +296,28 @@ test('a stage the owner locked is not opened for editing, whichever is said firs
   );
 });
 
+test('only the change being saved is asked: a recorded one is applied as it was accepted', () => {
+  const both = [open(quotes, 'Offered'), approval].map((change) =>
+    CustomizationPatchSchema.parse(change),
+  );
+  const asked = (recorded: boolean) =>
+    applyCustomizationPatches(
+      quote,
+      both,
+      undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      recorded,
+    ).status;
+  assert.deepEqual(
+    [asked(false), asked(true)],
+    ['refused', 'applied'],
+    'a recorded change locks its company out of Customize',
+  );
+});
+
 test('taking the one away lets the other in; a document the customer only reads settles nothing', () => {
   const off = applied(quote, approval, { ...approval, required: false });
   assert.equal(said(off, open(quotes, 'Offered')), 'accepted');

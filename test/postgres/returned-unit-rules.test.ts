@@ -1,4 +1,4 @@
-// postgres-suite: postgres-232 (estimate 160 s)
+// postgres-suite: postgres-276 (estimate 160 s)
 /**
  * GREEN-TAG-1 on the configured company, without a browser: what a returned
  * unit's circle must never do. A unit bookable while its check is open, a
@@ -141,7 +141,17 @@ test('not usable opens one repair with what failed; the repair waits for its own
   const { TYPES, CHECK } = w;
   const check = (await w.press(rental, 'return', booking)).opened!;
   await w.answer(w.LINES, check, ['fail', 'pass', 'fail']);
+  // One stage only stops bookings, and “Not usable” has no step of its own:
+  // the repair it opens takes the unit over, which is said before the yes.
+  assert.deepEqual(await w.warnings(CHECK, check, 'not_usable'), [
+    'The Jobs record it opens then has Fleet units Loader E, and this record no longer has it.',
+  ]);
   const repair = (await w.move(CHECK, check, 'not_usable')).opened!.recordId;
+  assert.match(
+    (await refusal(w.move(TYPES.unit, unit, 'back_in_service')))?.message ?? '',
+    /^Loader E stays as it is: Jobs Rental E still holds it\./u,
+    'the check keeps the unit, or the repair does not have it',
+  );
   assert.equal(await w.state(CHECK, check), 'not_usable');
   assert.equal(await w.state(TYPES.job, repair), 'unit_in_repair');
   assert.equal(await w.state(TYPES.unit, unit), 'in_repair');

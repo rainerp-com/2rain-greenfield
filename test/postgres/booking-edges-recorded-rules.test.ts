@@ -1,4 +1,4 @@
-// postgres-suite: postgres-271 (estimate 260 s)
+// postgres-suite: postgres-272 (estimate 260 s)
 /** BOOKING-EDGES-1, review round 9: two recorded rules that wait for each other
  * (`test/helpers/booking-edges-recorded.ts`). */
 import { company } from '../helpers/booking-edges-recorded.js';

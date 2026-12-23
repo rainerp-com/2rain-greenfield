@@ -12,6 +12,7 @@ import {
   opensOf,
   type OpenedRecordDefinition,
 } from '../../canonical-model/src/opened-record.js';
+import { blockedStatesOf } from '../../canonical-model/src/record-hold.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import { isTenantId } from './apply/shared.js';
 import { stagesInWords } from './guard-move.js';
@@ -481,6 +482,22 @@ export function draftOpenedRecordRemoval(
   };
 }
 
+/** A type with a stage in which it cannot be booked. */
+const stopsBookings = (source: unknown, entityId: string): boolean =>
+  rows(source, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      targetOf(machine.entity) === entityId &&
+      blockedStatesOf(
+        rows(source, 'operations'),
+        entityId,
+        String(
+          (machine.stateField as Row | undefined)?.fieldId ??
+            String(machine.machineId).replace(':', ':derived_state_field.'),
+        ),
+      ).size > 0,
+  );
+
 const isExchange = (operation: Row): boolean =>
   (operation.booking as Row | undefined)?.operation === 'swap';
 
@@ -512,6 +529,16 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
             (op.booking as Row).slotId === (operation.booking as Row).slotId,
         )
       : undefined;
+  // What the record of a move has, the opened one takes over (record-holds.ts).
+  const taken = step.booked
+    ? []
+    : (opens.header ?? []).flatMap((pair) => {
+        const held = targetOf(
+          rows(source, 'relations').find((r) => r.relationId === pair.from)
+            ?.targetEntity,
+        );
+        return stopsBookings(source, held) ? [label(held)] : [];
+      });
   const lines = opens.lines;
   const from =
     lines &&
@@ -543,6 +570,10 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
           `Copied onto it: ${opens.header.map((pair) => partLabel(pair.from)).join(', ')}.`,
         ]
       : []),
+    ...taken.map(
+      (held) =>
+        `While that ${held} cannot be booked, the ${opened} record has it from then on instead of the ${label(step.record)}, until it is finished, cancelled or archived.`,
+    ),
     ...(lines
       ? [
           `It gets the lines of ${label(targetOf(from?.sourceEntity))} on ${holder}${chosen && answers ? ` whose ${chosen.label} is ${stagesInWords(answers)}` : ''}. Whoever may open the ${opened} record reads them there, also without a right to read where they come from.`,

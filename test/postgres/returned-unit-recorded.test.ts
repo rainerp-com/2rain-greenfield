@@ -1,4 +1,4 @@
-// postgres-suite: postgres-273 (estimate 150 s)
+// postgres-suite: postgres-272 (estimate 150 s)
 /**
  * GREEN-TAG-1 (review round 3, the GENERAL RULE): a company that recorded its
  * approvals and its locked stage with batch 259 goes on changing its
@@ -75,18 +75,6 @@ test(
         };
         const old = await openComposedApplicationRuntime(options);
         const first = await openCustomizeService(options);
-        const ask = async (service: Service) => {
-          await refused(
-            service,
-            'Agreed',
-            'Contracts is set to be never edited while it is “Agreed”, so it cannot also be opened for editing there: take one of the two away.',
-          );
-          await refused(
-            service,
-            'Offered',
-            'Contracts cannot have both editing while it is “Offered” and the approval of “Agree”: take one of the two away.',
-          );
-        };
         try {
           for (const [
             index,
@@ -98,7 +86,16 @@ test(
             else t.diagnostic('the shipped application changed: no roots');
           }
           await live(first.service, field('Remark'));
-          await ask(first.service);
+          await refused(
+            first.service,
+            'Agreed',
+            'Contracts is set to be never edited while it is “Agreed”, so it cannot also be opened for editing there: take one of the two away.',
+          );
+          await refused(
+            first.service,
+            'Offered',
+            'Contracts cannot have both editing while it is “Offered” and the approval of “Agree”: take one of the two away.',
+          );
         } finally {
           await first.close();
           await old.close();
@@ -122,8 +119,11 @@ test(
             (await second.service.activate(upgrade.upgradeId)).status,
             'activated',
           );
-          await live(second.service, field('Colour'));
-          await ask(second.service);
+          const saved = await second.service.draft(
+            field('Colour'),
+            'visualBuilder',
+          );
+          assert.equal(saved.status, 'drafted', JSON.stringify(saved));
         } finally {
           await second.close();
           await boot.close();
