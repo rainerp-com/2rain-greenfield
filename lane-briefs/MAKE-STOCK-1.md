@@ -12,3 +12,10 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(MAKE-STOCK-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration 0288 to 0289 only if needed; reader 201 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(MAKE-STOCK-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## Rulings on the design read (21:10Z)
+Migration numbers: take the next free number after the ones on your base, without a gap; the join renumbers. The design read is on claude/review-MAKE-STOCK-1: GO, with every numbered change there to be built, plus:
+- NO new right. Finish asks for BOTH existing rights: receive goods, and "Add cost to stock". Undo asks the same.
+- A closed list of cost sources: parts taken from stock for this order, supplier bills and freight lines that name it. NOT own staff's hours (the owner has not decided), never a finished unit sold on the same order.
+- Work in progress stays off the balance sheet (a new account = STOP and ask). What stands on the order and is not finished is SHOWN as a figure, not posted.
+- Parts put back or freight that arrives after the last finish: refused nowhere, never silent: the page names the amount that did not go into the finished stock, and it stays where today's booking puts it. The owner will be asked.
