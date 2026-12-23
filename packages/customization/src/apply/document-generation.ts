@@ -135,6 +135,8 @@ function buildGeneration(
     created: String(created.label),
   });
   if (beside) return beside;
+  const twice = probe ? billedOntoAnotherType(authored, patch) : null;
+  if (twice) return invalid(twice);
   const taken = (
     [
       ['Permission', 'permissions', 'permissionId', ids.permissionId],
@@ -174,7 +176,7 @@ function buildGeneration(
     // X5-DOCGEN-3b: a raise into a built-in record type (a purchase order)
     // is always confirmed by a person (design note §Walk, assistant).
     confirmation:
-      target.kind !== 'create' || builtInTarget
+      target.kind !== 'create' || builtInTarget || target.perLinked
         ? 'humanRequired'
         : (createOp.confirmation ?? 'none'),
     permission: ref('permissionReference', ids.permissionId),
@@ -243,6 +245,12 @@ function buildGeneration(
         }),
         ...(target.perLine && {
           perLine: { relationId: target.perLine.relation },
+        }),
+        ...(target.perLinked && {
+          perLinked: {
+            relationId: target.perLinked.link,
+            stateIds: target.perLinked.states,
+          },
         }),
         repeat: target.repeat,
       },
@@ -338,7 +346,9 @@ function buildGeneration(
     label: patch.label,
     description:
       target.kind === 'create'
-        ? `Create a ${String(created.label)} from this ${sourceLabel}.`
+        ? target.perLinked
+          ? `Create a ${String(created.label)} for each linked record of this ${sourceLabel} that has none yet.`
+          : `Create a ${String(created.label)} from this ${sourceLabel}.`
         : target.kind === 'bill'
           ? target.lines.kind === 'taken'
             ? `Bill what this ${sourceLabel} took from stock and has not billed yet, onto a draft ${String(created.label)}.`
@@ -427,6 +437,44 @@ function besideProblem(
     : null;
 }
 
+/**
+ * MANY-MAKERS-1: a line is billed whole once, whatever type of invoice it
+ * goes on, so its table is not given a second button onto another type. Asked
+ * of a change that is being saved; what is live stays, and the database
+ * refuses the second bill (0273).
+ */
+export function billedOntoAnotherType(
+  authored: Json,
+  patch: { readonly kind: string },
+): string | null {
+  const { target } = patch as DeclareDocumentGeneration;
+  if (
+    patch.kind !== 'declareDocumentGeneration' ||
+    target.kind !== 'bill' ||
+    target.lines.kind !== 'relation'
+  )
+    return null;
+  const { relation } = target.lines;
+  const other = (
+    (authored.documentGenerations ??
+      []) as unknown as DocumentGenerationDeclaration[]
+  ).find(
+    (g) =>
+      g.target.kind === 'bill' &&
+      g.target.lines.kind === 'relation' &&
+      g.target.lines.relationId === relation &&
+      g.target.documentEntityId !== target.document,
+  );
+  if (!other) return null;
+  const line = rows(authored, 'relations').find(
+    (r) => r.relationId === relation,
+  )?.sourceEntity as Json | undefined;
+  const label = rows(authored, 'entities').find(
+    (e) => e.entityId === line?.targetId,
+  )?.label;
+  return `${String(label ?? 'These lines')} are billed by ${other.label} already, onto another type of invoice, and a line is billed once. Choose lines of another table.`;
+}
+
 /** The invoice type a live bill of lines makes; clocked time is left out. */
 const madeBy = (target: DocumentGenerationDeclaration['target']) =>
   target.kind === 'bill' && target.lines.kind !== 'time'
@@ -438,7 +486,9 @@ const tableOf = ({
   target,
 }: DocumentGenerationDeclaration): string | undefined =>
   target.kind === 'create'
-    ? (target.lines?.fromRelationId ?? target.perLine?.relationId)
+    ? (target.lines?.fromRelationId ??
+      target.perLine?.relationId ??
+      target.perLinked?.relationId)
     : target.kind === 'bill' && target.lines.kind !== 'time'
       ? target.lines.relationId
       : undefined;

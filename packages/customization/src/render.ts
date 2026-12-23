@@ -92,6 +92,7 @@ import {
   canonicalize,
   CONTEXT_OPERAND_IDS,
   DOCGEN_PER_LINE_CAP,
+  DOCGEN_PER_LINKED_CAP,
   itemFlowsOf,
 } from '@north-star/canonical-model';
 import {
@@ -4446,7 +4447,7 @@ function documentGenerationSentence(
       twins
         .map(
           (g) =>
-            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”.`,
+            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”; a line stands on one of the two, never on both.`,
         )
         .join('') +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record. A person confirms each press, also when the assistant proposes it.'
@@ -4468,6 +4469,24 @@ function documentGenerationSentence(
       ? ` through “${linkLabel(target.backLinkRelationId)}”`
       : '';
   // X5-DOCGEN-3a (design note §Stored shape, §Cap): one record per line.
+  // MANY-MAKERS-1: one record per record that names this one.
+  if (target.perLinked) {
+    const { relationId, stateIds } = target.perLinked;
+    const linked = entity(
+      String(
+        (
+          to.relations?.find((r) => r.relationId === relationId)
+            ?.sourceEntity as Json | undefined
+        )?.targetId,
+      ),
+    );
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each ${linked} that names it through “${linkLabel(relationId)}”, is ${stateIds.map((one) => stateNames([one])).join(' or ')} and has none yet, linked back to that ${linked}` +
+      (copies.length ? `, copying ${and(copies)}` : '') +
+      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand. A ${linked} the person may not see is counted, never named, and gets none.` +
+      ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
+    );
+  }
   if (target.perLine)
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each line of ${lineTable(target.perLine.relationId)}, linked back to it` +

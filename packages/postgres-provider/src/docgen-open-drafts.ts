@@ -379,6 +379,126 @@ export async function draftWords(
 }
 
 /**
+ * MANY-MAKERS-1: the bill buttons of one record have a key each, so two of
+ * them pressed together would each find no draft and make one. This key is
+ * taken after a button's own, before it looks; a list takes it with its others
+ * (step-locks.ts).
+ */
+export const recordDraftKey = (
+  scope: readonly string[],
+  company: string,
+  entityId: string,
+  documentEntityId: string,
+  recordId: string,
+): string =>
+  `northstar.docgen.draft:${JSON.stringify([...scope, company, entityId, documentEntityId, recordId])}`;
+export const lockRecordDraft = (
+  client: PoolClient,
+  ...key: Parameters<typeof recordDraftKey>
+) =>
+  client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    recordDraftKey(...key),
+  ]);
+
+/** A whole line of a record that a bill of another type holds. */
+export interface OtherTypeClaim {
+  readonly recordId: string;
+  readonly line_id: string;
+  readonly line_revision: string;
+  /** The type of that bill; undefined when this application has it no more. */
+  readonly binding: OpenItemIssueBinding | undefined;
+  /** It is issued, or on a draft that is still there. */
+  readonly live: boolean;
+  /** That bill as a person knows it, and what it takes to be told. */
+  readonly name: string;
+  readonly reads: readonly string[];
+}
+
+/**
+ * MANY-MAKERS-1: the lines of this record and line table that a bill of
+ * another type holds whole. The database refuses to bill them again (0273);
+ * this says where they are, and which of those drafts are gone.
+ */
+export async function heldByOtherTypes(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  others: readonly OpenItemIssueBinding[],
+  scope: Scope,
+  view: SuppliedClaims['view'],
+  at: {
+    readonly company: string;
+    readonly entityId: string;
+    readonly relationId: string;
+    readonly documentEntityId: string;
+    readonly recordId: string;
+  },
+): Promise<readonly OtherTypeClaim[]> {
+  const { rows } = await client.query<{
+    record: string;
+    type: string;
+    line_id: string;
+    line_revision: string;
+    item_id: string;
+    issued: boolean;
+  }>(
+    `SELECT s.sources->0->>'recordId' AS record, s.supply_key::jsonb->>2 AS type, s.line_id::text,
+            s.line_revision::text, s.item_id::text, s.issued
+       FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
+      WHERE NOT s.released AND s.supply_key::jsonb->>3 = $4 AND s.supply_key::jsonb->>2 <> $5
+      ORDER BY s.issued DESC, s.line_id`,
+    [
+      DOCGEN_CAPABILITY,
+      at.company,
+      `${JSON.stringify([at.entityId, at.relationId]).slice(0, -1)},`,
+      at.recordId,
+      at.documentEntityId,
+    ],
+  );
+  const held: OtherTypeClaim[] = [];
+  for (const row of rows) {
+    const binding = others.find(({ item }) => item.entityId === row.type);
+    const now = binding
+      ? (
+          await suppliedLineStates(
+            client,
+            storage,
+            binding,
+            scope,
+            [row.line_id],
+            suppliedClaims(view, [row]),
+          )
+        ).get(row.line_id)
+      : undefined;
+    const number =
+      binding && row.issued
+        ? (
+            await recordNumbers(client, storage, [binding], scope, [
+              row.item_id,
+            ])
+          ).get(row.item_id)
+        : undefined;
+    held.push({
+      recordId: row.record,
+      line_id: row.line_id,
+      line_revision: row.line_revision,
+      binding,
+      // Never taken for gone on a guess.
+      live:
+        row.issued ||
+        !now ||
+        (now.documentDraft && !now.documentArchived && !now.archived),
+      name: !binding
+        ? 'a kind of bill this application no longer has'
+        : row.issued
+          ? (number ?? 'another bill')
+          : await draftWords(client, storage, binding, scope, row.item_id),
+      reads: binding ? draftReads(binding) : [],
+    });
+  }
+  return held;
+}
+
+/**
  * HOURS-TO-BILL-1: the open draft invoice another button of the same record
  * already filled, so a record billed by two buttons gets one invoice. Same
  * invoice type, customer, currency and company; the record is the fourth part

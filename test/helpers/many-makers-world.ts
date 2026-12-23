@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
@@ -214,49 +214,49 @@ async function arranged(
     return 'accepted';
   };
   /** Every live invoice with a line of this order, the hours' first: [stage, lines as [words, amount]]. */
-  const invoices = async (name: string) => {
+  const invoices = async (name: string, kind = 'invoice') => {
     const { rows } = await pool.query<{
       id: string;
       state: string;
       lines: [string, string][];
     }>(
       `SELECT i.record_id::text AS id,
-              split_part(i.${physicalNameFor('column', `${NS}derived_state_field.machine.custom_invoice`)},'custom_invoice_',2) AS state,
-              jsonb_agg(jsonb_build_array(l.${col('invoice_lines_item')}, l.${col('invoice_lines_amount')}::numeric(20,2)::text)
-                ORDER BY l.${col('invoice_lines_item')}) AS lines
-         FROM ${table('invoice')} i JOIN ${table('invoice_lines')} l
-           ON (l.tenant_id,l.environment_id,l.${link('invoice_lines_parent')})=(i.tenant_id,i.environment_id,i.record_id)
+              split_part(i.${physicalNameFor('column', `${NS}derived_state_field.machine.custom_${kind}`)},'custom_${kind}_',2) AS state,
+              jsonb_agg(jsonb_build_array(l.${col(`${kind}_lines_item`)}, l.${col(`${kind}_lines_amount`)}::numeric(20,2)::text)
+                ORDER BY l.${col(`${kind}_lines_item`)}) AS lines
+         FROM ${table(kind)} i JOIN ${table(`${kind}_lines`)} l
+           ON (l.tenant_id,l.environment_id,l.${link(`${kind}_lines_parent`)})=(i.tenant_id,i.environment_id,i.record_id)
         WHERE i.tenant_id=$1 AND i.archived_at IS NULL AND l.archived_at IS NULL
-          AND EXISTS (SELECT FROM ${table('invoice_lines')} o WHERE o.${link('invoice_lines_parent')}=i.record_id
-            AND o.archived_at IS NULL AND o.${col('invoice_lines_item')} LIKE $2)
-        GROUP BY 1,2 ORDER BY min(l.${col('invoice_lines_item')}) DESC, 1`,
+          AND EXISTS (SELECT FROM ${table(`${kind}_lines`)} o WHERE o.${link(`${kind}_lines_parent`)}=i.record_id
+            AND o.archived_at IS NULL AND o.${col(`${kind}_lines_item`)} LIKE $2)
+        GROUP BY 1,2 ORDER BY min(l.${col(`${kind}_lines_item`)}) DESC, 1`,
       [scope[0], `${name} %`],
     );
     return rows;
   };
-  const shown = async (name: string) =>
-    (await invoices(name)).map(({ state, lines }) => [state, ...lines]);
+  const shown = async (name: string, kind = 'invoice') =>
+    (await invoices(name, kind)).map(({ state, lines }) => [state, ...lines]);
   const today = (
     await pool.query<{ day: string }>(
       'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
       [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
     )
   ).rows[0]!.day;
-  const issue = async (id: string, total: string) => {
-    await invoke('custom_invoice_update', {
+  const issue = async (id: string, total: string, kind = 'invoice') => {
+    await invoke(`custom_${kind}_update`, {
       recordId: id,
-      expectedRevision: await revision('invoice', id),
-      patch: { [`${NS}field.custom_invoice_document_date`]: today },
+      expectedRevision: await revision(kind, id),
+      patch: { [`${NS}field.custom_${kind}_document_date`]: today },
     });
     const { rows } = await pool.query<{ id: string; revision: number }>(
-      `SELECT record_id::text AS id, revision::int FROM ${table('invoice_lines')}
-        WHERE tenant_id=$1 AND ${link('invoice_lines_parent')}=$2 AND archived_at IS NULL ORDER BY 1`,
+      `SELECT record_id::text AS id, revision::int FROM ${table(`${kind}_lines`)}
+        WHERE tenant_id=$1 AND ${link(`${kind}_lines_parent`)}=$2 AND archived_at IS NULL ORDER BY 1`,
       [scope[0], id],
     );
-    const operation = 'custom_invoice_action_issue';
+    const operation = `custom_${kind}_action_issue`;
     await invoke(operation, {
       recordId: id,
-      expectedRevision: await revision('invoice', id),
+      expectedRevision: await revision(kind, id),
       arguments: {
         total,
         postingDigest: (await previewPosting(pool, world, operation, id))
@@ -267,10 +267,10 @@ async function arranged(
       },
     });
   };
-  const voidInvoice = async (id: string) =>
-    invoke('custom_invoice_action_void', {
+  const voidInvoice = async (id: string, kind = 'invoice') =>
+    invoke(`custom_${kind}_action_void`, {
       recordId: id,
-      expectedRevision: await revision('invoice', id),
+      expectedRevision: await revision(kind, id),
       arguments: {},
     });
   /** What the books hold as revenue, in cents. */
@@ -325,7 +325,207 @@ async function arranged(
     for (const line of rows) await archive('supply_request_lines', line.id);
     await archive('supply_request', id);
   };
+  /** Takes a draft invoice away, its lines first, as its page asks. */
+  const dropInvoice = async (id: string) => {
+    const { rows } = await pool.query<{ id: string }>(
+      `SELECT record_id::text AS id FROM ${table('invoice_lines')}
+        WHERE tenant_id=$1 AND ${link('invoice_lines_parent')}=$2 AND archived_at IS NULL`,
+      [scope[0], id],
+    );
+    for (const line of rows) await archive('invoice_lines', line.id);
+    await archive('invoice', id);
+  };
+  /** The lines the database lists as billed whole twice, one per bill. */
+  const billedTwice = async () =>
+    trusted(async (client) =>
+      (
+        await client.query<{ record: string }>(
+          'SELECT record_id::text AS record FROM platform.open_item_billed_twice($1)',
+          [COMPANY],
+        )
+      ).rows.map(({ record }) => record),
+    );
+  const trusted = async <T>(run: (client: PoolClient) => Promise<T>) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+        scope.slice(0, 2),
+      );
+      await client.query('SET LOCAL ROLE north_star_runtime');
+      return await run(client);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  };
+  /** A second bill of this line on the other type, from before 0273. */
+  const pretendBilledAgain = (line: string) =>
+    pool.query(
+      `INSERT INTO platform.open_item_supplied_lines
+       SELECT (jsonb_populate_record(s, jsonb_build_object('line_id', gen_random_uuid(), 'item_id', gen_random_uuid(),
+         'supply_key', replace(s.supply_key, 'custom_invoice"', 'custom_final_invoice"')))).*
+         FROM platform.open_item_supplied_lines s WHERE s.sources->0->>'recordId'=$1`,
+      [line],
+    );
+  // MANY-MAKERS-1 (b): a project, its phases, and what a press on it does.
+  /** A phase of a project, approved unless `stay`; with one task to do. */
+  const phase = async (
+    name: string,
+    project: string,
+    stay = false,
+    tasks = true,
+  ) => {
+    const { recordId } = await world.create(
+      'custom_phase',
+      { name },
+      { project },
+    );
+    if (tasks)
+      await world.create(
+        'custom_phase_lines',
+        { line_number: '1', what: `${name} task` },
+        { parent: recordId },
+      );
+    if (!stay)
+      await invoke('custom_phase_action_approve', {
+        recordId,
+        expectedRevision: await revision('phase', recordId),
+      });
+    return recordId;
+  };
+  const project = async (name: string, phases: readonly string[] = []) => {
+    const { recordId } = await world.create('custom_project', {
+      name,
+      site: `${name} site`,
+    });
+    const ids: string[] = [];
+    for (const one of phases) ids.push(await phase(one, recordId));
+    return { id: recordId, phases: ids };
+  };
+  /** The live jobs of these phases: [name, site, project, tasks]. */
+  const jobs = async (phases: readonly string[]) =>
+    (
+      await pool.query<{
+        id: string;
+        name: string;
+        site: string | null;
+        project: string | null;
+        steps: number;
+      }>(
+        `SELECT j.record_id::text AS id, j.${col('job_name')} AS name, j.${col('job_site')} AS site,
+                j.${link('job_project')}::text AS project,
+                (SELECT count(*)::int FROM ${table('job_lines')} l WHERE l.${link('job_lines_parent')}=j.record_id) AS steps
+           FROM ${table('job')} j WHERE j.tenant_id=$1 AND j.archived_at IS NULL AND j.${link('job_phase')} = ANY($2::uuid[])
+          ORDER BY 2`,
+        [scope[0], phases],
+      )
+    ).rows;
+  const pressOn = async (
+    local: 'project' | 'phase',
+    recordId: string,
+    key: string = randomUUID(),
+    at?: number,
+  ) =>
+    invoke(
+      `custom_${local}_job_generate`,
+      { recordId, expectedRevision: at ?? (await revision(local, recordId)) },
+      { idempotencyKey: key },
+    );
+  const said = async (press: ReturnType<typeof pressOn>) =>
+    (await press).capabilityResult as {
+      readonly raised: readonly string[];
+      readonly notes: readonly string[];
+    };
+  /** What the Task's review shows before anybody confirms. */
+  const review = async (recordId: string, retryOf?: string) => {
+    const expectedRevision = await revision('project', recordId);
+    return runtime.entry.run(MANAGER, (view) =>
+      runtime.operationGateway.previewTaskStep(
+        view,
+        `${NS}operation.custom_project_job_generate`,
+        {
+          recordId,
+          expectedRevision,
+          company: COMPANY,
+          ...(retryOf !== undefined && { retryOf }),
+        },
+      ),
+    );
+  };
+  /** This record belongs to a second company from now on. */
+  const toAnotherCompany = async (local: string, id: string) => {
+    const other = randomUUID();
+    await invoke('legal_entity_create', {
+      recordId: other,
+      relations: {},
+      values: {
+        [`${NS}field.legal_entity_name`]: 'Second company',
+        [`${NS}field.legal_entity_code`]: other.slice(0, 6).toUpperCase(),
+        [`${NS}field.legal_entity_is_default`]: false,
+        [`${NS}field.legal_entity_status`]: `${NS}option.legal_entity_status_active`,
+      },
+    });
+    // The database keeps a link inside one company; the press does not rest on
+    // that alone, so it is let go for this one edit.
+    const session = await pool.connect();
+    try {
+      await session.query('SET session_replication_role = replica');
+      const moved = await session.query(
+        `UPDATE ${table(local)} SET legal_entity_id=$2 WHERE record_id=$1`,
+        [id, other],
+      );
+      assert.equal(moved.rowCount, 1);
+    } finally {
+      await session.query('RESET session_replication_role');
+      session.release();
+    }
+  };
+  /** Nobody holds this permission while `run` runs. */
+  const without = async (permission: string, run: () => Promise<void>) => {
+    const taken = await pool.query(
+      'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id=$1 AND revoked_at IS NULL',
+      [permission],
+    );
+    assert.ok(taken.rowCount, `nobody held ${permission}`);
+    try {
+      await run();
+    } finally {
+      await pool.query(
+        'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1',
+        [permission],
+      );
+    }
+  };
+  /** So many more phases like this one, written at once. */
+  const copyPhase = async (id: string, times: number) => {
+    const { rows } = await pool.query<{ name: string }>(
+      `SELECT quote_ident(attname) AS name FROM pg_attribute
+        WHERE attrelid='${table('phase')}'::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+    );
+    const names = rows.map(({ name }) => name);
+    await pool.query(
+      `INSERT INTO ${table('phase')} (${names.join(',')})
+       SELECT ${names.map((name) => (name === 'record_id' ? 'gen_random_uuid()' : name === col('phase_name') ? "'N ' || lpad((n + 1)::text, 2, '0')" : name)).join(',')}
+         FROM ${table('phase')} p, generate_series(1, $2::int) n WHERE p.record_id=$1`,
+      [id, times],
+    );
+  };
   return {
+    toAnotherCompany,
+    without,
+    copyPhase,
+    phase,
+    project,
+    jobs,
+    pressOn,
+    said,
+    review,
+    dropInvoice,
+    billedTwice,
+    pretendBilledAgain,
+    trusted,
     dropRequest,
     runtime,
     pool,

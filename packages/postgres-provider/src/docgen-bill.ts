@@ -54,6 +54,8 @@ import {
   creditTypesOf,
   draftedElsewhere,
   draftReads,
+  heldByOtherTypes,
+  lockRecordDraft,
   draftWords,
   invoiceTypesOf,
   openDraftsOf,
@@ -602,10 +604,7 @@ export async function executeBill(
     r.view,
     ctx.queryGateway,
     company,
-    [
-      ...toldBillLines,
-      ...(taken ? [...otherTypes, ...creditTypes].flatMap(draftReads) : []),
-    ],
+    [...toldBillLines, ...[...otherTypes, ...creditTypes].flatMap(draftReads)],
   );
   const partyTypeOf = storage.entities.find(
     (e) =>
@@ -661,6 +660,15 @@ export async function executeBill(
             sourceId,
           ]),
         ],
+      );
+      // MANY-MAKERS-1: and the key of the draft its buttons share.
+      await lockRecordDraft(
+        client,
+        scope,
+        company,
+        generation.sourceEntityId,
+        bill.documentEntityId,
+        sourceId,
       );
       // 2. The source and its live lines as stored (no lock yet).
       const read = await withModuleRuntimeRole(client, async () => {
@@ -783,6 +791,28 @@ export async function executeBill(
             suppliedClaims(r.view, supplied),
           )
         : new Map<string, never>();
+      // MANY-MAKERS-1: a line billed whole stands on one bill, of any type.
+      const onOtherTypes = taken
+        ? []
+        : await heldByOtherTypes(
+            client,
+            storage,
+            otherTypes,
+            tenantScope,
+            r.view,
+            {
+              company,
+              entityId: generation.sourceEntityId,
+              relationId: bill.lines.relationId,
+              documentEntityId: bill.documentEntityId,
+              recordId: sourceId,
+            },
+          );
+      const heldElsewhere = new Map(
+        onOtherTypes.flatMap((one) =>
+          one.live ? [[one.recordId, one] as const] : [],
+        ),
+      );
       /** Claims of a removed line or draft of another type: free again. */
       const stranded: string[] = [];
       const liveLines = new Map(read.lines.map((l) => [l.record_id, l]));
@@ -1325,7 +1355,18 @@ export async function executeBill(
       }[] = [];
       if (!taken)
         for (const line of read.lines) {
-          if (!covered.has(line.record_id)) pending.push({ line });
+          const other = heldElsewhere.get(line.record_id);
+          if (other)
+            notes.push(
+              ofTaken(
+                covered.has(line.record_id)
+                  ? `${nameOf(line)} is billed twice: here and on ${other.name}. Void or remove one of them.`
+                  : `${nameOf(line)} is already billed on ${other.name}, so it is not billed here.`,
+                'A line of this record is already billed on another bill.',
+                [...told, ...other.reads],
+              ),
+            );
+          else if (!covered.has(line.record_id)) pending.push({ line });
         }
       else {
         for (const unit of takenUnits) {
@@ -1601,6 +1642,11 @@ export async function executeBill(
           ),
         );
       }
+      // A draft of another type that was removed holds its lines no longer.
+      if (!refusals.length)
+        withdraw.push(
+          ...onOtherTypes.flatMap((one) => (one.live ? [] : [one.line_id])),
+        );
       const waiting: string[] = [];
       const blocked = refusals.length > 0;
       for (const row of stale.values())
@@ -1748,6 +1794,14 @@ export async function executeBill(
           (id) =>
             withdraw.includes(id) && elsewhere.get(id)?.binding === binding,
         );
+        gone.push(
+          ...onOtherTypes
+            .filter(
+              (one) =>
+                one.binding === binding && withdraw.includes(one.line_id),
+            )
+            .map((one) => one.line_id),
+        );
         if (gone.length) {
           const { wordsDropped } = await writeSuppliedDraft(client, {
             storage,
@@ -1758,7 +1812,7 @@ export async function executeBill(
             currency: currency ?? '',
             lines: [],
             withdraw: gone,
-            claims: suppliedClaims(r.view, supplied),
+            claims: suppliedClaims(r.view, [...supplied, ...onOtherTypes]),
           });
           notes.push(
             ...droppedWordsNotes(wordsDropped, binding.item.lines!.entityId),

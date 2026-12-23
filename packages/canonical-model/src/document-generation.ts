@@ -1143,6 +1143,12 @@ function operationProblem(
   // confirms it; a compiled package cannot declare it with confirmation none.
   if (decl.target.kind !== 'create' && op.confirmation !== 'humanRequired')
     return `${decl.label} bills money; a person must confirm each press.`;
+  if (
+    decl.target.kind === 'create' &&
+    decl.target.perLinked &&
+    op.confirmation !== 'humanRequired'
+  )
+    return `${decl.label} makes many records at once; a person must confirm each press.`;
   const twin = documentGenerationsOf(def).filter(
     (g) => g.operationId === decl.operationId,
   );

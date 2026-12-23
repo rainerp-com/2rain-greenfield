@@ -105,10 +105,11 @@ const hoursTable = () => [
   },
 ];
 
-const bill = (
+export const bill = (
   label: string,
   table: string,
   words: string,
+  kind = 'invoice',
 ): Record<string, unknown> => ({
   kind: 'declareDocumentGeneration',
   schemaVersion: 'v6',
@@ -116,7 +117,7 @@ const bill = (
   source: b.order,
   target: {
     kind: 'bill',
-    document: b.invoice,
+    document: `${NS}entity.custom_${kind}`,
     counterparty: b.orderClient,
     currency: { fieldId: f('work_order_currency') },
     lines: {
@@ -126,7 +127,7 @@ const bill = (
       copy: [
         {
           from: f(`work_order_${table}_${words}`),
-          to: f('invoice_lines_item'),
+          to: f(`${kind}_lines_item`),
         },
       ],
     },
@@ -189,10 +190,153 @@ export const raiseRequest = (
   },
 });
 
+/** A second type of invoice, the first one's design under another name. */
+const finalInvoice = () =>
+  JSON.parse(
+    JSON.stringify(
+      docgenBillTypes().patches.filter(
+        (patch) =>
+          (patch as { entity?: string }).entity === b.invoice ||
+          (patch as { label?: string }).label === 'Invoice',
+      ),
+    )
+      .replaceAll('custom_invoice', 'custom_final_invoice')
+      .replaceAll('"Invoice"', '"Final invoice"')
+      .replaceAll('"FN"', '"FF"'),
+  ) as Record<string, unknown>[];
+
+export const LINKED = {
+  project: `${NS}entity.custom_project`,
+  phase: `${NS}entity.custom_phase`,
+  phaseProject: `${NS}relation.custom_phase_project`,
+  job: `${NS}entity.custom_job`,
+  jobPhase: `${NS}relation.custom_job_phase`,
+  jobProject: `${NS}relation.custom_job_project`,
+  approved: `${NS}state.custom_phase_approved`,
+  operation: `${NS}operation.custom_project_job_generate`,
+} as const;
+/** A project, its phases with tasks, and the job made for a phase. */
+export const linkedTypes = () => [
+  {
+    kind: 'addRecordType',
+    label: 'Project',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Site', type: 'text' },
+    ],
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Phase',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Scope', type: 'text' },
+    ],
+  },
+  {
+    kind: 'addLink',
+    entity: LINKED.phase,
+    label: 'Project',
+    target: LINKED.project,
+    required: false,
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: LINKED.phase,
+    initial: 'Planned',
+    states: [{ label: 'Planned' }, { label: 'Approved' }, { label: 'Dropped' }],
+    transitions: [
+      { label: 'Approve', from: 'Planned', to: 'Approved' },
+      { label: 'Drop', from: 'Approved', to: 'Dropped' },
+    ],
+  },
+  {
+    kind: 'addLineTable',
+    entity: LINKED.phase,
+    label: 'Tasks',
+    fields: [{ label: 'What', type: 'text' }],
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Job',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Site', type: 'text' },
+    ],
+  },
+  {
+    kind: 'addLink',
+    entity: LINKED.job,
+    label: 'Phase',
+    target: LINKED.phase,
+    required: false,
+  },
+  {
+    kind: 'addLink',
+    entity: LINKED.job,
+    label: 'Project',
+    target: LINKED.project,
+    required: false,
+  },
+  {
+    kind: 'addLineTable',
+    entity: LINKED.job,
+    label: 'Steps',
+    fields: [{ label: 'What', type: 'text' }],
+  },
+];
+/** "Make jobs" on a project: one for each approved phase that has none. */
+export const makeJobs = (
+  target: Record<string, unknown> = {},
+  more: Record<string, unknown> = {},
+): Record<string, unknown> => ({
+  kind: 'declareDocumentGeneration',
+  schemaVersion: 'v6',
+  label: 'Make jobs',
+  source: LINKED.project,
+  target: {
+    kind: 'create',
+    entity: LINKED.job,
+    backLink: LINKED.jobPhase,
+    header: [
+      { from: f('phase_name'), to: f('job_name') },
+      { from: f('project_site'), to: f('job_site') },
+      { from: LINKED.phaseProject, to: LINKED.jobProject },
+    ],
+    perLinked: { link: LINKED.phaseProject, states: [LINKED.approved] },
+    repeat: 'once',
+    ...target,
+  },
+  ...more,
+});
+/** The button on a phase itself, which copies its tasks. */
+export const makeJob = (): Record<string, unknown> => ({
+  kind: 'declareDocumentGeneration',
+  schemaVersion: 'v6',
+  label: 'Make job',
+  source: LINKED.phase,
+  target: {
+    kind: 'create',
+    entity: LINKED.job,
+    backLink: LINKED.jobPhase,
+    header: [{ from: f('phase_name'), to: f('job_name') }],
+    lines: {
+      from: `${NS}relation.custom_phase_lines_parent`,
+      to: `${NS}relation.custom_job_lines_parent`,
+      map: [{ from: f('phase_lines_what'), to: f('job_lines_what') }],
+    },
+    repeat: 'once',
+  },
+});
+
 /** The IDs in the order the buttons are added: the second carries its table. */
 export const PRESS = {
   hours: 'custom_work_order_invoice_generate',
   costs: COSTS.press,
+  finalHours: 'custom_work_order_final_invoice_generate',
   requestHours: 'custom_work_order_supply_request_generate',
   requestCosts:
     'custom_work_order_supply_request_from_work_order_costs_generate',
@@ -204,18 +348,21 @@ export const manyMakersDesign = (): Record<string, unknown>[] => [
     kind: 'changeSet',
     patches: [
       ...docgenBillTypes().patches,
-      {
+      ...finalInvoice(),
+      ...[b.invoice, `${NS}entity.custom_final_invoice`].map((entity) => ({
         kind: 'declareOpenItemPosting',
-        entity: b.invoice,
+        entity,
         defaultRoleId: 'northstar.ledger:role.revenue',
         allowedRoleIds: ['northstar.ledger:role.revenue'],
-      },
+      })),
     ],
   },
   { kind: 'changeSet', patches: [...hoursTable(), costsTable()] },
   { kind: 'changeSet', patches: requestTypes() },
   bill('Bill hours', 'hours', 'work'),
   bill('Bill costs', 'costs', 'what'),
+  // A design from before a line's second button was refused.
+  bill('Bill hours at the end', 'hours', 'work', 'final_invoice'),
   raiseRequest('Request help', 'hours', 'work'),
   raiseRequest('Request goods', 'costs', 'what'),
 ];

@@ -123,6 +123,102 @@ test(
         },
       );
 
+      await t.test(
+        'one line never stands on two types of invoice, and a removed draft frees it',
+        async () => {
+          const before = BigInt(await w.revenue());
+          const order = await w.order('J', HOURS, COSTS);
+          await w.pressed('hours', order.id);
+          assert.match(
+            await w.refusal(w.pressed('finalHours', order.id)),
+            /J work 1 on J is already billed on the draft invoice of CAD 270\.00 \(it has no number yet\), so it is not billed here\. Nothing new to bill on J\./u,
+          );
+          const [draft] = await w.invoices('J');
+          await w.issue(draft!.id, '270.00');
+          assert.match(
+            await w.refusal(w.pressed('finalHours', order.id)),
+            /J work 1 on J is already billed on FN-\d+, so it is not billed here\./u,
+          );
+          assert.deepEqual(await w.shown('J', 'final_invoice'), []);
+          await w.voidInvoice(draft!.id);
+          await w.pressed('finalHours', order.id);
+          const [last] = await w.invoices('J', 'final_invoice');
+          assert.deepEqual(last!.lines, [['J work 1', '270.00']]);
+          await w.issue(last!.id, '270.00', 'final_invoice');
+          assert.match(
+            await w.refusal(w.pressed('hours', order.id)),
+            /already billed on FF-\d+/u,
+          );
+          assert.equal(BigInt(await w.revenue()) - before, 27000n);
+
+          // A draft a person threw away holds nothing.
+          const other = await w.order('K', HOURS, []);
+          await w.pressed('hours', other.id);
+          await w.dropInvoice((await w.invoices('K'))[0]!.id);
+          await w.pressed('finalHours', other.id);
+          assert.deepEqual(await w.shown('K', 'final_invoice'), [
+            ['draft', ['K work 1', '270.00']],
+          ]);
+          assert.deepEqual(await w.shown('K'), []);
+        },
+      );
+
+      await t.test(
+        'both types at once: the database lets one of them have the line',
+        async () => {
+          for (const name of ['L', 'M', 'N']) {
+            const order = await w.order(name, HOURS, []);
+            const at = await w.revision('work_order', order.id);
+            await Promise.allSettled(
+              (['hours', 'finalHours'] as const).map((button) =>
+                w.pressed(button, order.id, randomUUID(), at),
+              ),
+            );
+            const lines = [
+              ...(await w.invoices(name)),
+              ...(await w.invoices(name, 'final_invoice')),
+            ].flatMap((i) => i.lines);
+            assert.deepEqual(lines, [[`${name} work 1`, '270.00']]);
+          }
+          assert.deepEqual(await w.billedTwice(), []);
+        },
+      );
+
+      await t.test(
+        'a line that stood twice before stays, is listed, and is named',
+        async () => {
+          const order = await w.order('O', HOURS, []);
+          await w.pressed('hours', order.id);
+          const [draft] = await w.invoices('O');
+          await w.issue(draft!.id, '270.00');
+          await w.pretendBilledAgain(order.hours[0]!);
+          assert.deepEqual(await w.billedTwice(), [
+            order.hours[0]!,
+            order.hours[0]!,
+          ]);
+          assert.match(
+            await w.refusal(w.pressed('hours', order.id)),
+            /O work 1 on O is billed twice: here and on .*\. Void or remove one of them\./u,
+          );
+          assert.deepEqual(await w.shown('O'), [
+            ['open', ['O work 1', '270.00']],
+          ]);
+        },
+      );
+
+      await t.test('two buttons pressed together share one draft', async () => {
+        for (const name of ['P', 'Q', 'R']) {
+          const order = await w.order(name, HOURS, COSTS);
+          const at = await w.revision('work_order', order.id);
+          await Promise.all(
+            (['hours', 'costs'] as const).map((button) =>
+              w.pressed(button, order.id, randomUUID(), at),
+            ),
+          );
+          assert.deepEqual(await w.shown(name), [['draft', ...all(name)]]);
+        }
+      });
+
       await t.test('a request from each table, each once', async () => {
         const order = await w.order('F', HOURS, COSTS);
         const lines = async () =>

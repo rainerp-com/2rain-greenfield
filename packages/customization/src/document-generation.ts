@@ -232,6 +232,14 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
        * the header map may then copy the line's fields and links.
        */
       perLine: z.strictObject({ relation: id }).optional(),
+      /**
+       * MANY-MAKERS-1: one record per record that names this one by `link`,
+       * is in one of `states` and has none yet; the header map may then copy
+       * the linked record's fields and links, and `backLink` names it.
+       */
+      perLinked: z
+        .strictObject({ link: id, states: z.array(id).min(1).max(12) })
+        .optional(),
       repeat: z.enum(['once', 'eachPress']).default('once'),
       /** SUPPLIER-CREDIT-1: a date and time of the new record that is the
        * moment the button is pressed. */
@@ -297,12 +305,14 @@ const local = (entityId: string) =>
     .join('.')
     .replace(/^custom_/u, '');
 
-/** The line table a button reads line by line; undefined when it reads none. */
+/** The line table, or the linked records, a button reads one by one, if any. */
 export function generationLineTable(
   target: DeclareDocumentGeneration['target'],
 ): string | undefined {
   if (target.kind === 'create')
-    return target.lines?.from ?? target.perLine?.relation;
+    return (
+      target.lines?.from ?? target.perLine?.relation ?? target.perLinked?.link
+    );
   return target.kind === 'bill' && target.lines.kind !== 'time'
     ? target.lines.relation
     : undefined;
