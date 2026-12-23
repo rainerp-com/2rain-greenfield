@@ -2,6 +2,7 @@ import type {
   ReportCurrencyBinding,
   VersionedNormalizedApplicationPackage,
 } from './schemas.js';
+import { SHARE_TEXT_LENGTH } from './bill-share.js';
 import { createHash } from 'node:crypto';
 
 import type {
@@ -158,6 +159,9 @@ export const DOCGEN_TIME_SURFACE_READER = 150;
  * refuses it, so no line is drafted without the words its owner chose.
  */
 export const DOCGEN_WORDS_SURFACE_READER = 184;
+/** EVERY-LINKED-1: a lower runtime would bill a line whole that is billed in
+ * shares. */
+export const DOCGEN_SHARE_SURFACE_READER = 198;
 /**
  * RETURN-CREDIT-1: surface manifest reader rung of a release declaring a
  * `credit` generation; a runtime that cannot parse it refuses it.
@@ -1295,6 +1299,32 @@ function billProblem(
     if (typeof amount === 'string') return amount;
     if ('scale' in amount.fieldType && amount.fieldType.scale > 2)
       return `${amount.label} keeps more than 2 decimals; invoices hold cents.`;
+    if (bill.lines.share) {
+      const { share, lock, copy } = bill.lines;
+      if (lock)
+        return `${lines.label} is billed in shares, so its lines stay open to edit while they are billed.`;
+      if ((copy ?? []).some((m) => priceOperands.has(m.to)))
+        return `${document.label} works out its own amounts, so a share of a line cannot be billed on it.`;
+      const percent = fieldOn(lines.entityId, share.percentFieldId);
+      if (
+        !percent ||
+        percent.fieldType.kind !== 'exactDecimalFieldType' ||
+        percent.fieldType.scale > 4 ||
+        lineAmountCurrency(def, percent) ||
+        percent.fieldId === amount.fieldId
+      )
+        return `Choose a number of ${lines.label} with at most 4 decimals for the percent to bill up to.`;
+      if (share.depositFieldId !== undefined) {
+        const deposit = amountIn(share.depositFieldId);
+        if (typeof deposit === 'string') return deposit;
+        if (
+          !deposit ||
+          deposit.fieldId === amount.fieldId ||
+          ('scale' in deposit.fieldType && deposit.fieldType.scale > 2)
+        )
+          return `Choose another amount of ${lines.label}, in cents, for the agreed deposit.`;
+      }
+    }
   } else {
     const taken = takenProblem(def, bill.lines, source, lines);
     if (taken) return taken;
@@ -1458,6 +1488,22 @@ function billProblem(
     });
     if (problem) return problem;
     seen.add(says.toFieldId);
+  }
+  // EVERY-LINKED-1: the text that says which share the bill line charges.
+  if (bill.lines.kind === 'relation' && bill.lines.share) {
+    const into = fieldOn(docLineEntity, bill.lines.share.describeFieldId);
+    if (into?.fieldType.kind !== 'textFieldType')
+      return `Choose a text field of ${docLineLabel} to say which share is billed.`;
+    if (
+      seen.has(into.fieldId) ||
+      written.has(into.fieldId) ||
+      calculated.has(into.fieldId) ||
+      totals.has(into.fieldId)
+    )
+      return `${into.label} is filled another way on the invoice; choose another text field.`;
+    if ((into.fieldType.maximumLength ?? 0) < SHARE_TEXT_LENGTH)
+      return `${into.label} holds fewer than ${String(SHARE_TEXT_LENGTH)} characters, too few to say which share is billed.`;
+    seen.add(into.fieldId);
   }
   // BILL-TAKEN-1: the text that says what was taken, on which slip.
   if (bill.lines.kind === 'taken' && bill.lines.describeFieldId !== undefined) {
@@ -2020,6 +2066,7 @@ export function billDeclarationDigest(
         earned: bill.earned,
         copy: lines.copy ?? [],
         ...(lines.kind === 'relation' && lines.words && { words: lines.words }),
+        ...(lines.kind === 'relation' && lines.share && { share: lines.share }),
       }),
     )
     .digest('hex');

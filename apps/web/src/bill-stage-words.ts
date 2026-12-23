@@ -1,4 +1,10 @@
 import {
+  billedSoFar,
+  shareMoney,
+} from '../../../packages/canonical-model/src/bill-share.js';
+import type { LineShares } from '../../../packages/postgres-provider/src/billed-shares-read.js';
+import { escapeHtml } from './html.js';
+import {
   BY_HAND,
   billButtonsOf,
   billStop,
@@ -25,6 +31,13 @@ export interface UnbilledLinesGateway {
     button: DocumentGenerationDeclaration,
     recordId: string,
   ): Promise<UnbilledLines>;
+  /** EVERY-LINKED-1: per line billed in shares; null when it may not be told. */
+  shares?(
+    view: RequestRuntimeView,
+    company: string,
+    button: DocumentGenerationDeclaration,
+    recordId: string,
+  ): Promise<readonly LineShares[] | null>;
   drafts(
     view: RequestRuntimeView,
     company: string,
@@ -402,4 +415,42 @@ export function stoppedSources(
         : []),
     ].join(' ') || undefined
   );
+}
+
+/**
+ * EVERY-LINKED-1: "billed so far" on the page of a record whose lines a button
+ * bills in shares; empty for every other record.
+ */
+export async function billedSharesPanel(
+  view: RequestRuntimeView,
+  gateway: UnbilledLinesGateway | undefined,
+  record: Pick<SemanticRecordDto, 'entityId' | 'recordId'>,
+  company: string,
+): Promise<string> {
+  const buttons = billButtonsOf(view, record.entityId).filter(
+    ({ target }) =>
+      target.kind === 'bill' &&
+      target.lines.kind === 'relation' &&
+      target.lines.share !== undefined,
+  );
+  const panels: string[] = [];
+  for (const button of buttons) {
+    const lines = await gateway
+      ?.shares?.(view, company, button, record.recordId)
+      .catch(() => null);
+    const body = !lines
+      ? '<p>Not shown to you.</p>'
+      : lines.length
+        ? `<ul>${lines
+            .map(
+              (line) =>
+                `<li><strong>${escapeHtml(line.name)}</strong>, agreed ${escapeHtml(`${line.currency ? `${line.currency} ` : ''}${shareMoney(line.agreedMinor)}`)}. ${escapeHtml(billedSoFar(line.currency, line.agreedMinor, line.issued, line.depositMinor, line.drafted))}</li>`,
+            )
+            .join('')}</ul>`
+        : '<p>There is no line yet.</p>';
+    panels.push(
+      `<section class="panel" aria-label="Billed so far"><h2>Billed so far by ${escapeHtml(button.label)}</h2>${body}</section>`,
+    );
+  }
+  return panels.join('');
 }

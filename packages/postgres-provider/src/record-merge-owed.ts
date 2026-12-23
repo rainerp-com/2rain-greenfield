@@ -6,6 +6,7 @@ import {
 import {
   documentGenerationsOf,
   type DocumentGenerationTakenLines,
+  DOCGEN_CAPABILITY,
 } from '../../canonical-model/src/document-generation.js';
 import type { LineStockBinding } from '../../canonical-model/src/line-stock.js';
 import { HELD_MONEY_ROLE } from '../../canonical-model/src/open-item.js';
@@ -294,6 +295,41 @@ function unbilledLines(
     if (!relation || !line || !amount) return ['true'];
     const gate = gateOf(release, entity, alias, bind, generation);
     const direction = directionOf(release, target.documentEntityId);
+    // EVERY-LINKED-1: a line billed in shares is open until they add up to it.
+    if (lines.share)
+      return [
+        '(' +
+          gate +
+          'EXISTS (SELECT FROM ' +
+          tableOf(line) +
+          ' b WHERE b.' +
+          quoted(relation.relationColumn.physicalName) +
+          '=' +
+          idOf(entity, alias) +
+          ' AND ' +
+          live(line, 'b') +
+          ' AND coalesce(round(b.' +
+          quoted(amount) +
+          ' * 100), 0) <> coalesce((SELECT sum(s.share_minor) FROM platform.open_item_supplied_by_key_prefix(' +
+          bind(DOCGEN_CAPABILITY) +
+          ', ' +
+          alias +
+          '.' +
+          quoted(entity.legalEntity!.column) +
+          ', ' +
+          bind(
+            JSON.stringify([
+              generation.sourceEntityId,
+              lines.relationId,
+              target.documentEntityId,
+            ]).slice(0, -1) + ',"',
+          ) +
+          ' || ' +
+          idOf(entity, alias) +
+          "::text || '\",') s WHERE NOT s.released AND s.issued AND s.sources#>>'{0,recordId}' = " +
+          idOf(line, 'b') +
+          '::text), 0)))',
+      ];
     return [
       '(' +
         gate +

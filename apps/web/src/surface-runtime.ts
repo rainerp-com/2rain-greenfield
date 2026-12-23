@@ -14,6 +14,7 @@ import {
 } from './due-again.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
+  billedSharesPanel,
   moveBillStopWarning,
   stoppedSources,
   type UnbilledLinesGateway,
@@ -2661,6 +2662,12 @@ async function renderSurfaceRuntimeWithDataInContext(
                     selection.selected.surfaceId,
                     selection.surfaces,
                     url.searchParams.get('openBalances'),
+                  )) +
+                  (await billedSharesPanel(
+                    view,
+                    gateways.unbilledLines,
+                    data.records[0],
+                    company,
                   )) +
                   (await heldMoneyDetails(
                     view,

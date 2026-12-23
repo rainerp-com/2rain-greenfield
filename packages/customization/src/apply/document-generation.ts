@@ -514,6 +514,15 @@ function billDeclaration(
       amountFieldId: bill.lines.amount,
       ...extras,
       ...wordsDeclaration(bill.lines.words),
+      ...(bill.lines.share && {
+        share: {
+          percentFieldId: bill.lines.share.percent,
+          ...(bill.lines.share.deposit && {
+            depositFieldId: bill.lines.share.deposit,
+          }),
+          describeFieldId: bill.lines.share.describe,
+        },
+      }),
       ...(bill.lines.lock && { lock: bill.lines.lock }),
     };
   return {

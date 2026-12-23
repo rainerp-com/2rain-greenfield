@@ -17,6 +17,8 @@ import {
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 
+import { SHARE_TEXT_LENGTH } from '../../canonical-model/src/bill-share.js';
+
 import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
 import { billStagesSentence, chosenStages } from './bill-stage-words.js';
@@ -812,6 +814,12 @@ export interface LineBillingTarget {
   readonly description: string;
   /** BILL-TAKEN-1: `amount` is the price of one unit, billed for what the
    * lines took from stock; `describe` is the bill line's text field. */
+  /** EVERY-LINKED-1: billed in shares, up to the percent typed on a line. */
+  readonly share?: {
+    readonly percent: string;
+    readonly deposit?: string;
+    readonly describe: string;
+  };
   readonly taken?: {
     readonly describe?: string;
     /** The line's other amounts: one of them is its total, compared with. */
@@ -861,7 +869,8 @@ export function lineBillingMember(
             relation: t.lines,
             amount: t.amount,
             ...(t.copy && { copy: t.copy }),
-            ...(words && { words }),
+            ...(words && !t.share && { words }),
+            ...(t.share && { share: t.share }),
           },
       earned: { kind: t.taken ? 'taken' : 'pressDay' },
     },
@@ -926,6 +935,16 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
           (f.fieldType as Row | undefined)?.kind === 'textFieldType',
       )
       .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId;
+    // EVERY-LINKED-1: the first one long enough to say which share is billed.
+    const says = fields
+      .filter(
+        (f) =>
+          targetOf(f.entity) === invoice.lines!.entityId &&
+          (f.fieldType as Row | undefined)?.kind === 'textFieldType' &&
+          Number((f.fieldType as Row).maximumLength) >= SHARE_TEXT_LENGTH,
+      )
+      .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId as
+      string | undefined;
     for (const table of tables) {
       const parent = links.find(
         (r) =>
@@ -1068,6 +1087,33 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             ) === null
           )
             result.push(choice);
+          if (!taken && !copy.length && !discounts.length && says)
+            for (const share of shareChoices(
+              def,
+              String(table.entityId),
+              String(amount.fieldId),
+              rows(table.reportSource, 'amounts').flatMap((one) =>
+                JSON.stringify(one.currency) === JSON.stringify(entry.currency)
+                  ? [String(one.fieldId)]
+                  : [],
+              ),
+              says,
+            )) {
+              const plain = { ...choice };
+              delete (plain as { words?: unknown }).words;
+              const offered: LineBillingTarget = {
+                ...plain,
+                share,
+                description: `${choice.description} · in shares, up to the line’s ${nameOf(share.percent)}${share.deposit ? `, using ${nameOf(share.deposit)} in step` : ''}`,
+              };
+              if (
+                generationChoiceProblem(
+                  def,
+                  lineBillingMember(offered, 'Bill lines'),
+                ) === null
+              )
+                result.push(offered);
+            }
         }
       }
     }
@@ -1086,6 +1132,38 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
   return result.filter((item) => !ambiguous.has(key(item.description)));
 }
 
+/** Its label tells the owner's percent from every other number of a line. */
+const PERCENT_LABEL = /%|\bpercent(?:age)?\b/iu;
+/**
+ * EVERY-LINKED-1: the ways one amount of a line can be billed in shares: each
+ * number its owner calls a percent, with no deposit and with each other amount
+ * in the same currency.
+ */
+function shareChoices(
+  def: VersionedNormalizedApplicationPackage,
+  lineEntityId: string,
+  amountFieldId: string,
+  amounts: readonly string[],
+  describe: string,
+): NonNullable<LineBillingTarget['share']>[] {
+  return rows(def, 'fields').flatMap((f) => {
+    const type = f.fieldType as Row | undefined;
+    return active(f) &&
+      targetOf(f.entity) === lineEntityId &&
+      type?.kind === 'exactDecimalFieldType' &&
+      Number(type.scale) <= 4 &&
+      PERCENT_LABEL.test(String(f.label))
+      ? [undefined, ...amounts.filter((id) => id !== amountFieldId)].map(
+          (deposit) => ({
+            percent: String(f.fieldId),
+            ...(deposit !== undefined && { deposit }),
+            describe,
+          }),
+        )
+      : [];
+  });
+}
+
 // Submit a stable reference to the entire mapping, not its position in a
 // possibly changed list. A stale or fabricated choice never drafts.
 export const lineBillingKey = (t: LineBillingTarget) =>
@@ -1099,6 +1177,9 @@ export const lineBillingKey = (t: LineBillingTarget) =>
     // Only a taken choice adds to the key: every other key keeps its text.
     ...(t.taken
       ? ['taken', t.taken.describe ?? '', t.taken.totals.map((x) => x.id)]
+      : []),
+    ...(t.share
+      ? ['share', t.share.percent, t.share.deposit ?? '', t.share.describe]
       : []),
     ...(t.copy ? [t.copy] : []),
     ...(t.discounts?.length
@@ -1204,7 +1285,9 @@ export function draftLineBilling(
     /** What each line will say, said beside the preview. */
     words: target.taken?.describe
       ? 'Each line says how much was taken and on which slip.'
-      : lineWordsSentence(target.words, said),
+      : target.share
+        ? 'Each line says which share of which amount it bills.'
+        : lineWordsSentence(target.words, said),
     /** What a bill of what was taken is compared with, beside the preview. */
     total: total
       ? `The page and the press say when a line’s ${total.label} is not its quantity times its price per unit. The price per unit is what is billed.${fixedTotalWords([total])}`

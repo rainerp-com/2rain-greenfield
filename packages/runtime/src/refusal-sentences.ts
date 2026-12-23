@@ -506,6 +506,8 @@ export const SUPPLY_REFUSALS: Readonly<Record<string, string>> = Object.freeze({
     'Goods already billed on this line came back, and their bill still charges for them. Press the button again: it says how that is corrected before more of the line is billed.',
   'openItem.supplyBilledOtherWay':
     'This line is already billed another way, in full or by what was taken. Void that bill first.',
+  'openItem.supplyOverAgreed':
+    'Together the bills of this line would charge more than is agreed for it. Somebody else billed it at the same moment, or another button did. Nothing was billed. Read the record again.',
   'openItem.creditVoidBilledSince':
     'After this credit, more of the same order line was billed or drafted in its place. Void that bill first; while it is still a draft, issue it and then void it. If that draft was removed, press the billing button first. After that this credit can be voided.',
 });

@@ -48,6 +48,17 @@ import {
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import { decimalUnits } from '../../canonical-model/src/line-stock.js';
 import {
+  billedShares,
+  nextShare,
+  percentText,
+  sameShare,
+  shareDescription,
+  shareRefusal,
+  type NextShare,
+  type ShareAnswer,
+  type StoredShare,
+} from '../../canonical-model/src/bill-share.js';
+import {
   amountsOf,
   creditNumbers,
   creditsByQuantity,
@@ -272,6 +283,7 @@ function billKey(
   sourceId: string,
   lineId: string,
   slipLineId?: string,
+  share?: NextShare,
 ): string {
   if (slipLineId !== undefined)
     return `${billKeyPrefix(decl, bill, sourceId)}${JSON.stringify(lineId)},${JSON.stringify(slipLineId)}]`;
@@ -281,6 +293,8 @@ function billKey(
     bill.documentEntityId,
     sourceId,
     lineId,
+    // One key for each place a share starts at: the database refuses a second.
+    ...(share ? [`from:${percentText(share.from)}`] : []),
   ]);
 }
 
@@ -323,7 +337,7 @@ function cents(value: string | null): bigint | null | undefined {
   return match[1] ? -units : units;
 }
 
-interface SuppliedRow {
+interface SuppliedRow extends StoredShare {
   readonly line_id: string;
   readonly item_id: string;
   readonly line_revision: string;
@@ -429,8 +443,11 @@ export async function executeBill(
     throw unbound();
   const item = issue.item;
   const document = entityOf(item.entityId);
+  const share = bill.lines.kind === 'relation' ? bill.lines.share : undefined;
   const describeFieldId =
-    bill.lines.kind === 'taken' ? bill.lines.describeFieldId : undefined;
+    bill.lines.kind === 'taken'
+      ? bill.lines.describeFieldId
+      : share?.describeFieldId;
   const describeLength =
     storage.entities
       .find((e) => e.entityId === item.lines!.entityId)
@@ -537,6 +554,14 @@ export async function executeBill(
     ...sourceRuleFields.map(
       (id, k) => [`rule${String(k)}`, column(lineEntity, id)] as const,
     ),
+    ...(share
+      ? [
+          ['upTo', column(lineEntity, share.percentFieldId)] as const,
+          ...(share.depositFieldId
+            ? [['deposit', column(lineEntity, share.depositFieldId)] as const]
+            : []),
+        ]
+      : []),
     ...(bill.lines.kind === 'relation'
       ? [['amount', column(lineEntity, bill.lines.amountFieldId)] as const]
       : taken!.lineCells),
@@ -754,7 +779,9 @@ export async function executeBill(
           `SELECT line_id::text, item_id::text, line_revision::text, supply_key, counterparty_id::text, currency,
                   sources, header_fence, hold, declaration_digest, issued, released,
                   quantity_line_id::text, quantity::text, amount_minor::text,
-                  credited::text, credited_minor::text, credits
+                  credited::text, credited_minor::text, credits,
+                  share_percent::text, share_agreed_minor::text, share_minor::text,
+                  share_deposit_agreed_minor::text, share_deposit_minor::text
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3)`,
           [
             DOCGEN_CAPABILITY,
@@ -1055,6 +1082,37 @@ export async function executeBill(
           ),
         ];
       };
+      /**
+       * EVERY-LINKED-1: what the next bill of a line takes, over its issued
+       * bills; the one share still on a draft is drafted again with it.
+       */
+      const shares = new Map<string, ShareAnswer>();
+      const issuedShares = (lineId: string) =>
+        billedShares(
+          supplied.filter(
+            (row) => row.issued && row.sources[0]?.recordId === lineId,
+          ),
+        );
+      if (share)
+        for (const line of read.lines) {
+          const agreedMinor = cents(line.cells.amount ?? null);
+          // A blank, zero, negative or broken amount is told as ever, below.
+          if (agreedMinor == null || agreedMinor <= 0n) continue;
+          const depositMinor = cents(line.cells.deposit ?? null);
+          shares.set(
+            line.record_id,
+            depositMinor === undefined
+              ? { kind: 'refused', why: 'depositInvalid' }
+              : nextShare(
+                  {
+                    agreedMinor,
+                    upTo: line.cells.upTo ?? null,
+                    depositMinor,
+                  },
+                  issuedShares(line.record_id),
+                ),
+          );
+        }
       const withdraw: string[] = [];
       /**
        * PRICED-SUPPLY-1: draft rows to replace, by source line. `kept`: issue
@@ -1100,8 +1158,20 @@ export async function executeBill(
         }
         // On a live draft of another type it keeps its claim, and so does one
         // found in no type: never released on a guess.
+        // EVERY-LINKED-1: an issued share leaves the rest of its line to bill.
+        if (row.issued && share && row.share_percent !== null) continue;
         if (row.issued || (taken && !now)) {
           covered.add(unitId);
+          // Billed in shares before, whole now or the other way round.
+          if (line && !taken && (row.share_percent !== null) !== !!share) {
+            notes.push(
+              ofLine(
+                `${nameOf(line)} is already billed ${share ? 'in full' : 'in shares'}. It is not billed here: void its bills first.`,
+                'A line of this record is already billed another way.',
+              ),
+            );
+            continue;
+          }
           const claim = [plainDecimal(row.quantity ?? '0'), unit?.unit]
             .filter(Boolean)
             .join(' ');
@@ -1260,6 +1330,7 @@ export async function executeBill(
           changed ||
           !shown ||
           !sameFence(row.header_fence) ||
+          (share && !sameShare(row, shares.get(lineId) ?? { kind: 'none' })) ||
           row.declaration_digest !== digest
         ) {
           stale.set(unitId, {
@@ -1315,6 +1386,7 @@ export async function executeBill(
         readonly sourceRevision: number;
         readonly earned: string | undefined;
         readonly taken?: TakenUnit | undefined;
+        readonly share?: NextShare | undefined;
       })[] = [];
       let skipped = 0;
       let wordless = 0;
@@ -1381,9 +1453,35 @@ export async function executeBill(
           // The amount the owner chose to bill: what the line stores or, for a
           // part taken (BILL-TAKEN-1), its price for exactly that quantity.
           // Never the whole line's amount for a part of it.
+          const part = shares.get(line.record_id);
+          if (part?.kind === 'refused') {
+            refusals.push(
+              cannotBill(
+                line,
+                shareRefusal(part.why, issuedShares(line.record_id)),
+              ),
+            );
+            continue;
+          }
+          if (part?.kind === 'none') {
+            const done = issuedShares(line.record_id).percent;
+            if (done === 0n)
+              unbilled.push({
+                unitId: line.record_id,
+                words: `${nameOf(line)} says no percent to bill up to and was not billed`,
+              });
+            else if (stale.get(line.record_id)?.shown)
+              unbilled.push({
+                unitId: line.record_id,
+                words: `${nameOf(line)} is billed up to ${percentText(done)} % already`,
+              });
+            continue;
+          }
           const whole = unit
             ? takenCents(unit, line.cells.price ?? null)
-            : cents(line.cells.amount ?? null);
+            : part
+              ? part.minor
+              : cents(line.cells.amount ?? null);
           if (whole === 'noPrice') {
             refusals.push(cannotBill(line, 'has no price to bill.'));
             continue;
@@ -1427,6 +1525,11 @@ export async function executeBill(
             copied.push({
               fieldId: lineSays.toFieldId,
               value: said.get(line.record_id) ?? null,
+            });
+          if (part && describeFieldId)
+            copied.push({
+              fieldId: describeFieldId,
+              value: shareDescription(shownName(line), part, describeLength),
             });
           if (unit && describeFieldId)
             copied.push({
@@ -1561,6 +1664,7 @@ export async function executeBill(
             sourceRevision: Number(line.revision),
             earned: earned ?? undefined,
             taken: unit,
+            share: part,
           });
           // Said, never blocked: the bill is still a draft.
           for (const note of unit ? lineTotalSentences(takenWords(line)) : [])
@@ -1863,6 +1967,7 @@ export async function executeBill(
               sourceId,
               line.sourceLine,
               line.taken?.id,
+              line.share,
             ),
             sources: [
               {
@@ -1886,6 +1991,20 @@ export async function executeBill(
                 originLineId: line.sourceLine,
                 quantity: line.taken.out,
                 amountMinor: line.cents,
+              },
+            }),
+            ...(line.share && {
+              share: {
+                shareLineId: line.sourceLine,
+                sharePercent: percentText(line.share.percent),
+                shareAgreedMinor: String(line.share.agreedMinor),
+                shareMinor: String(line.share.minor),
+                ...(line.share.deposit && {
+                  shareDepositAgreedMinor: String(
+                    line.share.deposit.agreedMinor,
+                  ),
+                  shareDepositMinor: String(line.share.deposit.minor),
+                }),
               },
             }),
             useFences: [],

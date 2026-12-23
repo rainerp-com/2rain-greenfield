@@ -4557,6 +4557,15 @@ export async function recordSuppliedLines(
         readonly quantity: string;
         readonly amountMinor: string;
       };
+      /** EVERY-LINKED-1 (0281): the share of one source line this line bills. */
+      readonly share?: {
+        readonly shareLineId: string;
+        readonly sharePercent: string;
+        readonly shareAgreedMinor: string;
+        readonly shareMinor: string;
+        readonly shareDepositAgreedMinor?: string;
+        readonly shareDepositMinor?: string;
+      };
       readonly headerFence?: readonly SuppliedHeaderCell[];
       readonly hold?: SuppliedHold;
       readonly declarationDigest?: string;
@@ -4573,13 +4582,14 @@ export async function recordSuppliedLines(
       supply.operationId,
       supply.requestKey,
       JSON.stringify(
-        supply.rows.map(({ claim, ...row }) => {
+        supply.rows.map(({ claim, share, ...row }) => {
           const said = supply.said.get(row.lineId);
           const [first, ...rest] = row.sources;
           return {
             ...row,
             ...(said && { sources: [{ ...first!, said }, ...rest] }),
             ...claim,
+            ...share,
           };
         }),
       ),

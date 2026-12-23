@@ -3,9 +3,11 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
   collectSupplyKeyPrefix,
+  docgenLineNumberFieldId,
   DOCGEN_CAPABILITY,
   type DocumentGenerationBillTarget,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationRelationLines,
   type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
 import {
@@ -33,6 +35,12 @@ import {
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
+import {
+  minorOf,
+  NO_SHARES,
+  sharesOf,
+  type LineShares,
+} from './billed-shares-read.js';
 import { billKeyPrefix } from './docgen-bill.js';
 import { takenCents, takenSource, type TakenUnit } from './docgen-taken.js';
 import {
@@ -447,7 +455,109 @@ export function unbilledLinesRead(
         return false;
     return true;
   };
+  const linesInShares = (
+    view: RequestRuntimeView,
+    company: string,
+    button: DocumentGenerationDeclaration,
+    recordId: string,
+  ) =>
+    reading(view, async (client, storage) =>
+      sharesOf(
+        client,
+        company,
+        billKeyPrefix(
+          button,
+          button.target as DocumentGenerationBillTarget,
+          recordId,
+        ),
+        new Set(
+          (
+            await billedNow(client, view, storage, company, {
+              entityId: button.sourceEntityId,
+              recordId,
+            })
+          ).flatMap((row) => (row.on ? [row.line_id] : [])),
+        ),
+      ),
+    );
   return {
+    /**
+     * EVERY-LINKED-1: how much of each line is billed so far, for the page of
+     * a record whose lines are billed in shares. Under the person's own
+     * rights; null when some of it is not theirs to read or cannot be read.
+     */
+    async shares(
+      view: RequestRuntimeView,
+      company: string,
+      button: DocumentGenerationDeclaration,
+      recordId: string,
+    ): Promise<readonly LineShares[] | null> {
+      try {
+        const { target, sourceEntityId } = button;
+        if (target.kind !== 'bill' || target.lines.kind !== 'relation')
+          return null;
+        const { relationId, amountFieldId, share } = target.lines;
+        const billLines = invoiceTypes(view).find(
+          (issue) => issue.item.entityId === target.documentEntityId,
+        )?.item.lines;
+        const lineEntityId = relationId
+          .replace(':relation.', ':entity.')
+          .replace(/_parent$/u, '');
+        if (
+          !share ||
+          !billLines ||
+          !(await mayRead(view, company, [
+            getOf(sourceEntityId),
+            listOf(lineEntityId),
+            getOf(target.documentEntityId),
+            // What a bill charges is told by its lines.
+            listOf(billLines.entityId),
+          ]))
+        )
+          return null;
+        const record = await readRecord(queries, view, company, {
+          entityId: sourceEntityId,
+          recordId,
+        });
+        if (!record) return null;
+        const lines = await readLines(
+          queries,
+          view,
+          company,
+          lineEntityId,
+          relationId,
+          recordId,
+        );
+        const billed = await linesInShares(view, company, button, recordId);
+        const number = docgenLineNumberFieldId(lineEntityId);
+        return lines.map((line, index) => {
+          const deposit =
+            share.depositFieldId === undefined
+              ? null
+              : cell(line, share.depositFieldId);
+          const name = Object.entries(line.values).find(
+            ([id, value]) =>
+              id !== number &&
+              typeof value === 'string' &&
+              !value.startsWith('northstar.') &&
+              /\p{L}/u.test(value),
+          )?.[1];
+          return {
+            name: name ? String(name) : `Line ${String(index + 1)}`,
+            currency:
+              'code' in target.currency
+                ? target.currency.code
+                : cell(record, target.currency.fieldId),
+            agreedMinor: minorOf(cell(line, amountFieldId)),
+            depositMinor: deposit === null ? null : minorOf(deposit),
+            ...(billed.get(line.recordId) ?? NO_SHARES),
+          };
+        });
+      } catch {
+        return null;
+      }
+    },
+
     /**
      * What a button that bills a record's lines has not billed. Anything the
      * person may not read, or that this cannot work out, answers `withheld`,
@@ -511,7 +621,21 @@ export function unbilledLinesRead(
             ),
             taken.priceFieldId,
           );
-        const { amountFieldId } = target.lines as { amountFieldId: string };
+        const { amountFieldId, share } =
+          target.lines as DocumentGenerationRelationLines;
+        if (share) {
+          const billed = await linesInShares(view, company, button, recordId);
+          const left = lines.reduce((sum, line) => {
+            const { issued, drafted } = billed.get(line.recordId) ?? NO_SHARES;
+            const open =
+              minorOf(cell(line, amountFieldId)) - issued.minor - drafted.minor;
+            return open > 0n ? sum + open : sum;
+          }, 0n);
+          if (left === 0n) return { status: 'none' };
+          return currency === null
+            ? { status: 'withheld' }
+            : { status: 'open', amount: `${currency} ${centsText(left)}` };
+        }
         const prefix = billKeyPrefix(button, target, recordId);
         const billed = new Set(
           (

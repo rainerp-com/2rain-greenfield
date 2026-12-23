@@ -1,4 +1,8 @@
-import { recordFactForms, recordFactSubmission } from './record-fact-forms.js';
+import {
+  recordFactForms,
+  recordFactSubmission,
+  staysLabel,
+} from './record-fact-forms.js';
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import {
@@ -6011,6 +6015,7 @@ export function ownWorkSubmission(
     field: choice.fieldId,
     answers: answers.map((option) => option.label),
     ...(form.whenNone === 'allow' ? { whenNone: 'allow' as const } : {}),
+    ...(table.stays && form.stays === 'yes' ? { stays: true as const } : {}),
   };
 }
 
@@ -6024,7 +6029,7 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
           `${target.label} waits for the ${choice.label} on its ${table.label}`,
           `Before an action on ${target.label}, its ${table.label} are looked at. The ones without a good ${choice.label} are named.`,
           'linesIn',
-          `<input type="hidden" name="lines" value="${escapeHtml(table.relationId)}"><input type="hidden" name="field" value="${escapeHtml(choice.fieldId)}">${table.flags.length ? `<label>Which lines <select name="when"><option value="">Every line</option>${table.flags.map((flag) => `<option value="${escapeHtml(flag.fieldId)}">Only lines marked ${escapeHtml(flag.label)}</option>`).join('')}</select></label>` : ''}<p>${escapeHtml(choice.label)} must be:</p>${choice.options.map((option) => `<label><input type="checkbox" name="${escapeHtml(`answer:${option.id}`)}"> ${escapeHtml(option.label)}</label>`).join(' ')}<label><input type="checkbox" name="whenNone" value="allow"> A ${escapeHtml(target.label)} without any line may still go ahead</label>`,
+          `<input type="hidden" name="lines" value="${escapeHtml(table.relationId)}"><input type="hidden" name="field" value="${escapeHtml(choice.fieldId)}">${table.flags.length ? `<label>Which lines <select name="when"><option value="">Every line</option>${table.flags.map((flag) => `<option value="${escapeHtml(flag.fieldId)}">Only lines marked ${escapeHtml(flag.label)}</option>`).join('')}</select></label>` : ''}<p>${escapeHtml(choice.label)} must be:</p>${choice.options.map((option) => `<label><input type="checkbox" name="${escapeHtml(`answer:${option.id}`)}"> ${escapeHtml(option.label)}</label>`).join(' ')}<label><input type="checkbox" name="whenNone" value="allow"> A ${escapeHtml(target.label)} without any line may still go ahead</label>${table.stays ? `<label><input type="checkbox" name="stays" value="yes"> ${escapeHtml(staysLabel(target.label, table.label))}</label>` : ''}`,
         ),
       ),
     ),
