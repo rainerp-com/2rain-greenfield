@@ -74,12 +74,23 @@ test('FORM-GAPS-1: an owner makes a rule billed by calendar month by clicking', 
         for (const design of designs) {
           const title = await clickFormDesign(o, design);
           await openDecisionsFromCustomize(o, title);
-          if (design === MONTHLY)
-            assert.ok(
-              (await o.text()).includes(CALENDAR_MONTH_WORDS),
-              'whoever approves does not read how a calendar month is billed',
-            );
-          await approveOnDecisions(page, title, true);
+          // Whoever approves reads how a calendar month is billed.
+          await approveOnDecisions(
+            page,
+            title,
+            true,
+            design === MONTHLY
+              ? [
+                  new RegExp(
+                    CALENDAR_MONTH_WORDS.replace(
+                      /[.*+?^${}()|[\]\\]/gu,
+                      '\\$&',
+                    ),
+                    'u',
+                  ),
+                ]
+              : [],
+          );
           await waitUntilLive(o, title, design.entry);
           clock.mark(design.name);
         }
