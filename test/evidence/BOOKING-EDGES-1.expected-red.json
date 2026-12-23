@@ -755,6 +755,24 @@
           "expected": "a live design blocks every other change"
         }
       ]
+    },
+    {
+      "name": "be-exchange-says-any-unit",
+      "file": "db/migrations/0238_record_holds.sql",
+      "claim": "The hold writer takes a unit from its caller only as the last exchange of that booking says it: without the check any unit could be written as held.",
+      "original": "        THEN RAISE EXCEPTION 'recordHold.noExchange'; END IF; END IF;",
+      "replacement": "        THEN NULL; END IF; END IF;",
+      "test": {
+        "files": ["test/postgres/booking-edges-back.test.ts"],
+        "namePattern": "an exchange inside the booking moves the hold to the other unit at its instant; the link stays, and nobody else may say so"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-back.test.ts",
+          "name": "an exchange inside the booking moves the hold to the other unit at its instant; the link stays, and nobody else may say so",
+          "expected": "a unit was written as held that the booking does not name"
+        }
+      ]
     }
   ]
 }

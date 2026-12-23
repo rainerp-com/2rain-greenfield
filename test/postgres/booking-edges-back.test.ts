@@ -8,6 +8,8 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 
+import pg from 'pg';
+
 import {
   edgesRelease,
   edgesWorld,
@@ -305,4 +307,148 @@ test('a prepared rental whose unit was changed does not go on hire without it', 
   await press(w, TYPES.rental, rental, 'start_hire', 'move', 'not started');
   assert.equal(await w.state(TYPES.unit, second), 'out');
   assert.equal(await w.state(TYPES.unit, unit), 'being_prepared');
+});
+
+test('an exchange inside the booking moves the hold to the other unit at its instant; the link stays, and nobody else may say so', async () => {
+  const w = await shared();
+  const make = await w.setting('B5');
+  const [first, second] = [
+    (await make.unit('Loader B5')).recordId,
+    (await make.unit('Loader B5 second')).recordId,
+  ];
+  const rental = await w.agreedRental(make, 'Rental B5', at(1), at(3), {
+    unit_out: first,
+  });
+  // This company's rentals do not go on hire with an open booking of their
+  // own, so another one books, and its booking is made this rental's below.
+  const booker = await w.agreedRental(make, 'Rental B5 booker', at(1), at(3));
+  const { bookingId } = await w.book(booker, first, at(1), at(3));
+  const other = await w.agreedRental(make, 'Rental B5 other', at(8), at(9));
+  await w.book(other, second, at(8), at(9));
+  await press(w, TYPES.rental, rental, 'prepare_unit', 'move', 'not prepared');
+  await press(w, TYPES.rental, rental, 'start_hire', 'move', 'not started');
+
+  const who = await w.world.runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    (view) =>
+      Promise.resolve({
+        release: view.release.releaseId,
+        tenant_id: view.tenantId,
+        environment_id: view.environmentId,
+        principal_id: view.principalId,
+      }),
+  );
+  const link = `${NS}:relation.${TYPES.rental}_unit_out`;
+  const client = new pg.Client({ connectionString: w.world.databaseUrl });
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    // No screen of this branch exchanges a unit: the engine's own last event
+    // is planted as its `swap` leaves it, and gone again with the ROLLBACK.
+    const instant = '2026-01-02T03:04:05.000Z';
+    await client.query('SET LOCAL session_replication_role = replica');
+    await client.query(
+      'UPDATE platform.booking_owner_cursors SET record_id=$1 WHERE record_id=$2',
+      [rental, booker],
+    );
+    await client.query(
+      `WITH next AS (
+         UPDATE platform.booking_commitments f
+            SET state='inUse', out_quantity=f.quantity, revision=f.revision+1,
+                resource_key=d.resource_key, assigned_unit_key=d.resource_key
+           FROM platform.booking_commitments was, platform.booking_resources d
+          WHERE f.booking_id=$1 AND was.booking_id=$1 AND d.record_id=$2
+          RETURNING f.*, was.resource_key AS was_key)
+       INSERT INTO platform.booking_history (tenant_id,environment_id,booking_id,revision,owner_key,cursor_value,
+           before_fact,after_fact,operation,effective_at,recorded_at,receipt_id)
+       SELECT tenant_id,environment_id,booking_id,revision,owner_key,1000000,
+              jsonb_build_object('state','inUse','resource_key',was_key),to_jsonb(next),'swap',$3,now(),gen_random_uuid() FROM next`,
+      [bookingId, second, instant],
+    );
+    await client.query('SET LOCAL session_replication_role = origin');
+    for (const [name, value] of Object.entries({
+      tenant_id: who.tenant_id,
+      environment_id: who.environment_id,
+      principal_id: who.principal_id,
+      creation_action: op('exchange'),
+    }))
+      await client.query('SELECT set_config($1,$2,true)', [
+        `north_star.${name}`,
+        value,
+      ]);
+    await client.query('SET LOCAL ROLE north_star_runtime');
+    const exchange = async (holder: string, unit: string, when: string) => {
+      await client.query('SAVEPOINT exchange');
+      const error = await refusal(
+        client.query(
+          'SELECT platform.record_hold_write($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+          [
+            who.release,
+            'exchanged',
+            entity(TYPES.rental),
+            holder,
+            link,
+            op('exchange'),
+            bookingId,
+            unit,
+            when,
+          ],
+        ),
+      );
+      if (error) await client.query('ROLLBACK TO SAVEPOINT exchange');
+      return error?.message ?? null;
+    };
+    const holders = async (unit: string) =>
+      (
+        await client.query<{ holds: { holders: { recordId: string }[] } }>(
+          'SELECT north_star_internal.record_holds_of($1,$2,$3,$4,$5,$6,$7) AS holds',
+          [
+            who.release,
+            entity(TYPES.unit),
+            unit,
+            [link],
+            ['in_repair', 'being_prepared', 'out', 'awaiting_check'].map(
+              (state) => `${NS}:state.${TYPES.unit}_${state}`,
+            ),
+            null,
+            null,
+          ],
+        )
+      ).rows[0]!.holds.holders.map((one) => one.recordId);
+    assert.deepEqual(await holders(first), [rental]);
+    const why = 'a unit was written as held that the booking does not name';
+    assert.equal(
+      await exchange(rental, first, instant),
+      'recordHold.noExchange',
+      why,
+    );
+    assert.equal(
+      await exchange(rental, second, '2026-01-02T03:04:06.000Z'),
+      'recordHold.noExchange',
+      why,
+    );
+    // Somebody else's booking: that record has nothing, and gets nothing.
+    assert.equal(await exchange(other, second, instant), null);
+    assert.deepEqual(await holders(second), []);
+
+    assert.equal(await exchange(rental, second, instant), null);
+    assert.deepEqual(await holders(first), []);
+    assert.deepEqual(await holders(second), [rental]);
+    await client.query('RESET ROLE');
+    const { rows } = await client.query<{ held: string; ends: boolean }>(
+      `SELECT held_id::text AS held, (CASE WHEN let_go_at IS NULL THEN taken_at ELSE let_go_at END)=$2 AS ends
+         FROM platform.record_holds WHERE holder_id=$1 ORDER BY let_go_at NULLS LAST, taken_at`,
+      [rental, instant],
+    );
+    assert.deepEqual(
+      rows.filter((row) => row.ends),
+      [
+        { held: first, ends: true },
+        { held: second, ends: true },
+      ],
+    );
+  } finally {
+    await client.query('ROLLBACK').catch(() => undefined);
+    await client.end();
+  }
 });
