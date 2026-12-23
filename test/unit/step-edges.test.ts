@@ -285,6 +285,8 @@ test('a list takes every engine’s key, sorted, whatever the order of its steps
   const all = keys(labels);
   assert.deepEqual(all.sequences, ['t:e:purchase', 't:e:sale']);
   assert.equal(all.engines.length, 3);
+  assert.equal(all.creates, true);
+  assert.equal(keys(['Bill work order']).creates, false);
   assert.deepEqual([...all.engines].sort(), all.engines);
   assert.deepEqual(keys([...labels].reverse()), all);
 });

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { COMPANY } from '../agent/agent-world.js';
 import { edge } from '../helpers/step-edges-fixture.js';
 import { stepEdgesWorld } from '../helpers/step-edges-world.js';
 
@@ -128,53 +129,106 @@ test('K3: two lists that make two numbered records in opposite order: no deadloc
       })
     ).readBack!.recordId;
   const [supplier, customer] = [await party('Supply'), await party('Buyer')];
-  const request = (label: string) =>
-    w.create('request', { name: label, supplier, customer, currency: 'CAD' });
+  const elsewhere = w.time.companyB;
+  const request = (label: string, company?: string) =>
+    w.create(
+      'request',
+      { name: label, supplier, customer, currency: 'CAD' },
+      {},
+      company,
+    );
+  /** The same record typed by hand, in one of the companies. */
+  const byHand = (order: string, party: string, who: string, company: string) =>
+    w.world.invoke(`${order}_create`, {
+      recordId: randomUUID(),
+      legalEntityId: company,
+      values: {
+        [`northstar.app:field.${order}_currency`]: 'CAD',
+        [`northstar.app:field.${order}_${party}_party_id`]: who,
+        [`northstar.app:field.${order}_order_date`]: '2026-11-30T12:00:00.000Z',
+      },
+      relations: {},
+    });
   const before = await w.deadlocks();
   for (let round = 0; round < 8; round += 1) {
-    const [a, b] = [await request('K3a'), await request('K3b')];
+    const [a, b] = [await request('K3a'), await request('K3b', elsewhere)];
     const [forward, reverse] = [
       await w.review('request', 'forward', a),
-      await w.review('request', 'reverse', b),
+      await w.review('request', 'reverse', b, elsewhere),
     ];
     assert.ok(forward.grant, JSON.stringify(forward.review));
     assert.ok(reverse.grant, JSON.stringify(reverse.review));
-    const answers = await Promise.all([
+    const [first, second] = await Promise.all([
       w.confirm('request', 'forward', forward),
       w.confirm('request', 'reverse', reverse),
+      byHand('purchase_order', 'supplier', supplier, elsewhere),
+      byHand('sales_order', 'customer', customer, COMPANY),
     ]);
+    const answers = [first, second];
     assert.deepEqual(
       answers.map(({ outcome }) => outcome),
       ['done', 'done'],
       JSON.stringify(answers),
     );
   }
-  // And once with the wait that makes the ring: somebody numbers a sale; the
-  // list that raises the sale first waits, then the one that raises it second.
-  const [a, b] = [await request('K3c'), await request('K3d')];
+  /** Pressed one after the other while somebody numbers a sale. */
+  const whileSaleIsNumbered = async <T>(
+    presses: readonly (() => Promise<T>)[],
+  ): Promise<readonly T[]> => {
+    const other = await w.admin.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+        [
+          `${w.tenant}:${w.time.environment}:northstar.app:document_sequence.sales_order`,
+        ],
+      );
+      const pressed: Promise<T>[] = [];
+      for (const press of presses) {
+        pressed.push(press());
+        await new Promise((resolve) => setTimeout(resolve, 900));
+      }
+      await other.query('ROLLBACK');
+      return await Promise.all(pressed);
+    } finally {
+      await other.query('ROLLBACK').catch(() => undefined);
+      other.release();
+    }
+  };
+  // And once with the wait that makes the ring: the list that raises the sale
+  // first waits, then the one that raises it second.
+  const [a, b] = [await request('K3c'), await request('K3d', elsewhere)];
   const forward = await w.review('request', 'forward', a);
-  const reverse = await w.review('request', 'reverse', b);
-  const other = await w.admin.connect();
-  try {
-    await other.query('BEGIN');
-    await other.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-      `${w.tenant}:${w.time.environment}:northstar.app:document_sequence.sales_order`,
-    ]);
-    const pause = () => new Promise((resolve) => setTimeout(resolve, 900));
-    const second = w.confirm('request', 'reverse', reverse);
-    await pause();
-    const first = w.confirm('request', 'forward', forward);
-    await pause();
-    await other.query('ROLLBACK');
-    assert.deepEqual(
-      (await Promise.all([first, second])).map(({ outcome }) => outcome),
-      ['done', 'done'],
-      'two lists took the number sequences in opposite order',
-    );
-  } finally {
-    await other.query('ROLLBACK').catch(() => undefined);
-    other.release();
-  }
+  const reverse = await w.review('request', 'reverse', b, elsewhere);
+  assert.deepEqual(
+    (
+      await whileSaleIsNumbered([
+        () => w.confirm('request', 'reverse', reverse),
+        () => w.confirm('request', 'forward', forward),
+      ])
+    ).map(({ outcome }) => outcome),
+    ['done', 'done'],
+    'two lists took the number sequences in opposite order',
+  );
+  // The list waits for the sale; a purchase typed by hand in its company
+  // holds the company and needs the other number.
+  const third = await request('K3e');
+  const again = await w.review('request', 'forward', third);
+  assert.deepEqual(
+    (
+      await whileSaleIsNumbered([
+        () => w.confirm('request', 'forward', again),
+        () =>
+          byHand('purchase_order', 'supplier', supplier, COMPANY).then(
+            () => ({ outcome: 'done' }),
+            (error: Error) => ({ outcome: error.message }),
+          ),
+      ])
+    ).map(({ outcome }) => outcome),
+    ['done', 'done'],
+    'a list took a number before its company, against a record made by hand',
+  );
   assert.equal((await w.deadlocks()) - before, 0);
 });
 

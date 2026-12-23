@@ -72,9 +72,12 @@ export function stepKeyTexts(
 ): {
   readonly engines: readonly string[];
   readonly sequences: readonly string[];
+  /** Whether a step makes a record, which holds the company's own row. */
+  readonly creates: boolean;
 } {
   const engines = new Set<string>();
   const sequences = new Set<string>();
+  let creates = false;
   const at = [scope.tenantId, scope.environmentId];
   for (const { compiled, reviewed, company } of steps) {
     const generation = generations.find(
@@ -95,6 +98,7 @@ export function stepKeyTexts(
         ])}`,
       );
     if (target.kind !== 'create') continue;
+    creates = true;
     engines.add(
       `northstar.docgen:${JSON.stringify([...at, company, recordId])}`,
     );
@@ -114,12 +118,18 @@ export function stepKeyTexts(
           [])
           sequences.add([...at, sequenceId].join(':'));
   }
-  return { engines: [...engines].sort(), sequences: [...sequences].sort() };
+  return {
+    engines: [...engines].sort(),
+    sequences: [...sequences].sort(),
+    creates,
+  };
 }
 
 /**
- * Before any row: the engines' keys, then the booked units' diaries (which
- * Hand over and Return lock before their records), then the sequences.
+ * Before the rows: the engines' keys, then the booked units' diaries (which
+ * Hand over and Return lock before their records), then, for a list that makes
+ * a record, its company (`lockCompany`) and the sequences, in the order every
+ * create by hand takes those two.
  */
 export async function lockStepKeys(
   client: PoolClient,
@@ -128,8 +138,9 @@ export async function lockStepKeys(
   scope: Scope,
   company: string,
   steps: readonly ListedStep[],
+  lockCompany: () => Promise<unknown>,
 ): Promise<void> {
-  const { engines, sequences } = stepKeyTexts(
+  const { engines, sequences, creates } = stepKeyTexts(
     generationsOf(view),
     parsePinnedOperationCatalog(view.projections.operation.payload),
     storage,
@@ -155,6 +166,7 @@ export async function lockStepKeys(
     .sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));
   for (const owner of booked)
     await client.query('SELECT platform.lock_record_allocations($1,$2)', owner);
+  if (creates) await lockCompany();
   await take(sequences);
 }
 

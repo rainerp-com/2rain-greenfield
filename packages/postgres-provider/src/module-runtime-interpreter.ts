@@ -3257,6 +3257,10 @@ export class PostgresModuleRuntimeInterpreter
                       request.context,
                       company,
                       linkedPlan.steps,
+                      () =>
+                        under(() =>
+                          lockActiveCompany(client, storage, company),
+                        ),
                     );
                   const records = await stepLockRecords(
                     client,

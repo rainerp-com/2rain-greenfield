@@ -38,7 +38,23 @@ export async function stepEdgesWorld(name: string) {
     local: string,
     values: Values,
     links: Record<string, string> = {},
-  ) => (await world.create(`custom_${local}`, values, links)).recordId;
+    company: string = COMPANY,
+  ) =>
+    company === COMPANY
+      ? (await world.create(`custom_${local}`, values, links)).recordId
+      : (
+          await world.invoke(`custom_${local}_create`, {
+            recordId: randomUUID(),
+            legalEntityId: company,
+            values: Object.fromEntries(
+              Object.entries(values).map(([field, value]) => [
+                `${NS}:field.custom_${local}_${field}`,
+                value,
+              ]),
+            ),
+            relations: {},
+          })
+        ).readBack!.recordId;
   const revisionOf = async (local: string, recordId: string) =>
     (await world.read(`custom_${local}`, recordId)).revision;
   const press = async (
@@ -143,14 +159,19 @@ export async function stepEdgesWorld(name: string) {
       );
     return { id, lines };
   };
-  const review = (host: string, action: string, recordId: string) =>
+  const review = (
+    host: string,
+    action: string,
+    recordId: string,
+    company: string = COMPANY,
+  ) =>
     world.runtime.entry.run(headers, (view): Promise<Prepared> =>
       world.runtime.operationGateway.prepareMoveReview(
         view,
         world.runtime.operationMediation.issueInvocation(view, 'UI'),
         operationId(`${host}_action_${action}`),
         recordId,
-        COMPANY,
+        company,
       ),
     );
   const confirm = async (

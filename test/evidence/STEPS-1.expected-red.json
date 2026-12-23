@@ -394,7 +394,7 @@
     },
     {
       "name": "step-edges-sequences-in-order",
-      "claim": "Lists take the number sequences in one order. The mutant leaves each to its step; two lists that number a purchase and a sale in opposite order then wait for each other.",
+      "claim": "Lists take the number sequences in one order. The mutant leaves each to its step; two lists of two companies that number a purchase and a sale in opposite order then wait for each other.",
       "file": "packages/postgres-provider/src/step-locks.ts",
       "original": "  await take(sequences);\n",
       "replacement": "",
@@ -471,6 +471,60 @@
           "file": "test/unit/step-edges.test.ts",
           "name": "the rule of a list, on every short list, against a plain run of it",
           "expected": "accepted and never finishes"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-company-before-number",
+      "claim": "A list that makes a record holds its company before a number, as a create by hand does. The mutant takes the number first; the list and a purchase typed by hand then wait for each other.",
+      "file": "packages/postgres-provider/src/step-locks.ts",
+      "original": "  if (creates) await lockCompany();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/step-edges-locks.test.ts"],
+        "namePattern": "^(?:K3:\\ two\\ lists\\ that\\ make\\ two\\ numbered\\ records\\ in\\ opposite\\ order:\\ no\\ deadlock,\\ both\\ done)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges-locks.test.ts",
+          "name": "K3: two lists that make two numbered records in opposite order: no deadlock, both done",
+          "expected": "a list took a number before its company, against a record made by hand"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-words-of-the-whole",
+      "claim": "Beside a step that may stay undone no page says “all of it, or none of it”. The mutant says it to the person, the owner and the approver alike.",
+      "file": "packages/customization/src/step-list-words.ts",
+      "original": "  mayStayUndone\n    ? 'Everything else is done together",
+      "replacement": "  mayStayUndone && mayStayUndone === undefined\n    ? 'Everything else is done together",
+      "test": {
+        "files": [
+          "test/unit/step-edges.test.ts",
+          "test/unit/step-list.test.ts"
+        ],
+        "namePattern": "^(?:the\\ form\\ and\\ the\\ assistant\\ offer\\ a\\ further\\ step,\\ and\\ only\\ a\\ move\\ may\\ stay\\ undone|whoever\\ approves\\ the\\ design\\ reads\\ the\\ whole\\ list,\\ also\\ when\\ only\\ its\\ order\\ changed|the\\ review\\ numbers\\ the\\ steps\\ in\\ the\\ order\\ they\\ run,\\ and\\ says\\ what\\ stays\\ undone|the\\ approver\\ reads\\ once,\\ after\\ the\\ steps,\\ what\\ is\\ done\\ together)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-list.test.ts",
+          "name": "the form and the assistant offer a further step, and only a move may stay undone",
+          "expected": "All of it is done together"
+        },
+        {
+          "file": "test/unit/step-list.test.ts",
+          "name": "whoever approves the design reads the whole list, also when only its order changed",
+          "expected": "All of it is done together"
+        },
+        {
+          "file": "test/unit/step-list.test.ts",
+          "name": "the review numbers the steps in the order they run, and says what stays undone",
+          "expected": "All of it is done together"
+        },
+        {
+          "file": "test/unit/step-edges.test.ts",
+          "name": "the approver reads once, after the steps, what is done together",
+          "expected": "All of it is done together"
         }
       ]
     }

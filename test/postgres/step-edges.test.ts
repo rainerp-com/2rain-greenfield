@@ -32,7 +32,10 @@ test('E1: a job that starts, or stays, and then the bill of the same list', asyn
   const job = await w.job('J-E1');
   const order = await w.order('E1', job, ['120', '30.5']);
   const prepared = await w.review('work_order', 'finish', order.id);
-  assert.ok(prepared.grant, JSON.stringify(prepared.review));
+  assert.ok(
+    prepared.grant,
+    `the bill did not follow a job that started: ${JSON.stringify(prepared.review)}`,
+  );
   const done = await w.confirm('work_order', 'finish', prepared);
   assert.equal(
     done.outcome,
