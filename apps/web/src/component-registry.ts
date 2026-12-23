@@ -310,6 +310,7 @@ import {
   invoiceKey,
   alsoControl,
   EACH_PERIOD_CONTROL,
+  PERCENTAGE_CONTROLS,
   EARLY_START_CONTROL,
   staffDesignControls,
   type StaffDesignOffers,
@@ -322,6 +323,7 @@ import {
   EARLY_RETURN_WORDS,
   PRICE_CURRENCIES,
   PRICE_SCHEDULES,
+  PERCENTAGES_WORDS,
   PRICE_SCHEDULE_WORDS,
   PRICE_UNITS,
   PRICE_UNIT_WORDS,
@@ -2753,6 +2755,10 @@ function priceRuleForm(
       ],
       values.designSchedule,
     )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p>` +
+    `<fieldset><legend>Percentages of the time charged (optional)</legend><p>Only when it is billed at least every 28 days and as soon as the 28-day price is reached. ${escapeHtml(PERCENTAGES_WORDS)}</p>${PERCENTAGE_CONTROLS.map(
+      (control, at) =>
+        `<label>Percentage ${String(at + 1)} name<input name="${control}" maxlength="40" value="${escapeHtml(values[control] ?? '')}"></label>`,
+    ).join('')}</fieldset>` +
     pick('Who pays', 'designCustomer', rule.customers) +
     pick('Record currency', 'designCurrencyField', rule.currencies) +
     pick(

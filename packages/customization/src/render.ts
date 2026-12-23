@@ -643,7 +643,7 @@ export function renderReleaseDiff(input: {
                 ? ` Minimum term ${c.minimumTerm.count} ${c.minimumTerm.period} from the agreed start.`
                 : '');
       } else if (c.kind === 'percentage') {
-        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.`;
+        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.${hasBillingPriceReached(plan) ? ' It is billed on the same invoice as that charge: worked out on all of it since the start, rounded to the cent, less what is billed already.' : ''}`;
       } else {
         const basis = c.allowanceBasis;
         const allowance =

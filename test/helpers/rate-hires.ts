@@ -68,6 +68,8 @@ export interface HireRule {
   readonly fee?: string;
   /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
   readonly exchange?: true;
+  /** FEE-28-1: names of percentages of the time in the same rule. */
+  readonly percentages?: readonly string[];
   /** Its price rule goes live in a release of its own, which `remake`
    * rolls back. Never for the first type, whose rule brings the invoice. */
   readonly later?: true;
@@ -217,6 +219,7 @@ async function openHires(
           zone: ZONE,
           slot: `${NS}slot.${type.local}_${slotOf(type)}`,
           early: type.early ?? 'actualEnd',
+          ...(type.percentages && { percentages: type.percentages }),
           ...(type.earlyStart && { earlyStart: type.earlyStart }),
           invoice:
             type === types[0]
@@ -229,6 +232,7 @@ async function openHires(
           add(
             draftPriceRule(authored, {
               ...rule,
+              percentages: [],
               name: type.fee,
               unit: 'atStart',
               also: [],

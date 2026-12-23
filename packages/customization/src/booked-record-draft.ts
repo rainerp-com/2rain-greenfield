@@ -1,8 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
+import { hasBillingPriceReached } from '../../canonical-model/src/billing.js';
 
 import { applyCustomizationPatches } from './apply.js';
 import { recordTypeEntityId, slug } from './apply/shared.js';
+import { bindingWords } from './billing-binding.js';
 import {
   draftRatePlanBinding,
   ratePlanBindingTargets,
@@ -237,6 +239,9 @@ export interface PriceRuleChoice {
    * the agreed start on its own, not the whole time as one stretch. Read only
    * for several time prices. */
   readonly eachPeriod?: boolean;
+  /** FEE-28-1: names of percentages charged on the time this rule charges, on
+   * the same invoice. Only with `days28Reached`. */
+  readonly percentages?: readonly string[];
   readonly schedule: PriceSchedule;
   readonly currency: PriceCurrency;
   readonly customer: string;
@@ -723,6 +728,37 @@ export const usualPriceSchedule = (
     ? 'days28Reached'
     : 'end';
 
+/** FEE-28-1: the most percentages the form takes beside a rule's prices. */
+export const MOST_PERCENTAGES = 3;
+export const PERCENTAGES_WORDS =
+  'Each is charged on the time this rule charges, on the same invoice, and on nothing else on it. It is worked out on all the time since the start, rounded to the cent, less what is billed of it already. The percentages are entered with the prices.';
+const percentageSlot = (id: string) => `${id}_percent`;
+/** The component IDs of a rule's percentages, in the order chosen. */
+function percentageIds(
+  choice: Pick<PriceRuleChoice, 'name' | 'schedule' | 'percentages'>,
+): readonly string[] {
+  const names = choice.percentages ?? [];
+  if (!names.length) return [];
+  if (choice.schedule !== 'days28Reached')
+    return sentence(
+      `A percentage beside the prices goes with one time to bill: ${PRICE_SCHEDULE_WORDS.days28Reached.toLowerCase()}. Choose that, or leave the percentages out.`,
+    );
+  if (names.length > MOST_PERCENTAGES)
+    return sentence(
+      `Name at most ${String(MOST_PERCENTAGES)} percentages in one price rule.`,
+    );
+  const ids = names.map((name) => slug(named(name, 'every percentage')));
+  if (ids.some((id) => id.length > 40 || !/^[a-z][a-z0-9_]*$/u.test(id)))
+    return sentence(
+      'Name each percentage in at most 40 letters, digits and spaces, starting with a letter.',
+    );
+  if (new Set([slug(choice.name.trim()), ...ids]).size !== ids.length + 1)
+    return sentence(
+      'Give the price rule and each of its percentages different names.',
+    );
+  return ids;
+}
+
 /** The rate plan of a rule: one component, one money slot for each price.
  * Several time prices state no way to combine them, which is the engine's
  * cheapest combination, over the whole time as one stretch (`serviceTerm`).
@@ -731,7 +767,13 @@ export const usualPriceSchedule = (
 export function pricePlan(
   choice: Pick<
     PriceRuleChoice,
-    'name' | 'unit' | 'also' | 'eachPeriod' | 'schedule' | 'currency'
+    | 'name'
+    | 'unit'
+    | 'also'
+    | 'eachPeriod'
+    | 'schedule'
+    | 'currency'
+    | 'percentages'
   >,
 ) {
   const name = choice.name.trim();
@@ -740,6 +782,7 @@ export function pricePlan(
   const slotOf = (unit: PriceUnit) => (units.length === 1 ? 'price' : unit);
   const fee = choice.unit === 'atStart' || choice.unit === 'atEnd';
   const pricingWindow = windowOf(units, choice.eachPeriod);
+  const percentages = percentageIds(choice);
   return {
     schemaVersion: 'v6',
     id: name,
@@ -749,12 +792,19 @@ export function pricePlan(
     serviceUnit: 'each',
     ...(pricingWindow && { pricingWindow }),
     schedule: SCHEDULES[choice.schedule],
-    slots: units.map((unit) => ({
-      kind: 'money',
-      id: slotOf(unit),
-      currency: choice.currency,
-      scale: 2,
-    })),
+    slots: [
+      ...units.map((unit) => ({
+        kind: 'money',
+        id: slotOf(unit),
+        currency: choice.currency,
+        scale: 2,
+      })),
+      ...percentages.map((id) => ({
+        kind: 'percentage',
+        id: percentageSlot(id),
+        scale: 2,
+      })),
+    ],
     components: [
       fee
         ? {
@@ -778,12 +828,23 @@ export function pricePlan(
             rates: Object.fromEntries(
               units.map((unit) => [unit, slotOf(unit)]),
             ),
+            // A plan with a percentage states when its time is billed.
+            ...(percentages.length && { timing: { when: 'arrears' } }),
           },
+      ...percentages.map((id) => ({
+        id,
+        kind: 'percentage',
+        stage: 'afterCapBeforeTax',
+        taxClassification: 'standard',
+        rate: percentageSlot(id),
+        base: { componentId: slug(name), stage: 'gross' },
+      })),
     ],
   };
 }
 
 interface PricedPlan {
+  readonly schedule?: object | undefined;
   readonly components: readonly {
     readonly kind: string;
     readonly rates?: object;
@@ -816,12 +877,20 @@ const PLAIN_TERMS: ReadonlySet<string> = new Set([
   'perQuantity',
 ]);
 
+/** The one component the prices of a plan are for. FEE-28-1: percentages beside
+ * a price billed as soon as it is reached are told by themselves, each with its
+ * own slot and its own invoice line, so the prices are told without them. */
+const pricedComponents = (plan: PricedPlan) =>
+  hasBillingPriceReached(plan)
+    ? plan.components.filter((c) => c.kind !== 'percentage')
+    : plan.components;
+
 /** What each money slot of a plan buys, shortest time first, or null when the
  * plan has any other term, which "CAD 45.00 per day" would leave out. */
 export function planPriceUnits(
   plan: PricedPlan,
 ): readonly { readonly slot: string; readonly unit: PriceUnit }[] | null {
-  const [component, ...more] = plan.components;
+  const [component, ...more] = pricedComponents(plan);
   if (
     !component ||
     more.length ||
@@ -877,7 +946,7 @@ export function planPriceUnit(plan: PricedPlan): PriceUnit | null {
 export function planPriceWords(plan: PricedPlan, slot: string): string | null {
   const unit = planPriceUnits(plan)?.find((u) => u.slot === slot)?.unit;
   if (!unit) return null;
-  const component = plan.components[0]!;
+  const component = pricedComponents(plan)[0]!;
   const each =
     component.kind === 'time'
       ? plan.bindings?.agreedInterval?.quantityFieldId !== undefined
@@ -976,12 +1045,11 @@ export function draftPriceRule(
     drafts: {
       documentType: invoice.target,
       ...(invoice.roleId && {
-        lines: [
-          {
-            componentId: planPatch.ratePlan.components[0]!.id,
-            roleId: invoice.roleId,
-          },
-        ],
+        // A percentage of the time is posted as the time is.
+        lines: planPatch.ratePlan.components.map(({ id }) => ({
+          componentId: id,
+          roleId: invoice.roleId,
+        })),
       }),
       ...(wordsField && { wordsField }),
     },
@@ -1087,6 +1155,17 @@ export function matchesBookedRecord(
   );
 }
 
+/** The names a rule's percentages read back as; the same IDs come of them. */
+const reachedPercentagesInOrder = (plan: {
+  readonly components: readonly {
+    readonly id: string;
+    readonly kind: string;
+  }[];
+}) =>
+  plan.components
+    .filter((c) => c.kind === 'percentage')
+    .map((c) => bindingWords(c.id));
+
 export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
@@ -1104,6 +1183,7 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
   );
   const drafts = bind.drafts;
   if (!unit || !schedule || !drafts) return false;
+  const percentages = reachedPercentagesInOrder(plan.ratePlan);
   const document = members[0];
   const item = members.find((m) => m.kind === 'declareOpenItem');
   const roleId = drafts.lines?.[0]?.roleId;
@@ -1116,6 +1196,7 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
         also: also as TimePriceUnit[],
         eachPeriod: plan.ratePlan.pricingWindow !== 'serviceTerm',
       }),
+      ...(percentages.length && { percentages }),
       schedule,
       currency: plan.ratePlan.currency,
       customer: bind.roles.customer,
@@ -1246,6 +1327,11 @@ export function priceRuleSentences(
           ...(choice.eachPeriod ? [EACH_PERIOD_WORDS] : []),
           PRICE_LENGTH_WORDS,
         ]),
+    ...(choice.percentages?.length
+      ? [
+          `Beside the time it charges ${choice.percentages.length === 1 ? 'a percentage' : 'percentages'} of it: ${percentageIds(choice).map(bindingWords).join(', ')}. ${PERCENTAGES_WORDS}`,
+        ]
+      : []),
     fee
       ? `It counts the ${choice.unit === 'atStart' ? 'start' : 'end'} of ${slot ? `the time ${slot} was out, from hand-over to return` : `the agreed time, ${labelOf(choice.start)} to ${labelOf(choice.end)}`}.`
       : slot
