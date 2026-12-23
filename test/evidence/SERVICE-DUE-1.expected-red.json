@@ -21,6 +21,11 @@
           "file": "test/postgres/due-again.test.ts",
           "name": "two people read one meter at once: one is asked why",
           "expected": "both readings of one meter were stored though one is lower"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a drop stored before the block is not counted",
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -227,6 +232,11 @@
         {
           "file": "test/postgres/due-again.test.ts",
           "name": "a day the order cannot tell is refused",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a drop stored before the block is not counted",
           "expected": "Missing expected rejection"
         }
       ]
