@@ -27,7 +27,7 @@
 -- stock_books_reconcile (0258). Replaced whole, for the added cents:
 -- stock_ship_relief and stock_book_merge (0258), stock_books_send_back (0248),
 -- stock_books_receive_whole (0164) and the claims view (0251). Three triggers: on movement facts, on stock
--- decisions and on journal entries. `ledger_write_entry` is untouched.
+-- decisions and on journal entries; and 0245's own, that a robot adds no cost. `ledger_write_entry` is untouched.
 
 CREATE TABLE platform.stock_cost_additions (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, addition_id uuid NOT NULL,
@@ -82,6 +82,9 @@ DO $$ DECLARE tab text; BEGIN
     EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC,north_star_runtime,north_star_module_runtime',tab);
     EXECUTE format('CREATE TRIGGER immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.%I
       FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.inventory_document_immutable()',tab); END LOOP; END $$;
+-- Adding a cost to stock or taking it out posts a journal under a person's name: never a robot's (0245).
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.stock_cost_additions
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
 
 -- 0251's view, plus this one issuer.
 CREATE OR REPLACE VIEW north_star_internal.ledger_claimed_origins AS
