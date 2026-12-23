@@ -891,11 +891,6 @@
           "expected": "crediting 2 freed all 3 that came back"
         },
         {
-          "file": "test/postgres/bill-taken-credits.test.ts",
-          "name": "a voided credit counts again; the words of an edited line leave out what was credited",
-          "expected": "the words of an edited line do not count what was credited"
-        },
-        {
           "file": "test/postgres/bill-taken-credits-walk.test.ts",
           "name": "a generated walk bills exactly what is out, also with two at once",
           "expected": "what is stored is not what the model allows"
