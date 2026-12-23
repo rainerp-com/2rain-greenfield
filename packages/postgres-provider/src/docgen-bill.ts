@@ -45,6 +45,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
+import { decimalUnits } from '../../canonical-model/src/line-stock.js';
 import {
   amountsOf,
   creditNumbers,
@@ -56,7 +57,6 @@ import {
   invoiceTypesOf,
   openDraftsOf,
   openCredits,
-  unmeasuredOf,
   type ClaimCredit,
 } from './docgen-open-drafts.js';
 import {
@@ -817,7 +817,7 @@ export async function executeBill(
         storage,
         toldCredits,
         tenantScope,
-        supplied.flatMap(unmeasuredOf),
+        supplied.flatMap((row) => row.credits),
       );
       /** Source line -> a claim on it that is more than its slip has out. */
       const cameBack = new Map<
@@ -829,8 +829,14 @@ export async function executeBill(
           credit: BillCredit;
         }
       >();
-      const toldCredit = ({ amounts, partly = [] }: BillCredit) =>
-        [...amounts, ...partly].some((c) => c.number !== null)
+      const toldCredit = ({
+        amounts,
+        partly = [],
+        elsewhere = [],
+        voids = [],
+      }: BillCredit) =>
+        [...amounts, ...partly, ...elsewhere].some((c) => c.number !== null) ||
+        voids.some((number) => number !== null)
           ? [...toldBill, ...toldCredits.flatMap(draftReads)]
           : toldBill;
       /** Every live claim on a source line: issued, or on a live draft. */
@@ -1055,11 +1061,16 @@ export async function executeBill(
             const amounts = openCredits(
               row,
               supplied.filter((one) => one.sources[0]?.recordId === lineId),
+              decimalUnits(back),
             );
             const credit: BillCredit = {
               credited: row.credits.length > 0,
               amounts: amountsOf(amounts.open, creditNumber),
               partly: amountsOf(amounts.partly, creditNumber),
+              elsewhere: amountsOf(amounts.elsewhere, creditNumber),
+              voids: amounts.voids.map(
+                (one) => creditNumber.get(one.credit) ?? null,
+              ),
               creditable:
                 row.credits.reduce(
                   (n, c) => n - BigInt(c.amountMinor),

@@ -3,7 +3,11 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
 import { decimalUnits } from '../../canonical-model/src/line-stock.js';
-import { openAmounts } from '../../canonical-model/src/return-credit.js';
+import {
+  loweredCredits,
+  openAmounts,
+  partOfLine,
+} from '../../canonical-model/src/return-credit.js';
 import {
   plainDecimal,
   type AmountCredit,
@@ -148,14 +152,53 @@ export interface CreditedRow {
 export function openCredits(
   row: CreditedRow,
   claims: readonly CreditedRow[],
+  /** What came back of this bill line and is not credited. */
+  back = 0n,
 ): {
   readonly open: readonly ClaimCredit[];
   readonly partly: readonly ClaimCredit[];
+  /** To void, in this order, before `back` can be credited by quantity: the
+   * line has nothing left, or what is open there covers it. Else empty. */
+  readonly voids: readonly ClaimCredit[];
+  /** Open on another bill of the record line. */
+  readonly elsewhere: readonly ClaimCredit[];
 } {
-  const here = openAmounts(billedLines(claims)).filter(({ credit }) =>
-    row.credits.includes(credit.stored),
-  );
+  const lines = billedLines(claims);
+  const amounts = openAmounts(lines);
+  const isHere = (credit: (typeof amounts)[number]['credit']) =>
+    row.credits.includes(credit.stored);
+  const here = amounts.filter(({ credit }) => isHere(credit));
+  const own = lines.find((line) => line.lineId === row.line_id);
+  const total = (of: readonly bigint[]) => of.reduce((n, one) => n + one, 0n);
+  const stuck =
+    back > 0n &&
+    !!own?.quantity &&
+    (total(own.credits.map((c) => c.cents)) >= own.cents ||
+      total(here.map((c) => c.left)) >=
+        partOfLine(
+          own.cents,
+          own.quantity,
+          total(own.credits.map((c) => c.quantity ?? 0n)),
+          back,
+        ));
+  // One that was lowered goes before the amount that lowered it; where none
+  // was, the credits of the line themselves took too much.
+  const pairs = loweredCredits(lines).filter(({ by }) => isHere(by));
+  const voids = pairs.length
+    ? [
+        ...pairs.map(({ lowered }) => lowered.stored).reverse(),
+        ...pairs.map(({ by }) => by.stored),
+      ]
+    : [...row.credits].reverse();
   return {
+    voids: stuck
+      ? voids.filter(
+          (one, k) => voids.findIndex((v) => v.credit === one.credit) === k,
+        )
+      : [],
+    elsewhere: amounts
+      .filter((c) => !c.used && !isHere(c.credit))
+      .map(({ credit }) => credit.stored),
     open: here.filter((c) => !c.used).map(({ credit }) => credit.stored),
     partly: here
       .filter((c) => c.used && c.left > 0n)

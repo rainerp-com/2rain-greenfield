@@ -9,6 +9,11 @@
  * |------------|---------------|--------------------|-------|--------|
  * | rest last  | 30, 5 for 70  | 5 for 70, then 30  |   200 | 200.00 |
  * | rest first | 30, 5 for 70  | 5 for 70, then 30  |   200 | 200.00 |
+ *
+ * Review round 3: two drafts are never open for one line when the first was
+ * lowered. Two bills of 5 for 50.00, 10.00 given on the older one; 2 back are
+ * 2 for 10.00 on the newest; the other 8 wait for that draft, or 90.00 would
+ * be given for goods of 100.00 and nothing would say so.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -102,6 +107,69 @@ test('two whole invoices of a line: the rest of one is given on the other', asyn
             );
           },
         );
+      await t.test('a lowered draft goes first', async () => {
+        const order = await w.order('Two drafts', [kit, '5', '50']);
+        const line = order.lines[0]!;
+        const slip = await w.ship(order.id);
+        const older = await w.billed(order.id);
+        // Fixture state, as above.
+        await w.tamper(
+          `UPDATE platform.open_item_supplied_lines SET supply_key = 'fixture ' || supply_key WHERE item_id=$1`,
+          [older.id],
+        );
+        const newest = await w.billed(order.id);
+        const numberOf = async (bill: { id: string }) =>
+          (await b.header(BILL, bill.id)).number!;
+        const drafts = async () =>
+          (await w.credits()).filter((c) => c.state === 'draft');
+        await b.issue(CREDIT, await w.credit(older, [[older.lines[0]!, '10']]));
+        await w.back(order.id, slip, [[line, '2']], true);
+        await w.done(w.draftCredit(order.id));
+        const [first] = await drafts();
+        assert.deepEqual(
+          [first!.invoice, first!.lines.map((l) => [l.quantity, l.amount])],
+          [newest.id, [['2', '10']]],
+        );
+        await w.back(order.id, slip, [[line, '3']], true);
+        const again = await w.ship(order.id);
+        await w.back(order.id, again, [[line, '5']]);
+        await w.refusedCredit(
+          order.id,
+          new RegExp(
+            `${await numberOf(newest)} has an open draft credit already: “Goods back on Two drafts”\\. Issue or remove it first; no second one is made\\. Nothing is drafted\\.`,
+            'u',
+          ),
+          'a second draft beside one that was lowered',
+        );
+        await b.issue(CREDIT, first!.id);
+        await w.done(w.draftCredit(order.id));
+        const both = await drafts();
+        assert.deepEqual(
+          both
+            .map((c) => [
+              c.invoice === newest.id,
+              ...c.lines.map((l) => [l.quantity, l.amount]),
+            ])
+            .sort(),
+          // The older has 40.00 left for its 50.00: the newest gives the rest.
+          [
+            [false, ['5', '40']],
+            [true, ['3', '40']],
+          ],
+        );
+        // The older one first: the order of issue changes nothing.
+        for (const one of both.sort((x) => (x.invoice === older.id ? -1 : 1)))
+          await b.issue(CREDIT, one.id);
+        // 100.00 for 10 at 10.00.
+        assert.deepEqual(
+          [
+            (await b.header(BILL, older.id)).balance,
+            (await b.header(BILL, newest.id)).balance,
+          ],
+          ['0', '0'],
+        );
+        await w.refusedCredit(order.id, /nothing left to credit/u, 'again');
+      });
     },
     { drafts: true, initial: returnCreditInitial() },
   );

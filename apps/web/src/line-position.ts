@@ -200,7 +200,7 @@ export function linePositionWords(
                 ),
               ]
             : // More was taken since: the bill of what came back is still wrong.
-              credit?.amounts.length
+              credit?.amounts.length || credit?.voids?.length
               ? [`${name}: ${billAdvice('that bill', credit.back, credit)}`]
               : []),
           ...(credit?.standing.length

@@ -246,6 +246,25 @@ export function unplacedCredits<Credit extends LineCreditTaken>(
     .reverse();
 }
 
+/**
+ * The open drafts that must be issued or removed before anything more of the
+ * line is drafted, on any invoice: an amount without a quantity, which may
+ * still go, and a credit that an amount lowered. That one's cents were fixed
+ * when it was drafted; which credit an amount lowered is told by the order of
+ * issue, so a second draft issued first would leave the first too low and
+ * nothing would say why.
+ */
+export function waitingDrafts<Credit extends LineCreditTaken>(
+  billed: Parameters<typeof loweredCredits<Credit>>[0],
+): readonly Credit[] {
+  const lowered = new Set(loweredCredits(billed).map((pair) => pair.lowered));
+  return billed.flatMap((line) =>
+    line.credits.filter(
+      (c) => !c.issued && (c.quantity === null || lowered.has(c)),
+    ),
+  );
+}
+
 const min = (left: bigint, right: bigint) => (left < right ? left : right);
 const above0 = (value: bigint) => (value > 0n ? value : 0n);
 
@@ -284,6 +303,8 @@ export function returnedCredits<Credit extends LineCreditTaken>(
       readonly rest: readonly (Omit<UnplacedCredit<Credit>, 'credit'> & {
         readonly credit: Credit | null;
       })[];
+      /** While there is one, nothing of `due` is drafted (`waitingDrafts`). */
+      readonly waits: readonly Credit[];
     } {
   if (billed.some((line) => line.quantity === null || line.quantity <= 0n))
     return { status: 'unknown' };
@@ -390,6 +411,30 @@ export function returnedCredits<Credit extends LineCreditTaken>(
     taken: total('taken'),
     open,
     rest,
+    waits: waitingDrafts(billed),
+  };
+}
+
+/**
+ * What of `due` a press may draft now. A bill with an open draft gets no second
+ * one (`openOn`), and the others wait with it while a draft of the line is one
+ * of `waits`, or while that bill is to give what another one cannot: drafted
+ * without it, that other one would be too low.
+ */
+export function draftableNow(
+  worked: {
+    readonly due: readonly LineCreditDue[];
+    readonly waits: readonly unknown[];
+  },
+  openOn: (invoiceId: string) => boolean,
+): { readonly held: boolean; readonly due: readonly LineCreditDue[] } {
+  const held =
+    worked.due.length > 0 &&
+    (worked.waits.length > 0 ||
+      worked.due.some((one) => openOn(one.invoiceId) && one.cents > one.full));
+  return {
+    held,
+    due: held ? [] : worked.due.filter((one) => !openOn(one.invoiceId)),
   };
 }
 

@@ -29,6 +29,7 @@ import {
   type LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
+  draftableNow,
   loweredCredits,
   openAmounts,
   returnedCredits,
@@ -450,7 +451,12 @@ async function datedCredits(
     );
     for (const row of rows) at.set(row.id, row.at);
   }
-  return found.map((c) => ({ ...c, issued: at.get(c.recordId) ?? '' }));
+  // One whose issue left no such document comes after every dated one, and
+  // before the open drafts: only those are without a time.
+  return found.map((c) => ({
+    ...c,
+    issued: c.draft ? '' : (at.get(c.recordId) ?? '}'),
+  }));
 }
 /** A stored decimal arrives at its column's scale; its value is kept. */
 const plain = (value: string) =>
@@ -1273,15 +1279,18 @@ export async function planReturnCredit(
             'A line is on several invoices. The newest is credited first.',
           ),
         );
-      // An open draft of an amount would be taken off here and may still be
-      // removed: nothing of the line is drafted beside it, on any invoice.
-      const undecided = mine.filter((c) => c.draft && c.quantity === null);
-      if (undecided.length && worked.due.length) {
-        for (const c of undecided)
+      // An open draft of an amount may still be removed, and one that was
+      // lowered keeps its cents whatever is issued before it: nothing of the
+      // line is drafted beside either, on any invoice.
+      const now = draftableNow(worked, (id) => blocked.has(id));
+      if (now.held) {
+        for (const c of worked.waits)
           held.add(live.find((b) => b.lineId === c.invoiceLineId)!.invoiceId);
+        for (const due of worked.due)
+          if (blocked.has(due.invoiceId)) held.add(due.invoiceId);
         continue;
       }
-      const drafted = worked.due.filter((due) => !blocked.has(due.invoiceId));
+      const drafted = now.due;
       // Too low because the bill itself has no more: said before the yes.
       const limited = worked.rest.filter((one) =>
         one.credit
@@ -1337,6 +1346,12 @@ export async function planReturnCredit(
                                 0n,
                               ),
                         ),
+                        own
+                          ? []
+                          : drafted.map((due) => ({
+                              bill: numberOf.get(due.invoiceId)!.number,
+                              quantity: unitsDecimal(due.quantity),
+                            })),
                       ),
                     ]),
                 makes

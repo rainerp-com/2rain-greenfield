@@ -17,149 +17,28 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
-import {
-  returnCreditBench,
-  returnCreditInitial,
-} from '../helpers/return-credit-world.js';
-import {
-  BILL,
-  CREDIT,
-  CREDIT_LINE,
-  ORDER,
-} from '../helpers/staff-held-money.js';
+import { returnCreditBench } from '../helpers/return-credit-world.js';
+import { slipCreditInitial, slipCredits } from '../helpers/slip-credits.js';
+import { CREDIT } from '../helpers/staff-held-money.js';
 import { unseatOwner } from '../helpers/staff-books-start.js';
 import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
-
-const initial = () =>
-  returnCreditInitial({
-    columns: [
-      { label: 'Charge', format: 'money' },
-      { label: 'Unit price', format: 'money' },
-    ],
-    invoice: {
-      label: 'Customer bill',
-      amountLabel: 'Charge',
-      priceLabel: 'Unit price',
-      prefix: 'CB',
-    },
-  });
 
 test('what a bill cannot give back is named, and an open amount is asked for first', async (t) => {
   await withStaffBrowser(
     async (f) => {
       const session = await passkeyPlanningSession(f);
       const w = await returnCreditBench(f, session);
-      const { b } = w;
-      const kit = await w.item('KIT-8', '500');
-      const uses = new Map<string, string>();
-      const used = async () => (await b.applied(CREDIT_LINE)).map((u) => u.id);
-      /** Issued, and what of the invoice it was used on is remembered. */
-      const issued = async (id: string) => {
-        const before = await used();
-        const { number } = await b.issue(CREDIT, id);
-        uses.set(
-          id,
-          (await used()).find((one) => !before.includes(one))!,
-        );
-        return { id, number: number! };
-      };
-      const voided = async ({ id }: { id: string }) => {
-        await w.release(
-          id,
-          (await used()).filter((one) => one !== uses.get(id)),
-        );
-        await w.voided(CREDIT, id);
-      };
-      type Bill = { readonly id: string; readonly lines: readonly string[] };
-      const given = async (
-        bill: Bill,
-        amount: string,
-        quantity: string | null = null,
-      ) => {
-        const id = await w.credit(bill, [[bill.lines[0]!, amount]]);
-        if (quantity !== null) await w.changeCredit(id, { quantity, amount });
-        return issued(id);
-      };
-      /** 10 ordered at 5.00: 7 on slip 1 and CB-1, 3 on slip 2 and CB-2. */
-      const sold = async (name: string) => {
-        const order = await w.order(name, [
-          kit,
-          '10',
-          { charge: '50', unit_price: '5' },
-        ]);
-        const line = order.lines[0]!;
-        const take = (quantity: string) =>
-          w.ship(order.id, { quantities: [{ lineId: line, quantity }] });
-        const slips = [await take('7')];
-        const bills = [await w.billed(order.id)];
-        slips.push(await take('3'));
-        bills.push(await w.billed(order.id));
-        const [first, second] = await Promise.all(
-          bills.map(async (bill) => ({
-            ...bill,
-            number: (await b.header(BILL, bill.id)).number!,
-          })),
-        );
-        return {
-          id: order.id,
-          first: first!,
-          second: second!,
-          back: (slip: 0 | 1, quantity: string) =>
-            w.back(order.id, slips[slip]!, [[line, quantity]]),
-          owed: async () => [
-            (await b.header(BILL, first!.id)).balance,
-            (await b.header(BILL, second!.id)).balance,
-          ],
-        };
-      };
-      type Sold = Awaited<ReturnType<typeof sold>>;
-      const page = async (order: Sold) => {
-        const [offer] = await w.offers({
-          entityId: `northstar.app:entity.${ORDER}`,
-          recordId: order.id,
-        });
-        assert.ok(offer, 'the page says nothing');
-        return offer.notes.join('\n');
-      };
-      const summary = async (order: Sold) => {
-        const shown = await w.preview(order.id);
-        assert.equal(shown?.kind, 'preview', JSON.stringify(shown));
-        return (shown as { summary: string }).summary;
-      };
-      /** The one draft the button makes, checked, reviewed and issued. */
-      const credited = async (
-        order: Sold,
-        bill: Bill,
-        quantity: string,
-        amount: string,
-        review?: string,
-      ) => {
-        await w.done(w.draftCredit(order.id));
-        const drafts = (await w.credits()).filter((c) => c.state === 'draft');
-        assert.deepEqual(
-          drafts.map((c) => [
-            c.invoice,
-            ...c.lines.map((l) => [l.quantity, l.amount]),
-          ]),
-          [[bill.id, [quantity, amount]]],
-        );
-        const shown = (await w.review(drafts[0]!.id)).review.summary;
-        if (review !== undefined)
-          assert.ok(
-            shown.includes(review),
-            `the review of a draft that is too low does not say so: ${shown}`,
-          );
-        else assert.doesNotMatch(shown, /cannot be credited on/u);
-        return issued(drafts[0]!.id);
-      };
-      const press = async (order: Sold) => {
-        let said = '';
-        await assert.rejects(w.billed(order.id, false), (error: Error) => {
-          said = error.message;
-          return true;
-        });
-        return said;
-      };
+      const {
+        voided,
+        given,
+        sold,
+        page,
+        summary,
+        credited,
+        press,
+        used,
+        uses,
+      } = await slipCredits(w, 'KIT-8');
 
       await t.test('the rest is named before the yes, and given', async () => {
         const s = await sold('Rest');
@@ -311,6 +190,6 @@ test('what a bill cannot give back is named, and an open amount is asked for fir
         });
       });
     },
-    { drafts: true, initial: initial() },
+    { drafts: true, initial: slipCreditInitial() },
   );
 });

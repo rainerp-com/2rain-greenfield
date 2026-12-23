@@ -10,6 +10,7 @@ import test from 'node:test';
 import { decimalUnits } from '../../packages/canonical-model/src/line-stock.js';
 import { DOCGEN_CREDIT_SURFACE_READER } from '../../packages/canonical-model/src/document-generation.js';
 import {
+  draftableNow,
   loweredCredits,
   openAmounts,
   returnedCredits,
@@ -151,6 +152,7 @@ test('several invoices: the newest first, each up to what it billed', () => {
     taken: 0n,
     open: 0n,
     rest: [],
+    waits: [],
   });
 });
 
@@ -212,6 +214,14 @@ test('the way out of a credit without a quantity is one sentence', () => {
   assert.equal(
     amountCreditSentence([{ number: 'CN-1', cents: 1000n }], '2'),
     'CN-1 took back 10.00 without saying how many. If it was for these goods, void it and give it again with the quantity 2. If it was only a price reduction, credit the 2 by quantity.',
+  );
+  // The goods stand on other bills than the credit: those are named.
+  assert.equal(
+    amountCreditSentence([{ number: 'CN-1', cents: 1000n }], '3', true, [
+      { bill: 'CB-1', quantity: '2' },
+      { bill: 'CB-3', quantity: '1' },
+    ]),
+    'CN-1 took back 10.00 without saying how many. If it was for these goods, void it and give it again with the quantity 2 on CB-1 and the quantity 1 on CB-3. If it was only a price reduction, credit the 3 by quantity.',
   );
   // The whole line given back as money: no credit is proposed any more, and
   // the goods still count as unstated.
@@ -585,6 +595,294 @@ test('random histories: exactly what the goods were billed at, or the rest is na
   assert.ok(
     exact > 20000 && onTwo > 5000 && rests > 500,
     `the walk met too few cases: ${String([exact, onTwo, rests])}`,
+  );
+});
+
+test('while a draft is lowered, nothing more of the line is drafted', () => {
+  const says = (...args: Parameters<typeof worked>) => {
+    const plan = worked(...args);
+    return [
+      plan.waits.map((c) => Number(c.cents)),
+      plan.due.map((d) => [d.lineId, d.quantity / ONE, Number(d.cents)]),
+    ];
+  };
+  // Whole at 10.00: CB-1 is 3, CB-2 is 5; 10.00 was given on CB-1. The first
+  // draft is 2 for 10.00 on CB-2; the next would be 3 for 20.00 on CB-1: 70.00
+  // for goods of 80.00, and once that one is issued first nobody asks why.
+  const whole = (at: number): BilledLine[] => [
+    { ...dated(billed('5', 5000), [at, '2', 1000]), lineId: 'CB-2' },
+    { ...dated(billed('3', 3000), [1, null, 1000]), lineId: 'CB-1' },
+  ];
+  assert.deepEqual(
+    says('8', whole(0))[0],
+    [1000],
+    'a second draft would hide why the first is low',
+  );
+  // Issued, the newest gives 10.00 more, which CB-1 cannot: 80.00 in all.
+  assert.deepEqual(says('8', whole(2)), [
+    [],
+    [
+      ['CB-2', 3n, 4000],
+      ['CB-1', 3n, 2000],
+    ],
+  ]);
+  // By slip: 5.00 on CB-2, 2 of slip 1 on a draft for 5.00.
+  const bySlip = (at: number) =>
+    slips([[at, '2', 500]], [[1, null, 500]], ['5', '0']);
+  assert.deepEqual(says('5', bySlip(0))[0], [500]);
+  assert.deepEqual(says('5', bySlip(2)), [[], [['CB-2', 3n, 1000]]]);
+  // An open amount holds the line as before; a whole draft holds nothing.
+  assert.deepEqual(
+    says('2', [dated(billed('7', 25200), [0, null, 900])])[0],
+    [900],
+  );
+  assert.deepEqual(
+    says('3', [dated(billed('7', 25200), [0, '2', 7200])])[0],
+    [],
+  );
+  // Nor beside a draft on the bill that is to give what the other cannot. By
+  // slip: 3.19 on CB-1 was taken off 3 of CB-2; CB-1 has 43.11 left for its
+  // 46.30, and CB-2, with 1 on an open draft, gives 3.19 with its last one.
+  const plan = worked('7', [
+    {
+      ...dated(billed('2', 4630), [1, null, 319]),
+      lineId: 'CB-1',
+      out: 0n,
+    },
+    {
+      ...dated(billed('5', 3592), [2, '3', 1836], [0, '1', 719]),
+      lineId: 'CB-2',
+      invoiceId: 'open',
+      out: 0n,
+    },
+  ]);
+  assert.deepEqual(
+    [plan.waits, plan.due.map((d) => [d.lineId, Number(d.cents)])],
+    [
+      [],
+      [
+        ['CB-1', 4311],
+        ['CB-2', 1037],
+      ],
+    ],
+  );
+  assert.deepEqual(
+    draftableNow(plan, (id) => id === 'open'),
+    { held: true, due: [] },
+    'CB-1 was drafted 3.19 too low and nothing said so',
+  );
+  assert.equal(draftableNow(plan, () => false).due.length, 2);
+});
+
+test('drafts that stay open, issued in any order: given and named is what is due', () => {
+  // Beside the packet's own arithmetic stands a plain one: what the goods on
+  // credit notes were billed at, and what every credit gives. Whole invoices
+  // and slips, one to three bills; drafts wait, are issued in any order or
+  // removed; amounts by hand at any time; voids. Seeded.
+  let seed = 2603;
+  const roll = (below: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % below;
+  };
+  const worth = (cents: number, whole: number, part: number) =>
+    Math.floor((2 * cents * part + whole) / (2 * whole));
+  interface Given {
+    at: number;
+    quantity: number | null;
+    cents: number;
+  }
+  const sum = (of: readonly number[]) => of.reduce((n, one) => n + one, 0);
+  const met = { late: 0, removed: 0, voided: 0, held: 0, named: 0, settled: 0 };
+  for (let round = 0; round < 12000; round += 1) {
+    const bySlip = roll(2) === 0;
+    const lines = Array.from({ length: 1 + roll(3) }, () => ({
+      whole: 1 + roll(6),
+      cents: 1 + roll(9999),
+      back: 0,
+      credits: [] as Given[],
+    }));
+    type Line = (typeof lines)[number];
+    const total = sum(lines.map((l) => l.whole));
+    const gave = (l: Line, issued = false) =>
+      sum(l.credits.filter((c) => !issued || c.at > 0).map((c) => c.cents));
+    /** Each void may cost a cent; so may each amount that is only a cent. */
+    let cents = 1;
+    let clock = 0;
+    let trail = '';
+    const plan = () => {
+      const read = lines.map((l, i) => ({
+        ...dated(
+          billed(String(l.whole), l.cents),
+          ...l.credits.map(
+            (c) =>
+              [
+                c.at,
+                c.quantity === null ? null : String(c.quantity),
+                c.cents,
+              ] as const,
+          ),
+        ),
+        lineId: String(i),
+        invoiceId: String(i),
+        ...(bySlip && { out: u(String(l.whole - l.back)) }),
+      }));
+      const back = sum(lines.map((l) => l.back));
+      return worked(String(back), read, String(total - back));
+    };
+    const check = () => {
+      const now = plan();
+      const open = lines.map((l) => l.credits.some((c) => c.at === 0));
+      const { held, due: drafted } = draftableNow(
+        now,
+        (id) => open[Number(id)]!,
+      );
+      /** What the goods on credits and on these lines were billed at. */
+      const billedAt = (more: typeof now.due) =>
+        sum(
+          lines.map((l, i) =>
+            worth(
+              l.cents,
+              l.whole,
+              sum(l.credits.map((c) => c.quantity ?? 0)) +
+                Number(
+                  (more.find((d) => d.lineId === String(i))?.quantity ?? 0n) /
+                    ONE,
+                ),
+            ),
+          ),
+        );
+      const goods = billedAt(drafted);
+      // Part of it may wait behind an open draft of its own bill.
+      const back = billedAt(now.due);
+      const given =
+        sum(lines.map((l) => gave(l))) +
+        sum(drafted.map((d) => Number(d.cents)));
+      const named = held
+        ? 0
+        : sum(
+            now.rest
+              .filter(
+                (one) =>
+                  one.credit !== null ||
+                  drafted.some((d) => d.lineId === one.lineId),
+              )
+              .map((one) => Number(one.cents)),
+          );
+      if (held) met.held += 1;
+      if (named) met.named += 1;
+      assert.ok(
+        held || given + named >= goods - cents,
+        `round ${String(round)}${trail}: ${String(given)} given for goods of ${String(goods)}, and only ${String(named)} is named`,
+      );
+      if (named || drafted.some((d) => d.cents > 0n))
+        assert.ok(
+          given + named <= back + cents,
+          `round ${String(round)}${trail}: ${String(given)} and ${String(named)} for goods of ${String(back)}`,
+        );
+      return { now, drafted, held };
+    };
+    const issue = (l: Line, credit: Given) => {
+      if (credit.cents > l.cents - gave(l, true)) {
+        l.credits = l.credits.filter((c) => c !== credit);
+        return;
+      }
+      if (lines.some((x) => x.credits.some((c) => c.at === 0 && c !== credit)))
+        met.late += 1;
+      credit.at = clock += 1;
+    };
+    const drafts = () =>
+      lines.flatMap((l) =>
+        l.credits.filter((c) => c.at === 0).map((c) => [l, c] as const),
+      );
+    const press = () => {
+      for (const d of check().drafted)
+        if (d.cents > 0n)
+          lines[Number(d.lineId)]!.credits.push({
+            at: 0,
+            quantity: Number(d.quantity / ONE),
+            cents: Number(d.cents),
+          });
+    };
+    for (let step = 0; step < 14; step += 1) {
+      const what = roll(12);
+      const l = lines[roll(lines.length)]!;
+      const waiting = drafts();
+      trail += ` ${String(what)}`;
+      if (what < 2) {
+        const room = l.cents - gave(l);
+        if (room > 0)
+          l.credits.push({
+            at: (clock += 1),
+            quantity: null,
+            cents: 1 + roll(room),
+          });
+      } else if (what < 5) l.back = Math.min(l.whole, l.back + 1 + roll(3));
+      else if (what < 8) press();
+      else if (what < 10 && waiting.length)
+        issue(...waiting[roll(waiting.length)]!);
+      else if (what === 10 && waiting.length) {
+        const [on, gone] = waiting[roll(waiting.length)]!;
+        on.credits = on.credits.filter((c) => c !== gone);
+        met.removed += 1;
+      } else if (what === 11 && roll(3) === 0) {
+        const issued = l.credits.filter((c) => c.at > 0);
+        const gone = issued[roll(issued.length || 1)];
+        // One that lowered another stays, as `creditVoidProblem` has it.
+        const lowers =
+          gone &&
+          loweredCredits(
+            lines.map((x, i) => ({
+              ...dated(billed(String(x.whole), x.cents)),
+              lineId: String(i),
+              credits: x.credits.map((c) => ({
+                own: c,
+                quantity: c.quantity === null ? null : u(String(c.quantity)),
+                cents: BigInt(c.cents),
+                issued: c.at === 0 ? '' : String(c.at).padStart(4, '0'),
+              })),
+            })),
+          ).some((pair) => pair.by.own === gone);
+        if (gone && !lowers) {
+          l.credits = l.credits.filter((c) => c !== gone);
+          met.voided += 1;
+          cents += 1;
+        }
+      }
+      check();
+    }
+    // To the end: every draft issued, the newest first, and each sentence
+    // followed. Then nothing is missing and nothing is named.
+    for (let turn = 0; turn < 12; turn += 1) {
+      for (const [l, c] of drafts().reverse()) issue(l, c);
+      press();
+      if (drafts().length) continue;
+      const { rest } = plan();
+      const on = rest
+        .filter((one) => one.credit !== null)
+        .flatMap((one) => one.on);
+      if (!on.length) break;
+      for (const { lineId, cents: more } of on)
+        lines[Number(lineId)]!.credits.push({
+          at: (clock += 1),
+          quantity: null,
+          cents: Number(more),
+        });
+    }
+    const { now } = check();
+    assert.equal(
+      sum(now.due.map((d) => Number(d.cents))),
+      0,
+      `round ${String(round)}${trail}: something is still to draft`,
+    );
+    met.settled += 1;
+  }
+  assert.ok(
+    met.late > 3000 &&
+      met.removed > 3000 &&
+      met.voided > 1000 &&
+      met.held > 1000 &&
+      met.named > 500,
+    `the walk met too few cases: ${JSON.stringify(met)}`,
   );
 });
 

@@ -538,7 +538,7 @@ async function billedQuantities(
           storage,
           toldCredits,
           trustedContextForRequestRuntimeView(view),
-          claims.flatMap(unmeasuredOf),
+          claims.flatMap((claim) => claim.credits),
         ),
       };
     },
@@ -561,14 +561,16 @@ async function billedQuantities(
     const before = credits.get(line);
     const more = decimalUnits(quantity) - decimalUnits(claim.out);
     const amounts = amountsOf(unmeasuredOf(claim), numbers);
-    // What came back, where a credit without a quantity stands on that bill.
-    const back = more > 0n && amounts.length ? more : 0n;
     // An amount that lowered a credit by quantity already is not to be voided.
     const own = rowOf(claim);
     const still = openCredits(
       own,
       claims.filter((one) => one.line === line).map(rowOf),
+      more,
     );
+    // What came back, where a credit without a quantity stands on that bill, or
+    // where nothing is left on it.
+    const back = more > 0n && amounts.length + still.voids.length ? more : 0n;
     const left = claim.credits.reduce(
       (n, c) => n - BigInt(c.amountMinor),
       BigInt(claim.amount_minor ?? '0'),
@@ -585,6 +587,12 @@ async function billedQuantities(
       partly: [
         ...(before?.partly ?? []),
         ...(more > 0n ? amountsOf(still.partly, numbers) : []),
+      ],
+      voids: [
+        ...new Set([
+          ...(before?.voids ?? []),
+          ...still.voids.map((one) => numbers.get(one.credit) ?? null),
+        ]),
       ],
       standing: [...(before?.standing ?? []), ...(back ? [] : amounts)],
       creditable: (before?.creditable ?? true) && (!back || left > 0n),

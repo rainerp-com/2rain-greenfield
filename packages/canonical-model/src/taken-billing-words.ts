@@ -226,6 +226,14 @@ export interface BillCredit {
   /** What amounts without a quantity still have after lowering a credit: the
    * next one is lower by it. */
   readonly partly?: readonly AmountCredit[];
+  /**
+   * Set where what came back cannot be credited by quantity as it stands: the
+   * bill line has nothing left, or an amount given back before covers it. The
+   * credits to void, in an order that works; null for a number that is not told.
+   */
+  readonly voids?: readonly (string | null)[];
+  /** Open amounts on another bill of the same record line. */
+  readonly elsewhere?: readonly AmountCredit[];
 }
 
 /** The credits on every bill of one record line, for the record's page. */
@@ -260,10 +268,18 @@ export function amountCreditSentence(
   back: string,
   /** Something of the bill line's amount is left to credit. */
   creditable = true,
+  /** The bills of the goods, where the credits stand on another one. */
+  on: readonly { readonly bill: string; readonly quantity: string }[] = [],
 ): string {
   const [it, was] =
     credits.length > 1 ? ['them', 'they were'] : ['it', 'it was'];
-  const again = `void ${it} and give ${it} again with the quantity ${back}`;
+  const again = `void ${it} and give ${it} again with ${
+    on.length
+      ? listed(
+          on.map(({ bill, quantity }) => `the quantity ${quantity} on ${bill}`),
+        )
+      : `the quantity ${back}`
+  }`;
   // Only told with the amount: it says that the credits took all of it.
   const nothingLeft = !creditable && credits.every((c) => c.cents !== null);
   return `${tookBack(credits)} without saying how many. If ${was} for these goods, ${again}. If ${was} only a price reduction, ${
@@ -287,6 +303,20 @@ const lessPartly = ({ partly = [] }: BillCredit): string =>
             : `the ${centsText(cents)} that ${number} still gave back before`,
         ),
       )}`
+    : '';
+
+/** The way out where a credit by quantity would be refused or come to nothing. */
+const voidInTurn = (voids: readonly (string | null)[], back: string): string =>
+  `Nothing is left there to credit for the ${back} that came back. ${
+    voids.includes(null)
+      ? 'Ask someone who may read credit notes which of them to void first'
+      : `Void ${voids.map((n, k) => (k ? `then ${n!}` : `${n!} first`)).join(', ')}`
+  }, and then credit all that came back again by quantity.`;
+
+/** An amount on another bill of the line may have been for these goods. */
+const elsewhereToo = ({ elsewhere = [] }: BillCredit): string =>
+  elsewhere.length
+    ? ` ${tookBack(elsewhere)} on another bill of this line without saying how many: if that was for these goods, void ${elsewhere.length > 1 ? 'them' : 'it'} first.`
     : '';
 
 /**
@@ -356,7 +386,8 @@ export const billAdvice = (
     return `${credit.amounts.length ? `${tookBack(credit.amounts)} without saying how many. ` : ''}${voided.charAt(0).toUpperCase()}${voided.slice(1)}.`;
   if (credit.amounts.length)
     return amountCreditSentence(credit.amounts, back, credit.creditable);
-  return `Credit ${back}${credit.credited ? ' more' : ''} of it by quantity${lessPartly(credit)}, or ${voided}.`;
+  if (credit.voids?.length) return voidInTurn(credit.voids, back);
+  return `Credit ${back}${credit.credited ? ' more' : ''} of it by quantity${lessPartly(credit)}, or ${voided}.${elsewhereToo(credit)}`;
 };
 
 /** What stands of one order line that was edited after it was billed. */
@@ -418,7 +449,9 @@ export function billedMoreThanOutSentence(
   const issued =
     credit?.offered && credit.amounts.length
       ? `is corrected like this: ${amountCreditSentence(credit.amounts, credit.back, credit.creditable)}`
-      : `${credit?.offered ? `is corrected by crediting the quantity that came back${lessPartly(credit)}, or voided` : 'must be voided'}${credit?.credited ? ', after its credit is voided' : ''}.`;
+      : credit?.offered && credit.voids?.length
+        ? `is corrected like this: ${voidInTurn(credit.voids, credit.back)}`
+        : `${credit?.offered ? `is corrected by crediting the quantity that came back${lessPartly(credit)}, or voided` : 'must be voided'}${credit?.credited ? ', after its credit is voided' : ''}.`;
   return `${name}: ${plainDecimal(billed)}${of} billed by button, but only ${plainDecimal(out)}${of} still out, because goods came back. A draft bill is corrected by pressing the billing button again, or by removing the line on it when it is another kind of bill; an issued one ${issued}`;
 }
 
