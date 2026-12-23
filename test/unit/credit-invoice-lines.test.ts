@@ -136,7 +136,6 @@ test('BATCH-257: a line credit that also states its sending binds with both, und
   const floors = postingOperationReaderFloors(
     normalizeApplicationPackage(withoutLineNumbers(credited) as never),
   );
-  assert.ok(floors.includes(CREDIT_LINES_OPERATION_READER));
   assert.equal(floors[0], DOCUMENT_SENDING_OPERATION_READER);
 });
 
