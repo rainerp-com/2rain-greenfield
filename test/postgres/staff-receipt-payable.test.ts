@@ -14,6 +14,9 @@ import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { publishInflowDesign } from '../helpers/staff-fresh-inflow.js';
+import { fulfillmentTable } from '../../packages/postgres-provider/src/fulfillment.js';
+import { owedTerms } from '../../packages/postgres-provider/src/record-merge-owed.js';
+import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   planGrant,
@@ -280,6 +283,58 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
       );
       assert.ok(today);
+      // MERGE-RECORDS-1: what came in and is on no issued bill keeps its
+      // item where it is, though the receipt is posted and in its last stage.
+      for (const type of ['party', 'item'])
+        for (const action of ['archive', 'update'])
+          await grant(ns + 'permission.' + type + '_' + action);
+      const spare = await create('item', {
+        sku: 'SPARE',
+        name: 'Spare',
+        base_unit: 'EA',
+      });
+      const receiptInTheWay = async () => {
+        const shown = await visit(
+          '/?' +
+            new URLSearchParams({
+              merge: ids.item,
+              type: ns + 'entity.item',
+              keep: spare,
+            }).toString(),
+        );
+        assert.match(shown.html, /cannot be merged yet/u);
+        return shown.html.includes(ids.delivery);
+      };
+      assert.ok(await receiptInTheWay(), 'an unbilled receipt was not named');
+      // Only the order names the supplier: it is asked for its receipts too.
+      const storage = (
+        await pool.query<{ plan: StorageTargetPayloadV1 }>(
+          `SELECT convert_from(blob.canonical_bytes,'UTF8')::jsonb AS plan
+             FROM platform.tenant_release_projection_links l
+             JOIN platform.tenant_release_chunk_links c USING (tenant_id,environment_id,release_id,projection_instance_id)
+             JOIN platform.release_artifact_blobs blob ON blob.content_hash=c.chunk_hash AND blob.artifact_kind='projectionChunk'
+            WHERE l.release_id=$1 AND l.projection_family_id='northstar.compiler:projection-family.storage-target'`,
+          [published.release],
+        )
+      ).rows[0]!.plan;
+      const orderOwes = async () => {
+        const order = storage.entities.find(
+          (e) => e.entityId === ns + 'entity.custom_source_requests',
+        )!;
+        const values: unknown[] = [ids.order];
+        const terms = owedTerms(
+          { definition, storage },
+          order,
+          'o',
+          (value) => '$' + String(values.push(value)),
+        );
+        const { rows } = await pool.query<{ owed: boolean }>(
+          `SELECT ${terms.join(' OR ')} AS owed FROM ${fulfillmentTable(order)} o WHERE o.record_id=$1`,
+          values,
+        );
+        return rows[0]!.owed;
+      };
+      assert.equal(await orderOwes(), true, 'its supplier could merge away');
       const parent = await create(
         name,
         { name: 'First batch', currency: 'CAD', document_date: today.day },
@@ -2009,6 +2064,8 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         { entries: 2, claims: 1, settlements: 2, issues: 1 },
         'the approved issue did not post exactly one claimed entry',
       );
+      assert.equal(await receiptInTheWay(), false);
+      assert.equal(await orderOwes(), false);
       const stored = (
         await pool.query(
           `SELECT g.grant_id::text, g.consumed_xact IS NOT NULL AS consumed,

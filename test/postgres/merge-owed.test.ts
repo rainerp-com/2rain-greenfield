@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
 import {
+  COMPOSED_APPLICATION_INVENTORY_SCOPE,
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
@@ -40,8 +41,11 @@ const JOB_LINE = `${NS}entity.custom_job_lines`;
 const JOB_CLIENT = `${NS}relation.custom_job_client`;
 const JOB_PARENT = `${NS}relation.custom_job_lines_parent`;
 const JOB_PART = `${NS}relation.custom_job_lines_part`;
+/** A business day: in the company's own time zone, never the server's. */
 const day = (offset: number) =>
-  new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone,
+  }).format(new Date(Date.now() + offset * 86_400_000));
 
 /** A job whose lines have a stage of their own and are billed by a button
  * that asks for no stage of the job. */

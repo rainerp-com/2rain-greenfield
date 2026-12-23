@@ -48,6 +48,7 @@ export type RecordMergeAnswer =
       readonly guards: readonly string[];
       readonly stock: MergeStockPreview | null;
       readonly laterReturns: boolean;
+      readonly receivedWithoutBill: boolean;
       readonly lines: readonly {
         readonly typeLabel: string;
         readonly count: number;
@@ -195,6 +196,7 @@ export function mergeEffects(sides: {
   readonly keep: MergeSide;
   readonly stock: MergeStockPreview | null;
   readonly laterReturns: boolean;
+  readonly receivedWithoutBill: boolean;
   readonly lines: readonly {
     readonly typeLabel: string;
     readonly count: number;
@@ -224,6 +226,11 @@ export function mergeEffects(sides: {
     ...(laterReturns
       ? [
           `Goods of ${duplicate.label} that already came in or went out can no longer be returned on their old documents. If some come back or go back later, record them on ${keep.label} with a stock adjustment.`,
+        ]
+      : []),
+    ...(sides.receivedWithoutBill
+      ? [
+          `If some goods of ${duplicate.label} came in without a supplier bill, a bill made later has to name ${keep.label}: this design has no supplier bill that takes up what was received.`,
         ]
       : []),
     `Lists and pickers no longer offer ${duplicate.label}. Searching for its old name or code finds ${keep.label}.`,

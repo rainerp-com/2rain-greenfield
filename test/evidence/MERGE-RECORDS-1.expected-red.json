@@ -273,11 +273,6 @@
       "kills": [
         {
           "file": "test/postgres/charge-so-far-at-end.test.ts",
-          "name": "RUNNING-CHARGE-2: the charge so far of a rule billed once, at the end",
-          "expected": "1 subtest failed"
-        },
-        {
-          "file": "test/postgres/charge-so-far-at-end.test.ts",
           "name": "MERGE-RECORDS-1: time that is not billed yet keeps its record from being merged away",
           "expected": "240.00 of time that was never billed was taken for finished"
         }

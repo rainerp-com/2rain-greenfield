@@ -23,13 +23,17 @@ Words: **D** is the duplicate (goes away), **K** is the record that stays.
 2. **History is never rewritten.** No other record is written. Finished documents, ledger lines and movements keep naming D;
    D's merge page says "Merged into K" with a link, K's merge page lists what was merged into it.
 3. **What must be finished first.** The archive check is replaced, for a merge only, by a stricter reading: every live record
-   that names D, by a link or by its stored id in any text column, is either history or a blocker.
-   - History: a stock movement; a record in a finished state (its state machine marks it terminal; for the built-in orders
-     also Closed; for the built-in documents Posted, or issued with nothing open); a line of such a record; D's own children
-     (addresses, roles, aliases), which stay with D.
-   - Everything else blocks: open orders and their lines, drafts, price list rows, "preferred supplier", a record type with no
-     states. The refusal lists them by type and name; a record the person may not open is counted, not named.
-   - An ordinary archive keeps today's rule unchanged.
+   that names D or one of D's own lines, by a link or by a stored id in any text column, is either history or a blocker.
+   A stage alone never makes a record history (review round 1): approved time, delivered and received goods are in their last
+   stage exactly when they become billable. A record is history only when all of this holds:
+   - it is in a finished state (its state machine marks it terminal; the built-in documents as listed), and so is the document
+     it is a line of: every level that has a stage is judged, and a document without a stage is not known to be finished;
+   - nothing is owed on it: balance zero; money held for somebody is owed until its document is void;
+   - nothing is left to bill: Collect's billable stage, a billing button's lines (in every stage the button accepts), shipped or
+     received quantities of the built-in orders, receipts that supplier bill lines name, and time a price rule charges (the
+     billing engine's own answer, `chargesSoFar`), each covered by an issued, not voided document. A draft is not enough.
+   D itself is judged by the same rule, with its own lines. Everything else blocks and is listed by type and name; a record the
+   person may not open is counted, not named. An ordinary archive keeps today's rule unchanged.
 4. **Nothing open is moved.** No order line, draft, price rule or booking is re-pointed: the person finishes or changes it with
    the page that owns it. Live bookings refuse through the existing archive guard.
 5. **Customers and suppliers.** A document with an open balance (declared amounts-owed roles, or the built-in invoice, bill,
@@ -45,6 +49,12 @@ Words: **D** is the duplicate (goes away), **K** is the record that stays.
 10. **Preview and confirm.** The page shows every effect or every blocker. The confirmation carries the archive's own
     single-record grant plus a digest of the preview; anything that changed since asks for a new look. A second press returns
     the first result. Two people: D and K are locked in id order, so A into B and B into A cannot both happen.
+11. **A document written at the same moment.** Links hold their target FOR SHARE. The built-in documents store the id as text,
+   so their writer takes a shared advisory lock on each id it stores and then asks whether that record was merged; the merge
+   takes the same lock alone before it reads. Billing drafts hold the customer, and any record their lines link, live.
+12. **Stock that comes back later.** Nothing is posted under D after the merge, in or out: a return on an old document is refused
+   in words (record it on K by a stock adjustment), and the preview says so first. Landing the return on K would need the
+   database's exact-copy rule for returns, the reconciliation and the clearing history to follow a second item: not small.
 
 ## Parts with stock
 - One posting in the stock kernel, in the same transaction as the archive: for each location, D out and K in, same quantity,
@@ -63,10 +73,11 @@ Words: **D** is the duplicate (goes away), **K** is the record that stays.
 ## Slices
 1a. Any record without stock: page, preview, confirm, search, undo by restore.
 1b. Parts with free stock.
-2. Probable duplicates (codes equal but for case, spaces, punctuation), listed on the merge page; at most ten groups of five.
+2. Probable duplicates (names or codes equal but for case, spaces, punctuation and words such as Inc), listed on the merge page;
+   only fields the person may read, punctuation between digits counts, at most ten groups of five, left out after 1.5 s.
 
 ## Follow-ups, listed not built
 - Moving open business (re-pointing order lines, price rows, a preferred supplier) from the merge page.
 - Undo of a merge with stock by the opposite posting.
-- A return of an old shipment after the merge brings stock back under D; moving it again needs a second stock move.
+- A return of an old shipment after the merge that lands on K at its frozen cost (refused today).
 - Stock of one shared part in several companies at once.

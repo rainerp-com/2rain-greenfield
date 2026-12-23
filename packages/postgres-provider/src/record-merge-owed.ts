@@ -202,8 +202,52 @@ function unbilledLines(
   });
 }
 
+/** The stages of a receipt from its posting on. */
+function postedStates(
+  release: MergeRelease,
+  entityId: string,
+  posted: string,
+): readonly string[] {
+  const machine = definitionOf(release).stateMachines.find(
+    (m) => m.lifecycle === 'active' && m.entity.targetId === entityId,
+  );
+  const states = new Set([posted]);
+  for (const state of states)
+    for (const move of machine?.transitions ?? [])
+      if (move.fromState.targetId === state) states.add(move.toState.targetId);
+  return [...states];
+}
+
+type ReceiveBlock = Extract<
+  NonNullable<
+    StorageTargetPayloadV1['documentStock']
+  >['operations'][number]['block'],
+  { effect: 'receive' }
+>;
+const receiveBlocks = (release: MergeRelease): readonly ReceiveBlock[] =>
+  (release.storage.documentStock?.operations ?? []).flatMap(({ block }) =>
+    block.effect === 'receive' ? [block] : [],
+  );
+/** The payable types whose lines name what a receipt brought in. */
+const receiptBills = (release: MergeRelease) => {
+  const { openItems, openItemPostings } = definitionOf(release);
+  return (openItemPostings ?? []).flatMap((rule) => {
+    const item = openItems?.find((i) => i.entityId === rule.openItemEntityId);
+    const stock = rule.counterRole.stockLines;
+    return stock && item?.lines && item.direction === 'payable'
+      ? [{ item, lines: item.lines, stock }]
+      : [];
+  });
+};
+
+/** Does this release receive goods that none of its bills can take up? */
+export const receivesWithoutBills = (release: MergeRelease): boolean =>
+  receiveBlocks(release).length > 0 && receiptBills(release).length === 0;
+
 /** Goods received that the supplier's bill lines name by link: each line of
- * the receipt is billed for its whole quantity by issued bills. */
+ * the receipt is billed for its whole quantity by issued bills. Asked of the
+ * receipt itself, and of what the receipt or its lines were made for (an
+ * order), because only that may name the supplier. */
 function unbilledReceipts(
   release: MergeRelease,
   entity: MergeEntity,
@@ -211,57 +255,80 @@ function unbilledReceipts(
   bind: Bind,
 ): string[] {
   const { storage } = release;
-  const definition = definitionOf(release);
-  return (definition.openItemPostings ?? []).flatMap((rule) => {
-    const stock = rule.counterRole.stockLines;
-    const item = definition.openItems?.find(
-      (i) => i.entityId === rule.openItemEntityId,
+  const entityOf = (id: string | undefined) =>
+    storage.entities.find((e) => e.entityId === id);
+  const relationOf = (id: string | undefined) =>
+    storage.relations.find((r) => r.relationId === id);
+  return receiptBills(release).flatMap(({ item, lines, stock }) => {
+    const link = relationOf(stock.receiptLink);
+    const block = receiveBlocks(release).find(
+      (one) =>
+        relationOf(one.lines.relation)?.sourceEntityId === link?.targetEntityId,
     );
-    const link = storage.relations.find(
-      (r) => r.relationId === stock?.receiptLink,
-    );
-    const receives = (storage.documentStock?.operations ?? []).flatMap(
-      ({ block }) =>
-        block.effect === 'receive' && block.header.entity === entity.entityId
-          ? [block]
-          : [],
-    );
-    const receipt = receives.find(
-      (block) =>
-        storage.relations.find((r) => r.relationId === block.lines.relation)
-          ?.sourceEntityId === link?.targetEntityId,
-    );
-    if (
-      !stock ||
-      !item?.lines ||
-      item.direction !== 'payable' ||
-      !link ||
-      !receipt
-    )
-      return [];
-    const entityOf = (id: string | undefined) =>
-      storage.entities.find((e) => e.entityId === id);
+    if (!link || !block) return [];
+    const receipt = entityOf(block.header.entity);
     const line = entityOf(link.targetEntityId);
-    const parent = storage.relations.find(
-      (r) => r.relationId === receipt.lines.relation,
+    const parent = relationOf(block.lines.relation);
+    // How the receipt, or one of its lines, names a row of `entity`.
+    const named = (from: string | undefined, to: string) =>
+      storage.relations.filter(
+        (r) =>
+          r.sourceEntityId === from &&
+          r.targetEntityId === to &&
+          r.ownership !== 'parentScopedChild',
+      );
+    const children = storage.relations.filter(
+      (r) =>
+        r.targetEntityId === entity.entityId &&
+        r.ownership === 'parentScopedChild',
     );
+    const paths =
+      receipt?.entityId === entity.entityId
+        ? [idOf(receipt, 'x') + '=' + idOf(entity, alias)]
+        : [
+            ...named(receipt?.entityId, entity.entityId).map(
+              (r) =>
+                'x.' +
+                quoted(r.relationColumn.physicalName) +
+                '=' +
+                idOf(entity, alias),
+            ),
+            ...children.flatMap((child) => {
+              const own = entityOf(child.sourceEntityId);
+              return own
+                ? named(line?.entityId, own.entityId).map((r) =>
+                    [
+                      'EXISTS (SELECT FROM',
+                      tableOf(own),
+                      't WHERE',
+                      idOf(own, 't'),
+                      '=b.' + quoted(r.relationColumn.physicalName),
+                      'AND t.' + quoted(child.relationColumn.physicalName),
+                      '=' + idOf(entity, alias) + ')',
+                    ].join(' '),
+                  )
+                : [];
+            }),
+          ];
+    if (!paths.length) return [];
     const billLine = entityOf(link.sourceEntityId);
     const bill = entityOf(item.entityId);
-    const billParent = storage.relations.find(
-      (r) => r.relationId === item.lines!.relationId,
-    );
+    const billParent = relationOf(lines.relationId);
     const quantity =
-      line && columnOf(storage, line, receipt.roles.quantity ?? '');
+      line && columnOf(storage, line, block.roles.quantity ?? '');
+    const state = receipt && columnOf(storage, receipt, block.state.field);
     const taken =
       billLine && columnOf(storage, billLine, stock.quantityFieldId);
     const machine = bill && machineOf(release, bill);
     if (
+      !receipt ||
       !line ||
       !parent ||
       !billLine ||
       !bill ||
       !billParent ||
       !quantity ||
+      !state ||
       !taken ||
       !machine
     )
@@ -269,11 +336,19 @@ function unbilledReceipts(
     return [
       [
         'EXISTS (SELECT FROM',
+        tableOf(receipt),
+        'x JOIN',
         tableOf(line),
-        'b WHERE b.' + quoted(parent.relationColumn.physicalName),
-        '=' + idOf(entity, alias),
+        'b ON b.' + quoted(parent.relationColumn.physicalName),
+        '=' + idOf(receipt, 'x'),
         'AND',
         live(line, 'b'),
+        'WHERE',
+        live(receipt, 'x'),
+        'AND (' + paths.join(' OR ') + ')',
+        'AND x.' + quoted(state) + '::text=ANY(',
+        bind(postedStates(release, receipt.entityId, block.state.to)),
+        '::text[])',
         'AND b.' + quoted(quantity),
         '>coalesce((SELECT sum(l.' + quoted(taken) + ') FROM',
         tableOf(billLine),

@@ -31,7 +31,7 @@ before(
   async () => {
     await new Promise<void>((ready, failed) => {
       closed = withStockDocuments(
-        true,
+        'part',
         async (world) => {
           w = world;
           supplier = await w.master('party');
@@ -309,9 +309,10 @@ test('goods received and not billed yet keep the part where it is', async () => 
   const [old, kept] = [await newItem('MS-4B-OLD'), await newItem('MS-4B')];
   const [order] = await receive(old, ['3'], false);
   const pair = pairOf(old, kept);
-  const { blockers } = await guardsOf(pair);
+  const seen = await preview(pair);
+  assert.ok(seen.kind === 'preview', JSON.stringify(seen));
   assert.deepEqual(
-    blockers.map((g) => [g.entityId, g.shown.map((s) => s.recordId)]),
+    seen.blockers.map((g) => [g.entityId, g.shown.map((s) => s.recordId)]),
     [[w.ns + 'entity.purchase_order', [order]]],
     'a closed order whose goods were never billed was taken for finished',
   );
@@ -321,17 +322,37 @@ test('goods received and not billed yet keep the part where it is', async () => 
 
 test('stock never comes back under a part that was merged away', async () => {
   const [old, kept] = [await newItem('MS-4C-OLD'), await newItem('MS-4C')];
-  await receive(old, ['3']);
-  const issue = await w.draft('2', undefined, false, old);
+  await receive(old, ['1.335']);
+  const issue = await w.draft('3', undefined, false, old);
   assert.equal((await w.post(await w.review(issue.id))).outcome, 'succeeded');
+  const putBack = w.f.fullReturn!.operation.operationId;
+  // One of the three comes back before the merge: a third of the 4.01 that
+  // left is 1.34 to the cent.
+  const early = await w.review(
+    await w.createReturn(issue.id, undefined, [
+      { line: issue.line, quantity: '1' },
+    ]),
+    putBack,
+  );
+  await w.post(early, randomUUID(), early.grant, putBack);
   const pair = pairOf(old, kept);
   const seen = await ready(pair);
   assert.equal(seen.laterReturns, true, 'the preview says nothing of returns');
   assert.equal((await confirm(pair, seen)).kind, 'merged');
+  // 13.35 came, 4.01 left, 1.34 of it is back: 10.68 for the eight left.
+  assert.deepEqual(await facts(old), [
+    ['issue', '-3', '-401'],
+    ['return', '1', '134'],
+    ['mergeOut', '-8', '-1068'],
+  ]);
+  assert.deepEqual(await facts(kept), [['mergeIn', '8', '1068']]);
   const books = [await facts(old), await facts(kept)];
-  const back = await w.createReturn(issue.id);
-  const putBack = w.f.fullReturn!.operation.operationId;
-  const reviewed = await w.review(back, putBack);
+  const reviewed = await w.review(
+    await w.createReturn(issue.id, undefined, [
+      { line: issue.line, quantity: '2' },
+    ]),
+    putBack,
+  );
   await assert.rejects(
     w.post(reviewed, randomUUID(), reviewed.grant, putBack),
     /was merged into another item, so nothing can come in or go out under it/u,

@@ -36,6 +36,7 @@ import {
 } from './record-labels.js';
 import type { chargesSoFar } from './charge-so-far.js';
 import { ALIKE_GROUPS, readAlikeGroups } from './record-merge-alike.js';
+import { receivesWithoutBills } from './record-merge-owed.js';
 import { lockForMerge } from './record-merge-lock.js';
 import {
   finishedReferences,
@@ -144,6 +145,8 @@ export type RecordMergeAnswer =
       readonly stock: MergeStockPreview | null;
       /** Goods on its old documents can no longer be returned on them. */
       readonly laterReturns: boolean;
+      /** Received goods that this release has no bill for. */
+      readonly receivedWithoutBill: boolean;
       /** Its own lines, aliases and addresses, which stay with it. */
       readonly lines: readonly {
         readonly typeLabel: string;
@@ -758,6 +761,7 @@ export function createRecordMergeGateway(options: {
       blockers: await namedBlockers(view, release, open),
       guards: [...guards, ...time.guards],
       laterReturns: plan.laterReturns,
+      receivedWithoutBill: plan.laterReturns && receivesWithoutBills(release),
       lines: plan.lines.map(({ entityId, count }) => ({
         typeLabel: typeLabels.get(entityId) ?? 'Line',
         count,
