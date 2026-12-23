@@ -4,6 +4,10 @@
  * approves the design. One place, so none of them can say something else.
  */
 import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
+import {
   issuedFacts,
   linkableAction,
   settableFields,
@@ -20,6 +24,7 @@ import { relationLabels } from './relation-labels.js';
 
 type Json = Record<string, unknown>;
 
+export type StepWordsDesign = Design;
 interface Design {
   readonly entities: readonly {
     readonly entityId?: unknown;
@@ -252,7 +257,10 @@ export function storedActionSentence(
 ): string | null {
   if (step.operationKind !== 'action') return null;
   const own = String(refOf(machine.entity));
-  const steps = (transition.linkedSteps ?? []) as Json[];
+  const steps = stepsOfMove(
+    mergedSteps(design),
+    transition,
+  ) as unknown as Json[];
   const act = linkableAction(
     design as unknown as Parameters<typeof linkableAction>[0],
     String(step.operationId),
@@ -268,9 +276,26 @@ export function storedActionSentence(
   );
 }
 
+/** COMPANY-RULES-1: beside a step that runs only when a rule says yes to it. */
+export const ruleDecides = (design: unknown, step: unknown): string => {
+  const rule = (step as { readonly rule?: { logicBlockId: string } }).rule;
+  const blocks = (
+    design as {
+      readonly logicBlocks?: readonly {
+        readonly logicBlockId: string;
+        readonly label: string;
+      }[];
+    }
+  ).logicBlocks;
+  return rule
+    ? ` (only when the company rule “${blocks?.find((one) => one.logicBlockId === rule.logicBlockId)?.label ?? rule.logicBlockId}” says yes)`
+    : '';
+};
+
 /** Each action whose list of two or more steps is new or changed. */
 export function stepListSentences(from: Design, to: Design): string[] {
-  const lists = (design: Design) => {
+  const lists = (stored: Design) => {
+    const design = mergedSteps(stored);
     const labelOf = (
       rows: readonly Json[] | undefined,
       key: string,
@@ -283,7 +308,7 @@ export function stepListSentences(from: Design, to: Design): string[] {
         .filter((machine) => machine.lifecycle !== 'retired')
         .flatMap((machine) =>
           ((machine.transitions ?? []) as Json[]).flatMap((transition) => {
-            const steps = (transition.linkedSteps ?? []) as Json[];
+            const steps = stepsOfMove(design, transition) as unknown as Json[];
             if (steps.length < 2) return [];
             return [
               [
@@ -294,12 +319,12 @@ export function stepListSentences(from: Design, to: Design): string[] {
                     String(transition.label),
                     steps.map((step) => {
                       return {
-                        words: storedStepPlace(
+                        words: `${storedStepPlace(
                           design,
                           String(refOf(machine.entity)),
                           step,
                           steps,
-                        ),
+                        )}${ruleDecides(design, step)}`,
                         mayStayUndone: step.whenRefused !== undefined,
                       };
                     }),

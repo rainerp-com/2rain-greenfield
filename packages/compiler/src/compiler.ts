@@ -1,3 +1,8 @@
+import { companyRuleProblem } from '../../canonical-model/src/company-rule.js';
+import {
+  mergedSteps,
+  type MergedDesign,
+} from '../../canonical-model/src/merged-steps.js';
 import { moveApprovalProblem } from './move-approvals.js';
 import {
   CAPABILITY_MOVE_OPERATION_READER,
@@ -1047,6 +1052,24 @@ function compileApplicationInternal(
   }
   // X30-APPROVAL-BLOCK (X5): an approval binds, and no uncovered writer
   // moves the approved lifecycle.
+  // COMPANY-RULES-1: a rule stands only on an action it goes with. Asked before
+  // the other checks, so that the owner reads the rule's own sentence.
+  const ruleProblem = companyRuleProblem(packageRevision);
+  if (ruleProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.logicBlocks.uses.proposes',
+            ruleProblem.subject,
+          ),
+          rule: ruleProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
   const approvalProblem = moveApprovalProblem(packageRevision);
   if (approvalProblem)
     return failure(
@@ -1664,7 +1687,7 @@ export function expectedActiveReleaseFrom(
 function decodeNormalizedPackage(bytes: Uint8Array):
   | {
       normalizedDefinitionDigest: string;
-      packageRevision: VersionedNormalizedApplicationPackage;
+      packageRevision: MergedDesign<VersionedNormalizedApplicationPackage>;
     }
   | { diagnostics: CompilerDiagnostic[] } {
   try {
@@ -1686,7 +1709,9 @@ function decodeNormalizedPackage(bytes: Uint8Array):
     }
     return {
       normalizedDefinitionDigest: canonical.contentHash,
-      packageRevision,
+      // COMPANY-RULES-1: joined once, first; every check and projection below
+      // works on the actions' whole lists. The definition's bytes stay as stored.
+      packageRevision: mergedSteps(packageRevision),
     };
   } catch (error) {
     if (error instanceof CanonicalModelError) {

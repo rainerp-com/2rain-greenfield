@@ -34,6 +34,7 @@ import {
   MOVE_APPROVAL_OPERATION_READER,
 } from '../../canonical-model/src/move-approval.js';
 import { compiledLinkedSteps } from '../../canonical-model/src/linked-step.js';
+import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
 import {
   OPEN_ITEM_ACCOUNT_SURFACE_READER,
   hasOpenItemAccounts,
@@ -1680,7 +1681,7 @@ function verifyCompiledRelease(
     // LINKED-STEP S1: every compiled step is the one the stored definition
     // derives, both ways, so catalog bytes can neither drop nor widen a step.
     const steps = compiledLinkedSteps(
-      parseNormalizedApplicationPackageJson(revision.desiredState),
+      mergedSteps(parseNormalizedApplicationPackageJson(revision.desiredState)),
     );
     const catalogSteps = (
       Array.isArray(catalog?.operations)

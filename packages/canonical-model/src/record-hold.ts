@@ -1,4 +1,5 @@
 import { compiledMoveConditions, linkedStatesOf } from './move-condition.js';
+import { mergedSteps, stepsOfMove, type MergedDesign } from './merged-steps.js';
 import type { RingHold } from './record-wait-states.js';
 import {
   manyWaitProblem,
@@ -166,7 +167,8 @@ interface Type {
   readonly name: (stateId: string) => string;
 }
 
-function typeOf(revision: unknown, machine: Json): Type {
+function typeOf(design: MergedDesign, machine: Json): Type {
+  const revision: unknown = design;
   const entityId = target(machine.entity);
   const operations = rows(revision, 'operations').filter(live);
   const moves = rows(machine, 'transitions').map((transition): Move => {
@@ -200,7 +202,7 @@ function typeOf(revision: unknown, machine: Json): Type {
       const shape = linkedStatesOf(rule.predicate);
       if (shape) add(shape.relationId, { states: shape.stateIds, guard: true });
     }
-    const steps = rows(transition, 'linkedSteps').flatMap((one): RingStep[] => {
+    const steps = stepsOfMove(design, transition).flatMap((one): RingStep[] => {
       const moved = operations.find((op) => op.operationId === one.operationId);
       return one.operationKind === 'move' && moved
         ? [
@@ -208,7 +210,10 @@ function typeOf(revision: unknown, machine: Json): Type {
               relationId: String(one.relationId),
               move: target((moved.effect as Json).transition),
               ...(one.keeps === true ? { keeps: true as const } : {}),
-              ...(one.whenRefused === 'goOn' ? { goesOn: true as const } : {}),
+              // COMPANY-RULES-1: a rule may answer no, and the action goes on.
+              ...(one.whenRefused === 'goOn' || one.rule
+                ? { goesOn: true as const }
+                : {}),
             },
           ]
         : [];
@@ -314,14 +319,15 @@ function waitsOf(
   readonly many: WaitProblem | null | typeof TOO_MANY_WAITS;
 } {
   const found: MutualWait[] = [];
-  const machines = rows(revision, 'stateMachines').filter(live);
+  const design = mergedSteps(revision);
+  const machines = rows(design, 'stateMachines').filter(live);
   const relations = rows(revision, 'relations').filter(live);
   const types = new Map<string, Type>();
   const type = (entityId: string) => {
     const known = types.get(entityId);
     const machine = machines.find((m) => target(m.entity) === entityId);
     if (known || !machine) return known;
-    const read = typeOf(revision, machine);
+    const read = typeOf(design, machine);
     types.set(entityId, read);
     return read;
   };

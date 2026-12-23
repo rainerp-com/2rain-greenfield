@@ -78,6 +78,12 @@ export interface StepCatalogEntry {
   readonly posts?: true;
   /** STEPS-1 (d): it may stay undone, if the owner says so; then it reads so. */
   readonly undone?: string;
+  /**
+   * COMPANY-RULES-1: a company rule may propose it. The closed list is this
+   * mark, in platform code only; an entry that posts, or an operation that needs
+   * an approval, never has it.
+   */
+  readonly proposable?: true;
   /** Which refusals the acted record's OWN rules make: only those are passed. */
   readonly mayPass?: readonly LinkedStepRefusal[];
   readonly refusals: readonly LinkedStepRefusal[];
@@ -131,6 +137,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     does: 'move',
     already: 'alreadyMoved',
     undone: 'notMoved',
+    proposable: true,
     mayPass: ['wrongState', 'rule', 'needsApproval'],
     refusals: [
       ...CHANGED,
@@ -153,6 +160,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   makeRecord: {
     ...action('makeRecord', ['record', 'draft']),
     takesRevision: true,
+    // Only a button that makes its record once (`companyRuleProblem`).
+    proposable: true,
   },
   // Its button: Bill lines. The invoice stays a draft; Issue is never a step.
   billLines: {

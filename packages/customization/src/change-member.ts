@@ -129,6 +129,8 @@ const KIND_EFFECTS: Readonly<
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
+  // COMPANY-RULES-1: the action does less from then on.
+  removeCompanyRule: LIFECYCLE,
   // A set's effects are its members' own.
   changeSet: NONE,
 };
@@ -233,6 +235,7 @@ const REFUSED_IN_SETS: Readonly<Record<string, string>> = {
   addValidation: 'Adds a validation',
   narrowPermission: 'Restricts an action to a role',
   unNarrowPermission: 'Lifts an action restriction',
+  removeCompanyRule: 'Takes off a company rule',
 };
 
 /**

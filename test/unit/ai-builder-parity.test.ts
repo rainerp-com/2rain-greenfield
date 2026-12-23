@@ -1566,6 +1566,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // Customize page; parity is asserted in due-again-customize.test.ts.
   'addMeterReading',
   'declareDue',
+  // COMPANY-RULES-1: slice 4 brings the form that takes a rule off.
+  'removeCompanyRule',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [

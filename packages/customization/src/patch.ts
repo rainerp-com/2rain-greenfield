@@ -882,6 +882,12 @@ const singlePatchKinds = [
     kind: z.literal('saveLogicBlock'),
     block: LogicBlockDefinitionSchema,
   }),
+  // COMPANY-RULES-1: takes one company rule off, and with it the steps it may
+  // propose. What it asked for before stays as it is.
+  z.strictObject({
+    kind: z.literal('removeCompanyRule'),
+    logicBlockId: LogicBlockDefinitionSchema.shape.logicBlockId,
+  }),
   // CROSS-RECORD-RULES S1: a move that waits for a linked record (its own draft).
   GuardMovePatch,
   z.strictObject({
@@ -1103,6 +1109,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'saveStaffRole',
   'saveWorkflow',
   'saveLogicBlock',
+  'removeCompanyRule',
   'changeSet',
 ] as const satisfies readonly CustomizationPatchKind[]);
 

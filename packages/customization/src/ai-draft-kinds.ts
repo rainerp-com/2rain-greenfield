@@ -1,3 +1,4 @@
+import { CalculationDefinitionSchema } from '../../canonical-model/src/logic-block.js';
 import { PLANNED_STAGE_LABELS } from './bill-stage-words.js';
 import {
   DRAFTER_RECORD_FACTS,
@@ -618,7 +619,11 @@ export const DRAFTER_KINDS = {
   },
   // SANDBOXED-LOGIC-1: the same member the Customize form saves.
   saveLogicBlock: {
-    input: member('saveLogicBlock'),
+    // COMPANY-RULES-1: a calculation only; the assistant writes no rule yet.
+    input: z.strictObject({
+      kind: z.literal('saveLogicBlock'),
+      block: CalculationDefinitionSchema,
+    }),
     guidance:
       "A calculation the platform has no setting for (special rates, minimum durations, customer discounts, a condition, proposed lines): declared inputs and outputs (integer, text, boolean, date, or rows of those columns; money is an integer in minor units, never a fraction), a plain-language description, a TypeScript body that is ONLY the statements inside `function compute(input: Input): Output { ... }` and returns the outputs, and one to sixteen examples (input -> expected output) that must pass. The body cannot use Date, Math.random, globalThis, Function, eval, Promise or any I/O; it can only return values. Saving the same logicBlockId again is its next version. A calculation that reads a value computed from the record's lines may not set a value the lines read, nor one a formula reads together with a linked record's value. It never reads the record's state. Once a document is issued or posted, a write whose calculation would change a value it was issued or posted from is refused.",
   },
@@ -672,6 +677,12 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     owner: 'TIME-CLOCK slice 3',
     reason:
       'TIME-CLOCK slice 1 lands the member through Settings -> Time rules and with the first time block; slice 3 adds the choice draft {overlap, flagOpenAfterHours, selfCorrect} with the values the compiler admits by then (design §5.5).',
+  },
+  removeCompanyRule: {
+    since: '2026-12-23',
+    owner: 'COMPANY-RULES-1 slice 4',
+    reason:
+      'A company rule is written and taken off by the platform team until slice 4, which brings the assistant and the signed-in form for both.',
   },
   retireSignatureSlot: {
     since: '2026-12-06',

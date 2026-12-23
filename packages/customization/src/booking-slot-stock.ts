@@ -1,3 +1,7 @@
+import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
 import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -251,11 +255,12 @@ function roleProblem(source: unknown, role: TrackedRole): string | null {
     )
       return SLOT_STOCK_SENTENCES.reservable(resource);
   }
+  const design = mergedSteps(source);
   if (
-    rows(source, 'stateMachines')
+    rows(design, 'stateMachines')
       .filter(active)
       .flatMap((m) => rows(m, 'transitions'))
-      .flatMap((t) => rows(t, 'linkedSteps'))
+      .flatMap((t) => stepsOfMove(design, t))
       .some((step) => own.has(String(step.operationId)))
   )
     return SLOT_STOCK_SENTENCES.linkedStep(name);

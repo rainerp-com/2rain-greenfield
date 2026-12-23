@@ -1,3 +1,9 @@
+import { COMPANY_RULE_STEP_LIMIT } from '../../canonical-model/src/logic-block.js';
+import {
+  mergedSteps,
+  stepsOfMove,
+  type MergedDesign,
+} from '../../canonical-model/src/merged-steps.js';
 import { z } from 'zod';
 
 import {
@@ -13,6 +19,7 @@ import {
   type SettableField,
   linkableBooking,
   linkableMove,
+  type StepSource,
   stepListProblem,
   type ListedStepFacts,
 } from '../../canonical-model/src/linked-step.js';
@@ -209,7 +216,17 @@ export const LinkedStepDraft = z.strictObject({
 });
 
 /** Every step a move of a record type the owner built does today. */
-export function linkedStepRemovals(source: unknown): LinkedStepRemoval[] {
+/** What the forms read of a design, whoever hands it over. */
+type Readable = Parameters<typeof stepLabel>[0] & StepSource;
+/**
+ * The steps an action stores itself, which this form adds and takes off. A
+ * company rule's steps are taken off with their rule.
+ */
+const ownSteps = (source: MergedDesign, t: Row): Row[] =>
+  stepsOfMove(source, t).filter((step) => !step.rule) as unknown as Row[];
+
+export function linkedStepRemovals(design: unknown): LinkedStepRemoval[] {
+  const source = mergedSteps(design as Readable);
   const labelOf = (key: string, id: string, value: unknown) =>
     String(rows(source, key).find((r) => r[id] === value)?.label ?? value);
   return rows(source, 'stateMachines')
@@ -218,7 +235,7 @@ export function linkedStepRemovals(source: unknown): LinkedStepRemoval[] {
       const entityId = String(targetOf(machine.entity));
       if (!isTenantId(entityId)) return [];
       return rows(machine, 'transitions').flatMap((t) =>
-        rows(t, 'linkedSteps').map((step, _at, all) => {
+        ownSteps(source, t).map((step, _at, all) => {
           const maker = all.find((one) => one.stepId === step.madeBy);
           const link = (maker ?? step).relationId;
           const on = String(
@@ -229,11 +246,7 @@ export function linkedStepRemovals(source: unknown): LinkedStepRemoval[] {
             label: labelOf('entities', 'entityId', entityId),
             action: String(t.label),
             targetLabel: labelOf('entities', 'entityId', on),
-            operationLabel: stepLabel(
-              source as Parameters<typeof stepLabel>[0],
-              step,
-              on,
-            ),
+            operationLabel: stepLabel(source, step, on),
             ...(step.relationId || maker ? {} : { own: true as const }),
             ...(maker
               ? {
@@ -276,7 +289,8 @@ export function linkedStepRemovals(source: unknown): LinkedStepRemoval[] {
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
+export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
+  const source = mergedSteps(design as Readable);
   const entities = new Map(
     rows(source, 'entities').map((e) => [String(e.entityId), e]),
   );
@@ -336,7 +350,7 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
   const stepsInto = new Set<string>();
   for (const machine of machines)
     for (const t of rows(machine, 'transitions'))
-      for (const step of rows(t, 'linkedSteps')) {
+      for (const step of stepsOfMove(source, t)) {
         const relation = relations.find(
           (r) => r.relationId === step.relationId,
         );
@@ -350,13 +364,7 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
     operations.filter(
       (op) =>
         active(op) &&
-        stepPosts(
-          linkableAction(
-            source as Parameters<typeof linkableAction>[0],
-            String(op.operationId),
-            made,
-          )?.kind,
-        ),
+        stepPosts(linkableAction(source, String(op.operationId), made)?.kind),
     );
   /** STEPS-2: which step makes what this one posts, by its operation. */
   const makerOf = (
@@ -376,7 +384,7 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
     const on = String(stepTargetOf(source, ownId, step as never, all as never));
     return step.madeBy
       ? storedStepPlace(source as never, ownId, step, all)
-      : `${stepLabel(source as Parameters<typeof stepLabel>[0], step, on)} on the ${label(on)}`;
+      : `${stepLabel(source, step, on)} on the ${label(on)}`;
   };
   const factsOf = (
     operation: string,
@@ -384,16 +392,8 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
     link: string | undefined,
     field?: string,
   ): ListedStepFacts => {
-    const act = linkableAction(
-      source as Parameters<typeof linkableAction>[0],
-      operation,
-      on,
-    );
-    const move = linkableMove(
-      source as Parameters<typeof linkableMove>[0],
-      operation,
-      on,
-    );
+    const act = linkableAction(source, operation, on);
+    const move = linkableMove(source, operation, on);
     return {
       ...(link ? { link } : {}),
       operation,
@@ -430,8 +430,11 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
       ].sort();
       // Rules 1 (no argument may rewrite the link), 6 and 7, and a move a
       // person confirms.
-      const already = rows(t, 'linkedSteps');
-      return already.length < LINKED_STEP_LIMIT &&
+      const already = stepsOfMove(source, t) as unknown as Row[];
+      const limit = already.some((step) => step.rule)
+        ? COMPANY_RULE_STEP_LIMIT
+        : LINKED_STEP_LIMIT;
+      return already.length < limit &&
         !rows(t, 'argumentFields').length &&
         !rows(t.approval, 'argumentFields').length &&
         ops.length === 1 &&
@@ -509,11 +512,7 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
       through?: { readonly link: string; readonly linkLabel: string },
     ): LinkedStepChoice[] =>
       operations.flatMap((op) => {
-        const act = linkableAction(
-          source as Parameters<typeof linkableAction>[0],
-          String(op.operationId),
-          target,
-        );
+        const act = linkableAction(source, String(op.operationId), target);
         if (!act?.kind || !active(op) || stepPosts(act.kind)) return [];
         const fields =
           act.kind === 'setField' ? settableFields(source, target) : undefined;
@@ -571,11 +570,7 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
             // with no values or step of its own (`linkableMove`), and
             // none of the bindings admission refuses (M8) nor a type customers
             // sign or decide on (M9, M11). Progress (M7) is the compiler's.
-            const move = linkableMove(
-              source as Parameters<typeof linkableMove>[0],
-              String(op.operationId),
-              target,
-            );
+            const move = linkableMove(source, String(op.operationId), target);
             if (move) {
               if (
                 move.problem !== null ||
@@ -746,7 +741,7 @@ export function stepEdge(
 }
 /** The steps, by link, of the actions that can follow `after`: the stage each
  * moves the linked record on from, and whether it stops bookings today. */
-function laterMoves(source: unknown, machine: Row, after: Row) {
+function laterMoves(source: MergedDesign, machine: Row, after: Row) {
   const moves = rows(machine, 'transitions');
   const reached = new Set([targetOf(after.toState)]);
   const found: { link: string; from: string; stopped: boolean }[] = [];
@@ -755,7 +750,7 @@ function laterMoves(source: unknown, machine: Row, after: Row) {
       if (targetOf(move.fromState) !== state) continue;
       reached.add(targetOf(move.toState));
       if (move === after) continue;
-      for (const step of rows(move, 'linkedSteps')) {
+      for (const step of stepsOfMove(source, move)) {
         const edge = stepEdge(source, String(step.operationId));
         if (edge)
           found.push({
@@ -791,14 +786,15 @@ export interface LiveMoveStep {
   readonly laterFrom: readonly string[];
 }
 
-export function liveMoveSteps(source: unknown): LiveMoveStep[] {
+export function liveMoveSteps(design: unknown): LiveMoveStep[] {
+  const source = mergedSteps(design as Readable);
   const labelOf = (key: string, id: string, value: unknown) =>
     String(rows(source, key).find((r) => r[id] === value)?.label ?? value);
   return rows(source, 'stateMachines')
     .filter(active)
     .flatMap((machine) =>
       rows(machine, 'transitions').flatMap((t) =>
-        rows(t, 'linkedSteps').flatMap((step) => {
+        stepsOfMove(source, t).flatMap((step) => {
           const edge =
             step.operationKind === 'move'
               ? stepEdge(source, String(step.operationId))

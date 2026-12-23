@@ -84,7 +84,11 @@ export function stepActionRefusal(
     'kind' | 'step' | 'typeLabel' | 'sets' | 'inList' | 'press'
   >,
 ): string {
-  if (refusal instanceof Error && refusal.name === 'StepNothingToPost')
+  if (
+    refusal instanceof Error &&
+    (refusal.name === 'StepNothingToPost' ||
+      refusal.name === 'CompanyRuleNotAsked')
+  )
     return refusal.message;
   if (names.kind === 'setField') {
     const field = names.sets?.field ?? 'The field';

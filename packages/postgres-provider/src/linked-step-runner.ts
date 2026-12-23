@@ -1054,18 +1054,40 @@ const REVIEW_STEP: Readonly<Record<StepFamily, typeof reviewMoveStep>> = {
   action: reviewActionStep,
 };
 
+/** COMPANY-RULES-1: what a person reads while no press can ask the rule. */
+class CompanyRuleNotAsked extends Error {
+  override readonly name = 'CompanyRuleNotAsked';
+}
+export const RULE_NOT_ASKED =
+  'A company rule decides about this step, and this version cannot ask the rule yet. Nothing was done.';
+
 /** The line of a step that stops before its own record is read. */
 function stoppedLine(
   step: CompiledLinkedStep,
   target: string | null,
-  outcome: 'linkEmpty' | 'sameTwice' | 'sameRecord',
+  outcome: 'linkEmpty' | 'sameTwice' | 'sameRecord' | 'rule',
+  message?: string,
 ): StepReviewed {
   const base = reviewBase(step, target);
   switch (stepFamily(step)) {
     case 'move':
-      return { moveLine: { kind: 'move', ...base, outcome } };
+      return {
+        moveLine: {
+          kind: 'move',
+          ...base,
+          outcome,
+          ...(message ? { message } : {}),
+        },
+      };
     case 'action':
-      return { actionLine: { kind: 'action', ...base, outcome } };
+      return {
+        actionLine: {
+          kind: 'action',
+          ...base,
+          outcome,
+          ...(message ? { refusal: new CompanyRuleNotAsked(message) } : {}),
+        },
+      };
     default:
       return { line: { ...base, outcome } };
   }
@@ -1106,6 +1128,16 @@ export async function previewLinkedSteps(
   const moved = new Set<string>();
   const set = new Set<string>();
   for (const step of steps) {
+    // COMPANY-RULES-1, slice 1: nothing asks the rule at the press yet
+    // (slice 2), so an action with a rule offers no yes: its steps are never
+    // done unasked, and never left out unsaid. The release check reads every
+    // step as proposed and runs no guest.
+    if (step.rule && !verifying) {
+      const stopped = stoppedLine(step, null, 'rule', RULE_NOT_ASKED);
+      if (stopped.moveLine) moveLines.push(stopped.moveLine);
+      if (stopped.actionLine) actionLines.push(stopped.actionLine);
+      continue;
+    }
     // STEPS-2 (b), (c): what it posts is made by the list itself: there is no
     // record to read yet. The rehearsal makes it, and reads its figures.
     if (step.madeBy) {

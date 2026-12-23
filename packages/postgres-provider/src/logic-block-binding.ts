@@ -58,7 +58,8 @@ export interface LogicBlockBound {
   readonly fields: ReadonlyMap<string, LogicBlockFieldShape>;
 }
 
-/** The approved blocks used on `entityId`, in definition (ID) order. */
+/** The approved calculations used on `entityId`, in definition (ID) order. A
+ * company rule is none of them: it never runs on a save (COMPANY-RULES-1). */
 export function logicBlocksUsedOn(
   definition: LogicBlockDefinitionSlice,
   entityId: string,
@@ -74,7 +75,8 @@ export function logicBlocksUsedOn(
   const bound: LogicBlockBound[] = [];
   for (const block of definition.logicBlocks ?? [])
     for (const use of block.uses ?? [])
-      if (use.entityId === entityId) bound.push({ block, use, fields });
+      if (use.entityId === entityId && !use.proposes)
+        bound.push({ block, use, fields });
   return bound;
 }
 

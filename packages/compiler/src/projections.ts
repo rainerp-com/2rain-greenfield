@@ -1,3 +1,4 @@
+import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
 import {
   bindDueAgain,
   declaresDueAgain,
@@ -1782,7 +1783,7 @@ function operationCatalogPayload(
   const approvals = compiledApprovalBindings(packageRevision);
   // LINKED-STEP S1: a move's step travels in its compiled effect, and the
   // move's contract admits the one generated `linkedSteps` input key.
-  const linkedSteps = compiledLinkedSteps(packageRevision).moves;
+  const linkedSteps = compiledLinkedSteps(mergedSteps(packageRevision)).moves;
   const capabilityDeclarations =
     compiledCapabilityDeclarations(packageRevision);
   const progress = bindProgress(original);
@@ -3594,7 +3595,7 @@ function verificationPlanPayload(
   // returns no token. It never creates a booking, attests or hands over.
   // STEPS-1: once per move, however many steps it does.
   for (const [operationId, ends] of [
-    ...new Map(compiledLinkedSteps(packageRevision).endpoints),
+    ...new Map(compiledLinkedSteps(mergedSteps(packageRevision)).endpoints),
   ].sort(([left], [right]) => (left < right ? -1 : 1)))
     addScenario({
       entityId: ends.sourceEntityId,

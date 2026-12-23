@@ -98,7 +98,11 @@ import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { mutualWaits } from '../../canonical-model/src/record-hold.js';
-import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
+import {
+  removeCompanyRule,
+  saveLogicBlock,
+  saveWorkflow,
+} from './apply/workflow.js';
 import {
   applyDescribed,
   describedBoardSupersession,
@@ -571,6 +575,8 @@ export function applyOne(
       return saveWorkflow(authored, patch);
     case 'saveLogicBlock':
       return saveLogicBlock(authored, patch);
+    case 'removeCompanyRule':
+      return removeCompanyRule(authored, patch);
     case 'addDocumentField':
     case 'addUploadCategory':
       return addDocumentDeclaration(authored, patch);

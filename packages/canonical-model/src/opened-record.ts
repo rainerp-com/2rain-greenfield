@@ -4,6 +4,7 @@ import {
   documentGenerationUnfilled,
   type DocumentGenerationHolder,
 } from './document-generation.js';
+import { mergedSteps, stepsOfMove, type MergedStep } from './merged-steps.js';
 import { lineAnswersOf } from './move-condition.js';
 import type { OpenedRecordDefinition } from './opened-record-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
@@ -81,19 +82,20 @@ export function openingStep(
     : { record: target(machine.entity), booked: null };
 }
 
-const isEngineStep = (step: Json) => step.operationKind === 'action';
+const isEngineStep = (step: MergedStep) => step.operationKind === 'action';
 /** STEPS-1: why an action does not do both, for the form and the compiler. */
 export const LIST_AND_OPENED_RECORD =
   'An action that opens a record cannot also set a field, make or post a draft, or use the clock. Take one of them off, or do it from another action.';
 /** Does this move's list have an engine action (a draft, or the clock)? */
 export function hasEngineStep(revision: unknown, operation: unknown): boolean {
   const moved = target((operation as { effect?: Json }).effect?.transition);
-  return rows(revision, 'stateMachines')
+  const design = mergedSteps(revision);
+  return rows(design, 'stateMachines')
     .filter(active)
     .flatMap((machine) => rows(machine, 'transitions'))
     .some(
       (t) =>
-        t.transitionId === moved && rows(t, 'linkedSteps').some(isEngineStep),
+        t.transitionId === moved && stepsOfMove(design, t).some(isEngineStep),
     );
 }
 
@@ -102,7 +104,8 @@ export function firstMovesOf(
   revision: unknown,
   entityId: string,
 ): readonly { readonly operationId: string; readonly label: string }[] {
-  const machine = rows(revision, 'stateMachines').find(
+  const design = mergedSteps(revision);
+  const machine = rows(design, 'stateMachines').find(
     (m) => active(m) && target(m.entity) === entityId,
   );
   if (!machine) return [];
@@ -118,7 +121,9 @@ export function firstMovesOf(
         target((op.effect as Json | undefined)?.transition) === t.transitionId,
     );
     // An engine action makes a draft the person reads first; here nobody would.
-    if (rows(t, 'linkedSteps').some(isEngineStep)) return [];
+    // COMPANY-RULES-1: nor would anybody read what a rule asks for.
+    if (stepsOfMove(design, t).some((step) => isEngineStep(step) || step.rule))
+      return [];
     return operation
       ? [{ operationId: String(operation.operationId), label: String(t.label) }]
       : [];
@@ -338,9 +343,10 @@ export function openedRecordsProblem(
   if (!opening.size) return null;
   // A linked step and a customer's decision make a move without its
   // confirmation, so what it opens would be left out without a word.
-  for (const machine of rows(revision, 'stateMachines').filter(active))
+  const design = mergedSteps(revision);
+  for (const machine of rows(design, 'stateMachines').filter(active))
     for (const transition of rows(machine, 'transitions'))
-      for (const linked of rows(transition, 'linkedSteps'))
+      for (const linked of stepsOfMove(design, transition))
         if (opening.has(String(linked.operationId)))
           return {
             subject: String(transition.transitionId),
