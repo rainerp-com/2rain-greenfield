@@ -89,6 +89,35 @@ export async function withManyMakers(
   );
 }
 
+/** The same world for a file of tests: opened once, closed after the last. */
+export function sharedManyMakers(
+  name: string,
+  members?: readonly Json[],
+): { open(): Promise<ManyMakersWorld>; close(): Promise<void> } {
+  let finished = () => {};
+  let running: Promise<void> = Promise.resolve();
+  return {
+    open: () =>
+      new Promise((opened, failed) => {
+        running = withManyMakers(
+          name,
+          (world) => {
+            opened(world);
+            return new Promise((done) => {
+              finished = done;
+            });
+          },
+          members,
+        );
+        running.catch(failed);
+      }),
+    close: () => {
+      finished();
+      return running;
+    },
+  };
+}
+
 export async function arranged(
   runtime: Awaited<ReturnType<typeof createComposedApplicationRuntime>>,
   pool: Pool,
