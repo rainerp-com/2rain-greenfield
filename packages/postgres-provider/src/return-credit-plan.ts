@@ -94,7 +94,7 @@ interface Projections {
   readonly surface: { readonly payload: unknown };
 }
 
-/** One reading per pinned surface payload (it never changes per release). */
+/** One reading per pinned surface payload (the same for a whole release). */
 const bound = new WeakMap<object, readonly ReturnCreditBinding[]>();
 
 /** Every `credit` generation of the release, with all it names resolved. */
