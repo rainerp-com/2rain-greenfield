@@ -130,8 +130,8 @@
       "name": "quantity-before-item-back-told",
       "file": "apps/web/src/line-position.ts",
       "claim": "When billed goods of the item a line named before come back, the page still says that their bill is too high.",
-      "original": "before && before.overBilled !== '0'",
-      "replacement": "before && before.overBilled === 'none'",
+      "original": "apart && apart.overBilled !== '0'",
+      "replacement": "apart && apart.overBilled === 'none'",
       "test": {
         "files": ["test/postgres/line-account-cases.test.ts"]
       },
@@ -140,6 +140,72 @@
           "file": "test/postgres/line-account-cases.test.ts",
           "name": "FINDING: 7 pumps are out and billed; then the line names a filter",
           "expected": "the item it named before"
+        }
+      ]
+    },
+    {
+      "name": "quantity-credits-by-item",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "claim": "A credit is advised once, beside the item whose bill it is on: goods that came back are never credited twice because the line named another item since.",
+      "original": "all.filter((c) => before.has(c.slip ?? '') === (item === 'before'))",
+      "replacement": "item ? all : []",
+      "test": {
+        "files": ["test/postgres/line-account-advice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-account-advice.test.ts",
+          "name": "no filter was ever billed; the 10.00 was for the pumps",
+          "expected": "one credit is advised twice"
+        },
+        {
+          "file": "test/postgres/line-account-advice.test.ts",
+          "name": "no filter was ever billed; the 10.00 was a price reduction",
+          "expected": "one credit is advised twice"
+        },
+        {
+          "file": "test/postgres/line-account-advice.test.ts",
+          "name": "5 filters were billed too: each bill has its own way",
+          "expected": "a credit of another bill is named beside the filters"
+        },
+        {
+          "file": "test/postgres/line-account-advice.test.ts",
+          "name": "credited and kept, and an amount that only stands, are said of the item before",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "quantity-whole-hides-money",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "Where a bill names no quantity, what was given back and what is billed of an item before is not known, never 0.",
+      "original": "const named = claims && !whole ? claims : undefined;",
+      "replacement": "const named = claims ?? undefined;",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "what is not known is said, never 0",
+          "expected": "money of a whole bill is told as 0"
+        }
+      ]
+    },
+    {
+      "name": "quantity-other-unit-no-figure",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "claim": "What the button refuses, because the line is in another unit than was taken, is not shown as a figure still to bill.",
+      "original": "const toBill = otherUnit ? null : left;",
+      "replacement": "const toBill = left;",
+      "test": {
+        "files": ["test/postgres/line-account-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-account-cases.test.ts",
+          "name": "6 EA are out and the line is changed to BOX: words, and no figure",
+          "expected": "a figure that the button refuses is shown as still to bill"
         }
       ]
     }

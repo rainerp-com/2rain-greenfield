@@ -460,6 +460,14 @@ export function billedMoreThanOutSentence(
   out: string,
   unit: string | null,
   credit?: LineCredits,
+  about: {
+    /** Goods that are on no bill are out as well: `out` is of the billed. */
+    readonly others?: boolean;
+    /** The line names another item now, which the button bills instead. */
+    readonly before?: boolean;
+    /** The button refuses what is left of the line while that bill stands. */
+    readonly waits?: boolean;
+  } = {},
 ): string {
   const of = unit ? ` ${unit}` : '';
   const issued =
@@ -468,8 +476,29 @@ export function billedMoreThanOutSentence(
       : credit?.offered && credit.voids?.length
         ? `is corrected like this: ${voidInTurn(credit.voids, credit.back)}`
         : `${credit?.offered ? `is corrected by crediting the quantity that came back${lessPartly(credit)}, or voided` : 'must be voided'}${credit?.credited ? ', after its credit is voided' : ''}.`;
-  return `${name}: ${plainDecimal(billed)}${of} billed by button, but only ${plainDecimal(out)}${of} still out, because goods came back. A draft bill is corrected by pressing the billing button again, or by removing the line on it when it is another kind of bill; an issued one ${issued}`;
+  return [
+    `${name}: ${plainDecimal(billed)}${of} billed by button, but only ${plainDecimal(out)}${of}${about.others ? ' of them' : ''} still out, because goods came back. A draft bill is corrected by pressing the billing button again, or by removing the line on it when it is another kind of bill; an issued one ${issued}`,
+    ...(about.before && plainDecimal(out) !== '0' ? [BEFORE_BY_HAND] : []),
+    ...(about.waits ? [WAITS_FOR_BILL] : []),
+  ].join(' ');
 }
+
+/** A press and a void take the whole line off, and what is out of it is billed
+ * nowhere: the button bills only the item the line names now. */
+const BEFORE_BY_HAND =
+  'After a press or a void, bill what is still out by hand: the button bills only the item the line names now.';
+/** The press refuses the rest of a line whose billed goods came back. */
+const WAITS_FOR_BILL = 'No more of this line is billed by button until then.';
+
+/** The line was changed to another unit than its slips took: no figure, because
+ * the button refuses it. */
+export const otherUnitSentence = (
+  name: string,
+  quantity: string,
+  taken: string,
+  now: string,
+): string =>
+  `${name}: ${plainDecimal(quantity)} ${taken} were taken and are not billed, but the line is in ${now} now, so its price may be for another unit and the button does not bill them. Put the line back to ${taken} with the price of one ${taken}, or bill them by hand.`;
 
 /** Credited by quantity although the goods never came back. */
 export const creditedStillOutSentence = (

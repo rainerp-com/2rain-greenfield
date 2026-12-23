@@ -23,10 +23,21 @@ import { withTakenBilling } from '../helpers/taken-billing-world.js';
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
 test('QUANTITY-1: the account beside the page, case by case', async (t) => {
-  const { authored } = recorded([], takenOrderChange());
+  // The lines also name their own unit, as an owner may choose for Take.
+  const { authored: made } = recorded([takenOrderChange()], {
+    kind: 'addField',
+    entity: `${NS}entity.${ORDER}_lines`,
+    field: { label: 'Unit', type: 'text' },
+  });
+  const authored = structuredClone(made) as {
+    operations: { lineStock?: { host: Record<string, unknown> } }[];
+  };
+  for (const { lineStock } of authored.operations)
+    if (lineStock?.host.entity === `${NS}entity.${ORDER}`)
+      lineStock.host.unit = `${NS}field.${ORDER}_lines_unit`;
   await withTakenBilling(
     'line-account-cases',
-    authored as Record<string, unknown>,
+    authored as unknown as Record<string, unknown>,
     async (company) => {
       const {
         runtime,
@@ -135,6 +146,41 @@ test('QUANTITY-1: the account beside the page, case by case', async (t) => {
         assert.equal(both.accounts[0]!.toBill.quantity, '7');
         assert.deepEqual(differences(both), []);
       });
+
+      await t.test(
+        '6 EA are out and the line is changed to BOX: words, and no figure',
+        async () => {
+          const sold = await order('In boxes', [{ ...ten, perSlip: '6' }]);
+          await ship(sold.id);
+          const page = async () => {
+            const [found] = await runtime.entry.run(MANAGER, (view) =>
+              positions(view, COMPANY, {
+                entityId: `${NS}entity.${ORDER}`,
+                recordId: sold.id,
+              }),
+            );
+            return linePositionWords(found!)!;
+          };
+          assert.equal((await page()).rows[0]!.cells.at(-1), '6');
+          await company.editLine(sold.lines[0]!, { unit: 'BOX' });
+          const changed = await page();
+          assert.equal(
+            changed.rows[0]!.cells.at(-1),
+            '—',
+            'a figure that the button refuses is shown as still to bill',
+          );
+          assert.match(
+            changed.notes.join('\n'),
+            /Line 1 · Sample: 6 EA were taken and are not billed, but the line is in BOX now/u,
+          );
+          await assert.rejects(press(sold.id), /is in BOX, but EA were taken/u);
+          // The way out it names: back to EA, and the button bills them.
+          await company.editLine(sold.lines[0]!, { unit: 'EA' });
+          assert.equal((await page()).rows[0]!.cells.at(-1), '6');
+          const { documentId } = await press(sold.id);
+          assert.equal((await company.shown(documentId!))[0]![1], '30.00');
+        },
+      );
 
       await t.test(
         'FINDING: 7 pumps are out and billed; then the line names a filter',

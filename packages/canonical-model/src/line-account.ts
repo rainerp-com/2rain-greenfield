@@ -103,7 +103,8 @@ export interface AccountClaim {
   readonly slipLineId: string | null;
   readonly quantity: string | null;
   readonly amountMinor: string | null;
-  readonly issued: boolean;
+  /** Null, with no credits, where the line is billed whole: not read. */
+  readonly issued: boolean | null;
   readonly credits: readonly AccountCredit[];
 }
 export interface AccountFacts {
@@ -130,14 +131,17 @@ export interface LineAccount {
   readonly overBilled: Figure;
   readonly kept: Figure;
   readonly toBill: Figure;
-  /** Cents given back with no goods named, that lowered no credit yet. */
+  /** Cents given back with no goods named, that lowered no credit yet; null
+   * where bills were not read or one bills the line whole. */
   readonly moneyBack: bigint | null;
-  /** Which credits an earlier amount without a quantity lowered. */
-  readonly lowered: readonly LoweredCredit<StoredTaken>[];
+  /** Which credits an earlier amount without a quantity lowered; null as
+   * `moneyBack` is. */
+  readonly lowered: readonly LoweredCredit<StoredTaken>[] | null;
   /** Slips of the line for another item than it names now, or of a line that
    * was removed. They are not in the figures above: the line's price is not
-   * theirs. `billed` is what live bills still charge for of them, `overBilled`
-   * what of that is back in stock. */
+   * theirs. `out` is all of them, on a bill or not; `billed` is what live bills
+   * still charge for of them, `overBilled` what of that is back in stock, both
+   * null as `moneyBack` is. */
   readonly apart: {
     readonly out: string;
     readonly billed: string | null;
@@ -216,7 +220,10 @@ export function lineAccounts(facts: AccountFacts): readonly LineAccount[] {
         : whole
           ? not(from, 'billedWhole')
           : known(from, of());
-    const billed = billedLines(claims ?? []);
+    // A bill of the whole line names no goods: what it charges for of any
+    // item, and what was given back of it, is not known.
+    const named = claims && !whole ? claims : undefined;
+    const billed = named && billedLines(named);
     return {
       lineId: line.lineId,
       lineNumber: line.lineNumber,
@@ -260,17 +267,17 @@ export function lineAccounts(facts: AccountFacts): readonly LineAccount[] {
       toBill: bills(read, () =>
         sum(mine, (s) => (claimOf(s).length ? 0n : above0(outOf(s)))),
       ),
-      moneyBack: claims
+      moneyBack: billed
         ? sum(
             openAmounts(billed).filter((a) => a.left > 0n),
             (a) => a.left,
           )
         : null,
-      lowered: loweredCredits(billed),
+      lowered: billed ? loweredCredits(billed) : null,
       apart: {
         out: unitsDecimal(sum(strays, outOf)),
-        billed: claims ? unitsDecimal(sum(strays, charged)) : null,
-        overBilled: claims
+        billed: named ? unitsDecimal(sum(strays, charged)) : null,
+        overBilled: named
           ? unitsDecimal(sum(strays, (s) => above0(charged(s) - outOf(s))))
           : null,
       },

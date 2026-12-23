@@ -13,6 +13,12 @@ import {
   decimalUnits,
   lineStockFigures,
 } from '../../packages/canonical-model/src/line-stock.js';
+import {
+  lineCredits,
+  type CreditedClaim,
+} from '../../packages/postgres-provider/src/line-stock-position-read.js';
+import { linePositionWords } from '../../apps/web/src/line-position.js';
+import type { ReturnCreditOffer } from '../../packages/canonical-model/src/return-credit.js';
 import { returnedCredits } from '../../packages/canonical-model/src/return-credit.js';
 
 /** QUANTITY-1: the account by hand figures, then over generated histories. */
@@ -150,7 +156,7 @@ test('a credit without a quantity is money, and settles no goods', () => {
   });
   assert.equal(later.moneyBack, 0n);
   assert.deepEqual(
-    later.lowered.map((l) => [l.lowered.stored.credit, l.cents]),
+    later.lowered?.map((l) => [l.lowered.stored.credit, l.cents]),
     [['CN-2', 400n]],
   );
 });
@@ -175,6 +181,15 @@ test('what is not known is said, never 0', () => {
   );
   for (const key of ['billed', 'credited', 'overBilled', 'kept', 'toBill'])
     assert.equal(whole[key], 'billedWhole', `whole: ${key}`);
+  // Nor what was given back, nor what is billed of an item it named before.
+  const wholly = account({
+    lines: [line({ itemId: 'pump' })],
+    slipLines: [slip('A', '7')],
+    claims: [bill('A', '7', [[null, '400']]), bill(null, null)],
+  });
+  assert.equal(wholly.moneyBack, null, 'money of a whole bill is told as 0');
+  assert.equal(wholly.lowered, null);
+  assert.deepEqual(wholly.apart, { out: '7', billed: null, overBilled: null });
   const hidden = account({
     slipLines: [slip('A', '7')],
     claims: null,
@@ -406,4 +421,129 @@ test('FINDING: 6 EA were taken, then the line was changed to 10 BOX', () => {
   // The page and Take say 4: a number of no unit. Not switched here.
   assert.equal(lineStockFigures([box], slipLines)[0]!.owed, '4');
   assert.equal(account({ lines: [box], slipLines }).toTake.quantity, null);
+});
+
+test('each credit is named once, beside the item its bill is of', () => {
+  let state = 9;
+  const below = (n: number) => {
+    state = (Math.imul(state ^ (state >>> 15), 2_246_822_519) + 11) >>> 0;
+    return ((state ^ (state >>> 13)) >>> 0) % n;
+  };
+  const words = (
+    claims: readonly (CreditedClaim & { before: boolean })[],
+    offers: readonly ReturnCreditOffer[] = [],
+  ) => {
+    const numbers = new Map(
+      claims.flatMap((c) =>
+        c.credits.map((one) => [one.credit, one.credit] as const),
+      ),
+    );
+    const of = (before: boolean) => claims.filter((c) => c.before === before);
+    const told = (before: boolean) =>
+      lineCredits(of(before), claims, true, numbers);
+    const [now, then] = [told(false), told(true)];
+    const sum = (all: typeof claims, each: (c: CreditedClaim) => number) =>
+      String(all.reduce((n, c) => n + each(c), 0));
+    const over = (c: CreditedClaim) =>
+      Math.max(0, Number(c.quantity) - Number(c.out));
+    return linePositionWords(
+      {
+        takeOperationId: 'take',
+        noun: 'goods',
+        status: 'ready',
+        waiting: null,
+        strays: false,
+        lines: [
+          {
+            lineId: 'L',
+            lineNumber: 1,
+            item: 'Filter',
+            unit: 'EA',
+            ordered: '10',
+            taken: sum(of(false), (c) => Number(c.claimed)),
+            putBack: sum(of(false), (c) => Number(c.claimed) - Number(c.out)),
+            owed: '0',
+            next: '0',
+            limit: null,
+            billed: sum(of(false), (c) => Number(c.quantity)),
+            toBill: '0',
+            overBilled: sum(of(false), over),
+            ...(now && { credit: now }),
+            ...(then && {
+              apart: {
+                billed: sum(of(true), (c) => Number(c.quantity)),
+                overBilled: sum(of(true), over),
+                others: false,
+                credit: then,
+              },
+            }),
+          },
+        ],
+      },
+      offers,
+    )!.notes;
+  };
+  // Beside the credit button too: nothing is left on the bill of the pumps.
+  const given = { quantity: null, amountMinor: '3500', at: '2026-01-01' };
+  const pumps = {
+    id: 'INV-1',
+    before: true,
+    claimed: '7',
+    quantity: '7',
+    amount_minor: '3500',
+    credited: '0',
+    credits: [{ credit: 'CN-1', ...given }],
+    out: '5',
+  };
+  const button = {
+    takeOperationId: 'take',
+    operationId: 'credit',
+    label: 'Credit returns',
+    entityId: 'order',
+    recordId: 'O-1',
+    recordName: 'O-1',
+    offered: true,
+    notes: [],
+  };
+  assert.deepEqual(
+    words([pumps], [button]).flatMap((n) =>
+      n.includes('CN-1') ? [n.slice(0, n.indexOf(':'))] : [],
+    ),
+    ['Line 1 · the item it named before'],
+  );
+  let both = 0;
+  for (let k = 0; k < 3000; k += 1) {
+    const claims = Array.from({ length: 1 + below(3) }, (_, n) => {
+      const claimed = 1 + below(8);
+      const credits = Array.from({ length: below(3) }, (_, c) => ({
+        credit: `CN-${String(n)}${String(c)}`,
+        quantity: null,
+        amountMinor: String(50 * (1 + below(6))),
+        at: `2026-01-0${String(1 + below(9))}`,
+      }));
+      return {
+        id: `bill ${String(n)}`,
+        before: below(2) === 0,
+        claimed: String(claimed),
+        quantity: String(claimed),
+        amount_minor: String(claimed * 500),
+        credited: '0',
+        credits,
+        out: String(below(claimed + 1)),
+      };
+    });
+    const notes = words(claims);
+    if (new Set(claims.map((c) => c.before)).size === 2) both += 1;
+    for (const claim of claims)
+      for (const { credit } of claim.credits) {
+        const at = notes.filter((n) => n.includes(`${credit} took back`));
+        assert.equal(at.length, 1, `${credit}: ${notes.join('\n')}`);
+        assert.equal(
+          at[0]!.startsWith('Line 1 · the item it named before:'),
+          claim.before,
+          `a credit is named beside an item it does not bill: ${at[0]!}`,
+        );
+      }
+  }
+  assert.ok(both > 500);
 });

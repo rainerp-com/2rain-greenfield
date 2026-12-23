@@ -224,7 +224,7 @@ export async function readLineAccounts(
         slipLineId: null,
         quantity: null,
         amountMinor: null,
-        issued: false,
+        issued: null,
         credits: [],
       })),
     ],

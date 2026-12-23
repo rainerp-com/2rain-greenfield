@@ -2078,12 +2078,26 @@ export interface LineStockFigure {
   readonly billed?: string | null;
   /** QUANTITY-1: out and on no live bill; present and null as `billed` is. */
   readonly toBill?: string | null;
-  /** QUANTITY-1: what live bills charge for of an item this line named before,
-   * what of that item is still out, and what of the billed is back. */
+  /** QUANTITY-1: billed, not credited, and back in stock. */
+  readonly overBilled?: string;
+  /** The button refuses the rest: an issued bill charges for goods of the line
+   * that came back. */
+  readonly waits?: true;
+  /** `toBill` in the unit it was taken in, where the line is in another one
+   * now: the button refuses it, so it is no figure of the table. */
+  readonly otherUnit?: {
+    readonly quantity: string;
+    readonly taken: string;
+    readonly now: string;
+  };
+  /** QUANTITY-1: the same of an item this line named before: what live bills
+   * charge for, what of that is back, and the credits on those bills only. */
   readonly apart?: {
     readonly billed: string;
-    readonly out: string;
     readonly overBilled: string;
+    /** Goods of it that no live bill charges for are out as well. */
+    readonly others: boolean;
+    readonly credit?: LineCredits;
   };
   /** RETURN-PART-2: a live bill this person may read bills this line. */
   readonly onBill?: true;

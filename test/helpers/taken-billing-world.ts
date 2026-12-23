@@ -206,7 +206,8 @@ async function arranged(
     );
     assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
   };
-  {
+  /** So many of an item come into stock at the place every order takes from. */
+  const stockUp = async (item: string, quantity: string) => {
     const opening = randomUUID();
     const at = new Date().toISOString();
     await world.create(
@@ -228,10 +229,10 @@ async function arranged(
     await world.create(
       'inventory_transaction_line',
       {
-        item_id: product,
+        item_id: item,
         to_location_id: location,
         line_number: '1',
-        quantity: '1000',
+        quantity,
         unit_id: 'EA',
       },
       { transaction: opening },
@@ -248,7 +249,8 @@ async function arranged(
         recordId: opening,
         expectedRevision: 1,
       });
-  }
+  };
+  await stockUp(product, '1000');
 
   const order = async (
     name: string,
@@ -538,6 +540,7 @@ async function arranged(
     scope,
     invoke,
     master,
+    stockUp,
     location,
     customer,
     product,
