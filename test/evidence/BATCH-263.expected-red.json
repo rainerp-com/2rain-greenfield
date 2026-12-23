@@ -169,8 +169,8 @@
       ]
     },
     {
-      "name": "batch-263-end-sent-twice-checks-twice",
-      "claim": "A unit that comes back gets one check, also when the confirmation arrives twice. The mutant makes one for each arrival of the action that ends the record.",
+      "name": "batch-263-end-sent-twice",
+      "claim": "The same end arriving twice answers the one check it made. The mutant takes a new key for each arrival: the database then refuses a second check of a unit the record has passed on (recordHold.notOpened), so the person reads a refusal of what was done.",
       "file": "packages/runtime/src/opened-record-run.ts",
       "original": "    .update(`northstar.opened-record/v1\\u0000${requestKey}\\u0000${part}`)",
       "replacement": "    .update(`northstar.opened-record/v1\\u0000${String(process.hrtime.bigint())}\\u0000${part}`)",
@@ -182,7 +182,7 @@
         {
           "file": "test/postgres/returned-unit-exchange-over.test.ts",
           "name": "after an exchange the check is about the unit the record had: the booking is marked as a no-show",
-          "expected": "one unit came back and has two checks"
+          "expected": "the second arrival is not the first one again"
         }
       ]
     }

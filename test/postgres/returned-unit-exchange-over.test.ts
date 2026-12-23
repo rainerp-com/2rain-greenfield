@@ -112,13 +112,16 @@ for (const [code, type, why, over] of [
     const key = randomUUID();
     const check = (await w.confirm(type, 'end', reviewed, key)).opened!
       .recordId;
-    const again = await w.confirm(type, 'end', reviewed, key);
+    const again = await w.confirm(type, 'end', reviewed, key).then(
+      ({ opened: made }) => made?.recordId ?? 'no check',
+      (error: unknown) => String(error),
+    );
     assert.deepEqual(
       await checksAbout(w, CHECK, second),
       [check],
       'one unit came back and has two checks',
     );
-    assert.equal(again.opened!.recordId, check);
+    assert.equal(again, check, 'the second arrival is not the first one again');
     assert.deepEqual(
       await checksAbout(w, CHECK, first),
       checked ? [checked] : [],
