@@ -203,8 +203,8 @@
       "name": "email-without-its-passkey",
       "claim": "Where people sign in, an email waits for the passkey of the person who said yes.",
       "file": "db/migrations/0272_document_emails.sql",
-      "original": "WHERE mode = 'pilot') $$;",
-      "replacement": "WHERE false) $$;",
+      "original": "WHERE mode = 'pilot')",
+      "replacement": "WHERE false)",
       "test": {
         "files": ["test/postgres/document-email-kinds.test.ts"]
       },
