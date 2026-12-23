@@ -33,6 +33,7 @@ import { workerLogDetail } from './worker-log-detail.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { consumeStaffConfirmation } from './staff-refund-draft.js';
 import {
+  everyKindOpened,
   openedKinds,
   reviewableWithoutStorage,
   staffReviewAdmits,
@@ -71,6 +72,7 @@ import {
   matchesCustomerCreditRefund,
   matchesBookedRecord,
   matchesLinkedDocument,
+  authoredFromStored,
   matchesMoveApproval,
   olderApprovalSpelling,
   recordedApprovals,
@@ -4708,39 +4710,53 @@ export class PostgresCustomizationService {
         record.payloadDigest
       )
         return 'NOT_REPRODUCIBLE';
-      if (stored.kind === 'changeSet') {
-        // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
-        // every other change set keeps the linked-document replay. Their
-        // members carry server-assigned IDs, so the replay is their check.
-        const authored = canonicalAuthoredProjection(parentDefinition);
-        if (
-          !matchesCustomerCreditRefund(authored, stored) &&
+      const authored = canonicalAuthoredProjection(parentDefinition);
+      const candidateDefinition = parseNormalizedApplicationPackageJson(
+        candidate.normalizedDefinitionBytes,
+      );
+      // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
+      // every other change set keeps the linked-document replay. Their
+      // members carry server-assigned IDs, so the replay is their check.
+      const readyForm =
+        stored.kind === 'changeSet' &&
+        (matchesCustomerCreditRefund(authored, stored) ||
           // RENTAL-FORMS-1: the booked record and price rule forms.
-          !matchesBookedRecord(authored, stored) &&
-          !matchesPriceRule(authored, stored) &&
+          matchesBookedRecord(authored, stored) ||
+          matchesPriceRule(authored, stored) ||
           // BUILDER-EXISTING-1: boxes added to a type that already exists.
-          !savedRecordAdditions(authored, stored) &&
-          !matchesLinkedDocument(authored, stored)
+          savedRecordAdditions(authored, stored) !== undefined ||
+          matchesLinkedDocument(authored, stored));
+      if (!readyForm) {
+        // SIGNIN-KINDS-1 (S2): any other set only when every kind in it is
+        // open for this customer, and a named approver may read what they
+        // approve, as the draft asked.
+        if (
+          stored.kind === 'changeSet' &&
+          (!everyKindOpened(stored, opened) ||
+            newNamedApproverProblem(parentDefinition, candidateDefinition))
         )
           return 'KIND_NOT_ADMITTED';
-      } else {
         // APPROVAL-FORM-2: an approval is exactly what the form would build
         // from the live design now: a move it offers, no entered values.
         if (
           stored.kind === 'requireApproval' &&
-          !matchesMoveApproval(
-            parentDefinition,
-            canonicalAuthoredProjection(parentDefinition),
-            stored,
-          )
+          !matchesMoveApproval(parentDefinition, authored, stored)
         )
           return 'KIND_NOT_ADMITTED';
-        const admitted = await this.#admitChange(author, active, stored);
+        // SIGNIN-KINDS-1 (S2): drafted once more without the IDs the server
+        // derives, then recorded and pinned as a draft is.
+        const again = authoredFromStored(stored);
+        if (!again) return 'KIND_NOT_ADMITTED';
+        const admitted = await this.#admitChange(author, active, again);
         if (admitted.status !== 'admitted') return 'KIND_NOT_ADMITTED';
         // STAFF-APPROVAL-MERGE-1: admission may rebuild a change (a
         // calculation carries its sandbox build); the stored bytes must be
         // exactly what admission would record.
-        if (canonicalize(admitted.change) !== canonicalize(stored))
+        const recorded = pinCompiledPostings(
+          preparePatchForRecording(admitted.change, parentDefinition),
+          candidateDefinition,
+        );
+        if (!recorded || canonicalize(recorded) !== canonicalize(stored))
           return 'NOT_REPRODUCIBLE';
       }
       // A composed role's delegation is checked by the inserting SQL
