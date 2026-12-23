@@ -417,6 +417,24 @@
       ]
     },
     {
+      "name": "facts-one-could-before",
+      "file": "packages/canonical-model/src/record-wait-states.ts",
+      "claim": "Finish closes the job, Close waits for every visit and Finish is allowed only while the job is open: one of two visits could finish without the rule and none with it. Asked only of designs in which both could, it would be accepted.",
+      "original": "many < 2 && many < this.#howMany(move, start, false)",
+      "replacement": "many < 2 && this.#howMany(move, start, false) === 2",
+      "test": {
+        "files": ["test/unit/record-facts.test.ts"],
+        "namePattern": "a rule on the action itself does not hide that two can never finish"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-facts.test.ts",
+          "name": "a rule on the action itself does not hide that two can never finish",
+          "expected": "nobody could ever finish one of two, and it was accepted"
+        }
+      ]
+    },
+    {
       "name": "facts-once-reached",
       "file": "packages/canonical-model/src/record-wait-states.ts",
       "claim": "A machine that was free once is not free now: counted as already there, two begun repairs that can never be closed would be accepted.",
@@ -460,12 +478,12 @@
       "replacement": "  waitProblem(revision) === undefined;",
       "test": {
         "files": ["test/unit/record-wait-ring.test.ts"],
-        "namePattern": "a design with too many rules between its types is answered within a second, and the approver reads so"
+        "namePattern": "a design with too many rules between its types stops at the counted work, and the approver reads so"
       },
       "kills": [
         {
           "file": "test/unit/record-wait-ring.test.ts",
-          "name": "a design with too many rules between its types is answered within a second, and the approver reads so",
+          "name": "a design with too many rules between its types stops at the counted work, and the approver reads so",
           "expected": "a design nobody followed to the end was passed"
         }
       ]

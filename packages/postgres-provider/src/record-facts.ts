@@ -154,11 +154,13 @@ type Kind = CompiledMoveCondition['kind'];
  * person and nothing more; what they may not know is null, never 0.
  */
 export interface FactValue {
-  /** The record type it is about: the lines, the bookings, the linked type. */
+  /** The record type it is about: the lines, the bookings, the linked type;
+   * for a clock still running the record's own. */
   readonly entityId: string | null;
   /** How many of them; null when it may not be told or is not known. */
   readonly count: number | null;
-  /** The ones the sentence names, at most three for many records. */
+  /** The ones the sentence names: at most three linked records, every
+   * booking. */
   readonly records: readonly {
     readonly recordId: string;
     readonly title: string | null;

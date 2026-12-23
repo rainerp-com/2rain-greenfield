@@ -563,6 +563,199 @@ test('a machine that goes round, free, in repair and free again, does not help t
   );
 });
 
+/** Every order in which these can be sent. */
+const orders = <T>(of: readonly T[]): T[][] =>
+  of.length < 2
+    ? [[...of]]
+    : of.flatMap((one, i) =>
+        orders([...of.slice(0, i), ...of.slice(i + 1)]).map((rest) => [
+          one,
+          ...rest,
+        ]),
+      );
+
+/** The same changes on a design that is applied once. */
+const onto = (...design: readonly unknown[]) => {
+  const start = after(...design);
+  assert.ok(start.status === 'applied');
+  return (rules: readonly unknown[]) =>
+    applyCustomizationPatches(start.authored as never, rules.map(member));
+};
+
+test('a rule on the action itself does not hide that two can never finish', () => {
+  const why = 'nobody could ever finish one of two, and it was accepted';
+  interface Case {
+    readonly one: string;
+    readonly many: readonly string[];
+    readonly moves: Parameters<typeof staged>[2];
+    /** The action on the many: its name, what it does, and only while. */
+    readonly does: readonly [name: string, operation: string, stage: string];
+    readonly waits: readonly [move: string, state: string];
+    readonly to: string;
+  }
+  const cases: Record<string, Case> = {
+    // Pay the bill, and its order is closed; only while the order is open.
+    Bills: {
+      one: 'Orders',
+      many: ['Draft', 'Paid'],
+      moves: [
+        ['Close', 'Open', 'Closed'],
+        ['Reopen', 'Closed', 'Open'],
+      ],
+      does: ['Pay', 'close', 'Open'],
+      waits: ['Close', 'Paid'],
+      to: 'Open',
+    },
+    Deliveries: {
+      one: 'Orders',
+      many: ['Planned', 'Delivered'],
+      moves: [
+        ['Pack', 'Open', 'Packed'],
+        ['Complete', 'Packed', 'Complete'],
+      ],
+      does: ['Deliver', 'complete', 'Packed'],
+      waits: ['Complete', 'Delivered'],
+      to: 'Open',
+    },
+    Repairs: {
+      one: 'Machines',
+      many: ['Begun', 'Finished'],
+      moves: [
+        ['Take in', 'Free', 'In shop'],
+        ['Give back', 'In shop', 'Free'],
+      ],
+      does: ['Finish', 'give_back', 'In shop'],
+      waits: ['Give back', 'Finished'],
+      to: 'Free',
+    },
+  };
+  for (const [label, { one, many, moves, does, waits, to }] of Object.entries(
+    cases,
+  )) {
+    const [of, whole] = [
+      `custom_${label.toLowerCase()}`,
+      `custom_${one.toLowerCase()}`,
+    ];
+    const by = relation(`${of}_${one.toLowerCase()}`);
+    const design = [
+      ...staged(
+        one,
+        [...new Set([to, ...moves.flatMap(([, a, b]) => [a, b])])],
+        moves,
+      ),
+      ...staged(
+        label,
+        many,
+        [[does[0], many[0]!, many[1]!]],
+        [link(entity(of), one, entity(whole))],
+      ),
+    ];
+    const sent = onto(...design);
+    const step = {
+      kind: 'addLinkedStep',
+      entity: entity(of),
+      action: does[0],
+      link: by,
+      operation: action(whole, does[1]),
+    };
+    const every = {
+      kind: 'guardMove',
+      entity: entity(whole),
+      action: waits[0],
+      requires: {
+        kind: 'linkedHereIn',
+        link: by,
+        states: [waits[1]],
+        whenNone: 'allow',
+      },
+    };
+    const only = (empty: Row = {}) => ({
+      kind: 'guardMove',
+      entity: entity(of),
+      action: does[0],
+      requires: { kind: 'linkedIn', link: by, states: [does[2]], ...empty },
+    });
+    for (const own of [only(), only({ whenEmpty: 'allow' })])
+      for (const order of orders([step, every, own]))
+        assert.match(
+          refusedAs(sent(order), `${label}: ${why}`),
+          new RegExp(`neither could ever do “${does[0]}”`, 'u'),
+        );
+    // Beside only one of the other two it stays allowed.
+    for (const two of [
+      [step, only()],
+      [every, only()],
+    ])
+      assert.equal(sent(two).status, 'applied', label);
+  }
+  // The visits of a job, with the company's own types.
+  const visits = [
+    {
+      kind: 'addLinkedStep',
+      entity: entity(VISIT),
+      action: 'Finish',
+      link: relation(`${VISIT}_job`),
+      operation: action(job, 'close'),
+    },
+    {
+      ...FACT_RULES.close,
+      requires: { ...FACT_RULES.close.requires, states: ['Finished'] },
+    },
+    {
+      kind: 'guardMove',
+      entity: entity(VISIT),
+      action: 'Finish',
+      requires: {
+        kind: 'linkedIn',
+        link: relation(`${VISIT}_job`),
+        states: ['Open'],
+      },
+    },
+  ];
+  const visited = onto();
+  for (const order of orders(visits))
+    assert.match(
+      refusedAs(visited(order), `Visits: ${why}`),
+      /“Finish” on Visits also does “Close” on the linked Jobs, .*neither could ever do “Finish”/u,
+    );
+  // A whole and its parts, of one type.
+  const by = relation('custom_works_part_of');
+  const works = [
+    ...staged(
+      'Works',
+      ['New', 'Running', 'Finished'],
+      [
+        ['Start', 'New', 'Running'],
+        ['Finish', 'Running', 'Finished'],
+      ],
+    ),
+    link(entity('custom_works'), 'Part of', entity('custom_works'), false),
+  ];
+  const guard = (requires: Row) => ({
+    kind: 'guardMove',
+    entity: entity('custom_works'),
+    action: 'Finish',
+    requires: { link: by, ...requires },
+  });
+  const parts = [
+    {
+      kind: 'addLinkedStep',
+      entity: entity('custom_works'),
+      action: 'Finish',
+      link: by,
+      operation: action('custom_works', 'finish'),
+    },
+    guard({ kind: 'linkedHereIn', states: ['Finished'], whenNone: 'allow' }),
+    guard({ kind: 'linkedIn', states: ['Running'], whenEmpty: 'allow' }),
+  ];
+  const worked = onto(...works);
+  for (const order of orders(parts))
+    assert.match(
+      refusedAs(worked(order), `Works: ${why}`),
+      /neither could ever do “Finish”/u,
+    );
+});
+
 test('a whole that waits for its parts and parts that wait for the whole are refused in either order', () => {
   const partOf = link(entity(job), 'Part of', entity(job), false);
   const down = {

@@ -10,6 +10,8 @@ import {
   mutualWaitProblem,
   mutualWaitUnchecked,
 } from '../../packages/canonical-model/src/record-hold.js';
+import { MAX_WAIT_WORK } from '../../packages/canonical-model/src/record-wait-ring.js';
+import { WaitBudget } from '../../packages/canonical-model/src/record-wait-states.js';
 import {
   MUTUAL_WAIT_UNCHECKED,
   moveConditionLines,
@@ -516,6 +518,30 @@ test('ordinary designs are accepted', () => {
       },
       [['for', 'Quote', 'Job']],
     ],
+    'one quote accepted only while the job is open, the others rejected': [
+      {
+        Quote: [
+          [
+            'Accept',
+            'Sent',
+            'Accepted',
+            { ...linked('for', 'Open'), ...does('for', 'Job.Award') },
+          ],
+          ['Reject', 'Sent', 'Rejected'],
+        ],
+        Job: [
+          ['Award', 'Open', 'Awarded', every('for', 'Accepted', 'Rejected')],
+        ],
+      },
+      [['for', 'Quote', 'Job']],
+    ],
+    'visits that finish only while the job is open, and a person closes it': [
+      {
+        Visit: [['Finish', 'Planned', 'Finished', linked('of', 'Open')]],
+        Job: job(every('of', 'Finished')),
+      },
+      [ofJob],
+    ],
   };
   for (const [name, of] of Object.entries(ordinary))
     assert.equal(problem(...of), null, `refused: ${name}`);
@@ -554,7 +580,7 @@ test('where a stage stops bookings, a repair that ends lets go and another still
   );
 });
 
-test('a design with too many rules between its types is answered within a second, and the approver reads so', () => {
+test('a design with too many rules between its types stops at the counted work, and the approver reads so', (t) => {
   // Every type waits for the next by two links, and the last asks the first.
   const large = (types: number, finish: Row = {}) => {
     const of = [...Array(types).keys()];
@@ -591,12 +617,27 @@ test('a design with too many rules between its types is answered within a second
   assert.equal(mutualWaitProblem(few), null);
   assert.equal(mutualWaitUnchecked(few), false);
   const many = large(24);
-  const started = performance.now();
+  // Counted, never timed: a clock would answer otherwise on a busy computer.
+  const spend = WaitBudget.prototype.spend;
+  const work = { spent: 0, largest: 0 };
+  t.mock.method(
+    WaitBudget.prototype,
+    'spend',
+    function (this: WaitBudget, steps: number) {
+      work.spent += steps;
+      work.largest = Math.max(work.largest, steps);
+      spend.call(this, steps);
+    },
+  );
   const found = mutualWaitUnchecked(many);
-  const ms = performance.now() - started;
+  t.mock.restoreAll();
   assert.equal(found, true, 'a design nobody followed to the end was passed');
   assert.equal(mutualWaitProblem(many), null);
-  assert.ok(ms < 1_000, `${ms.toFixed(0)} ms`);
+  assert.ok(
+    work.spent > MAX_WAIT_WORK && work.spent <= MAX_WAIT_WORK + work.largest,
+    `one answer cost ${String(work.spent)} of ${String(MAX_WAIT_WORK)}`,
+  );
+  assert.ok(work.largest < 1_000, 'one step is a small part of the bound');
   const none = { ...many, stateMachines: [] };
   const last = (from: unknown, to: unknown) =>
     moveConditionLines(from as never, to as never).at(-1);

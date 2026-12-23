@@ -1,6 +1,6 @@
 # FACTS-1 — What one block knows about a record, the rules of every action may ask
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: PARTIAL (round 2 finished and measured at dcb627bab; review round 3 is being built on this branch)
 CI tier: pending full
 Branch `packet/FACTS-1` from `packet/GREEN-TAG-1` (88d578bd1) with `packet/BATCH-258` (ac148fb0c) merged in. Critical: rights to read, locks, one migration (0257). No table, permission, role, grant, dependency or AI exception added.
 
@@ -53,13 +53,13 @@ Branch `packet/FACTS-1` from `packet/GREEN-TAG-1` (88d578bd1) with `packet/BATCH
 - `inventory-posting-service.ts`: the exchange's `joined` client stands before `writerConnection`; keep both. Still owed by GREEN-TAG-1's join: `writeTogether` in `commitConfirmedSteps`, `lockedStatesOf` in `openedStagesProblem`. ONE-DOOR-1: conditions are asked before `recordMoveAfter`.
 - `block-pairs.ts` is not in the base. Changed: rule+count and stage+time (silent to together, with a limit); rule+link is no longer "not their stage": it is together, with B1 refused.
 
-## Controls (`test/evidence/FACTS-1.expected-red.json`, 29)
+## Controls (`test/evidence/FACTS-1.expected-red.json`, 29 at dcb627bab)
 - **Round 2, new, red for their declared reason and restored:** `facts-cancelled-is-not-finished`, `-once-reached`, `-second-step-unread`, `-too-many-is-said`, `-archived-and-over-held`, `-archived-and-open-let-go`, `-value-for-a-stranger`.
 - **Their text moved, run again, red and restored:** `-last-of-many`, `-whole-and-parts`, `-hidden-line-named`, `-people-counted-for-a-stranger`.
 - **Code around them changed, run again:** all red and restored: `-many-not-held`, `-looks-before-it-holds`, `-many-counted-for-a-stranger`, `-hidden-visit-named`, `-reopened-at-the-same-moment`, `-added-at-the-same-moment`, `-not-known-is-not-nothing`, `-order-closes-short`, `-open-visit-lets-go`, `-ring-of-three`, `-old-bytes`, `-return-lines-not-asked`.
 - Red in round 1, not run again: `-hidden-figure-told`, `-hidden-item-named`, `-condition-lost-in-the-release`, `-running-clock-unsaid`, `-earlier-release-not-asked`, `-record-count-forgets-returns`, and the re-pointed `gt-refused-check-keeps-the-stock`, `p2p2-dispatch-decided-once`.
 
-## Gates of round 2 (Node 22.22.2, sandbox PostgreSQL 16)
+## Gates of round 2, at dcb627bab; round 3's commits are not in them (Node 22.22.2, sandbox PostgreSQL 16)
 - `tsc --noEmit` clean, also the line round 1 left open (`progress-record-remaining.test.ts`). eslint and prettier on touched files, `regen-shared --check`, expected-red `validate`: clean.
 - PostgreSQL, 0 failed: `record-facts` 2, `-linked` 6, `-many` 3, `progress-record-remaining` 1, `guard-move` 7, `linked-step-move` 14, `booking-edges-moves` 6, `-stages` 5, `-check` 7, `-hold` 2, `-holds` 4, `returned-unit-rules` 6, `-check` 1.
 - Unit 3,985, compiler 244, agent 109: 0 failed (the two compile-time budgets and one agent file on their own, with an idle machine and the database).

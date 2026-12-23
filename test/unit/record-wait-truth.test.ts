@@ -1,7 +1,11 @@
 /**
  * FACTS-1 (review round 2, B1): what is refused, compared with a truth worked
  * out apart from the packet's code: a plain search over one linked record and
- * two that link to it, through every state they can be in together.
+ * two that link to it, through every state they can be in together. Dead is a
+ * design in which FEWER of the two come to an end than without the rule over
+ * many: none where one could before, or one where both could (review round 3).
+ * A second truth knows no action at all: a stage that somebody could come to
+ * without the rule, and nobody with it, is never accepted.
  *
  * Three answers count as agreement, and each is counted: a rule that asks for
  * a stage nothing leads to (the owner's own dead end, accepted), an action
@@ -155,35 +159,36 @@ const leadsTo = (d: Design, from: string, cancels: boolean) => {
       if (m.from === at && (cancels || !m.cancels)) seen.add(m.to);
   return seen;
 };
-/** Both come to the stage of `move`, or one does and the other left for good. */
-function bothMakeIt(d: Design, from: State, move: Move, way: Way): boolean {
+/** How many of the two come to an end by `move`, at best: a record has, when it
+ * came to its stage; when one did, the other also by leaving for good. */
+function howMany(d: Design, from: State, move: Move, way: Way): number {
   const flags = (state: State, before: string) =>
     parts(state)
       .two.map((at, i) => (at === move.to || before[i] === '1' ? '1' : '0'))
       .join('');
+  const left = (one: string) => !leadsTo(d, one, way.cancels).has(move.from);
   const seen = new Set<string>();
+  let best = 0;
   const open: [State, string][] = [[from, flags(from, '00')]];
   for (let at = open.pop(); at; at = open.pop()) {
     const [state, been] = at;
     if (seen.has(`${state} ${been}`)) continue;
     seen.add(`${state} ${been}`);
-    if (
-      been.includes('1') &&
-      parts(state).two.every(
-        (one, i) =>
-          been[i] === '1' || !leadsTo(d, one, way.cancels).has(move.from),
-      )
-    )
-      return true;
+    if (been.includes('1'))
+      best = Math.max(
+        best,
+        parts(state).two.filter((one, i) => been[i] === '1' || left(one))
+          .length,
+      );
     for (const next of presses(d, state, way))
       open.push([next, flags(next, been)]);
   }
-  return false;
+  return best;
 }
 const firstDay = ({ first }: Design): State =>
   `${first[0]},${first[0]}|${first[1]}`;
 
-/** Where two stand that can never both make a move, only for the rule. */
+/** Where two stand of which fewer can make a move, only for the rule. */
 function dead(d: Design): string | null {
   const real = everyState(d, `-,-|${d.first[1]}`, {
     rules: true,
@@ -200,12 +205,24 @@ function dead(d: Design): string | null {
     const cancels = m.cancels === true;
     for (const start of starts)
       if (
-        !bothMakeIt(d, start, m, { rules: true, cancels }) &&
-        bothMakeIt(d, start, m, { rules: false, cancels })
+        howMany(d, start, m, { rules: true, cancels }) <
+        howMany(d, start, m, { rules: false, cancels })
       )
         return `${m.n} from ${start}`;
   }
   return null;
+}
+/** The second truth: the stages that somebody comes to, whichever action leads
+ * there; a cancelling one is no way to an end. */
+function lost(d: Design): string | null {
+  const come = (rules: boolean) =>
+    new Set(
+      [...everyState(d, firstDay(d), { rules, cancels: false })].flatMap(
+        (state) => parts(state).two,
+      ),
+    );
+  const still = come(true);
+  return [...come(false)].find((stage) => !still.has(stage)) ?? null;
 }
 /** The design as it works: an action whose own step brings the linked record
  * there does not wait for it. */
@@ -248,12 +265,21 @@ function compare(designs: Iterable<Design>) {
     const d = asItWorks(design);
     const truth = dead(d);
     if (found) count.refused += 1;
+    else
+      assert.equal(
+        lost(withoutDeadEnds(d)),
+        null,
+        `accepted, and nobody comes to a stage any more: ${JSON.stringify(design)}`,
+      );
     if (Boolean(found) === Boolean(truth)) continue;
     const told = `${found?.rule ?? 'accepted'} / ${truth ?? 'can end'}: ${JSON.stringify(design)}`;
     if (Boolean(dead(withoutDeadEnds(d))) === Boolean(found))
       count.deadEnd += 1;
     else {
-      assert.ok(found, `accepted, and two can never both finish: ${told}`);
+      assert.ok(
+        found,
+        `accepted, and fewer of two can finish than without the rule: ${told}`,
+      );
       const name = found.subject.slice(2);
       if (!made(d, name, false)) count.anyway += 1;
       else {
@@ -272,13 +298,18 @@ const subsets = <T>(of: readonly T[]) =>
 /** One job and its visits, with everything an owner would think of. */
 function* jobs(): Generator<Design> {
   const yes = [false, true];
-  for (const [cancel, again, reopen] of yes.flatMap((a) =>
-    yes.flatMap((b) => yes.map((c) => [a, b, c] as const)),
+  const both = yes.flatMap((a) => yes.map((b) => [a, b] as const));
+  // What the visit's own actions wait for: nothing, or a stage of the job.
+  const own = [undefined, ['Draft', 'Open'], ['Open'], ['Closed']];
+  for (const [cancel, again, reopen] of both.flatMap(([a, b]) =>
+    yes.map((c) => [a, b, c] as const),
   ))
     for (const second of [null, '', 'Close'])
       for (const start of ['', 'Open'])
         for (const finish of ['', 'Close'])
-          for (const waits of [undefined, ['Draft', 'Open'], ['Closed']])
+          for (const [begins, waits] of [undefined, ['Open']].flatMap((a) =>
+            own.map((b) => [a, b] as const),
+          ))
             for (const every of subsets([
               'Planned',
               'Started',
@@ -289,7 +320,13 @@ function* jobs(): Generator<Design> {
                 yield {
                   first: ['Planned', 'Draft'],
                   own: [
-                    { n: 'Start', from: 'Planned', to: 'Started', step: start },
+                    {
+                      n: 'Start',
+                      from: 'Planned',
+                      to: 'Started',
+                      step: start,
+                      waits: begins,
+                    },
                     {
                       n: 'Finish',
                       from: 'Started',
@@ -337,7 +374,12 @@ function* jobs(): Generator<Design> {
                 };
 }
 /** Designs nobody would think of; the same ones on every run. */
-function* anything(seed: number, many: number): Generator<Design> {
+function* anything(
+  seed: number,
+  many: number,
+  /** One action in so many waits for a stage of the linked record. */
+  ruled = 4,
+): Generator<Design> {
   let at = seed;
   const upTo = (n: number) => {
     at = (at + 0x6d2b79f5) | 0;
@@ -376,19 +418,24 @@ function* anything(seed: number, many: number): Generator<Design> {
         ...(upTo(2)
           ? { step: linked[upTo(linked.length)]!.n, goesOn: upTo(6) === 0 }
           : {}),
-        ...(upTo(4) === 0 ? { waits: some(to) } : {}),
+        ...(upTo(ruled) === 0 ? { waits: some(to) } : {}),
       })),
     };
   }
 }
 
-test('of every job and its visits, exactly those that two visits can never both finish are refused', (t) => {
+test('of every job and its visits, exactly those in which fewer of two can finish are refused', (t) => {
   const count = compare(jobs());
   t.diagnostic(JSON.stringify(count));
   assert.ok(count.refused > 100 && count.refused < count.designs / 2);
 });
 test('the same of designs nobody would think of', (t) => {
   const count = compare(anything(254, 6_000));
+  t.diagnostic(JSON.stringify(count));
+  assert.ok(count.refused > 100);
+});
+test('the same where every other action has a rule of its own', (t) => {
+  const count = compare(anything(253, 6_000, 2));
   t.diagnostic(JSON.stringify(count));
   assert.ok(count.refused > 100);
 });

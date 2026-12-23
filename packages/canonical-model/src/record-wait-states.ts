@@ -6,8 +6,8 @@
  * comes out of again (a cancelled visit planned again, a machine that is free,
  * in repair and free again) was reached once and helps nobody now. So a rule
  * over many records is also asked of three real ones: can both of the two still
- * make the move, from where they stand? It is a refusal only when they could
- * without the rule, and when they can really come to stand there.
+ * make the move, from where they stand? It is a refusal only when fewer of them
+ * can than without the rule, and when they can really come to stand there.
  *
  * Every OTHER record is assumed to help, and so is every rule that asks about
  * one: what is refused here is dead whatever the others do. A move marked
@@ -41,7 +41,7 @@ export class WaitBudget {
 }
 export class TooManyToCheck extends Error {}
 
-/** Two of a type can never both make `move`. */
+/** Fewer of two make `move` than without the rule over many. */
 export interface BothStuck {
   readonly move: RingMove;
   /** Its step on the linked record, when it begins where that one begins. */
@@ -227,9 +227,8 @@ export class ThreeRecords {
     }
     return false;
   }
-  /** Whether both can never make `move` from `start`, only because of a rule
-   * over many; `one`: one of them can. */
-  #stuck(move: RingMove, start: Three): { readonly one: boolean } | null {
+  /** How many of the two make `move` from `start`, at best. */
+  #howMany(move: RingMove, start: Three, rules: boolean): 0 | 1 | 2 {
     const cancels = move.cancels === true;
     const goal = this.#index(this.#own, move.to) + 1;
     // Left for good by an ordinary move: it does not come back to this one.
@@ -245,10 +244,16 @@ export class ThreeRecords {
         (flags === 2 && settled[a - 1]!)
       );
     };
-    if (this.#walk(start, { rules: true, cancels }, both, goal)) return null;
-    const alone = one;
-    return this.#walk(start, { rules: false, cancels }, both, goal)
-      ? { one: alone }
+    if (this.#walk(start, { rules, cancels }, both, goal)) return 2;
+    return one ? 1 : 0;
+  }
+  /** Whether fewer of the two make `move` from `start` because of a rule over
+   * many; `one`: one of them still can. What another rule of the owner's
+   * already keeps from the second is no excuse for keeping it from both. */
+  #stuck(move: RingMove, start: Three): { readonly one: boolean } | null {
+    const many = this.#howMany(move, start, true);
+    return many < 2 && many < this.#howMany(move, start, false)
+      ? { one: many === 1 }
       : null;
   }
   #at(own: string, linked: string): Three {
