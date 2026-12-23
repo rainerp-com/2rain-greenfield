@@ -348,8 +348,8 @@
       "name": "gt-opened-moves-untold",
       "file": "packages/postgres-provider/src/record-holds.ts",
       "claim": "An opened record without a step on the unit tells its hold of its own moves: untold, the hold would stop counting at the first of them and the unit could be freed.",
-      "original": "        links.set(to, {\n",
-      "replacement": "        new Map<string, HoldLink>().set(to, {\n",
+      "original": "  for (let grown = true; grown;) {\n",
+      "replacement": "  for (let grown = links.size < 0; grown;) {\n",
       "test": {
         "files": ["test/postgres/returned-unit-holds.test.ts"],
         "namePattern": "a record that opens a further one passes the unit on although it is not finished, and one without any step on the unit has it until it is"
