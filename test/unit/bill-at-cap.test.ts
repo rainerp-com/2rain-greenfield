@@ -16,6 +16,7 @@ import {
   nextDueWords,
   timeChargeWords,
 } from '../../packages/customization/src/rate-price-words.js';
+import { upcomingCharge } from '../../packages/postgres-provider/src/billing-quote.js';
 import { replayBillingQuote } from '../../packages/domain/src/billing/quote.js';
 import {
   at,
@@ -468,4 +469,27 @@ test('the words say why and since when, and what is waited for', () => {
     nextDueWords(bound, waits.next!),
     'The whole 28 days, 4 May to 1 Jun, are not due yet: more time can still cost more. If it goes on, their price is reached on 19 May, 13:00 and they can be billed from then; at the latest on 1 Jun, 10:00.',
   );
+});
+
+test('MERGE-RECORDS-1: the day of the next bill is the one its price is reached on, and none is promised while too much is billed', () => {
+  const { plan } = planFor(LONG, 'days28Reached');
+  const asOf = agreed + 14 * DAY;
+  const evidence = {
+    zone: ZONE,
+    anchor: new Date(agreed).toISOString(),
+    periodStart: new Date(agreed).toISOString(),
+    asOf: new Date(asOf).toISOString(),
+    serviceEnd: null,
+  } as unknown as BillingQuoteEvidence;
+  const early = review(hire(), asOf);
+  assert.ok('next' in early && early.next);
+  assert.deepEqual(upcomingCharge(plan, evidence, early.next), {
+    day: '2026-05-19',
+  });
+  // No time charged yet: at the latest when the period ends.
+  assert.deepEqual(
+    upcomingCharge(plan, evidence, { ...early.next, from: null }),
+    { day: '2026-06-01' },
+  );
+  assert.deepEqual(upcomingCharge(plan, evidence), { day: null });
 });
