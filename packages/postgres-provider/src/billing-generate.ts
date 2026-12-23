@@ -70,7 +70,7 @@ import {
   type OpenItemIssueBinding,
 } from './open-item-capability-executor.js';
 import {
-  withinHeldStaffSession,
+  readsOnHeldConnection,
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
@@ -1269,10 +1269,11 @@ function generateExecutor(
           const charges: Awaited<ReturnType<typeof reviewChargeBinding>>[] = [];
           for (const [k, binding] of bindings.entries())
             try {
-              // The quote is read on its own connection while this one holds
-              // the signed-in person's session.
+              // GENERATE-POOL-1: the quote is read on this connection. A
+              // second one, asked for while this one is held, never comes
+              // when as many people press as the pool has connections.
               charges.push(
-                await withinHeldStaffSession(r.context, () =>
+                await readsOnHeldConnection(ctx.pool, r.context, client, () =>
                   reviewChargeBinding(reads, binding, held[k]!, stored[k]!),
                 ),
               );
