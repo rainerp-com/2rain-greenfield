@@ -6,7 +6,7 @@
  * in one transaction, as the application's gateway writes a receipt.
  */
 import { randomUUID } from 'node:crypto';
-import pg from 'pg';
+import type pg from 'pg';
 
 import {
   dailyListing,

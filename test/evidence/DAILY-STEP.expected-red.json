@@ -1,0 +1,453 @@
+{
+  "version": 1,
+  "packet": "DAILY-STEP",
+  "entries": [
+    {
+      "name": "daily-step-one-open-item",
+      "claim": "Repeated work: at most one unfinished item exists per company, record and step across all days.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "CREATE UNIQUE INDEX daily_items_one_open",
+      "replacement": "CREATE INDEX daily_items_one_open",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:the same day twice, and another day with the same cause, do nothing twice)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "the same day twice, and another day with the same cause, do nothing twice",
+          "expected": "one unfinished item per record and step"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-expired-lease",
+      "claim": "A write under an item lease that ran out is refused.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "      AND i.lease_until > greatest(s.due_floor, clock_timestamp())\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a lease that runs out in the middle carries no write, and three are the most)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a lease that runs out in the middle carries no write, and three are the most",
+          "expected": "a lease that ran out carries no write"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-stale-token",
+      "claim": "Only the current token of an item carries its work.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "i.state = 'claimed' AND i.lease_token = token\n      AND i.stop_on_expiry",
+      "replacement": "i.state = 'claimed'\n      AND i.stop_on_expiry",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:another item’s lease, a stale token and an unleased item carry nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "another item’s lease, a stale token and an unleased item carry nothing",
+          "expected": "AuthenticationRequired|Expected values|standing"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-same-authority",
+      "claim": "An item listed under one yes is never carried by another.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "      AND i.authority_id = a.authority_id\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:another item’s lease, a stale token and an unleased item carry nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "another item’s lease, a stale token and an unleased item carry nothing",
+          "expected": "a newer yes does not carry an older item"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-schedule-active",
+      "claim": "A paused schedule carries no item.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "      AND i.lease_until > greatest(s.due_floor, clock_timestamp())\n      AND (s.state = 'active' OR (s.state = 'ended' AND NOT s.owner_ended))); END $$;",
+      "replacement": "      AND i.lease_until > greatest(s.due_floor, clock_timestamp())); END $$;",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:another item’s lease, a stale token and an unleased item carry nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "another item’s lease, a stale token and an unleased item carry nothing",
+          "expected": "a paused schedule carries no item"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-pause-outlives-resume",
+      "claim": "A quick resume does not revive an item that was under way at the pause.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "      AND i.stop_on_expiry IS NULL\n      AND i.lease_until",
+      "replacement": "      AND i.lease_until",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a pause stops what waits, and the work under way is the last of its lease)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a pause stops what waits, and the work under way is the last of its lease",
+          "expected": "a quick resume revives nothing"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-own-step",
+      "claim": "An item carries out its own step, not another one the authority lists.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "    THEN RAISE EXCEPTION 'standing.otherStep'; END IF;",
+      "replacement": "    THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:an item writes in its own company and does its own step, whatever else is allowed)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "an item writes in its own company and does its own step, whatever else is allowed",
+          "expected": "standing.otherStep"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-loss-pauses-the-run",
+      "claim": "A right lost in the middle suspends that schedule, for its owner to see.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "    UPDATE platform.schedules x SET state = 'suspended', suspended_reason = 'authority', suspended_code = 'standing.' || code\n      WHERE (x.tenant_id, x.environment_id, x.company_id, x.schedule_id) = (t, e, c, schedule); END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a right lost between record 7 and 8 stops the rest of that company only)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a right lost between record 7 and 8 stops the rest of that company only",
+          "expected": "suspended: standing.company"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-finish-by-token",
+      "claim": "A worker that lost its lease cannot say how an item ended.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "  UPDATE platform.daily_items i SET state = final_state, reason = words, result = outcome,\n      lease_token = NULL, lease_until = NULL, finished_at = clock_timestamp()\n    WHERE (i.tenant_id, i.environment_id, i.item_id, i.state, i.lease_token)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), item, 'claimed', token);",
+      "replacement": "  UPDATE platform.daily_items i SET state = final_state, reason = words, result = outcome,\n      lease_token = NULL, lease_until = NULL, finished_at = clock_timestamp()\n    WHERE (i.tenant_id, i.environment_id, i.item_id, i.state)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), item, 'claimed');",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:another item’s lease, a stale token and an unleased item carry nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "another item’s lease, a stale token and an unleased item carry nothing",
+          "expected": "false"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-three-attempts",
+      "claim": "An item that never finishes is not tried for ever.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": " OR r.attempts >= 3 THEN",
+      "replacement": " THEN",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a lease that runs out in the middle carries no write, and three are the most)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a lease that runs out in the middle carries no write, and three are the most",
+          "expected": "failed"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-final",
+      "claim": "A finished item never moves again.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "RAISE EXCEPTION 'daily.itemFinal'",
+      "replacement": "NULL",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a finished item never moves, and the table is out of every login’s reach)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a finished item never moves, and the table is out of every login’s reach",
+          "expected": "daily.itemFinal"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-step-listed",
+      "claim": "A run lists nothing for a step its authority does not name.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "    THEN RAISE EXCEPTION 'daily.stepNotListed'; END IF;",
+      "replacement": "    THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a list is taken only for a listed step, in order, with a cause, under the run’s own lease)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a list is taken only for a listed step, in order, with a cause, under the run’s own lease",
+          "expected": "failed"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-no-table-right",
+      "claim": "Wider grant: no login may read or write the items.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "REVOKE ALL ON platform.daily_items FROM PUBLIC, north_star_runtime, north_star_workflow_worker;",
+      "replacement": "GRANT SELECT ON platform.daily_items TO north_star_workflow_worker;",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a finished item never moves, and the table is out of every login’s reach)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a finished item never moves, and the table is out of every login’s reach",
+          "expected": "no login has any right on the table"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-worker-only",
+      "claim": "Wider grant: only the worker login may call the item functions.",
+      "file": "db/migrations/0246_daily_items.sql",
+      "original": "platform.daily_items_signed_in_store() TO north_star_workflow_worker;",
+      "replacement": "platform.daily_items_signed_in_store() TO north_star_workflow_worker, north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a finished item never moves, and the table is out of every login’s reach)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a finished item never moves, and the table is out of every login’s reach",
+          "expected": "north_star_runtime"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-key-not-the-day",
+      "claim": "Repeated posting: the request key is never made from the day.",
+      "file": "packages/runtime/src/daily-work.ts",
+      "original": "        item.because,\n      ]),",
+      "replacement": "        item.because,\n        (item as { day?: string }).day,\n      ]),",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:the request key names what is done and why, and the gateway takes it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "the request key names what is done and why, and the gateway takes it",
+          "expected": "never the day"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-one-failure",
+      "claim": "One failing record never stops the rest.",
+      "file": "packages/runtime/src/daily-work.ts",
+      "original": "    return failed(options.words(error));",
+      "replacement": "    throw error;",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:500 records with 3 failing: the other 497 are done, and each failure says why)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "500 records with 3 failing: the other 497 are done, and each failure says why",
+          "expected": "Daily items pass failed"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-order",
+      "claim": "A page out of order is refused; going on after it would skip records.",
+      "file": "packages/runtime/src/daily-work.ts",
+      "original": "recordId <= last)",
+      "replacement": "recordId === null)",
+      "test": {
+        "files": ["test/unit/daily-work.test.ts"],
+        "namePattern": "^(?:a page out of order, without a cause or past its end is refused, never half listed)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/daily-work.test.ts",
+          "name": "a page out of order, without a cause or past its end is refused, never half listed",
+          "expected": "dueOutOfOrder"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-audited-writes-only",
+      "claim": "A run commits no write that inserts no audit row.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "  if (written.length > 0 && !written.includes(AUDIT_TABLE))",
+      "replacement": "  if (written.length < 0)",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a run commits no write without its audit row, and no call that cannot name it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a run commits no write without its audit row, and no call that cannot name it",
+          "expected": "scheduled work wrote without an audit row"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-no-definer-call",
+      "claim": "A run makes no call that cannot name its authority.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "  if (standingAuthorityOf(context))\n    throw new UnsafeDatabaseRoleError(",
+      "replacement": "  if (false as boolean)\n    throw new UnsafeDatabaseRoleError(",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:a run commits no write without its audit row, and no call that cannot name it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "a run commits no write without its audit row, and no call that cannot name it",
+          "expected": "carries no standing authority"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-change-document",
+      "claim": "The change document of a run names no person as the one who did or approved it.",
+      "file": "db/migrations/0245_standing_authority.sql",
+      "original": "    THEN RAISE EXCEPTION 'standing.attribution'; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER standing_change_attribution_guard",
+      "replacement": "    THEN NULL; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER standing_change_attribution_guard",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:the change document repeats the run’s attribution and names no other)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "the change document repeats the run’s attribution and names no other",
+          "expected": "as a person"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-shared-read-holder",
+      "claim": "A run reads a record of no company only when its holder may.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "          binding.resourceId !== COMPANY_LIST_QUERY.sourceEntityId &&\n          holder.includes(null);",
+      "replacement": "          binding.resourceId !== COMPANY_LIST_QUERY.sourceEntityId;",
+      "test": {
+        "files": ["test/postgres/daily-step-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step-run.test.ts",
+          "name": "a record of no company is read as its holder may, and never written",
+          "expected": "ann reads"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-shared-read-no-company-list",
+      "claim": "A run never lists the companies.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "          binding.resourceId !== COMPANY_LIST_QUERY.sourceEntityId &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/daily-step-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step-run.test.ts",
+          "name": "a record of no company is read as its holder may, and never written",
+          "expected": "cora lists companies"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-shared-never-written",
+      "claim": "A run never writes a record of no company.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "          binding.action === 'read' &&\n          isRecord(input) &&\n          input.kind !== 'semanticOperationEligibilityPolicyInput' &&\n          reusableReadDecision(input) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/daily-step-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step-run.test.ts",
+          "name": "a record of no company is read as its holder may, and never written",
+          "expected": "cora writes"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-sign-in-item-1",
+      "claim": "The host refuses to start in a store people sign in to while sign-in item 1 is open.",
+      "file": "packages/postgres-provider/src/daily-items.ts",
+      "original": "if (rows[0]?.signed !== false && !config.signInItem1Closed)",
+      "replacement": "if (rows[0]?.signed === null && !config.signInItem1Closed)",
+      "test": {
+        "files": ["test/postgres/daily-step.test.ts"],
+        "namePattern": "^(?:switched on by hand, the host still refuses a store people sign in to)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/daily-step.test.ts",
+          "name": "switched on by hand, the host still refuses a store people sign in to",
+          "expected": "signInItem1Open"
+        }
+      ]
+    },
+    {
+      "name": "daily-step-off-by-default",
+      "claim": "The default configuration leaves the daily run off.",
+      "file": "packages/postgres-provider/src/daily-items.ts",
+      "original": "  if (enabled === undefined || enabled === 'off') return undefined;",
+      "replacement": "  if (enabled === 'off') return undefined;",
+      "test": {
+        "files": ["test/unit/daily-work.test.ts"],
+        "namePattern": "^(?:off 4: the default configuration leaves it off, and \"on\" needs its own two logins)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/daily-work.test.ts",
+          "name": "off 4: the default configuration leaves it off, and \"on\" needs its own two logins",
+          "expected": "NORTH_STAR_DAILY_RUN must be on or off"
+        }
+      ]
+    }
+  ]
+}

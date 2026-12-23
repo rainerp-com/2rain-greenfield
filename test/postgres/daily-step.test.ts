@@ -37,6 +37,7 @@ import {
   TOUCH,
   type DailyWorld,
 } from '../helpers/daily-step.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import {
   type EphemeralPostgres,
   withEphemeralPostgres,
@@ -192,6 +193,13 @@ test('a lease that runs out in the middle carries no write, and three are the mo
     let refused = '';
     await w.drain(work, async (view, request) => {
       await w.expire(scheduleId);
+      assert.equal(
+        await outcomeOf(
+          act(view, { ...request, idempotencyKey: randomUUID() }),
+        ),
+        'standing.notOpen',
+        'a lease that ran out carries no write',
+      );
       // Another worker takes it, does it and closes it.
       await w.drain(work);
       refused = await outcomeOf(
@@ -727,8 +735,41 @@ test('another item’s lease, a stale token and an unleased item carry nothing',
       false,
     );
     assert.equal(await port.lapse(first), null, 'its authority stands');
-    // Under another yes the same lease is nobody's.
-    await w.sign(w.west, scheduleId);
+    // The stop a pause leaves behind is taken away: its state alone refuses too.
+    const move = (sql: string) => w.admin.query(sql, [scheduleId]);
+    await w.admin.query(
+      'ALTER TABLE platform.schedules DISABLE TRIGGER daily_items_follow_schedule',
+    );
+    await move(
+      "UPDATE platform.schedules SET state='paused' WHERE schedule_id=$1",
+    );
+    assert.equal(
+      await dailyWorkIdentity(w.worker, first),
+      null,
+      'a paused schedule carries no item',
+    );
+    await move(
+      "UPDATE platform.schedules SET state='active' WHERE schedule_id=$1",
+    );
+    await w.admin.query(
+      'ALTER TABLE platform.schedules ENABLE TRIGGER daily_items_follow_schedule',
+    );
+    // Under another yes the same lease is nobody's, even when it is named.
+    const held = (await dailyWorkIdentity(w.worker, first))!;
+    const newer = await w.sign(w.west, scheduleId);
+    const named = await new AuthenticatedRequestEntryAdapter(async () => ({
+      ...held,
+      standing: { ...held.standing, authorityId: newer },
+    })).enter({});
+    assert.equal(
+      await outcomeOf(
+        withTrustedRequestTransaction(w.runtime, named, async (client) => {
+          await w.audit(client, named);
+        }),
+      ),
+      'standing.notOpen',
+      'a newer yes does not carry an older item',
+    );
     assert.equal(await dailyWorkIdentity(w.worker, first), null);
     assert.equal(await port.lapse(first), 'replaced');
     assert.deepEqual(await w.tally(scheduleId), { stopped: 2 });

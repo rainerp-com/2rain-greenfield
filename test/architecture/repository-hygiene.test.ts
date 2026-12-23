@@ -131,6 +131,7 @@ const suiteDefinitions = [
       'test/unit/customize-open.test.ts',
       'test/unit/customize-posting-rule.test.ts',
       'test/unit/customize-screen.test.ts',
+      'test/unit/daily-work.test.ts',
       'test/unit/date-maths-member.test.ts',
       'test/unit/date-maths.test.ts',
       'test/unit/date-time-field.test.ts',
