@@ -140,3 +140,11 @@ Each case red on PostgreSQL first, on the reviewed code.
 6. Reader **166** (never a free number at or below 165: that is wrong silently). Then BUILT.
 
 ## NUMBERS, further: BILL-TAKEN-1 readers 167 and 168. INVOICE-WORDS-1 surface reader 169. Migrations: MERGE-RECORDS-1 holds 0254 and 0255; every other packet renumbers at its join.
+
+## RETURN-CREDIT-1 ROUND 1, addition (BILL-TAKEN-1 is ACCEPTED at 641c4e07e; review: reviews/BILL-TAKEN-1.md on origin/claude/review-BILL-TAKEN-1)
+When you merge BILL-TAKEN-1 (point 5), these merge without a word and are wrong; each needs a test:
+1. **Per claim, not per order line.** For `taken` lines the goods that came back belong to the bill line of THEIR slip. The button credits that bill, not the newest one of the order line. For lines billed whole (no slip) your newest-first rule stays.
+2. **Goods sent out again.** For `taken` lines the first bill must be credited for what came back, also when the goods left again on a new slip, because the new slip is billed by itself. For lines billed whole your rule (no credit, the customer has them on the same bill) stays.
+3. RETURN-PART-2's "Nothing was credited" must not stand beside a live credit.
+Also cure there, small, from that review's notes: (1) a refused press still takes off draft lines whose own goods came back, so its dead end is gone, with the review's steps as a test; (2) the credit's review names what was billed, not what is left after a price reduction; (3) the void's refusal says to press the billing button first when the draft was removed.
+Migration of BILL-TAKEN-1: 0256 in your branch (after 258's 0253 and MERGE-RECORDS-1's 0254 and 0255), still after 0251, which wraps the same two functions; its readers 167 and 168. `CLASSIFIED` is a sum (+12). Its record's @@GATES@@: fill from the lane's last commit if it has pushed it, else run and write them.
