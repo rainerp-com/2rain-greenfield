@@ -119,8 +119,8 @@
       "name": "unread-hold-shown",
       "file": "packages/postgres-provider/src/ordered-for-read.ts",
       "claim": "Holds and free stock are told only to somebody who may read both: were the right not asked, a person without it would read the shelf from this page.",
-      "original": "      )\n        return null;\n    return moduleRead(",
-      "replacement": "      )\n        continue;\n    return moduleRead(",
+      "original": "    const stock = await mayRead(view, company, stockReads(bound));",
+      "replacement": "    const stock =\n      (await mayRead(view, company, stockReads(bound))) || Boolean(bound);",
       "test": {
         "files": ["test/postgres/part-for-record-pages.test.ts"],
         "namePattern": "^PART-FOR-JOB-1: a record says what was ordered for it and offers what is still short$"
@@ -152,9 +152,9 @@
       ]
     },
     {
-      "name": "ordering-comes-with-a-right",
+      "name": "ordering-link-required",
       "file": "packages/customization/src/apply/line-stock.ts",
-      "claim": "The box adds a link and a date and nothing a person could not do before: were the link required, every order already made would have to name a record.",
+      "claim": "The link the box adds is optional: were it required, every order already made would have to name a record.",
       "original": "    label: `For ${recordLabel}`,\n  });",
       "replacement": "    label: `For ${recordLabel}`,\n    required: true,\n  });",
       "test": {
@@ -184,6 +184,242 @@
           "file": "test/postgres/part-for-record-hold.test.ts",
           "name": "cancel and receive at the same moment",
           "expected": "a part stays held for a job cancelled at the same moment"
+        }
+      ]
+    },
+    {
+      "name": "lowered-hold-outside-stock-lock",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "A line that holds less is written under the stock lock every slip takes first, both ways round: without it the two would count one place at once.",
+      "original": "  if (!cols || !holdsArrivalsFor(catalog, write.entityId)) return;",
+      "replacement": "  if (!cols || holdsArrivalsFor(catalog, write.entityId)) return;",
+      "test": {
+        "files": ["test/postgres/part-for-record-races.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: two people at one moment never hold or order one thing twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-races.test.ts",
+          "name": "a line is lowered, then a slip counts",
+          "expected": "the slip does not wait for the stock itself"
+        },
+        {
+          "file": "test/postgres/part-for-record-races.test.ts",
+          "name": "a slip posts, then a line is lowered",
+          "expected": "the lowered line does not wait for the stock itself"
+        }
+      ]
+    },
+    {
+      "name": "ordered-twice-without-a-word",
+      "file": "packages/postgres-provider/src/ordered-for-asked.ts",
+      "claim": "An order line for something that is covered already is asked about once: were it not, the same part would be bought twice and nobody told.",
+      "original": "  if (!beyond) return false;",
+      "replacement": "  if (!beyond || fact) return false;",
+      "test": {
+        "files": ["test/postgres/part-for-record-races.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: two people at one moment never hold or order one thing twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-races.test.ts",
+          "name": "two order lines for one line",
+          "expected": "the same part was ordered twice without a word"
+        }
+      ]
+    },
+    {
+      "name": "ordered-for-line-lock",
+      "file": "packages/postgres-provider/src/ordered-for-asked.ts",
+      "claim": "Two people who order for one line at one moment run one after the other: without that line's lock neither would see the other's order.",
+      "original": "      WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid\n      FOR NO KEY UPDATE`,",
+      "replacement": "      WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid`,",
+      "test": {
+        "files": ["test/postgres/part-for-record-races.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: two people at one moment never hold or order one thing twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-races.test.ts",
+          "name": "two order lines for one line",
+          "expected": "the same part was ordered twice without a word"
+        }
+      ]
+    },
+    {
+      "name": "rollback-strands-arrivals",
+      "file": "db/migrations/0248_arrival_holds_rollback.sql",
+      "claim": "The switch itself refuses a design that lets go nothing that arrived: were it not to, the goods would stay held with no way out.",
+      "original": "  IF found.holds>0 THEN RAISE",
+      "replacement": "  IF found.holds<0 THEN RAISE",
+      "test": {
+        "files": ["test/postgres/part-for-record-rollback.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: ordering for a record is not undone while something is held"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-rollback.test.ts",
+          "name": "PART-FOR-JOB-1: ordering for a record is not undone while something is held",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/part-for-record-rollback.test.ts",
+          "name": "PART-FOR-JOB-1: ordering for a record is not undone while something is held, where a move holds too",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "rollback-not-refused-in-words",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "An owner who rolls the change back reads how many holds stand in the way and what to do: were the count not asked, the page would only fail.",
+      "original": "  if (holds <= 0) return null;",
+      "replacement": "  if (holds <= 0 || records > 0) return null;",
+      "test": {
+        "files": ["test/postgres/part-for-record-rollback.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: ordering for a record is not undone while something is held"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-rollback.test.ts",
+          "name": "PART-FOR-JOB-1: ordering for a record is not undone while something is held",
+          "expected": "nothing lets the goods go"
+        },
+        {
+          "file": "test/postgres/part-for-record-rollback.test.ts",
+          "name": "PART-FOR-JOB-1: ordering for a record is not undone while something is held, where a move holds too",
+          "expected": "nothing lets the goods go"
+        }
+      ]
+    },
+    {
+      "name": "rollback-counts-every-hold",
+      "file": "db/migrations/0248_arrival_holds_rollback.sql",
+      "claim": "Where the design before holds by its own moves, only what arrived counts: were every hold counted, a shop that holds stock could never undo the change.",
+      "original": "            AND ($6 IS NOT TRUE OR h.%6$I=''Held when it arrived'')'",
+      "replacement": "            AND ($6 IS NOT TRUE OR h.%6$I=''Held when it arrived'' OR true)'",
+      "test": {
+        "files": ["test/postgres/part-for-record-rollback.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: ordering for a record is not undone while something is held"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-rollback.test.ts",
+          "name": "PART-FOR-JOB-1: ordering for a record is not undone while something is held, where a move holds too",
+          "expected": "nothing lets the goods go"
+        }
+      ]
+    },
+    {
+      "name": "let-go-beside-the-move",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "Where a move of the record holds, only its moves let go: were a hold released beside them, the record would show stock it no longer has.",
+      "original": "    if (!lineStockHoldLetsGo(binding)) continue;",
+      "replacement": "    if (binding.host.orderedOn === undefined) continue;",
+      "test": {
+        "files": ["test/postgres/part-for-record-rollback.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: ordering for a record is not undone while something is held"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-rollback.test.ts",
+          "name": "PART-FOR-JOB-1: ordering for a record is not undone while something is held, where a move holds too",
+          "expected": "a hold was let go beside the move that does it"
+        }
+      ]
+    },
+    {
+      "name": "both-orders-say-held",
+      "file": "packages/postgres-provider/src/ordered-for-read.ts",
+      "claim": "Two orders for one need never both say that all of it is held: were only the most it can be told, 6 would be promised for a line that needs 3.",
+      "original": "    if (least === coming) return { kind: 'waits' };",
+      "replacement": "    if (most === coming) return { kind: 'waits' };",
+      "test": {
+        "files": ["test/postgres/part-for-record-pages.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: a record says what was ordered for it and offers what is still short$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-pages.test.ts",
+          "name": "ordered twice is never without a word",
+          "expected": "both orders say that all of it will be held"
+        }
+      ]
+    },
+    {
+      "name": "order-of-another-part-counts",
+      "file": "packages/postgres-provider/src/ordered-for-facts.ts",
+      "claim": "An order line counts for a line only while it brings what the line asks for: were the item not compared, the right part would never be ordered.",
+      "original": "      : row.item !== mine.item\n",
+      "replacement": "      : row.item !== mine.item && row.item === null\n",
+      "test": {
+        "files": ["test/postgres/part-for-record-pages.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: a record says what was ordered for it and offers what is still short$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-pages.test.ts",
+          "name": "an order says what each line is for",
+          "expected": "otherItem"
+        },
+        {
+          "file": "test/postgres/part-for-record-pages.test.ts",
+          "name": "only what still fits counts for a line",
+          "expected": "an order of another part or for another place counts for the line"
+        }
+      ]
+    },
+    {
+      "name": "booked-unit-free-on-shelf",
+      "file": "packages/postgres-provider/src/ordered-for-read.ts",
+      "claim": "What a booking keeps back is not free: were it counted, a record would be told that nothing is short and its own take be refused.",
+      "original": "unitsDecimal(decimalUnits(left) - decimalUnits(String(count))),",
+      "replacement": "unitsDecimal(decimalUnits(left) - 0n * decimalUnits(String(count))),",
+      "test": {
+        "files": ["test/postgres/part-for-record-booked.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: what a booking keeps back is not free for a record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-booked.test.ts",
+          "name": "PART-FOR-JOB-1: what a booking keeps back is not free for a record",
+          "expected": "a booked unit is counted as free on the shelf"
+        }
+      ]
+    },
+    {
+      "name": "way-back-keeps-arrival",
+      "file": "packages/customization/src/apply/line-stock-edit.ts",
+      "claim": "A way back from Cancelled does not stop Cancel from letting go: were the moves derived from the new steps alone, cancelled records would keep their parts.",
+      "original": "        ended.filter((m) => !said.has(m)),",
+      "replacement": "        ended.filter((m) => !said.has(m) && !m),",
+      "test": {
+        "files": ["test/unit/part-for-record.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: a way back does not stop the move that ended the record from letting go$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/part-for-record.test.ts",
+          "name": "PART-FOR-JOB-1: a way back does not stop the move that ended the record from letting go",
+          "expected": "Cancel keeps what arrived once a way back was added"
+        }
+      ]
+    },
+    {
+      "name": "extra-saved-before-the-yes",
+      "file": "apps/web/src/document-editor.ts",
+      "claim": "The form asks before it writes, and a yes is to the figures it showed: were it not to ask, the order would be saved and only its page would tell.",
+      "original": "submission.orderExtra === 'yes' && asked?.keys === keys",
+      "replacement": "asked?.keys === keys || extras.length",
+      "test": {
+        "files": ["test/postgres/part-for-record-clicks.test.ts"],
+        "namePattern": "^PART-FOR-JOB-1: a second order for the same need is asked about before it is saved$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-clicks.test.ts",
+          "name": "PART-FOR-JOB-1: a second order for the same need is asked about before it is saved",
+          "expected": "is saved without a word"
         }
       ]
     }

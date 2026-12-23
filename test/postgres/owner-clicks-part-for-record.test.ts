@@ -275,8 +275,15 @@ test('an owner orders a part for a job by clicking and the job gets it', async (
         const slipPage = o.address();
         clock.mark('received and held');
 
-        // Job 2 is cancelled: its two are free, and the order says so.
+        // Job 2 lets its two go, by the Release the hold's own page has.
         await o.visit(two.address);
+        await o.press('Let go: line 1, 2 EA');
+        await o.press('Release');
+        await o.press('Confirm Release');
+        assert.match(await o.text(), /Release complete\./u);
+        // Then it is cancelled: they are free, and the order says so.
+        await o.visit(two.address);
+        assert.doesNotMatch(await o.text(), /held for this record/u);
         await o.press('Cancel');
         await o.press('Confirm Cancel');
         await o.visit(order);

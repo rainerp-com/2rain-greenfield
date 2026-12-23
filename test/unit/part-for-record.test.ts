@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  decimalUnits,
   lineStockArrivals,
   lineStockDeclarationProblem,
+  unitsDecimal,
 } from '../../packages/canonical-model/src/line-stock.js';
 import {
+  heldOnArrival,
+  orderedBeyond,
   stillToOrder,
   type OrderedForLine,
 } from '../../packages/canonical-model/src/ordered-for.js';
@@ -29,6 +33,12 @@ import {
   plainRefusalSentence,
   STOCK_HELD,
 } from '../../apps/web/src/plain-refusals.js';
+import {
+  ExtraAsked,
+  extraKey,
+  ORDERED_FOR_EXTRA,
+  ORDERED_FOR_EXTRA_SENTENCE,
+} from '../../packages/postgres-provider/src/ordered-for-asked.js';
 import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
 import {
   offerNotice,
@@ -171,6 +181,63 @@ test('PART-FOR-JOB-1: a later change of the lifecycle derives the holding steps 
   assert.ok(
     !(after.arrivalStates as string[]).some((s) => s.endsWith('for_parts')),
   );
+});
+
+test('PART-FOR-JOB-1: a way back does not stop the move that ended the record from letting go', () => {
+  const short = (ids: unknown) =>
+    (ids as string[]).map((id) => id.replace(/^.*(?:_action_|_jobs_)/u, ''));
+  const back = changed(ordering, {
+    kind: 'extendLifecycle',
+    entity: entity(JOB),
+    states: [],
+    transitions: [{ label: 'Bring back', from: 'Cancelled', to: 'Open' }],
+  });
+  const on = hostOf(back).orderedOn as Json;
+  assert.deepEqual(
+    [short(on.releaseMoves), short(on.keptReleases), short(on.arrivalStates)],
+    [['cancel', 'close'], ['cancel'], ['draft', 'open']],
+    'Cancel keeps what arrived once a way back was added',
+  );
+  // The approver reads it, and an unrelated change later keeps it.
+  const said = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: ordering as never,
+    to: back as never,
+    storage: [],
+  }).lines.join('\n');
+  assert.match(
+    said,
+    /A record can come back after Cancel; Cancel still lets it go, and nothing is held again until more arrives\./u,
+  );
+  const later = changed(back, {
+    kind: 'extendLifecycle',
+    entity: entity(JOB),
+    states: [{ label: 'Checked' }],
+    transitions: [
+      { label: 'Check', from: 'Open', to: 'Checked' },
+      { label: 'Finish', from: 'Checked', to: 'Closed' },
+    ],
+  });
+  assert.deepEqual(short((hostOf(later).orderedOn as Json).keptReleases), [
+    'cancel',
+  ]);
+  const machines = new Set(
+    rows(back, 'stateMachines').map((m) => String(m.machineId)),
+  );
+  for (const forged of [
+    [],
+    [`${ns}operation.${JOB}_action_close`],
+    undefined,
+  ]) {
+    const copy = structuredClone(back);
+    (hostOf(copy).orderedOn as Json).keptReleases = forged;
+    if (forged === undefined)
+      delete (hostOf(copy).orderedOn as Json).keptReleases;
+    assert.ok(
+      lineStockDeclarationProblem(copy, machines),
+      `a forged list is admitted: ${String(forged)}`,
+    );
+  }
 });
 
 test('PART-FOR-JOB-1: the derivation holds nowhere a record has ended or was let go', () => {
@@ -365,6 +432,82 @@ test('PART-FOR-JOB-1: still to order never counts one thing twice', () => {
   );
 });
 
+test('PART-FOR-JOB-1: what of an order is held never depends on who comes first by more than is said', () => {
+  // Every way three orders of 0 to 4 can come for a line that needs 0 to 5.
+  for (let needs = 0; needs <= 5; needs += 1)
+    for (let code = 0; code < 125; code += 1) {
+      const orders = [
+        code % 5,
+        Math.floor(code / 5) % 5,
+        Math.floor(code / 25),
+      ];
+      const [mine] = orders as [number, number, number];
+      const { least, most } = heldOnArrival(
+        BigInt(needs),
+        BigInt(mine),
+        BigInt(orders[1]! + orders[2]!),
+      );
+      const seen = new Set<number>();
+      for (const way of [
+        [0, 1, 2],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 1, 0],
+        [2, 0, 1],
+        [0, 2, 1],
+      ]) {
+        let left = needs;
+        for (const k of way) {
+          const held = Math.min(left, orders[k]!);
+          if (k === 0) seen.add(held);
+          left -= held;
+        }
+      }
+      assert.deepEqual(
+        [Number(least), Number(most)],
+        [Math.min(...seen), Math.max(...seen)],
+        JSON.stringify({ needs, orders }),
+      );
+    }
+});
+
+test('PART-FOR-JOB-1: a person is asked only when something covers the line, and once', () => {
+  const line = (needed: string, owed: string, held: string) => ({
+    needed,
+    owed,
+    held,
+  });
+  const extra = (
+    given: ReturnType<typeof line>,
+    quantity: string,
+    others: string,
+  ) => {
+    const found = orderedBeyond(given, quantity, decimalUnits(others));
+    return found && [unitsDecimal(found.needs), unitsDecimal(found.extra)];
+  };
+  assert.equal(extra(line('3', '3', '0'), '3', '0'), null);
+  // Nothing covers it: ordering more is the person's own choice.
+  assert.equal(extra(line('3', '3', '0'), '5', '0'), null);
+  assert.deepEqual(extra(line('3', '3', '0'), '3', '3'), ['3', '3']);
+  assert.deepEqual(extra(line('3', '3', '0'), '2.5', '1'), ['3', '0.5']);
+  assert.deepEqual(extra(line('3', '3', '3'), '3', '0'), ['0', '3']);
+  // Taken from the shelf meanwhile.
+  assert.deepEqual(extra(line('3', '0', '0'), '3', '0'), ['0', '3']);
+  assert.equal(extra(line('3', '1', '0'), '1', '0'), null);
+
+  let now = 0;
+  const asked = new ExtraAsked(() => now);
+  const key = (quantity: string, who = 'ann') =>
+    extraKey(who, 'c', 'l', decimalUnits('3'), decimalUnits('3'), quantity);
+  assert.equal(asked.was(key('3')), false);
+  asked.remember(key('3'));
+  assert.equal(asked.was(key('3')), true);
+  assert.equal(asked.was(key('2')), false, 'a yes to 3 is a yes to 2');
+  assert.equal(asked.was(key('3', 'bob')), false, 'Ann said yes for Bob');
+  now = 15 * 60 * 1000 + 1;
+  assert.equal(asked.was(key('3')), false, 'a yes stands for ever');
+});
+
 test('PART-FOR-JOB-1: the words say what is hidden, late, free or gone', () => {
   const words = supplyWords({
     status: 'ready',
@@ -406,7 +549,27 @@ test('PART-FOR-JOB-1: the words say what is hidden, late, free or gone', () => {
     /is Cancelled\. What arrives is free stock\./u,
   );
   assert.match(says({ kind: 'less', needs: '2' }), /needs 2 now/u);
+  assert.match(says({ kind: 'less', needs: '0' }), /^It needs no more\./u);
+  assert.equal(
+    says({ kind: 'shared', needs: '3', coming: '6', least: '0', most: '3' }),
+    'It still needs 3, and 6 are coming for it, on other orders too. What comes first is held: at most 3 of this line; the rest is free stock.',
+  );
+  assert.match(
+    says({ kind: 'shared', needs: '3', coming: '4', least: '1', most: '2' }),
+    /between 1 and 2 of this line/u,
+  );
+  assert.match(says({ kind: 'followed' }), /nothing is held by itself/u);
   assert.match(says({ kind: 'hidden' }), /cannot open/u);
+  // The refusal of the write names no record and no figure.
+  assert.equal(
+    plainRefusalSentence(
+      Object.assign(new Error(ORDERED_FOR_EXTRA_SENTENCE), {
+        name: 'ModuleRuntimeInterpreterError',
+        code: ORDERED_FOR_EXTRA,
+      }),
+    ),
+    ORDERED_FOR_EXTRA_SENTENCE,
+  );
   assert.match(
     offerNotice({ record: 'Job 1', lines: [], header: {} }),
     /^Nothing of Job 1 is short now/u,

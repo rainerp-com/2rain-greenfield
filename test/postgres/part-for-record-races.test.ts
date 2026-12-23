@@ -124,10 +124,6 @@ test(
               () => w.setNeeded(a.lines[0]!, '2'),
               () => w.tryTake(slip),
             );
-            assert.ok(
-              queued.includes('advisory'),
-              `the slip does not wait for the stock itself: ${queued.join()}`,
-            );
             assert.equal(ended[0], 'succeeded');
             assert.match(
               ended[1]!,
@@ -136,6 +132,10 @@ test(
             );
             assert.equal(await onHand(hose), 3);
             assert.equal(await w.heldFor(a.lines[0]!), 2);
+            assert.ok(
+              queued.includes('advisory'),
+              `the slip does not wait for the stock itself: ${queued.join()}`,
+            );
           });
 
           await t.test('a slip posts, then a line is lowered', async () => {

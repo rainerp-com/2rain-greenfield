@@ -1157,7 +1157,7 @@ async function supplyForPerson(
   const lets =
     supply.lines.some((line) => line.letGo.length) &&
     (await gateways.operationGateway
-      .previewEligibility(
+      .previewTaskEligibility(
         view,
         [
           `${supply.orderEntityId.split(':')[0]!}:operation.reservation_release`,

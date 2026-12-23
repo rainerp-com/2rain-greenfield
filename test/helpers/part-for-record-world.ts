@@ -129,6 +129,7 @@ export async function partForRecordService(
             ...steps,
             service,
             publish,
+            origin: app.baseUrl,
             close: async () => {
               await opened.close();
               await app.close();
