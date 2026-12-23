@@ -1,6 +1,7 @@
 # SIGNIN-CARE-1 — housekeeping without a press, and a journal that must be reversed on its day
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Slice W1 of SIGNIN-BUILD-1. Base packet/BATCH-263 088454c48. Critical: `db/migrations/**`, permissions. Migration 0272 (reserved as 0283; the runner refuses gaps, the join renumbers). Reader rung: none taken.
 
 ## What was true first (proved on PostgreSQL in the real sign-in, before any change)
