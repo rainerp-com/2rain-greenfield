@@ -86,6 +86,18 @@ export async function approvalLinkedSteps(
   );
   const told: ApprovalLinkedStep[] = [];
   for (const step of steps) {
+    if (step.madeBy && step.setField) {
+      // The design's own value, on a record that is not there yet.
+      told.push({
+        operationId: step.operationId,
+        targetEntityId: step.targetEntityId,
+        acts: true,
+        made: true,
+        setField: step.setField,
+        access: 'read',
+      });
+      continue;
+    }
     if (step.madeBy) {
       const access = await mayReadPosted(
         queries,

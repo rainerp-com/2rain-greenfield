@@ -13,10 +13,7 @@ import type {
   ReviewedLinkedAction,
 } from '../../canonical-model/src/linked-step.js';
 import { linkableAction } from '../../canonical-model/src/linked-step.js';
-import type {
-  StepActionKind,
-  StepPostingKind,
-} from '../../canonical-model/src/step-catalog.js';
+import type { StepActionKind } from '../../canonical-model/src/step-catalog.js';
 import { storedPressNotes, type PressSentence } from './press-notes.js';
 import { operationFaultOf } from './operation-fault.js';
 import type { ImmutableJsonValue } from './request-runtime-view.js';
@@ -235,15 +232,19 @@ export class StepNothingToPost extends Error {
   override readonly name = 'StepNothingToPost';
 }
 
-export function nothingToPost(kind: StepPostingKind, made: number): Error {
+export function nothingToPost(kind: StepActionKind, made: number): Error {
   return new StepNothingToPost(
-    kind === 'takeStock'
+    kind === 'setField'
       ? made
-        ? 'More than one slip was made, and a step takes only one. Take them one by one instead.'
-        : 'There is no slip to take: nothing is left to be taken.'
-      : made
-        ? 'More than one invoice was drafted, and a step issues only one. Issue them one by one instead.'
-        : 'There is no invoice to issue: nothing was billed.',
+        ? 'More than one record was made, and a step sets a field of only one. Set it by hand on each.'
+        : 'There is no record to set a field of: nothing was made.'
+      : kind === 'takeStock'
+        ? made
+          ? 'More than one slip was made, and a step takes only one. Take them one by one instead.'
+          : 'There is no slip to take: nothing is left to be taken.'
+        : made
+          ? 'More than one invoice was drafted, and a step issues only one. Issue them one by one instead.'
+          : 'There is no invoice to issue: nothing was billed.',
   );
 }
 

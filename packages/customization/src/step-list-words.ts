@@ -143,6 +143,8 @@ export function actionStepSentence(
   action: string,
   place: string,
   kind: StepActionKind,
+  /** STEPS-2: on a record the list makes itself. */
+  made = false,
 ): string {
   const draft =
     kind === 'clockIn' || kind === 'clockOut'
@@ -152,7 +154,7 @@ export function actionStepSentence(
         : stepPosts(kind)
           ? ' The person reads the same figures as before that button, and exactly those are posted: if one changed since, nothing happens and they read them again. An automation never does it.'
           : ' The person reads what it drafts before they confirm.';
-  return `When a person confirms “${action}” on a ${source}, the same confirmation also does ${place}. ${MAKES[kind](source)}${draft} The person needs the right to do it themselves; if they may not, or it is refused, nothing of the action happens.`;
+  return `When a person confirms “${action}” on a ${source}, the same confirmation also does ${place}. ${made && kind === 'setField' ? 'It is written on the new record, before anything of it is posted, with the same checks as editing it by hand.' : MAKES[kind](source)}${draft} The person needs the right to do it themselves; if they may not, or it is refused, nothing of the action happens.`;
 }
 
 /** The list one action does now, numbered in the order the steps run. */
@@ -198,6 +200,7 @@ export function storedActionSentence(
     String(transition.label),
     storedStepPlace(design, own, step, steps),
     act.kind,
+    step.madeBy !== undefined,
   );
 }
 

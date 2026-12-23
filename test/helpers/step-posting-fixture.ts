@@ -122,6 +122,16 @@ export function postingBefore(more: readonly Row[] = []): Row {
   return authored;
 }
 
+export const EDIT_INVOICE = id('operation', 'invoice_update');
+export const DOCUMENT_DATE = id('field', 'invoice_document_date');
+/** The invoice is dated the day it is issued: a taxed one needs a date. */
+export const dateInvoice = (before: Row): CustomizationPatch =>
+  orderStep('Finish', {
+    operation: EDIT_INVOICE,
+    madeBy: billOp(before),
+    setField: { fieldId: DOCUMENT_DATE, value: { kind: 'today' } },
+  });
+
 export const billOp = (before: Row) => buttonOf(before, 'Bill work order');
 export const orderStep = (action: string, more: Row): CustomizationPatch =>
   ({
@@ -144,8 +154,14 @@ export const postingSteps = (before: Row): CustomizationPatch[] => [
   orderStep('Take', { operation: TAKE_SLIP, madeBy: MAKE_SLIP }),
 ];
 
-export function postingRelease(before: Row = postingBefore()) {
-  const result = applyCustomizationPatches(before, postingSteps(before));
+export function postingRelease(
+  before: Row = postingBefore(),
+  more: readonly CustomizationPatch[] = [],
+) {
+  const result = applyCustomizationPatches(before, [
+    ...postingSteps(before),
+    ...more,
+  ]);
   assert.equal(result.status, 'applied', JSON.stringify(result).slice(0, 900));
   const authored = (result as { authored: Row }).authored;
   authored.package = before.package;

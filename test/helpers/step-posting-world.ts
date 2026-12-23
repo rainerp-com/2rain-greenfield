@@ -4,11 +4,21 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import {
+  renderSurfaceRuntimeWithData,
+  submitSurfaceRuntimeIntent,
+} from '../../apps/web/src/surface-runtime.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { stepEdgesWorld } from './step-edges-world.js';
-import { postingRelease, SLIP } from './step-posting-fixture.js';
+import {
+  DOCUMENT_DATE,
+  ISSUE,
+  postingRelease,
+  SLIP,
+} from './step-posting-fixture.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
 type Values = Record<string, ImmutableJsonValue>;
 
@@ -279,6 +289,89 @@ export async function stepPostingWorld(
       [...at, COMPANY, taxAccount],
     );
   };
+  /** One more account of a role, which then stands for it alone. */
+  const addAccount = (code: string, role: string) =>
+    admin.query(
+      `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+       SELECT tenant_id,environment_id,company_id,gen_random_uuid(),$1,$2,true,$1 FROM platform.ledger_companies WHERE company_id=$3`,
+      [code, `northstar.ledger:role.${role}`, COMPANY],
+    );
+  /** The same work by its own buttons: billed and dated; the press that issues
+   * it, reviewed, is given back. */
+  const draftByHand = async (label: string, orderId: string) => {
+    await s.press('work_order', 'invoice_generate', orderId);
+    const { rows } = await admin.query<{ id: string }>(
+      `SELECT DISTINCT ${relation(`${NS}:relation.custom_invoice_lines_parent`)}::text AS id FROM ${table(INVOICE_LINES)}
+        WHERE ${column(INVOICE_LINES, `${NS}:field.custom_invoice_lines_item`)} LIKE $1 AND archived_at IS NULL`,
+      [`${label} %`],
+    );
+    const id = rows[0]!.id;
+    await s.press('invoice', 'update', id, {
+      patch: { [DOCUMENT_DATE]: '2026-01-05' },
+    });
+    const { entry, operationGateway, operationMediation } = world.runtime;
+    const ana = { headers: { cookie: 'northstar-demo-actor=manager' } };
+    const { review, grant } = await entry.run(ana, (view) =>
+      operationGateway.prepareIssueConfirmation(view, ISSUE, id, COMPANY),
+    );
+    return () =>
+      entry
+        .run(ana, (view) =>
+          operationGateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: ISSUE,
+              input: review.input,
+              confirmationGrant: grant,
+              idempotencyKey: randomUUID(),
+            },
+            operationMediation.issueInvocation(view, 'UI'),
+          ),
+        )
+        .then(
+          () => 'done',
+          (error: unknown) => `${String((error as { code?: string }).code)}`,
+        );
+  };
+  /** The page of an order: the review its Finish opens, its yes, the record. */
+  const page = async (recordId: string) => {
+    const url = `/?surface=${encodeURIComponent(`${NS}:surface.custom_work_order_detail`)}&record=${recordId}&${encodeURIComponent(`${NS}:parameter.custom_work_order_get_legal_entity_scope`)}=${COMPANY}`;
+    const { entry, queryGateway, operationGateway, operationMediation } =
+      world.runtime;
+    const gateways = { queryGateway, operationGateway, operationMediation };
+    const ana = { headers: { cookie: 'northstar-demo-actor=manager' } };
+    const press = (fields: Record<string, string>) =>
+      entry.run(ana, (view) =>
+        submitSurfaceRuntimeIntent(view, url, fields, gateways),
+      );
+    const shown = await press({
+      operationId: `${NS}:operation.custom_work_order_action_finish`,
+      recordId,
+      expectedRevision: String(
+        (await world.read('custom_work_order', recordId)).revision,
+      ),
+      idempotencyKey: randomUUID(),
+    });
+    return {
+      html: shown.html,
+      confirm: () =>
+        press(
+          Object.fromEntries(
+            Array.from(
+              shown.html.matchAll(
+                /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+              ),
+              (m) => [m[1]!, m[2]!.replaceAll('&quot;', '"')],
+            ),
+          ),
+        ),
+      record: () =>
+        entry.run(ana, (view) =>
+          renderSurfaceRuntimeWithData(view, url, gateways),
+        ),
+    };
+  };
   const revoke = (operation: string) =>
     admin.query(
       `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
@@ -299,6 +392,9 @@ export async function stepPostingWorld(
     left,
     revoke,
     books,
+    addAccount,
+    draftByHand,
+    page,
     stockReads,
     table,
     column,

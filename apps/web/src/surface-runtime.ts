@@ -6925,7 +6925,9 @@ async function submitSurfaceRuntimeIntentInContext(
               ? `this ${typeLabel.toLowerCase()}`
               : name
                 ? `${typeLabel} ${name}`
-                : `a ${typeLabel.toLowerCase()} you cannot see`,
+                : line.madeBy
+                  ? `the ${typeLabel.toLowerCase()} it makes`
+                  : `a ${typeLabel.toLowerCase()} you cannot see`,
             made: drafts.made.get(line.stepId) ?? null,
             typeLabel,
             ...(kind === 'setField'

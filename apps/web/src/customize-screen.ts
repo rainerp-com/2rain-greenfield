@@ -5917,12 +5917,20 @@ function setFieldForms(targets: readonly LinkedStepTarget[]): string {
     .map((t) => {
       const choices = (t.sets ?? []).flatMap((x) =>
         (x.fields ?? []).flatMap((f) => {
-          const on = x.link
-            ? `on the ${x.linkLabel} (${x.targetLabel})`
-            : `on the ${x.targetLabel} itself`;
+          const on = x.makerLabel
+            ? `on the ${x.targetLabel} that ${x.makerLabel} makes`
+            : x.link
+              ? `on the ${x.linkLabel} (${x.targetLabel})`
+              : `on the ${x.targetLabel} itself`;
           const choice = (value: string, words: string) =>
             [
-              [x.link ?? '', x.operation, f.fieldId, value].join(' '),
+              [
+                x.link ?? '',
+                x.operation,
+                f.fieldId,
+                value,
+                x.madeBy ?? '',
+              ].join(' '),
               `${f.label} ${words}, ${on}`,
             ] as const;
           return [
@@ -5942,19 +5950,19 @@ function setFieldForms(targets: readonly LinkedStepTarget[]): string {
         }),
       );
       return choices.length
-        ? `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also sets a field</legend><p>When a person confirms the move, the field is set first, with the same checks as editing the record by hand; they read the value before they confirm. If it cannot be set, the move does not happen either. Amounts, quantities and calculated values cannot be set.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}${m.needsApproval ? ', needs an approval' : ''}${m.does?.length ? `, after ${m.does.map(({ words }) => words).join(', ')}` : ''}`]))}</select></label><label>Set <select name="setField">${options(choices)}</select></label><label>What you type (a text, or a date as YYYY-MM-DD) <input name="setValue" maxlength="240"></label><button>Review setting the field</button></fieldset></form>`
+        ? `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also sets a field</legend><p>When a person confirms the move, the field is set first, or on a record the move makes before that record is posted, with the same checks as editing by hand; they read the value before they confirm. If it cannot be set, the move does not happen either. Amounts, quantities and calculated values cannot be set.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}${m.needsApproval ? ', needs an approval' : ''}${m.does?.length ? `, after ${m.does.map(({ words }) => words).join(', ')}` : ''}`]))}</select></label><label>Set <select name="setField">${options(choices)}</select></label><label>What you type (a text, or a date as YYYY-MM-DD) <input name="setValue" maxlength="240"></label><button>Review setting the field</button></fieldset></form>`
         : '';
     })
     .join('');
 }
 
 function setFieldSubmission(form: CustomizeScreenSubmission) {
-  const [link = '', operation = '', fieldId = '', value = ''] = String(
-    form.setField,
-  ).split(' ');
+  const [link = '', operation = '', fieldId = '', value = '', madeBy = ''] =
+    String(form.setField).split(' ');
   const typed = String(form.setValue ?? '').trim();
   return {
     ...(link ? { link } : {}),
+    ...(madeBy ? { madeBy } : {}),
     operation,
     setField: {
       fieldId,

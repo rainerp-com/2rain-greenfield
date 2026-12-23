@@ -2667,15 +2667,27 @@ export class SemanticOperationGateway {
             ]);
             if (!reviewedValueStands(step, told.value))
               throw new StepActionRefusal('stale', step);
+            // STEPS-2: a field of the record an earlier step made. The very
+            // press done before made and set it already.
+            const maker = step.madeBy ? drafts.get(step.madeBy) : undefined;
+            if (maker?.before) return;
+            const [madeId, ...others] = maker?.recordIds ?? [];
+            if (step.madeBy && (!madeId || others.length))
+              throw new StepActionRefusal(
+                'rule',
+                step,
+                nothingToPost(kind, maker?.recordIds.length ?? 0),
+              );
+            const recordId = madeId ?? told.targetRecordId;
             const input = actionInput(
               kind,
-              told,
+              { ...told, targetRecordId: recordId },
               STEP_CATALOG[kind].takesRevision
                 ? await stepRevision({
                     view,
                     context,
                     step,
-                    recordId: told.targetRecordId,
+                    recordId,
                     reviewedRevision: told.targetRevision,
                     requestKey,
                   })
@@ -2755,7 +2767,7 @@ export class SemanticOperationGateway {
           };
           // STEPS-2 (a): fields first, before the action leaves the stage its
           // record can be edited in; everything is locked and compared by then.
-          const first = steps.filter((step) => step.setField);
+          const first = steps.filter((step) => step.setField && !step.madeBy);
           if (first.length) {
             const opened = await this.#openStepList(
               view,
@@ -2776,7 +2788,7 @@ export class SemanticOperationGateway {
           const result = await this.#invokeOne(view, request, invocation);
           if (result.outcome !== 'succeeded')
             throw new SemanticOperationExecutionFailedError();
-          for (const step of steps) if (!step.setField) await run(step);
+          for (const step of steps) if (!first.includes(step)) await run(step);
           return Object.freeze({
             ...result,
             capabilityResult: joinedStepNotes(result.capabilityResult, done),

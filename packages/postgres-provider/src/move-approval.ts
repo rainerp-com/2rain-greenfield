@@ -23,7 +23,10 @@
  * stale image, and no lock cycle. A staged change locks its own target row
  * (the prior read), then the header FOR UPDATE: line before header.
  */
-import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
+import {
+  postsItsRecord,
+  postsWhatItMakes,
+} from '../../canonical-model/src/linked-step.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -234,12 +237,10 @@ function approvedFigures(
     readonly shown?: unknown;
   }[];
   return Object.fromEntries(
-    steps
-      .filter(({ madeBy }) => madeBy !== undefined)
-      .map(({ stepId }) => {
-        const shown = reviewed.find((step) => step.stepId === stepId)?.shown;
-        return [stepId, typeof shown === 'string' ? shown : null] as const;
-      }),
+    steps.filter(postsItsRecord).map(({ stepId }) => {
+      const shown = reviewed.find((step) => step.stepId === stepId)?.shown;
+      return [stepId, typeof shown === 'string' ? shown : null] as const;
+    }),
   );
 }
 

@@ -11,6 +11,7 @@ import {
   compiledLinkedSteps,
   LINKED_STEP_FIELD_OPERATION_READER,
   LINKED_STEP_LIMIT,
+  settableFields,
 } from '../../packages/canonical-model/src/linked-step.js';
 import {
   applyCustomizationPatches,
@@ -34,6 +35,9 @@ import { approvalArgumentsDigest } from '../../packages/postgres-provider/src/mo
 import { stepActionLine } from '../../apps/web/src/step-actions.js';
 import {
   billOp,
+  dateInvoice,
+  DOCUMENT_DATE,
+  EDIT_INVOICE,
   ISSUE,
   MAKE_SLIP,
   ORDER,
@@ -289,5 +293,99 @@ test('the person reads the button’s own figures, or that there is nothing to p
       names,
     ),
     'There is no invoice to issue: nothing was billed.',
+  );
+});
+
+test('a step dates the invoice the list makes: after it is made, before it is issued, wherever the owner adds it', () => {
+  const taxed = design([...postingSteps(before), dateInvoice(before)]);
+  assert.equal(compiledLinkedSteps(taxed as never).problem, null);
+  const steps = finishOf(taxed).linkedSteps as Row[];
+  assert.deepEqual(
+    steps.slice(-3).map(({ operationId }) => operationId),
+    [BILL, EDIT_INVOICE, ISSUE],
+  );
+  const moved = (order: readonly number[]) => {
+    const authored = structuredClone(taxed);
+    const finish = finishOf(authored);
+    finish.linkedSteps = order.map((at) => (finish.linkedSteps as Row[])[at]!);
+    return compiledLinkedSteps(authored as never).problem?.rule ?? '';
+  };
+  const late =
+    /after the step that makes it, and before the step that posts it/u;
+  assert.match(moved([0, 1, 2, 3, 5, 4]), late);
+  assert.match(moved([0, 1, 2, 4, 3, 5]), late);
+  // A slip's fields are the stock engine's.
+  const onSlip = structuredClone(taxed);
+  const maker = steps.find(({ operationId }) => operationId === MAKE_SLIP)!;
+  for (const step of finishOf(onSlip).linkedSteps as Row[])
+    if (step.operationId === EDIT_INVOICE) step.madeBy = maker.stepId;
+  assert.notEqual(compiledLinkedSteps(onSlip as never).problem, null);
+  // Never the number: it is given when the invoice is issued.
+  assert.ok(
+    !settableFields(taxed, 'northstar.app:entity.custom_invoice').some(
+      ({ fieldId }) => fieldId === 'northstar.app:field.custom_invoice_number',
+    ),
+  );
+});
+
+test('the form and the assistant offer that date only where the invoice is made, and say when it is written', () => {
+  const authored = design([
+    orderStep('Finish', { operation: BILL }),
+    orderStep('Finish', { operation: ISSUE, madeBy: BILL }),
+  ]);
+  const target = linkedStepTargets(authored).find(
+    ({ entityId }) => entityId === ORDER,
+  )!;
+  const choice = {
+    kind: 'addLinkedStep',
+    entity: ORDER,
+    action: 'Finish',
+    operation: EDIT_INVOICE,
+    madeBy: BILL,
+    setField: { fieldId: DOCUMENT_DATE, value: { kind: 'today' } },
+  } as const;
+  const step = draftLinkedStep([target], choice);
+  const move = target.moves.find(({ action }) => action === 'Finish')!;
+  const said = linkedStepSentence(
+    target,
+    move,
+    listedSteps(target).find((one) => isChoice(one, step))!,
+    undefined,
+    step.setField,
+  );
+  assert.match(
+    said,
+    /“Set Document date to the day the person confirms” on the Invoice that “Bill work order” makes/u,
+  );
+  assert.match(
+    said,
+    /written on the new record, before anything of it is posted/u,
+  );
+  assert.match(said, /2\. Set Document date.*3\. .*Issue/su);
+  assert.throws(
+    () => draftLinkedStep([target], { ...choice, action: 'Take' }),
+    /does not do Bill work order|Add that step first/u,
+  );
+  const removal = draftLinkedStepRemoval(
+    linkedStepRemovals(design([...postingSteps(before), dateInvoice(before)])),
+    {
+      kind: 'addLinkedStep',
+      entity: ORDER,
+      action: 'Finish',
+      remove: true,
+      operation: EDIT_INVOICE,
+      madeBy: BILL,
+      field: DOCUMENT_DATE,
+    },
+  );
+  const without = applyCustomizationPatches(before, [
+    ...postingSteps(before),
+    dateInvoice(before),
+    removal as unknown as CustomizationPatch,
+  ]);
+  assert.equal(
+    without.status,
+    'applied',
+    JSON.stringify(without).slice(0, 300),
   );
 });

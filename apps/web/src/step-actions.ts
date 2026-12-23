@@ -2,6 +2,7 @@ import type {
   LinkedActionReviewLine,
   RegisteredOperationDefinition,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { postsItsRecord } from '../../../packages/canonical-model/src/linked-step.js';
 import type { StepActionKind } from '../../../packages/canonical-model/src/step-catalog.js';
 import { sameRecord } from './linked-step-review.js';
 import { plainRefusalSentence } from './plain-refusals.js';
@@ -64,6 +65,8 @@ export function stepActionRefusal(
   refusal: unknown,
   names: Pick<StepActionNames, 'kind' | 'step' | 'typeLabel' | 'sets'>,
 ): string {
+  if (refusal instanceof Error && refusal.name === 'StepNothingToPost')
+    return refusal.message;
   if (names.kind === 'setField') {
     const field = names.sets?.field ?? 'The field';
     // No refusal of an engine: the company's calendar gave no day.
@@ -86,8 +89,6 @@ export function stepActionRefusal(
     return message === 'Unavailable'
       ? `${names.step} is not available here.`
       : message;
-  if (refusal instanceof Error && refusal.name === 'StepNothingToPost')
-    return message;
   return (
     plainRefusalSentence(refusal) ??
     `${names.step} cannot be done now. Open the record and choose ${names.step} there to see why.`
@@ -130,7 +131,7 @@ export function stepActionLine(
     case 'issueBill':
       return `This will also issue the ${names.typeLabel} (${step}): ${line.figures?.summary ?? 'its figures stand below'} It gets its number when you confirm. Exactly these figures are issued, or nothing; an issued ${names.typeLabel.toLowerCase()} can only be voided or credited. Nothing is sent to the customer.${notes}`;
     case 'setField':
-      return `This will also set ${names.sets?.field ?? 'a field'} on ${target} to ${names.sets?.value ?? 'the value shown'}, before everything else.`;
+      return `This will also set ${names.sets?.field ?? 'a field'} on ${target} to ${names.sets?.value ?? 'the value shown'}${line.madeBy ? '' : ', before everything else'}.`;
     case 'makeSlip':
       return `This will also prepare a slip for everything still to be taken for ${target} (${step}). Nothing leaves stock until a person confirms the slip. To take only a part, discard the slip afterwards and choose ${step} on the record.${notes}`;
     case 'makeRecord':
@@ -193,7 +194,7 @@ export function stepUndoHtml(
     )
       return [];
     const undo = (effect.linkedSteps ?? [])
-      .filter(({ madeBy }) => madeBy !== undefined)
+      .filter(postsItsRecord)
       .toReversed()
       .map((step) => {
         const type = typeLabel(step.targetEntityId);

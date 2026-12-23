@@ -35,6 +35,7 @@ import {
   setFieldWords,
   stepListSentences,
   storedActionSentence,
+  storedStepPlace,
 } from './step-list-words.js';
 import {
   slotExchangeSentence,
@@ -3177,6 +3178,7 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     operationKind?: 'move' | 'action';
     whenRefused?: 'goOn';
     setField?: StepFieldValue;
+    madeBy?: string;
   };
   const stepsOf = (definition: DiffDefinition) => {
     const found = new Map<
@@ -3202,6 +3204,15 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     `${entityLabel(definition, String((machine.entity as Json).targetId))} "${String(transition.label)}"`;
   /** `“Send out” on the Visit its “Visit” link names`. */
   const does = (definition: DiffDefinition, step: Step, own: unknown) => {
+    // STEPS-2: on what another step of the same list makes.
+    const list = stepsOf(definition).get(step.stepId)?.transition.linkedSteps;
+    if (step.madeBy)
+      return storedStepPlace(
+        definition,
+        String((own as Json).targetId),
+        step as never,
+        list as never,
+      );
     const operation = definition.operations?.find(
       (op) => op.operationId === step.operationId,
     );

@@ -93,6 +93,110 @@
           "expected": "must be of type string|undefined"
         }
       ]
+    },
+    {
+      "name": "step-post-figures-moved",
+      "claim": "Exactly the figures the person read are posted. The mutant posts whatever the button works out at the press; the invoice goes to an account nobody read.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "              else if (draft.digest !== told.shown)\n",
+      "replacement": "              else if (draft.digest === `${told.shown}-`)\n",
+      "test": {
+        "files": ["test/postgres/step-posting-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-books.test.ts",
+          "name": "B2: another account between the review and the press: nothing is posted, and the person reads the new one",
+          "expected": "posted to an account nobody read"
+        }
+      ]
+    },
+    {
+      "name": "step-post-without-approval",
+      "claim": "A list that posts and needs an approval posts nothing without one; only the rehearsal, which can never commit, runs without. The mutant lets the press through as well.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "  rehearsing() &&\n  postsWhatItMakes(",
+      "replacement": "  (rehearsing() || !rehearsing()) &&\n  postsWhatItMakes(",
+      "test": {
+        "files": ["test/postgres/step-posting-approval.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-approval.test.ts",
+          "name": "A4: the approval no longer stands when the action is confirmed: nothing is posted",
+          "expected": "it was posted without a standing approval"
+        }
+      ]
+    },
+    {
+      "name": "step-post-approval-figures",
+      "claim": "An approval covers the figures the approver read. The mutant binds the steps only; an approval of one figure would cover another.",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "typeof shown === 'string' ? shown : null",
+      "replacement": "typeof shown === 'string' ? '' : null",
+      "test": {
+        "files": ["test/unit/step-posting.test.ts"],
+        "namePattern": "^(?:an approval covers the figures of what is posted, and an approval of any other list keeps its bytes)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-posting.test.ts",
+          "name": "an approval covers the figures of what is posted, and an approval of any other list keeps its bytes",
+          "expected": "an approval would cover figures nobody read"
+        }
+      ]
+    },
+    {
+      "name": "step-post-figures-told",
+      "claim": "An approver who may not read what is posted is told that there are figures, never which. The mutant shows them.",
+      "file": "packages/postgres-provider/src/approval-linked-step.ts",
+      "original": "        ...(access === 'read' && said\n",
+      "replacement": "        ...(said\n",
+      "test": {
+        "files": ["test/postgres/step-posting-approval.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-approval.test.ts",
+          "name": "A1: without an approval the figures are read and no yes is offered; who may not read what is posted cannot approve it and is shown none of it",
+          "expected": "a figure was told to a person who may not read it"
+        }
+      ]
+    },
+    {
+      "name": "step-post-older-runtime",
+      "claim": "An older runtime refuses a design that posts by a step. The mutant asks for the rung only where a field is set.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "step.setField !== undefined || step.madeBy !== undefined",
+      "replacement": "step.setField !== undefined",
+      "test": {
+        "files": ["test/unit/step-posting.test.ts"],
+        "namePattern": "^(?:a posting step names the step that makes what it posts, in the owner’s order, and an older runtime refuses it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-posting.test.ts",
+          "name": "a posting step names the step that makes what it posts, in the owner’s order, and an older runtime refuses it",
+          "expected": "an older runtime would read a design that posts by a step"
+        }
+      ]
+    },
+    {
+      "name": "step-post-by-machine",
+      "claim": "Only a person on the page confirms a list that posts. The mutant drops the check of the press; an automation that holds a yes would post.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (!LINKED_STEP_CHANNELS.has(request.channel))\n    throw new LinkedStepRefusalError('refused', first, 'linkedStep.channel');",
+      "replacement": "  if (LINKED_STEP_CHANNELS.size === 0)\n    throw new LinkedStepRefusalError('refused', first, 'linkedStep.channel');",
+      "test": {
+        "files": ["test/postgres/step-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting.test.ts",
+          "name": "P5: an automation and the assistant cannot press it, not even with the yes of a person: nothing is posted",
+          "expected": "Missing expected rejection"
+        }
+      ]
     }
   ]
 }

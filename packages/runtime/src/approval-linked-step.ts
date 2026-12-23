@@ -24,6 +24,8 @@ export interface ApprovalLinkedStep {
   readonly setField?: StepFieldValue;
   /** STEPS-1 (c): on the approved record itself, not on a linked one. */
   readonly own?: true;
+  /** STEPS-2: it sets a field of what an earlier step makes. */
+  readonly made?: true;
   /** STEPS-2: it posts what an earlier step makes; the figures, when `read`. */
   readonly posts?: true;
   readonly figures?: {
@@ -110,6 +112,8 @@ export function approvalStepSentence(
   const together = words.listed
     ? ''
     : ', in the same confirmation: both are done, or neither';
+  if (set && step.made)
+    return `This action also does ${does} on the ${target} it makes${together}. Your approval covers this step and its value.`;
   if (set)
     return `This action also does ${does} on ${target} ${step.name ?? step.targetRecordId}${together}. Your approval covers this step and its value.`;
   if (step.acts)

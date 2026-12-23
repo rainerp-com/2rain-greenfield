@@ -195,8 +195,11 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
   // STEPS-1 (c): drafts and the clock run after every move, so a move added
   // later goes before them; among themselves the owner's order stands.
   // STEPS-2 (a): a field is set before the action and every other step.
+  // One of a record the list makes: before the step that posts that record.
   const after = patch.setField
-    ? already.findIndex((step) => !step.setField)
+    ? already.findIndex((step) =>
+        maker ? step.madeBy === maker.stepId && !step.setField : !step.setField,
+      )
     : act
       ? already.length
       : already.findIndex(

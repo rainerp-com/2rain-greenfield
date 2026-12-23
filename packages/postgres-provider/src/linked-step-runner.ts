@@ -642,6 +642,37 @@ async function reviewBookingStep(
   };
 }
 
+/** STEPS-2 (a): what a step sets a field to: the owner's value, or the day it
+ * is in that company; null when its calendar gives none. */
+async function setValueOf(
+  { client, withModuleRole }: Pick<StepReviewRead, 'client' | 'withModuleRole'>,
+  { setField }: CompiledLinkedStep,
+  company: string | null,
+): Promise<string | boolean | null | undefined> {
+  if (setField?.value.kind !== 'today') return setField?.value.value;
+  const { rows } = await withModuleRole(() =>
+    client.query<{ day: string | null }>(
+      'SELECT north_star_internal.module_civil_date($1,now())::text AS day',
+      [company],
+    ),
+  );
+  return rows[0]?.day ?? null;
+}
+
+const setsLine = (
+  { setField }: CompiledLinkedStep,
+  value: string | boolean | undefined,
+) =>
+  setField && value !== undefined
+    ? {
+        sets: {
+          fieldId: setField.fieldId,
+          value,
+          ...(setField.value.kind === 'today' ? { today: true as const } : {}),
+        },
+      }
+    : {};
+
 /**
  * STEPS-1 (c): an engine action's step. Here only the record it acts on is
  * read, and the person's own open entry when it clocks them out; what the
@@ -663,21 +694,7 @@ async function reviewActionStep(
     return { actionLine: { ...base, outcome: 'unavailable' } };
   // STEPS-2 (a): the value is fixed here and shown: the day in the company's
   // own calendar, or what the owner chose.
-  const set = step.setField;
-  const value =
-    set?.value.kind === 'fixed'
-      ? set.value.value
-      : set
-        ? await withModuleRole(
-            async () =>
-              (
-                await client.query<{ day: string | null }>(
-                  'SELECT north_star_internal.module_civil_date($1,now())::text AS day',
-                  [row.company],
-                )
-              ).rows[0]?.day ?? null,
-          )
-        : undefined;
+  const value = await setValueOf(read, step, row.company);
   if (value === null) return { actionLine: { ...base, outcome: 'refused' } };
   const clock = clockOf(request.view, step.operationId);
   const open =
@@ -694,15 +711,7 @@ async function reviewActionStep(
       ...base,
       outcome: 'run',
       ...(open ? { clockedInAt: open.startedAt } : {}),
-      ...(set && value !== undefined
-        ? {
-            sets: {
-              fieldId: set.fieldId,
-              value,
-              ...(set.value.kind === 'today' ? { today: true as const } : {}),
-            },
-          }
-        : {}),
+      ...setsLine(step, value),
     },
     reviewed: {
       stepId: step.stepId,
@@ -854,16 +863,21 @@ export async function previewLinkedSteps(
         ...reviewBase(step, null),
         madeBy: step.madeBy,
       };
-      if (verifying) {
+      // STEPS-2: a field of that record: its value is fixed and shown here.
+      const value = verifying
+        ? null
+        : await setValueOf(read, step, request.company);
+      if (value === null) {
         actionLines.push({ ...base, outcome: 'refused' });
         continue;
       }
-      actionLines.push({ ...base, outcome: 'run' });
+      actionLines.push({ ...base, outcome: 'run', ...setsLine(step, value) });
       reviewed.push({
         stepId: step.stepId,
         targetRecordId: request.recordId,
         targetRevision: revision || 1,
         expect: 'run',
+        ...(value === undefined ? {} : { value }),
       });
       continue;
     }

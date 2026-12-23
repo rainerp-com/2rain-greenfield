@@ -538,9 +538,16 @@ export function settableFields(
         readonly options?: SettableField['options'];
       };
     }[];
+    readonly openItems?: readonly { readonly numberFieldId?: string }[];
   } | null;
+  // An invoice's number is given when it is issued, never written.
+  const numbers = new Set(
+    (source?.openItems ?? []).map(({ numberFieldId }) => numberFieldId),
+  );
   return (source?.fields ?? []).flatMap((field) => {
-    const kind = SETTABLE[field.fieldType?.kind ?? ''];
+    const kind = numbers.has(field.fieldId)
+      ? undefined
+      : SETTABLE[field.fieldType?.kind ?? ''];
     return kind &&
       field.lifecycle !== 'retired' &&
       field.entity?.targetId === entityId
@@ -896,8 +903,10 @@ export function stepListProblem(
   let begun = false;
   // STEPS-2 (a): the linked records whose field the list has set by then.
   const written = new Set<string>();
-  // STEPS-2 (b), (c): the steps before that make something.
+  // STEPS-2 (b), (c): the steps before that make something, and of those the
+  // ones whose record a step has posted.
   const before = new Set<string>();
+  const posted = new Set<string>();
   for (const {
     link,
     operation,
@@ -916,6 +925,11 @@ export function stepListProblem(
         ? 'A list of steps sets the same field of the same record only once.'
         : 'A list of steps does the same action on the same record only once.';
     said.add(act);
+    if (acts === 'setField' && madeBy !== undefined) {
+      if (!before.has(madeBy) || posted.has(madeBy))
+        return 'A step sets a field of a record the list makes after the step that makes it, and before the step that posts it.';
+      continue;
+    }
     if (acts === 'setField') {
       if (begun)
         return 'A list of steps sets fields first, before the action and every other step.';
@@ -937,6 +951,7 @@ export function stepListProblem(
           return acts === 'takeStock'
             ? 'A step takes from stock the slip that an earlier step of the same list makes.'
             : 'A step issues the invoice that an earlier step of the same list makes or bills onto.';
+        posted.add(madeBy);
         continue;
       }
       if (stepId !== undefined) before.add(stepId);
@@ -981,8 +996,31 @@ export function stepListProblem(
 
 /** STEPS-2 (b), (c): whether a list posts to the books or the stock. */
 export const postsWhatItMakes = (
-  steps: readonly { readonly madeBy?: string | undefined }[] | undefined,
-): boolean => !!steps?.some(({ madeBy }) => madeBy !== undefined);
+  steps: readonly MadeStep[] | undefined,
+): boolean => !!steps?.some(postsItsRecord);
+
+interface MadeStep {
+  readonly madeBy?: string | undefined;
+  readonly setField?: unknown;
+}
+
+/** STEPS-2: the step posts what another makes; it does not only set a field
+ * of it. */
+export const postsItsRecord = ({ madeBy, setField }: MadeStep): boolean =>
+  madeBy !== undefined && setField === undefined;
+
+/** STEPS-2: a field is set only of a record or an invoice a button makes,
+ * never of a slip: its lines and its stage are the stock engine's. */
+const setsMadeField = (
+  revision: unknown,
+  step: { readonly madeBy?: string | undefined },
+  list: readonly { readonly stepId: string; readonly operationId: string }[],
+): boolean => {
+  const maker = list.find(({ stepId }) => stepId === step.madeBy);
+  return madeTypes(revision).some(
+    ({ operationId, takes }) => operationId === maker?.operationId && !takes,
+  );
+};
 
 /** STEPS-2: the record type a step acts on: the linked one, the action's own,
  * or what the step it names makes. */
@@ -1025,7 +1063,7 @@ function declaredStepRule(
       step.madeBy !== undefined &&
       (family !== 'action' || step.relationId !== undefined)
     )
-      return 'Only a step that posts what an earlier step made names that step, and it follows no link.';
+      return 'Only a step that posts what an earlier step made, or sets a field of it, names that step, and it follows no link.';
   }
   return undefined;
 }
@@ -1117,7 +1155,9 @@ export function compiledLinkedSteps(revision: StepSource): {
       // list sets on that very record would end it before the action runs.
       if (
         transition.approval !== undefined &&
-        declared.some((step) => step.setField && !step.relationId)
+        declared.some(
+          (step) => step.setField && !step.relationId && !step.madeBy,
+        )
       ) {
         refuse(
           subject,
@@ -1186,7 +1226,12 @@ export function compiledLinkedSteps(revision: StepSource): {
         if (family === 'action') {
           const act = linkableAction(revision, step.operationId, target);
           const rule =
-            stepPosts(act?.kind) !== made
+            stepPosts(act?.kind) !== made &&
+            !(
+              made &&
+              act?.kind === 'setField' &&
+              setsMadeField(revision, step, declared)
+            )
               ? made
                 ? 'A step posts the slip or the invoice that the step it names makes, with that record’s own action.'
                 : 'A step takes a slip or issues an invoice only when an earlier step of the same list makes it.'

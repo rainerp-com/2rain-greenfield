@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { NS } from '../agent/agent-world.js';
 import { stepPostingWorld } from '../helpers/step-posting-world.js';
 
 test('one press takes the parts, issues the invoice and finishes the job', async (t) => {
@@ -135,6 +137,41 @@ test('one press takes the parts, issues the invoice and finishes the job', async
         again.review.actionLines!.at(-1)!.figures!.summary,
         /^Total CAD 45\.00/u,
       );
+    },
+  );
+
+  await t.test(
+    'P5: an automation and the assistant cannot press it, not even with the yes of a person: nothing is posted',
+    async () => {
+      const { id } = await newOrder('P5', [['1', '15']]);
+      const prepared = await finish(id);
+      assert.ok(prepared.grant);
+      const { entry, operationGateway, operationMediation } = s.world.runtime;
+      for (const channel of ['WORKFLOW', 'AGENT', 'SYSTEM', 'API'] as const) {
+        await assert.rejects(
+          entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              operationGateway.invoke(
+                view,
+                {
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  operationId: `${NS}:operation.custom_work_order_action_finish`,
+                  input: prepared.input ?? null,
+                  idempotencyKey: randomUUID(),
+                  confirmationGrant: prepared.grant ?? null,
+                },
+                operationMediation.issueInvocation(view, channel),
+              ),
+          ),
+          channel,
+        );
+        assert.deepEqual(
+          await left('P5', id),
+          nothing(2),
+          'posted without a person',
+        );
+      }
     },
   );
 
