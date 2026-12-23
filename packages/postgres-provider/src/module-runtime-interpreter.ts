@@ -285,6 +285,7 @@ import {
   holdLinks,
   linksThatHold,
   readHolds,
+  unitNow,
   RECORD_STILL_HELD,
   writeOwnMove,
   type HoldLink,
@@ -10704,14 +10705,31 @@ async function leftWhere(
   );
   if (!column || !state) return [];
   const held = requiredEntity(storage, link.heldEntityId);
+  const linked = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string | null }>(
+      `SELECT ${quoted(column.physicalName)}::text AS id
+         FROM north_star_module.${quoted(entity.physicalTableName)}
+        WHERE ${quoted(entity.recordIdentity.column)} = $1`,
+      [recordId],
+    ),
+  );
+  if (!linked.rows[0]?.id) return [];
+  // The one it has now, where its booking exchanged the one the link names.
+  const heldId = await unitNow(
+    client,
+    releaseId,
+    { entityId: link.entityId, recordId },
+    link.relationId,
+    link.heldEntityId,
+    linked.rows[0].id,
+    false,
+  );
   const found = await withModuleRuntimeRole(client, () =>
     client.query<{ id: string; state: string }>(
       `SELECT held.${quoted(held.recordIdentity.column)}::text AS id, held.${quoted(state.physicalName)}::text AS state
-         FROM north_star_module.${quoted(entity.physicalTableName)} AS own
-         JOIN north_star_module.${quoted(held.physicalTableName)} AS held
-           ON held.${quoted(held.recordIdentity.column)} = own.${quoted(column.physicalName)}
-        WHERE own.${quoted(entity.recordIdentity.column)} = $1`,
-      [recordId],
+         FROM north_star_module.${quoted(held.physicalTableName)} AS held
+        WHERE held.${quoted(held.recordIdentity.column)} = $1`,
+      [heldId],
     ),
   );
   const [at] = found.rows;

@@ -1,6 +1,6 @@
 /**
  * BOOKING-EDGES-1, round 5: every record that has a bookable record keeps its
- * own stored hold on it (`platform.record_holds`, migration 0238). The state
+ * own stored hold on it (`platform.record_holds`, migration 0257). The state
  * writer writes one in the transaction of the move whose linked step took the
  * other record, and closes it when a step lets go, or when the record is
  * cancelled or archived. While any counts, no move takes the held record out
@@ -179,6 +179,98 @@ export async function readHolds(
   );
   return rows[0]!.holds;
 }
+
+/**
+ * The record a link stands for now. The link stays as it was signed; a booking
+ * of the holder that exchanged its record (UNIT-EXCHANGE-1) has another one,
+ * and that is the one the holder's own actions move and wait for. `taking`: an
+ * action that takes one begins again with the link once that booking is over.
+ */
+export async function unitNow(
+  client: PoolClient,
+  releaseId: string,
+  holder: RecordHolder,
+  relationId: string,
+  linkedEntityId: string,
+  linkedId: string,
+  taking: boolean,
+): Promise<string> {
+  const { rows } = await asRuntime(client, () =>
+    client.query<{ holds: { now: string } }>(
+      "SELECT north_star_internal.record_holds_of($1,$2,$3,'{}','{}',$4,$5,$6,$7) AS holds",
+      [
+        releaseId,
+        linkedEntityId,
+        linkedId,
+        holder.recordId,
+        relationId,
+        holder.entityId,
+        taking,
+      ],
+    ),
+  );
+  return rows[0]!.holds.now;
+}
+
+/**
+ * After an exchange inside a booking, in its transaction: the record that
+ * booked has the other one from that instant, where it had the first. Both
+ * routes of the booking engine come here, with and without stock. Its writer
+ * reads the instant from the booking's own event.
+ */
+export async function writeExchange(
+  client: PoolClient,
+  given: {
+    readonly releaseId: string;
+    readonly links: readonly HoldLink[];
+    readonly holderId: string;
+    readonly bookingId: string;
+    readonly unitId: string;
+    readonly operationId: string;
+  },
+): Promise<void> {
+  if (!given.links.length) return;
+  const action = async (value: string) =>
+    client.query("SELECT set_config('north_star.creation_action',$1,true)", [
+      value,
+    ]);
+  await asRuntime(client, async () => {
+    // The booking engine names no governed action of its own; a posting before
+    // this has sealed its own. What stood here stands again afterwards.
+    const { rows } = await client.query<{ before: string | null }>(
+      "SELECT current_setting('north_star.creation_action',true) AS before",
+    );
+    await action(given.operationId);
+    for (const link of given.links)
+      await client.query(
+        'SELECT platform.record_hold_write($1,$2,$3,$4,$5,$6,$7,$8)',
+        [
+          given.releaseId,
+          'exchanged',
+          link.entityId,
+          given.holderId,
+          link.relationId,
+          given.operationId,
+          given.bookingId,
+          given.unitId,
+        ],
+      );
+    await action(rows[0]!.before ?? '');
+  });
+}
+
+/** The links over which a record that books may have what it books. */
+export const exchangedLinks = (
+  catalog: Catalog,
+  booking:
+    | { readonly ownerEntity: string; readonly resourceEntity: string }
+    | undefined,
+): readonly HoldLink[] =>
+  holdLinks(catalog).filter(
+    (link) =>
+      link.entityId === booking?.ownerEntity &&
+      link.heldEntityId === booking.resourceEntity,
+  );
 
 /** Writes, in the caller's transaction, what this move of the holder did:
  * `relationId` null stands for all of its links. */

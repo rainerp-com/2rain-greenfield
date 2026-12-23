@@ -313,7 +313,7 @@ export function postingOperationReaderFloors(
   // hand-over.
   if (declaresLinkedMove(revision))
     declared.push(LINKED_STEP_MOVE_OPERATION_READER);
-  // BOOKING-EDGES-1: a runtime below rung 148 would let go of a kept record.
+  // BOOKING-EDGES-1: a runtime below rung 178 would let go of a kept record.
   if (declaresKeptLink(revision))
     declared.push(LINKED_STEP_KEEPS_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.

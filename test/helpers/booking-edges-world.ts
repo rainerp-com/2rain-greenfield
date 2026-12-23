@@ -380,6 +380,8 @@ export function edgesOver(world: World) {
       await party(`P-${code}`),
     ];
     return {
+      stock: stock.recordId,
+      kept: kept.recordId,
       unit: (name: string) =>
         world.create(
           TYPES.unit,

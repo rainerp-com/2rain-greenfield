@@ -3,7 +3,7 @@ import { compiledMoveConditions, linkedStatesOf } from './move-condition.js';
 /**
  * BOOKING-EDGES-1, round 5: what a linked step does to a hold. A record HAS a
  * bookable record when that is stored (`platform.record_holds`, migration
- * 0238), never because of the shape of a design. The state writer, the review
+ * 0257), never because of the shape of a design. The state writer, the review
  * and the check for two records that wait for each other ask these functions.
  */
 export interface StepEdge {

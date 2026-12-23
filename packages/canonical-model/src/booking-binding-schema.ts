@@ -375,7 +375,7 @@ export const BOOKING_LIVE_SURFACE_READER = 90;
  * (`periodFrom`). A runtime below it would ask for the hours again and compare
  * nothing. Next above the base's top, renumbered at merge.
  */
-export const BOOKING_PERIOD_SURFACE_READER = 145;
+export const BOOKING_PERIOD_SURFACE_READER = 176;
 
 /** BOOKING-EDGES-1 (N7): the availability answer as the Hold's list reads it:
  * whether each record is free, and the bookings that take it. */

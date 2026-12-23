@@ -6,13 +6,15 @@
  */
 import type { PoolClient } from 'pg';
 
+import { unitNow } from './record-holds.js';
+
 import {
   MOVE_CONDITION_SENTENCES,
   type CompiledMoveCondition,
   type WaitingBooking,
 } from '../../canonical-model/src/move-condition.js';
 
-/** One live booking of a record as the thing booked (migration 0237). */
+/** One live booking of a record as the thing booked (migration 0256). */
 export interface BookedBy {
   readonly entityId: string;
   readonly recordId: string;
@@ -31,7 +33,7 @@ export async function bookingsOfRecord(
   recordId: string,
   principalId: string,
   company: string | null,
-  /** A page's own snapshot (0237); a writer or a review reads what is
+  /** A page's own snapshot (0256); a writer or a review reads what is
    * committed now. */
   page = false,
 ): Promise<readonly BookedBy[]> {
@@ -146,25 +148,38 @@ export async function unmetConditions(
       throw new Error(`move condition ${condition.relationId} has no storage`);
     // Both records belong to one company. A link to a record that is gone,
     // archived or another company's is not met, and names nothing.
-    const { rows } = await client.query<{
-      linked: string | null;
-      state: string | null;
-    }>(
-      `SELECT s.${q(link.relationColumn.physicalName)}::text AS linked,
+    const read = async (now: string | null) =>
+      (
+        await client.query<{ linked: string | null; state: string | null }>(
+          `SELECT coalesce($2::uuid, s.${q(link.relationColumn.physicalName)})::text AS linked,
               t.${q(state.physicalName)}::text AS state
          FROM north_star_module.${q(source.physicalTableName)} s
          LEFT JOIN north_star_module.${q(target.physicalTableName)} t
            ON t.tenant_id = s.tenant_id AND t.environment_id = s.environment_id
-          AND t.${q(target.recordIdentity.column)} = s.${q(link.relationColumn.physicalName)}
+          AND t.${q(target.recordIdentity.column)} = coalesce($2::uuid, s.${q(link.relationColumn.physicalName)})
           AND t.${q(target.archive.archivedAtColumn)} IS NULL
           AND t.${q(target.legalEntity!.column)} = s.${q(source.legalEntity!.column)}
         WHERE s.tenant_id = north_star_internal.trusted_tenant_id()
           AND s.environment_id = north_star_internal.trusted_environment_id()
           AND s.${q(source.recordIdentity.column)} = $1`,
-      [given.recordId],
-    );
-    const row = rows[0];
+          [given.recordId, now],
+        )
+      ).rows[0];
+    let row = await read(null);
     if (row?.linked === null) continue;
+    // Once its booking exchanged the linked record, the one it has now counts.
+    const now = row?.linked
+      ? await unitNow(
+          client,
+          given.releaseId,
+          given,
+          condition.relationId,
+          condition.targetEntityId,
+          row.linked,
+          false,
+        )
+      : null;
+    if (now && now !== row?.linked) row = await read(now);
     if (row?.state && condition.stateIds.includes(row.state)) continue;
     facts.push(
       MOVE_CONDITION_SENTENCES.linked(

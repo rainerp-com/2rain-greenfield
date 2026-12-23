@@ -60,7 +60,8 @@ CREATE INDEX record_transition_occurrences_record_idx ON platform.record_creatio
 -- release without the step, or an older program, moved it on); and the held record has
 -- not stood in a stage where it can be booked since. `stopped` are the stages the
 -- release says stop bookings. So nothing stale counts after a rollback and back.
-CREATE FUNCTION north_star_internal.record_hold_counts(h platform.record_holds, storage jsonb, stopped text[])
+-- `left_by`: a booking that gave the held record back in this transaction, by exchange.
+CREATE FUNCTION north_star_internal.record_hold_counts(h platform.record_holds, storage jsonb, stopped text[], left_by uuid DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE holder jsonb; link jsonb; named boolean; BEGIN
   SELECT value INTO holder FROM jsonb_array_elements(storage->'entities')
@@ -74,10 +75,10 @@ DECLARE holder jsonb; link jsonb; named boolean; BEGIN
     holder->>'physicalTableName', link->'relationColumn'->>'physicalName')
     INTO named USING h.tenant_id, h.environment_id, h.holder_id, h.company_id, h.held_id, h.source = 'exchange';
   RETURN named IS TRUE
-    AND (h.source <> 'exchange' OR EXISTS (SELECT FROM platform.booking_commitments f
+    AND (h.source <> 'exchange' OR h.booking_id = left_by OR EXISTS (SELECT FROM platform.booking_commitments f
       JOIN platform.booking_resources d USING (tenant_id, environment_id, resource_key)
       WHERE (f.tenant_id, f.environment_id, f.booking_id) = (h.tenant_id, h.environment_id, h.booking_id)
-        AND f.state = 'inUse' AND (d.entity_id, d.record_id) = (h.held_entity, h.held_id)))
+        AND f.state IN ('hold', 'confirmed', 'inUse') AND (d.entity_id, d.record_id) = (h.held_entity, h.held_id)))
     AND NOT EXISTS (SELECT FROM platform.record_creation_occurrences o
       WHERE (o.tenant_id, o.environment_id, o.record_id) = (h.tenant_id, h.environment_id, h.holder_id)
         AND o.kind = 'transitioned' AND o.record_type = h.holder_entity AND o.writer_xid > h.seen_xid)
@@ -85,7 +86,43 @@ DECLARE holder jsonb; link jsonb; named boolean; BEGIN
       WHERE (o.tenant_id, o.environment_id, o.record_id) = (h.tenant_id, h.environment_id, h.held_id)
         AND o.kind = 'transitioned' AND o.record_type = h.held_entity AND o.writer_xid > h.taken_xid
         AND o.to_state <> ALL (stopped)); END $$;
-REVOKE ALL ON FUNCTION north_star_internal.record_hold_counts(platform.record_holds, jsonb, text[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.record_hold_counts(platform.record_holds, jsonb, text[], uuid) FROM PUBLIC;
+
+-- The stages of a type in which a release says it cannot be booked (`blockedStatesOf`).
+CREATE FUNCTION north_star_internal.record_hold_stopped(app jsonb, held_type text) RETURNS text[]
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(array_agg(DISTINCT v), '{}') FROM jsonb_array_elements(app->'stateMachines') m, jsonb_array_elements(app->'operations') b,
+      (VALUES ('resourceEntity', 'resourceBlocks'), ('memberEntity', 'memberBlocks')) k(booked, blocks),
+      jsonb_array_elements_text(coalesce(b #> ARRAY['booking', k.blocks, 'values'], '[]')) v
+    WHERE m->>'lifecycle' = 'active' AND m #>> '{entity,targetId}' = held_type AND b->>'lifecycle' = 'active'
+      AND b #>> ARRAY['booking', k.booked] = held_type AND b #>> ARRAY['booking', k.blocks, 'fieldId'] = m #>> '{stateField,fieldId}' $$;
+REVOKE ALL ON FUNCTION north_star_internal.record_hold_stopped(jsonb, text) FROM PUBLIC;
+
+-- Which record a link stands for now. The link stays as it was signed; a booking of the
+-- holder that exchanged that record has another one, and it is the one the holder's own
+-- actions move. `booking` is that booking, null where the link says it itself. A booking
+-- that is over still names it, but not for an action that takes one (`taking`): that
+-- begins again with the link.
+CREATE FUNCTION north_star_internal.record_unit_now(t uuid, e uuid, holder_type text, holder uuid, link text, held_type text, signed uuid,
+  taking boolean, OUT unit uuid, OUT booking uuid)
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  SELECT h.held_id, h.booking_id INTO unit, booking FROM platform.record_holds h
+    JOIN platform.booking_commitments f ON (f.tenant_id, f.environment_id, f.booking_id) = (h.tenant_id, h.environment_id, h.booking_id)
+    WHERE (h.tenant_id, h.environment_id, h.holder_id, h.relation_id, h.held_entity) = (t, e, holder, link, held_type)
+      AND h.source = 'exchange' AND h.let_go_at IS NULL AND f.state IN ('hold', 'confirmed', 'inUse');
+  IF unit IS NULL THEN
+    SELECT d.record_id, f.booking_id INTO unit, booking FROM platform.booking_owner_cursors o
+      JOIN platform.booking_commitments f ON (f.tenant_id, f.environment_id, f.owner_key) = (o.tenant_id, o.environment_id, o.owner_key)
+      JOIN platform.booking_resources d ON (d.tenant_id, d.environment_id, d.resource_key) = (f.tenant_id, f.environment_id, f.resource_key)
+      WHERE (o.tenant_id, o.environment_id, o.entity_id, o.record_id) = (t, e, holder_type, holder) AND d.entity_id = held_type
+        AND f.kind = 'unit' AND f.parent_id IS NULL AND (f.state IN ('hold', 'confirmed', 'inUse') OR (f.state = 'returned' AND NOT taking))
+        AND (d.record_id = signed OR EXISTS (SELECT FROM platform.booking_history b
+          JOIN platform.booking_resources was ON was.resource_key = (b.before_fact->>'resource_key')::uuid
+          WHERE (b.tenant_id, b.environment_id, b.booking_id) = (t, e, f.booking_id) AND (was.entity_id, was.record_id) = (held_type, signed)))
+      ORDER BY f.state = 'returned', (SELECT max(b.recorded_at) FROM platform.booking_history b
+        WHERE (b.tenant_id, b.environment_id, b.booking_id) = (t, e, f.booking_id)) DESC, f.booking_id LIMIT 1; END IF;
+  IF unit IS NULL OR unit = signed THEN unit := signed; booking := NULL; END IF; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.record_unit_now(uuid, uuid, text, uuid, text, text, uuid, boolean) FROM PUBLIC;
 
 -- What a move of the holder itself does to what it has. `ends` (a cancel, an archive):
 -- it lets go of all of it, each under the held record's row lock, also when that is
@@ -117,8 +154,9 @@ REVOKE ALL ON FUNCTION north_star_internal.record_hold_own_move(uuid, uuid, json
 -- of its links; a cancelled or archived record). `moved`: the holder made a move that
 -- changes nothing, and what it has it still has. `exchanged`: the holder's
 -- booking changed the record it has out for `other_unit` at `at_instant`. The link stays as it
--- was signed, so the caller names them; they are taken only as the booking's own last
--- event says them, and from nobody but a holder that has the record that came back.
+-- was signed, so the caller names them (`at_instant` may be left out: a caller cannot
+-- always read it to the microsecond); they are taken only as the booking's own last
+-- event says them, and only a holder that has the record that came back has the other.
 -- `opened`: the move `opener` makes in this transaction made the holder, about the record
 -- both links name: the opener has it no longer, the holder has it, at one instant.
 CREATE FUNCTION platform.record_hold_write(r uuid, what text, holder_type text, holder uuid, link text, move text,
@@ -128,14 +166,14 @@ RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_cat
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
   e uuid := north_star_internal.trusted_environment_id();
-  storage jsonb; relation jsonb; spec jsonb; h platform.record_holds; held uuid; company uuid; named uuid; BEGIN
+  storage jsonb; relation jsonb; spec jsonb; h platform.record_holds; held uuid; company uuid; named uuid; event record; BEGIN
   -- Only inside the governed write of the move: what rolls the move back rolls this back.
   IF nullif(current_setting('north_star.principal_id', true), '') IS NULL
     OR coalesce(current_setting('north_star.creation_action', true), '') IN ('', 'sealed')
     THEN RAISE EXCEPTION 'recordHold.outsideWrite'; END IF;
   IF what NOT IN ('took', 'letGo', 'moved', 'exchanged', 'opened') OR holder IS NULL OR move IS NULL
     OR (what IN ('took', 'exchanged', 'opened') AND link IS NULL)
-    OR (what = 'exchanged') IS DISTINCT FROM (num_nonnulls(by_booking, other_unit, at_instant) = 3)
+    OR (what = 'exchanged') IS DISTINCT FROM (num_nonnulls(by_booking, other_unit) = 2)
     OR (what <> 'exchanged' AND num_nonnulls(by_booking, other_unit, at_instant) > 0)
     OR num_nonnulls(opener, opener_link) <> (CASE what WHEN 'opened' THEN 2 ELSE 0 END)
     THEN RAISE EXCEPTION 'recordHold.unavailable'; END IF;
@@ -157,18 +195,27 @@ DECLARE
       relation->'relationColumn'->>'physicalName', spec->>'physicalTableName') INTO held USING t, e, holder;
     IF what = 'exchanged' THEN
       held := other_unit;
-      IF NOT EXISTS (SELECT FROM platform.booking_history b
-          JOIN platform.booking_commitments f ON (f.tenant_id, f.environment_id, f.booking_id, f.revision) = (b.tenant_id, b.environment_id, b.booking_id, b.revision)
+      SELECT was.record_id AS returned, b.effective_at AS instant, b.revision = f.revision AS last INTO event FROM platform.booking_history b
+          JOIN platform.booking_commitments f ON (f.tenant_id, f.environment_id, f.booking_id) = (b.tenant_id, b.environment_id, b.booking_id)
           JOIN platform.booking_owner_cursors o ON (o.tenant_id, o.environment_id, o.owner_key) = (f.tenant_id, f.environment_id, f.owner_key)
           JOIN platform.booking_resources was ON was.resource_key = (b.before_fact->>'resource_key')::uuid
-          JOIN platform.booking_resources now ON now.resource_key = f.resource_key
-          JOIN platform.record_holds u ON (u.tenant_id, u.environment_id, u.holder_id, u.held_entity, u.held_id) = (t, e, holder, was.entity_id, was.record_id)
-          WHERE (b.tenant_id, b.environment_id, b.booking_id, b.effective_at) = (t, e, by_booking, at_instant)
-            AND b.before_fact->>'state' = 'inUse' AND f.state = 'inUse' AND was.resource_key <> now.resource_key
+          JOIN platform.booking_resources now ON now.resource_key = (b.after_fact->>'resource_key')::uuid
+          WHERE (b.tenant_id, b.environment_id, b.booking_id) = (t, e, by_booking) AND (at_instant IS NULL OR b.effective_at = at_instant)
+            AND b.before_fact->>'state' IN ('hold', 'confirmed', 'inUse') AND was.resource_key <> now.resource_key
             AND (o.entity_id, o.record_id) = (holder_type, holder)
             AND (now.entity_id, now.record_id) = (relation->>'targetEntityId', other_unit)
-            AND u.relation_id = link AND u.let_go_at IS NULL)
-        THEN RAISE EXCEPTION 'recordHold.noExchange'; END IF; END IF;
+          ORDER BY b.revision DESC LIMIT 1;
+      IF event.returned IS NULL OR (at_instant IS NOT NULL AND NOT event.last)
+        THEN RAISE EXCEPTION 'recordHold.noExchange'; END IF;
+      -- The same press again after the booking went on, or a holder that did not have it.
+      IF NOT event.last OR NOT EXISTS (SELECT FROM platform.record_holds u WHERE (u.tenant_id, u.environment_id, u.holder_id, u.relation_id)
+          = (t, e, holder, link) AND (u.held_entity, u.held_id) = (relation->>'targetEntityId', event.returned) AND u.let_go_at IS NULL
+        AND north_star_internal.record_hold_counts(u, storage, north_star_internal.record_hold_stopped(
+          platform.document_app(t, e, r), relation->>'targetEntityId'), by_booking)) THEN RETURN; END IF;
+      at_instant := event.instant; END IF;
+    IF what = 'took' THEN
+      SELECT u.unit, u.booking INTO held, by_booking FROM north_star_internal.record_unit_now(t, e, holder_type, holder, link,
+        relation->>'targetEntityId', held, true) u; END IF;
     IF what = 'opened' THEN
       -- Made, and opened by a move, in this very transaction; both name one record.
       SELECT value INTO STRICT spec FROM jsonb_array_elements(storage->'relations')
@@ -206,7 +253,7 @@ DECLARE
     INSERT INTO platform.record_holds (tenant_id, environment_id, company_id, holder_entity, holder_id, relation_id,
         held_entity, held_id, source, booking_id, taken_by, taken_at)
       VALUES (t, e, company, holder_type, holder, link, relation->>'targetEntityId', held,
-        CASE what WHEN 'took' THEN 'step' WHEN 'exchanged' THEN 'exchange' ELSE 'opened' END, by_booking, move,
+        CASE WHEN by_booking IS NOT NULL THEN 'exchange' WHEN what = 'took' THEN 'step' ELSE 'opened' END, by_booking, move,
         coalesce(at_instant, statement_timestamp())); END IF;
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'recordHold.unavailable'; END $$;
 REVOKE ALL ON FUNCTION platform.record_hold_write(uuid, text, text, uuid, text, text, uuid, uuid, timestamptz, uuid, text) FROM PUBLIC;
@@ -214,10 +261,12 @@ GRANT EXECUTE ON FUNCTION platform.record_hold_write(uuid, text, text, uuid, tex
 
 -- Who has the record now, over the links whose steps this release says matter (one that
 -- was opened about it needs no step); and of
--- one record that asks: whether it had one over `asking_link` before. The caller has
+-- one record that asks: whether it had one over `asking_link` before, and which record
+-- that link stands for `now` (`record_unit_now`). The caller has
 -- the held record's row locked where the answer decides a write.
 CREATE FUNCTION north_star_internal.record_holds_of(
-  r uuid, held_type text, held uuid, links text[], stopped text[], asking uuid, asking_link text)
+  r uuid, held_type text, held uuid, links text[], stopped text[], asking uuid, asking_link text,
+  asking_type text DEFAULT NULL, taking boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
@@ -233,9 +282,11 @@ DECLARE
         AND h.held_entity = held_type AND (h.source = 'opened' OR h.relation_id = ANY (links))
         AND north_star_internal.record_hold_counts(h, storage, stopped); END IF;
   RETURN jsonb_build_object('holders', holders, 'had', asking IS NOT NULL AND EXISTS (SELECT FROM platform.record_holds h
-    WHERE (h.tenant_id, h.environment_id, h.holder_id) = (t, e, asking) AND h.relation_id = asking_link)); END $$;
-REVOKE ALL ON FUNCTION north_star_internal.record_holds_of(uuid, text, uuid, text[], text[], uuid, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.record_holds_of(uuid, text, uuid, text[], text[], uuid, text) TO north_star_runtime;
+    WHERE (h.tenant_id, h.environment_id, h.holder_id) = (t, e, asking) AND h.relation_id = asking_link),
+    'now', CASE WHEN asking_type IS NOT NULL THEN
+      (SELECT u.unit FROM north_star_internal.record_unit_now(t, e, asking_type, asking, asking_link, held_type, held, taking) u) END); END $$;
+REVOKE ALL ON FUNCTION north_star_internal.record_holds_of(uuid, text, uuid, text[], text[], uuid, text, text, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.record_holds_of(uuid, text, uuid, text[], text[], uuid, text, text, boolean) TO north_star_runtime;
 
 -- The customer's answer on a link moves a record that may have another one. Told by the
 -- release the answer was given under, as the state writer tells it (`writeOwnMove`): a
@@ -251,13 +302,11 @@ DECLARE machine jsonb; ends boolean; BEGIN
   -- One of its steps goes into or out of a stage in which the other record cannot be booked.
   IF NOT EXISTS (SELECT FROM jsonb_array_elements(machine->'transitions') x,
       jsonb_array_elements(coalesce(x->'linkedSteps', '[]')) s, jsonb_array_elements(app->'operations') o,
-      jsonb_array_elements(app->'stateMachines') m, jsonb_array_elements(m->'transitions') y,
-      jsonb_array_elements(app->'operations') b, (VALUES ('resourceEntity', 'resourceBlocks'), ('memberEntity', 'memberBlocks')) k(booked, blocks)
+      jsonb_array_elements(app->'stateMachines') m, jsonb_array_elements(m->'transitions') y
     WHERE s->>'operationKind' = 'move' AND o->>'operationId' = s->>'operationId' AND m->>'lifecycle' = 'active'
-      AND y->>'transitionId' = o #>> '{effect,transition,targetId}' AND b->>'lifecycle' = 'active'
-      AND b #>> ARRAY['booking', k.booked] = m #>> '{entity,targetId}'
-      AND b #>> ARRAY['booking', k.blocks, 'fieldId'] = m #>> '{stateField,fieldId}'
-      AND (b #> ARRAY['booking', k.blocks, 'values']) ?| ARRAY[y #>> '{fromState,targetId}', y #>> '{toState,targetId}']) THEN RETURN; END IF;
+      AND y->>'transitionId' = o #>> '{effect,transition,targetId}'
+      AND north_star_internal.record_hold_stopped(app, m #>> '{entity,targetId}')
+        && ARRAY[y #>> '{fromState,targetId}', y #>> '{toState,targetId}']) THEN RETURN; END IF;
   SELECT coalesce(bool_or(x->>'meaning' = 'cancels'), false) INTO ends FROM jsonb_array_elements(machine->'transitions') x,
       jsonb_array_elements(app->'operations') o
     WHERE o->>'operationId' = operation AND x->>'transitionId' = o #>> '{effect,transition,targetId}';

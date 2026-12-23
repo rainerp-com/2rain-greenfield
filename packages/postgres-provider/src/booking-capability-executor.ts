@@ -58,6 +58,7 @@ import {
 } from './inventory-posting-service.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { reservedUnitRefusal } from './reserved-unit-refusal.js';
+import { exchangedLinks, writeExchange } from './record-holds.js';
 import { uuidV5, type LinkedStepState } from './linked-step-runner.js';
 import {
   withIdempotentTransaction,
@@ -468,6 +469,31 @@ type AppliedBooking = BookingDecision & {
 };
 
 type Booking = NonNullable<Execution['definition']['booking']>;
+/** Whose hold an exchange passes on, and to which record; else undefined. */
+function exchangedHold(
+  request: Execution,
+  command: Readonly<Record<string, ImmutableJsonValue>>,
+): Parameters<typeof writeExchange>[1] | undefined {
+  const { booking, operationId } = request.definition;
+  const { bookingId, replacementResourceId: unitId } = command;
+  if (
+    booking?.operation !== 'swap' ||
+    typeof bookingId !== 'string' ||
+    typeof unitId !== 'string'
+  )
+    return undefined;
+  return {
+    releaseId: request.view.release.releaseId,
+    links: exchangedLinks(
+      parsePinnedOperationCatalog(request.view.projections.operation.payload),
+      booking,
+    ),
+    holderId: (request.input as { readonly recordId: string }).recordId,
+    bookingId,
+    unitId,
+    operationId,
+  };
+}
 /** The stock operation a Hand over, Return or Exchange runs with, when its role
  * has one. */
 function movesStock(booking: Booking | undefined): string | undefined {
@@ -705,6 +731,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       channel: request.channel,
       policyVersion: request.policyVersion,
     };
+    // BOOKING-EDGES-1: the record that booked has the other one from now on.
+    const exchanged = exchangedHold(request, command);
     const result: AppliedBooking = unitStock
       ? await this.#moveUnitStock(
           request,
@@ -730,7 +758,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
                 bookingActor,
               ],
             );
-            return response.rows[0]!.result;
+            const applied = response.rows[0]!.result;
+            if (exchanged && !applied.refused)
+              await writeExchange(client, exchanged);
+            return applied;
           },
         );
     if (result.refused) return refused(result.refused);
@@ -1154,6 +1185,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
             actor,
             half('out') ?? refused(),
             half('back'),
+            exchangedHold(request, command),
           )
         : (await kernel.postUnitTransfer(context, actor, halves[0]!)).booking;
     };

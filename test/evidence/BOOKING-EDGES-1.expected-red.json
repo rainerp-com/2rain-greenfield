@@ -578,7 +578,7 @@
     },
     {
       "name": "be-hold-outside-the-move",
-      "file": "db/migrations/0238_record_holds.sql",
+      "file": "db/migrations/0257_record_holds.sql",
       "claim": "A hold is written inside the governed write of the move it is about, so what rolls the move back rolls it back: without the check a hold could be written on its own.",
       "original": "    OR coalesce(current_setting('north_star.creation_action', true), '') IN ('', 'sealed')\n",
       "replacement": "",
@@ -704,7 +704,7 @@
     },
     {
       "name": "be-stale-after-rollback",
-      "file": "db/migrations/0238_record_holds.sql",
+      "file": "db/migrations/0257_record_holds.sql",
       "claim": "A hire that ended while a rolled back design was live has nothing when the design comes back.",
       "original": "o.record_type = h.holder_entity AND o.writer_xid > h.seen_xid)",
       "replacement": "o.record_type = h.holder_entity AND o.writer_xid > h.seen_xid AND false)",
@@ -722,7 +722,7 @@
     },
     {
       "name": "be-freed-meanwhile-still-held",
-      "file": "db/migrations/0238_record_holds.sql",
+      "file": "db/migrations/0257_record_holds.sql",
       "claim": "A unit that stood free since is nobody’s: an old hold does not come back to life.",
       "original": "        AND o.to_state <> ALL (stopped));",
       "replacement": "        AND o.to_state <> ALL (stopped) AND false);",
@@ -758,7 +758,7 @@
     },
     {
       "name": "be-exchange-says-any-unit",
-      "file": "db/migrations/0238_record_holds.sql",
+      "file": "db/migrations/0257_record_holds.sql",
       "claim": "The hold writer takes a unit from its caller only as the last exchange of that booking says it: without the check any unit could be written as held.",
       "original": "        THEN RAISE EXCEPTION 'recordHold.noExchange'; END IF; END IF;",
       "replacement": "        THEN NULL; END IF; END IF;",
@@ -776,7 +776,7 @@
     },
     {
       "name": "be-any-record-is-opened",
-      "file": "db/migrations/0238_record_holds.sql",
+      "file": "db/migrations/0257_record_holds.sql",
       "claim": "Only a record that a move of this very transaction opened about the same unit gets its hold: without the check any record could be given a unit.",
       "original": "        THEN RAISE EXCEPTION 'recordHold.notOpened'; END IF; END IF;",
       "replacement": "        THEN NULL; END IF; END IF;",
@@ -794,7 +794,7 @@
     },
     {
       "name": "be-customer-answer-not-told",
-      "file": "db/migrations/0238_record_holds.sql",
+      "file": "db/migrations/0257_record_holds.sql",
       "claim": "The customer's answer tells what the record has: without the line a unit in repair is nobody's after its customer answered, and a press by hand makes it bookable.",
       "original": "  PERFORM north_star_internal.record_hold_answered(t,e,platform.document_app(t,e,g.release_id),storage,g.entity_id,g.record_id,operation);\n",
       "replacement": "",
@@ -812,7 +812,7 @@
     },
     {
       "name": "be-customer-cancel-keeps",
-      "file": "db/migrations/0238_record_holds.sql",
+      "file": "db/migrations/0257_record_holds.sql",
       "claim": "An answer that cancels the record lets go of what it has.",
       "original": "holder_type, holder, operation, ends); END $$;",
       "replacement": "holder_type, holder, operation, false); END $$;",
@@ -830,7 +830,7 @@
     },
     {
       "name": "be-mover-does-not-tell",
-      "file": "db/migrations/0238_record_holds.sql",
+      "file": "db/migrations/0257_record_holds.sql",
       "claim": "A door that moves a record without telling what it has does not pass the census of record movers.",
       "original": "  PERFORM north_star_internal.record_hold_answered(t,e,platform.document_app(t,e,g.release_id),storage,g.entity_id,g.record_id,operation);\n",
       "replacement": "",
@@ -915,6 +915,60 @@
           "file": "test/unit/booking-edges.test.ts",
           "name": "the assistant and the form draft the same two changes from the listed choices",
           "expected": "a finished record is proposed to keep its unit"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-hold-stays",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "claim": "An exchange passes the hold on in its own transaction: without it the unit that came back is still the hire's and nobody can make it bookable.",
+      "original": "            if (exchanged && !applied.refused)\n              await writeExchange(client, exchanged);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange.test.ts"],
+        "namePattern": "an exchanged loader .*\\(no stock\\)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange.test.ts",
+          "name": "an exchanged loader passes the hold on, and the hire acts on the one it has (no stock)",
+          "expected": "the hire still has the loader that came back"
+        }
+      ]
+    },
+    {
+      "name": "be-exchange-with-stock-untold",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "claim": "The same where the exchange also moves stock: that route calls the booking engine itself.",
+      "original": "      if (exchanged) await writeExchange(client, exchanged);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange.test.ts"],
+        "namePattern": "an exchanged loader .*\\(stock moves too\\)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange.test.ts",
+          "name": "an exchanged loader passes the hold on, and the hire acts on the one it has (stock moves too)",
+          "expected": "the hire still has the loader that came back"
+        }
+      ]
+    },
+    {
+      "name": "be-step-moves-the-signed-unit",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "claim": "After an exchange a record's own action moves the unit it has now, never the one its link was signed with, which may be out with somebody else.",
+      "original": "  if (!target) return linkedId;",
+      "replacement": "  if (!target || linkedId) return linkedId;",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange.test.ts"],
+        "namePattern": "an exchanged loader .*\\(no stock\\)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange.test.ts",
+          "name": "an exchanged loader passes the hold on, and the hire acts on the one it has (no stock)",
+          "expected": "the hire moved the loader it was first given"
         }
       ]
     }

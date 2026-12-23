@@ -266,6 +266,8 @@ export const reachabilityProducers = [
     'test/unit/daily-work.test.ts',
     'test/unit/unit-exchange-customize.test.ts',
     'test/unit/unit-exchange-page.test.ts',
+    'test/unit/booking-edges-order.test.ts',
+    'test/unit/record-hold-model.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -377,6 +379,7 @@ export const reachabilityProducers = [
     'test/unit/bill-at-cap-late.test.ts',
     'test/unit/rate-other-form.test.ts',
     'test/unit/bill-at-cap-over.test.ts',
+    'test/unit/booking-edges.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

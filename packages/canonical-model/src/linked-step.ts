@@ -37,7 +37,7 @@ export const LINKED_STEP_RETURN_OPERATION_READER = 108;
  * runtime would let the other record be booked again too early. Operation
  * family; next above the base's top, renumbered at merge.
  */
-export const LINKED_STEP_KEEPS_OPERATION_READER = 148;
+export const LINKED_STEP_KEEPS_OPERATION_READER = 178;
 
 /** The one refusal code family a step raises (`linkedStep.<reason>`). */
 export const LINKED_STEP_REFUSALS = [
@@ -114,7 +114,7 @@ export const CompiledLinkedStep = z.strictObject({
   whenLinkEmpty: z.literal('stop'),
   /** LINKED-STEP-MOVE: present only on a move step (rung 109). */
   operationKind: z.literal('move').optional(),
-  /** BOOKING-EDGES-1: the owner's word (rung 148). */
+  /** BOOKING-EDGES-1: the owner's word (rung 178). */
   keeps: z.literal(true).optional(),
 });
 export type CompiledLinkedStep = z.infer<typeof CompiledLinkedStep>;

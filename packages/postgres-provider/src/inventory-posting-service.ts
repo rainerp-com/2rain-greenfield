@@ -47,6 +47,7 @@ import {
 } from '../../runtime/src/operation-fault.js';
 import { runWriteCheck, setTrustedIdentity } from './request-context.js';
 import { recordCreations } from './record-creation-occurrences.js';
+import { writeExchange } from './record-holds.js';
 import {
   applyLineStockHoldRelief,
   lineStockHoldIdentityKey,
@@ -1278,6 +1279,8 @@ export class PostgresInventoryPostingService {
     actor: TrustedActorEnvelope,
     out: UnitTransferRequest,
     back: UnitTransferRequest | null,
+    /** BOOKING-EDGES-1: the hold that goes over to the other unit. */
+    exchanged?: Parameters<typeof writeExchange>[1],
   ): Promise<CustodyBookingResult> {
     const halves = back ? [out, back] : [out];
     if (
@@ -1322,8 +1325,10 @@ export class PostgresInventoryPostingService {
             correlationId: posted.trust.correlationId,
           },
         });
+      // After both transfers: who has the units, written with them or not at all.
+      if (exchanged) await writeExchange(client, exchanged);
       // Each half has asked what work with nobody present must answer, and
-      // nothing is written after the second. The deferred checks
+      // nothing is posted after the second. The deferred checks
       // (booking_stock_paired, 0255) speak here.
       committing = true;
       await client.query('COMMIT');

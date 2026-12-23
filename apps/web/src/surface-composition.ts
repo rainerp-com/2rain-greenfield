@@ -159,7 +159,7 @@ import {
   takeQuantityProblems,
 } from './take-quantities.js';
 import {
-  notFree,
+  notFree as numbersNotFree,
   readNumbers,
   CHOSEN,
   moreNumbers,
@@ -5393,7 +5393,7 @@ async function submitTaskStage(
             ? 'Choose one number here.'
             : onHand === 'withheld'
               ? NUMBERS_WITHHELD
-              : onHand && notFree(read.entries, onHand);
+              : onHand && numbersNotFree(read.entries, onHand);
       if (problem) fieldErrors.set(input.inputId, problem);
       else if ('entries' in read)
         collected[input.inputId] = read.entries[0]?.number ?? '';
@@ -5482,7 +5482,7 @@ async function submitTaskStage(
               ? read.problem
               : onHand === 'withheld'
                 ? NUMBERS_WITHHELD
-                : onHand && notFree(read.entries, onHand);
+                : onHand && numbersNotFree(read.entries, onHand);
           if (problem)
             rowErrors.set(rowField(numbersInput.inputId, rowId), problem);
           else if ('entries' in read) entries = read.entries;

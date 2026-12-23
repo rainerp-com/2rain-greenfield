@@ -30,6 +30,7 @@ import { linkedMoveBypassesRule } from './posting-rule-step.js';
 import {
   holdLinks,
   readHolds,
+  unitNow,
   RECORD_STILL_HELD,
   stepOf,
   writeHold,
@@ -469,6 +470,35 @@ export function moveStepOn(
   }
 }
 
+/** The record this step moves: the one A's link names, or, once A's booking
+ * exchanged that one, the one A has now (`unitNow`). */
+async function moveTargetNow(
+  client: PoolClient,
+  view: LinkedStepPreviewRequest['view'],
+  source: RegisteredTransitionOperationDefinition,
+  step: CompiledLinkedStep,
+  target: LinkedMoveTarget | undefined,
+  sourceId: string,
+  linkedId: string,
+): Promise<string> {
+  if (!target) return linkedId;
+  const { does } = stepOf(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    source,
+    step.relationId,
+    target.definition.effect,
+  );
+  return unitNow(
+    client,
+    view.release.releaseId,
+    { entityId: source.effect.entity.targetId, recordId: sourceId },
+    step.relationId,
+    step.targetEntityId,
+    linkedId,
+    does === 'keeps',
+  );
+}
+
 /** `moveStepOn` for B as it was read, with who holds it; as the runtime login. */
 async function moveStepOutcome(
   client: PoolClient,
@@ -599,6 +629,16 @@ export async function previewLinkedSteps(
     if (!a || a.company !== request.company)
       throw new LinkedStepRefusalError('unavailable', step.stepId);
     revision = a.revision;
+    if (a.target && step.operationKind === 'move')
+      a.target = await moveTargetNow(
+        client,
+        request.view,
+        definition,
+        step,
+        request.linkedMoveTargets?.find((t) => t.stepId === step.stepId),
+        request.recordId,
+        a.target,
+      );
     const base = {
       stepId: step.stepId,
       operationId: step.operationId,
@@ -985,6 +1025,15 @@ export async function runLinkedMove(
   );
   if (!a) throw refuse('unavailable');
   if (!a.target) throw refuse('linkEmpty');
+  a.target = await moveTargetNow(
+    client,
+    request.view,
+    definition,
+    step,
+    target,
+    recordId,
+    a.target,
+  );
   // Found by the link, checked, never used as a source.
   if (a.target !== reviewed.targetRecordId) throw refuse('stale');
   // Amendment 7: an already-moved B is held FOR SHARE until A commits. A step
