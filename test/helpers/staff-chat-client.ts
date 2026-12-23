@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { request } from 'node:https';
 import {
   scriptedModel,
@@ -7,7 +8,10 @@ import {
 } from '../../packages/operations-agent/src/index.js';
 import { limitedModel } from '../../apps/api/src/staff-assistant.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
-import { assistantSpending } from '../../packages/postgres-provider/src/assistant-spending.js';
+import {
+  assistantSpending,
+  setAssistantChatOpening,
+} from '../../packages/postgres-provider/src/assistant-spending.js';
 import type { Pool } from 'pg';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 
@@ -22,13 +26,39 @@ export const PLAIN_PRICES = Object.freeze({
 });
 
 /** What an installer sets, in millionths, below the command's whole cents. */
-export async function setLimit(f: BrowserStaffFixture, micros: number) {
+export async function setLimit(
+  f: Pick<BrowserStaffFixture, 'pool' | 'realm'>,
+  micros: number,
+) {
   await f.pool.query(
     `INSERT INTO platform.assistant_spending_limits
        SELECT $1, $2, coalesce(max(revision), 0) + 1, $3, 'a test limit'
          FROM platform.assistant_spending_limits WHERE (tenant_id, environment_id) = ($1, $2)`,
     [f.realm.tenantId, f.realm.environmentId, micros],
   );
+}
+
+/** The chat's own opening, as the installer's command writes it. */
+export async function setChat(
+  f: Pick<BrowserStaffFixture, 'pool' | 'realm'>,
+  opened: boolean,
+) {
+  await setAssistantChatOpening(f.pool, f.realm, {
+    ruling: 'a test ruling',
+    ...(opened && {
+      agreed: { on: '2026-12-01', byRole: 'managing director' },
+    }),
+  });
+}
+
+/** Another company of the same database, as far as the assistant knows it. */
+export async function anotherEnvironment(f: BrowserStaffFixture, slug: string) {
+  const environmentId = randomUUID();
+  await f.pool.query(
+    'INSERT INTO platform.environments (tenant_id, id, slug) VALUES ($1,$2,$3)',
+    [f.realm.tenantId, environmentId, slug],
+  );
+  return { pool: f.pool, realm: { ...f.realm, environmentId } };
 }
 
 export const spent = async (f: BrowserStaffFixture) =>
@@ -40,7 +70,8 @@ export const spent = async (f: BrowserStaffFixture) =>
       settled: number | null;
     }>(
       `SELECT purpose, principal_id, reserved_micros::int AS reserved, settled_micros::int AS settled
-         FROM platform.assistant_spending_calls ORDER BY started_at`,
+         FROM platform.assistant_spending_calls WHERE environment_id=$1 ORDER BY started_at`,
+      [f.realm.environmentId],
     )
   ).rows;
 
@@ -115,6 +146,7 @@ export function chatClient(f: BrowserStaffFixture, handle: string) {
             hostname: options.address ?? '127.0.0.1',
             port: erp.port,
             servername: erp.hostname,
+            agent: false,
             ca: f.ca,
             path: options.path ?? '/?assistant=' + action,
             method: 'POST',
@@ -176,6 +208,7 @@ export function chatClient(f: BrowserStaffFixture, handle: string) {
             hostname: address,
             port: erp.port,
             servername: erp.hostname,
+            agent: false,
             ca: f.ca,
             path,
             headers: {

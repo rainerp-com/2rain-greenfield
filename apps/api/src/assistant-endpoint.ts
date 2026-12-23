@@ -103,6 +103,8 @@ export interface AssistantEndpointOptions {
   readonly signedIn?: {
     /** Which sign-in a request carries; null when it carries none. */
     readonly signIn: (cookie: string | undefined) => string | null;
+    /** Whether this person may use the chat at all; else it is not there. */
+    readonly allowed: (cookie: string) => Promise<boolean>;
     /** Whether that sign-in still holds. */
     readonly live: (cookie: string) => Promise<boolean>;
   };
@@ -236,6 +238,8 @@ export interface AssistantEndpoint {
   ): Promise<boolean>;
   /** SIGNIN-KEY-1: ends every conversation whose sign-in is over. */
   dropSignedOut(): Promise<void>;
+  /** The person signed out: this sign-in's go now; `everywhere`, all theirs. */
+  signedOut(signIn: string, everywhere: boolean): void;
   /** Stops every run (server shutdown). */
   close(): void;
 }
@@ -366,6 +370,15 @@ export function createAssistantEndpoint(
     return conversation;
   };
 
+  const end = (of: (conversation: Conversation) => boolean) => {
+    for (const [id, conversation] of conversations)
+      if (of(conversation)) {
+        conversation.running?.abort();
+        conversation.pending?.decide(false);
+        drop(id);
+      }
+  };
+
   return {
     async dropSignedOut() {
       const { signedIn } = options;
@@ -374,13 +387,16 @@ export function createAssistantEndpoint(
       for (const c of conversations.values()) held.set(c.signIn, c.cookie);
       for (const [signIn, cookie] of held) {
         if (signIn !== null && (await signedIn.live(cookie))) continue;
-        for (const [id, c] of conversations)
-          if (c.signIn === signIn) {
-            c.running?.abort();
-            c.pending?.decide(false);
-            drop(id);
-          }
+        end((c) => c.signIn === signIn);
       }
+    },
+    signedOut(signIn, everywhere) {
+      const people = new Set(
+        [...conversations.values()]
+          .filter((c) => everywhere && c.signIn === signIn)
+          .map((c) => c.principalId),
+      );
+      end((c) => c.signIn === signIn || people.has(c.principalId));
     },
     close() {
       for (const conversation of conversations.values()) {
@@ -421,12 +437,16 @@ export function createAssistantEndpoint(
           (options.signedIn?.signIn(request.headers.cookie) ?? null)
           ? named
           : undefined;
-      // SIGNIN-KEY-1: no AI employee works, or is set up, in a signed-in chat.
+      // SIGNIN-KEY-1: no AI employee works, or is set up, in a signed-in chat,
+      // and for a person it is not for there is none.
       if (
         options.signedIn &&
         (action === 'employee-admin' ||
           action === 'employees' ||
-          (body.employee !== undefined && body.employee !== ''))
+          (body.employee !== undefined && body.employee !== '') ||
+          !(await options.signedIn.allowed(
+            String(request.headers.cookie ?? ''),
+          )))
       ) {
         response.statusCode = 404;
         response.end();
@@ -820,8 +840,12 @@ export function createAssistantEndpoint(
         await conversation.session.verifyPending().catch(() => []);
         emit({
           type: 'error',
-          message:
-            error instanceof Error ? error.message : 'the assistant failed',
+          // SIGNIN-KEY-1: a signed-in person reads no internal message.
+          message: options.signedIn
+            ? 'The assistant could not finish this. Look at the record before you ask again.'
+            : error instanceof Error
+              ? error.message
+              : 'the assistant failed',
           ...(await didSince(conversation, before)),
         });
       } finally {

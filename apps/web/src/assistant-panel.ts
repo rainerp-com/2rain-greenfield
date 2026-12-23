@@ -26,6 +26,8 @@ export interface AssistantMount {
   ): Promise<boolean>;
   /** SIGNIN-KEY-1: what the panel says before anybody types. */
   readonly notice?: string;
+  /** SIGNIN-KEY-1: whether this page's person gets the panel; absent, yes. */
+  readonly offered?: (cookie: string | undefined) => Promise<boolean>;
 }
 
 /**

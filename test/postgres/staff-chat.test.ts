@@ -1,13 +1,15 @@
-// postgres-suite: postgres-166 (estimate 150 s)
+// postgres-suite: postgres-302 (estimate 150 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
+  anotherEnvironment,
   answerOf,
   chatClient,
   scriptedChat,
+  setChat,
   setLimit,
   spent,
 } from '../helpers/staff-chat-client.js';
@@ -117,17 +119,48 @@ test('the signed-in chat: only what the person may read, a press before every ch
         'a refused request reached the model',
       );
 
-      // 2. No limit: nothing is sent, and the answer says so.
+      // 2. Three things open it: the setting (on here), the installer's opening
+      // with the company's agreement, and a limit. Another company's opening
+      // is its own.
       script.say(() => ({ text: 'never' }));
-      const closed = await mine.ask('Hello', page).done;
-      assert.match(
-        answerOf(closed.events).text,
-        /no monthly spending limit is set, so nothing was sent/u,
+      const refused = async (words: RegExp) => {
+        const answer = answerOf((await mine.ask('Hello', page).done).events);
+        assert.match(answer.text, words);
+        assert.equal(script.calls.length, 0, 'the closed chat was called');
+      };
+      const panel = async (handle: string) =>
+        (await transport(f, handle)('/' + page)).html.includes(
+          'data-assistant-panel',
+        );
+      await setLimit(f, 1_000_000_000);
+      await setChat(await anotherEnvironment(f, 'other'), true);
+      await refused(/The chat is not open for this company/u);
+      assert.equal(await panel(owner), false, 'a closed chat was offered');
+      await setChat(f, true);
+      await setLimit(f, 0);
+      await refused(/no monthly spending limit is set, so nothing was sent/u);
+      assert.equal(await panel(owner), true, 'the open chat is not offered');
+
+      // It is for people who may change the application; for anybody else
+      // there is no chat, though the company opened it.
+      const second = await anotherApprover(f.pool, f.realm, 'Someone else');
+      const other = await sessionFor(f, second);
+      const theirs = chatClient(f, other);
+      assert.equal(
+        await panel(other),
+        false,
+        'a person without the right sees the chat',
       );
       assert.equal(
-        script.calls.length,
-        0,
-        'the model was called without a limit',
+        (await theirs.send('ask', hello).done).status,
+        404,
+        'a person without the right to customize was let in',
+      );
+      await f.pool.query(
+        `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+         SELECT m.tenant_id,m.environment_id,m.role_id,'northstar.runtime:permission.customize_author','northstar.runtime:customization.application'
+           FROM platform.current_policy_memberships m WHERE m.principal_id=$1`,
+        [second],
       );
 
       // 3. A change that could be undone still waits for a press; a No and a
@@ -156,8 +189,6 @@ test('the signed-in chat: only what the person may read, a press before every ch
         ).status,
         409,
       );
-      const second = await anotherApprover(f.pool, f.realm, 'Someone else');
-      const theirs = chatClient(f, await sessionFor(f, second));
       assert.equal(
         (await theirs.send('decide', { ...press, approve: true }).done).status,
         409,
@@ -209,7 +240,11 @@ test('the signed-in chat: only what the person may read, a press before every ch
         ['employee-admin', { op: 'create', name: 'Robot' }],
         ['ask', { ...hello, employee: randomUUID() }],
       ] as const)
-        assert.equal((await mine.send(action, body).done).status, 404, action);
+        assert.equal(
+          (await mine.send(action, body).done).status,
+          404,
+          'an AI employee was let in: ' + action,
+        );
 
       // 6. The right to read locations ends: the model asks, and is told no.
       const locations = (revoked: boolean) =>
@@ -233,14 +268,29 @@ test('the signed-in chat: only what the person may read, a press before every ch
       assert.ok((await locations(true)).rowCount! > 0);
       const denied = script.calls.length;
       script.say(look, () => ({ text: 'Told.' }));
-      const other = await mine.ask('Which location is this?', '').done;
-      assert.equal(answerOf(other.events).text, 'Told.');
+      const blind = await mine.ask('Which location is this?', '').done;
+      assert.equal(answerOf(blind.events).text, 'Told.');
       assert.equal(script.calls.length - denied, 2);
       assert.ok(
         !JSON.stringify(script.calls.slice(denied)).includes('Assistant yard'),
         'a record this person may not read was sent',
       );
       await locations(false);
+
+      // Closed again by the installer: no further call.
+      await setChat(f, false);
+      const until = script.calls.length;
+      script.say(() => ({ text: 'never' }));
+      assert.match(
+        answerOf((await mine.ask('Hello', page).done).events).text,
+        /The chat is not open for this company/u,
+      );
+      assert.equal(
+        script.calls.length,
+        until,
+        'the chat went on after closing',
+      );
+      await setChat(f, true);
 
       // 7. The same person signed in elsewhere does not reach this chat, and
       // it is gone when its own sign-in ends.

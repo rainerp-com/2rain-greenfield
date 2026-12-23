@@ -1,4 +1,4 @@
-// postgres-suite: postgres-166 (estimate 150 s)
+// postgres-suite: postgres-303 (estimate 200 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -16,19 +16,27 @@ import {
   assistantSpending,
   AssistantSpendingStop,
 } from '../../packages/postgres-provider/src/assistant-spending.js';
-import { ASSISTANT_HELPED_SENTENCE } from '../../packages/postgres-provider/src/customization-service.js';
+import { ASSISTANT_HELPED_SENTENCE } from '../../packages/postgres-provider/src/release-diff-binding.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import {
   asSelection,
   selectionModel,
   type TypedDocument,
 } from '../helpers/new-record-proposal.js';
+import { anotherApprover } from '../helpers/staff-other-approver.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { previewPaths } from '../helpers/staff-builder-preview.js';
-import { PLAIN_PRICES, setLimit, spent } from '../helpers/staff-chat-client.js';
+import {
+  anotherEnvironment,
+  PLAIN_PRICES,
+  setChat,
+  setLimit,
+  spent,
+} from '../helpers/staff-chat-client.js';
 import {
   field,
   ownerSession,
+  sessionFor,
   transport,
 } from '../helpers/staff-preview-client.js';
 
@@ -66,20 +74,22 @@ test('every call to the AI provider is counted against the company limit first, 
       })).enter({});
       let calls = 0;
       let answer: () => Promise<void> = () => Promise.resolve();
-      const counted = limitedModel(
-        {
-          modelId: 'made-up',
-          async next(turn) {
-            calls += 1;
-            assert.equal(turn.maxOutputTokens, LONGEST);
-            await answer();
-            return { text: 'ok', toolCalls: [], stop: 'end', usage };
-          },
-        } satisfies ModelAdapter,
-        PLAIN_PRICES,
-        LONGEST,
-        assistantSpending(runtime),
-      )(actor, 'chat');
+      const countedFor = (person: typeof actor) =>
+        limitedModel(
+          {
+            modelId: 'made-up',
+            async next(turn) {
+              calls += 1;
+              assert.equal(turn.maxOutputTokens, LONGEST);
+              await answer();
+              return { text: 'ok', toolCalls: [], stop: 'end', usage };
+            },
+          } satisfies ModelAdapter,
+          PLAIN_PRICES,
+          LONGEST,
+          assistantSpending(runtime),
+        )(person, 'newRecord');
+      const counted = countedFor(actor);
       const stopped = (reason: string) => (error: unknown) =>
         error instanceof AssistantSpendingStop && error.reason === reason;
 
@@ -97,7 +107,7 @@ test('every call to the AI provider is counted against the company limit first, 
       );
       const visit = transport(f, handle);
       const { builder } = previewPaths(f);
-      const base = field((await visit(builder)).html, 'previewBase');
+      let base = field((await visit(builder)).html, 'previewBase');
       const ask = () =>
         visit(
           builder,
@@ -121,7 +131,11 @@ test('every call to the AI provider is counted against the company limit first, 
         'DELETE FROM platform.assistant_spending_calls',
       ])
         for (const login of [runtime, f.review.approvals, f.review.verifier])
-          await assert.rejects(login.query(sql), /permission denied/u, sql);
+          await assert.rejects(
+            login.query(sql),
+            /permission denied/u,
+            'a service reached what only the installer may: ' + sql,
+          );
       for (const login of [f.review.approvals, f.review.verifier])
         await assert.rejects(
           login.query(
@@ -131,8 +145,23 @@ test('every call to the AI provider is counted against the company limit first, 
           /permission denied/u,
         );
 
-      // 3. The installer's command, in dollars, opens it; another company
-      // of the same database stays closed.
+      // Another company of the same database: its limit opens nothing here,
+      // and what it spent (below) is not counted here.
+      const elsewhere = await anotherEnvironment(f, 'other');
+      await setLimit(elsewhere, 1_000_000_000);
+      await setChat(elsewhere, true);
+      await f.pool.query(
+        `INSERT INTO platform.assistant_spending_calls (tenant_id, environment_id, month, principal_id, purpose, model_id, reserved_micros, started_at)
+         VALUES ($1,$2,date_trunc('month', now() AT TIME ZONE 'UTC')::date,$3,'chat','m',900000000,now())`,
+        [tenantId, elsewhere.realm.environmentId, randomUUID()],
+      );
+      await assert.rejects(
+        counted.next(REQUEST),
+        stopped('noLimit'),
+        "another company's limit opened this one",
+      );
+
+      // 3. The installer's command, in dollars, opens it.
       const url = f.review.databaseUrl('postgres');
       assert.equal(
         await setStaffAssistantLimit(url, f.realm, '50', 'the ruling'),
@@ -140,7 +169,8 @@ test('every call to the AI provider is counted against the company limit first, 
       );
       const [limit] = (
         await f.pool.query(
-          'SELECT environment_id, monthly_limit_micros::int AS micros, ruling FROM platform.assistant_spending_limits',
+          'SELECT environment_id, monthly_limit_micros::int AS micros, ruling FROM platform.assistant_spending_limits WHERE environment_id=$1',
+          [environmentId],
         )
       ).rows as unknown[];
       assert.deepEqual(limit, {
@@ -160,21 +190,35 @@ test('every call to the AI provider is counted against the company limit first, 
       await gate.query(
         'LOCK TABLE platform.assistant_spending_calls IN SHARE MODE',
       );
+      // Two people: one sign-in's calls already wait for each other.
+      const colleague = await sessionFor(
+        f,
+        await anotherApprover(f.pool, f.realm, 'Colleague'),
+      );
+      const second = await staffRequestEntry(runtime, () => ({
+        tenantId,
+        environmentId,
+        digest: digest(colleague),
+        foreground: false,
+      })).enter({});
       const settled = Promise.allSettled([
         counted.next(REQUEST),
-        counted.next(REQUEST),
+        countedFor(second).next(REQUEST),
       ]);
-      const deadline = Date.now() + 10_000;
-      for (;;) {
-        const { rows } = await f.pool.query(
-          "SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%assistant_spending_reserve%' AND pid<>pg_backend_pid()",
-        );
-        if (rows.length === 2) break;
-        assert.ok(Date.now() < deadline, 'the two calls did not meet');
-        await new Promise((resolve) => setTimeout(resolve, 20));
+      try {
+        const deadline = Date.now() + 10_000;
+        for (;;) {
+          const { rowCount } = await f.pool.query(
+            "SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%assistant_spending_reserve%' AND pid<>pg_backend_pid()",
+          );
+          if (rowCount === 2) break;
+          assert.ok(Date.now() < deadline, 'the two calls did not meet');
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      } finally {
+        await gate.query('COMMIT');
+        gate.release();
       }
-      await gate.query('COMMIT');
-      gate.release();
       const outcomes = await settled;
       assert.equal(
         outcomes.filter((o) => o.status === 'fulfilled').length,
@@ -292,11 +336,11 @@ test('every call to the AI provider is counted against the company limit first, 
         // The fixture's worker step may have run with the press already.
         await f.review!.prepareRequested();
         const { rows } = await f.pool.query<{
-          patch: string;
+          preparation: string;
           helped: boolean | null;
           diff: string;
         }>(
-          `SELECT k.patch_id AS patch, k.assistant_helped AS helped, p.reviewed_diff AS diff
+          `SELECT p.preparation_id AS preparation, k.assistant_helped AS helped, p.reviewed_diff AS diff
              FROM platform.customization_patches k JOIN platform.release_activation_preparations p
                ON p.staff_review_patch_id=k.patch_id WHERE k.payload::text LIKE '%' || encode($1::bytea, 'hex') || '%'`,
           [Buffer.from(record.document.linesLabel)],
@@ -304,6 +348,7 @@ test('every call to the AI provider is counted against the company limit first, 
         assert.ok(rows[0], 'the worker prepared no review');
         return rows[0];
       };
+      base = field((await visit(builder)).html, 'previewBase');
       const proposed = await ask();
       assert.equal(proposed.status, 200, proposed.html.slice(0, 500));
       assert.equal(told, 1);
@@ -318,9 +363,20 @@ test('every call to the AI provider is counted against the company limit first, 
         helped.diff.startsWith(ASSISTANT_HELPED_SENTENCE),
         'the reviewer is not told',
       );
-      // One review that adds storage at a time: this one makes room.
-      await f.review.drafting.withdrawStaffReview(helped.patch, actor);
-      await f.review.prepareRequested();
+      // 9. Another person signs that text, the verifier builds it again from
+      // the stored mark, and the change goes live.
+      const signed = await f.review.approve(
+        helped.preparation as never,
+        actor.principalId,
+      );
+      assert.notEqual(signed.approver, actor.principalId);
+      const live = await f.review.activations();
+      assert.deepEqual(
+        live.map((one) => one.status),
+        ['SWAPPED_VERIFIED'],
+        JSON.stringify(live),
+      );
+      base = field((await visit(builder)).html, 'previewBase');
       answers = visits('Typed visits');
       const typed = await save(answers, false);
       assert.equal(typed.helped, null);

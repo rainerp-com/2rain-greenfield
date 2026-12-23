@@ -2085,7 +2085,9 @@ async function handleRequest(
         : page;
     writeHtml(
       response,
-      assistant
+      assistant &&
+        (!assistant.offered ||
+          (await assistant.offered(request.headers.cookie)))
         ? withAssistantPanel(
             toured,
             workflowApprovals && WORKFLOW_APPROVALS_HREF,

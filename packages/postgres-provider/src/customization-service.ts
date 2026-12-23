@@ -202,6 +202,7 @@ import {
   readableLineReferences,
   readableRefundReferences,
 } from './staff-field-preview.js';
+import { withAssistantNote } from './release-diff-binding.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -4816,7 +4817,7 @@ export class PostgresCustomizationService {
       // The reviewers' text, bound exactly as an approval binds it.
       const binding = withAssistantNote(
         withStoredSharingReport(releaseDiffBinding(parent, candidate), stored),
-        record,
+        record.assistantHelped === true,
       );
       const rows: Record<string, Readonly<Record<string, unknown>>> = {};
       const collect: PreparationRowWriter = async (row, values) => {
@@ -7620,24 +7621,6 @@ export function withStoredSharingReport<
         ...withReuseReport(binding.renderedText, patch.reuseReport),
       }
     : binding;
-}
-
-/** SIGNIN-KEY-1 (A0): what the reviewers' text says of such a change. */
-export const ASSISTANT_HELPED_SENTENCE =
-  'The assistant helped to write this change: it filled in the form, and the author checked and saved it.';
-
-function withAssistantNote<
-  B extends { readonly renderedText: string; readonly renderedDigest: string },
->(binding: B, record: Pick<PatchRecord, 'assistantHelped'>): B {
-  if (!record.assistantHelped) return binding;
-  const renderedText = [ASSISTANT_HELPED_SENTENCE, binding.renderedText].join(
-    '\n\n',
-  );
-  return {
-    ...binding,
-    renderedText,
-    renderedDigest: renderedDiffDigest(renderedText),
-  };
 }
 
 function withReuseReport(diff: string, report?: readonly ReuseReport[]) {

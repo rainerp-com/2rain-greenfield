@@ -8,7 +8,10 @@ import {
   type ContentAddressedArtifact,
   type ReleaseManifestEnvelope,
 } from '@north-star/compiler';
-import { renderCompiledDiff } from '@north-star/customization';
+import {
+  renderCompiledDiff,
+  renderedDiffDigest,
+} from '@north-star/customization';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { PoolClient } from 'pg';
@@ -43,6 +46,29 @@ export function releaseDiffBinding(
     renderedText: rendered.text,
     transitionPlanDigest: diff.transitionPlanDigest,
   });
+}
+
+/** SIGNIN-KEY-1 (A0): what the reviewers' text says of such a change. */
+export const ASSISTANT_HELPED_SENTENCE =
+  'The assistant helped to write this change: it filled in the form, and the author checked and saved it.';
+
+/**
+ * The text a review is prepared with and the text its signature is checked
+ * against: both are built through this one function, each from the mark stored
+ * with the change, so a marked change can also go live.
+ */
+export function withAssistantNote<
+  B extends { readonly renderedText: string; readonly renderedDigest: string },
+>(binding: B, helped: boolean): B {
+  if (!helped) return binding;
+  const renderedText = [ASSISTANT_HELPED_SENTENCE, binding.renderedText].join(
+    '\n\n',
+  );
+  return {
+    ...binding,
+    renderedText,
+    renderedDigest: renderedDiffDigest(renderedText),
+  };
 }
 
 export async function loadPersistedDiffRelease(

@@ -2,6 +2,7 @@ import type pg from 'pg';
 import type { BusinessCalendar } from '@north-star/operations-agent';
 import { assistantCompany } from '@north-star/web/app-server';
 import { firstPartyImmediateEdits } from '../../../packages/domain/src/app/immediate-edits.js';
+import { assistantChatStanding } from '../../../packages/postgres-provider/src/assistant-spending.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withTrustedRequestRead } from '../../../packages/postgres-provider/src/request-context.js';
 import { AuthenticationRequiredError } from '../../../packages/runtime/src/request-context.js';
@@ -23,8 +24,9 @@ const NOTICE =
  * demo's endpoint with what the demo may do and a company may not taken away:
  * every change waits for the person's press, there are no AI employees and no
  * handoff that drafts an application change, the calendar is the company's
- * own, every model call is counted against the company's limit as the person
- * who asked, and a conversation belongs to one sign-in and ends with it.
+ * own, it exists only for people who may change the application, the company's
+ * written agreement is asked for in the database at every model call, which is
+ * counted against the company's limit as the person who asked, and a conversation belongs to one sign-in and ends with it.
  */
 export function staffChat(
   realm: StaffRealm,
@@ -43,6 +45,10 @@ export function staffChat(
     const handle = cookieValue(cookie, sessionCookie);
     return handle ? digest(handle).toString('hex') : null;
   };
+  const standing = (cookie: string) =>
+    as(cookie, (view) =>
+      assistantChatStanding(pool, trustedContextForRequestRuntimeView(view)),
+    );
   const endpoint = createAssistantEndpoint({
     immediateEdits: firstPartyImmediateEdits(),
     runtime,
@@ -84,6 +90,7 @@ export function staffChat(
     authorities: () => [new URL(realm.erpOrigin).host.toLowerCase()],
     signedIn: {
       signIn,
+      allowed: async (cookie) => (await standing(cookie)) !== 'notHeld',
       live: (cookie) =>
         as(cookie, () => Promise.resolve(true)).catch(
           // Only a sign-in that is over ends its chat, not a busy database.
@@ -96,9 +103,16 @@ export function staffChat(
   }, SIGN_IN_CHECK_MILLISECONDS);
   checking.unref();
   return {
-    mount: { handle: endpoint.handle, notice: NOTICE },
+    mount: {
+      handle: endpoint.handle,
+      notice: NOTICE,
+      /** The panel is drawn only where the chat is open, for whom it is. */
+      offered: async (cookie: string | undefined) =>
+        (await standing(cookie ?? '').catch(() => 'closed')) === 'open',
+    },
     /** The person pressed Sign out: the conversation goes now. */
-    signedOut: () => endpoint.dropSignedOut(),
+    signedOut: (handle: string, everywhere: boolean) =>
+      endpoint.signedOut(digest(handle).toString('hex'), everywhere),
     close() {
       clearInterval(checking);
       endpoint.close();

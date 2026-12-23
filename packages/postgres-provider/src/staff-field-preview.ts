@@ -547,7 +547,7 @@ export type StaffDocumentProposal =
   | Awaited<ReturnType<typeof proposeLinkedDocument>>
   | { status: 'unavailable' }
   // SIGNIN-KEY-1: the company's spending limit allowed no call.
-  | { status: AssistantSpendingStop['reason'] };
+  | { status: 'noLimit' | 'limitReached' };
 
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
@@ -917,7 +917,10 @@ export function staffFieldPreview(
                   },
                 );
               } catch (error) {
-                if (error instanceof AssistantSpendingStop)
+                if (
+                  error instanceof AssistantSpendingStop &&
+                  error.reason !== 'chatClosed'
+                )
                   return { status: error.reason };
                 // The provider's own error may quote its request: not shown.
                 process.stderr.write('STAFF_ASSISTANT_UNAVAILABLE\n');

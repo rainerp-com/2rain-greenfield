@@ -4,11 +4,18 @@ import { SYSTEM_EXECUTION_PRINCIPAL } from '../../platform-runtime/src/index.js'
 import { AuthenticatedRequestEntryAdapter } from '../../runtime/src/request-context.js';
 import {
   staffAssistantReservation,
+  staffChatStanding,
   withTrustedRequestTransaction,
 } from './request-context.js';
 
-/** What the assistant is asked for; stored with every call (0272). */
-export type AssistantPurpose = 'newRecord' | 'chat';
+/**
+ * What the assistant is asked for; stored with every call (0272). `change` is
+ * "Describe a change" on the Customize page (SIGNIN-PAGE-1).
+ */
+export type AssistantPurpose = 'newRecord' | 'change' | 'chat';
+
+/** Whether a sign-in is offered the chat (0272). */
+export type ChatStanding = 'open' | 'closed' | 'notHeld';
 
 export type AssistantReservation =
   | {
@@ -16,7 +23,7 @@ export type AssistantReservation =
       /** Say what the call did cost. Unsaid, the whole reservation counts. */
       settle(costMicros: number): Promise<void>;
     }
-  | { readonly outcome: 'noLimit' }
+  | { readonly outcome: 'noLimit' | 'chatClosed' }
   | { readonly outcome: 'limitReached'; readonly limitMicros: number };
 
 /**
@@ -39,13 +46,15 @@ export interface AssistantSpending {
 export class AssistantSpendingStop extends Error {
   override readonly name = 'AssistantSpendingStop';
   constructor(
-    readonly reason: 'noLimit' | 'limitReached',
+    readonly reason: 'noLimit' | 'limitReached' | 'chatClosed',
     limitMicros = 0,
   ) {
     super(
-      reason === 'noLimit'
-        ? 'The assistant is not open for this company: no monthly spending limit is set, so nothing was sent.'
-        : `This company's monthly spending limit for the assistant (USD ${(limitMicros / 1_000_000).toFixed(2)}) is reached, or what is left is too little for this request. Nothing more was sent. It opens again next month, or when the limit is raised.`,
+      reason === 'chatClosed'
+        ? 'The chat is not open for this company, or not for you: the company has to agree in writing first. Nothing was sent.'
+        : reason === 'noLimit'
+          ? 'The assistant is not open for this company: no monthly spending limit is set, so nothing was sent.'
+          : `This company's monthly spending limit for the assistant (USD ${(limitMicros / 1_000_000).toFixed(2)}) is reached, or what is left is too little for this request. Nothing more was sent. It opens again next month, or when the limit is raised.`,
     );
   }
 }
@@ -65,6 +74,7 @@ export function assistantSpending(pool: Pool): AssistantSpending {
           outcome: 'limitReached',
           limitMicros: Number(row.limit_micros),
         };
+      if (row?.outcome === 'chatClosed') return { outcome: 'chatClosed' };
       // No row: a context issued outside staff sign-in, which has no limit.
       if (row?.outcome !== 'reserved' || !row.call_id)
         return { outcome: 'noLimit' };
@@ -96,6 +106,44 @@ export function assistantSpending(pool: Pool): AssistantSpending {
       };
     },
   };
+}
+
+export async function assistantChatStanding(
+  pool: Pool,
+  actor: TrustedRequestContext,
+): Promise<ChatStanding> {
+  return withTrustedRequestTransaction(pool, actor, (client) =>
+    staffChatStanding(client, actor),
+  );
+}
+
+/** The installer's one door to the chat (`staff assistant-chat`). */
+export async function setAssistantChatOpening(
+  installer: Pool,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  opening: {
+    readonly ruling: string;
+    /** The company's written agreement; absent, the chat is closed. */
+    readonly agreed?: { readonly on: string; readonly byRole: string };
+  },
+): Promise<number> {
+  const { rows } = await installer.query<{ revision: number }>(
+    `INSERT INTO platform.assistant_chat_openings
+       (tenant_id, environment_id, revision, opened, ruling, agreed_on, agreed_by_role)
+     SELECT $1, $2, coalesce(max(revision), 0) + 1, $3, $4, $5::date, $6
+       FROM platform.assistant_chat_openings
+      WHERE (tenant_id, environment_id) = ($1, $2)
+     RETURNING revision`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      opening.agreed !== undefined,
+      opening.ruling,
+      opening.agreed?.on ?? null,
+      opening.agreed?.byRole ?? null,
+    ],
+  );
+  return rows[0]!.revision;
 }
 
 /** The installer's one door to the limit (`staff assistant-limit`). */

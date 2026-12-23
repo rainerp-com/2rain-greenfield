@@ -1,4 +1,4 @@
-// postgres-suite: postgres-166 (estimate 150 s)
+// postgres-suite: postgres-302 (estimate 150 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -110,7 +110,8 @@ test('the deployed ERP: closed as installed also with a key; opened only by both
         assert.equal(
           (
             await f.pool.query(
-              'SELECT 1 FROM platform.assistant_spending_limits',
+              `SELECT 1 FROM platform.assistant_spending_limits
+               UNION ALL SELECT 1 FROM platform.assistant_chat_openings`,
             )
           ).rowCount,
           0,
@@ -134,7 +135,7 @@ test('the deployed ERP: closed as installed also with a key; opened only by both
             answerOf((await client.send('ask', hello, {}, at).done).events);
           assert.match(
             (await asked()).text,
-            /no monthly spending limit is set, so nothing was sent/u,
+            /The chat is not open for this company/u,
           );
           assert.equal(
             provider.seen.length,
@@ -143,15 +144,13 @@ test('the deployed ERP: closed as installed also with a key; opened only by both
           );
 
           // 3. The installer's command, as an installer runs it.
-          const command = (settings: Record<string, string>) =>
+          const command = (
+            settings: Record<string, string>,
+            mode = 'assistant-limit',
+          ) =>
             spawnSync(
               process.execPath,
-              [
-                '--import',
-                'tsx',
-                'apps/api/src/staff-main.ts',
-                'assistant-limit',
-              ],
+              ['--import', 'tsx', 'apps/api/src/staff-main.ts', mode],
               {
                 encoding: 'utf8',
                 timeout: 60_000,
@@ -180,6 +179,31 @@ test('the deployed ERP: closed as installed also with a key; opened only by both
             'not the 50 dollars of the ruling',
           );
 
+          // A limit alone lets no record leave: the chat has its own opening,
+          // which names the ruling and the company's agreement.
+          assert.match(
+            (await asked()).text,
+            /The chat is not open for this company/u,
+          );
+          assert.equal(provider.seen.length, 0, 'a limit opened the chat');
+          const agreed = {
+            STAFF_ASSISTANT_CHAT: 'open',
+            STAFF_ASSISTANT_CHAT_RULING: 'the ruling',
+            STAFF_ASSISTANT_CHAT_AGREED_ON: '2026-12-01',
+            STAFF_ASSISTANT_CHAT_AGREED_BY_ROLE: 'managing director',
+          };
+          for (const missing of Object.keys(agreed))
+            assert.equal(
+              command({ ...agreed, [missing]: '' }, 'assistant-chat').status,
+              1,
+              'the chat was opened without ' + missing,
+            );
+          const chat = command(agreed, 'assistant-chat');
+          assert.equal(
+            chat.stdout,
+            'STAFF_ASSISTANT_CHAT_SET 1\n',
+            chat.stderr,
+          );
           assert.equal((await asked()).text, 'Good morning.');
           assert.equal(provider.seen.length, 1);
           assert.equal(provider.seen[0]!.key, 'Bearer ' + KEY);
@@ -196,6 +220,14 @@ test('the deployed ERP: closed as installed also with a key; opened only by both
             /data-assistant-notice>What you write here, and the records the assistant reads for you, are sent to the AI provider/u,
           );
           assert.ok(!(html + open.output()).includes(KEY), 'the key was shown');
+          assert.ok(
+            open
+              .output()
+              .includes(
+                'STAFF_ASSISTANT_PROVIDER ' + new URL(provider.url).host,
+              ),
+            'the operator is not told where the words go',
+          );
           assert.equal(
             command({
               STAFF_ASSISTANT_MONTHLY_LIMIT_USD: '0',

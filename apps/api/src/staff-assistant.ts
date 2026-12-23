@@ -16,6 +16,7 @@ import type { TrustedRequestContext } from '../../../packages/runtime/src/reques
 import {
   assistantSpending,
   AssistantSpendingStop,
+  setAssistantChatOpening,
   setAssistantSpendingLimit,
   type AssistantPurpose,
   type AssistantSpending,
@@ -28,8 +29,8 @@ import { StaffServicesRefusal } from './staff-services.js';
 
 type AssistantModel = NonNullable<Parameters<typeof staffFieldPreview>[3]>;
 
-/** The longest answer the Builder's assistant may write. */
-const NEW_RECORD_OUTPUT_TOKENS = 8_000;
+/** The longest answer a drafting screen's assistant may write. */
+const DRAFTING_OUTPUT_TOKENS = 8_000;
 
 /** List prices by model; the limit cannot be counted for any other. */
 const PRICES: Readonly<Record<string, ModelPrices>> = {
@@ -50,7 +51,15 @@ export type LimitedModel = (
 ) => ModelAdapter;
 
 export interface StaffAssistant {
-  readonly newRecordModel: AssistantModel;
+  /**
+   * A drafting model for one screen: `draftingModel('newRecord')` for
+   * "Describe a new record with lines", `draftingModel('change')` for
+   * "Describe a change" (SIGNIN-PAGE-1). Give the result the signed-in person
+   * for each request: `await model(actor)`. Every call it makes is counted
+   * against the company's limit as that person; one that is not allowed throws
+   * `AssistantSpendingStop`, whose message is the sentence to show.
+   */
+  readonly draftingModel: (purpose: 'newRecord' | 'change') => AssistantModel;
   readonly chatModel: LimitedModel;
   /** What a chat conversation is priced at. */
   readonly prices: ModelPrices;
@@ -102,11 +111,14 @@ export async function openStaffAssistant(
       maxTokens,
       assistantSpending(pool),
     );
-  const newRecord = model('medium', NEW_RECORD_OUTPUT_TOKENS, 60_000);
+  const drafting = model('medium', DRAFTING_OUTPUT_TOKENS, 60_000);
+  // Only the host: where the key and the words go, for the operator's log.
+  process.stdout.write(
+    `STAFF_ASSISTANT_PROVIDER ${new URL(provider.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').host}\n`,
+  );
   return {
-    newRecordModel: assistantModelFrom((actor) =>
-      newRecord(actor, 'newRecord'),
-    ),
+    draftingModel: (purpose) =>
+      assistantModelFrom((actor) => drafting(actor, purpose)),
     chatModel: model('high', CALL_OUTPUT_CEILING, 300_000),
     prices,
     close: () => pool.end(),
@@ -152,7 +164,7 @@ export function limitedModel(
       if (reserved.outcome !== 'reserved')
         throw reserved.outcome === 'limitReached'
           ? new AssistantSpendingStop('limitReached', reserved.limitMicros)
-          : new AssistantSpendingStop('noLimit');
+          : new AssistantSpendingStop(reserved.outcome);
       const settle = (micros: number) =>
         reserved.settle(micros).catch(() => {
           // The reservation keeps counting in full: never too little.
@@ -217,6 +229,46 @@ export async function setStaffAssistantLimit(
     return await setAssistantSpendingLimit(pool, realm, {
       monthlyMicros: Math.round(Number(usd) * 100) * 10_000,
       ruling: ruling.trim(),
+    });
+  } finally {
+    await pool.end();
+  }
+}
+
+/**
+ * `staff assistant-chat`: the installer opens the chat for this company, naming
+ * the owner's ruling and the company's written agreement (its day, and the role
+ * of who agreed, never a name), or closes it again.
+ */
+export async function setStaffChat(
+  installerDatabaseUrl: string,
+  realm: StaffRealm,
+  opening: {
+    readonly state: string;
+    readonly ruling: string;
+    readonly agreedOn?: string | undefined;
+    readonly agreedByRole?: string | undefined;
+  },
+): Promise<number> {
+  const { state, agreedOn, agreedByRole } = opening;
+  check(state === 'open' || state === 'closed');
+  if (state === 'open')
+    check(
+      agreedByRole?.trim() &&
+        agreedOn &&
+        /^\d{4}-\d{2}-\d{2}$/u.test(agreedOn) &&
+        Date.parse(agreedOn) <= Date.now(),
+    );
+  const pool = new pg.Pool({
+    connectionString: installerDatabaseUrl,
+    max: 1,
+  });
+  try {
+    return await setAssistantChatOpening(pool, realm, {
+      ruling: opening.ruling.trim(),
+      ...(state === 'open' && {
+        agreed: { on: agreedOn!, byRole: agreedByRole!.trim() },
+      }),
     });
   } finally {
     await pool.end();

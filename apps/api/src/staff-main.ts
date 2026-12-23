@@ -429,6 +429,22 @@ async function main() {
     }
     return;
   }
+  if (mode === 'assistant-chat') {
+    // SIGNIN-KEY-1: the chat's own opening, with the company's agreement.
+    const { setStaffChat } = await import('./staff-assistant.js');
+    const revision = await setStaffChat(
+      await databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+      realm,
+      {
+        state: setting('STAFF_ASSISTANT_CHAT'),
+        ruling: setting('STAFF_ASSISTANT_CHAT_RULING'),
+        agreedOn: process.env.STAFF_ASSISTANT_CHAT_AGREED_ON,
+        agreedByRole: process.env.STAFF_ASSISTANT_CHAT_AGREED_BY_ROLE,
+      },
+    );
+    process.stdout.write(`STAFF_ASSISTANT_CHAT_SET ${String(revision)}\n`);
+    return;
+  }
   if (mode === 'assistant-limit') {
     // SIGNIN-KEY-1: what the assistant may cost this company in a month.
     const { setStaffAssistantLimit } = await import('./staff-assistant.js');
@@ -546,7 +562,7 @@ async function main() {
     const app = await createPilotApplication({
       ...(drafts && { drafting: drafts.drafting }),
       ...(assistant &&
-        newRecords && { assistantModel: assistant.newRecordModel }),
+        newRecords && { assistantModel: assistant.draftingModel('newRecord') }),
       ...(assistant && chat && { chat: assistant }),
       realm,
       // This server installs no additional per-query filters.
