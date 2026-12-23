@@ -32,6 +32,11 @@ import { verifiedGenerationsSql } from './verified-release-generation.js';
 import { workerLogDetail } from './worker-log-detail.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { consumeStaffConfirmation } from './staff-refund-draft.js';
+import {
+  openedKinds,
+  reviewableWithoutStorage,
+  staffReviewAdmits,
+} from './staff-review-kinds.js';
 import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
 
 import { RECEIPT_POSTED_EVENT } from '../../domain/src/purchasing/receipt-posted-event.js';
@@ -546,31 +551,6 @@ export const STAFF_REVIEW_REQUESTS_PER_TENANT = 10;
 /** Requests one worker pass prepares at most (review R5). */
 export const STAFF_REVIEW_REQUESTS_PER_PASS = 2;
 export { STAFF_REVIEW_REQUEST_CHANNEL } from './staff-worker-wake.js';
-
-/** The kinds a staff review admits today, by channel (vertical A). */
-const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
-  Object.freeze({
-    visualBuilder: Object.freeze([
-      'addField',
-      'changeSet',
-      'saveStaffRole',
-      'requireApproval',
-    ]),
-    conversationalAi: Object.freeze([
-      'changeSet',
-      'saveStaffRole',
-      'requireApproval',
-    ]),
-  });
-
-/**
- * APPROVAL-FORM-2: the only kinds a staff review admits without storage; the
- * database's `staff_reviewable_without_storage` holds the same list and shape.
- */
-const WITHOUT_STORAGE_REVIEWABLE: readonly string[] = Object.freeze([
-  'saveStaffRole',
-  'requireApproval',
-]);
 
 export interface StaffReviewRequestStatus {
   readonly status:
@@ -4165,8 +4145,12 @@ export class PostgresCustomizationService {
     });
     // The kinds vertical A admits; a patch saved through another channel (a
     // guided AI draft) is requested only with a screen's fresh confirmation.
+    // SIGNIN-KINDS-1: any other kind only once it is opened in the database.
     if (
-      !STAFF_REVIEWABLE[record.channel]?.includes(record.kind) ||
+      !(
+        staffReviewAdmits(record, openedKinds(null)) ||
+        staffReviewAdmits(record, await this.#openedForReview(actor))
+      ) ||
       (record.channel !== 'visualBuilder' && !confirmed)
     )
       throw unavailable();
@@ -4250,6 +4234,24 @@ export class PostgresCustomizationService {
     return (await this.#storageReviewWithheld(actor, record))
       ? STAFF_STORAGE_REVIEWS_OFF
       : null;
+  }
+
+  /** SIGNIN-KINDS-1: the kinds opened for this customer, through SQL. */
+  async #openedForReview(actor: TrustedRequestContext) {
+    const rows = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      actor,
+      (client) =>
+        callStaffReviewFunction<{ staff_review_open_kinds: string[] }>(
+          client,
+          actor,
+          'staff_review_open_kinds',
+          [],
+        ),
+    ).catch((error: unknown) => {
+      throw staffReviewSqlRefusal(error);
+    });
+    return openedKinds(rows?.[0]?.staff_review_open_kinds);
   }
 
   /** Ruling 4: the one test of "storage reviews are off for this change". */
@@ -4667,8 +4669,13 @@ export class PostgresCustomizationService {
     return this.#locked(async (admin, context, active) => {
       if (!matchesStaffPreview(active, base)) return 'STALE';
       const record = await this.#patch(author, request.patch_id);
-      if (!STAFF_REVIEWABLE[record.channel]?.includes(record.kind))
-        return 'KIND_NOT_ADMITTED';
+      // SIGNIN-KINDS-1: read now, on the worker's own login.
+      const [listed] = await call<{ kinds: string[] }>(
+        'SELECT platform.staff_worker_open_kinds($1,$2) AS kinds',
+        [],
+      );
+      const opened = openedKinds(listed?.kinds);
+      if (!staffReviewAdmits(record, opened)) return 'KIND_NOT_ADMITTED';
       if (
         record.parentRevisionId !== active.revisionId ||
         record.resultingReleaseId === active.releaseId
@@ -4756,7 +4763,7 @@ export class PostgresCustomizationService {
       // ROLE-PUBLISH-SIGNED-1, APPROVAL-FORM-2: a named list, never "any
       // change that happens to need no storage".
       const withoutStorage = storageElements(candidate.compiled).length === 0;
-      if (withoutStorage && !WITHOUT_STORAGE_REVIEWABLE.includes(record.kind))
+      if (withoutStorage && !reviewableWithoutStorage(stored, opened))
         return 'KIND_NOT_ADMITTED';
       const identity = await this.#identity(context, record.resultingReleaseId);
       // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): every refusal the

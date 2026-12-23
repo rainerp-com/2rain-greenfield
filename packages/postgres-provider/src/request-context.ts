@@ -1312,6 +1312,7 @@ export async function callStaffReviewFunction<R extends QueryResultRow>(
   context: TrustedRequestContext,
   call:
     | 'staff_request_customize_review'
+    | 'staff_review_open_kinds'
     | 'staff_review_request_status'
     | 'staff_withdraw_review_request'
     | 'staff_role_holder_losses',
