@@ -1,7 +1,7 @@
 # GREEN-TAG-1 — A returned unit is checked, repaired and released, and is never quietly bookable in between
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 262; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51456582213
 Branch `packet/GREEN-TAG-1`, now with `packet/BOOKING-EDGES-1` (its round 9) and so `packet/BATCH-259`. Critical by path: migrations 0265 and 0266, the inventory posting service's connection, the booking executor's transaction. No permission, grant, table, Customize change kind, dependency or AI exception added.
 
 ## Review round 4 (REVISE at 1bfcaa456, one defect), what changed
