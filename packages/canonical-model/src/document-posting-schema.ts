@@ -26,6 +26,8 @@ export const STOCK_TRANSFER_BINDING_VERSION = 'documentStock/v6' as const;
 export const STOCK_PART_RETURN_BINDING_VERSION = 'documentStock/v7' as const;
 /** SUPPLIER-CREDIT-1: a return sends part of a priced arrival back. */
 export const STOCK_SEND_BACK_BINDING_VERSION = 'documentStock/v8' as const;
+/** MAKE-STOCK-1: finished goods arrive at what the record they name cost. */
+export const STOCK_FINISH_BINDING_VERSION = 'documentStock/v9' as const;
 
 const id = z
   .string()
@@ -199,6 +201,19 @@ export const DocumentPostingBinding = z.union([
           'currency',
         ].every((key) => Object.hasOwn(roles, key)),
     ),
+  }),
+  // MAKE-STOCK-1: one line of finished goods. It states no price: the ledger
+  // works the cost out from what stands on the record `costObject` names.
+  documentPosting.extend({
+    bindingVersion: z.literal(STOCK_FINISH_BINDING_VERSION),
+    effect: z.literal('receive'),
+    costing: z.literal('actual'),
+    gathers: z.strictObject({
+      /** That record's own link to the item it makes. */
+      item: id,
+      /** Its own number of how many it makes, in the item's stock unit. */
+      quantity: id,
+    }),
   }),
 ]);
 export type DocumentPostingBinding = z.infer<typeof DocumentPostingBinding>;

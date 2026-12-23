@@ -193,8 +193,14 @@ export function documentStockBinding(
       : issue.roles.trackingNumber !== undefined && {
           number: column(line, issue.roles.trackingNumber),
         }),
+    // MAKE-STOCK-1: finished goods, or finished goods taken out again.
+    ...('gathers' in issue &&
+      (block.effect === 'receive' || block.effect === 'sendBack') && {
+        gathered: block.effect === 'receive' ? 'finish' : 'undo',
+      }),
     ...(block.effect === 'receive' &&
-      block.costing === 'actual' && {
+      block.costing === 'actual' &&
+      !('gathers' in block) && {
         price: {
           unitCost: column(line, block.roles.unitCost),
           currency: column(header, block.roles.currency),
@@ -248,6 +254,9 @@ export interface DocumentStockBinding {
   number?: string;
   movementNumber?: { movement: Entity; number: string };
   price?: { unitCost: string; currency: string };
+  /** MAKE-STOCK-1: the cost of these goods is worked out from the record they
+   * were made on, and goes back to it when they are taken out again. */
+  gathered?: 'finish' | 'undo';
 }
 export interface DocumentStockLine {
   id: string;

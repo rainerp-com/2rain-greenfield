@@ -147,6 +147,11 @@ const declareLifecycle = z.strictObject({
       currency: canonicalId.optional(),
       /** LOT-SERIAL-2: the line's text field for a lot or serial number. */
       trackingNumber: canonicalId.optional(),
+      /** MAKE-STOCK-1: the goods were made on the record `costObject` names,
+       * and take their cost from it: its link to what it makes, and how many. */
+      gathers: z
+        .strictObject({ item: canonicalId, quantity: canonicalId })
+        .optional(),
       /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity, unit and
        * price per that unit here; quantity, unit and unitCost above become
        * the stock figures only the conversion writes. */
@@ -161,6 +166,11 @@ const declareLifecycle = z.strictObject({
     .refine(
       (roles) =>
         (roles.unitCost === undefined) === (roles.currency === undefined),
+    )
+    .refine(
+      (roles) =>
+        roles.gathers === undefined ||
+        (roles.unitCost === undefined && roles.enteredUnits === undefined),
     )
     .refine(
       (roles) =>

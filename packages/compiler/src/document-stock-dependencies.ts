@@ -16,6 +16,7 @@ import {
   DocumentPostingBinding,
   STOCK_RECEIVE_BINDING_VERSION,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
+  STOCK_FINISH_BINDING_VERSION,
   STOCK_TRANSFER_BINDING_VERSION,
   STOCK_PART_RETURN_BINDING_VERSION,
 } from '../../canonical-model/src/document-posting-schema.js';
@@ -366,7 +367,10 @@ export function documentStockDependencies(
     },
   );
   const priced = operations.some(
-    (o) => o.block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION,
+    (o) =>
+      o.block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION ||
+      // MAKE-STOCK-1: finished goods read what a priced arrival reads.
+      o.block.bindingVersion === STOCK_FINISH_BINDING_VERSION,
   );
   const partReturn = operations.some(
     (o) => o.block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION,

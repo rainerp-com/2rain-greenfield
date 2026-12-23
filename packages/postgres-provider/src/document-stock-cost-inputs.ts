@@ -15,6 +15,7 @@ import {
   type LandedBillLine,
 } from './inventory-landed-cost.js';
 import {
+  ADDED_COST_SOURCE,
   compareCostMovements,
   exact,
   type CostMovement,
@@ -42,6 +43,7 @@ import {
   type DocumentStockLine,
 } from './document-stock.js';
 import type { BackPosition } from './document-stock-back-cost.js';
+import { readGatheredCost } from './document-stock-finish.js';
 
 type Row = { id: string; revision: string } & Record<string, string | null>;
 type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
@@ -49,6 +51,8 @@ type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
   facts: Record<string, FrozenCost | null>;
   stockJournal?: boolean;
   additions?: AddedCost[] | null;
+  /** MAKE-STOCK-1: what the person read of the order's cost. */
+  gathered?: string;
 };
 const required = (v: string | undefined | null) => v ?? unavailable();
 
@@ -344,6 +348,8 @@ export async function readStockCosts(
   releaseId: string,
   lines: readonly DocumentStockLine[],
   positions?: ReadonlyMap<string, BackPosition>,
+  /** The transaction the goods of a return came in with. */
+  original?: string,
 ) {
   const { snapshot, inputsForBook } = await readCostBook(
     client,
@@ -354,29 +360,53 @@ export async function readStockCosts(
     proposed[0]!,
     releaseId,
   );
+  const gathered = b.gathered
+    ? await readGatheredCost(
+        client,
+        b,
+        company,
+        releaseId,
+        proposed,
+        lines,
+        original,
+      )
+    : undefined;
+  if (gathered) snapshot.gathered = gathered.digest;
+  // The cost of a finish comes off in the same transaction, before its goods
+  // leave: they go at the nothing they came in at.
+  if (gathered?.act === 'undo')
+    inputsForBook.history = inputsForBook.history.filter(
+      (m) =>
+        m.sourceType !== ADDED_COST_SOURCE || m.sourceId !== gathered.addition,
+    );
   // An incoming price is supplied by the receipt's own reviewed columns.
   // Never derive it from a previous average or a purchase order estimate.
   // The book snapshot is absent unless an enrolled company explicitly
   // enabled this operation on this release. Keep its flag in the digest.
-  const costs = b.price
-    ? freezeReceiptCosts(
-        inputsForBook,
-        proposed,
-        new Map(
-          lines.map((line) => [
-            line.id,
-            {
-              unitCost: required(line.unitCost),
-              currency: required(line.currency),
-            },
-          ]),
-        ),
-      )
-    : freezeStockCosts(inputsForBook, proposed, positions);
+  const finished = gathered?.act === 'finish' ? gathered : undefined;
+  const costs =
+    b.price || finished
+      ? freezeReceiptCosts(
+          inputsForBook,
+          proposed,
+          new Map(
+            lines.map((line) => [
+              line.id,
+              finished
+                ? { unitCost: '0', currency: finished.currency }
+                : {
+                    unitCost: required(line.unitCost),
+                    currency: required(line.currency),
+                  },
+            ]),
+          ),
+        )
+      : freezeStockCosts(inputsForBook, proposed, positions);
   return {
     ...boundCosts(snapshot, costs),
     // SUPPLIER-CREDIT-1: what stays, shown before a return is confirmed.
     left: positions ? stockLeft(inputsForBook, proposed, costs) : [],
+    ...(gathered && { gathered }),
   };
 }
 
