@@ -7,11 +7,20 @@
  *
  * `planJournalEntries` is the one way in, for any operation that writes a slip
  * at its cost and an invoice in one transaction at READ COMMITTED. In this
- * order the caller (1) takes the stock identity keys of what it takes, (2)
- * locks its records, and those a new record of it names, (3) reads its lines
- * again, (4) plans, and (5) posts through the calls that post one of them
- * alone. After the plan it waits for nobody. A list of steps does so in
- * `#lockStepList`, with `listEntries` and `namedRecords`, which know lists.
+ * order the caller
+ *  1. takes the stock identity keys of what it takes;
+ *  2. locks the open draft it adds to, before any other row, as Bill and Issue
+ *     by hand do (`lockDrafts`), which names the source record of EVERY line
+ *     already on that draft: Issue takes each of them again;
+ *  3. locks its records, those sources, and what a new record of it names;
+ *  4. reads its lines again;
+ *  5. plans; and
+ *  6. posts through the calls that post one of the two alone.
+ * After the plan no row of a record, a stock item, a period, a number series or
+ * the books is left to wait for. What is left is the one key every stock
+ * movement of the environment takes (0020), whose holder has its own rows
+ * already. A list of steps does all this in `#lockStepList`, with
+ * `listEntries` and `namedRecords`, which know lists.
  */
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -28,6 +37,8 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { draftedRows } from './docgen-open-drafts.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { postingRuleWriteOf } from './posting-rule-step.js';
 import {
   generationsOf,
@@ -170,4 +181,76 @@ export async function namedRecords(
         );
   }
   return [...named.values()];
+}
+
+/**
+ * The open drafts that lines of these records stand on: where a list's Bill
+ * puts its new lines, or takes stale ones off. Locked before every other row,
+ * as Bill and Issue by hand lock them before the sources of their lines.
+ * Returns what `draftSources` names, for the caller's own row locks.
+ */
+export async function lockOpenDrafts(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  scope: Scope,
+  company: string,
+  steps: readonly ListedStep[],
+): Promise<readonly StepLockRecord[]> {
+  const drafts = new Map<string, string[]>();
+  for (const { compiled, reviewed } of steps) {
+    const generation = generationsOf(view).find(
+      ({ operationId }) => operationId === compiled.operationId,
+    );
+    if (generation?.target.kind !== 'bill') continue;
+    const type = generation.target.documentEntityId;
+    const rows = await draftedRows(client, {
+      company,
+      entityId: generation.sourceEntityId,
+      recordId: reviewed.targetRecordId,
+    });
+    drafts.set(type, [
+      ...(drafts.get(type) ?? []),
+      ...rows.map(({ item_id }) => item_id),
+    ]);
+  }
+  const sources: StepLockRecord[] = [];
+  for (const [type, ids] of [...drafts].sort(([a], [b]) => (a < b ? -1 : 1)))
+    sources.push(
+      ...(await lockDrafts(client, storage, scope, type, [...new Set(ids)])),
+    );
+  return sources;
+}
+
+/** Locks these drafts of one type, and names every record Issue will take FOR
+ * SHARE again: the source of each line on them, and what a line is held by. */
+export async function lockDrafts(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  scope: Scope,
+  entityId: string,
+  recordIds: readonly string[],
+): Promise<readonly StepLockRecord[]> {
+  const entity = storage.entities.find((one) => one.entityId === entityId);
+  if (!entity || !recordIds.length) return [];
+  await withModuleRuntimeRole(client, () =>
+    client.query(
+      `SELECT 1 FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
+        ORDER BY record_id FOR NO KEY UPDATE`,
+      [scope.tenantId, scope.environmentId, recordIds],
+    ),
+  );
+  const { rows } = await client.query<StepLockRecord>(
+    `SELECT DISTINCT named->>'entityId' AS "entityId", named->>'recordId' AS "recordId"
+       FROM unnest($1::uuid[]) draft(id) CROSS JOIN LATERAL (
+         SELECT jsonb_array_elements(sources) AS named FROM platform.open_item_supplied_of(draft.id)
+         UNION ALL SELECT jsonb_array_elements(header_fence) FROM platform.open_item_supplied_fences(draft.id)
+         UNION ALL SELECT hold FROM platform.open_item_supplied_fences(draft.id) WHERE hold IS NOT NULL) of
+      ORDER BY 1,2`,
+    [recordIds],
+  );
+  return rows.filter((row) =>
+    storage.entities.some((one) => one.entityId === row.entityId),
+  );
 }

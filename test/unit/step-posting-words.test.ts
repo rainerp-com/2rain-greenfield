@@ -177,6 +177,27 @@ test('parts at their cost and a customer’s invoice go into the books in one li
   ])
     for (const words of said(other))
       assert.match(words, TWO, JSON.stringify(other));
+  // The action's own posting rule posts the record too: one more entry.
+  const finish = (all.stateMachines as Row[])
+    .flatMap(({ transitions }) => transitions as Row[])
+    .find(({ label }) => label === 'Finish')!;
+  const ruled = (authored: Row): Row => ({
+    ...authored,
+    postingRules: [{ postStepId: finish.transitionId }],
+  });
+  const target = targetOf(ruled(without));
+  for (const words of [
+    stepListSentences(costed as never, ruled(all) as never).join(' '),
+    linkedStepSentence(
+      target,
+      target.moves.find(({ action }) => action === 'Finish')!,
+      target.posts!.find(({ operation }) => operation === ISSUE)!,
+    ),
+  ])
+    assert.match(
+      words,
+      /“Finish” also posts the record itself into the books, by its posting rule\..*“Finish” is refused each time/u,
+    );
   // Quantities only: one entry, nothing to warn of.
   assert.doesNotMatch(
     stepListSentences(

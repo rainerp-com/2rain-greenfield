@@ -372,6 +372,74 @@
           "expected": "Access denied"
         }
       ]
+    },
+    {
+      "name": "plan-series-key-beside-issue",
+      "claim": "Issue by hand holds the number series and then wants the books. The mutant’s plan takes another key, holds the books and then wants the series.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "'northstar.openitem:number:' || t",
+      "replacement": "'northstar.openitem:numbers:' || t",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "x",
+          "expected": "xyz"
+        }
+      ]
+    },
+    {
+      "name": "plan-period-row-shared",
+      "claim": "The stock period row is held alone, as the stock engine takes it: shared, two plans go on together and wait for each other there.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "' AND archived_at IS NULL FOR NO KEY UPDATE) p'",
+      "replacement": "' AND archived_at IS NULL FOR SHARE) p'",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "x",
+          "expected": "xyz"
+        }
+      ]
+    },
+    {
+      "name": "named-item-left-out",
+      "claim": "An item that only a record of the list names, on no line of the slip, is held by the plan. The mutant plans the items of the slip alone.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          ...[...drafted, ...names]\n",
+      "replacement": "          ...[...drafted]\n",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "x",
+          "expected": "xyz"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-not-first",
+      "claim": "The open draft a bill goes onto is locked before every other row, as Bill and Issue by hand lock it. The mutant meets it at the bill, behind the books.",
+      "file": "packages/postgres-provider/src/entry-plan.ts",
+      "original": "        ORDER BY record_id FOR NO KEY UPDATE`,\n",
+      "replacement": "        ORDER BY record_id`,\n",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "x",
+          "expected": "xyz"
+        }
+      ]
     }
   ]
 }

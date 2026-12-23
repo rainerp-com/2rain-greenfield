@@ -1114,6 +1114,26 @@ export function stepEntryPlanned(
   return issued === undefined || issuePlanned(issued);
 }
 
+/** Whether the action itself posts its record, by the type's posting rule: an
+ * entry before those of its steps, and one that stands alone. */
+export const actionWritesEntry = (
+  revision: unknown,
+  transitionId: string,
+): boolean =>
+  !!(
+    revision as {
+      readonly postingRules?: readonly {
+        readonly postStepId: string;
+        readonly reverseStepId?: string;
+        readonly retired?: boolean;
+      }[];
+    } | null
+  )?.postingRules?.some(
+    ({ postStepId, reverseStepId, retired }) =>
+      (postStepId === transitionId && !retired) ||
+      reverseStepId === transitionId,
+  );
+
 /** S2: does any active move step into a Return (rung 108)? */
 export function declaresLinkedReturn(revision: unknown): boolean {
   const source = revision as Partial<StepSource> | null;
