@@ -25,6 +25,7 @@ export interface CombinedBusinessGap {
 const UNIT = 'unit/combined-business-compose.test.ts';
 const STOCK = 'postgres/combined-business-stock.test.ts';
 const RENTAL = 'postgres/combined-business-rental.test.ts';
+const APPROVAL = 'postgres/combined-business-rental-approval.test.ts';
 
 export const COMBINED_BUSINESS_GAPS: readonly CombinedBusinessGap[] =
   Object.freeze([
@@ -85,8 +86,8 @@ export const COMBINED_BUSINESS_GAPS: readonly CombinedBusinessGap[] =
     {
       id: 'G11-rental-approval',
       step: 'rental',
-      seenIn: RENTAL,
-      line: "The owner can name who approves the quote (a staff role) and that person decides on the record page, but Customize has no form to put an approval on or name its approver: the change is drafted without clicks, and the role's assignment and both people's sign-in are fixtures here.",
+      seenIn: APPROVAL,
+      line: "The owner can name who approves the quote by clicking (Approval of a move, walked in owner-clicks-approval-people) and that person decides on the record page; in this combined business the change is still drafted without clicks, and the role's assignment and both people's sign-in are fixtures.",
     },
     {
       id: 'G12-rental-not-stock',

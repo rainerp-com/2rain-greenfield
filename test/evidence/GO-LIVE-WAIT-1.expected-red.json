@@ -96,8 +96,8 @@
       "name": "updated-never-hides-a-refusal",
       "file": "apps/web/src/app-server.ts",
       "claim": "'This app is being updated' never hides a real failure or refusal: were the page to say so whatever the probe answers, a broken loader and a refused release would be shown as an update.",
-      "original": "    if (!updating) return otherwise();",
-      "replacement": "    void updating;",
+      "original": "    if (!(await goLiveCaused(error, where))) return otherwise();",
+      "replacement": "    await goLiveCaused(error, where);",
       "test": {
         "files": ["test/unit/app-being-updated.test.ts"],
         "namePattern": "keeps its own"

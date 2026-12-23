@@ -68,6 +68,7 @@ const QUERY_ERROR_MESSAGE_CODES: Readonly<
 });
 
 export const MAPPED_OPERATION_ERROR_NAMES = Object.freeze([
+  'CashAccountChoiceNeeded',
   'ImportTargetUnavailableError',
   'MalformedPinnedOperationCatalogError',
   'MalformedSemanticOperationRequestError',
@@ -122,6 +123,7 @@ type SubjectlessOperationDiagnosticCode = Exclude<
 const OPERATION_ERROR_MESSAGE_CODES: Readonly<
   Record<MappedOperationErrorName, SubjectlessOperationDiagnosticCode>
 > = Object.freeze({
+  CashAccountChoiceNeeded: 'OPERATION_UNAVAILABLE',
   // INACCURATE: an unreadable pinned catalog is a release fault. Should be
   // OPERATION_UNSUPPORTED.
   ImportTargetUnavailableError: 'OPERATION_UNSUPPORTED',

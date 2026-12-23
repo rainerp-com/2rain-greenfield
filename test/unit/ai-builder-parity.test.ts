@@ -41,6 +41,8 @@ import {
 } from '../../packages/customization/src/customer-link.js';
 import {
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  CONTRACT_PARTS,
+  contractMembers,
   CUSTOMIZATION_MEMBER_SCHEMAS,
   CUSTOMIZATION_PATCH_KINDS,
   CustomizationPatchSchema,
@@ -48,6 +50,7 @@ import {
   DRAFTER_EXCEPTIONS,
   DRAFTER_KINDS,
   applyCustomizationPatches,
+  composeMoveApproval,
   customizationTargets,
   draftDocumentGeneration,
   draftingSystemPrompt,
@@ -65,6 +68,7 @@ import {
   type CustomizationPatchKind,
   type CustomizationTargets,
   type DraftingModel,
+  type MoveApprovalChoice,
   type LinkedDocumentChoice,
 } from '../../packages/customization/src/index.js';
 import {
@@ -83,6 +87,12 @@ import {
   ratedSources,
   ratedTypes,
 } from '../helpers/rated-fixture.js';
+import {
+  BEFORE_BUTTONS,
+  timeBillingAuthored,
+} from '../helpers/time-billing-fixture.js';
+import { timeBillingSubmission } from '../../apps/web/src/customize-time-billing-form.js';
+import { draftTimeBilling } from '../../packages/customization/src/time-billing-draft.js';
 import { draftCollect } from '../../packages/customization/src/collect-draft.js';
 
 type Row = Record<string, unknown>;
@@ -104,6 +114,7 @@ const read = (path: string) => readFileSync(path, 'utf8');
 const SCREEN = read('apps/web/src/customize-screen.ts');
 const STAFF = read('packages/postgres-provider/src/staff-field-preview.ts');
 const REPORT = read('apps/web/src/customize-report.ts');
+const APPROVAL = read('packages/postgres-provider/src/staff-approval-draft.ts');
 const DRAFTER = read('packages/customization/src/ai-draft.ts');
 const CHANGE_KINDS_DIR = 'packages/customization/src/change-kinds';
 const appBase = JSON.parse(read('apps/web/release/app.authored.json')) as Row;
@@ -135,6 +146,7 @@ const SCREEN_SPLITS: Readonly<
     create: 'documentGenerationSubmission(',
     bill: 'submission.billMapping',
     collect: 'submission.collectInvoice',
+    time: 'submission.timeMapping',
   },
   addBookingSlotTasks: {
     tasks: 'draftBookingSlotTasksChoice(',
@@ -161,6 +173,9 @@ function staffModes(): string[] {
   modes.add('refund');
   assert.ok(STAFF.includes('draftReceiptPayable('));
   modes.add('chargeWithReceipt');
+  // APPROVAL-FORM-1: the approval of a move has its own staff provider.
+  assert.ok(APPROVAL.includes('composeMoveApproval('));
+  modes.add('approval');
   modes.add('field');
   return [...modes].sort();
 }
@@ -173,6 +188,14 @@ const DOCUMENT_ADDONS = [
   'openApproval',
   'recordCost',
   'timeEntries',
+] as const;
+/** The approval form's settings: put on, by whom, asker too, changed, off. */
+const APPROVAL_SETTINGS = [
+  'anyone',
+  'role',
+  'asker too',
+  'another role',
+  'taken off',
 ] as const;
 function expectedKeys(): string[] {
   const keys: string[] = [];
@@ -196,8 +219,13 @@ function expectedKeys(): string[] {
         assert.ok(STAFF.includes(`target.document.${addon}`), addon);
         keys.push(`staff document · ${addon}`);
       }
-    } else keys.push(`staff ${mode}`);
+    } else if (mode === 'approval')
+      for (const setting of APPROVAL_SETTINGS)
+        keys.push(`staff approval · ${setting}`);
+    else keys.push(`staff ${mode}`);
   }
+  // CONTRACT-DRAFT-1: each part of a drafted contract.
+  for (const part of CONTRACT_PARTS) keys.push(`contract ${part}`);
   for (const call of ['draftReport', 'draftMeasure']) {
     assert.ok(REPORT.includes(call + '('));
     keys.push(`report ${call}`);
@@ -240,12 +268,20 @@ async function aiPatch(
   kind: string,
   input: unknown,
   definition?: Row,
+  consentRevisionFloor?: () => Promise<number>,
 ): Promise<unknown> {
   const result = await draftPatchFromRequest(
     scripted(kind, input),
     'Make the change the owner asked for',
     targets,
-    ...(definition ? [{ definition }] : []),
+    ...(definition
+      ? [
+          {
+            definition,
+            ...(consentRevisionFloor && { consentRevisionFloor }),
+          },
+        ]
+      : []),
   );
   assert.ok(
     'status' in result && result.status === 'parsed',
@@ -405,6 +441,9 @@ const linkFixture = (() => {
     maximumLifetimeHours: 8,
   };
   return {
+    authored,
+    entity,
+    contact,
     targets,
     view: base,
     decide: {
@@ -421,6 +460,180 @@ const linkFixture = (() => {
       contactRelationId: contact,
       maximumLifetimeHours: 12,
     },
+  };
+})();
+
+/**
+ * APPROVAL-FORM-1: one setting of the approval form on a move, composed as
+ * the form's provider composes it, and the same request to the drafter.
+ */
+async function approvalPair(
+  setting: (typeof APPROVAL_SETTINGS)[number],
+): Promise<Pair> {
+  const entity = ns + 'entity.custom_offer';
+  const right = ns + 'permission.custom_offer_approve_send';
+  const on = { kind: 'requireApproval', entity, action: 'Send' };
+  const role = (roleKey: string, label: string) => ({
+    kind: 'saveStaffRole',
+    role: {
+      roleKey,
+      label,
+      applicationPermissions: [right, ns + 'permission.custom_offer_read'],
+    },
+  });
+  const named = (roleKey: string) => ({
+    ...on,
+    approver: { kind: 'role', roleKey },
+  });
+  const made = appliedOver(
+    appBase,
+    {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addRecordType',
+          label: 'Offer',
+          companyOwnership: 'entityOwned',
+          fields: [{ label: 'Name', type: 'text' }],
+        },
+        {
+          kind: 'declareLifecycle',
+          entity,
+          initial: 'Draft',
+          states: [{ label: 'Draft' }, { label: 'Sent' }],
+          transitions: [{ label: 'Send', from: 'Draft', to: 'Sent' }],
+        },
+      ],
+    },
+    ...(setting === 'anyone' || setting === 'asker too'
+      ? []
+      : [on, role('desk', 'Desk'), role('lead', 'Lead')]),
+    ...(setting === 'another role' ? [named('desk')] : []),
+  );
+  const [choice, ai] = {
+    anyone: [{ required: true }, on],
+    role: [{ required: true, roleKey: 'desk' }, named('desk')],
+    'asker too': [
+      { required: true, requesterMayDecide: true },
+      { ...on, requesterMayDecide: true },
+    ],
+    'another role': [{ required: true, roleKey: 'lead' }, named('lead')],
+    'taken off': [{ required: false }, { ...on, required: false }],
+  }[setting] as unknown as [Row, Row];
+  const composed = composeMoveApproval(
+    normalizeApplicationPackage(made),
+    made,
+    {
+      entity,
+      action: 'Send',
+      requesterMayDecide: false,
+      ...choice,
+    } as MoveApprovalChoice,
+  );
+  assert.ok(composed.status === 'proposed', JSON.stringify(composed));
+  return {
+    builder: composed.change,
+    ai: await aiPatch(targetsOf(made), 'requireApproval', ai),
+  };
+}
+
+/**
+ * CONTRACT-DRAFT-1: a contract drafted by the form's function, and the same
+ * choices made by the drafter one part at a time, each over the design with
+ * the parts before it.
+ */
+const contractFixture = (() => {
+  const { authored, entity, contact } = linkFixture;
+  const consentText = 'I agree to the terms of this repair agreement.';
+  const members = contractMembers(
+    authored,
+    entity,
+    {
+      title: 'Repair agreement',
+      text: 'We repair what is named here.',
+      fields: ['Name'],
+      number: 'Name',
+      // The drafter leaves what the customer signs as to its own default.
+      signsAs: 'Authorized representative',
+      consentTitle: 'Repair agreement consent',
+      consentText,
+      slotName: 'Customer signature',
+      action: 'Accept',
+    },
+    1,
+  ) as unknown as readonly Row[];
+  const [template, slot, link, guard] = members as [Row, Row, Row, Row];
+  const name = ns + 'field.custom_repair_estimate_name';
+  const printed = appliedOver(authored, template);
+  const signature = async () =>
+    (
+      (await aiPatch(
+        targetsOf(printed),
+        'addDocumentField',
+        {
+          kind: 'addDocumentField',
+          type: 'signature',
+          entity,
+          template: template.revisionId,
+          signer: contact,
+          label: 'Customer signature',
+          consentTitle: 'Repair agreement consent',
+          consentText,
+        },
+        printed,
+        () => Promise.resolve(0),
+      )) as { patches: Row[] }
+    ).patches;
+  return {
+    addDocumentTemplateRevision: async () => {
+      const ai = (await aiPatch(
+        linkFixture.targets,
+        'addDocumentTemplateRevision',
+        {
+          kind: 'addDocumentTemplateRevision',
+          entity,
+          templateEdit: {
+            label: 'Repair agreement',
+            documentKind: 'contract',
+            identityField: name,
+            heading: 'Repair agreement',
+            text: 'We repair what is named here.',
+            fields: [name],
+          },
+        },
+      )) as Row;
+      // The drafter names a new document at random; the form by its record
+      // type and title, so that a saved design can be rebuilt. Only the names.
+      const { templateId, revisionId } = template;
+      assert.notEqual(ai.revisionId, revisionId);
+      return { builder: template, ai: { ...ai, templateId, revisionId } };
+    },
+    addDocumentField: async () => ({
+      builder: slot,
+      ai: (await signature())[0],
+    }),
+    declareCustomerLink: async () => ({
+      builder: link,
+      ai: (await signature())[1],
+    }),
+    guardMove: async () => ({
+      builder: guard,
+      ai: await aiPatch(
+        targetsOf(
+          appliedOver(authored, template, {
+            kind: 'changeSet',
+            patches: [slot, link],
+          }),
+        ),
+        'guardMove',
+        {
+          kind: 'guardMove',
+          entity,
+          action: linkFixture.decide.approveOperationId,
+          signature: slot.fieldId,
+        },
+      ),
+    }),
   };
 })();
 
@@ -925,6 +1138,43 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
       };
     }),
   },
+  // HOURS-TO-BILL-1: the clocked-time form and the drafter's time choice.
+  'screen declareDocumentGeneration · time': {
+    kind: 'declareDocumentGeneration',
+    status: measured(async () => {
+      const { authored } = timeBillingAuthored(BEFORE_BUTTONS);
+      const targets = targetsOf(authored);
+      const target = targets.timeBilling?.find((t) => t.states.length > 3);
+      assert.ok(target);
+      const form = {
+        timeMapping: target.mapping,
+        timeRate: target.rates[0]!.id,
+        timeRounding: 'quarterHourUp',
+        timeDetail: 'person',
+        timeDescribe: target.describe[0]!.id,
+        timeApproved3: target.states[3]!.id,
+      };
+      return {
+        builder: draftTimeBilling(
+          targets.timeBilling ?? [],
+          'Bill time',
+          timeBillingSubmission(form),
+        ),
+        ai: await aiPatch(targets, 'declareDocumentGeneration', {
+          kind: 'declareDocumentGeneration',
+          label: 'Bill time',
+          time: {
+            mapping: target.mapping,
+            rate: target.rates[0]!.id,
+            rounding: 'quarterHourUp',
+            detail: 'person',
+            describe: target.describe[0]!.id,
+            approvedStates: [target.states[3]!.id],
+          },
+        }),
+      };
+    }),
+  },
   'screen declareJournalCostObject': {
     kind: 'declareJournalCostObject',
     status: { member: true },
@@ -1216,10 +1466,35 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     kind: 'changeSet',
     status: { via: 'customerCreditRefundPreview' },
   },
+  ...Object.fromEntries(
+    APPROVAL_SETTINGS.map((setting) => [
+      `staff approval · ${setting}`,
+      {
+        kind: 'requireApproval',
+        status: measured(async () => approvalPair(setting)),
+      } satisfies Variation,
+    ]),
+  ),
   // ------------------------------------------------------- report page
   'report draftReport': {
     kind: 'addReportRevision',
     status: { via: 'draftReport' },
+  },
+  'contract addDocumentTemplateRevision': {
+    kind: 'addDocumentTemplateRevision',
+    status: measured(contractFixture.addDocumentTemplateRevision),
+  },
+  'contract addDocumentField': {
+    kind: 'addDocumentField',
+    status: measured(contractFixture.addDocumentField),
+  },
+  'contract declareCustomerLink': {
+    kind: 'declareCustomerLink',
+    status: measured(contractFixture.declareCustomerLink),
+  },
+  'contract guardMove': {
+    kind: 'guardMove',
+    status: measured(contractFixture.guardMove),
   },
   'report draftMeasure': {
     kind: 'addMeasureRevision',
@@ -1238,7 +1513,6 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareItemFlow',
   'addUploadCategory',
   'extendLifecycle',
-  'requireApproval',
   'declareDocumentTax',
   'addPresentationRevision',
   'addCalendarResourceRowsRevision',

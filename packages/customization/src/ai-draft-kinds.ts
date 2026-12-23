@@ -3,6 +3,7 @@ import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
 import { RecordTypeReuseListSchema } from './record-type-reuse-schema.js';
+import { STAFF_CREDIT_ROLES } from '../../canonical-model/src/record-members.js';
 import { ConditionPredicateSchema } from '../../canonical-model/src/schemas.js';
 import {
   STAFF_LINE_FORMATS,
@@ -62,6 +63,7 @@ import {
   DocumentTemplateDraftSchema,
   DocumentTemplateRetireDraftSchema,
 } from './document-template-draft.js';
+import { PRICING_WINDOW_WORDS } from './pricing-window-words.js';
 
 /**
  * What the AI drafter accepts for each patch kind, and the description of it
@@ -190,7 +192,15 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     surface: id,
     mode: z.enum(['create', 'edit', 'detail']),
     layoutEdit: z.strictObject({
-      action: z.enum(['create', 'move', 'rename', 'up', 'down']),
+      action: z.enum([
+        'create',
+        'move',
+        'rename',
+        'up',
+        'down',
+        'hideFill',
+        'showFill',
+      ]),
       member: id.optional(),
       label: name.optional(),
       destination: id.optional(),
@@ -250,9 +260,11 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     /** A listed move (operation ID) of that record type. */
     action: id,
     /** A listed link of that record type to a record type with stages. */
-    link: id,
+    link: id.optional(),
     /** Listed stage IDs of the linked record type. */
-    states: z.array(id).min(1).max(12),
+    states: z.array(id).min(1).max(12).optional(),
+    /** Instead of link and states: a listed signature slot of that type. */
+    signature: id.optional(),
     message: z.string().min(1).max(240).optional(),
   }),
   addUploadCategory: z.strictObject({
@@ -298,7 +310,7 @@ export const DRAFTER_KINDS = {
   declareDocumentGeneration: {
     input: DocumentGenerationDrafterInput,
     guidance:
-      "Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. To bill a record's lines onto a separate invoice draft instead, set only label and billMapping, a listed billing key copied exactly. To collect every open billable record of listed record types onto a draft invoice for its customer and period (time, parts, deliveries, rentals, trips: one line each, billed once), set only label and collect from the listed collect targets: the quantity is any listed number of the record, stored or calculated (a formula of addDerivedValue: days with a minimum, a meter reading's difference, hours), and the price is a listed number, a listed linked price, or a price formula {expression, lookups?}: an expression in the formula language's number terms (field, decimalLiteral, arithmetic, least, greatest, round, conditional, as in addDerivedValue) over listed numbers of the record and the values of up to 2 lookups in a listed rate table (rows of a record type you built): {table, value, from?, on?, match?}, value the row's price, from where each band starts (the row with the largest from at or below on, default the quantity; without from exactly one row must match), match up to 2 listed keys such as a zone or a rate sheet; the expression reads a lookup as { kind: 'field', fieldId: its value }, and a listed linked price as { kind: 'path', relationIds: [its via], fieldId } (a customer's discount, read from the customer when the button is pressed). A band, a zone, a weight break or a customer rate is a lookup, never a separate kind. The amount is quantity x price, rounded once half to even; a draft follows the rate table until it is issued, and an issued invoice never reprices.",
+      "Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. To bill a record's lines onto a separate invoice draft instead, set only label and billMapping, a listed billing key copied exactly; where the listed mapping has billDiscounts, also set billDiscounts: one {into, from} for each listed discount field, from a listed value of the lines or null for none. Never guess which discount is the customer's: when the request does not say, ask. To bill the time people clocked on a record (Clock in, Clock out) at a selling rate per hour, set only label and time from the listed clocked-time targets: rate is a listed selling rate (a number of the record, of a record it links to, or of a rate table you built, by person or not), never a pay rate; rounding exact, or quarterHourUp for each time entry; detail entry or person names people on the customer's invoice, total does not; approvedStates bills only time that ended before the record entered one of them. To collect every open billable record of listed record types onto a draft invoice for its customer and period (time, parts, deliveries, rentals, trips: one line each, billed once), set only label and collect from the listed collect targets: the quantity is any listed number of the record, stored or calculated (a formula of addDerivedValue: days with a minimum, a meter reading's difference, hours), and the price is a listed number, a listed linked price, or a price formula {expression, lookups?}: an expression in the formula language's number terms (field, decimalLiteral, arithmetic, least, greatest, round, conditional, as in addDerivedValue) over listed numbers of the record and the values of up to 2 lookups in a listed rate table (rows of a record type you built): {table, value, from?, on?, match?}, value the row's price, from where each band starts (the row with the largest from at or below on, default the quantity; without from exactly one row must match), match up to 2 listed keys such as a zone or a rate sheet; the expression reads a lookup as { kind: 'field', fieldId: its value }, and a listed linked price as { kind: 'path', relationIds: [its via], fieldId } (a customer's discount, read from the customer when the button is pressed). A band, a zone, a weight break or a customer rate is a lookup, never a separate kind. The amount is quantity x price, rounded once half to even; a draft follows the rate table until it is issued, and an issued invoice never reprices.",
   },
   addBookingSlotTasks: {
     input: BookingSlotTasksDraft,
@@ -308,7 +320,7 @@ export const DRAFTER_KINDS = {
   bindRatePlan: {
     input: BindRatePlanDraft,
     guidance:
-      'Bill a listed rate plan version on a listed record type you built: name its customer (a required link, or a required text field when no invoice is drafted), its currency field and its start and end date-times from the rate plan binding targets, and a time zone by its full name (such as America/Edmonton). source agreedInterval bills the agreed start to end; bookingPossession bills each hand-over to its return on a listed tracked role (slotId; no quantity then). timing sets, per plan component, when it is billed (advance or arrears). With drafts, a person-confirmed Generate charges action drafts the charges onto a listed invoice type; the customer must then be a link to the record that invoice is addressed to, and each drafted line names a listed posting role when the invoice lists roles and a tax code when it is taxed. Never supply prices or IDs that were not listed. One binding per plan; a record type already billed (it lists boundAs) takes another binding only with a new binding name (such as fees), the customer it lists as boundCustomer and, with drafts, its boundInvoice and boundCurrency: the one Generate charges action then drafts every binding onto one invoice, all or nothing. It lists what each binding bills already (bound): never bind a second plan with time beside one with time (put both rates in one plan instead, also for two different tracked roles), never bill the same meter stream twice, and never bind a fixed fee with a component ID it already bills (a different fee needs its own ID). For new billing by a quantity times a rate (any calculated quantity, a rate table with bands, a second rate sheet), draft declareDocumentGeneration with collect instead: it combines with every record type and needs no plan.',
+      'Bill a listed rate plan version on a listed record type you built: name its customer (a required link, or a required text field when no invoice is drafted), its currency field and its start and end date-times from the rate plan binding targets, and a time zone by its full name (such as America/Edmonton). source agreedInterval bills the agreed start to end; bookingPossession bills each hand-over to its return on a listed tracked role (slotId; no quantity then). timing sets, per plan component, when it is billed (advance or arrears). With drafts for a plan that has more than one time rate, set wordsField to the first listed lineTexts field of the invoice type (absent when it lists none), so each line says which rates were used and why; leave it out otherwise. With drafts, a person-confirmed Generate charges action drafts the charges onto a listed invoice type; the customer must then be a link to the record that invoice is addressed to, and each drafted line names a listed posting role when the invoice lists roles and a tax code when it is taxed. Never supply prices or IDs that were not listed. One binding per plan; a record type already billed (it lists boundAs) takes another binding only with a new binding name (such as fees), the customer it lists as boundCustomer and, with drafts, its boundInvoice and boundCurrency: the one Generate charges action then drafts every binding onto one invoice, all or nothing. It lists what each binding bills already (bound): never bind a second plan with time beside one with time (put both rates in one plan instead, also for two different tracked roles), never bill the same meter stream twice, and never bind a fixed fee with a component ID it already bills (a different fee needs its own ID). For new billing by a quantity times a rate (any calculated quantity, a rate table with bands, a second rate sheet), draft declareDocumentGeneration with collect instead: it combines with every record type and needs no plan.',
   },
   declareLineStock: {
     input: LineStockDraft,
@@ -323,7 +335,9 @@ export const DRAFTER_KINDS = {
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
     guidance:
-      'Declare reusable period or usage pricing structure with named price slots. Choose a stable plan ID and version. Prices are published separately. Source attachment, invoice generation and issuing require their own capabilities. With more than one time rate, state the combination the business uses: prorate charges the longest rate that fits pro rata (10 days at a weekly rate is 10/7 weeks), ladder charges whole longer blocks then shorter ones (capAtNextTier: never more than one more longer block), bestPrice the cheapest cover. A cap can be a multiple of a rate ({rate, times}). A fee charged per seat, desk or unit sets perQuantity.',
+      'Declare reusable period or usage pricing structure with named price slots. Choose a stable plan ID and version. Prices are published separately. Source attachment, invoice generation and issuing require their own capabilities. With more than one time rate, state the combination the business uses: prorate charges the longest rate that fits pro rata (10 days at a weekly rate is 10/7 weeks), ladder charges whole longer blocks then shorter ones (capAtNextTier: never more than one more longer block), bestPrice the cheapest cover (three weeks at the month price when that costs less). When the business asks for hourly, daily, weekly and monthly prices and names no other way, put all of them in one time component, each with its own slot named hour, day, week, fourWeek or month, and leave combination out: that is the cheapest cover. Without a month price among several, set pricingWindow to fourWeek. With one, leave it out and tell the person: ' +
+      PRICING_WINDOW_WORDS.month +
+      ' A cap can be a multiple of a rate ({rate, times}). A fee charged per seat, desk or unit sets perQuantity.',
   },
   addRecordType: {
     input: member('addRecordType'),
@@ -429,7 +443,7 @@ export const DRAFTER_KINDS = {
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
     guidance:
-      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused. Omit message unless the person gave their own sentence. Needs its own draft.',
+      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link or states; from the stage that action leads to, the record can then no longer be edited. Omit message unless the person gave their own sentence. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,
@@ -491,7 +505,7 @@ export const DRAFTER_KINDS = {
   addLayoutRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addLayoutRevision,
     guidance:
-      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs.',
+      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back.',
   },
   addDateTimeField: {
     input: member('addDateTimeField'),
@@ -1223,9 +1237,48 @@ export const CHANGE_SET_SELECTIONS = {
         applicationLabel: settlementName.meta({
           description: 'The new record type applying a receipt to an invoice',
         }),
+        goesTo: z.literal('bank').optional().meta({
+          description:
+            'Only when this money lands in the bank by itself, such as a transfer; leave it out when a person takes it to the bank',
+        }),
       }),
     guidance:
-      'To record customer payments that are later deposited to the bank, draft {kind: "changeSet", selection: {kind: "customerReceipt", target, label, prefix, applicationLabel}} with no patches: target is a listed customer invoice record type ID, label and prefix name the receipt type and its number prefix, applicationLabel the type that applies a receipt to an invoice. A receipt credits the receivable and debits undeposited funds; the money reaches the bank account only when a person deposits it (Deposit receipts on the company page), and is then reconciled against the bank statement. Nothing is posted or deposited by drafting it.',
+      'To record customer payments that are later deposited to the bank, draft {kind: "changeSet", selection: {kind: "customerReceipt", target, label, prefix, applicationLabel, goesTo?}} with no patches: target is a listed customer invoice record type ID, label and prefix name the receipt type and its number prefix, applicationLabel the type that applies a receipt to an invoice. A receipt credits the receivable and debits undeposited funds; the money reaches the bank account only when a person deposits it (Deposit receipts on the company page), and is then reconciled against the bank statement. For a way of paying that lands in the bank by itself (a transfer), add goesTo: "bank": that receipt type debits the bank account and never waits for a deposit. Nothing is posted or deposited by drafting it.',
+  },
+  /** OWNER-PURCHASE-2: the credit note the Customize form builds. */
+  creditNote: {
+    choices: (targets: { creditNotes?: readonly { target: string }[] }) =>
+      (targets.creditNotes ?? []).map((choice) => choice.target),
+    input: (documents: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('creditNote'),
+        target: z
+          .enum(documents)
+          .meta({ description: 'A listed bill or invoice record type ID' }),
+        label: settlementName.meta({
+          description: 'The new credit note record type',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Credit number prefix in capitals, such as SC',
+          }),
+        applicationLabel: settlementName.meta({
+          description: 'The new record type applying a credit to the document',
+        }),
+        creditRole: z
+          .enum([
+            ...STAFF_CREDIT_ROLES.payable.map((choice) => choice.role),
+            ...STAFF_CREDIT_ROLES.receivable.map((choice) => choice.role),
+          ])
+          .meta({
+            description:
+              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one',
+          }),
+      }),
+    guidance:
+      'To record what a supplier or customer agreed to take off an open bill or invoice, draft {kind: "changeSet", selection: {kind: "creditNote", target, label, prefix, applicationLabel, creditRole}} with no patches: target is a listed bill or invoice record type ID (an invoice type whose revenue is recognized over months is never listed: report unsupported for it), label and prefix name the credit type and its number prefix, applicationLabel the type that applies a credit to the document, creditRole the account the credit goes against, which the author must have named (ask when the request does not say). A credit moves no stock and no money, changes no stock cost and calculates no tax. Nothing is posted by drafting it.',
   },
   /**
    * BUILDER-EXISTING-1: the Customize form "Add to <record type>"
@@ -1312,6 +1365,7 @@ export function offeredChangeSetSelections(targets: {
   heldMoneyTargets?: readonly { target: string }[];
   supplierSettlements?: readonly { target: string }[];
   customerReceipts?: readonly { target: string }[];
+  creditNotes?: readonly { target: string }[];
   recordAdditions?: readonly { entityId: string }[];
   linkedDocuments?: {
     readonly parent: { readonly target: string };

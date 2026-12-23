@@ -469,6 +469,9 @@ const ADMITTED = new Set([
   'stateMachines.transitions.approval.argumentFields.targetId',
   'documentTemplateRevisions.layout.fieldId',
   'documentTemplateRevisions.layout.columns.fieldId',
+  // CONTRACT-DRAFT-1: a customer link names every field its document prints
+  // (the compiler requires exactly those), so it may name a printed date-time.
+  'customerLinks.purpose.disclosedFieldIds',
   'queries.selections.field.targetId',
   'surfaces.form.fields.fieldId',
   'surfaces.documentEditor.headerFields.fieldId',

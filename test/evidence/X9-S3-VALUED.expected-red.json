@@ -45,8 +45,8 @@
       "name": "x9-valued-mirror",
       "claim": "Return restores the original stored minor units after the item average changes.",
       "file": "packages/postgres-provider/src/document-stock-cost.ts",
-      "original": "const cost = mirror(original);",
-      "replacement": "const cost = mirror(original);\n      for (const c of cost.components) {\n        const p=state?.pools.get(c.currency);\n        if(p?.quantity.n) c.minorDelta=String(rounded(multiply(read(c.coveredQuantityDelta),multiply(divide(p.value,p.quantity),fraction(power(c.minorScale))))));\n      }",
+      "original": "      costs[m.sourceLine] = cost;\n      stored.set(m.id, storedEffect(cost));",
+      "replacement": "      for (const c of cost.components) {\n        const p=state?.pools.get(c.currency);\n        if(p?.quantity.n) c.minorDelta=String(rounded(multiply(read(c.coveredQuantityDelta),multiply(divide(p.value,p.quantity),fraction(power(c.minorScale))))));\n      }\n      costs[m.sourceLine] = cost;\n      stored.set(m.id, storedEffect(cost));",
       "test": {
         "files": ["test/unit/inventory-valuation.test.ts"]
       },
@@ -60,6 +60,11 @@
           "file": "test/unit/inventory-valuation.test.ts",
           "name": "OWNER-DISTRIBUTION-1: the value page reads the posted costs, so a returned slip is back at the cost it left at",
           "expected": "the returned slip is not shown at the cost it left at"
+        },
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "RETURN-PART-1: each part takes the cents due so far less the cents already back",
+          "expected": "1 \\+ 1 \\+ 1 of 3 for 10"
         }
       ]
     },
@@ -105,9 +110,9 @@
     {
       "name": "x9-valued-unique",
       "claim": "Another transaction cannot write a second return fact for a movement.",
-      "file": "db/migrations/0104_stock_accounting_rails.sql",
-      "original": "CREATE UNIQUE INDEX inventory_one_movement_return",
-      "replacement": "CREATE INDEX inventory_one_movement_return",
+      "file": "db/migrations/0231_document_stock_part_return.sql",
+      "original": "IF back+NEW.quantity_delta>-src.quantity_delta THEN",
+      "replacement": "IF false THEN",
       "test": {
         "files": ["test/postgres/document-stock-return.test.ts"]
       },

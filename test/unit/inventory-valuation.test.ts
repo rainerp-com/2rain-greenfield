@@ -929,6 +929,38 @@ test('full monetary return mirrors stored relief after the average changes', () 
     'return repriced the stored relief',
   );
 });
+test('RETURN-PART-1: each part takes the cents due so far less the cents already back', () => {
+  // [cost of one unit, zero-cost units beside it, put back, cents]
+  for (const [paid, free, parts, cents] of [
+    ['10', '2', ['1', '1', '1'], '333 334 333'],
+    ['0.01', '2', ['1', '1', '1'], '0 1 0'],
+    ['10', '6', ['2', '3', '2'], '286 428 286'],
+    ['0.05', '1', ['1', '1'], '3 2'],
+  ] as const) {
+    const b = bookInput(
+      [movement('1', '1'), movement('2', free)],
+      costs([
+        ['1', paid],
+        ['2', '0'],
+      ]),
+    );
+    const out = String(1 + Number(free));
+    freeze(b, issue('3', '-' + out));
+    const back = parts.map((quantity, index) =>
+      freeze(b, {
+        ...issue(String(4 + index), quantity),
+        reversal: '3',
+        role: 'return',
+      }),
+    );
+    assert.equal(
+      back.map((c) => c.components[0]?.minorDelta).join(' '),
+      cents,
+      `${parts.join(' + ')} of ${out} for ${paid}`,
+    );
+    assert.equal(back[0]!.components[0]!.coveredQuantityDelta.n, parts[0]);
+  }
+});
 test('the last unit exhausts the book cents actually left after earlier issues', () => {
   const b = bookInput(
     [movement('1', '1'), movement('2', '2')],
@@ -1274,4 +1306,71 @@ test('OWNER-DISTRIBUTION-1: an item with one withheld cost is stated from none o
     'Allocated by actual receipt value',
   );
   assert.deepEqual(shown('other'), ['CAD 10.00', '0']);
+});
+
+/** A company with stored costs: every value is in cents (`frozenCostBook`). */
+const centsBook = () => frozenCostBook(new Map(), { CAD: 2 });
+const itemValue = (
+  rows: CostMovement[],
+  actual: Map<string, ReceiptCost>,
+  book = centsBook(),
+) => {
+  const { items, effects } = replayInventoryValue(
+    rows,
+    actual,
+    new Map(),
+    book,
+  );
+  const figures = itemCostFigures(items.get('item'));
+  return {
+    stated: [figures.on_hand, figures.inventory_value],
+    left: rows
+      .filter((row) => row.reversal)
+      .map((row) => display(effects.get(row.id)!.pools.get('CAD')!.value, 2)),
+  };
+};
+
+test('SUPPLIER-RETURN-1: parts sent back add up to the cent, whatever else is on hand', () => {
+  const back = (id: string, role = 'supplier_return', quantity = '-1') =>
+    movement(id, quantity, { role, reversal: '1' });
+  const three = [movement('1', '3'), back('3'), back('4'), back('5')];
+  const alone = itemValue(three, costs([['1', '3.3333']]));
+  assert.deepEqual(
+    alone.stated,
+    ['0', '0.00'],
+    'a cent was left on goods that all went back',
+  );
+  assert.deepEqual(alone.left, ['-3.33', '-3.34', '-3.33']);
+  assert.deepEqual(
+    itemValue(
+      [movement('1', '3'), movement('2', '5'), ...three.slice(1)],
+      costs([
+        ['1', '3.3333'],
+        ['2', '4'],
+      ]),
+    ).stated,
+    ['5', 'CAD 20.00'],
+    'a cent was left on goods that all went back',
+  );
+  // A correction is part of what is already back, in any order.
+  assert.deepEqual(
+    itemValue(
+      [
+        movement('1', '3'),
+        back('3', 'receipt'),
+        back('4'),
+        back('5', 'receipt'),
+      ],
+      costs([['1', '3.3333']]),
+    ).stated,
+    ['0', '0.00'],
+  );
+  // The whole receipt at once is its exact opposite.
+  assert.deepEqual(
+    itemValue(
+      [movement('1', '3'), back('3', 'supplier_return', '-3')],
+      costs([['1', '3.3333']]),
+    ).left,
+    ['-10.00'],
+  );
 });

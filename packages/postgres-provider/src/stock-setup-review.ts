@@ -425,8 +425,24 @@ export type TaskInputReview =
       readonly shown: Readonly<Record<string, string>>;
       /** Values kept in the typed inputs for the next review (Edit inputs). */
       readonly carried?: Readonly<Record<string, string>>;
+      /** Values the per-row steps bind in place of the typed ones, by row. */
+      readonly rowInputs?: Readonly<
+        Record<string, Readonly<Record<string, string>>>
+      >;
+      /** Said on the review, before the confirmation. */
+      readonly notice?: string;
     }
   | StockSetupRefusal;
+
+/** What else a review reads: the page's company and the rows entered. */
+export interface TaskReviewContext {
+  readonly company: string | null;
+  readonly rows: readonly {
+    readonly rowId: string;
+    readonly values: Readonly<Record<string, unknown>>;
+    readonly inputs: Readonly<Record<string, string>>;
+  }[];
+}
 
 const shownAccount = (slot: ReviewedSlot) =>
   slot.account

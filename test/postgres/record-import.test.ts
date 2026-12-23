@@ -902,43 +902,42 @@ test(
             clearTimeout(guard);
           }
 
-          await t.test(
-            'rehearsal checks deferred module constraints',
-            async () => {
-              await pool.query(`
+          // Rehearsal checks deferred module constraints. Not a nested test: see
+          // price-lists.test.ts.
+          {
+            await pool.query(`
               CREATE TABLE north_star_module.rehearsal_probe (
                 value integer CONSTRAINT rehearsal_value_unique UNIQUE DEFERRABLE INITIALLY DEFERRED
               );
               GRANT INSERT ON north_star_module.rehearsal_probe TO north_star_module_runtime
             `);
-              await app.runtime.entry.run(
-                { headers: browserHeaders },
-                async (view) => {
-                  let wroteBoth = false;
-                  await assert.rejects(
-                    rehearseRecordWrites(
-                      runtimePool,
-                      trustedContextForRequestRuntimeView(view),
-                      randomUUID(),
-                      (client) =>
-                        withModuleRuntimeRole(client, async () => {
-                          await client.query(
-                            'INSERT INTO north_star_module.rehearsal_probe VALUES (1), (1)',
-                          );
-                          wroteBoth = true;
-                        }),
-                    ),
-                    { code: '23505', constraint: 'rehearsal_value_unique' },
-                    'rehearsal missed the deferred module refusal',
-                  );
-                  assert.ok(
-                    wroteBoth,
-                    'the constraint must be deferred during the write',
-                  );
-                },
-              );
-            },
-          );
+            await app.runtime.entry.run(
+              { headers: browserHeaders },
+              async (view) => {
+                let wroteBoth = false;
+                await assert.rejects(
+                  rehearseRecordWrites(
+                    runtimePool,
+                    trustedContextForRequestRuntimeView(view),
+                    randomUUID(),
+                    (client) =>
+                      withModuleRuntimeRole(client, async () => {
+                        await client.query(
+                          'INSERT INTO north_star_module.rehearsal_probe VALUES (1), (1)',
+                        );
+                        wroteBoth = true;
+                      }),
+                  ),
+                  { code: '23505', constraint: 'rehearsal_value_unique' },
+                  'rehearsal missed the deferred module refusal',
+                );
+                assert.ok(
+                  wroteBoth,
+                  'the constraint must be deferred during the write',
+                );
+              },
+            );
+          }
 
           // Abort the import while the host is between statements. A second
           // connection must obtain the same lock before the callback can exit.

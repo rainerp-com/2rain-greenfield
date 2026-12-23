@@ -1,0 +1,9 @@
+{
+  "packet": "RATE-CARD-1",
+  "rationale": {
+    "unobserved": "RATE-CARD-1: the text field of an invoice's lines that takes the reason for each amount (`bindings.drafts.wordsFieldId`) is written only by a price rule with several time prices on an owner-built record type; no coverage sample binds one. test/unit/rate-card.test.ts declares it and test/postgres/rate-card.test.ts reads the reasons it stores."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.billingPlans[].bindings.drafts.wordsFieldId.$presence"
+  ]
+}

@@ -681,6 +681,139 @@ test('sign-slot-add-summary: the approver reads the new consent in full', () => 
   );
 });
 
+// DOC-GRANTS-1: go-live gives the owner seat the rights a customer link needs,
+// so the approver reads that access change once for each link.
+test('customer-link-access-summary: the approver reads who may send each customer link', () => {
+  const c = businesses[0];
+  const record = signedRecord(c);
+  const sends = (label: string, shown: string) =>
+    `Access change: when this goes live, the person in the owner seat gets the right to enroll the customer and to send “${label}”, showing ${shown}. No other role gets this right from this change. The owner keeps it after the link is retired.`;
+  const accessLines = (from: Json, to: Json) =>
+    diffText(from, to)
+      .split('\n')
+      .filter((line) => line.startsWith('Access change:'));
+
+  const bare = structuredClone(record.authored);
+  delete bare.customerLinks;
+  const signing = structuredClone(record.authored);
+  const relation = id('relation.' + c.type + '_' + c.signer.toLowerCase());
+  const offers = customizationTargets(
+    normalized(signing) as unknown as Parameters<
+      typeof customizationTargets
+    >[0],
+  );
+  record.apply(
+    draftCustomerLink(offers.customerLinkTargets ?? [], {
+      kind: 'declareCustomerLink',
+      label: 'Share the docket',
+      revisionId: id('revision.' + c.type + '_1'),
+      contactRelationId: relation,
+      maximumLifetimeHours: 8,
+    }),
+  );
+  const files = id('field.' + c.type + '_photos');
+  const category = id('category.' + c.type + '_photo');
+  record.apply({
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addDocumentField',
+        schemaVersion: 'northstar.document-field/v1',
+        type: 'files',
+        entityId: id('entity.' + c.type),
+        fieldId: files,
+        label: 'Photos',
+        maxCount: 10,
+        required: false,
+        allowedCategoryIds: [category],
+      },
+      {
+        kind: 'addUploadCategory',
+        schemaVersion: 'northstar.document-category/v1',
+        categoryId: category,
+        entityId: id('entity.' + c.type),
+        fieldId: files,
+        label: 'Customer photo',
+        contentTypes: ['image/jpeg'],
+        maxBytes: 5_000_000,
+        maxCount: 5,
+        required: false,
+        retentionClass: id('retention.standard'),
+        visibility: 'customer',
+        documentExpiryDate: null,
+      },
+    ],
+  });
+  record.apply({
+    kind: 'declareCustomerLink',
+    schemaVersion: 'northstar.customer-link/v1',
+    label: 'Ask for photos',
+    definitionId: id('link.' + c.type + '_photos'),
+    entityId: id('entity.' + c.type),
+    contactRelationId: relation,
+    maximumLifetimeHours: 8,
+    purpose: { kind: 'submitFiles', fieldId: files, categoryIds: [category] },
+  });
+
+  const printed = 'the company name and exactly these fields: Name';
+  assert.deepEqual(
+    accessLines(bare, record.authored).sort(),
+    [
+      sends('Ask for photos', 'the company name'),
+      sends('Send for signature', printed),
+      sends('Share the docket', printed),
+    ],
+    'a customer link was approved without its access change',
+  );
+  // Nobody but a holder of the right can send one.
+  assert.doesNotMatch(diffText(bare, record.authored), /Staff can/u);
+  // A link already live, and a design without a link, change no access.
+  assert.deepEqual(accessLines(signing, signing), []);
+  assert.deepEqual(accessLines(bare, bare), []);
+});
+
+// BATCH-254: "exactly these fields: Name, Name" does not say which.
+test('two printed fields with one name are told apart by their record type', () => {
+  const c = businesses[0];
+  const record = signedRecord(c);
+  const bare = structuredClone(record.authored);
+  delete bare.customerLinks;
+  const both = structuredClone(record.authored);
+  const [link] = both.customerLinks as {
+    purpose: { disclosedFieldIds: string[] };
+  }[];
+  link!.purpose.disclosedFieldIds = [
+    ...link!.purpose.disclosedFieldIds,
+    id('field.party_name'),
+  ];
+  for (const design of [bare, both])
+    (design.fields as Json[]).find(
+      (f) => f.fieldId === id('field.party_name'),
+    )!.label = 'Name';
+  const text = diffText(bare, both);
+  assert.match(
+    text,
+    new RegExp(
+      `exactly these fields: Name \\(${c.label}\\), Name \\([^)]+\\)\\.`,
+      'u',
+    ),
+  );
+  assert.doesNotMatch(text, /Name, Name/u);
+  // Two on one record type still read apart.
+  for (const design of [bare, both])
+    (design.fields as Json[]).find(
+      (f) => f.fieldId === id('field.party_number'),
+    )!.label = 'Name';
+  link!.purpose.disclosedFieldIds = [
+    id('field.party_name'),
+    id('field.party_number'),
+  ];
+  assert.match(
+    diffText(bare, both),
+    /exactly these fields: Name \([^)]+\) \(party_name\), Name \([^)]+\) \(party_number\)\./u,
+  );
+});
+
 test('sign-slot-amend-summary: the approver reads both wordings', () => {
   const c = businesses[0];
   const record = signedRecord(c);

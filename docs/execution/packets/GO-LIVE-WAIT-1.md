@@ -36,7 +36,7 @@ Tried for it, no gain, not kept: hot statements prepared once per connection (40
 
 ## What changed
 1. `staff-worker-wake.ts`; `staff-identity.ts` sends the wake-up in the transaction that stores the approval, so it goes out at commit and never on a rollback.
-2. `go-live-probe.ts` logs `ERP_PAGE_FAILED` with the redacted reason. It says "updating" only if the loader read two different live releases, or the permissions changed during the page and the live release also moved or is not verified yet. The page (503, Try again, `Retry-After`) reads "This app is being updated, try again in a moment". Anything else, or a probe that cannot tell, keeps its old page.
+2. `go-live-probe.ts` logs `ERP_PAGE_FAILED` with the redacted reason (since batch 254 also for a page that is shown a moment later, when it was read again). It says "updating" only if the loader read two different live releases, or the permissions changed during the page and the live release also moved or is not verified yet. The page (503, Try again, `Retry-After`) reads "This app is being updated, try again in a moment". Anything else, or a probe that cannot tell, keeps its old page.
 3. A save (field, refund, role) that waited 10 s for the release lock reads "Another change is being checked or made live, so this one could not be saved yet. Try again in a minute. Nothing was saved." (`CUSTOMIZE_RELEASE_BUSY`; only the wait for that lock is named so.)
 4. A failed or unread request list keeps its lines and says it could not be refreshed, until a read succeeds. A list the server read and found empty still goes (BATCH-250 W5, its test unchanged).
 

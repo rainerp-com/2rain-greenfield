@@ -4,6 +4,7 @@ import {
   isPriceCurrency,
   isPriceSchedule,
   isPriceUnit,
+  TIME_PRICE_UNITS,
   type BookedRecordChoice,
   type PriceRuleChoice,
   type PriceRuleTarget,
@@ -114,8 +115,13 @@ const CONTROLS = {
     'designInvoicePrefix',
   ],
 } as const;
+/** RATE-CARD-1: a tick for each further time price; a browser posts only the
+ * ticked ones. */
+export const alsoControl = (unit: string) => `designAlso_${unit}`;
+const ALSO = TIME_PRICE_UNITS.map(alsoControl);
 export const DESIGN_CONTROLS: readonly string[] = [
   'designKind',
+  ...ALSO,
   ...CONTROLS.bookedRecord,
   ...CONTROLS.priceRule,
 ];
@@ -140,7 +146,9 @@ export function staffDesignChoice(
     controls.some((key) => form[key] === undefined || form[key].length > 200) ||
     Object.keys(form).some(
       (key) =>
-        !controls.includes(key) && !(COMMON as readonly string[]).includes(key),
+        !controls.includes(key) &&
+        !(COMMON as readonly string[]).includes(key) &&
+        !(kind === 'priceRule' && ALSO.includes(key) && form[key] === '1'),
     )
   )
     return null;
@@ -162,6 +170,9 @@ export function staffDesignChoice(
     };
   }
   const unit = value('designUnit');
+  const also = TIME_PRICE_UNITS.filter(
+    (time) => form[alsoControl(time)] !== undefined && time !== unit,
+  );
   const schedule = value('designSchedule');
   const currency = value('designCurrency');
   const slot = value('designSource');
@@ -185,6 +196,7 @@ export function staffDesignChoice(
     record: value('designRecord'),
     name: label,
     unit,
+    ...(also.length && { also }),
     schedule,
     currency,
     customer: value('designCustomer'),
@@ -224,6 +236,7 @@ export function staffDesignControls(
     ['previewLabel', choice.name],
     ['designRecord', choice.record],
     ['designUnit', choice.unit],
+    ...(choice.also ?? []).map((unit) => [alsoControl(unit), '1'] as const),
     ['designSchedule', choice.schedule],
     ['designCurrency', choice.currency],
     ['designCustomer', choice.customer],

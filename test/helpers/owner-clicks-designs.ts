@@ -254,6 +254,44 @@ export async function clickRoleDesign(
   );
 }
 
+/**
+ * APPROVAL-FORM-2: the approval of one move (the Builder's "Approval of a
+ * move"): the move and who approves by the words on the page. The preview
+ * must say `sentence`, which the design's reviewer reads too.
+ */
+export async function clickApprovalDesign(
+  o: OwnerClicks,
+  design: {
+    readonly move: string;
+    readonly needed: boolean;
+    readonly who?: string;
+    readonly title: string;
+    readonly sentence: RegExp;
+  },
+) {
+  await openBuilder(o);
+  const form = () => o.form('Preview approval');
+  await o.reveal('Approval of a move');
+  await o.fill('Move', design.move, form());
+  await o.tick(
+    design.needed ? 'It needs an approval' : 'It needs no approval',
+    form(),
+  );
+  await o.fill(
+    'Who approves',
+    design.who ?? 'Anyone who may approve it',
+    form(),
+  );
+  await o.press('Preview approval');
+  assert.match(await o.text(), design.sentence);
+  return saveAndSend(
+    o,
+    design.title,
+    design.title,
+    new RegExp('^' + escaped(design.title) + '$', 'u'),
+  );
+}
+
 /** BUILDER-EXISTING-1: the boxes of "Add to <record type>", by their words. */
 export interface ClickedAdditions {
   readonly type: string;
@@ -379,6 +417,9 @@ export async function clickSettlementDesign(
     readonly prefix: string;
     readonly application: string;
     readonly section: string;
+    /** MONEY-TO-BANK-1: "Money received" when not the default, and what the
+     * preview then says. */
+    readonly received?: { readonly choice: string; readonly says: RegExp };
   },
 ) {
   await openBuilder(o);
@@ -388,7 +429,15 @@ export async function clickSettlementDesign(
   await o.fill(design.targetLabel, design.target, form());
   await o.fill(design.prefixLabel, design.prefix, form());
   await o.fill('Payment application record name', design.application, form());
+  if (design.received)
+    await o.fill('Money received', design.received.choice, form());
   await o.press(design.button);
+  if (design.received)
+    assert.match(
+      await o.text(),
+      design.received.says,
+      design.name + ': the preview does not say where the money goes',
+    );
   return saveAndSend(o, design.name, design.title);
 }
 
@@ -618,6 +667,8 @@ export async function clickFormDesign(
     readonly section: string;
     readonly button: string;
     readonly fields: readonly (readonly [label: string, value: string])[];
+    /** Boxes the owner ticks, by their labels. */
+    readonly ticks?: readonly string[];
     readonly says: readonly string[];
   },
 ) {
@@ -628,6 +679,7 @@ export async function clickFormDesign(
   const opened = form.filter({ visible: true });
   for (const [label, value] of design.fields)
     await o.fill(label, value, opened);
+  for (const label of design.ticks ?? []) await o.tick(label, opened);
   await o.press(design.button);
   const shown = await o.text();
   for (const line of design.says)

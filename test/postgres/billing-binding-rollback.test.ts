@@ -1,4 +1,4 @@
-// postgres-suite: postgres-185 (estimate 290 s)
+// postgres-suite: postgres-185 (estimate 350 s)
 /**
  * BILLING-MANY-1 fix round 2 (B1), on PostgreSQL, through the Customize
  * service a person uses: one release adds a rate plan, the next binds it, a
@@ -104,6 +104,35 @@ const weekly = (
     },
   },
   { ...bindFirst, plan: { id, version } },
+];
+const FLAT_WEEK = 'service-week-flat';
+/** One flat price per week, charged when the week is over. */
+const flatWeek = (id: string): Json[] => [
+  {
+    ...addFirst,
+    ratePlan: {
+      ...(addFirst.ratePlan as Json),
+      id,
+      schedule: { kind: 'fixedDays', days: 7 },
+      slots: [{ kind: 'money', id: 'flat', currency: 'CAD', scale: 2 }],
+      components: [
+        {
+          id: 'weekly-price',
+          kind: 'fixed',
+          base: 'enrollment',
+          stage: 'afterCapBeforeTax',
+          taxClassification: 'standard',
+          amount: 'flat',
+          timing: { when: 'arrears' },
+          occurrence: {
+            kind: 'recurring',
+            cadence: { kind: 'fixedDays', days: 7 },
+          },
+        },
+      ],
+    },
+  },
+  { ...bindFirst, plan: { id, version: '1' } },
 ];
 /** The owner's other terms: a second time plan, bound like the first. */
 const second = [
@@ -552,7 +581,8 @@ test(
           await publish([...example.patches.slice(0, -1), ...week], WEEK);
           const open = await order('Tide Clinic', running);
           const kept = await order('Reef Clinic', running);
-          for (const { client, recordId } of [open, kept]) {
+          const beside = await order('Spit Clinic', running);
+          for (const { client, recordId } of [open, kept, beside]) {
             assert.equal(await generate(recordId), 'succeeded');
             assert.deepEqual(
               (await linesOf(client)).map((l) => l.amount),
@@ -562,6 +592,7 @@ test(
           }
           const openInvoice = await issue(open.client);
           await issue(kept.client);
+          await issue(beside.client);
           assert.equal((await opened.service.rollback()).status, 'rolledBack');
           const fee = [
             ...weekly(OTHER_WEEK, '1'),
@@ -583,7 +614,7 @@ test(
               );
               assert.match(
                 pressed,
-                /billing\.coverageUnknown: Nothing was drafted\. This record was already billed under an earlier version of rate plan “service-week”/u,
+                /billing\.coverageUnknown: Nothing was drafted\. This record was already billed under rate plan “service-week”.*“service-week-2”/u,
               );
               // The way out the refusal names, and a record nobody billed.
               assert.deepEqual(await voidAndBillAgain(open, openInvoice), [
@@ -594,6 +625,34 @@ test(
               assert.deepEqual(
                 (await linesOf(unbilled.client)).map((l) => l.amount),
                 ['210.00'],
+              );
+            },
+          );
+
+          // The case only the missing component shows: beside the re-used ID a
+          // FLAT weekly price, which shares no work with time by component.
+          assert.equal((await opened.service.rollback()).status, 'rolledBack');
+          const flat = [
+            ...flatWeek(FLAT_WEEK),
+            ...cleaning(WEEK, '2', bindFirst),
+          ];
+          await ship(changeSet(flat));
+          const withFlat = [...example.patches.slice(0, -1), ...flat];
+          await publish(withFlat, FLAT_WEEK, '', { flat: '180' });
+          // The fee's own price was published above, for these same terms.
+
+          await t.test(
+            'the same plan ID beside a flat weekly price: the days its earlier version billed are never drafted again at that price',
+            async () => {
+              const pressed = await generate(beside.recordId);
+              assert.deepEqual(
+                (await linesOf(beside.client)).map((l) => l.amount),
+                ['210.00'],
+                'days billed under a component the plan no longer has must never be drafted again at a flat price',
+              );
+              assert.match(
+                pressed,
+                /billing\.coverageUnknown: Nothing was drafted\. This record was already billed under an earlier version of rate plan “service-week”.*put the earlier billing rules back/u,
               );
             },
           );

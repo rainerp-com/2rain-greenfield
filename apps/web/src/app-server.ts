@@ -11,6 +11,16 @@ import {
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
 import {
+  previewApproval,
+  STAFF_APPROVAL_CONTROLS,
+} from './staff-approval-screen.js';
+import {
+  createFormFillRoute,
+  withFormFillOffer,
+  type FormFillEndpoint,
+  type FormFillEndpointOptions,
+} from './form-fill.js';
+import {
   type MapFrameDocument,
   type mapDisplayOrigins,
 } from './map-display-origins.js';
@@ -106,6 +116,7 @@ import {
   submitSurfaceRuntimeIntent,
   SURFACE_STYLESHEET,
   taskRecoveryNotice,
+  resolveFormFillTarget,
   type ProposedDocument,
   type SurfaceRuntimeGateways,
   type SurfaceRuntimeResponse,
@@ -147,6 +158,8 @@ export interface SurfaceRuntimeServerOptions {
     readonly where: string;
     readonly fence: number | null;
   }) => Promise<boolean>;
+  /** How long opening a page keeps trying while a go-live is the cause. */
+  readonly goLivePatienceMs?: number;
   readonly selectedDemoActor?: (
     cookie: string | undefined,
   ) => 'buyer' | 'manager';
@@ -156,6 +169,8 @@ export interface SurfaceRuntimeServerOptions {
   ) => Promise<StaffTransport | null>;
   /** The assistant panel (AGENT-3, local demo only); absent, no panel. */
   readonly assistant?: AssistantMount;
+  /** FILL-FROM-FILE-2: absent, no form draws the button. */
+  readonly formFill?: FormFillEndpoint;
   readonly documents?: DocumentGateway;
   readonly workflowApprovals?: WorkflowApprovalsService;
   /** LEARN-1 S1: the role guide's inputs; absent, `/?guide` is not served. */
@@ -303,6 +318,11 @@ export function createSurfaceRuntimeServer(
     }
     htmlEncodings.set(response, acceptedEncoding(request));
     const handle = async () => {
+      const fill = gateways ? options.formFill : undefined;
+      const fills = (url: URL) =>
+        fill && url.pathname === '/' && url.searchParams.has('formFill')
+          ? fill
+          : undefined;
       if (options.staffTransport) {
         try {
           const transport = await options.staffTransport(request, response);
@@ -315,8 +335,7 @@ export function createSurfaceRuntimeServer(
           if ([...url.searchParams.keys()].some(forbidden)) throw new Error();
           if (
             request.method === 'POST' &&
-            documents &&
-            url.pathname === '/documents'
+            ((documents && url.pathname === '/documents') || fills(url))
           ) {
             if (request.headers[CSRF_REQUEST_HEADER] !== transport.csrf)
               throw new Error();
@@ -352,24 +371,38 @@ export function createSurfaceRuntimeServer(
           return;
         }
       }
-      return handleRequest(
-        entry,
-        gateways,
-        request,
-        response,
-        demoActors,
-        customize,
-        options.readSnapshot,
-        gateways ? options.assistant : undefined,
-        documents,
-        options.workflowApprovals,
-        options.selectedDemoActor,
-        origins,
-        frames,
-        options.roleGuide,
-        tourMemory,
-        options.pageFailed,
-      );
+      const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
+      const reading = fills(url);
+      if (reading)
+        return reading.handle(
+          request,
+          response,
+          url,
+          sameOriginRequest(request),
+        );
+      const page = () =>
+        handleRequest(
+          entry,
+          gateways,
+          request,
+          response,
+          demoActors,
+          customize,
+          options.readSnapshot,
+          gateways ? options.assistant : undefined,
+          documents,
+          options.workflowApprovals,
+          options.selectedDemoActor,
+          origins,
+          frames,
+          options.roleGuide,
+          tourMemory,
+          options.pageFailed,
+          options.goLivePatienceMs,
+        );
+      // FILL-FROM-FILE-2: forms draw the button only when this request is
+      // served beside the composed fill route.
+      return fill ? withFormFillOffer(page) : page();
     };
     const probe = options.requestWork;
     void (probe
@@ -398,6 +431,7 @@ async function handleRequest(
   roleGuide?: RoleGuideSource,
   tourMemory: GuideTourMemory = { tasks: new Map() },
   pageFailed?: SurfaceRuntimeServerOptions['pageFailed'],
+  goLivePatienceMs = 8_000,
 ): Promise<void> {
   response.setHeader('cache-control', 'no-store');
   response.setHeader(
@@ -430,22 +464,51 @@ async function handleRequest(
     firstFence ??= view.pointer.fence;
     return view;
   };
-  const failedPage = async (
-    error: unknown,
-    where: string,
-    otherwise: () => SurfaceRuntimeResponse,
-  ): Promise<SurfaceRuntimeResponse> => {
+  // One failure is asked about, and logged, once.
+  const asked = new Map<unknown, boolean>();
+  const goLiveCaused = async (error: unknown, where: string) => {
     // Signed out, or an identity the request may not choose: a real refusal.
     if (
       error instanceof AuthenticationRequiredError ||
       error instanceof UntrustedIdentityInputError
     )
-      return otherwise();
+      return false;
+    const known = asked.get(error);
+    if (known !== undefined) return known;
     const updating =
       (await pageFailed?.({ error, where, fence: firstFence }).catch(
         () => false,
       )) === true;
-    if (!updating) return otherwise();
+    asked.set(error, updating);
+    return updating;
+  };
+  // BATCH-254: when the policy or the release changes more than once around a
+  // go-live, a page can meet it on both of the snapshot's two attempts. Opening
+  // a page changes nothing: it is read again, each time whole and under the
+  // policy then current, while a go-live is the cause and time is left.
+  const readThroughGoLive = async <T>(read: () => Promise<T>): Promise<T> => {
+    let until: number | undefined;
+    for (;;)
+      try {
+        return await read();
+      } catch (error) {
+        until ??= Date.now() + goLivePatienceMs;
+        if (
+          request.method !== 'GET' ||
+          Date.now() >= until ||
+          response.destroyed ||
+          !(await goLiveCaused(error, 'page'))
+        )
+          throw error;
+        await new Promise((next) => setTimeout(next, 250));
+      }
+  };
+  const failedPage = async (
+    error: unknown,
+    where: string,
+    otherwise: () => SurfaceRuntimeResponse,
+  ): Promise<SurfaceRuntimeResponse> => {
+    if (!(await goLiveCaused(error, where))) return otherwise();
     response.setHeader('retry-after', '5');
     return renderAppBeingUpdated(
       request.method === 'GET'
@@ -735,11 +798,14 @@ async function handleRequest(
     const refundReview = form.previewRefundReview;
     // ROLE-PUBLISH-SIGNED-1: a saved role has its own review control too.
     const roleReview = form.previewRoleReview;
+    // APPROVAL-FORM-2: and a saved approval of a move.
+    const approvalReview = form.previewApprovalReview;
     const previewOnly =
       save === undefined &&
       review === undefined &&
       refundReview === undefined &&
-      roleReview === undefined;
+      roleReview === undefined &&
+      approvalReview === undefined;
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form, previewOnly);
     const charge = previewCharge(form);
@@ -749,6 +815,7 @@ async function handleRequest(
     const starter = previewStarter(form);
     const refund = previewRefund(form);
     const role = previewRole(form);
+    const approval = previewApproval(form);
     const payable = previewPayable(form);
     const additions = previewAdditions(form, previewOnly);
     const stock = form.previewStock;
@@ -828,6 +895,25 @@ async function handleRequest(
           form.previewType !== undefined)) ||
       refund === null ||
       role === null ||
+      approval === null ||
+      (approval &&
+        (review !== undefined ||
+          refundReview !== undefined ||
+          roleReview !== undefined ||
+          role ||
+          charge ||
+          chain ||
+          receipt ||
+          payable ||
+          refund ||
+          document ||
+          fieldType !== 'text')) ||
+      (approvalReview !== undefined &&
+        (!approval ||
+          save !== undefined ||
+          !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
+            approvalReview,
+          ))) ||
       (role && review !== undefined) ||
       (roleReview !== undefined &&
         (!role ||
@@ -923,6 +1009,8 @@ async function handleRequest(
             ? bookingControls.filter((key) => Object.hasOwn(form, key)).length
             : 0) +
           (receipt ? 3 : 0) +
+          (form.previewCreditRole === undefined ? 0 : 1) +
+          (form.previewReceiptGoesTo === undefined ? 0 : 1) +
           (starter
             ? 1 +
               (starter.second === undefined ? 0 : 1) +
@@ -931,6 +1019,8 @@ async function handleRequest(
           (refund ? 3 : 0) +
           (form.previewRefundHeldFor === undefined ? 0 : 1) +
           (role ? 1 : 0) +
+          STAFF_APPROVAL_CONTROLS.filter((name) => Object.hasOwn(form, name))
+            .length +
           (payable ? payableControls.length : 0) +
           additionControls.filter((name) => form[name] !== undefined).length +
           2 * extra.pairs ||
@@ -974,6 +1064,8 @@ async function handleRequest(
       }),
       ...(refundReview !== undefined && { review: refundReview }),
       ...(role && { role }),
+      ...(approval && { approval }),
+      ...(approvalReview !== undefined && { review: approvalReview }),
       ...(roleReview !== undefined && { review: roleReview }),
       ...(payable && { payable }),
       ...(additions && { additions }),
@@ -1703,16 +1795,18 @@ async function handleRequest(
               ),
             )
         : readSnapshot
-          ? await readSnapshot((finishReads) =>
-              entry.run({ headers: request.headers }, (view) =>
-                renderSurfaceRuntimeWithData(
-                  (pageView = seen(view)),
-                  url.href,
-                  pageGateways,
-                  null,
-                  {
-                    finishReads,
-                  },
+          ? await readThroughGoLive(() =>
+              readSnapshot((finishReads) =>
+                entry.run({ headers: request.headers }, (view) =>
+                  renderSurfaceRuntimeWithData(
+                    (pageView = seen(view)),
+                    url.href,
+                    pageGateways,
+                    null,
+                    {
+                      finishReads,
+                    },
+                  ),
                 ),
               ),
             )
@@ -1925,7 +2019,9 @@ const lineControlNames = [
   'previewInvoiceApplication',
   'previewReceiptTarget',
   'previewReceiptPrefix',
+  'previewReceiptGoesTo',
   'previewApplication',
+  'previewCreditRole',
   'previewRefundCredit',
   'previewRefundPrefix',
   'previewRefundApplication',
@@ -1933,6 +2029,8 @@ const lineControlNames = [
   'previewRefundReview',
   'previewRolePermission',
   'previewRoleReview',
+  'previewApprovalReview',
+  ...STAFF_APPROVAL_CONTROLS,
 ];
 // STARTER-INSTALL-1: a starter's step and the names given to it. Nothing
 // else may ride along: the server makes the other choices from the starter.
@@ -2183,10 +2281,16 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
   const target = form.previewReceiptTarget;
   const applicationLabel = form.previewApplication;
   const prefix = form.previewReceiptPrefix;
+  // OWNER-PURCHASE-2: present only on a credit note.
+  const creditRole = form.previewCreditRole;
+  // MONEY-TO-BANK-1: empty or absent waits in undeposited funds.
+  const goesTo = form.previewReceiptGoesTo;
   if (
+    goesTo === undefined &&
     target === undefined &&
     applicationLabel === undefined &&
-    prefix === undefined
+    prefix === undefined &&
+    creditRole === undefined
   )
     return undefined;
   if (
@@ -2196,10 +2300,19 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
     !applicationLabel?.trim() ||
     applicationLabel.length > 80 ||
     !prefix ||
-    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix)
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
+    (creditRole !== undefined &&
+      !CanonicalIdSchema.safeParse(creditRole).success) ||
+    (goesTo && goesTo !== 'bank')
   )
     return null;
-  return { target, applicationLabel: applicationLabel.trim(), prefix };
+  return {
+    target,
+    applicationLabel: applicationLabel.trim(),
+    prefix,
+    ...(creditRole !== undefined && { creditRole }),
+    ...(goesTo ? { goesTo: 'bank' as const } : {}),
+  };
 }
 
 // BUILDER-REFUND-SCREEN-1: the customer credit and two refund controls.
@@ -2602,4 +2715,20 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
+import { assistantCompany } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
+export type { FormFillEndpoint } from './form-fill.js';
+
+/** FILL-FROM-FILE-2: the fill route over SurfaceRuntime's target resolver. */
+export function createFormFillEndpoint(
+  options: Omit<FormFillEndpointOptions, 'company'>,
+): FormFillEndpoint {
+  return createFormFillRoute(
+    {
+      ...options,
+      company: (view, page) =>
+        assistantCompany(view, options.queryGateway, page),
+    },
+    resolveFormFillTarget,
+  );
+}

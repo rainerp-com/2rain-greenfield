@@ -8,12 +8,17 @@ import {
   DOCGEN_BUILT_IN_SURFACE_READER,
   DOCGEN_COLLECT_SURFACE_READER,
   DOCGEN_RATED_SURFACE_READER,
+  DOCGEN_TIME_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_LINE_UNIT_SURFACE_READER,
   DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
+import {
+  billsPricedLines,
+  DOCGEN_PRICED_SURFACE_READER,
+} from '../../canonical-model/src/priced-supply.js';
 import {
   readsTimeClock,
   TIME_CLOCK_SURFACE_READER,
@@ -207,6 +212,8 @@ import {
   hasBookingResourceBlocks,
   hasBookingEligibility,
   LAYOUT_SURFACE_READER,
+  hidesFillFromFile,
+  LAYOUT_FILL_SURFACE_READER,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -1176,6 +1183,24 @@ export function lowerBaseProjectionPayloads(
             g.target.sources.some((src) => src.price.kind === 'calculated'),
         )
           ? DOCGEN_RATED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // HOURS-TO-BILL-1: a bill of clocked time needs its reader.
+        generations.some(
+          (g) => g.target.kind === 'bill' && g.target.lines.kind === 'time',
+        )
+          ? DOCGEN_TIME_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
+        // amount before its discount.
+        generations.some(
+          (g) =>
+            g.target.kind === 'bill' &&
+            g.target.lines.kind === 'relation' &&
+            billsPricedLines(verificationPackageRevision, {
+              lines: g.target.lines,
+            }),
+        )
+          ? DOCGEN_PRICED_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
@@ -2200,6 +2225,7 @@ function surfaceManifestPayload(
     )
       ? ITEM_FLOW_SURFACE_READER
       : 0,
+    hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader
