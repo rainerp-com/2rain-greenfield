@@ -151,11 +151,19 @@ test('hires, price of time', { timeout: 900_000 }, async (t) => {
       const one = await h.whole(END, alder, JUNE, later(JUNE, 10));
       await h.billed(one, ['600.00']);
       const draft = await one.invoice();
-      const removed = await w.tried(
-        `${INVOICE}_archive`,
-        await w.onRecord(INVOICE, draft),
+      // A draft is removed line first: with a line on it, it is refused.
+      const remove = async (type: string, id: string) =>
+        w.tried(`${type}_archive`, await w.onRecord(type, id));
+      assert.equal(
+        await remove(INVOICE, draft),
+        'MODULE_ARCHIVE_RESTRICTED record has active dependent records',
       );
-      assert.equal(removed, 'succeeded');
+      const [line] = await w.linesOf(INVOICE, draft);
+      assert.equal(
+        await remove(`${INVOICE}_lines`, line!.recordId),
+        'succeeded',
+      );
+      assert.equal(await remove(INVOICE, draft), 'succeeded');
       assert.deepEqual(await one.amounts(), []);
       await h.billed(one, ['600.00']);
       await h.billed(one, ['600.00'], 'pressed again');

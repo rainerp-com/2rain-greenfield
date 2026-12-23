@@ -63,7 +63,12 @@ export const standardPlan = (rule: string, more: Json = {}): Plan => ({
   }),
   ...more,
 });
-const money = (id: string) => ({ kind: 'money', id, currency: 'CAD', scale: 2 });
+const money = (id: string) => ({
+  kind: 'money',
+  id,
+  currency: 'CAD',
+  scale: 2,
+});
 const percent = (id: string) => ({ kind: 'percentage', id, scale: 2 });
 const RATES = { day: 'day', week: 'week', fourWeek: 'fourWeek' };
 const THREE = [money('day'), money('week'), money('fourWeek')];
@@ -200,7 +205,12 @@ export function hireSteps(types: readonly HireType[]): Step[] {
           transitions: [
             { label: 'Agree', from: 'Draft', to: 'Agreed' },
             { label: 'Close', from: 'Agreed', to: 'Closed' },
-            { label: 'Call off', from: 'Draft', to: 'Called off', cancels: true },
+            {
+              label: 'Call off',
+              from: 'Draft',
+              to: 'Called off',
+              cancels: true,
+            },
           ],
         }),
       },

@@ -4,8 +4,6 @@
  * hire has a delivery and a collection job. Drafts only, by the functions of
  * Customize's forms; `proof-world.ts` makes them live.
  */
-import assert from 'node:assert/strict';
-
 import {
   bookableResourceTargets,
   bookingOwnerTargets,
@@ -40,12 +38,7 @@ import {
   type ProofWorld,
 } from './proof-world.js';
 import { opening } from './returned-unit-setup.js';
-import {
-  link,
-  recordType,
-  set,
-  type Step,
-} from './three-in-one-setup.js';
+import { link, recordType, set, type Step } from './three-in-one-setup.js';
 
 export const PUMP = 'custom_pumps';
 export const HIRE = 'custom_hires';
@@ -252,6 +245,7 @@ const repairs: Step = {
       recordType('Repairs', [named]),
       link(entity(REPAIR), 'Pump', entity(PUMP), false),
       link(entity(REPAIR), 'Hire', entity(HIRE), false),
+      link(entity(REPAIR), 'Check', entity(CHECK), false),
       {
         kind: 'addLineTable',
         entity: entity(REPAIR),
@@ -343,15 +337,171 @@ const jobs: Step = {
       ),
     ]),
 };
-/** Return opens a check that takes the pump out of booking. */
-const returnOpensCheck = [
-  opening({
-    from: HIRE,
-    action: /^Return/u,
-    opens: CHECK,
-    copies: { Name: 'Name' },
-    moves: ['Start check'],
+const V = 'v6';
+const stored = (fieldId: string) => ({
+  schemaVersion: V,
+  kind: 'field',
+  fieldId,
+  select: 'value',
+});
+export const required = (fieldId: string) => ({
+  schemaVersion: V,
+  kind: 'required',
+  operand: stored(fieldId),
+});
+/** A rule of the owner's: what must be true, and the sentence otherwise. */
+export const rule = (
+  name: string,
+  type: string,
+  operations: readonly string[],
+  anchor: string,
+  message: string,
+  predicate: Json,
+): Step => ({
+  name: `Rule: ${message}`,
+  draft: () => ({
+    kind: 'addValidation',
+    rule: {
+      kind: 'validationRule',
+      schemaVersion: V,
+      ruleId: `${N}rule.custom_${name}`,
+      targetId: entity(type),
+      boundOperationIds: operations.map((local) => op(`${type}_${local}`)),
+      trigger: { kind: 'afterDefaultsOrChangedFields', schemaVersion: V },
+      absence: { kind: 'validationThreeValued', schemaVersion: V },
+      effect: 'refuse',
+      existingRecords: 'grandfather',
+      message,
+      fieldAnchors: [field(`${type}_${anchor}`)],
+      predicate,
+    },
   }),
+});
+/** What a return, an exchange, a check and an agreed hire lead to. */
+const circle: readonly Step[] = [
+  ...[/^Return/u, /^Exchange/u].map((action) =>
+    opening({
+      from: HIRE,
+      action,
+      opens: CHECK,
+      copies: { Name: 'Name' },
+      moves: ['Start check'],
+    }),
+  ),
+  opening({
+    from: CHECK,
+    action: 'Damaged',
+    opens: REPAIR,
+    copies: { Name: 'Name', Pump: 'Pump' },
+    lines: {
+      table: /^Points/u,
+      copies: { Finding: 'Point' },
+      only: ['Stage', 'Failed'],
+    },
+    moves: ['Take from check'],
+  }),
+];
+/** S21, refused by the compiler for a pump that is stock. */
+export const deliveredHandsOver: Step = {
+  name: 'Delivered hands the pump over',
+  draft: () => ({
+    kind: 'addLinkedStep',
+    entity: entity(JOB),
+    action: 'Delivered',
+    link: relation(`${JOB}_hire`),
+    operation: op(`${HIRE}_pump_start`),
+  }),
+};
+const both = (...terms: readonly Json[]) => ({
+  schemaVersion: V,
+  kind: 'all',
+  terms,
+});
+const meterOrWhy = {
+  schemaVersion: V,
+  kind: 'any',
+  terms: [
+    required(field(`${CHECK}_hours_on_the_meter`)),
+    required(field(`${CHECK}_why_no_meter_reading`)),
+  ],
+};
+const rules: readonly Step[] = [
+  {
+    name: 'A customer can be on hold',
+    draft: () => ({
+      kind: 'addField',
+      entity: entity('party'),
+      field: { label: 'On hold', type: 'yesNo' },
+    }),
+  },
+  rule(
+    'hire_ends_after_start',
+    HIRE,
+    ['create', 'update'],
+    'ends_at',
+    'A hire ends after it starts.',
+    {
+      schemaVersion: V,
+      kind: 'comparison',
+      operator: 'greaterThan',
+      left: stored(field(`${HIRE}_ends_at`)),
+      right: stored(field(`${HIRE}_starts_at`)),
+    },
+  ),
+  rule(
+    'check_damaged',
+    CHECK,
+    ['action_damaged'],
+    'note',
+    'Write down what is damaged, and the hours on the meter or why there are none.',
+    both(required(field(`${CHECK}_note`)), meterOrWhy),
+  ),
+  rule(
+    'check_in_order',
+    CHECK,
+    ['action_in_order'],
+    'hours_on_the_meter',
+    'Type the hours on the meter, or why there are none.',
+    meterOrWhy,
+  ),
+  rule(
+    'hire_close_readings',
+    HIRE,
+    ['action_close'],
+    'meter_reading',
+    'Type the meter reading and the fuel level before closing.',
+    both(
+      required(field(`${HIRE}_meter_reading`)),
+      required(field(`${HIRE}_fuel_level`)),
+    ),
+  ),
+  rule(
+    'hire_customer_on_hold',
+    HIRE,
+    ['action_agree'],
+    'name',
+    'This customer is on hold.',
+    {
+      schemaVersion: V,
+      kind: 'not',
+      term: {
+        schemaVersion: V,
+        kind: 'comparison',
+        operator: 'equal',
+        left: {
+          schemaVersion: V,
+          kind: 'path',
+          relationIds: [relation(`${HIRE}_customer`)],
+          fieldId: field('custom_party_on_hold'),
+        },
+        right: {
+          schemaVersion: V,
+          kind: 'literal',
+          scalar: { kind: 'boolean', value: true },
+        },
+      },
+    },
+  ),
 ];
 export const guard = (
   type: string,
@@ -396,35 +546,45 @@ export const STOCK_STEPS: readonly Step[] = [
   exchange,
   blocked,
   onlyAgreed,
-  repairs,
   checks,
+  repairs,
   jobs,
   price,
 ];
-export const CHECK_STEPS: readonly Step[] = [
-  ...STOCK_STEPS,
-  ...returnOpensCheck,
-];
+export const CHECK_STEPS: readonly Step[] = [...STOCK_STEPS, ...circle];
+/** The same with the owner's rules of what must be true. */
+export const RULE_STEPS: readonly Step[] = [...CHECK_STEPS, ...rules];
 
 /** The depot, the place "With customers" and three pumps in stock. */
-export async function stocked(w: ProofWorld) {
+export async function stocked(
+  w: ProofWorld,
+  /** Another set of three beside the first, and since when it is in stock. */
+  {
+    code = '',
+    since,
+  }: { readonly code?: string; readonly since?: string } = {},
+) {
   const item = await w.create('item', {
-    sku: 'PUMP',
-    name: 'Pump',
+    sku: `PUMP${code}`,
+    name: `Pump${code}`,
     base_unit: 'EA',
   });
   const place = (code: string, name: string) =>
     w.create('location', { code, name, type: `${N}option.warehouse` });
-  const depot = await place('DEPOT', 'Depot');
-  const out = await place('OUT', 'With customers');
-  await openingStock(w.world, item, depot, '3');
+  const depot = await place(`DEPOT${code}`, `Depot${code}`);
+  const out = await place(`OUT${code}`, `With customers${code}`);
+  await openingStock(w.world, item, depot, '3', since);
   const pump = (name: string) =>
     w.create(
       PUMP,
-      { name },
+      { name: name + code },
       { stock_item: item, kept_at: depot, out_at: out },
     );
-  const [p1, p2, p3] = [await pump('P-1'), await pump('P-2'), await pump('P-3')];
+  const [p1, p2, p3] = [
+    await pump('P-1'),
+    await pump('P-2'),
+    await pump('P-3'),
+  ];
   /** Pieces at the Depot / pieces with customers, by the stock's own page. */
   const pieces = async () => {
     const rows = await w.world.list(`${N}query.posted_stock_balance_list`);
@@ -490,9 +650,7 @@ export async function stocked(w: ProofWorld) {
     });
     /** When it happened, where the person types an earlier time. */
     const happened = (at?: string) =>
-      at
-        ? { effectiveAt: at, reason: 'Written down later' }
-        : { reason: null };
+      at ? { effectiveAt: at, reason: 'Written down later' } : { reason: null };
     return {
       id,
       booking: () => booking,

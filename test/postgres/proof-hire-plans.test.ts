@@ -25,9 +25,10 @@ import { DAY, at, withProofWorld } from '../helpers/proof-world.js';
 const REACHED = hireType('Reached hires', { schedule: 'days28Reached' });
 const PARTS = planned('Part hires', PLANS.parts);
 const MONTHLY = planned('Calendar hires', PLANS.monthly);
+const MONTH_TIME = planned('Month time hires', PLANS.monthTime);
 const SHARES = planned('Percent hires', PLANS.shares);
 const DISCOUNT = planned('Discount hires', PLANS.discount);
-const TYPES = [REACHED, PARTS, MONTHLY, SHARES, DISCOUNT];
+const TYPES = [REACHED, PARTS, MONTHLY, MONTH_TIME, SHARES, DISCOUNT];
 const JUNE = '2027-06-01T09:00';
 const from = at(JUNE);
 
@@ -39,8 +40,13 @@ test('hires, other prices', { timeout: 900_000 }, async (t) => {
     const birk = await w.party('Birk');
     const cedar = await w.party('Cedar');
     const reached = await h.priced(REACHED, alder, STANDARD);
-    await h.priced(PARTS, alder, { week: '350', fourWeek: '980', least: '350' });
+    await h.priced(PARTS, alder, {
+      week: '350',
+      fourWeek: '980',
+      least: '350',
+    });
     await h.priced(MONTHLY, alder, { month: '930' });
+    await h.priced(MONTH_TIME, alder, { month: '930' });
     const shares = await h.priced(SHARES, alder, {
       ...STANDARD,
       protection: '8',
@@ -119,6 +125,26 @@ test('hires, other prices', { timeout: 900_000 }, async (t) => {
       await h.billed(one, ['620.00', '930.00']);
       await h.billed(one, ['620.00', '930.00'], 'pressed again');
     });
+
+    await t.test(
+      'TODAY WRONG S11, set up as a price per month for the time used: July is 940.00, expected 930.00',
+      async () => {
+        const one = await h.hire(
+          MONTH_TIME,
+          alder,
+          '2027-06-11T00:00',
+          '2027-08-01T00:00',
+        );
+        await one.book();
+        await one.out();
+        await w.clock('2027-07-01T08:00');
+        await h.billed(one, ['620.00']);
+        await one.issue('2027-06-30');
+        await one.back('2027-08-01T00:00');
+        // Months are counted from the hand-over: 11 June to 11 July is whole.
+        await h.billed(one, ['620.00', '940.00']);
+      },
+    );
 
     await t.test('S12 percentages on the rent', async () => {
       await shares({ protection: '5' }, { customer: birk });

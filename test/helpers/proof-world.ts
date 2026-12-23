@@ -20,6 +20,10 @@ import { resolveTypedEntry } from '../../packages/canonical-model/src/date-time-
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
+import {
+  moveDeclaresLinkedStep,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { outcome, previewPosting } from './billing-drafts-world.js';
@@ -102,11 +106,7 @@ export async function openProofWorld(
   try {
     let steps = first;
     let made = composedAsDrafted(steps);
-    /** One change of these patches: saved, approved, live. */
-    const save = async (patches: readonly CustomizationPatch[]) => {
-      const members = patches.flatMap((patch) =>
-        patch.kind === 'changeSet' ? [...patch.patches] : [patch],
-      );
+    const saveOne = async (members: readonly CustomizationPatch[]) => {
       const change = await opened.service.draft(
         (members.length === 1
           ? members[0]!
@@ -117,6 +117,25 @@ export async function openProofWorld(
       await opened.service.approve(change.patchId);
       const live = await opened.service.activate(change.patchId);
       assert.equal(live.status, 'activated', JSON.stringify(live));
+    };
+    /** Saved, approved, live: as one change, but each rule of what must be
+     * true in a change of its own, as the service asks it. */
+    const save = async (patches: readonly CustomizationPatch[]) => {
+      let together: CustomizationPatch[] = [];
+      const flush = async () => {
+        if (together.length) await saveOne(together);
+        together = [];
+      };
+      for (const patch of patches) {
+        if (patch.kind === 'addValidation') {
+          await flush();
+          await saveOne([patch]);
+        } else
+          together.push(
+            ...(patch.kind === 'changeSet' ? patch.patches : [patch]),
+          );
+      }
+      await flush();
     };
     /** More changes, drafted on what is live. */
     const ship = async (more: readonly Step[]) => {
@@ -214,17 +233,49 @@ export async function openProofWorld(
           Object.entries(values).map(([k, v]) => [field(`${type}_${k}`), v]),
         ),
       });
-    /** One move of a record; `args` where its page asks something. */
+    /** One move of a record, reviewed first where it also moves another one,
+     * as its page does; `args` where its page asks something. */
     const move = async (
       type: string,
       recordId: string,
       action: string,
       args?: Json,
-    ) =>
-      press(
-        `${type}_action_${action}`,
-        await onRecord(type, recordId, args),
+    ) => {
+      const operation = `${type}_action_${action}`;
+      const alsoMoves = await app.runtime.entry.run(MANAGER, (view) =>
+        Promise.resolve(
+          moveDeclaresLinkedStep(view, `${N}operation.${operation}`),
+        ),
       );
+      if (!alsoMoves)
+        return press(operation, await onRecord(type, recordId, args));
+      const reviewed = await app.runtime.entry.run(MANAGER, (view) =>
+        app.runtime.operationGateway.prepareMoveReview(
+          view,
+          app.runtime.operationMediation.issueInvocation(view, 'UI'),
+          `${N}operation.${operation}`,
+          recordId,
+          COMPANY,
+        ),
+      );
+      if (!reviewed.grant)
+        throw new Error(`refused at the review: ${JSON.stringify(reviewed)}`);
+      const done = await app.runtime.entry.run(MANAGER, (view) =>
+        app.runtime.operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: `${N}operation.${operation}`,
+            input: reviewed.input ?? null,
+            idempotencyKey: randomUUID(),
+            confirmationGrant: reviewed.grant ?? null,
+          },
+          app.runtime.operationMediation.issueInvocation(view, 'UI'),
+        ),
+      );
+      assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+      return done;
+    };
     const state = async (type: string, recordId: string) => {
       const { values } = await world.read(type, recordId);
       return String(values[`${N}derived_state_field.machine.${type}`]).split(
@@ -264,9 +315,7 @@ export async function openProofWorld(
     };
     /** The record's own page, as words. */
     const page = async (type: string, recordId: string) =>
-      words(
-        await (await fetch(urlOf(type, recordId), MANAGER)).text(),
-      );
+      words(await (await fetch(urlOf(type, recordId), MANAGER)).text());
 
     /**
      * Prices of a rule, published by its own action from a record's proposal
@@ -290,9 +339,9 @@ export async function openProofWorld(
       } = {},
     ) => {
       const plan = BillingPlanSchema.parse(
-        (made.authored.billingPlans as { id: string; bindings?: unknown }[]).find(
-          (p) => p.id === planId && p.bindings,
-        ),
+        (
+          made.authored.billingPlans as { id: string; bindings?: unknown }[]
+        ).find((p) => p.id === planId && p.bindings),
       );
       // The binding names its own actions, and the field a proposal is typed in.
       const own = String(
@@ -320,27 +369,34 @@ export async function openProofWorld(
 
     const generate = async (type: string, recordId: string) =>
       tried(`${type}_billing_generate`, await onRecord(type, recordId));
-    /** A record's charges: what stands on invoices that are not void. */
-    const charges = async (recordId: string) =>
-      (
-        await pool.query<{
-          cents: string;
-          component: string;
-          line: string;
-          invoice: string;
-          from: Date;
-          to: Date;
-        }>(
-          `SELECT l.cents::text, l.component_id AS component, l.line_id::text AS line,
+    /** A record's charges: the live lines on invoices that are not void. */
+    const charges = async (
+      recordId: string,
+      invoiceType = 'custom_hire_invoice',
+    ) => {
+      const { rows } = await pool.query<{
+        cents: string;
+        component: string;
+        line: string;
+        invoice: string;
+        from: Date;
+        to: Date;
+      }>(
+        `SELECT l.cents::text, l.component_id AS component, l.line_id::text AS line,
                   s.document_id::text AS invoice, l.period_start AS "from", l.period_end AS "to"
              FROM platform.billing_charge_lines l
              JOIN platform.billing_charge_sets s USING (tenant_id,environment_id,charge_set_id)
              JOIN platform.open_item_supplied_lines i USING (tenant_id,environment_id,line_id)
             WHERE s.service_record=$1 AND i.released_at IS NULL
             ORDER BY l.period_start, l.component_id, l.cents DESC`,
-          [recordId],
-        )
-      ).rows;
+        [recordId],
+      );
+      const live = new Set<string>();
+      for (const invoice of new Set(rows.map((r) => r.invoice)))
+        for (const line of await linesOf(invoiceType, invoice))
+          live.add(line.recordId);
+      return rows.filter((r) => live.has(r.line));
+    };
     const amounts = async (recordId: string) =>
       (await charges(recordId)).map((c) => (Number(c.cents) / 100).toFixed(2));
 
@@ -414,7 +470,10 @@ export async function openProofWorld(
     throw error;
   }
 }
-export type ProofWorld = Omit<Awaited<ReturnType<typeof openProofWorld>>, 'close'>;
+export type ProofWorld = Omit<
+  Awaited<ReturnType<typeof openProofWorld>>,
+  'close'
+>;
 
 /** One database with these steps live; each file shares one among its tests. */
 export const withProofWorld = (
