@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { finishWorld, IDS } from '../helpers/finish-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
-import { ns } from '../helpers/part-for-record-designs.js';
+import { JOB, ns } from '../helpers/part-for-record-designs.js';
 import {
   seatStaffAccount,
   switchStockTracking,
@@ -223,6 +223,17 @@ test(
             await assert.rejects(w.putIn(id), /This needs two rights/u);
             assert.deepEqual(await w.ledger(), books);
             await roles({ company });
+            // Another company asking for the same record finds no cost at all.
+            const lines = (of: string) =>
+              w.scoped(async (db) => {
+                const { rows } = await db.query<{ n: number }>(
+                  "SELECT count(*)::int AS n FROM north_star_internal.stock_finish_lines($1,$2,$3,'{}')",
+                  [of, `${ns}entity.${JOB}`, job],
+                );
+                return rows[0]!.n;
+              });
+            assert.equal(await lines(company), 1);
+            assert.equal(await lines(randomUUID()), 0, 'a company was crossed');
             await w.putIn(id);
             // And the same two to take it out again.
             const undo = await w.undone(id, '1');
