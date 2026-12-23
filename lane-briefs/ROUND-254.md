@@ -458,3 +458,6 @@ If the round-1 lane still pushes, merge it. Push the fix ALONE first as `fix(QUA
 4. For the join with STEPS-1 write down: decide by where the OTHER record stands now, since Return itself may then move the job.
 5. Real counts for `@@CTL@@` and `@@GATES@@`; all 18 controls and the new one red.
 If the round-1 lane still pushes, merge it. Push the fix ALONE first as `fix(HAS-NOW-1): review round 2 code done`. Last commit `fix(HAS-NOW-1): review round 2 done`.
+
+## QUANTITY-1: ACCEPTED at 4978985df (reviews/QUANTITY-1.md on origin/claude/review-QUANTITY-1). For its lane, to finish
+Fresh gates on the final code, the red runs of all 12 controls, a true record (rounds 1 and 2 closed, 12 controls, what is merged). Small, only if quick and with its own test: where voiding INV-1 also takes ANOTHER line off whose item changed and whose goods are out, say that line is to be billed by hand too; else list it. List the press's old words after an item change ("3 EA of 10 EA", "Filter"). Last commit `fix(QUANTITY-1): review round 2 done`.
