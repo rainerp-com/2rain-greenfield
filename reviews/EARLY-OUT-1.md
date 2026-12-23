@@ -1,71 +1,73 @@
 Verdict: REVISE
-895846d5ec554870f5b25241b3d9da14ce3b9bdd
+3b99c061beff385832c55dae8d2eec72fd78b86f
 
-First round. Read: the packet's five own commits up to 55c2cab88, then 895846d5e (the lane's merge of RATE-START-1 48c013864, which moved this packet's "made again" check in front of the quote). Batch 256 and RATE-START-1 themselves were not reviewed. The pure functions of this SHA were run with node in a folder of my own; no pnpm, no database. "Running" and "STOP (work in progress)" in the record are not counted.
+Round 2. Read: the packet's own commits after 895846d5e up to 4368ace3e, then 3b99c061b (record, one test sentence, two random tests made smaller; no code). The merge of BATCH-256 was not reviewed again. The pure functions of this SHA were run with node in a folder of my own; no pnpm, no database. The record still says STOP with GATES_HERE and CONTROLS_HERE; that is not counted.
 
-The main path is right. An early hire is billed while it is out, from the start the rule names, and adds up. Two things block: billed time is priced again after a second change of the start, and nobody tells the person at the counter that early hours cost money.
+Round 1's two defects are closed at the cause: billed time keeps its price however often the start moves (B1), and the sentence stands before the yes (B2). The fix brought one new silent money defect: a month that was NEVER billed can take the old price. It is one line in `moved-start.ts`.
 
 ## Blocking
 
-**B1. The second time the start moves, time that is already billed is priced again.** (Money, silent.)
-`coverageEvidence` keeps ONE start, that of the first live line (`billing-charge-set.ts`, `kept('startedAt')`), and `movedTermPins` (`moved-start.ts`) carries only the prices pinned under that one start. A bill made after a first correction was counted from another start; its prices are not carried.
-Rule "Charge from the hand-over", one price of 100.00 a day, billed every 28 days, unit still out:
-1. Out 60 minutes early. Bill 1: 2,800.00, issued.
-2. Hand-over corrected to 70 minutes early. Bill 2: 2,800.00, issued.
-3. 200.00 a day is published with an earlier "Applies from".
-4. Corrected to 80 minutes early, or simply put back to 60. Generate charges asks **2,500.00 more for the same 56 days**.
-Four prices, month by month: 2,000.00 billed, 1,000.00 more. An hourly price, prices tripled: 36,625.00 billed, 36,000.00 more. One stretch: nothing (its own key, `pricedAt`, holds).
-- It does not need a corrected hand-over, which no page offers today. Under this rule the AGREED start is the start when the unit went out on time or late, and that is an ordinary edit of the record: 09:00, bill, 08:00, bill, 07:00 (or back to 09:00) gives the same 2,500.00.
-- At random, two changes with a bill between, prices raised in step 3, every change at most 2 days: 33 of 57 finished hires were asked for more than the first prices give. With one change of at most 2 days, as the lane tests it, billed time kept its price; one of 10 days priced 7 billed days anew (one price, 100 to 200).
-- It contradicts claim 3, "billed time keeps its price" in the record, and the ADR.
-Fix: carry the pins from EVERY start a live line was counted from, the oldest issued line first; a new opening takes the first pinned one it meets. I tried this in my copy: all 20 fixed sequences ask nothing more, and so did every random one with changes up to 2 days. Changes of a week or more can still miss a part of a pricing month: list that or refuse it aloud.
-Tests: the sequence above and "put back", for one price and month by month, pure; one through PostgreSQL by editing the agreed start; a control that goes back to one start.
+**B1. After a start is moved to an earlier day, a new month can keep the old price. Silent, both ways, and only new since the prices are carried.**
+`movedTermPins`, `nearestPin` (`packages/domain/src/billing/moved-start.ts`): a pricing month that holds no billed time takes the prices of the NEAREST opening on an earlier start, however far away. The months of the earlier start are only listed up to this moment. In the days between the new month's opening and the old one's, the nearest listed opening is the month BEFORE, which is billed, so the new month gets its price. The next bill keeps it for the whole month.
+Example, a rule older than this packet ("ask"), 100.00 a day, billed every 7 days, unit out on 4 May and still out. Only the record's agreed start is edited, an ordinary edit:
+1. Start 4 May, bill; start changed to 1 May, bills to 8 June; start changed to 24 April, bill.
+2. A new price is published, "Applies from" 10 June.
+3. Weekly bills until 25 July: price halved to 50.00, **8,100.00 is billed instead of 6,600.00**: the customer pays 1,500.00 too much for 24 June to 24 July. Price doubled: 8,100.00 instead of 11,100.00.
+4. The same hire billed in ONE press on 25 July gives the right 6,600.00 and 11,100.00. So the amount depends on when somebody presses. Without the carried prices every order of presses gives the right amount.
+- "Charge from the hand-over", the hand-over corrected once by ten days: 9,100.00 for 12,100.00 (and 9,100.00 for 7,600.00); returned on 30 June in one bill: 6,700.00 for 7,300.00. "Charge from the agreed start", moved 3 days later and then 7 days before 4 May: 9,100.00 for 7,600.00. Month by month: 3,000.00 for 4,000.00.
+- Weekly bills and any return meet it most often; 28-day bills too when a period ends in those days (seen at random). "Charged so far" shows the same wrong figure.
+- The same rule, without the time of the press: a start typed a month late (4 June, meant 4 May) and corrected gives May, never billed, the price billed for June instead of one published since.
+- It contradicts the ADR and the record ("one never priced before chooses its own"), and it is not the listed limit, which is about a month that HOLDS billed days.
+Fix: the nearest opening counts only when it is less than a day away (`Math.abs(nearest - opening) < DAY`); a longer move is decided by the billed time a month holds, as now. I tried exactly that: all numbers above come right, the lane's eight generated tests stay green, and in 1,400 random histories only the listed limit (N1) is left.
+Tests: the example above, both prices, all three choices, weekly, pressed each week and in one press: the same sum; a return inside those days; the start typed a month late. A control that takes the limit away. The lane's own test missed it because its price-each-month test moves starts by hours only and bills by 28 days.
 
-**B2. Under "Charge from the hand-over" the person who hands over is not told, before the yes, that the early time is charged.**
-The approver reads it once, when the rule is made. Hold, Change hours and Hand over say nothing, and the first words about it are on the bill. The join note makes it worse: BOOKED-STAGES-1's `hoursNotBillable` is today the only sentence there, and the record says to skip it for every rule with `earlyHandOver`. A clerk then hands over at 08:00 under a contract signed for 09:00 and reads nothing.
-Fix: do not skip, say the true thing. From the hand-over: "The contract starts at 09:00. This time is charged from 08:00." From the agreed start: "Charged from the agreed 09:00; the time before is free." The same reader and the same three places. If it cannot stand on this base, write it as an ORDER for the join (text, places, test, control), not as "must skip".
+**B2. A price list that starts between the old and the new start stops the hire with a sentence whose way out does not work.** (Loud, not silent; the ruling asks for a true way out. Same function.)
+The carried list is read at the NEW opening (`terms`, `quote.ts`), and `selectTable` refuses it when its "Applies from" is later than that. 150.00 a day "Applies from" 1 May, start 4 May, 8,400.00 billed; the start is edited to 24 April. Every later Generate: "no published price applies on the date it needs one". One does apply, and publishing one from 1 April does not help, because the month is tied to the first list. An hour is enough when a list starts inside that hour.
+Before this packet billing went on (and priced billed time anew). The two ways that work, put the start back or void the invoices, are not said.
+Fix: read a carried list as of the opening it was first used at, as one stretch does with `pricedAt`; then 24 April is priced by the billed list and nothing stops. Or refuse it by name in the words of `movedAcrossPrices`. Test with "Applies from" between the two starts, for hours and for days: every list in the lane's tests applies "since ever". Same for a customer's price list with a first or last day.
 
-## The money, with my own model (constant prices)
-- Oracle: the old, reviewed path. An early hire "from the hand-over" must equal, line by line (cents, dates, days covered), a hire of today's rule whose record starts at the hand-over; "from the agreed start" one handed over exactly on time. 732 random hires, 5 minutes to 40 days early, ten price sets, weekly, 28 days, monthly, once, one to three units, a pause, minimum term, one-off, recurring and advance fees, billed to the return or the agreed end, both clock changes, pressed at four random moments: **0 differences**.
-- About 2,000 random histories (corrected both ways, extended, paused, early, late, returned): the bills equal one bill of the whole hire every time they finish. What did not finish was refused aloud: a credit is needed, or the listed recurring fee.
-- 1,954 presses at random moments: never less billed than a fresh hire would have been. Nothing waits longer than the schedule.
-- "A billed period moved past this moment keeps its checkpoint": right. The amount never rests on the checkpoint. With every bill voided, or only a stale draft, the start and the prices are chosen anew, as the ruling says. A credited line stays live and is compared.
+## Money, with my own model
+- A daily price followed day by day: each day keeps the price of the bill that first charged it. About 5,000 random hires at this SHA, starts moved up to seven times by 10 minutes to 10 days and put back, three choices, three schedules, five start days (month ends among them) and both clock changes, lists published with an earlier, a present or a later "Applies from", bills left as drafts, issued, voided singly or all: **no billed day was priced again.** The few sums that differed were one day at the edge of a month, moves of 10 to 23 hours, as the ADR says ("only the bounds shift"), and six others; the five I worked out by hand were right in the engine and wrong in my model.
+- Refused aloud: two prices in one month (about one hire in four of these rough histories), or a credit when the start moved later. Putting the start back frees it, voiding too.
+- Every hire that ran to its return (about 2,700) was billed for each of its days once, whatever happened between: nothing lost, nothing twice.
+- A credit note leaves its line live, so it is compared at the billed amount: nothing is billed twice. Read, not run.
+- Company, currency and customer: coverage is kept per record, company and rule, prices of another customer are never carried, and the new function sees nothing else. Read.
 
-## Live records and rules
-- A rule without the choice keeps its bytes, words and refusal. `startedAt` is written only under "from the hand-over", never compared, and is no migration. Reader 154 refuses older programs. An older form still posts "ask".
-- Two people at once, a closed month, tax, terms and the booking are untouched: the coverage lock and the write path are the same. The charge so far, the preview and the line come from the one review; `coverageAfter` keeps the new key.
+## One function
+- `reviewArrearsCharges` calls `movedTermPins` once for all three kinds of rule; one stretch also keeps `pricedAt`. Generate, its preview, the charge so far (page and list) and what warns before Close all come through `reviewChargeBinding`. No second price rule was found. `mergedPins`, now letting the review win, is the one function both use.
+- `movedPeriodStart` is only for rules on the actual time. Harmless: the others need one press more.
 
-## Not blocking
-- N1. **"Roll it back and make it again to choose" stops hires that are out now.** The choice is part of the price list's identity, so the remade rule has no prices until they are entered again, and EVERY hire already billed under the old one, also those that went out on time, is refused at its next bill until its invoices are voided. Refused aloud, but it is the opposite of the 28-day rule. Say it in the owner note, as RATE-START-1's point 3 does. A hire stuck today has no bill and is freed by it.
-- N2. The refusal then says the old rule "priced it another way". Here it counted from another start. Use BATCH-256's `voidingWords` and "or put the earlier billing rules back".
-- N3. "There is no time to charge" also stops a once-only fee on the same record: one Generate, all or nothing. Under "from the agreed start" the fee can then be billed only by changing the start, which charges the time too. List it or let the fee through.
-- N4. Back before the agreed start, and asked before that hour has come: "not due yet", without the reason. The record says "never a silent nothing to charge".
-- N5. "Out since 4 May" stands on the last bill too, when the unit is back. "Out from" is true both times.
-- N6. A minimum term and a start fee also count from the hand-over under that choice. The approver's sentence names only the billing periods.
-- N7. A once-only price rule shows the sentence about time as well.
-- N8. Older than this packet and not to be fixed here: an edited AGREED start prices billed time again under one price or month by month for the other two choices (RATE-START-1's review says the same). "From the agreed start" is offered first, so it will be the common case. B1's fix, with the start kept on every line, would close it; `countedFromOtherStart` must then compare something other than "has the key".
+## Old records, older programs, speed
+- Nothing moved: same bytes, identities and amounts (300 of the lane's hires again; 180 presses of mine on invoices without the new key, units out up to 62 days late, prices changing: 0 differences).
+- `agreedAt` is an extra key in stored JSON. An older program ignores it and prices as it always did; reader 154 still refuses the choice itself.
+- 60 weekly bills and 20 different starts: 17 ms for a press with one price, 29 ms for one stretch, 166 ms month by month (468 ms with no move). Fine.
 
-- N9. Older too, found on the way: hour/day/week prices month by month, unit out between 02:00 and 03:00, the spring clock change inside the hire: "Billing cover state limit exceeded", under today's rule as well, and no sentence words it. One stretch is fine.
+## Words and permissions
+- The note names hours, never an amount, and reads the record's start from what this person may read; without it there is no note. A one-press action stops at the review only when there is something to say. A direct request and the assistant do not get it (listed).
+- "Its start was moved by a day or more" is untrue in one corner: a start moved by two hours across the spring clock change (01:00 to 04:00) with two prices is refused in these words. Say "was moved".
 
 ## Controls
-All ten `original` texts occur once. Eight are genuine as they stand.
-- `eo2-hour-before-start-left-out` removes two protections at once (the start AND every refusal). Removing `startService` alone is refused aloud. Say so in the claim.
-- `eo9-start-not-kept-with-line` proves that the missing key is refused, not that time would be priced again. Honest in the text; fine.
-- Missing: nothing goes red when `movedPeriodStart` is taken out, which is the whole of 5fa599eb2. Missing: a second correction (B1).
+- All 16 of this packet, and those of RATE-START-1 and COST-MANY-1, name a text that occurs once. eo2 (both), eo5, eo9, eo11 to eo15 remove what they claim; eo9 now says that it proves a refusal.
+- `rs1-other-form-billed-anew`: honest. Without the check nothing is drafted in its cases any more, and it says so. It would prove the money again with a unit handed over some days AFTER its agreed start: one stretch opens there, where no price is carried. Better, not required.
+- Missing: B1 (nearest opening) and B2.
+- 900 random hires became 600 and 250 became 150 in the last commit. The counters still demand 100 of each kind. Acceptable; the new cases of B1 matter more.
 
-## Join notes for BATCH-258 (on packet/BATCH-257, seen at cf1686bb8)
-- **Order:** this packet (it holds RATE-START-1's last tip and the hand join with 256), then BILL-AT-CAP-1, then BOOKED-STAGES-1.
-- **BATCH-257:** conflicts only in `ci.yml`, `package.json`, `run-matrix.sh`, `repository-hygiene.test.ts`, `reachability-producers.ts` and `rate-card.test.ts` (take this packet's side there).
-- **Readers, no conflict shown by git:** surface 154 is `STOCK_NUMBERS_SURFACE_READER` and `BILLING_EARLY_START_SURFACE_READER`; the module then refuses to load ("taken twice"). 153 is also `DOCUMENT_SENDING_OPERATION_READER` (another family). Start at 157, each once, and correct "54 !== 154" in `eo6` and "30 !== 153".
-- **GENERATE-POOL-1:** merges by itself; `reviewChargeBinding` runs inside `readsOnHeldConnection` and this packet asks for no connection. Never bring `withinHeldStaffSession` back.
-- **`otherFormLines`, `usablePins`:** already joined here, in the right places (before the quote; around the coverage). Add one case where both choices change at once.
-- **BILL-AT-CAP-1 (a9f2c57a6): they do NOT fit as they are, and it is silent.** I joined the domain files by hand and ran them. `movedPeriodStart` looks for the billed period among the plain 28-day periods; under "as soon as the price is reached" the periods end with blocks of charged time (`reached-periods.ts`). After a correction the checkpoint falls back to the same place at every press and **nothing is ever billed again**: out an hour early, 1,000.00 billed on day 29, corrected to 12 hours late, pressed on days 58, 90, 120 and 200: nothing, 1,000.00 in all instead of 6,800.00. With `orWhen` set, leave the checkpoint where it is (never before the start): then 6,800.00, and my random hires end right; one in about 80 waited one press longer. Without a correction the two agree: 1,822 random hires, 0 differences. The lane's note ("tried") does not have this. It needs a test and a control.
-  - Second place, git shows nothing: BILL-AT-CAP-1 returns early for a reached price and never sets 256's `options.owed`; set it there too, or the line counts for every day of its total.
-  - `quote.ts`: keep `explained &&` around its `why`. `rate`: keep the "from the hand-over" branch in BOTH catches. Words: `lead`, then its `early`, both also when nothing else fits. `billing.ts` conflicts cut through function ends. Its press for several periods still uses `withinHeldStaffSession`.
-- **BOOKED-STAGES-1 (3c44f35f0):** conflicts in `package.json`, `run-matrix.sh`, `booked-record-draft.ts`, `billing-generate.ts`. B2 above replaces "must skip". `billing.returnedBeforeStart` goes into `EDITS_RECORD`, but with charges issued its way out is to void: give it `ELSEWHERE` then. Its limit "not billed until the unit is back" goes only for rules that made the choice.
-- **BOOKED-NUMBER-1:** list files only. **BOOKED-STOCK-1:** already in the base.
-- **DAILY-STEP:** what is due must be asked of the review, never read from the record's agreed start: under "from the hand-over" a bill can be due before it. `billing.returnedBeforeStart` and the "made again" refusals are a reason in words on the item, not a failure to retry. A corrected hand-over moves the due day, so the day is no part of the item's key.
-- After the join run: `early-out*`, `rate-start-corrections`, `rate-rule-remade`, `bill-at-cap*`, `billing-binding-possession`, `charge-so-far*`, all `eo` and `rs1` controls.
+## Not blocking
+- N1. The listed limit ("a month that holds billed days keeps their price") goes further than it reads: ONE billed day, after a move of one day, or even one billed HOUR, after a move of five days and an hour, decides the price of the whole new month (3,100.00 instead of 6,200.00). Give the owner this example, or let a part below one day not count.
+- N2. N3, N4, N5, N7 and N9 of round 1 are listed. Fine.
+
+## Join notes. EARLY-OUT-1 should wait for BATCH-259
+- Not now: it is REVISE, and BATCH-258 (seen at fa2fb21e9, newer than 938225d38) already holds BILL-AT-CAP-1 and runs its last gates. The join is a hand join in the money code. Let this lane bring its branch onto the FINAL 258, as MERGE-RECORDS-1 does. Until then 258 keeps the older behaviour (an edited agreed start prices billed time again); its record says so.
+- Against 938225d38 fourteen files conflict and `arrears.ts` merges by itself. Against today's 258 `arrears.ts`, `quote.ts`, `render.ts` and `rate-price-words.ts` conflict too, beside `billing-charge-set.ts`, `billing.ts`, `billing-generate.ts`, `billing-quote.ts`, `surface-composition.ts` and the list files.
+- **The one billing truth after the join**, in `reviewArrearsCharges`, in this order: the start (`startService`), refusals, the service end, back before the start, `movedPeriodStart` (not with `orWhen`), `movedTermPins`; only THEN BILL-AT-CAP-1's `const now = structuredClone(evidence)`, its review and `overBilledOf`. The conflict marks put `movedTermPins` inside `reviewCharges`, after that copy: wrong place, "billed too much so far" would be worked out from other evidence than the bill.
+- The two refusals after a corrected hand-over: the `handOver` words go into BILL-AT-CAP-1's inner `rate` AND the catches of `overBilledOf` and `reachedPeriod`.
+- **28-day periods from the hand-over.** I joined the pure files by hand: out an hour early, 1,000.00 on day 29, corrected to 12 hours late, days 58 to 200: 7,000.00, the same as one bill; 200 random hires with moved starts: all equal one bill. Round 1's "nothing is ever billed again" no longer shows at BILL-AT-CAP-1's final tip, with or without moving the checkpoint (its `unbilledPeriod` cures it). Still leave the checkpoint alone with `orWhen`, and keep the test and control on PostgreSQL.
+- "Billed too much so far": a start moved 10 days later is not refused under `orWhen`, it is said and the next bills take it off; under other rules it is refused. Both are right; test one of each.
+- **Fence of a line:** `pricedAt`, `reached`, `startedAt` or `agreedAt`, and `quantity`, all kept. `otherFormLines` with `reached`, then `countedFromOtherStart`; `refuseStoppedCharge` stays first. `chargeSetOf`: `service`, then `overBilled`.
+- **BOOKED-STAGES-1.** `hoursNotBillable` looks at every rule, so with a choice made the page would say "can be billed only after the contract is changed" AND "is charged from 08:00". Leave out rules with `earlyHandOver` from its `early` part only, never from its `other` part. The notice stands in both sides of the conflict in `surface-composition.ts`.
+- "After this nothing more can be billed" stays true. The new refusals say "Put the start back": add `billing.movedAcrossPrices` and `billing.returnedBeforeStart` to `EDITS_RECORD` (void as way out: `ELSEWHERE`), or a contracted record is told to do what its stage forbids. Cancel on such a hire must show the reason, not zero.
+- **Readers, silent:** 154 is `STOCK_NUMBERS_SURFACE_READER` there, 161 and 162 are taken: 163, once, and "54 !== 154" in eo6. RATE-START-1's stays 161. Shards from 266. `rate-remade-world.ts` there is `billing-remade-world.ts` here.
+- Controls to run after the join: all `eo`, `rs1`, BILL-AT-CAP-1's and `bs1-hours-not-warned`.
 
 ## Not verified
-PostgreSQL files, controls and clicked journeys (read, not run); typecheck, build, full CI; the pages of BILL-AT-CAP-1 after a join (only its calculation was run); a customer with a price list of his own; more than one hand-over leg in the random hires.
+PostgreSQL files, controls and clicked pages (read, not run); typecheck, build, full CI; the joined pages (only the joined calculation was run, conflicts in `billing-generate.ts` and the pages were read); recurring fees and meters with moved starts beyond the lane's tests; two units on one booking.
