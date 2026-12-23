@@ -161,6 +161,7 @@ test('MAKE-STOCK-1: no step list finishes goods beside another posting', () => {
     assert.throws(
       () =>
         draftLinkedStep(targets, {
+          kind: 'addLinkedStep',
           entity: entity(JOB),
           action: jobs.moves[0]!.action,
           operation: id,
