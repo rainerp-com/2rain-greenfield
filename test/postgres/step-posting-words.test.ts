@@ -394,6 +394,25 @@ test('for whom, dated when and due when; and each refusal says what to do', asyn
   );
 
   await t.test(
+    'BATCH-263: a button the person may not press is left out of the refusal, which says whom to ask instead',
+    async () => {
+      const none = await newOrder('W9', [], parts);
+      assert.match((await s.page(none.id)).text, /Or press “Write off”/u);
+      await s.revoke('custom_work_order_action_write_off');
+      const { text } = await s.page(none.id);
+      assert.match(
+        text,
+        /left to take from stock\. .*No other action that you may press leads to the stage of “Finish”: ask whoever may change the application/u,
+      );
+      assert.doesNotMatch(
+        text,
+        /press “Write off”/u,
+        'a button this person may not press is named',
+      );
+    },
+  );
+
+  await t.test(
     'W7: the owner adds the step the sentence names: a new job is dated the day it is confirmed, and Done',
     async () => {
       const { id } = await newOrder('W7', [['1', '70']], parts);
