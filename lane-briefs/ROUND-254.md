@@ -490,3 +490,6 @@ If the first lane still pushes, merge it. Push the code ALONE first as `fix(STEP
 
 ## LINE-HOST-1: ACCEPTED at 25145c90f (reviews/LINE-HOST-1.md on origin/claude/review-LINE-HOST-1). For its lane, to finish
 Gates and all 11 controls red; a true record; its claim that a record with live lines cannot be archived: prove or remove it. The joins with 263 are 263's (BATCH-263-NOTES.md). Last commit `fix(LINE-HOST-1): review round 1 done`.
+
+## STEPS-2 ROUND 1, CORRECTION (owner's direction, 2026-12-23): finish the round, do NOT widen it
+Point 5, S5: the ruling "a take or bill step may be marked only when there is something to take or bill" is WITHDRAWN. No new option on any step. Say in words, when the step is added and when the press is refused, that a job without parts, or one already billed by hand, cannot be finished by such a list; and name what the person can do instead with the buttons that exist. STEPS-EMPTY-1 and TAKE-AND-BILL-1 are on hold: record them as open, build nothing. If you have already built the option, take it out again. Everything else in the ruling stands: it corrects words, checks and tests of what is there.
