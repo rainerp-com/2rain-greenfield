@@ -1,0 +1,57 @@
+# HOLDS-HOME-1 — Goods are held for any record without the built-in shipment and sales order being there
+
+Status: PARTIAL (built on 261; 262 to be merged)
+CI tier: pending full
+Branch `packet/HOLDS-HOME-1` from `packet/BATCH-261` (merged again at `1d16fd43a`). Critical: stock figures, one read-only migration, **0263** (provisional). No reader, permission, grant, role, change kind or AI exception.
+
+## What exists, what was missing, the slice
+- **Exists:** "Hold stock" on an owner's lines writes the supplied reservation rows (`line-stock-hold.ts`). Everything that read them asked `fulfillmentBinding`, which answers "nothing" when there is no built-in shipment.
+- **Missing:** without a shipment nothing could be held, and three places said nothing at all: the check of the holds, their rebuild, and the numbers free at a place.
+- **Slice:** one binding for the hold alone (`stockHoldBinding`); every reader of holds moved to it; the two stock lists without the built-in order lines; a written exit list of what still leans on the built-in orders.
+- **What an owner gets today: nothing visible.** This cuts a wire so that the built-in orders can go later. Every figure and word stays the same; the authored application is byte for byte the same.
+
+## What changed
+- `fulfillment.ts`: `stockHoldBinding` finds hold, balance, movement, posted balance, item, place and company. `fulfillmentBinding` builds on the same parts. With a shipment the answer IS the shipping binding, so what was shipped of a hold still counts. One of the two types without the other, two of one, or a balance that does not name its hold is refused. The link to an order line is optional.
+- Moved, one commit each: `line-stock-hold.ts` and `fulfillment-lifecycle.ts` (without the link every hold is an owner's), the reservation's own Release (`fulfillment-capability-executor.ts`), `release-verification-service.ts`, `stock-numbers-read.ts`, the check and the rebuild (the shipped half stays, where there are shipments), `inventory-posting-service.ts`, `reserved-unit-refusal.ts` (without sales orders the hold's own number).
+- **0263** restates `arrival_holds_stranded` of 0260. Red before: `22004: null values cannot be formatted as an SQL identifier` when "ordered for" was taken off; now the usual sentence.
+- Looked at, nothing to change: 0242 and 0259 (they find the holds by the ending of the ID and use no order link), `inventory-write-invariants.ts`, `reservation-line-figures.ts`.
+- **Lists:** without purchase or sales orders their figure is left out with its column and out of each total, never 0; "Suggested" then reads "Suggested (reorder up to less projected)". On order and Committed come with the first owner-built flow of that direction (`apply/item-flow.ts`). No filter named such a figure.
+
+## The exit list (`test/architecture/built-in-orders-exit.test.ts`), may only become shorter
+- **11 of the 30 steps** of the three-in-one company can be taken without the two modules, and what is left compiles; **19 fail**.
+- All 19 come from ONE wire, the average cost, which names goods receipts and vendor bills. Sales orders fail for it too, not for the price finder as the design supposed. Its two reads and its page go as well.
+- **Without the sales module alone all 30 steps work and the company compiles**, a test of its own. Sales can go before purchasing, once the price finder and the customer's page have a home.
+- The price finder is on the list by a change of its own ("one supplied catalog with dated prices"); the customer's page by `party_credit_get`.
+- The holds themselves: their pages stand under Sales orders and their list adds what was shipped. The experiment mends these by hand.
+
+## Not in this slice: moving the two types to the stock module
+It gives nobody anything while both modules are there and changes the shipped application. Found: the table's name comes from the type's ID, so no storage moves; `reservation_order_line` must stay with sales; `reservation_list` needs its shipped figure taken off and the five pages another owner page. Tests that compile one module alone must change with it: `sales-definition`, `report-company-access`, `module-storage-transition`, `surface-grammar-conformance`.
+
+## Proof
+- `holds-without-shipment` (no sales module at all): hold, take, cancel, arrival, a lowered line, the last piece on two connections in a forced order, the check, the rebuild, a held number, the name in a refusal. `holds-ordered-for-removed`: Customize's own service, Stock by item as served, "Let go", the refused rollback.
+- **Same figures:** `holds-equal-figures` has one history with both kinds of order (hold, part shipped, taken, released, merged item, numbered unit) against figures worked out by hand. It passes unchanged on `packet/BATCH-261` b6ec2c682, before this packet, and here.
+
+## Controls (all in `test/evidence/HOLDS-HOME-1.expected-red.json`)
+@@CONTROLS@@
+
+## Gates
+@@GATES@@
+
+## Not verified
+- Hosted CI, a real model call, a browser. A release without EITHER module was compiled, not installed: receipts at cost need the vendor bills, so the PostgreSQL tests take out sales only.
+- A company whose reservations were partly shipped and whose release then loses its shipments: such a hold counts in full and the check reports it. By ADR-0066 that is a re-baseline.
+
+## For the join (262)
+- `lineStockHoldIdentities` is untouched, and so is STEPS-1's place in `release-verification-service.ts`; only the import and one line of `#stockHolds` changed there. `HoldColumns.orderLine` is now `own`, a ready piece of SQL: a branch that adds `AND ${cols.orderLine} IS NULL` must write `${cols.own}`.
+- 262 holds migrations up to 0266: 0263 here becomes the next free one, with its snapshot, the control `rollback-counts-every-hold` and this record. The three files' shard (286) too.
+- HAS-NOW-1 in `inventory-posting-service.ts`: `binding.holds` for holds, `binding.fulfillment` only for shipments.
+
+## Test it yourself
+1. Nothing looks different. On a job whose lines take stock, press the step that holds: Stock by item shows Reserved up and Available down, as before.
+2. Reserve the same item for a built-in sales order: both count.
+3. `node --import tsx --test test/architecture/built-in-orders-exit.test.ts` prints the wires that are left.
+
+## Decisions
+- With a shipment in the release the hold binding is the shipping binding, whole: a malformed shipment still refuses, as today.
+- The exit test's second list names steps, with the wire beside each: the platform's words for a failed draft say too little.
+- `fixture:` the application without the modules is built by a test helper from the shipped definition; no product code does it.

@@ -13,7 +13,9 @@ import test from 'node:test';
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
+  customPermissionBindings,
 } from '../../packages/customization/src/index.js';
+import { compileRental } from '../helpers/line-totals-fixture.js';
 import { tryStepsOn } from '../helpers/three-in-one-setup.js';
 import { withoutBuiltInOrders } from '../helpers/without-built-in-orders.js';
 
@@ -145,4 +147,20 @@ test('HOLDS-HOME-1: a change on the list works on the shipped application and fa
     );
     assert.match(JSON.stringify(left), says, name);
   }
+});
+
+test('HOLDS-HOME-1: without the sales module alone every step works and the company compiles', () => {
+  const { authored, failed } = tryStepsOn(
+    withoutBuiltInOrders(shipped, ['sales']).authored,
+  );
+  assert.deepEqual(failed, [], 'a step leans on the sales module again');
+  const compiled = compileRental(
+    authored as never,
+    customPermissionBindings(authored),
+  );
+  assert.equal(
+    compiled.status,
+    'compiled',
+    compiled.status === 'compiled' ? '' : JSON.stringify(compiled.diagnostics),
+  );
 });
