@@ -24,15 +24,21 @@ export function movedPeriodStart(
   startedAt: string,
 ): string {
   const { periodStart, anchor, zone, asOf } = evidence;
+  const [from, to, billed] = [startedAt, anchor, periodStart].map(instant) as [
+    number,
+    number,
+    number,
+  ];
   if (startedAt === anchor || plan.schedule.kind === 'onServiceEnd')
     return periodStart;
   const openings = occurrences(
-    new BillingCalendar(instant(anchor), zone),
+    new BillingCalendar(to, zone),
     plan.schedule,
-    instant(asOf),
+    // The billed period may end after this moment on the corrected start.
+    Math.max(instant(asOf), billed + Math.abs(to - from)) + 1,
     null,
   ).map((period) => period.start);
-  return iso(nearestOf(openings, instant(periodStart)) ?? instant(anchor));
+  return iso(nearestOf(openings, billed) ?? to);
 }
 
 /**
