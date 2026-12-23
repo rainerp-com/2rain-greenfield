@@ -226,9 +226,22 @@ export function firstMoveRefusal(
 }
 
 /** Refusals of a part that carry a sentence a person may read. */
-const WORDED = new Set([
+export const WORDED: ReadonlySet<string> = new Set([
   'MODULE_TRANSITION_GUARD_REFUSED',
+  // SERVICE-DUE-1: a lower reading, in the meter's words.
+  'MODULE_METER_READING_REFUSED',
+  'MODULE_POSTING_RULE_REFUSED',
+  'MODULE_POSTED_VALUE_FROZEN',
+  'MODULE_NAMED_RECORD_MERGED',
+  'MODULE_MERGE_STOCK_MOVED',
+  'ORDERED_FOR_EXTRA',
+  'INVENTORY_STOCK_BOOKED',
+  'LINE_STOCK_SLIP_WAITING',
+  'LINE_STOCK_HOLD_REFUSED',
+  'LINE_STOCK_DRAFT_REFUSED',
   'MODULE_RECORD_STILL_HELD',
+  // HAS-NOW-1: the opened record would finish with something still out.
+  'MODULE_RECORD_STILL_HAS',
   'MODULE_MOVE_BOOKINGS_OPEN',
   'MODULE_FIELD_VALUE_NOT_ALLOWED',
   'MODULE_UNIQUE_VIOLATION',

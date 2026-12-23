@@ -1,3 +1,4 @@
+import { MOST_PERIODS } from '../../domain/src/billing/reached-periods.js';
 import {
   billedPeriodWords,
   type BilledUse,
@@ -1340,8 +1341,6 @@ export interface ListPress {
   readonly amount: string;
 }
 const listPress = new AsyncLocalStorage<ListPress>();
-/** The most unbilled periods one press for a record drafts together. */
-export const MOST_PERIODS = 60;
 
 /** Runs one record's Generate as a press on a list; a refusal comes back in
  * words, so the other records go on. */

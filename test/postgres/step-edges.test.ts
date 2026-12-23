@@ -10,7 +10,6 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { pressNotes } from '../../apps/web/src/press-notes.js';
-import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { buildBookingCommand } from '../../packages/postgres-provider/src/booking-capability-executor.js';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -391,11 +390,20 @@ test('E10b: a change saved while the press already waits for that very record is
   const before = await dockets();
   const prepared = await w.review('errand', 'complete', id);
   assert.ok(prepared.grant, JSON.stringify(prepared.review));
-  // Tables are stored under names made from their IDs, never readable ones.
-  const table = physicalNameFor(
-    'table',
-    edge.field('tour').replace(':field.', ':entity.'),
+  const { rows } = await w.admin.query<{ name: string }>(
+    `SELECT table_name AS name FROM information_schema.columns
+      WHERE table_schema='north_star_module' AND column_name='record_id'`,
   );
+  let table = '';
+  for (const { name } of rows)
+    if (
+      await w.count(
+        `SELECT count(*) AS n FROM north_star_module."${name}" WHERE record_id::text=$1`,
+        [tour],
+      )
+    )
+      table = name;
+  assert.ok(table, 'the tour was not found');
   const waiting = async (many: number) => {
     for (let i = 0; i < 100; i += 1) {
       const found = await w.count(

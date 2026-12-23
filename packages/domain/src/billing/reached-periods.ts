@@ -4,6 +4,11 @@ import { advance, timeline } from './cover.js';
 import { integer, zero } from './fraction.js';
 import { occurrences, type Occurrence } from './occurrences.js';
 
+/** The most unbilled periods one press for a record drafts together. Here, in
+ * a file that imports no provider: the Generate press and the figures of a page
+ * both read it while they load, and each imports the other. */
+export const MOST_PERIODS = 60;
+
 export interface ReachedPeriod extends Occurrence {
   /** It ends with a full block, whose price the next one adds to. */
   readonly block: boolean;

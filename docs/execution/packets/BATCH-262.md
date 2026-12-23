@@ -1,6 +1,6 @@
 # BATCH-262 — who has a unit, the returned unit's circle, rules that ask any fact, and an action that does a list of steps
 
-Status: PARTIAL (join review's faults cured; gates running)
+Status: PARTIAL (join review done, gates running)
 CI tier: pending full
 Branch `packet/BATCH-262` from `packet/BATCH-261`. Integrator lane: no new feature. Critical: six migrations, rights to read, locks, stored holds. No permission, grant, role, table beyond BOOKING-EDGES-1's `record_holds`, dependency or AI exception added at the join. Join review: REVISE at `4b62de237` (`reviews/BATCH-262.md` on `origin/claude/review-BATCH-262`), answered below.
 

@@ -348,7 +348,7 @@
       "name": "batch-262-cancel-keeps-unit",
       "claim": "A cancelled record lets go of all it has, whatever its step is about. The mutant asks only what the step does; the cancelled rent keeps its loader.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "  const lets = now.does === 'lets' || definition.effect.cancels === true;",
+      "original": "  const lets = now.does === 'lets' || letsGoOfAll;",
       "replacement": "  const lets = now.does === 'lets';",
       "test": {
         "files": ["test/postgres/lists-meet-holds.test.ts"],
@@ -377,6 +377,42 @@
           "file": "test/unit/taken-billing.test.ts",
           "name": "a recorded button without a line total stands in nobody’s way, also where it is the last recorded change",
           "expected": "a company can save no other change any more"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-cancel-lets-go-first",
+      "claim": "A cancelled record lets go of the rest at the last move of its list. The mutant lets go of all at the first; the next step no longer finds the loader it had, and the press is refused for ever.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    )?.stepId === step.stepId;",
+      "replacement": "    )?.stepId !== null;",
+      "test": {
+        "files": ["test/postgres/lists-meet-holds.test.ts"],
+        "namePattern": "^(?:a cancelled rent whose second step is about a loader that another rent has too can be confirmed)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lists-meet-holds.test.ts",
+          "name": "a cancelled rent whose second step is about a loader that another rent has too can be confirmed",
+          "expected": "the first step let go of what the second is about"
+        }
+      ]
+    },
+    {
+      "name": "batch-262-lower-reading-unworded",
+      "claim": "Whoever is refused for a record the step opens reads that the step was not recorded. The mutant forgets the meter; the page tells of a reading and not of the step.",
+      "file": "packages/runtime/src/opened-record-run.ts",
+      "original": "  'MODULE_METER_READING_REFUSED',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/steps-that-stay.test.ts"],
+        "namePattern": "^(?:every refusal that carries a sentence is known to the opened record, to the linked step and to the page)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/steps-that-stay.test.ts",
+          "name": "every refusal that carries a sentence is known to the opened record, to the linked step and to the page",
+          "expected": "an opened record does not know MODULE_METER_READING_REFUSED"
         }
       ]
     }

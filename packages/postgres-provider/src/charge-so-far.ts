@@ -1,3 +1,4 @@
+import { MOST_PERIODS } from '../../domain/src/billing/reached-periods.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -40,7 +41,6 @@ import {
   chargeGroup,
   isChargeStopped,
   stoppedSentence,
-  MOST_PERIODS,
   pressedOnList,
   untilNothingIsDue,
   type DraftedPeriod,
@@ -79,6 +79,10 @@ import {
  * its charges are drafted onto, with its lines. Anyone else gets `withheld`.
  */
 const CONCURRENCY = 4;
+/** The most unbilled periods one row is followed through, over all its rules,
+ * so one record left unbilled for years cannot hold up the page; past it the
+ * row says so. */
+const PERIODS = MOST_PERIODS;
 /** What a page works out: every row's first few periods, then, one row at a
  * time in the page's order, this many more together. A row that finds none
  * left says so: the part worked out by then is never shown. It is no less
@@ -291,13 +295,10 @@ function pageWork(now: () => number) {
             );
         },
         async onePeriod() {
-          // One record left unbilled for years cannot hold up the page; past
-          // this many, over all its rules, the row says so. Read here: the two
-          // files import each other, and it is not there while they load.
           periods += 1;
-          if (periods > MOST_PERIODS)
+          if (periods > PERIODS)
             throw new TooManyPeriodsError(
-              `More than ${String(MOST_PERIODS)} billing periods are not billed yet. Generate charges first.`,
+              `More than ${String(PERIODS)} billing periods are not billed yet. Generate charges first.`,
             );
           if (periods > PERIODS_OF_EVERY_ROW) {
             if (!release) {
