@@ -765,6 +765,8 @@ async function openHires(
       };
       return {
         recordId,
+        /** The record's own page. */
+        url: url.href,
         get,
         post,
         unit,

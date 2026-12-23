@@ -15,6 +15,7 @@ import { refuseUnreadPauses } from '../../packages/postgres-provider/src/billing
 import { LONG, press, pressAll } from '../helpers/bill-at-cap.js';
 import {
   at,
+  atOnce,
   DAY,
   HOUR,
   review,
@@ -257,4 +258,24 @@ test('hours a meter counts: a pause without a reading at both its ends is refuse
   );
   assert.equal(refused([d(0), d(7)], [[d(8), d(9)]]), null);
   assert.equal(refused([d(0), d(7)], [[d(2), d(4)]], []), null);
+});
+
+test('a quote made before this packet has the same digests, with and without a pause', () => {
+  // Read from the code before the packet: who entered a time, when and why
+  // are words beside the figures and never part of them.
+  for (const [use, input, result] of [
+    [
+      hire(7),
+      '1a126ff900aaf7ea7d7882e8d61aa58951a522aa3fb76ce77b78ce8765c9ff9a',
+      '5c392d45182322b64409e4377be16dd74cc789e957457233660c4d7cc1297a02',
+    ],
+    [
+      hire(9, { prices: { day: 100, week: 400 }, pauses: [[d(3), d(5)]] }),
+      'c21003137c91575c6dc2e4f9e15fee55ea390a2aec43e68453b018c54312c94f',
+      'b64417d829687f574843da959cb50f1ca835c06c46bf1734ce783b036cdee564',
+    ],
+  ] as const) {
+    const quote = atOnce(use);
+    assert.deepEqual([quote.inputDigest, quote.resultDigest], [input, result]);
+  }
 });

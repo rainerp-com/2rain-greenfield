@@ -204,7 +204,10 @@ test(
           assert.match(down.shown, /Down at the moment this is confirmed\./u);
           assert.match(await down.press(), /done/u);
           const now = words(await open.get());
-          assert.match(now, /not charged: unit down \(since 9 May, 09:00\)/u);
+          assert.match(
+            now,
+            /It is marked as down since 2026-05-09 09:00, until/u,
+          );
           assert.match(now, /works again/u);
           await open.elapsed(6 * DAY + 12 * HOUR);
           const works = await task(open, 'works_again', {});

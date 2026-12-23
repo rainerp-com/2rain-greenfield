@@ -147,6 +147,24 @@ test(
               /The charge stops on 2026-05-15 09:00, as planned\./u,
             );
             await on.elapsed(12 * DAY);
+            // The button that takes down time off does not reach a stop.
+            const {
+              rows: [planned],
+            } = await pool.query<{ id: string; revision: number }>(
+              `SELECT u.evidence_id AS id, u.revision FROM platform.booking_use_revisions u
+                 JOIN platform.booking_commitments f USING (tenant_id,environment_id,booking_id)
+                 JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+                WHERE o.record_id=$1 AND u.evidence_kind='pause' ORDER BY u.voided, u.recorded_at DESC, u.revision DESC LIMIT 1`,
+              [on.recordId],
+            );
+            await refused(
+              step(on, 'down_undo', {
+                evidenceId: planned!.id,
+                evidenceRevision: planned!.revision,
+                void: true,
+              }),
+              /booking\.(?:invalidCorrection|staleEvidence)/u,
+            );
             // It has begun: a second stop has nothing to stop.
             await refused(stop(on, at(13)), /booking\.invalidPause/u);
             assert.equal(await back(on, 20), 330);

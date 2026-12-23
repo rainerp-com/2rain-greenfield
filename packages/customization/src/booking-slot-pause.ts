@@ -202,7 +202,7 @@ export function slotPauseTargets(source: unknown): SlotPauseTarget[] {
 export function slotPauseSentence(t: SlotPauseTarget): string {
   const count = (n: number) => `${String(n)} day${n === 1 ? '' : 's'}`;
   const late = `It can be entered ${t.lateDays === 0 ? 'on the day it happened' : `up to ${count(t.lateDays)} late`} by whoever may hand over, and up to ${count(t.correctDays)} late by whoever also has “${t.correct}”, with a note.`;
-  return `A person can record on a ${t.ownerLabel} that the ${t.resourceLabel} booked for “${t.role}” did not work: since when, until when if that is known, and why. That time is not charged by the price rules that charge from the hand-over to the return, and the invoice line says so. ${late} An invoice that is issued already does not change: the next one is smaller, or a credit is owed. The ${t.resourceLabel} stays out and its booking goes on. Taking an entry back needs “${t.correct}” too. Both rights exist already, and nobody gets a new one.`;
+  return `A person can record on a ${t.ownerLabel} that the ${t.resourceLabel} booked for “${t.role}” did not work: since when, until when if that is known, and why. That time is not charged by the price rules that charge from the hand-over to the return, and the invoice line says so. ${late} An invoice that is issued already does not change: the next one is smaller, or a credit is owed. The ${t.resourceLabel} stays out and its booking goes on. Taking an entry back needs “${t.correct}” too, up to ${count(t.correctDays)} after the down time began. So “${t.correct}” now changes what is charged. Both rights exist already, and nobody gets a new one.`;
 }
 
 /** A role that records down time from now on, or no longer: what the approver
@@ -444,8 +444,7 @@ export function applySlotPause(
     ids.undoOperationId,
     {
       label: `Take off down time of ${name}`,
-      description:
-        'The entry is taken off, and its time is charged like any other. What was recorded stays in the history.',
+      description: `The entry is taken off, and its time is charged like any other. What was recorded stays in the history. It can be taken off up to ${String(plain.maxCorrectionAgeDays)} days after the down time began.`,
     },
     [condition('lastPauseId', 'notEquals', null)],
     { label: 'Why it is taken off', required: true },

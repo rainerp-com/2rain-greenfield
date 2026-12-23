@@ -115,13 +115,13 @@ export function pauseNotice(
   of: BookingPauses,
   zone: string | null,
 ): string | null {
-  const stop = openStop(of);
+  const [open, stop] = [openPause(of), openStop(of)];
   const out = of.state === 'inUse';
   return (
     [
       notChargedWords(told(of, engineNow(of)), place(zone)),
-      openPause(of) && !(stop && begun(of, stop))
-        ? 'It is marked as down until “works again” is recorded, or until the return.'
+      open && !(stop && begun(of, stop))
+        ? `It is marked as down since ${zoned(open.start, zone)}, until “works again” is recorded or it is back.`
         : '',
       stop && out
         ? begun(of, stop)
