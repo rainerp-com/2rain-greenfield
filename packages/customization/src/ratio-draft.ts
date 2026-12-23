@@ -1,4 +1,5 @@
 import { quotientType } from '../../canonical-model/src/line-totals.js';
+import type { TotalPlace } from './apply/place-field.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 
 /**
@@ -35,6 +36,8 @@ export function ratioDraft(
     readonly denominator: string;
     readonly places: string;
     readonly percent: boolean;
+    /** TOTALS-SHOWN-1: where the value is shown, when the form asked. */
+    readonly showOn?: readonly TotalPlace[];
   },
 ): unknown {
   const label = input.label.trim();
@@ -95,6 +98,7 @@ export function ratioDraft(
           }
         : quotient,
       scale: places,
+      ...(input.showOn && { showOn: input.showOn }),
     },
   };
 }

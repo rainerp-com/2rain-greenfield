@@ -858,7 +858,8 @@ export function declaredCellText(
         ?.label ?? null
     );
   // RUNNING-CHARGE: the page's read put the charge's text beside the row.
-  if (column.charge) {
+  // TOTALS-SHOWN-1: likewise a total, read through the record's own get.
+  if (column.charge || column.total) {
     const display = record.displayValues?.[column.field];
     return typeof display === 'string' ? display : null;
   }
@@ -1173,8 +1174,9 @@ export function declaredListCsv(
     'Postal code',
     'Country',
   ];
-  // RUNNING-CHARGE: a charge is read for one page at most, never exported.
-  const all = orderedColumns(list, viewId).filter((c) => !c.charge);
+  // RUNNING-CHARGE: a charge is read for one page at most, never exported;
+  // nor is a total (TOTALS-SHOWN-1).
+  const all = orderedColumns(list, viewId).filter((c) => !c.charge && !c.total);
   const columns = all.filter((c) => !columnNameWithheld(c, withoutLabels));
   const hidden = all.filter((c) => columnNameWithheld(c, withoutLabels));
   const rows = [

@@ -1,4 +1,5 @@
 import { SavedAddressSchema } from '@north-star/canonical-model';
+import type { DerivedTerm } from '../../../packages/canonical-model/src/line-totals-schema.js';
 import { readCivilDate } from '../../../packages/runtime/src/civil-date.js';
 import type {
   ImmutableJsonValue,
@@ -99,6 +100,87 @@ export function logicalSuffix(
     : '(no listed currency)';
 }
 
+type Measured = CompiledLogicalField | 'number';
+interface PinnedTotal {
+  readonly fieldId: string;
+  readonly operator?: string;
+  readonly aggregandFieldId?: string;
+}
+const totalMeasures = new WeakMap<
+  RequestRuntimeView,
+  ReadonlyMap<string, Measured>
+>();
+/**
+ * TOTALS-SHOWN-1: what a total, or a formula over totals, is measured in: the
+ * currency or unit of the values it adds up, as each of them reads on its own
+ * page. A count, a ratio and anything else without one measure is a number;
+ * a currency is never guessed.
+ */
+function totalMeasure(
+  view: RequestRuntimeView,
+  fieldId: string,
+): Measured | undefined {
+  let measures = totalMeasures.get(view);
+  if (!measures) {
+    const found = new Map<string, Measured>();
+    const of = (id: string): Measured => {
+      const known = found.get(id);
+      if (known) return known;
+      const logical = presentedField(view, id)?.logical;
+      return logical?.logicalType === 'money' ||
+        logical?.logicalType === 'quantity'
+        ? logical
+        : 'number';
+    };
+    const term = (value: DerivedTerm): Measured => {
+      if (value.kind === 'field') return of(value.fieldId);
+      if (value.kind === 'round') return term(value.operand);
+      if (value.kind === 'conditional') return either(value.then, value.else);
+      if (value.kind === 'least' || value.kind === 'greatest')
+        return either(value.left, value.right);
+      if (value.kind !== 'arithmetic') return 'number';
+      if (value.operator === 'divide') {
+        const [left, right] = [term(value.left), term(value.right)];
+        // Money by a quantity is a price; like by like is a plain number.
+        return right === 'number' ||
+          (left !== 'number' && left.logicalType !== right.logicalType)
+          ? left
+          : 'number';
+      }
+      return either(value.left, value.right);
+    };
+    const either = (left: DerivedTerm, right: DerivedTerm): Measured => {
+      const [a, b] = [term(left), term(right)];
+      if (a === 'number') return b;
+      return b !== 'number' && b.logicalType === 'money' ? b : a;
+    };
+    const { queries = [] } = view.projections.query.payload as unknown as {
+      queries?: readonly {
+        rollups?: readonly PinnedTotal[];
+        derivedTotals?: readonly {
+          readonly fieldId: string;
+          readonly expression: DerivedTerm;
+        }[];
+      }[];
+    };
+    for (const { rollups = [], derivedTotals = [] } of queries) {
+      for (const total of rollups)
+        found.set(
+          total.fieldId,
+          total.operator === 'count' || !total.aggregandFieldId
+            ? 'number'
+            : of(total.aggregandFieldId),
+        );
+      // In evaluation order: each reads the ones before it.
+      for (const total of derivedTotals)
+        found.set(total.fieldId, term(total.expression));
+    }
+    measures = found;
+    totalMeasures.set(view, measures);
+  }
+  return measures.get(fieldId);
+}
+
 /** Presents a stored value by its compiled field kind; shared with declared Lists. */
 export function displayFieldValue(
   view: RequestRuntimeView,
@@ -151,6 +233,15 @@ export function displayFieldValue(
       logical.logicalType === 'money'
         ? moneyText(value)
         : value.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1');
+    return suffix ? `${shown} ${suffix}` : shown;
+  }
+  const measure = field ? undefined : totalMeasure(view, fieldId);
+  if (measure && typeof value === 'string') {
+    const plain = value.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1');
+    if (measure === 'number') return plain;
+    // The rows added up read their currency on this record, their header.
+    const suffix = logicalSuffix(measure, record, record);
+    const shown = measure.logicalType === 'money' ? moneyText(value) : plain;
     return suffix ? `${shown} ${suffix}` : shown;
   }
   const result = record.displayValues?.[fieldId] ?? text(value);

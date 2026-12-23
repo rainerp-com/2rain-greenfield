@@ -124,6 +124,7 @@ import type { CalendarTarget } from './calendar-revision.js';
 import type { BoardTarget } from './board-revision.js';
 import { currentLayout, type LayoutTarget } from './layout-revision.js';
 import { displayTypeForField } from '../../canonical-model/src/calculated-display-bindings.js';
+import { unshownTotals, type UnshownTotal } from './apply/place-field.js';
 import type { CalculatedDisplayTarget } from './calculated-display-draft.js';
 import {
   isNarrowableOperationId,
@@ -332,6 +333,10 @@ export interface CustomizationTargets {
     readonly label: string;
   }[];
   readonly calculatedDisplayTargets?: readonly CalculatedDisplayTarget[];
+  /** TOTALS-SHOWN-1: live totals that could be shown and are not. */
+  readonly unshownTotals?: readonly (UnshownTotal & {
+    readonly recordType: string;
+  })[];
   /**
    * TAX-2: document types declareDocumentTax may tax: an open item with lines
    * and a document date, not taxed yet. A credit-side one needs a tax point.
@@ -1276,6 +1281,10 @@ export function customizationTargets(definition: {
             : [];
         })
       : [];
+  const unshown = unshownTotals(definition as unknown as Json).map((total) => ({
+    ...total,
+    recordType: entityLabel.get(total.entityId) ?? total.entityId,
+  }));
   const calculatedDisplayTargets: CalculatedDisplayTarget[] = [];
   if (definition.languageVersion === 'v6') {
     const surfaces = definition.surfaces.flatMap((surface) => {
@@ -1754,6 +1763,7 @@ export function customizationTargets(definition: {
     ...(matchTargets.length ? { documentMatchTargets: matchTargets } : {}),
     ...(validationTargets.length ? { validationTargets } : {}),
     ...(calculatedDisplayTargets.length ? { calculatedDisplayTargets } : {}),
+    ...(unshown.length ? { unshownTotals: unshown } : {}),
     ...(definition.operationRoleNarrowings && {
       permissionRestrictions: definition.operationRoleNarrowings,
     }),

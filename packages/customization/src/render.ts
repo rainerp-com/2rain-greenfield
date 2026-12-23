@@ -1792,6 +1792,46 @@ export function renderReleaseDiff(input: {
           `Stops computing “${String(entry.label ?? valueLabel(String(entry.fieldId)))}” on ${entityLabel(from, String(entry.entityId))}.`,
         );
   }
+  // TOTALS-SHOWN-1: where each total stands, whenever that changes. A total
+  // that stands nowhere says so: worked out is not the same as seen.
+  const placesOf = (definition: DiffDefinition, fieldId: string) =>
+    definition.surfaces.flatMap((surface) => {
+      const composition = surface.composition as Json | undefined;
+      const column = ((composition?.fields ?? []) as Json[]).find(
+        (entry) => entry.field === fieldId,
+      );
+      const rows = ((composition?.children ?? []) as Json[]).find((child) =>
+        ((child.totals ?? []) as unknown[]).includes(column?.columnId),
+      );
+      const shown = surface.list as Json | undefined;
+      return [
+        ...(column
+          ? [
+              `on the “${String(surface.label)}” page, ${rows ? `under “${String(rows.label)}”` : 'among its details'}`,
+            ]
+          : []),
+        ...(((shown?.columns ?? []) as Json[]).some(
+          (entry) => entry.field === fieldId && entry.total,
+        )
+          ? [
+              `in the “${String(surface.label)}” list, which then shows at most ${String(shown!.pageSize)} rows a page and cannot be sorted by it`,
+            ]
+          : []),
+      ];
+    });
+  for (const total of [...(to.rollups ?? []), ...(to.derivedTotals ?? [])]) {
+    const fieldId = String(total.fieldId);
+    const places = placesOf(to, fieldId);
+    const known = [...(from.rollups ?? []), ...(from.derivedTotals ?? [])].some(
+      (entry) => entry.fieldId === fieldId,
+    );
+    if (known && placesOf(from, fieldId).join() === places.join()) continue;
+    lines.push(
+      places.length
+        ? `“${String(total.label)}” stands ${places.join(', and ')}. A person who may not read what it adds up does not see the figure.`
+        : `“${String(total.label)}” is shown on no page and in no list${known ? ' any more' : ' yet'}; Customize can place it.`,
+    );
+  }
   for (const rule of to.formulaRules ?? []) {
     if (from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
       continue;

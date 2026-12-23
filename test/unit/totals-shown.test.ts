@@ -1,0 +1,314 @@
+/**
+ * TOTALS-SHOWN-1: a total an owner adds is seen: on a record page that has an
+ * arrangement of its own, under the lines it adds up, and in the list. One
+ * function places every added value; a design from before keeps its bytes.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  canonicalize,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import { SHOWN_TOTAL_SURFACE_READER } from '../../packages/canonical-model/src/constants.js';
+import {
+  PROJECTION_FAMILY_IDS,
+  type CompileResult,
+} from '../../packages/compiler/src/index.js';
+import {
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
+  customizationTargets,
+  DRAFT_CUSTOMIZATION_TOOL,
+  draftPatchFromRequest,
+  renderReleaseDiff,
+  type DraftingModel,
+} from '../../packages/customization/src/index.js';
+import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
+import { readListTotals } from '../../apps/web/src/surface-runtime.js';
+import { withListTotals } from '../../apps/web/src/component-registry.js';
+import { SemanticQueryPolicyDeniedError } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  chainPatchedAuthored,
+  DRAFTED_CHAIN,
+  FREIGHT,
+  LINE_AMOUNT,
+} from '../helpers/derived-chains-fixture.js';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
+import {
+  compileRental,
+  CONTRACT,
+  h,
+  PARENT,
+  query,
+} from '../helpers/line-totals-fixture.js';
+
+type Row = Record<string, any>;
+const member = (value: unknown) => ({
+  kind: 'addDerivedValue',
+  schemaVersion: 'v6',
+  entity: CONTRACT,
+  value,
+});
+const total = (extra: Row = {}) =>
+  member({
+    kind: 'total',
+    label: 'Order total',
+    relationId: PARENT,
+    operator: 'sum',
+    aggregandFieldId: LINE_AMOUNT,
+    ...extra,
+  });
+const CURRENCY_FIXED = member({ kind: 'createOnly', fieldId: h('currency') });
+const BOTH = { showOn: ['page', 'list'] };
+
+/** The fixture's design with its currency fixed and its line amount worked
+ * out, which a total of it needs. */
+const base = applied(
+  chainPatchedAuthored(),
+  CURRENCY_FIXED,
+  DRAFTED_CHAIN.patches[1],
+);
+function applied(authored: Row, ...patches: unknown[]): Row {
+  const outcome = applyCustomizationPatches(
+    authored,
+    patches.map((patch) => CustomizationPatchSchema.parse(patch)),
+  );
+  assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
+  return outcome.authored as Row;
+}
+const surface = (authored: Row, role: string): Row =>
+  authored.surfaces.find((s: Row) =>
+    String(s.surfaceId).endsWith(`custom_rental_contract_${role}`),
+  );
+const pageOf = (authored: Row): Row => surface(authored, 'detail').composition;
+const listOf = (authored: Row): Row => surface(authored, 'list').list;
+const words = (from: Row, to: Row) =>
+  renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: from as never,
+    storage: [],
+    to: to as never,
+  }).text;
+
+test('a change drafted before the choice existed shows the total nowhere, keeps every surface byte, and the approver now reads so', () => {
+  const old = applied(base, total());
+  assert.equal(canonicalize(old.surfaces), canonicalize(base.surfaces));
+  assert.match(
+    words(base, old),
+    /“Order total” is shown on no page and in no list yet/u,
+  );
+});
+
+test('a total stands under its lines on an arranged page and in the list; the reader floor and the approver’s text say so', () => {
+  const to = applied(base, total(BOTH));
+  const page = pageOf(to);
+  const column = page.fields.at(-1);
+  assert.equal(column.field, h('order_total'));
+  assert.deepEqual(page.children[0].totals, [column.columnId]);
+  const listed = listOf(to);
+  assert.deepEqual(listed.columns.at(-1), {
+    columnId: 'northstar.app:list_column.custom_rental_contract_order_total',
+    field: h('order_total'),
+    label: 'Order total',
+    orderKey: listed.columns.at(-2).orderKey + 10,
+    priority: listed.columns.length - 1,
+    role: 'value',
+    sortable: false,
+    total: {
+      query: {
+        kind: 'queryReference',
+        schemaVersion: 'v6',
+        targetId: query('get'),
+      },
+    },
+  });
+  assert.equal(listed.pageSize, 25);
+  const compiled = compileRental(to);
+  assert.ok(compiled.status === 'compiled', JSON.stringify(compiled));
+  assert.ok(floorOf(compiled) >= SHOWN_TOTAL_SURFACE_READER);
+  const without = compileRental(applied(base, total()));
+  assert.ok(without.status === 'compiled');
+  assert.ok(floorOf(without) < SHOWN_TOTAL_SURFACE_READER);
+  const text = words(base, to);
+  assert.match(
+    text,
+    /“Order total” stands on the “[^”]+” page, under “Lines”/u,
+  );
+  assert.match(text, /in the “[^”]+” list, which then shows at most 25 rows/u);
+});
+
+const floorOf = (compiled: CompileResult) => {
+  assert.ok(compiled.status === 'compiled');
+  return compiled.bundle.releaseManifest.projections.find(
+    ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+  )!.requiredRuntimeCapability.minimumVersion;
+};
+
+test('a formula over totals stands under the same lines; one place alone, or none, is kept', () => {
+  const chain = applied(
+    base,
+    total({ showOn: [] }),
+    member({
+      kind: 'derivedTotal',
+      label: 'With freight',
+      scale: 2,
+      expression: {
+        kind: 'arithmetic',
+        operator: 'add',
+        left: { kind: 'value', label: 'Order total' },
+        right: { kind: 'field', fieldId: FREIGHT },
+      },
+      showOn: ['page'],
+    }),
+  );
+  assert.deepEqual(pageOf(chain).children[0].totals, [
+    'northstar.app:column.custom_rental_contract_with_freight',
+  ]);
+  assert.equal(
+    canonicalize(listOf(chain)),
+    canonicalize(listOf(base)),
+    'a list nobody ticked changed',
+  );
+  assert.equal(compileRental(chain).status, 'compiled');
+});
+
+test('a live total shown nowhere is placed without being made again, to the same bytes as one placed at first', () => {
+  const live = applied(base, total());
+  const targets = customizationTargets(normalizeApplicationPackage(live));
+  assert.deepEqual(
+    targets.unshownTotals?.map(({ label, missing }) => ({ label, missing })),
+    [{ label: 'Order total', missing: ['page', 'list'] }],
+  );
+  const placed = applied(
+    live,
+    member({ kind: 'show', label: 'Order total', ...BOTH }),
+  );
+  assert.equal(
+    canonicalize(placed),
+    canonicalize(applied(base, total(BOTH))),
+    'placing it later is another design',
+  );
+  const again = applyCustomizationPatches(placed, [
+    CustomizationPatchSchema.parse(
+      member({ kind: 'show', label: 'Order total', showOn: ['page'] }),
+    ),
+  ]);
+  assert.ok(
+    again.status === 'refused' &&
+      again.message === '“Order total” is already shown there.',
+    JSON.stringify(again),
+  );
+  assert.equal(
+    customizationTargets(normalizeApplicationPackage(placed)).unshownTotals,
+    undefined,
+  );
+});
+
+test('the form and the assistant’s tool input make the same change', async () => {
+  const targets = customizationTargets(normalizeApplicationPackage(base));
+  let drafted: unknown;
+  const service = {
+    draft: (patch: unknown) => {
+      drafted = patch;
+      return Promise.resolve({ status: 'refused', code: 'STOP', message: '' });
+    },
+    status: () =>
+      Promise.resolve({ activeChain: [], patches: [], upgrades: [] }),
+    targets: () => Promise.resolve(targets),
+  };
+  const screen = async (submission: Record<string, string> | null = null) =>
+    (
+      await renderCustomizeScreen(
+        service as never,
+        '/?customize',
+        submission as never,
+      )
+    ).html;
+  const html = await screen();
+  assert.match(html, /Total of its lines/u);
+  assert.match(html, /show:page" checked/u);
+  assert.match(html, /show:list" checked/u);
+  await screen({
+    action: 'draft',
+    kind: 'addLineTotal',
+    offer: `${PARENT} ${LINE_AMOUNT}`,
+    label: 'Order total',
+    showAsked: '1',
+    'show:page': 'on',
+    'show:list': 'on',
+  });
+  const form = CustomizationPatchSchema.parse(drafted);
+  let calls = 0;
+  const model: DraftingModel = {
+    modelId: 'scripted',
+    next(request) {
+      if (choosesKinds(request))
+        return Promise.resolve(kindChoice([total()]) as never);
+      calls += 1;
+      return Promise.resolve({
+        text: '',
+        toolCalls:
+          calls === 1
+            ? [{ id: 'c', input: total(), name: DRAFT_CUSTOMIZATION_TOOL }]
+            : [],
+      });
+    },
+  };
+  const asked = await draftPatchFromRequest(
+    model,
+    'On rental contracts, the total of the amount of its lines, as Order total.',
+    targets,
+  );
+  assert.ok(asked.status === 'parsed', JSON.stringify(asked));
+  assert.equal(canonicalize(asked.patch), canonicalize(form));
+  assert.equal(
+    canonicalize(applied(base, asked.patch)),
+    canonicalize(applied(base, total(BOTH))),
+  );
+});
+
+const COLUMN = { field: h('order_total'), columnId: 'c', label: 'Order total' };
+const row = (recordId: string) =>
+  ({
+    recordId,
+    archived: false,
+    entityId: CONTRACT,
+    revision: 1,
+    values: {},
+  }) as never;
+
+test('a person without the right sees no column and no zero, and is asked about once', async () => {
+  let asked = 0;
+  const read = (answer: () => unknown) =>
+    readListTotals({
+      fields: [COLUMN.field],
+      records: [row('a'), row('b'), row('c')],
+      byRecord: false,
+      read: () => {
+        asked += 1;
+        return Promise.resolve().then(answer) as never;
+      },
+      text: () => '0.00',
+    });
+  const refused = await read(() => {
+    throw new SemanticQueryPolicyDeniedError(query('get'), {
+      release: {},
+    } as never);
+  });
+  assert.equal(asked, 1, 'a missing right is asked about for every row');
+  const list = {
+    columns: [{ ...COLUMN, total: {} }],
+    views: [],
+  } as never;
+  const shown = withListTotals(list, [row('a')], refused);
+  assert.equal(shown.list.columns.length, 0);
+  assert.match(shown.note, /Order total: not shown to you\./u);
+  asked = 0;
+  const withheld = await read(() => ({
+    values: {},
+    withheldFieldIds: [COLUMN.field],
+  }));
+  assert.equal(asked, 1);
+  assert.deepEqual([...withheld.hidden], [COLUMN.field]);
+});

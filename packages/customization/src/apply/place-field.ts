@@ -118,7 +118,7 @@ function relationsRead(authored: Json, fieldId: string): ReadonlySet<string> {
 
 /** The record page, list and own read of a record type, as far as it has them. */
 export function totalSurfaces(authored: Json, entityId: string) {
-  const namespace = namespaceOf(authored);
+  const [namespace] = entityId.split(':');
   const local = localOf(entityId);
   const surface = (role: string) =>
     list(authored, 'surfaces').find(
@@ -129,7 +129,7 @@ export function totalSurfaces(authored: Json, entityId: string) {
       (q) =>
         q.queryId === `${namespace}:query.${local}_${type}` &&
         q.queryType === type &&
-        q.lifecycle === 'active' &&
+        (q.lifecycle ?? 'active') === 'active' &&
         q.tier === 'q0' &&
         !q.readModel &&
         (q.sourceEntity as Json).targetId === entityId,
@@ -215,8 +215,7 @@ export function placeTotal(
         !(child.presentation as Json | undefined)?.rail &&
         ((child.totals ?? []) as string[]).length < TOTALS_UNDER_ROWS_LIMIT,
     );
-    if (under)
-      under.totals = [...((under.totals ?? []) as string[]), columnId];
+    if (under) under.totals = [...((under.totals ?? []) as string[]), columnId];
   }
   const placed = placeAddedField(authored, {
     fieldId: total.fieldId,
@@ -258,4 +257,32 @@ export function placeTotal(
       LIST_TOTAL_PAGE_LIMIT,
     );
   return places.filter((place) => wants(place) && !placed[place]);
+}
+
+/** A total people cannot see somewhere it could stand. */
+export interface UnshownTotal {
+  readonly entityId: string;
+  readonly fieldId: string;
+  readonly label: string;
+  readonly missing: readonly TotalPlace[];
+}
+
+/** Every live total with a place it could be shown and is not. */
+export function unshownTotals(definition: Json): readonly UnshownTotal[] {
+  return [
+    ...rowsOf(definition, 'rollups'),
+    ...rowsOf(definition, 'derivedTotals'),
+  ].flatMap((total) => {
+    const entityId = String(total.entityId);
+    const fieldId = String(total.fieldId);
+    const { detail, listing } = totalSurfaces(definition, entityId);
+    const standing = totalPlaces(definition, entityId, fieldId);
+    const missing = [
+      ...(detail ? ['page' as const] : []),
+      ...(listing ? ['list' as const] : []),
+    ].filter((place) => !standing.includes(place));
+    return missing.length
+      ? [{ entityId, fieldId, label: String(total.label), missing }]
+      : [];
+  });
 }
