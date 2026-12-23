@@ -105,7 +105,12 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
-import { priceSourceWords } from '../../customization/src/price-source-words.js';
+import {
+  noCloserWords,
+  priceSourceOnInvoice,
+  priceSourceWords,
+} from '../../customization/src/price-source-words.js';
+import { isListLevel } from '../../canonical-model/src/billing-selection.js';
 import { earlyChargeWords } from '../../customization/src/early-start-words.js';
 import {
   nextDueWords,
@@ -1027,6 +1032,27 @@ export async function reviewChargeBinding(
       settled || overBilled !== undefined,
     );
     if (set.status === 'refused') refused('billing.negativeDifference');
+    const sources = await sourceWords(
+      o,
+      plan,
+      due?.quote.priceSources ?? [],
+      reviewed.evidence.priced,
+      customerId,
+    );
+    const reasonsWith = (words: ReadonlyMap<string, string>) =>
+      due
+        ? chargeReasons(
+            plan,
+            due.quote,
+            words,
+            earlyHandOver(reviewed.evidence),
+            together
+              ? []
+              : liveCoverage(coverage, current).live.filter(
+                  (line) => !storedIds.has(line.lineId),
+                ),
+          )
+        : new Map<string, string>();
     return {
       plan,
       coverage,
@@ -1039,24 +1065,9 @@ export async function reviewChargeBinding(
       due,
       closed,
       set,
-      reasons: due
-        ? chargeReasons(
-            plan,
-            due.quote,
-            await sourceWords(
-              o,
-              plan,
-              due.quote.priceSources ?? [],
-              customerId,
-            ),
-            earlyHandOver(reviewed.evidence),
-            together
-              ? []
-              : liveCoverage(coverage, current).live.filter(
-                  (line) => !storedIds.has(line.lineId),
-                ),
-          )
-        : new Map<string, string>(),
+      reasons: reasonsWith(sources.page),
+      // The line is stored and goes to the customer.
+      lineReasons: reasonsWith(sources.line),
       runs: runDays(reviewed.evidence),
       quantity: reviewed.evidence.bands[0]?.quantity,
       presses,
@@ -1164,37 +1175,53 @@ async function sourceWords(
   { queryGateway, view, company }: ChargeReviewReads,
   plan: ChargePlan,
   sources: readonly PriceSource[],
+  /** What the record has: named when the list's price is used instead. */
+  thing: BillingQuoteEvidence['priced'],
   customerId: string,
-): Promise<ReadonlyMap<string, string>> {
-  const words = new Map<string, string>();
+): Promise<{
+  readonly page: ReadonlyMap<string, string>;
+  readonly line: ReadonlyMap<string, string>;
+}> {
+  const page = new Map<string, string>();
+  const line = new Map<string, string>();
   const customer = () =>
     billedCustomerName(view, queryGateway, plan, customerId, company);
   for (const source of sources) {
     const component = plan.components.find((c) => c.id === source.componentId);
-    words.set(
+    const said = {
+      ...source,
+      offered: billingPeriods.filter(
+        (period) =>
+          component?.kind === 'time' &&
+          component.rates[period] !== undefined &&
+          !source.leftOut.includes(period),
+      ),
+    };
+    const list = isListLevel(source.selector);
+    const names = await pricedNames(
+      view,
+      queryGateway,
+      plan,
+      company,
+      list ? (thing ?? {}) : source.selector,
+      customer,
+    );
+    page.set(
       reasonKey(source),
       priceSourceWords(
-        {
-          ...source,
-          offered: billingPeriods.filter(
-            (period) =>
-              component?.kind === 'time' &&
-              component.rates[period] !== undefined &&
-              !source.leftOut.includes(period),
-          ),
-        },
-        await pricedNames(
-          view,
-          queryGateway,
-          plan,
-          company,
-          source.selector,
-          customer,
-        ),
+        said,
+        names,
+        list
+          ? noCloserWords(
+              { item: !!thing?.itemId, group: !!thing?.groupId },
+              names,
+            )
+          : '',
       ),
     );
+    line.set(reasonKey(source), priceSourceOnInvoice(said, names));
   }
-  return words;
+  return { page, line };
 }
 /** INVOICE-WORDS-1: the withdrawn line of the same charge and period. */
 const replacedCharge = (
@@ -1954,7 +1981,7 @@ function generateExecutor(
                 plan,
                 classify,
                 lines,
-                reasons,
+                lineReasons,
                 set,
                 storedLines,
                 quantity,
@@ -1986,7 +2013,7 @@ function generateExecutor(
                         fieldId,
                         value:
                           plan.bindings?.drafts?.wordsFieldId === fieldId
-                            ? (reasons.get(reasonKey(line)) ?? null)
+                            ? (lineReasons.get(reasonKey(line)) ?? null)
                             : null,
                       })),
                     }),

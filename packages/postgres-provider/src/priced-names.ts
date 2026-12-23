@@ -51,7 +51,11 @@ export async function pricedNames(
   plan: Pick<BillingPlan, 'bindings'>,
   company: string,
   selector:
-    PriceSelector | { readonly itemId?: string; readonly groupId?: string },
+    | PriceSelector
+    | {
+        readonly itemId?: string | undefined;
+        readonly groupId?: string | undefined;
+      },
   customer: () => Promise<string | null>,
 ): Promise<PricedNames> {
   const by = plan.bindings?.pricedBy;

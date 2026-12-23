@@ -60,6 +60,18 @@ export function pricedForWords(
   }
 }
 
+/** Why the price of the list level is used where a closer one was possible. */
+export function noCloserWords(
+  has: { readonly item: boolean; readonly group: boolean },
+  names: PricedNames,
+): string {
+  if (has.group)
+    return `there is no price for ${name(names.group, 'its kind')}, so the list’s is used`;
+  return has.item
+    ? `there is no price for ${name(names.item, 'this one')} or a kind of it, so the list’s is used`
+    : 'nothing on this record has a price of its own, so the list’s is used';
+}
+
 const ORDER = ['hour', 'day', 'week', 'fourWeek', 'month'] as const;
 const NAMES: Record<TimePriceUnit, string> = {
   hour: 'hourly',
@@ -106,11 +118,14 @@ export function priceSourceWords(
     readonly filled: readonly TimePriceUnit[];
   },
   names: PricedNames,
+  /** Why it is a price of the list level, on the page only. */
+  passed = '',
 ): string {
   return `${[
     source.percentOff === undefined
       ? pricedForWords(source.selector, names)
       : `${source.percentOff}% off, agreed for this record`,
+    passed,
     leftOutWords(source.offered, source.leftOut),
     source.filled.length
       ? `its ${listed(source.filled, 'and')} price is the list’s`
@@ -118,4 +133,30 @@ export function priceSourceWords(
   ]
     .filter(Boolean)
     .join('; ')}.`;
+}
+
+/**
+ * The same for the invoice line, which is stored and goes to the customer: the
+ * thing's or kind's own name and what its prices lack, never a list's name, a
+ * customer's name, the percentage that was agreed or the price before it.
+ */
+export function priceSourceOnInvoice(
+  source: Parameters<typeof priceSourceWords>[0],
+  names: PricedNames,
+): string {
+  const { selector } = source;
+  const what =
+    'groupId' in selector
+      ? name(names.group, 'this kind')
+      : 'itemId' in selector
+        ? name(names.item, 'this one')
+        : null;
+  const lead =
+    selector.kind === 'record'
+      ? 'Agreed price'
+      : what === null
+        ? 'List price'
+        : `${'customerId' in selector ? 'Agreed price' : 'Price'} for ${what}`;
+  const left = leftOutWords(source.offered, source.leftOut);
+  return `${lead}${left && `; ${left}`}.`;
 }

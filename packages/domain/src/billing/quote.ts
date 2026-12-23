@@ -49,6 +49,8 @@ import { periodUsage, readingSegments } from './meter-readings.js';
 import { committedIntervalId } from './service-use.js';
 import { issuedChargesUnmatched } from '../../../canonical-model/src/billing-refusals.js';
 import {
+  pinnedSet,
+  pinnedTables,
   pricedThing,
   selectedValues,
   type PricedThing,
@@ -213,35 +215,22 @@ type CalculationVersion =
   | typeof BILLING_TIMING_CALCULATION;
 
 function termPin(at: number, selection: ReturnType<typeof selectTable>) {
-  const { publishedAt, ...table } = selection.table;
-  return {
-    opening: iso(at),
-    publishedAt,
-    tableDigest: digest(table),
-    version: table.version,
-    assignment: selection.assignment,
-    ...(selection.fill && { fill: fillPin(selection.fill) }),
-  };
-}
-function fillPin({ table, assignment }: NonNullable<SelectedPrices['fill']>) {
-  const { publishedAt, ...body } = table;
-  return {
-    publishedAt,
-    tableDigest: digest(body),
-    version: body.version,
-    assignment,
-  };
+  return { opening: iso(at), ...pinnedSet(selection) };
 }
 /** What a pinned set is for, by its own selector: it was chosen for this
  * service already, whatever the item belongs to since. */
 const pinnedFor = (
-  { selector }: Pick<SelectedPrices['table'], 'selector'>,
+  {
+    selector,
+    agreedFor,
+  }: Pick<SelectedPrices['table'], 'selector' | 'agreedFor'>,
   thing: PricedThing | undefined,
 ): PricedThing | undefined =>
   thing && {
     recordId: thing.recordId,
     ...('itemId' in selector && { itemId: selector.itemId }),
     ...('groupId' in selector && { groupId: selector.groupId }),
+    ...agreedFor,
   };
 /** The component with only the rates these prices offer: a price left out
  * (PRICE-KIND-1) is no way to cover time. */
@@ -684,16 +673,16 @@ function calculate(
       const pin = termPins.get(at);
       const publishedThrough = algorithm === legacyCalculation ? at : asOf;
       if (pin) {
-        const pinned = (of: Pick<typeof pin, 'version' | 'assignment'>) => {
-          const table = tables.find((t) => t.version === of.version);
-          // The plan's terms changed since the record was first billed.
-          if (!table)
-            throw new Error('Pinned billing terms are no longer published');
-          const assignments = of.assignment
+        const held = pinnedTables(tables, pin.version);
+        // The plan's terms changed since the record was first billed.
+        if (!held)
+          throw new Error('Pinned billing terms are no longer published');
+        const pinned = (table: (typeof tables)[number]) => {
+          const assignments = pin.assignment
             ? e.assignments.filter(
                 (a) =>
-                  a.listId === of.assignment!.listId &&
-                  a.revision === of.assignment!.revision,
+                  a.listId === pin.assignment!.listId &&
+                  a.revision === pin.assignment!.revision,
               )
             : [];
           return selectTable(
@@ -705,9 +694,9 @@ function calculate(
             pinnedFor(table, thing),
           );
         };
-        selection = pinned(pin);
-        if (pin.fill) {
-          const { table, assignment } = pinned(pin.fill);
+        selection = pinned(held.table);
+        if (held.fill) {
+          const { table, assignment } = pinned(held.fill);
           selection = { ...selection, fill: { table, assignment } };
         }
         if (digest(termPin(at, selection)) !== digest(pin))

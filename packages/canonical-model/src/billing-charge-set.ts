@@ -4,6 +4,11 @@ import {
   type BillingQuoteEvidence,
 } from './billing-evidence.js';
 import {
+  agreedOnRecord,
+  pinnedSet,
+  pinnedTables,
+} from './billing-selection.js';
+import {
   coverOf,
   coverSpans,
   daysWithin,
@@ -957,15 +962,23 @@ export function usablePins(
   tables: BillingQuoteEvidence['tables'],
 ): BillingCoverage['termPins'] {
   if (liveCoverage(coverage, current).live.length) return coverage.termPins;
-  const known = new Set(
-    tables.map(({ publishedAt, ...table }) => {
-      void publishedAt; // a pin digests the price list without it
-      return digest(table);
-    }),
-  );
-  return coverage.termPins.filter(
-    (pin) =>
-      known.has(pin.tableDigest) &&
-      (!pin.fill || known.has(pin.fill.tableDigest)),
-  );
+  // PRICE-KIND-1: nor may a pin outlive a price agreed on the record since, or
+  // one that was agreed and taken back: a person chose otherwise.
+  const agreed = agreedOnRecord(tables)?.version;
+  return coverage.termPins.filter((pin) => {
+    const held = pinnedTables(tables, pin.version);
+    if (
+      !held ||
+      pin.tableDigest !==
+        pinnedSet({
+          table: held.table,
+          assignment: null,
+          ...(held.fill && { fill: { table: held.fill, assignment: null } }),
+        }).tableDigest
+    )
+      return false;
+    return agreed === undefined
+      ? held.table.selector.kind !== 'record'
+      : held.table.version === agreed;
+  });
 }

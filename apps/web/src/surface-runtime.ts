@@ -719,6 +719,7 @@ export interface RatePriceGateway {
     termsQueryId: string,
     planId: string,
     company: string,
+    recordId?: string,
   ): Promise<readonly RatePriceRow[] | null>;
   propose(
     view: RuntimeViewContract.RequestRuntimeView,
@@ -780,12 +781,14 @@ type RatePriceScope =
         readonly percent: string;
         readonly before: Readonly<Record<string, string>>;
       };
+      readonly thing?: { readonly itemId?: string; readonly groupId?: string };
       readonly end?: true;
     };
 interface CustomerRatePrices {
   readonly priced?: {
     readonly selectors: Readonly<Partial<Record<PricedKind, PriceSelector>>>;
     readonly names: PricedNames;
+    readonly billedThrough: string | null;
     readonly before: Readonly<Record<string, string>> | null;
     readonly agreed: Readonly<Record<string, string>> | null;
   };
@@ -10701,7 +10704,7 @@ type PriceKind = (typeof PRICE_KINDS)[number];
 const isPricedKind = (kind: PriceKind | undefined): kind is PricedKind =>
   PRICED_KINDS.some((one) => one === kind);
 const priceOperation = (plan: RatePricePlan, kind: PriceKind) =>
-  kind === 'base'
+  kind === 'base' || kind === 'item' || kind === 'group'
     ? plan.publishOperationId
     : kind === 'assign'
       ? plan.assignmentOperationId
@@ -10781,7 +10784,7 @@ async function ratePricePanel(
   const sections: string[] = [];
   for (const plan of route.plans) {
     const published = await gateway
-      .published(view, route.get.queryId, plan.planId, company)
+      .published(view, route.get.queryId, plan.planId, company, record.recordId)
       .catch(() => null);
     const allowed = new Set<PriceKind>();
     for (const kind of PRICE_KINDS)
@@ -10894,6 +10897,9 @@ async function ratePricePanel(
   );
 }
 
+const alreadyBilledWords = (through: string) =>
+  `This record is billed through ${through}, and billed time keeps its price. To agree another price, void that invoice first, then agree it and generate the charges again.`;
+
 /** PRICE-KIND-1: a form for each thing this record's prices can be for. What
  * it is for is read from the record again when it is sent, never posted. */
 function pricedPriceForms(
@@ -10906,8 +10912,7 @@ function pricedPriceForms(
     readonly day: (words: string, required: boolean) => string;
   },
 ): string {
-  const { selectors, names, before, agreed } = priced;
-  if (!allowed.has('record')) return '';
+  const { selectors, names, before, agreed, billedThrough } = priced;
   const words = {
     record: 'agreed',
     item: 'one',
@@ -10917,7 +10922,7 @@ function pricedPriceForms(
   } as const satisfies Record<PricedKind, string>;
   const forms = PRICED_KINDS.flatMap((kind) => {
     const selector = selectors[kind];
-    if (!selector || kind === 'record') return [];
+    if (!selector || kind === 'record' || !allowed.has(kind)) return [];
     return [
       `<h4>${escapeHtml(pricedForWords(selector, names))}</h4>` +
         make.form(
@@ -10929,8 +10934,12 @@ function pricedPriceForms(
         ),
     ];
   });
+  const own = `<h4>A price agreed for this record</h4><p>It holds for the whole record and for no other one.${agreed ? ' One is agreed now.' : ''}</p>`;
+  if (!allowed.has('record')) return forms.join('');
+  if (billedThrough !== null)
+    return `${own}<p>${escapeHtml(alreadyBilledWords(billedThrough))}</p>${forms.join('')}`;
   return [
-    '<h4>A price agreed for this record</h4><p>It holds for the whole record and for no other one.</p>',
+    own,
     make.form('record', make.amounts('agreed price '), 'agreed price'),
     before
       ? make.form(
@@ -11278,9 +11287,25 @@ async function submitRatePrice(
         'This record names no customer yet. Enter its customer first.',
       );
     const selector = isPricedKind(kind) && own?.priced?.selectors[kind];
+    const { item, group } = own?.priced?.selectors ?? {};
+    const thing =
+      item || group
+        ? {
+            ...(item && 'itemId' in item && { itemId: item.itemId }),
+            ...(group && 'groupId' in group && { groupId: group.groupId }),
+          }
+        : null;
     if (isPricedKind(kind) && !selector)
       return refusedPage(
         'What this price is for is not on this record any more, or never was. Open the record again and look at its prices.',
+      );
+    if (kind === 'record' && own?.priced?.billedThrough)
+      return refusedPage(alreadyBilledWords(own.priced.billedThrough));
+    // A percentage is of what the thing on this record costs: with nothing on
+    // it, only the list's price is known, and another one may be booked.
+    if (pricePercent !== undefined && !thing)
+      return refusedPage(
+        'Nothing is on this record yet that has a price of its own, so a percentage has nothing to be taken off. Book or choose it first, or type the agreed prices.',
       );
     if (pricePercent !== undefined && !own?.priced?.before)
       return refusedPage(
@@ -11299,6 +11324,7 @@ async function submitRatePrice(
             },
           }),
           ...(priceEnd && { end: true as const }),
+          ...(kind === 'record' && thing && { thing }),
         }
       : kind === 'own'
         ? { kind, customerId: own!.customerId }
@@ -11354,7 +11380,13 @@ async function submitRatePrice(
             plan,
             gateway.stored(view, route.get.queryId, plan.planId, stored),
             await gateway
-              .published(view, route.get.queryId, plan.planId, company)
+              .published(
+                view,
+                route.get.queryId,
+                plan.planId,
+                company,
+                recordId,
+              )
               .catch(() => null),
           )
         : reviewOf(kind, stored, own!);

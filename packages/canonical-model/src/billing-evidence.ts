@@ -153,15 +153,6 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
         tableDigest: z.string().regex(/^[0-9a-f]{64}$/u),
         version: id,
         assignment: assignment.nullable(),
-        // PRICE-KIND-1: the set of the list level that filled its gaps.
-        fill: z
-          .strictObject({
-            publishedAt: time,
-            tableDigest: z.string().regex(/^[0-9a-f]{64}$/u),
-            version: id,
-            assignment: assignment.nullable(),
-          })
-          .optional(),
       }),
     )
     .max(8192)

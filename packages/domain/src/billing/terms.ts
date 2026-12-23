@@ -10,6 +10,7 @@ import {
   type BillingRateTable,
 } from '../../../canonical-model/src/billing.js';
 import {
+  FILLED,
   instant,
   optionalPriceSlots,
   selectTable,
@@ -40,6 +41,14 @@ export function publishRateTable(plan: BillingPlan, input: unknown) {
     throw new Error('Empty rate validity');
   instant(t.effectiveFrom);
   selectorFits(plan, t.selector);
+  if (
+    plan.bindings?.pricedBy
+      ? t.version.includes(FILLED)
+      : t.agreed || t.agreedFor
+  )
+    throw new Error('A set of prices this rule cannot hold');
+  if (t.agreedFor && t.selector.kind !== 'record')
+    throw new Error('Only a record’s own price is agreed for something');
   const optional = optionalPriceSlots(plan);
   const left = plan.slots.filter(
     (slot) => optional.has(slot.id) && t.values[slot.id] === undefined,

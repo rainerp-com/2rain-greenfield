@@ -188,6 +188,66 @@ export const selectedValues = ({
 }: Pick<SelectedPrices, 'table' | 'fill'>): Readonly<Record<string, string>> =>
   fill ? { ...fill.table.values, ...table.values } : table.values;
 
+/** A set as its pin digests it: without its publication instant. */
+const setDigest = ({ publishedAt, ...body }: PublishedTable) => {
+  void publishedAt;
+  return digest(body);
+};
+/**
+ * What a term pin says of the prices it holds. Of a set whose gaps the list
+ * level filled it names both, so that a program that knows only one set per
+ * pin finds none and refuses in words, instead of charging the one alone.
+ */
+export const FILLED = '+';
+export const pinnedSet = ({
+  table,
+  assignment,
+  fill,
+}: Pick<SelectedPrices, 'table' | 'assignment' | 'fill'>) => ({
+  publishedAt: table.publishedAt,
+  tableDigest: fill
+    ? digest([setDigest(table), setDigest(fill.table)])
+    : setDigest(table),
+  version: fill ? table.version + FILLED + fill.table.version : table.version,
+  // Only the list level goes by an assignment, and it is never itself filled.
+  assignment: fill ? fill.assignment : assignment,
+});
+/** The sets a pin names, among those still published; null when one is not. */
+export function pinnedTables<T extends PublishedTable>(
+  tables: readonly T[],
+  version: string,
+): { readonly table: T; readonly fill?: T } | null {
+  const of = (name: string) => tables.find((t) => t.version === name);
+  const whole = of(version);
+  if (whole) return { table: whole };
+  const [own = '', list, ...more] = version.split(FILLED);
+  const table = of(own),
+    fill = list === undefined ? undefined : of(list);
+  return table && fill && !more.length ? { table, fill } : null;
+}
+
+/** The price agreed on a record now, or null: its newest set, unless that one
+ * takes the price back. */
+export function agreedOnRecord(
+  tables: readonly PublishedTable[],
+): PublishedTable | null {
+  const [head] = tables
+    .filter((t) => t.selector.kind === 'record')
+    .sort((a, b) => instant(b.publishedAt) - instant(a.publishedAt));
+  return head && !head.effectiveEnd ? head : null;
+}
+/** Whether a record's price was agreed for another thing than it has now. */
+const agreedForAnother = (
+  { agreedFor }: PublishedTable,
+  thing: PricedThing | undefined,
+) =>
+  agreedFor !== undefined &&
+  ((agreedFor.groupId ?? thing?.groupId) !== undefined
+    ? agreedFor.groupId !== thing?.groupId
+    : agreedFor.itemId !== thing?.itemId);
+export const AGREED_FOR_ANOTHER =
+  'The agreed price was for something else than the record has';
+
 export function selectTable(
   tables: readonly PublishedTable[],
   customer: string,
@@ -243,6 +303,9 @@ export function selectTable(
   if (best.length !== 1)
     throw new Error(best.length ? 'Ambiguous rate table selection' : MISSING);
   const [chosen] = best;
+  // Never another price instead: the person agrees it again, or takes it back.
+  if (agreedForAnother(chosen!.table, thing))
+    throw new Error(AGREED_FOR_ANOTHER);
   const gaps = (thing?.fill ?? []).filter(
     (slot) => chosen!.table.values[slot] === undefined,
   );

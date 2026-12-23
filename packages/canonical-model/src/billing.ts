@@ -809,8 +809,12 @@ export const BillingRateTableSchema = z.strictObject({
     }),
   ]),
   values: rateValues,
-  // PRICE-KIND-1, only on one record's prices: the percentage that was agreed
+  // PRICE-KIND-1, only on one record's prices: what was on the record when
+  // they were agreed (they are for that and nothing else), the percentage
   // and the prices it was taken off. The values must be exactly that.
+  agreedFor: z
+    .strictObject({ itemId: id.optional(), groupId: id.optional() })
+    .optional(),
   agreed: z
     .strictObject({
       percentOff: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,4})?$/u),

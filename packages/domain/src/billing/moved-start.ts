@@ -6,6 +6,7 @@ import type { BillingQuoteEvidence } from '../../../canonical-model/src/billing-
 import type { BilledStart } from '../../../canonical-model/src/billing-charge-set.js';
 import { movedAcrossPrices } from '../../../canonical-model/src/billing-refusals.js';
 import {
+  pinnedTables,
   pricedThing,
   selectedValues,
 } from '../../../canonical-model/src/billing-selection.js';
@@ -53,17 +54,15 @@ export function movedPeriodStart(
 }
 
 const tableOf = (evidence: BillingQuoteEvidence, pin: TermPin) =>
-  evidence.tables.find((t) => t.version === pin.version);
+  pinnedTables(evidence.tables, pin.version);
 /** Whether two pinned price lists charge the same. */
 const pricesOf = (evidence: BillingQuoteEvidence, pin: TermPin) => {
-  const table = tableOf(evidence, pin);
-  const fill =
-    pin.fill && evidence.tables.find((t) => t.version === pin.fill!.version);
-  return table
+  const held = tableOf(evidence, pin);
+  return held
     ? digest(
         selectedValues({
-          table,
-          ...(fill && { fill: { table: fill, assignment: null } }),
+          table: held.table,
+          ...(held.fill && { fill: { table: held.fill, assignment: null } }),
         }),
       )
     : pin.tableDigest;
@@ -201,7 +200,7 @@ export function movedTermPins(
       throw movedAcrossPrices(
         evidence.zone,
         fromHandOver,
-        held.map((pin) => tableOf(evidence, pin)?.effectiveFrom),
+        held.map((pin) => tableOf(evidence, pin)?.table.effectiveFrom),
       );
     const pin = held[0] ?? nearestPin(start, (from) => from.windows);
     if (pin) moved.set(start, pin);

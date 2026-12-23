@@ -1,4 +1,5 @@
 import { BillingReviewRefusal } from './billing-evidence.js';
+import { AGREED_FOR_ANOTHER } from './billing-selection.js';
 
 /**
  * BILLING-BINDINGS-1B2: the possession refusals' sentences, beside the
@@ -239,6 +240,10 @@ const ANSWERS: Readonly<
       ] as const,
     ]),
   ),
+  [AGREED_FOR_ANOTHER]: [
+    'billing.pricedItemMissing',
+    'The price agreed for this record was agreed for something else than what is on it now. Under “Show prices”, agree the price again or take it back, then generate charges again.',
+  ],
   ...Object.fromEntries(
     [
       'Pinned billing terms are no longer published',

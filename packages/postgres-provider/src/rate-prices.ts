@@ -21,7 +21,10 @@ import {
   slotWords,
 } from '../../customization/src/rate-price-words.js';
 import {
+  AGREED_FOR_ANOTHER,
+  agreedOnRecord,
   isListLevel,
+  pinnedTables,
   optionalPriceSlots,
   selectedValues,
   selectTable,
@@ -44,6 +47,7 @@ import {
 } from './billing-quote.js';
 import { lessPercent } from '../../domain/src/billing/terms.js';
 import {
+  noCloserWords,
   pricedForWords,
   type PricedKind,
   type PricedNames,
@@ -101,6 +105,8 @@ export type RatePriceScope =
         readonly percent: string;
         readonly before: Readonly<Record<string, string>>;
       };
+      /** Of a record: what it has now, which the price is agreed for. */
+      readonly thing?: { readonly itemId?: string; readonly groupId?: string };
       /** Of a record: its agreed price is taken back. */
       readonly end?: true;
     };
@@ -112,6 +118,9 @@ export interface PricedRecord {
   /** The set that applies without the record's own price, for a percentage;
    * null when there is none. */
   readonly before: Readonly<Record<string, string>> | null;
+  /** The last day something issued bills, or null. Billed time keeps its
+   * price, so no price can be agreed for the record until that is voided. */
+  readonly billedThrough: string | null;
   /** The record's own price now, to be taken back; null when it has none. */
   readonly agreed: Readonly<Record<string, string>> | null;
 }
@@ -258,16 +267,21 @@ function chosenAt(terms: PriceTerms, at: number) {
     return {
       best: null,
       words:
-        (error as Error).message === 'Ambiguous rate table selection'
-          ? 'has two prices of equal standing, so nothing can be charged until a new one follows them'
-          : 'has no price, so nothing can be charged',
+        (error as Error).message === AGREED_FOR_ANOTHER
+          ? 'has a price that was agreed for something else than what is on it now, so nothing can be charged until that price is agreed again or taken back'
+          : (error as Error).message === 'Ambiguous rate table selection'
+            ? 'has two prices of equal standing, so nothing can be charged until a new one follows them'
+            : 'has no price, so nothing can be charged',
     };
   }
   const { selector } = best.table;
   if (terms.thing) {
-    const filled = best.fill
-      ? '; what that price leaves out comes from the list'
-      : '';
+    const filled = [
+      ...(best.fill ? ['what that price leaves out comes from the list'] : []),
+      ...listLevelWords(selector, terms.thing, terms.names ?? {}),
+    ]
+      .map((words) => `; ${words}`)
+      .join('');
     return {
       best,
       words: `is charged ${priceWords(plan, { values: selectedValues(best) }).join(', ')} (${pricedForWords(selector, terms.names ?? {})}${filled})`,
@@ -416,11 +430,83 @@ function dayStart(day: string, zone: string, next = false) {
     : { refusal: at.message };
 }
 
+/** What a record's time was billed at: its pinned prices, in words. */
+function keptWords(
+  plan: AuthoredBillingPlan,
+  tables: readonly PublishedTable[],
+  pins: readonly { readonly version: string }[],
+  names: PricedNames,
+): string {
+  const last = pins.at(-1);
+  const held = last && pinnedTables(tables, last.version);
+  return held
+    ? `: ${priceWords(plan, {
+        values: selectedValues({
+          table: held.table,
+          ...(held.fill && { fill: { table: held.fill, assignment: null } }),
+        }),
+      }).join(', ')} (${pricedForWords(held.table.selector, names)})`
+    : '';
+}
+
+/** The issued, not voided charges of one record under one rule: how far they
+ * reach and the prices they hold; null when there are none. */
+async function issuedUnder(
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+  of: {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly planId: string;
+  },
+) {
+  const [row] = await withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) =>
+      (
+        await client.query<{
+          term_pins: { version: string; opening: string }[];
+          state: {
+            lines: { issued: boolean; released: boolean; periodEnd: string }[];
+          };
+        }>(
+          'SELECT term_pins,state FROM platform.billing_charges_page($1,$2,$3,$4)',
+          [company, of.entityId, [of.recordId], [of.planId]],
+        )
+      ).rows,
+  );
+  const ends = (row?.state.lines ?? [])
+    .filter((line) => line.issued && !line.released)
+    .map((line) => Date.parse(line.periodEnd));
+  return ends.length
+    ? {
+        through: new Date(Math.max(...ends)).toISOString(),
+        pins: [...row!.term_pins].sort(
+          (a, b) => Date.parse(a.opening) - Date.parse(b.opening),
+        ),
+      }
+    : null;
+}
+
+/** A price of the list level, where a closer one was possible: why. */
+function listLevelWords(
+  selector: PriceSelector,
+  thing: PricedThing,
+  names: PricedNames,
+): readonly string[] {
+  return isListLevel(selector)
+    ? [noCloserWords({ item: !!thing.itemId, group: !!thing.groupId }, names)]
+    : [];
+}
+
 /** What prices one record can get under a rule that prices by something. */
 function pricedRecord(
   terms: PriceTerms,
   names: PricedNames,
   at: number,
+  billedThrough: string | null,
 ): PricedRecord {
   const { customerId, thing, tables, assignments } = terms;
   const { recordId, itemId, groupId } = thing!;
@@ -432,8 +518,9 @@ function pricedRecord(
     },
     at,
   ).best;
-  const now = chosenAt(terms, at).best;
+  const agreed = agreedOnRecord(tables);
   return {
+    billedThrough,
     selectors: {
       record: { kind: 'record', recordId: recordId! },
       ...(itemId && {
@@ -447,7 +534,7 @@ function pricedRecord(
     },
     names,
     before: without && selectedValues(without),
-    agreed: now?.table.selector.kind === 'record' ? now.table.values : null,
+    agreed: agreed && agreed.values,
   };
 }
 
@@ -506,29 +593,36 @@ export function ratePrices(pool: Pool) {
       termsQueryId: string,
       planId: string,
       company: string,
+      /** The record whose page asks: a rule that prices by something is read
+       * for one record only. */
+      recordId = '',
     ): Promise<readonly RatePriceRow[] | null> {
       const found = plansOf(view, termsQueryId).find(
         ({ plan }) => plan.id === planId,
       );
       if (!found) return null;
-      const rows = await withTrustedRequestRead(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        async (client) =>
-          (
-            await client.query<{ tables: unknown[] }>(
-              'SELECT tables FROM platform.billing_quote_terms($1,$2,$3,$4)',
-              [
-                view.release.releaseId,
-                company,
-                canonicalize(
-                  billingPricingPlan(normalizeBillingPlan(found.plan)),
-                ),
-                '',
-              ],
-            )
-          ).rows[0]?.tables ?? [],
+      const pricing = canonicalize(
+        billingPricingPlan(normalizeBillingPlan(found.plan)),
       );
+      const rows = found.b.pricedBy
+        ? (
+            await pricedTermsOf(pool, view, company, pricing, {
+              recordId,
+              customerId: '',
+              start: new Date().toISOString(),
+            })
+          ).tables
+        : await withTrustedRequestRead(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            async (client) =>
+              (
+                await client.query<{ tables: unknown[] }>(
+                  'SELECT tables FROM platform.billing_quote_terms($1,$2,$3,$4)',
+                  [view.release.releaseId, company, pricing, ''],
+                )
+              ).rows[0]?.tables ?? [],
+          );
       return rows
         .flatMap((row) => {
           const { publishedAt, ...body } = row as Record<string, unknown>;
@@ -670,6 +764,9 @@ export function ratePrices(pool: Pool) {
                   ? { kind: 'customer', customerId: scope.customerId }
                   : { kind: 'priceList', listId: list },
           values,
+          ...(whole &&
+            !priced.end &&
+            priced.thing && { agreedFor: priced.thing }),
           ...(off && {
             agreed: { percentOff: off.percent, before: off.before },
           }),
@@ -795,10 +892,14 @@ export function ratePrices(pool: Pool) {
       const pricing = canonicalize(
         billingPricingPlan(normalizeBillingPlan(plan)),
       );
+      const { value: start } = read.values.start ?? {};
+      const startsAt =
+        typeof start === 'string' ? start : new Date().toISOString();
       const own = b.pricedBy
         ? await pricedTermsOf(pool, view, company, pricing, {
             recordId,
             customerId,
+            start: startsAt,
           })
         : null;
       const row =
@@ -841,6 +942,13 @@ export function ratePrices(pool: Pool) {
             ...(b.pricedBy?.gaps && { fill: [...optionalPriceSlots(plan)] }),
           }
         : undefined;
+      const issued = thing
+        ? await issuedUnder(pool, view, company, {
+            entityId: read.record.entityId,
+            recordId,
+            planId: plan.id,
+          })
+        : null;
       const names: PricedNames | undefined = thing && {
         ...(await pricedNames(
           view,
@@ -866,18 +974,26 @@ export function ratePrices(pool: Pool) {
         assignments: [...given, ...moreGiven],
         ...(thing && { thing, names: names! }),
       });
+      const billed = issued && {
+        through: lastDayIn(issued.through, zone),
+        words: `Something of this record is billed, through ${lastDayIn(issued.through, zone)}. Time already billed keeps its price${
+          plan.pricingWindow === 'serviceTerm'
+            ? ', and so does the rest of this one stretch of time'
+            : '; the next period takes the price of the day it opens'
+        }${keptWords(plan, tables, issued.pins, names ?? {})}, until that invoice is voided.`,
+      };
       const said = (...sentences: readonly string[]) =>
         sentences.filter(Boolean).join(' ');
-      // A record priced by what it has is asked about from its own start.
-      const opens =
-        thing && typeof read.values.start?.value === 'string'
-          ? Date.parse(read.values.start.value)
-          : Date.now();
+      // A record priced by what it has is asked about from its own first moment:
+      // its hand-over, or before that its agreed start.
+      const opens = own
+        ? (own.handed_over?.getTime() ?? Date.parse(startsAt))
+        : Date.now();
       return {
         customerId,
         customerName: billedName,
         ...(thing && {
-          priced: pricedRecord(terms(), names!, opens),
+          priced: pricedRecord(terms(), names!, opens, billed?.through ?? null),
         }),
         rows: [
           ...latestFirst(
@@ -912,7 +1028,9 @@ export function ratePrices(pool: Pool) {
         ],
         lists: [...new Set(given.map((list) => list.listId))],
         nextPriority: Math.max(0, ...given.map((list) => list.priority)) + 1,
-        now: said(whyWords(terms(), opens), changesAfter(terms(), opens)),
+        now: billed
+          ? billed.words
+          : said(whyWords(terms(), opens), changesAfter(terms(), opens)),
         published(proposalText) {
           const { revision, version } = JSON.parse(proposalText) as {
             revision?: string;

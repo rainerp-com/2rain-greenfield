@@ -439,7 +439,11 @@ async function reviewService(
     const pricing = canonicalize(billingPricingPlan(plan));
     const termsScope = `billing-quote-terms:${view.requestId}:${view.release.releaseId}:${company}:${pricing}`;
     // PRICE-KIND-1: such a plan's prices are the record's own, too.
-    const asked: PricedRead = { recordId: base.recordId, customerId };
+    const asked: PricedRead = {
+      recordId: base.recordId,
+      customerId,
+      start: anchor,
+    };
     const askedKey = pricedReadKey(asked);
     const snapshot = await rowRead(
       `${termsScope}:${b.pricedBy ? askedKey : customerId}`,
@@ -719,14 +723,18 @@ interface QuoteTerms {
    * only for a plan with `bindings.pricedBy`. */
   readonly item?: string | null;
   readonly item_group?: string | null;
+  /** The first hand-over of what is booked. */
+  readonly handed_over?: Date | null;
 }
 /** One record whose own prices are asked, with the customer it bills. */
 export interface PricedRead {
   readonly recordId: string;
   readonly customerId: string;
+  /** Its agreed start: what a linked thing's group is read at. */
+  readonly start: string;
 }
-const pricedReadKey = ({ recordId, customerId }: PricedRead) =>
-  JSON.stringify({ recordId, customerId });
+const pricedReadKey = ({ recordId, customerId, start }: PricedRead) =>
+  JSON.stringify({ recordId, customerId, start });
 /** `platform.billing_quote_terms_for`: the terms of records of a plan that
  * prices by something, by `pricedReadKey`; the same checks as the others. */
 async function readPricedTerms(
@@ -742,13 +750,14 @@ async function readPricedTerms(
     async (client) =>
       (
         await client.query<QuoteTerms & { record: string }>(
-          'SELECT * FROM platform.billing_quote_terms_for($1,$2,$3,$4,$5)',
+          'SELECT * FROM platform.billing_quote_terms_for($1,$2,$3,$4,$5,$6)',
           [
             view.release.releaseId,
             company,
             pricing,
             asked.map((one) => one.recordId),
             asked.map((one) => one.customerId),
+            asked.map((one) => one.start),
           ],
         )
       ).rows,

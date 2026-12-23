@@ -68,6 +68,11 @@ export interface HireRule {
   readonly fee?: string;
   /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
   readonly exchange?: true;
+  /** PRICE-KIND-1: a record type of kinds that each booked one links to; the
+   * prices of the rule go by the booked one and its kind. */
+  readonly kinds?: string;
+  /** With it: a price a set leaves out comes from the list. */
+  readonly fillGaps?: true;
   /** Its price rule goes live in a release of its own, which `remake`
    * rolls back. Never for the first type, whose rule brings the invoice. */
   readonly later?: true;
@@ -182,6 +187,24 @@ async function openHires(
             ...(type.exchange && { exchange: true as const }),
           }),
         );
+        if (type.kinds)
+          add({
+            kind: 'changeSet',
+            patches: [
+              {
+                kind: 'addRecordType',
+                label: type.kinds,
+                companyOwnership: 'entityOwned',
+                fields: [{ label: 'Name', type: 'text', required: true }],
+              },
+              {
+                kind: 'addLink',
+                entity: `${NS}entity.custom_${slotOf(type)}`,
+                label: 'Kind',
+                target: `${NS}entity.custom_${type.kinds.toLowerCase()}`,
+              },
+            ],
+          } as unknown as CustomizationPatch);
         if (type.contracted) {
           add({
             kind: 'declareLifecycle',
@@ -218,6 +241,13 @@ async function openHires(
           slot: `${NS}slot.${type.local}_${slotOf(type)}`,
           early: type.early ?? 'actualEnd',
           ...(type.earlyStart && { earlyStart: type.earlyStart }),
+          ...(type.kinds && {
+            pricedBy: {
+              item: { slotId: `${NS}slot.${type.local}_${slotOf(type)}` },
+              group: `${NS}relation.custom_${slotOf(type)}_kind`,
+            },
+            ...(type.fillGaps && { fillGaps: true as const }),
+          }),
           invoice:
             type === types[0]
               ? { newLabel: 'Hire invoice', prefix: 'HI' }
@@ -365,7 +395,11 @@ async function openHires(
       'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
     );
     if (onTestClock)
-      for (const name of ['billing_quote_terms', 'billing_quote_terms_page']) {
+      for (const name of [
+        'billing_quote_terms',
+        'billing_quote_terms_page',
+        'billing_quote_terms_for',
+      ]) {
         const { rows } = await pool.query<{ sql: string }>(
           `SELECT pg_get_functiondef(p.oid) AS sql FROM pg_proc p
             WHERE p.pronamespace='platform'::regnamespace AND p.proname=$1`,
@@ -476,19 +510,31 @@ async function openHires(
           revision: number;
         };
       };
-      const unit = async () =>
+      const unit = async (kind = next.kind, name = 'One') =>
         create(`custom_${slotOf(type)}_create`, {
           legalEntityId: COMPANY,
-          relations: {},
-          values: { [`${NS}field.custom_${slotOf(type)}_name`]: 'One' },
+          relations: kind
+            ? { [`${NS}relation.custom_${slotOf(type)}_kind`]: kind }
+            : {},
+          values: { [`${NS}field.custom_${slotOf(type)}_name`]: name },
         });
+      /** What is booked, or given in exchange, next: a unit made already, or
+       * the kind of a new one; and every one booked. */
+      const next: {
+        unit?: string;
+        kind?: string;
+        /** A booking confirmed already, which goes out as it is. */
+        booking?: { bookingId: string; revision: number };
+      } = {};
+      const booked_: string[] = [];
       const ref = (b: { bookingId: string; revision: number }) => ({
         bookingId: b.bookingId,
         bookingRevision: b.revision,
       });
       /** One tool held and confirmed, not handed over yet. */
       const book = async (booked = agreedDays, late = 0) => {
-        const resourceId = await unit();
+        const resourceId = next.unit ?? (await unit());
+        booked_.push(resourceId);
         // A unit goes out within its booking, so an early one is booked early.
         const from = after(starts, Math.min(late, 0));
         await clock(instant(from) - HOUR);
@@ -510,7 +556,7 @@ async function openHires(
         booked = agreedDays,
         late = 0,
       ) => {
-        const confirmed = await book(booked, late);
+        const confirmed = next.booking ?? (await book(booked, late));
         await clock(instant(starts) + late);
         let current = await step('start', {
           ...ref(confirmed),
@@ -522,7 +568,7 @@ async function openHires(
         };
         /** Another one for the one that is out, `length` after the hand-over. */
         const exchange = async (length: number) => {
-          const other = await unit();
+          const other = await unit(next.kind);
           await clock(instant(starts) + late + length);
           current = await step('exchange', {
             ...ref(current),
@@ -734,6 +780,10 @@ async function openHires(
       };
       return {
         recordId,
+        next,
+        booked: booked_,
+        step,
+        ref,
         get,
         post,
         unit,
