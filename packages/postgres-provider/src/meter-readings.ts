@@ -152,7 +152,8 @@ export const placedReadings = (
 /**
  * Every live reading of a meter, one row each; `where` narrows by owner.
  * `noted` holds for every reading that is `fresh` or `reasoned`, in terms
- * PostgreSQL has counts for: it then knows how few they are.
+ * PostgreSQL has counts for: it then knows how few they are. `markable` says
+ * whether its type can say that a meter is new at all.
  */
 export function readingRows(
   storage: StorageTargetPayloadV1,
@@ -168,7 +169,8 @@ export function readingRows(
            r.${at.column(source.readingFieldId)}::numeric AS value,
            ${source.newMeterFieldId === undefined ? 'false' : `COALESCE(r.${at.column(source.newMeterFieldId)}, false)`} AS fresh,
            (COALESCE(btrim(r.${at.column(source.reasonFieldId)}), '') <> '') AS reasoned,
-           (${source.newMeterFieldId === undefined ? '' : `r.${at.column(source.newMeterFieldId)} IS TRUE OR `}r.${at.column(source.reasonFieldId)} IS NOT NULL) AS noted
+           (${source.newMeterFieldId === undefined ? '' : `r.${at.column(source.newMeterFieldId)} IS TRUE OR `}r.${at.column(source.reasonFieldId)} IS NOT NULL) AS noted,
+           ${String(source.newMeterFieldId !== undefined)} AS markable
          FROM ${at.table} r
         WHERE ${at.live('r')} AND ${owner} IS NOT NULL
           AND r.${at.column(source.dayFieldId)} IS NOT NULL

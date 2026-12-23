@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { dueWords } from '../../apps/web/src/due-again.js';
 import type { DueRow } from '../../packages/canonical-model/src/due-again.js';
 import { DUE } from '../helpers/due-fixture.js';
 import { plusDays, withDueWorld } from '../helpers/due-world.js';
@@ -587,6 +588,97 @@ test(
           await unasked(x, plusDays(today, -30), '3', plusDays(today, -40));
           await read(x, plusDays(today, -10), '520');
           await says(y, plusDays(today, -30), '520 - 510, really more');
+
+          // The service itself is the drop. 500 on day 1; on day 10 back at
+          // 505, a new meter in the shop, and finished at 3.
+          const [day1, day9, day10, day12] = [-39, -31, -30, -28].map((n) =>
+            plusDays(today, n),
+          ) as [string, string, string, string];
+          const shop = async (name: string, hours: string, back?: string) => {
+            const machineOf = await machine(name);
+            const planOf = await plan(machineOf, { every_hours: '250' });
+            let job = await w.add(
+              'job',
+              { name: 'Shop', done_on: day10, hours },
+              { machine: machineOf.recordId, plan: planOf.recordId },
+            );
+            job = await w.press('custom_job_action_start', job);
+            job = await w.press('custom_job_action_finish', job);
+            await unasked(machineOf, day1, '500', plusDays(today, -20));
+            const last = back
+              ? await unasked(machineOf, day10, back, plusDays(today, -19))
+              : null;
+            return { machineOf, planOf, job, last };
+          };
+          const used = async (record: { recordId: string }) => {
+            const row = await rowOf(record);
+            return [row.status, row.gap, row.use?.used];
+          };
+          const a = await shop('New meter with the service', '3', '505');
+          await says(a.planOf, day10, '505 - 3 on the day it was serviced');
+          const named = dueWords(await rowOf(a.planOf)).notes[0];
+          assert.equal(
+            named,
+            `The reading of “Shop” on ${day10} is lower than the one before it and does not say why, so the use since it was last done is not known. Say there that the meter is new, or why it is lower, or correct the wrong reading.`,
+          );
+          await assert.rejects(
+            read(a.machineOf, day12, '10'),
+            refusedWith(/say with New meter that the meter is new/u),
+          );
+          // Whoever follows that refusal marks the wrong reading as the first.
+          const tenth = await read(a.machineOf, day12, '10', {
+            new_meter: true,
+          });
+          await says(a.planOf, day10, '10 marked new is not 502');
+          // The way out of the page, and of the refusal it meets.
+          await assert.rejects(
+            w.edit('job', a.job, { new_meter: true }),
+            refusedWith(/Give the old meter's last reading an earlier day/u),
+          );
+          await w.edit('reading', a.last!, { read_on: day9 });
+          await says(a.planOf, day10, 'the 3 is not explained yet');
+          await w.edit('job', a.job, { new_meter: true });
+          await w.edit('reading', tenth, { new_meter: false });
+          assert.deepEqual(await used(a.planOf), ['later', null, '7']);
+          await read(a.machineOf, plusDays(today, -20), '40');
+          assert.deepEqual(await used(a.planOf), ['later', null, '37']);
+
+          // Alone on its day it needs the mark only.
+          const b = await shop('Began with the service', '3');
+          await says(b.planOf, day10, '3 after 500, nothing else that day');
+          await w.edit('job', b.job, { new_meter: true });
+          await read(b.machineOf, plusDays(today, -20), '40');
+          assert.deepEqual(await used(b.planOf), ['later', null, '37']);
+
+          // 45 typed for 545, then 560: 515 is wrong, really 15.
+          const c = await shop('Service typed low', '45');
+          await read(c.machineOf, plusDays(today, -20), '560');
+          await says(c.planOf, day10, '560 - 45, really 15');
+          await w.edit('job', c.job, { hours: '545' });
+          assert.deepEqual(await used(c.planOf), ['later', null, '15']);
+
+          // The same day said by a first figure on the plan line.
+          const e = await machine('New meter, first figure');
+          const f = await plan(e, {
+            every_hours: '250',
+            last_done: day10,
+            last_hours: '3',
+          });
+          await read(e, day1, '500');
+          const back = await read(e, day10, '505');
+          const begun = await unasked(e, day10, '3', plusDays(today, -29));
+          await says(f, day10, '505 - 3, a first figure');
+          assert.match(
+            dueWords(await rowOf(f)).notes[0]!,
+            /^A reading of .* Say there that the meter is new, or why/u,
+          );
+          await w.edit('reading', back, { read_on: day9 });
+          await w.edit('reading', begun, { new_meter: true });
+          await read(e, day12, '10');
+          // A first figure and a new meter on one day: another day, as it says.
+          assert.deepEqual(await used(f), ['unknown', 'newMeterThatDay', null]);
+          await w.edit('plan', f, { last_done: plusDays(today, -29) });
+          assert.deepEqual(await used(f), ['later', null, '7']);
         },
       );
 

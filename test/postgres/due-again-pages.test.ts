@@ -384,6 +384,42 @@ test(
           'the booking says nothing of what is overdue',
         );
 
+        // An Overhaul has no field for a new meter, so none is offered.
+        const worn = await w.add('engine', {});
+        const lorry = await w.add(
+          'machine',
+          { name: 'Lorry' },
+          { engine: worn.recordId },
+        );
+        const measured = (day: number, hours: string, reason?: string) =>
+          w.add(
+            'overhaul',
+            {
+              name: `Overhaul at ${hours}`,
+              done_on: plusDays(today, day),
+              engine_hours: hours,
+              ...(reason && { reason }),
+            },
+            { engine: worn.recordId, machine: lorry.recordId },
+          );
+        await measured(-90, '500');
+        const low = await w.press(
+          'custom_overhaul_action_finish',
+          await measured(-80, '3', 'x'),
+        );
+        const { table, column } = await w.tables();
+        const type = `${DUE_NS}:entity.custom_overhaul`;
+        await w.admin.query(
+          `UPDATE ${table(type)} SET "${column(type, DUE.field('overhaul_reason'))}" = NULL WHERE record_id = $1`,
+          [low.recordId],
+        );
+        const unsaid = await page('machine', lorry.recordId);
+        assert.match(
+          unsaid,
+          /The reading of “Overhaul at 3” on \S+ is lower than the one before it and does not say why, .* Say there why it is lower, or correct the wrong reading\./u,
+        );
+        assert.doesNotMatch(unsaid, /meter is new/u);
+
         // Another one goes out, then the overdue one in its place: the note is
         // about the one that is out now, not the one that came back.
         const sound = await w.add('engine', {});

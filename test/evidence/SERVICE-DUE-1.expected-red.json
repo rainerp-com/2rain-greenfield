@@ -559,10 +559,10 @@
     },
     {
       "name": "due-unexplained-drop-that-day",
-      "claim": "A drop without a word on the very day it was last done is not known when the finished reading could be from either meter.",
+      "claim": "A drop without a word on the very day it was last done makes the use not known, whichever reading of that day it is.",
       "file": "packages/postgres-provider/src/due-again-read.ts",
-      "original": "OR (n.day = b.last_day AND b.base >= n.last_value)",
-      "replacement": "OR (n.day = b.last_day AND b.base < n.last_value)",
+      "original": "AND n.day >= b.last_day\n         ORDER BY b.record_id, n.day, n.id",
+      "replacement": "AND n.day > b.last_day\n         ORDER BY b.record_id, n.day, n.id",
       "test": {
         "files": ["test/postgres/due-again.test.ts"]
       },

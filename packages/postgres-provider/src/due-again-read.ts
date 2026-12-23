@@ -165,11 +165,11 @@ function dueSteps(
 const meterSteps = (readings: string, as: string, starts?: string) => `
   ${as}readings AS NOT MATERIALIZED (SELECT * FROM (${readings}) every_reading WHERE day <= $2::date),
   ${placedReadings(`${as}readings`, as, starts)},
-  ${as}fell AS MATERIALIZED (SELECT owner_id, day, last_value
-      FROM json_to_recordset($5::json) AS x(meter text, owner_id uuid, day date, last_value numeric)
+  ${as}fell AS MATERIALIZED (SELECT owner_id, day, id, markable
+      FROM json_to_recordset($5::json) AS x(meter text, owner_id uuid, day date, id uuid, markable boolean)
      WHERE meter = '${as}'),
-  ${as}drops AS (SELECT owner_id, day, last_value FROM (
-      SELECT owner_id, day, value, fresh, reasoned,
+  ${as}drops AS (SELECT owner_id, day, record_id AS id, markable FROM (
+      SELECT owner_id, day, record_id, value, fresh, reasoned, markable,
              lag(value) OVER (PARTITION BY owner_id ORDER BY ${READING_ORDER}) AS last_value
         FROM ${as}readings) told
      WHERE NOT fresh AND NOT reasoned AND value < last_value),
@@ -316,8 +316,8 @@ function ruleRows(
              n.id AS missed_id, n.title AS missed_title, n.day AS missed_day, n.n AS missed,
              ${
                use
-                 ? 'u.used, u.reading, u.reading_day, u.use_gap, u.gap_day'
-                 : 'NULL::numeric AS used, NULL::numeric AS reading, NULL::date AS reading_day, NULL::text AS use_gap, NULL::date AS gap_day'
+                 ? 'u.used, u.reading, u.reading_day, u.use_gap, u.gap_day, u.by_done, u.markable'
+                 : 'NULL::numeric AS used, NULL::numeric AS reading, NULL::date AS reading_day, NULL::text AS use_gap, NULL::date AS gap_day, NULL::boolean AS by_done, NULL::boolean AS markable'
              }
         FROM ${as}based b
         LEFT JOIN ${as}waiting w ON w.due_id = b.record_id
@@ -330,7 +330,7 @@ function ruleRows(
       judged AS (SELECT *, every_use - used AS left_use, due_on - $2::date AS left_days FROM counted)
       SELECT ${String(at)}::integer AS rule_no, record_id, title, about_id, about_title, last_day, done_by, done_title,
              due_on, left_days, every_use, used, left_use, reading, reading_day, open_id, open_title,
-             missed_id, missed_title, missed_day, missed, bad_count, bad_use, base,
+             missed_id, missed_title, missed_day, missed, bad_count, bad_use, base, by_done, markable,
              CASE WHEN start_day > $2::date THEN start_day ELSE gap_day END AS gap_day,
              CASE WHEN start_day > $2::date THEN 'startToCome'
                   WHEN last_day IS NULL THEN 'neverDone'
@@ -389,16 +389,16 @@ const useSteps = (as: string, meter: string) => `
          AND e.day > c.day AND (c.until_day IS NULL OR e.day < c.until_day) AND e.value < c.new_value
        GROUP BY b.record_id),
       ${as}fell AS MATERIALIZED (
-        -- a lower reading without a word; on the day itself it matters only
-        -- when what it was last done at is not below the one before it too
-        SELECT b.record_id, min(n.day) AS day FROM ${as}based b
-          JOIN ${meter}fell n ON n.owner_id = b.meter_id
-           AND (n.day > b.last_day OR (n.day = b.last_day AND b.base >= n.last_value))
-         GROUP BY b.record_id),
+        -- the first lower reading without a word, the day itself included: a
+        -- third reading of that day can be from either meter
+        SELECT DISTINCT ON (b.record_id) b.record_id, n.day, n.id = b.done_by AS by_done, n.markable
+          FROM ${as}based b JOIN ${meter}fell n ON n.owner_id = b.meter_id AND n.day >= b.last_day
+         ORDER BY b.record_id, n.day, n.id),
       ${as}used AS MATERIALIZED (SELECT x.record_id, x.reading, x.reading_day, x.use_gap,
              CASE x.use_gap WHEN 'doubtfulDay' THEN x.doubt_day WHEN 'newMeterHigher' THEN x.began_day
                             WHEN 'lowerUnexplained' THEN x.fell_day
                             WHEN 'newMeterThatDay' THEN x.last_day END AS gap_day,
+             x.by_done, x.markable,
              CASE WHEN x.use_gap IS NULL THEN x.used END AS used
         FROM (SELECT y.*, CASE WHEN y.reading IS NULL THEN 'noReading'
                WHEN y.base IS NULL OR y.unread > 0 THEN 'noReadingWhenDone'
@@ -409,7 +409,7 @@ const useSteps = (as: string, meter: string) => `
                WHEN y.contradicted OR y.used < 0 THEN 'readingHigher' END AS use_gap
           FROM (SELECT z.*, z.reading - z.base + z.over AS used
             FROM (SELECT b.record_id, b.base, b.last_day, COALESCE(c.over, 0) AS over, COALESCE(c.unread, 0) AS unread,
-                     COALESCE(c.that_day, false) AS that_day, d.day AS doubt_day, g.day AS began_day, h.day AS fell_day,
+                     COALESCE(c.that_day, false) AS that_day, d.day AS doubt_day, g.day AS began_day, h.day AS fell_day, h.by_done, h.markable,
                      w.record_id IS NOT NULL AS contradicted,
                      -- last done after the last reading: its own figure is the newest
                      CASE WHEN b.done_by IS NULL AND b.base IS NOT NULL AND ${DAY_NUMBER('b.last_day')} > l.last[1] THEN b.base
@@ -451,6 +451,10 @@ interface Stored {
   bad_use: string | null;
   base: string | null;
   gap_day: string | null;
+  /** The finished record itself is the lower reading. */
+  by_done: boolean | null;
+  /** The type of that reading has a field for a new meter. */
+  markable: boolean | null;
   gap: DueRow['gap'];
   status: DueStatus;
 }
@@ -614,7 +618,7 @@ export function createDueAgainGateway(options: {
             return { rows: [] };
           const { rows: fell } = drops
             ? await client.query(
-                `${given} SELECT meter, owner_id, to_char(day, 'YYYY-MM-DD') AS day, last_value::text AS last_value FROM (${drops}) found LIMIT ${String(DROPS + 1)}`,
+                `${given} SELECT meter, owner_id, to_char(day, 'YYYY-MM-DD') AS day, id, markable FROM (${drops}) found LIMIT ${String(DROPS + 1)}`,
                 [...fixed, null, ...values],
               )
             : { rows: [] };
@@ -640,7 +644,7 @@ export function createDueAgainGateway(options: {
                            'reading', reading::text, 'reading_day', reading_day,
                            'open_id', open_id, 'open_title', open_title,
                            'missed_id', missed_id, 'missed_title', missed_title, 'missed_day', missed_day, 'missed', missed,
-                           'bad_count', bad_count::text, 'bad_use', bad_use::text, 'base', base::text, 'gap_day', gap_day, 'gap', gap, 'status', status)
+                           'bad_count', bad_count::text, 'bad_use', bad_use::text, 'base', base::text, 'gap_day', gap_day, 'by_done', by_done, 'markable', markable, 'gap', gap, 'status', status)
                            ORDER BY array_position(ARRAY['overdue','soon','unknown','later'], status),
                              due_on NULLS LAST, left_use / NULLIF(every_use, 0) NULLS LAST, title, record_id)
                          FROM shown) AS found`,
@@ -772,13 +776,18 @@ function rowOf(rule: BoundDueRule, row: Stored): DueRow {
         : row.gap_day === null
           ? null
           : {
-              title: null,
+              title:
+                row.gap === 'lowerUnexplained' && row.by_done
+                  ? (row.done_title ?? '')
+                  : null,
               field:
                 row.gap === 'startToCome'
                   ? (rule.start?.dayLabel ?? null)
                   : null,
               value: null,
               day: row.gap_day,
+              ...(row.gap === 'lowerUnexplained' &&
+                row.markable && { newMeter: true }),
             },
     badIntervals: [
       ...(row.bad_count === null

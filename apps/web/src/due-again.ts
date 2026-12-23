@@ -107,7 +107,7 @@ const GAPS: Record<DueGap, string | ((row: DueRow) => string)> = {
   newMeterThatDay: (row) =>
     `The meter was changed on ${on(row)}, the day it was last done, so it cannot be told which meter that reading is from. Give one of them another day.`,
   lowerUnexplained: (row) =>
-    `A reading of ${on(row)} is lower than the one before it and does not say why, so the use since it was last done is not known. Say there that the meter is new, or why it is lower, or correct the wrong reading.`,
+    `${row.gapAt?.title == null ? `A reading of ${on(row)}` : `The reading of “${row.gapAt.title}” on ${on(row)}`} is lower than the one before it and does not say why, so the use since it was last done is not known. Say there ${row.gapAt?.newMeter ? 'that the meter is new, or ' : ''}why it is lower, or correct the wrong reading.`,
   startToCome: (row) =>
     `“${row.gapAt?.field ?? 'The day it was last done'}” of this record is ${on(row)}, which is still to come, so it cannot be said when it is due. Correct it there.`,
   doubtfulDay: (row) =>

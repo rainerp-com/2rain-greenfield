@@ -13,7 +13,7 @@ export type DueGap =
   | 'newMeterHigher'
   /** The record's own first date is the day the meter was changed. */
   | 'newMeterThatDay'
-  /** A lower reading since then that does not say why, stored unasked. */
+  /** A lower reading that day or since that does not say why, stored unasked. */
   | 'lowerUnexplained'
   /** The record's own first date is still to come. */
   | 'startToCome'
@@ -55,6 +55,8 @@ export interface DueRow {
     readonly field: string | null;
     readonly value: string | null;
     readonly day: string | null;
+    /** That reading's type has a field that says the meter is new. */
+    readonly newMeter?: boolean;
   } | null;
   /** Interval fields that hold a figure nothing can be due after. */
   readonly badIntervals: readonly {
