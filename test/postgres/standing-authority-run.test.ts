@@ -10,24 +10,35 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
-import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
+import {
+  currentPolicyBindingsFromPermissions,
+  PostgresCurrentPolicyGateway,
+} from '../../packages/postgres-provider/src/current-policy.js';
+import {
+  readsOnHeldConnection,
+  withTrustedRequestTransaction,
+} from '../../packages/postgres-provider/src/request-context.js';
 import { PostgresSchedules } from '../../packages/postgres-provider/src/schedules.js';
 import {
   PostgresStandingAuthorities,
   standingRunEntry,
   type StandingAuthorityEntry,
 } from '../../packages/postgres-provider/src/standing-authority.js';
-import type {
-  ImmutableJsonValue,
-  RequestRuntimeView,
+import {
+  authorizeCurrentPolicy,
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+  type RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { scheduleRecurrenceFrom } from '../../packages/runtime/src/schedule-work.js';
+import { QUERY_POLICY_INPUT_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, withAgentWorlds } from '../agent/agent-world.js';
 import { f, ids, op } from '../agent/arrange.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 import {
   dailyAtRecurrence,
   TEST_RECORD_KIND,
@@ -241,6 +252,74 @@ test('a leased occurrence acts through the gateways for its holder, within its l
             0,
             'the robot has no membership of its own',
           );
+        },
+      );
+
+      await t.test(
+        'BATCH-257: a decision inside its own transaction is live, on the connection it holds',
+        async () => {
+          const run = await start();
+          const read = reads.find(({ permission }) =>
+            permission.endsWith('permission.purchase_order_read'),
+          )!;
+          const decides = new PostgresCurrentPolicyGateway(
+            runtime,
+            currentPolicyBindingsFromPermissions([
+              {
+                action: 'read',
+                permissionId: read.permission,
+                resource: { targetId: read.resource },
+              },
+            ]),
+          );
+          // Ending it needs a connection of its own: the run holds the only one.
+          const elsewhere = new pg.Pool({
+            ...connection,
+            user: 'north_star_runtime',
+          });
+          try {
+            await run.entry.run({}, async (view) => {
+              const context = trustedContextForRequestRuntimeView(view);
+              const decide = async () =>
+                (
+                  await authorizeCurrentPolicy(decides, view, read.permission, {
+                    arguments: { legalEntityId: COMPANY },
+                    kind: 'registeredSemanticQueryPolicyInput',
+                    queryId: 'northstar.app:query.purchase_order_get',
+                    requestId: view.requestId,
+                    schemaVersion: QUERY_POLICY_INPUT_VERSION,
+                  })
+                ).decision;
+              const answers = await onPoolOfOne(
+                'a decision of a scheduled run inside its transaction',
+                () =>
+                  withTrustedRequestTransaction(runtime, context, (client) =>
+                    readsOnHeldConnection(
+                      runtime,
+                      context,
+                      client,
+                      async () => {
+                        const before = await decide();
+                        assert.ok(
+                          await new PostgresStandingAuthorities(elsewhere).end(
+                            ann.context,
+                            run.authority,
+                          ),
+                        );
+                        return [before, await decide()];
+                      },
+                    ),
+                  ),
+              );
+              assert.deepEqual(
+                answers,
+                ['ALLOW', 'DENY'],
+                'an ended authority still decided',
+              );
+            });
+          } finally {
+            await elsewhere.end();
+          }
         },
       );
 

@@ -97,6 +97,8 @@ export function plainRefusalSentence(error: unknown): string | null {
     return message;
   if (error.name === 'StaffSessionHeldError' && code === 'STAFF_SESSION_HELD')
     return message;
+  if (error.name === 'NoSpareConnectionError' && code === 'NO_SPARE_CONNECTION')
+    return message;
   if (error.name === 'Error' && code === 'SEMANTIC_OPERATION_INPUT_INVALID')
     return message;
   if (

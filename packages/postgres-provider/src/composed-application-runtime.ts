@@ -1809,6 +1809,34 @@ export async function withReleaseScopeLock<T>(
 }
 
 /**
+ * GENERATE-POOL-1: the connection that holds the release-scope lock, for a
+ * step that takes a pool. The callers queued on the lock may hold every other
+ * admin connection until this one gives the lock back, so a second one may
+ * never come. The step's transactions run on it one after another; its own
+ * session lock is not theirs and stays.
+ */
+export function lockedConnectionAsPool(client: pg.PoolClient): pg.Pool {
+  let turn: Promise<void> = Promise.resolve();
+  const connect = async (): Promise<pg.PoolClient> => {
+    const before = turn;
+    let release!: () => void;
+    turn = new Promise((resolve) => {
+      release = resolve;
+    });
+    await before;
+    return new Proxy(client, {
+      get(target, property) {
+        // A connection broken meanwhile fails its holder's next statement.
+        if (property === 'release') return release;
+        const value: unknown = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  };
+  return { connect } as unknown as pg.Pool;
+}
+
+/**
  * Null when the activation that set the live pointer verified, or there is no
  * live release yet; otherwise what is unproven, in words (CUSTOMIZE review
  * R2). The kernel commits a pointer swap before it verifies it, so a cut

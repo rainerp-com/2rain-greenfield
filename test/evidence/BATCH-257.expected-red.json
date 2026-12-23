@@ -140,6 +140,40 @@
           "expected": "a return of 2 of 7 would read as the whole slip"
         }
       ]
+    },
+    {
+      "name": "batch-257-employee-decides-elsewhere",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "      agent || standing\n        ? withTrustedRequestCheck\n",
+      "claim": "An AI employee's Generate asks the pool for nothing while it holds a connection: six at once would stand still, or each be told to try again.",
+      "replacement": "      standing\n        ? withTrustedRequestCheck\n",
+      "test": {
+        "files": ["test/postgres/generate-pool.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "an AI employee presses on a pool of one",
+          "expected": "Many people are saving at once"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-run-decides-elsewhere",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "      agent || standing\n        ? withTrustedRequestCheck\n",
+      "claim": "The same for work that runs without a person.",
+      "replacement": "      agent\n        ? withTrustedRequestCheck\n",
+      "test": {
+        "files": ["test/postgres/standing-authority-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority-run.test.ts",
+          "name": "BATCH-257: a decision inside its own transaction is live, on the connection it holds",
+          "expected": "Many people are saving at once"
+        }
+      ]
     }
   ]
 }

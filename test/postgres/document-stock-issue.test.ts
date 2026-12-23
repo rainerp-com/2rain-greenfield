@@ -27,6 +27,7 @@ import {
 import { actualReceiptBooks } from '../helpers/actual-receipt-books.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { inventoryValueReader } from '../helpers/inventory-value-reader.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 
 test(
   'a reviewed declared stock issue is one terminal effect',
@@ -787,10 +788,12 @@ test(
         const current = await world.read('goods_receipt', receipt.recordId);
         assert.equal(
           (
-            await world.invoke('goods_receipt_post', {
-              recordId: receipt.recordId,
-              expectedRevision: current.revision,
-            })
+            await onPoolOfOne('receiving goods', () =>
+              world.invoke('goods_receipt_post', {
+                recordId: receipt.recordId,
+                expectedRevision: current.revision,
+              }),
+            )
           ).outcome,
           'succeeded',
         );

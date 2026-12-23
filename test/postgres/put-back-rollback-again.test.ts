@@ -1,4 +1,4 @@
-// postgres-suite: postgres-256 (estimate 150 s)
+// postgres-suite: postgres-199 (estimate 150 s)
 /**
  * BATCH-257 (RETURN-PART-2, review round 2, note 1): "Lines take stock" went
  * live with part returns, 2 of 7 came back, and the whole change was rolled
