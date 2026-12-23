@@ -118,7 +118,7 @@ test(
           await o.press('Cancel');
           assert.match(
             await o.text(),
-            /Not billed yet: CAD 45\.00 before tax\. After this “Bill lines” bills nothing more for this record\. Press “Bill lines” first if something is still owed\. You can still confirm\./u,
+            /Not billed yet: CAD 45\.00 before tax\. After this “Bill lines” bills nothing more for this record\. Press “Bill lines” and issue the invoice first if something is still owed\. You can still confirm\./u,
             'cancelling does not say what is not billed yet',
           );
           await o.press('Confirm Cancel');

@@ -276,6 +276,24 @@
           "expected": "a changed line stays on a draft that Issue refuses"
         }
       ]
+    },
+    {
+      "name": "bls-changed-source-counts-billed",
+      "claim": "A drafted line whose source changed since is not billed: Issue refuses it. The mutant does not compare the source.",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "original": "    return { ...row, on: (same && on.get(row.line_id)) || null };\n",
+      "replacement": "    return { ...row, on: on.get(row.line_id) ?? (same ? null : null) };\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "^Cancel counts as billed only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "Cancel counts as billed only what stands on a draft or an issued invoice now",
+          "expected": "a line Issue refuses counts as billed"
+        }
+      ]
     }
   ]
 }

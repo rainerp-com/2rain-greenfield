@@ -568,6 +568,16 @@ test('Cancel and Bill lines at the same moment: the first one wins, in both orde
   }
 });
 
+/** Written by the test: the page edits a line only in the first stage. */
+const changeLines = ({ s }: Awaited<ReturnType<typeof open>>, job: string) =>
+  s.w.admin.query(
+    `UPDATE north_star_module.${physicalNameFor('table', `${NS}:entity.${JOB}_lines`)}
+        SET revision=revision+1 WHERE tenant_id=$1 AND record_id IN (
+          SELECT (sources->0->>'recordId')::uuid FROM platform.open_item_supplied_lines
+           WHERE supply_key LIKE '%' || $2 || '%')`,
+    [s.w.tenant, job],
+  );
+
 test('a cancelled record: a line changed after it was drafted goes from the draft, a true one stays', async () => {
   const x = await shop();
   const { s } = x;
@@ -575,14 +585,7 @@ test('a cancelled record: a line changed after it was drafted goes from the draf
   const { documentId } = await x.press(JOB, job, LINES);
   assert.ok(documentId);
   await s.move(JOB, job, 'cancel');
-  // Written by the test: the page edits a line only in the first stage.
-  await s.w.admin.query(
-    `UPDATE north_star_module.${physicalNameFor('table', `${NS}:entity.${JOB}_lines`)}
-        SET revision=revision+1 WHERE tenant_id=$1 AND record_id IN (
-          SELECT (sources->0->>'recordId')::uuid FROM platform.open_item_supplied_lines
-           WHERE supply_key LIKE '%' || $2 || '%')`,
-    [s.w.tenant, job],
-  );
+  await changeLines(x, job);
   const pressed: Pressed = await x.press(JOB, job, LINES);
   assert.deepEqual(
     [pressed.drafted, pressed.withdrawn],
@@ -736,6 +739,15 @@ test('Cancel counts as billed only what stands on a draft or an issued invoice n
     await warned(JOB, line),
     notBilled('45.00'),
     'a line taken off the draft counts as billed',
+  );
+  // Changed since: Issue refuses it as drafted, and no press drafts it again.
+  const changed = await s.job('Job R4');
+  await x.press(JOB, changed, LINES);
+  await changeLines(x, changed);
+  assert.match(
+    await warned(JOB, changed),
+    notBilled('45.00'),
+    'a line Issue refuses counts as billed',
   );
   // Chosen stages: a removed line is not billed, and is on no draft either.
   const task = await x.task('Task R', ['45', '10']);

@@ -14,16 +14,21 @@ Branch `packet/BILL-LINES-STAGE-1` from `packet/BATCH-258`, its tip 41284b110 me
 2. **A design that says nothing** bills in every stage but a cancelled one, designs already live included. Cancelled is: no action leaves the stage, and it has the meaning Blocked or every action into it is marked as cancelling. Never its name. A finished end is billed as before.
 3. **The base can tell, with one gap.** An end with neither mark cannot be told from a finished one, so it is billed as before; author and approver of a new button read that. The record page does not warn there: every design with an unmarked "Done" would carry the words.
 4. **One sentence** (`billStop`, `packages/runtime/src/bill-stages.ts`) for page, Confirm and the press, which the assistant and a direct request share: "Job 1 is Cancelled: nothing more is billed. To bill what is still owed, type an invoice for its customer by hand." Where an action leads back: "bill it once it is Open or Closed. Press “Reopen” first."
-5. **Cancel** says "Not billed yet: CAD 45.00 before tax. After this “Bill lines” bills nothing more for this record." The amount leaves out what is on a draft; who may not read the invoices reads no amount; time is said without an amount. Nothing is said when nothing is lost, or when an action leads back.
-6. **What was billed stays billed.** A draft made before the cancellation stays and can be issued; Issue names the record first. Under stages the owner chose, Issue is refused outside them, as that limit always did, and now says which record and why. A line changed after it was drafted leaves a cancelled record's draft at the next press, which says so.
-7. **Two at once**: Cancel against Bill lines on two connections, both orders. Cancel first: nothing is drafted. Bill first: the draft stands and Cancel succeeds.
-8. The approver reads where nothing is billed, and when a later change (a new end, a mark, a way back, a stage added after the choice) starts or stops billing.
+5. **Cancel, and every other move**, says before Confirm what it makes impossible to bill. Lines no draft holds: "Not billed yet: CAD 10.00 before tax. After this “Bill lines” bills nothing more for this record." A draft of the record whose stored stages leave out the new one: "CAD 45.00 before tax is on a draft invoice without a number yet, not issued. Issue it first: after this it can never be issued", or, where an action leads back, "until this record is Open or Closed again". The advice says "and issue the invoice" when only that helps. Who may not read the invoices reads that there is a draft, without a figure; time is said without an amount. Nothing is said when nothing is lost.
+6. **Billed at Cancel** is what is issued, or stands on a live draft as it was drafted (`billedNow`, `unbilled-lines-read.ts`, asking the press's own `suppliedLineStates`): not a line taken off, a removed draft, a voided invoice, or a line Issue refuses because its source changed.
+7. **Issue asks what stands on the draft**: the stages stored with its own lines, as Issue compares them, and the button whose key they carry; never another button of the record. A record cancelled after the draft was made is named ("Issue it only if the customer still owes it"); a draft held to stages it can never reach again reads "This draft can no longer be issued. To bill what is still owed, type an invoice for its customer by hand." The refusal after Confirm says the same words. What was billed stays billed.
+8. **Two at once**: Cancel against Bill lines on two connections, both orders. Cancel first: nothing is drafted. Bill first: the draft stands and Cancel succeeds.
+9. The approver reads where nothing is billed, and when a later change (a new end, a mark, a way back, a stage added after the choice) starts or stops billing; and that a last stage marked Blocked counts as cancelled, also for records already in it.
+
+## For the release notes
+A last stage marked **Blocked** ("Not repairable", "Failed") counts as cancelled **in designs already live**, from the first day and without an approval: “Bill lines” and “Bill clocked time” stop billing there, a fee or hours still owed included, and say so. To go on billing there, give the stage another meaning, add an action that leads on, or bill by hand.
 
 ## Decisions
 - Approved time already names its stages, so it keeps its words; both choices together are refused.
 - The button stays on the page in a stage that is not billed, with the sentence: its press is what takes changed lines off a draft.
 - An end marked both Success and as cancelled counts as cancelled: refusing is loud, billing is not.
-- `Issue` names a record only to a person who may open it.
+- `Issue` names a record and its stage only to a person who may open it; anybody else reads "A record this bills, which is not shown to you, ...".
+- Whether a draft exists is asked for everybody, as ruled; its number and amounts under the person's own rights.
 
 ## Controls (`test/evidence/BILL-LINES-STAGE-1.expected-red.json`), 9 of 9 red and restored
 bls-cancelled-lines-billed, bls-cancelled-time-billed, bls-chosen-stages-ignored, bls-cancelled-meanwhile-billed, bls-cancel-unbilled-untold, bls-issue-cancelled-unnamed, bls-cancelled-guessed, bls-approver-untold, bls-decision-loses-stages. `expected-red validate`: no older control lost its text.
@@ -39,10 +44,11 @@ bls-cancelled-lines-billed, bls-cancelled-time-billed, bls-chosen-stages-ignored
 Full CI and GitHub's machines. The assistant's own wording was not run against a model (none may be called); its input is tested to draft the form's bytes.
 
 ## Join notes
-- **BILL-TAKEN-1**: its `taken` source runs through the same `stop` in `executeBill`, so the rule holds there without more code. To do at the join: pass the stages in `withLineInvoice`'s taken branch (`lineBillingMember` takes them as its third argument; that packet's third is `total`), and answer its open amount in `unbilled-lines-read.ts`, which says no amount for it until then.
+- **BILL-TAKEN-1 / RETURN-CREDIT-1**: not true without work, as this record once claimed. In `docgen-bill.ts` the block `if (stop?.ended)` merges silently as `covered.add(lineId)`; there a claim is one slip line, so it must be `covered.add(unitId)`, a taken quantity that no longer equals what is out (`row.quantity`) is moved too, and the taken words are used. `if (stop && (pending.length || stop.ended)) refusals.push(stopped())` stands after the taken units are collected (`ready` is gone). The ticked stages must reach the taken button in `withLineInvoice` (`lineBillingMember` has another third argument in each branch), or every stage is billed. `unbilled-lines-read.ts` answers `withheld` for `taken`, and its two key prefixes need `$taken`, or a taken draft is not named at Cancel and Issue.
 - **"Ready to bill"** (BILL-AT-CAP-1, joined on the base at the end of this lane) lists price rules only, with the stage limit of Generate charges; it shows neither lines nor hours, so nothing of this rule is said there. A list of lines or hours asks `billStop` for each row.
-- **BOOKING-EDGES-1, GREEN-TAG-1**: `heldWarning` in `surface-runtime.ts` has three parts now; keep all.
-- **INVOICE-WORDS-1**: the general words of `openItem.lineSourceChanged` are unchanged; this packet only adds the record above them.
+- **BOOKING-EDGES-1, GREEN-TAG-1**: `heldWarning` in `surface-runtime.ts` has three parts now; keep all, and at Issue `stoppedOfDraft` beside it.
+- **INVOICE-WORDS-1**: its refusal "Use “Bill lines” again to draft it as it is now, then issue the invoice" is untrue in a stage that is not billed: there the press takes the line off. It must ask `billStop`; this packet's refusal (`stoppedOfDraft` on `openItem.lineSourceChanged`) comes first.
+- **ONE-DOOR-1** changes the state writer: run "Cancel and Bill lines at the same moment" again.
 
 ## Follow-ups
 The stages of a live button cannot be changed (no billing button can be edited). A figure for time on Cancel. A move that also cancels a linked record, and the assistant's own confirmation, carry no warning (as BOOKED-STAGES-1 lists). A record type's plural name reads "This Orders is Draft".
