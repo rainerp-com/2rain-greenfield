@@ -1929,8 +1929,13 @@ export class SemanticOperationGateway {
         )) !== 'eligible'
       ) {
         blocked = true;
-        const { heldBy: _unnamed, ...own } = line;
-        lines.push({ ...own, outcome: 'permission' });
+        // Who has it is not looked up here, so it is not told either.
+        const own: { -readonly [K in keyof typeof line]: (typeof line)[K] } = {
+          ...line,
+          outcome: 'permission',
+        };
+        delete own.heldBy;
+        lines.push(own);
         continue;
       }
       if (line.heldBy) {
@@ -2823,6 +2828,8 @@ export class SemanticOperationGateway {
         const opened = { entityId: opens.entityId, recordId: openedId };
         if (plan.nothing) return result;
         if (plan.done) return withOpened(result, opened);
+        if (plan.already)
+          return withOpened(result, { ...opened, recordId: plan.already });
         const part = async (
           kind: 'add' | 'line' | 'move',
           run: (child: IssuedRequestRuntimeView) => Promise<unknown>,

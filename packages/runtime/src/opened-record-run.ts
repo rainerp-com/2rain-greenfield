@@ -27,6 +27,8 @@ import type {
 export interface OpenedRecordPlan {
   /** The step's request already opened its record: nothing is made again. */
   readonly done: boolean;
+  /** One is open already (SERVICE-DUE-1): that one is named, none is made. */
+  readonly already?: string;
   /** This step brought nothing back, so it opens nothing. */
   readonly nothing?: true;
   /** The type's label, for the person. */

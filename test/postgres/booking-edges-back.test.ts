@@ -226,6 +226,31 @@ test('a rental whose return can be undone holds its unit only until the return',
   assert.equal(await w.state(TYPES.unit, unit), 'out');
 });
 
+test('who has the unit is not told to a person who may not read that record, also where the step cannot be made', async () => {
+  const w = await shared();
+  const { make, unit, rental } = await onHire(w, 'B7');
+  await press(w, TYPES.rental, rental, 'end_hire', 'move', 'could not end');
+  await freedByHand(w, unit, 'checked', 'the unit was not checked');
+  const job = (await make.job('Job B7', unit)).recordId;
+  await w.move(TYPES.job, job, 'open');
+  await press(w, TYPES.job, job, 'take_unit_in', 'move', 'not taken in');
+  const undo = async () =>
+    (await w.review(TYPES.rental, rental, 'undo_return')).review.moveLines?.map(
+      ({ outcome, heldBy }) => [outcome, heldBy],
+    );
+  const holder = (recordId: string | null) => [
+    ['wrongState', [{ entityId: entity(TYPES.job), recordId }]],
+  ];
+  assert.deepEqual(await undo(), holder(job));
+  await w.without(`${TYPES.job}_read`, async () => {
+    assert.deepEqual(
+      await undo(),
+      holder(null),
+      'a record was named to somebody who may not read it',
+    );
+  });
+});
+
 test('an undo reviewed while the unit was free is not used once another record has it', async () => {
   const w = await shared();
   const { make, unit, rental } = await onHire(w, 'B2');

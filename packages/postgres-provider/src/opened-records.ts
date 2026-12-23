@@ -437,6 +437,26 @@ async function sourceLines(
   return { entity, rows: rows.map((row) => row.cells) };
 }
 
+/**
+ * THE SEAM for SERVICE-DUE-1 (batch 261, not on this base). While a follow-up
+ * of a due rule is open no second one is made, by a button, an automation or a
+ * step that opens a record. There: `openFollowUpOfNew(client, storage,
+ * view.projections.surface.payload, entityId, relations, company)` of
+ * `due-follow-up.ts`. What it answers is the record the step then names; it
+ * opens none, and the step itself stands.
+ */
+const alreadyOpen = (given: {
+  readonly client: PoolClient;
+  readonly storage: StorageTargetPayloadV1;
+  readonly view: PlanRequest['view'];
+  readonly entityId: string;
+  readonly relations: Readonly<Record<string, string>>;
+  readonly company: string;
+}): Promise<{ readonly id: string } | null> => {
+  void given;
+  return Promise.resolve(null);
+};
+
 /** A person's create of one type, by its effect. */
 function createOf(
   catalog: readonly RegisteredOperationDefinition[],
@@ -607,6 +627,16 @@ export async function planOpenedRecord(
         return [link.relationId, to];
       }),
     );
+    const made = filled(created, header, cells, links);
+    const already = await alreadyOpen({
+      client,
+      storage,
+      view: request.view,
+      entityId: opens.entityId,
+      relations: made.relations,
+      company: row.company,
+    });
+    if (already) return { ...base, already: already.id };
     const copied =
       opens.lines &&
       (await sourceLines(
@@ -631,7 +661,7 @@ export async function planOpenedRecord(
         input: {
           recordId: openedId,
           legalEntityId: row.company,
-          ...filled(created, header, cells, links),
+          ...made,
         },
       },
       lines:

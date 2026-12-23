@@ -500,13 +500,15 @@ export const composeSecondStop = (): ThreeInOne =>
           {
             kind: 'extendLifecycle',
             entity: entity(job),
-            states: [],
+            states: [{ label: 'Given up', role: 'blocked' }],
             transitions: [
               {
                 label: 'Open with a queued unit',
                 from: 'Draft',
                 to: 'Unit in repair',
               },
+              // Finished without a word on the unit.
+              { label: 'Give up', from: 'Open', to: 'Given up' },
             ],
           },
         ]),

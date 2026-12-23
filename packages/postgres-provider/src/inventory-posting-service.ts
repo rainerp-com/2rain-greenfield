@@ -1383,7 +1383,8 @@ export class PostgresInventoryPostingService {
         stockIdentity(context, out.subject.company, movement),
       ),
     );
-    const client = await this.pool.connect();
+    // GREEN-TAG-1: or the host's, when the exchange also opens a record.
+    const client = await writerConnection(this.pool, context);
     let transactionOpen = false;
     let committing = false;
     try {

@@ -129,7 +129,7 @@ test('a check releases the unit only when every question that must pass has a go
   // By hand the unit does not come back either: the check holds it.
   assert.equal(
     (await refusal(w.move(TYPES.unit, unit, 'back_in_service')))?.message,
-    `Loader D stays as it is: Unit checks ${name} still holds it. Finish that first. Nothing was changed.`,
+    `Loader D stays as it is: Unit checks ${name} still holds it. Finish that first, or archive it if nothing on it is left to do. Nothing was changed.`,
   );
   await w.answer(w.LINES, check, [undefined, 'not_applicable_after_fail']);
   await press(CHECK, check, 'ready');
