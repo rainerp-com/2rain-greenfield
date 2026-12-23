@@ -424,7 +424,7 @@ test('BOOKED-NUMBER-1', { timeout: 1_200_000 }, async (t) => {
         )();
         await assert.rejects(
           (await w.move('transfer', drill, 'D-3', '1', w.out, w.yard))(),
-          keptBy('D-3', named('Smith', '(?:booked|out)')),
+          keptBy('D-3', named('Smith', 'out on a booking')),
         );
         await (
           await w.move('transfer', drill, 'D-2', '1', w.out, w.yard)
