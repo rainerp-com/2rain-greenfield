@@ -358,7 +358,10 @@ export function createSurfaceRuntimeServer(
               (gateways &&
                 options.assistant &&
                 url.pathname === '/' &&
-                url.searchParams.has('assistant')))
+                url.searchParams.has('assistant') &&
+                (request.headers['content-type'] ?? '').startsWith(
+                  'application/json',
+                )))
           ) {
             if (request.headers[CSRF_REQUEST_HEADER] !== transport.csrf)
               throw new Error();
