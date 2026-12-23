@@ -56,7 +56,7 @@ const ROLE = {
     'Take work lines from stock on Jobs',
     'Take and put back work lines on Jobs',
     'Jobs work lines slip read',
-    'Lines read',
+    'Lines read (Jobs work lines slip)',
     'legal_entity read',
     'item read',
     'location read',

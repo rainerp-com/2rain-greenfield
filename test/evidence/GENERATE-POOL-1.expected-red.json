@@ -26,6 +26,11 @@
           "file": "test/postgres/generate-pool.test.ts",
           "name": "one press on a pool of one connection",
           "expected": "Many people are saving at once"
+        },
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "an AI employee presses on a pool of one",
+          "expected": "Many people are saving at once"
         }
       ]
     },
