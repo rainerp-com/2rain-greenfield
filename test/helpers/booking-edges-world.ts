@@ -27,6 +27,11 @@ import {
   applyCustomizationPatches,
   customPermissionBindings,
 } from '../../packages/customization/src/apply.js';
+import {
+  askedByBlock,
+  bookingRuleTargets,
+  draftResourceStatusChange,
+} from '../../packages/customization/src/booking-rules.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import {
   loadSurfaceComposition,
@@ -60,23 +65,56 @@ export function edgesRelease(
   revise?: (authored: Record<string, unknown>) => void,
 ) {
   const { base, authored: own, changes } = composeThreeInOne();
-  const applied = more.length
-    ? applyCustomizationPatches(base, [
-        ...changes.map((change) => change.patch),
-        ...more,
-      ])
-    : null;
-  if (applied && applied.status !== 'applied')
-    throw new Error(JSON.stringify(applied));
-  const authored = JSON.parse(
-    JSON.stringify(applied ? applied.authored : own),
-    (key, value: unknown) =>
-      blocked &&
-      key === 'values' &&
-      JSON.stringify(value) === JSON.stringify([unitState('in_repair')])
-        ? blocked.map(unitState)
-        : value,
-  ) as typeof own;
+  // BOOKING-EDGES-1 (round 6): the steps first, the list last, as this company
+  // is set up: the steps say nothing, and the list carries the owner's answers.
+  const said = new Set(
+    more.flatMap((change) =>
+      change.kind === 'addLinkedStep' && change.keeps
+        ? [`${change.entity} ${change.action}`]
+        : [],
+    ),
+  );
+  const steps = blocked
+    ? more.map((change) => {
+        if (change.kind !== 'addLinkedStep') return change;
+        const { keeps: _keeps, ...silent } = change;
+        return silent;
+      })
+    : more;
+  const make = (...last: readonly CustomizationPatch[]) => {
+    const applied = applyCustomizationPatches(
+      base,
+      [...changes.map((change) => change.patch), ...steps, ...last],
+      undefined,
+      last.length > 0,
+    );
+    if (applied.status !== 'applied') throw new Error(JSON.stringify(applied));
+    return applied.authored as typeof own;
+  };
+  const list = (of: typeof own): CustomizationPatch => {
+    const offers = bookingRuleTargets(of as never);
+    const unit = `${NS}:entity.${TYPES.unit}`;
+    const block = offers.blocks.find((b) => b.resourceEntity === unit)!;
+    const predicate = {
+      fieldId: block.current!.predicate!.fieldId,
+      values: blocked!.map(unitState) as [string, ...string[]],
+    };
+    return {
+      kind: 'changeSet',
+      patches: draftResourceStatusChange(
+        offers,
+        unit,
+        predicate,
+        askedByBlock(block, predicate).map(({ entity, action }) => ({
+          entity,
+          action,
+          keeps: said.has(`${entity} ${action}`),
+        })),
+      ),
+    } as CustomizationPatch;
+  };
+  const made = more.length || blocked ? make() : own;
+  const authored = structuredClone(blocked ? make(list(made)) : made);
   // Installed as the application's own release, as the company itself is.
   authored.package = base.package;
   // The demo deployment has no staff roles, so any holder of the right to
