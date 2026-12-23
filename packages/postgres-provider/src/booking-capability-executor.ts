@@ -43,6 +43,7 @@ import {
   custodyBinding,
   CustodyBookingRefused,
   CustodyImageChanged,
+  lastStockedLeg,
   readCustodyImage,
   type CustodyImage,
   type CustodyPhase,
@@ -73,6 +74,8 @@ const evidenceArgs = ['bookingId', 'bookingRevision', 'effectiveAt', 'reason'];
  * the confirmation is for them and nothing else.
  */
 const stockArgs = ['stockItem', 'stockFrom', 'stockTo'] as const;
+/** UNIT-EXCHANGE-1: the same three of the other unit, which goes out. */
+const stockOutArgs = ['stockOutItem', 'stockOutFrom', 'stockOutTo'] as const;
 const callKeys = {
   start: evidenceArgs,
   return: [...evidenceArgs, 'returnedQuantity'],
@@ -399,7 +402,8 @@ async function refuseSecondPossession(
  * The owner's state is one trusted read (`booking_owner_state`, migration
  * 0205). Race: the command carries the owner revision the person saw, and
  * booking_apply refuses it as stale if the record moved after this read.
- * Cancel, hand-over and return are never refused here.
+ * Cancel, hand-over and return are never refused here. An exchange is: it would
+ * give a cancelled record another unit (UNIT-EXCHANGE-1).
  */
 async function refuseCancelledOwner(
   service: PostgresCapabilityOperationExecutorContext,
@@ -411,7 +415,7 @@ async function refuseCancelledOwner(
     !booking ||
     !object(input) ||
     typeof input.recordId !== 'string' ||
-    !BOOKING_LIMITED_COMMANDS.includes(booking.operation)
+    ![...BOOKING_LIMITED_COMMANDS, 'swap'].includes(booking.operation)
   )
     return;
   const catalog = request.view.projections.operation.payload;
@@ -464,27 +468,47 @@ type AppliedBooking = BookingDecision & {
 };
 
 type Booking = NonNullable<Execution['definition']['booking']>;
-/** The stock operation a Hand over or Return runs with, when its role has one. */
+/** The stock operation a Hand over, Return or Exchange runs with, when its role
+ * has one. */
 function movesStock(booking: Booking | undefined): string | undefined {
   return booking?.bindingVersion === 'booking.fulfilment/v1' &&
-    (booking.operation === 'start' || booking.operation === 'return')
+    ['start', 'return', 'swap'].includes(booking.operation)
     ? booking.stock?.operationId
     : undefined;
 }
-/** The person confirmed this item, from this place, to this place. */
-const asReviewed = (
+/** The three confirmed arguments of one unit's stock. */
+const confirmedAs = (
+  keys: typeof stockArgs | typeof stockOutArgs,
   image: CustodyImage | null,
+) => ({
+  [keys[0]]: image?.line.itemId,
+  [keys[1]]: image?.line.fromLocationId,
+  [keys[2]]: image?.line.toLocationId,
+});
+/** The person confirmed this item, from this place, to this place; and of an
+ * exchange those of the other unit too. */
+const asReviewed = (
+  moves: readonly UnitMove[],
   args: Readonly<Record<string, unknown>>,
-) =>
-  args.stockItem === image?.line.itemId &&
-  args.stockFrom === image?.line.fromLocationId &&
-  args.stockTo === image?.line.toLocationId;
+) => {
+  const moved = Object.assign(
+    {},
+    ...moves.map((m) => confirmedAs(m.confirmed, m.image)),
+  ) as Readonly<Record<string, unknown>>;
+  return [...stockArgs, ...stockOutArgs].every((k) => args[k] === moved[k]);
+};
 
-/** UNIT-STOCK-1: what a confirmed Hand over or Return moves, before BEGIN. */
+/** One unit's stock transfer, as read before BEGIN. */
+interface UnitMove {
+  readonly subject: CustodySubject;
+  readonly image: CustodyImage | null;
+  readonly confirmed: typeof stockArgs | typeof stockOutArgs;
+}
+/** UNIT-STOCK-1: what a confirmed Hand over or Return moves, before BEGIN;
+ * UNIT-EXCHANGE-1: an exchange moves the unit that comes back and the other. */
 interface UnitStock {
   readonly binding: ReturnType<typeof custodyBinding>;
-  readonly subject: CustodySubject;
-  readonly image: CustodyImage;
+  readonly moves: readonly UnitMove[];
 }
 
 /**
@@ -530,7 +554,11 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
                   ? ['members', 'groupId', 'reason']
                   : [
                       ...(callKeys[booking.operation] as readonly string[]),
-                      ...(movesStock(booking) ? stockArgs : []),
+                      ...(movesStock(booking)
+                        ? booking.operation === 'swap'
+                          ? [...stockArgs, ...stockOutArgs]
+                          : stockArgs
+                        : []),
                     ]
               ).includes(key),
           ))
@@ -610,9 +638,17 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     const input = request.input;
     // The reviewed stock is this executor's to check; the booking engine takes
     // the booking alone.
-    const { stockItem, stockFrom, stockTo, ...args } = request.input
-      .arguments as Readonly<Record<string, ImmutableJsonValue>>;
-    const reviewed = { stockItem, stockFrom, stockTo };
+    const given = request.input.arguments as Readonly<
+      Record<string, ImmutableJsonValue>
+    >;
+    const isStock = (key: string) =>
+      ([...stockArgs, ...stockOutArgs] as readonly string[]).includes(key);
+    const args = Object.fromEntries(
+      Object.entries(given).filter(([key]) => !isStock(key)),
+    );
+    const reviewed = Object.fromEntries(
+      Object.entries(given).filter(([key]) => isStock(key)),
+    );
     let command = buildBookingCommand(
       args,
       input.recordId as string,
@@ -764,33 +800,36 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       command.bookingId,
       company,
       effectiveAt,
+      {
+        revision: command.bookingRevision,
+        replacement: command.replacementResourceId,
+      },
     );
     if (!found) return undefined;
-    const { binding, subject, image } = found;
-    if (!asReviewed(image, reviewed))
+    if (!asReviewed(found.moves, reviewed))
       return refused(
-        stockArgs.some((key) => reviewed[key] !== undefined)
+        [...stockArgs, ...stockOutArgs].some((k) => reviewed[k] !== undefined)
           ? 'booking.stockReviewChanged'
           : 'booking.stockReviewRequired',
       );
-    return image ? { binding, subject, image } : undefined;
+    const moves = found.moves.filter((m) => m.image);
+    return moves.length ? { binding: found.binding, moves } : undefined;
   }
 
-  /** What this booking's Hand over or Return moves now; null when the booking
-   * holds no unit here, and a null image when it moves no stock. */
+  /**
+   * What this booking's Hand over, Return or Exchange moves now; null when the
+   * booking holds no unit here, and a null image when a unit moves no stock.
+   * An exchange before the hand-over moves none: no unit is listed.
+   */
   async #stockOf(
     request: Pick<Execution, 'context' | 'definition' | 'view'>,
     recordId: string,
     bookingId: string,
     company: string,
     effectiveAt: string | null,
-  ): Promise<
-    | (Omit<UnitStock, 'image'> & {
-        image: CustodyImage | null;
-        inUse: boolean;
-      })
-    | null
-  > {
+    /** The revision a press names; a review reads the one the booking has. */
+    press: { readonly revision?: unknown; readonly replacement?: unknown },
+  ): Promise<(UnitStock & { inUse: boolean }) | null> {
     const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
       .payload as StorageTargetPayloadV1;
     const booking = request.definition.booking;
@@ -800,32 +839,91 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     );
     if (!operationId || !transaction) return refused();
     const binding = custodyBinding(storage, operationId);
-    const booked = await this.#bookedUnit(request, recordId, bookingId);
+    const exchange = booking!.operation === 'swap';
+    // The booking engine's state read answers for a Hand over or a Return.
+    const booked = await this.#bookedUnit(
+      request,
+      exchange ? binding.block.custody.back : request.definition.operationId,
+      recordId,
+      bookingId,
+    );
     if (!booked) return null;
     const { unitId, inUse } = booked;
-    const of = (phase: CustodyPhase) =>
-      unitTransferCompanionId(binding, transaction.entityId, bookingId, phase);
-    const subject: CustodySubject = {
-      company,
-      unitId,
-      bookingId,
-      phase: booking!.operation === 'start' ? 'out' : 'back',
-      effectiveAt,
-      transactions: { out: of('out'), back: of('back') },
+    const revision = Number(press.revision ?? booked.revision);
+    const of = (phase: CustodyPhase, leg: number | null) =>
+      unitTransferCompanionId(
+        binding,
+        transaction.entityId,
+        bookingId,
+        phase,
+        leg,
+      );
+    const move = async (
+      phase: CustodyPhase,
+      unit: string,
+      leg: number | null,
+      confirmed: UnitMove['confirmed'],
+    ): Promise<UnitMove> => {
+      const subject: CustodySubject = {
+        company,
+        unitId: unit,
+        bookingId,
+        phase,
+        effectiveAt,
+        leg,
+        transactions: { out: of('out', leg), back: of('back', leg) },
+      };
+      return {
+        subject,
+        image: await this.#readUnitImage(request, binding, subject),
+        confirmed,
+      };
     };
+    if (booking!.operation === 'start')
+      return {
+        binding,
+        inUse,
+        moves: [await move('out', unitId, null, stockArgs)],
+      };
+    // UNIT-EXCHANGE-1: a press names the revision it saw. When the booking has
+    // moved on since, the engine alone answers: its stored result for a retry,
+    // or a refusal.
+    if (exchange && revision !== booked.revision) return null;
+    if (exchange && !inUse) return { binding, inUse, moves: [] };
+    // The unit went out at its hand-over (no leg) or at an exchange: the last
+    // of those, up to the revision named, that moved stock.
+    const leg = await this.#lastLeg(
+      request,
+      binding,
+      company,
+      [null, ...Array.from({ length: revision }, (_, i) => i + 1)].map((l) => ({
+        leg: l,
+        out: of('out', l),
+      })),
+    );
+    const back =
+      exchange && leg === undefined
+        ? []
+        : [await move('back', unitId, leg ?? null, stockArgs)];
+    if (!exchange) return { binding, inUse, moves: back };
+    if (typeof press.replacement !== 'string') return refused();
+    if (press.replacement === unitId) return refused('booking.invalidSwap');
     return {
       binding,
-      subject,
-      image: await this.#readUnitImage(request, binding, subject),
       inUse,
+      moves: [
+        ...back,
+        await move('out', press.replacement, revision + 1, stockOutArgs),
+      ],
     };
   }
 
   /** UNIT-STOCK-2: the three records a review shows; the gateway has decided
    * both permissions, and the caller reads their names under the person's own.
    * Null only for the Return of a unit that is out and left before its role
-   * moved stock; any other booking that moves none (a stale page: cancelled, or
-   * not this record's) is refused, not described. */
+   * moved stock, and for an exchange before the hand-over; any other booking
+   * that moves none (a stale page: cancelled, or not this record's) is refused,
+   * not described. An exchange also says what goes out (`goesOut`). */
   async previewUnitStock(
     request: UnitStockPreviewRequest,
   ): Promise<UnitStockPreview | null> {
@@ -835,9 +933,13 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       request.bookingId,
       request.company,
       null,
+      { replacement: request.replacementResourceId },
     );
-    if (!found?.image) return found?.inUse ? null : refused();
-    const { binding, image } = found;
+    if (!found) return refused();
+    const { binding } = found;
+    const moves = found.moves.filter((m) => m.image);
+    const exchange = request.definition.booking?.operation === 'swap';
+    if (!moves.length) return found.inUse || exchange ? null : refused();
     const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
       .payload as StorageTargetPayloadV1;
     const reads = storage.documentStock?.operations.find(
@@ -849,17 +951,21 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
         reads?.find((r) => r.entityId === entityId)?.queryId ?? refused(),
       recordId,
     });
+    const shown = ({ line }: CustodyImage) => ({
+      quantity: line.quantity,
+      unit: line.unitId,
+      item: named(binding.item.entity.entityId, line.itemId),
+      from: named(binding.location.entity.entityId, line.fromLocationId),
+      to: named(binding.outLocation.entity.entityId, line.toLocationId),
+    });
+    const [first, second] = moves;
     return {
-      quantity: image.line.quantity,
-      unit: image.line.unitId,
-      item: named(binding.item.entity.entityId, image.line.itemId),
-      from: named(binding.location.entity.entityId, image.line.fromLocationId),
-      to: named(binding.outLocation.entity.entityId, image.line.toLocationId),
-      arguments: {
-        stockItem: image.line.itemId,
-        stockFrom: image.line.fromLocationId,
-        stockTo: image.line.toLocationId,
-      },
+      ...shown(first!.image!),
+      ...(second && { goesOut: shown(second.image!) }),
+      arguments: Object.assign(
+        {},
+        ...moves.map((m) => confirmedAs(m.confirmed, m.image)),
+      ) as Readonly<Record<string, string>>,
     };
   }
 
@@ -888,6 +994,22 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     }
   }
 
+  #lastLeg(
+    request: Pick<Execution, 'context'>,
+    binding: UnitStock['binding'],
+    company: string,
+    legs: Parameters<typeof lastStockedLeg>[4],
+  ) {
+    return withTrustedRequestTransaction(
+      this.service.pool,
+      request.context,
+      (client) =>
+        withModuleRuntimeRole(client, () =>
+          lastStockedLeg(client, request.context, binding, company, legs),
+        ),
+    );
+  }
+
   #readUnitImage(
     request: Pick<Execution, 'context'>,
     binding: UnitStock['binding'],
@@ -907,9 +1029,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
   }
 
   /**
-   * Both attestations, then one posting. The stock grant is derived from the
-   * person's one verified grant and this request, as a linked step's is; each
-   * engine consumes its own, in the one transaction.
+   * The attestations, then one posting; for an exchange one for each unit
+   * (UNIT-EXCHANGE-1). Each stock grant is derived from the person's one verified
+   * grant and this request, as a linked step's is; each engine consumes its own,
+   * in the one transaction.
    */
   async #moveUnitStock(
     request: Execution,
@@ -925,7 +1048,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     verifiedGrantId: string | undefined,
   ): Promise<AppliedBooking> {
     const { context, view } = request;
-    const { binding, subject } = unitStock;
+    const { binding } = unitStock;
+    const { subject } = unitStock.moves[0]!;
     const human =
       actor.actor.approvingHumanId ??
       (actor.actor.executionPrincipal.kind === 'HUMAN'
@@ -952,7 +1076,13 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       },
       { currentInstant: this.service.currentInstant },
     );
-    const post = async (image: CustodyImage) => {
+    const slotId = request.definition.booking!.slotId;
+    const exchange = request.definition.booking!.operation === 'swap';
+    const prepared = async ({
+      subject,
+      image: read,
+    }: UnitMove): Promise<UnitTransferRequest> => {
+      const image = read!;
       const grantId = uuidV5(
         verifiedGrantId,
         `${request.idempotencyKey}\u0000${binding.operationId}\u0000${image.digest}`,
@@ -979,6 +1109,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
               bookingId: subject.bookingId,
               phase: subject.phase,
               requestKey: request.idempotencyKey,
+              ...(subject.leg !== null && { leg: subject.leg }),
             },
             effectiveAt: subject.effectiveAt,
             lineEntity: binding.header.entityId,
@@ -986,7 +1117,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           }),
         ],
       );
-      const posting: UnitTransferRequest = {
+      return {
         ...view.pointer,
         authorization: {
           decision: 'ALLOW',
@@ -997,30 +1128,53 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           operationId: request.definition.operationId,
           command,
           actor: bookingActor,
+          ...(exchange && { exchanges: slotId }),
         },
         channel: request.channel,
         grantId,
         humanId: human,
-        idempotencyKey: request.idempotencyKey,
+        // The unit that comes back in an exchange has a receipt of its own.
+        idempotencyKey:
+          exchange && subject.phase === 'back'
+            ? uuidV5(request.idempotencyKey, 'exchange\u0000back')
+            : request.idempotencyKey,
         image,
         releaseId: view.release.releaseId,
         subject,
       };
-      return (await kernel.postUnitTransfer(context, actor, posting)).booking;
+    };
+    const post = async (moves: readonly UnitMove[]) => {
+      const halves: UnitTransferRequest[] = [];
+      for (const move of moves) halves.push(await prepared(move));
+      const half = (phase: CustodyPhase) =>
+        halves.find((h) => h.subject.phase === phase) ?? null;
+      return exchange
+        ? kernel.postUnitExchange(
+            context,
+            actor,
+            half('out') ?? refused(),
+            half('back'),
+          )
+        : (await kernel.postUnitTransfer(context, actor, halves[0]!)).booking;
     };
     // The unit was edited, or this same request committed, between the read
     // and the locks: read once more and try once, only if the same item still
     // moves between the same two places as the person confirmed.
     const reread = async (error: unknown) => {
       if (!(error instanceof CustodyImageChanged)) throw error;
-      const image = await this.#readUnitImage(request, binding, subject);
-      if (!image) return refused('booking.tryAgain');
-      return asReviewed(image, reviewed)
-        ? post(image)
+      const moves: UnitMove[] = [];
+      for (const move of unitStock.moves)
+        moves.push({
+          ...move,
+          image: await this.#readUnitImage(request, binding, move.subject),
+        });
+      if (moves.some((m) => !m.image)) return refused('booking.tryAgain');
+      return asReviewed(moves, reviewed)
+        ? post(moves)
         : refused('booking.stockReviewChanged');
     };
     try {
-      return (await post(unitStock.image).catch(
+      return (await post(unitStock.moves).catch(
         reread,
       )) as unknown as AppliedBooking;
     } catch (error) {
@@ -1044,7 +1198,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           throw await reservedUnitRefusal(
             this.service.queryGateway,
             view,
-            subject,
+            // An order's hold stands in the way of the unit that goes out.
+            unitStock.moves.at(-1)!.subject,
             error,
           );
         if (subject.effectiveAt !== null) {
@@ -1066,10 +1221,15 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
    * returned: the engine then refuses it, or answers a retry, on its own.
    */
   async #bookedUnit(
-    request: Pick<Execution, 'context' | 'definition' | 'view'>,
+    request: Pick<Execution, 'context' | 'view'>,
+    operationId: string,
     recordId: string,
     bookingId: string,
-  ): Promise<{ readonly unitId: string; readonly inUse: boolean } | null> {
+  ): Promise<{
+    readonly unitId: string;
+    readonly inUse: boolean;
+    readonly revision: number;
+  } | null> {
     try {
       const { live, latest } = await withTrustedRequestRead(
         this.service.pool,
@@ -1078,17 +1238,17 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           (
             await client.query<{ state: LinkedStepState }>(
               'SELECT north_star_internal.booking_linked_state($1,$2,$3) AS state',
-              [
-                request.view.release.releaseId,
-                request.definition.operationId,
-                recordId,
-              ],
+              [request.view.release.releaseId, operationId, recordId],
             )
           ).rows[0]!.state,
       );
       const booked = [live, latest].find((b) => b?.bookingId === bookingId);
       return booked?.resourceId
-        ? { unitId: booked.resourceId, inUse: booked.state === 'inUse' }
+        ? {
+            unitId: booked.resourceId,
+            inUse: booked.state === 'inUse',
+            revision: booked.revision,
+          }
         : null;
     } catch (error) {
       const { code, message } = error as { code?: unknown; message?: unknown };
