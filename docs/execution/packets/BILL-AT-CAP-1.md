@@ -1,7 +1,7 @@
 # BILL-AT-CAP-1 — a whole 28-day period is billed at the moment its price is reached, and "Ready to bill" makes the invoices
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51294385989
 Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145, with its review round 2 merged (48c013864). Money: Critical. No permission, role, Customize change kind, AI exception or dependency. One surface reader rung (148) and one read-only migration (0237), both provisional.
 
 ## What exists, what was missing, what is built
