@@ -64,4 +64,11 @@ export interface DueRequest {
     { readonly entityId: string; readonly id: string } | undefined;
   /** Only what is about (or is) one of these records. */
   readonly subjects?: readonly string[] | undefined;
+  /** Only what is due on one record type. */
+  readonly type?: string | undefined;
+  /**
+   * Only what falls due by this day: overdue, due on or before it, or near by
+   * use (use to come cannot be known, so what is near is named).
+   */
+  readonly until?: string | undefined;
 }

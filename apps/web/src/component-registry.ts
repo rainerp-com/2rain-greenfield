@@ -14,7 +14,9 @@ import type {
   DueAnswer,
   DueRow,
 } from '../../../packages/canonical-model/src/due-again.js';
+import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import {
+  dueHref,
   DUE_PARAMETER,
   DUE_REFUSALS,
   DUE_SHOWS,
@@ -470,6 +472,12 @@ export type SurfaceDataRenderState =
       readonly linkedFigures?: LinkedFigures;
       /** SERVICE-DUE-1: what is due on, or about, this record. */
       readonly due?: DueAnswer;
+      /** SERVICE-DUE-1: what falls due on a booked unit before it is back. */
+      readonly dueBooked?: readonly {
+        readonly until: string;
+        readonly unit: string | null;
+        readonly answer: Extract<DueAnswer, { kind: 'due' }>;
+      }[];
       /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
       readonly bookedStock?: BookedStock;
       /** LOT-SERIAL-2: one sentence about this record, shown above its sections. */
@@ -1429,56 +1437,59 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${renderDeclaredList({
-        base: declaredListBase(context),
-        chargeRefusal: charged.refusal,
-        chargeSplit: charged.split,
-        ...(data.result.listCoverage.totalCount === 0 && {
-          unfilteredHref: unfilteredListHref(context),
-        }),
-        coverage: data.result.listCoverage,
-        detailHref,
-        exportLimit:
-          'exportMaximumResultCount' in binding.query
-            ? (binding.query.exportMaximumResultCount ?? null)
+      `${feedbackHtml(context.feedback)}${dueListLink(context)}${renderDeclaredList(
+        {
+          base: declaredListBase(context),
+          chargeRefusal: charged.refusal,
+          chargeSplit: charged.split,
+          ...(data.result.listCoverage.totalCount === 0 && {
+            unfilteredHref: unfilteredListHref(context),
+          }),
+          coverage: data.result.listCoverage,
+          detailHref,
+          exportLimit:
+            'exportMaximumResultCount' in binding.query
+              ? (binding.query.exportMaximumResultCount ?? null)
+              : null,
+          createLink: listCreateLink(context),
+          list: charged.list,
+          ...(context.surface.presentation
+            ? { presentation: context.surface.presentation }
+            : {}),
+          now: data.declaredList.now,
+          // A band figure reads as the label its List declares for the value.
+          present: (record, fieldId, value) =>
+            figureBandLabel(context.surface.list!, fieldId, value) ??
+            displayFieldValue(context.view, record, fieldId, value),
+          ...(data.declaredList.labelsWithheld
+            ? { labelsWithheld: data.declaredList.labelsWithheld }
+            : {}),
+          progressWithheld: data.declaredList.progressWithheld ?? null,
+          supplyWithheld: data.declaredList.supplyWithheld ?? null,
+          recordLabel,
+          records: charged.records,
+          // The row's record page, at the section its action names -- only a
+          // section the page's composition declares (the validator refuses any
+          // other), so a link never promises a place the page does not have.
+          rowActionHref: (record, action) => {
+            const href = detailHref(record);
+            if (href === null || action.section === undefined) return href;
+            return detail?.composition?.children.some(
+              (child) => child.datasetId === action.section,
+            )
+              ? `${href}#${action.section}`
+              : null;
+          },
+          selectionCell: hasNamedSlot(context.surface, 'bulkActions')
+            ? (record, title) =>
+                selectionCell(formId, record, recordLabel, title)
             : null,
-        createLink: listCreateLink(context),
-        list: charged.list,
-        ...(context.surface.presentation
-          ? { presentation: context.surface.presentation }
-          : {}),
-        now: data.declaredList.now,
-        // A band figure reads as the label its List declares for the value.
-        present: (record, fieldId, value) =>
-          figureBandLabel(context.surface.list!, fieldId, value) ??
-          displayFieldValue(context.view, record, fieldId, value),
-        ...(data.declaredList.labelsWithheld
-          ? { labelsWithheld: data.declaredList.labelsWithheld }
-          : {}),
-        progressWithheld: data.declaredList.progressWithheld ?? null,
-        supplyWithheld: data.declaredList.supplyWithheld ?? null,
-        recordLabel,
-        records: charged.records,
-        // The row's record page, at the section its action names -- only a
-        // section the page's composition declares (the validator refuses any
-        // other), so a link never promises a place the page does not have.
-        rowActionHref: (record, action) => {
-          const href = detailHref(record);
-          if (href === null || action.section === undefined) return href;
-          return detail?.composition?.children.some(
-            (child) => child.datasetId === action.section,
-          )
-            ? `${href}#${action.section}`
-            : null;
+          ...(data.declaredList.sending
+            ? { sending: data.declaredList.sending }
+            : {}),
+          state: data.declaredList.state,
         },
-        selectionCell: hasNamedSlot(context.surface, 'bulkActions')
-          ? (record, title) => selectionCell(formId, record, recordLabel, title)
-          : null,
-        ...(data.declaredList.sending
-          ? { sending: data.declaredList.sending }
-          : {}),
-        state: data.declaredList.state,
-      })}${renderBookedStock(data.bookedStock)}`,
+      )}${renderBookedStock(data.bookedStock)}`,
       'data-grid-slot',
     );
   }
@@ -4954,11 +4965,39 @@ function renderDuePanel(context: SurfaceComponentContext): string {
   return `<section class="panel" data-due-panel="due"><h2>Due</h2>${rows.length ? dueTable(rows, context, `Worked out for ${today}`, own) : '<p>Nothing is due again on this record.</p>'}${dueMore(data.due)}</section>`;
 }
 
+/** SERVICE-DUE-1: from a type's list to what is due on it. */
+function dueListLink(context: SurfaceComponentContext): string {
+  const type = surfaceSourceEntityId(context.view, context.surface);
+  if (
+    !dueAgainOf(context.view.projections.surface.payload).rules.some(
+      (rule) => rule.entityId === type,
+    )
+  )
+    return '';
+  const company =
+    context.legalEntitySelection?.length === 1
+      ? context.legalEntitySelection[0]!
+      : null;
+  return `<p><a data-due-list-link href="${escapeHtml(dueHref({ company, type }))}">What is due</a></p>`;
+}
+
+/** SERVICE-DUE-1: beside a booking: due before the booked unit is back. */
+function renderDueBooked(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  return (data?.dueBooked ?? [])
+    .map(
+      ({ until, unit, answer }) =>
+        `<section class="panel" role="note" data-due-booked><h2>Due before this booking ends</h2><p>${unit ? `${escapeHtml(unit)} is` : 'The booked record is'} booked until ${until}. The booking stands; plan this before, or choose another.</p>${dueTable(answer.rows, context, `Due by ${until}`)}${dueMore(answer)}</section>`,
+    )
+    .join('');
+}
+
 /** SERVICE-DUE-1: the body of the Due page. */
 export function duePageBody(
   ask: DueAsk,
   answer: DueAnswer | null,
   companies: readonly { readonly recordId: string; readonly label: string }[],
+  types: readonly { readonly entityId: string; readonly label: string }[],
   links: DueLinks,
 ): string {
   const known = companies.some((c) => c.recordId === ask.company);
@@ -4966,6 +5005,10 @@ export function duePageBody(
     companies.length
       ? `<label>Company <select name="company" required>${known ? '' : '<option value="">Choose a company</option>'}${companies.map((c) => `<option value="${escapeHtml(c.recordId)}"${c.recordId === ask.company ? ' selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}</select></label>`
       : `<input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}">`
+  }${
+    types.length > 1
+      ? `<label>Record type <select name="type"><option value="">Every type</option>${types.map((t) => `<option value="${escapeHtml(t.entityId)}"${t.entityId === ask.type ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>`
+      : ''
   }<label>Show <select name="show">${Object.entries(DUE_SHOWS)
     .map(
       ([value, { label }]) =>
@@ -5496,6 +5539,7 @@ function renderSections(context: SurfaceComponentContext): string {
       ? (context.data.recordNote
           ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}</p>`
           : '') +
+        renderDueBooked(context) +
         renderDuePanel(context) +
         renderRaisedFrom(context) +
         renderBookedStock(context.data.bookedStock) +

@@ -52,6 +52,7 @@ export interface DueAgainGateway {
   read(view: RequestRuntimeView, request: DueRequest): Promise<DueAnswer>;
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 /** One page; the rest is counted, never dropped without a word. */
 export const DUE_PAGE = 200;
@@ -198,6 +199,7 @@ function ruleRows(
                   WHEN every_use IS NOT NULL AND used IS NULL THEN
                     CASE WHEN reading IS NULL THEN 'noReading' ELSE 'noReadingWhenDone' END
              END AS gap,
+             COALESCE(left_use <= ${bind(use?.soon ?? '0')}::numeric, false) AS near_use,
              CASE WHEN left_days < 0 OR left_use < 0 THEN 'overdue'
                   WHEN left_days <= ${bind(time?.soonDays ?? 0)}::integer OR left_use <= ${bind(use?.soon ?? '0')}::numeric THEN 'soon'
                   WHEN last_day IS NULL OR (every_count IS NULL AND every_use IS NULL)
@@ -274,14 +276,16 @@ export function createDueAgainGateway(options: {
         asked.company,
         ...(asked.record ? [asked.record.id] : []),
         ...(asked.subjects ?? []),
-      ].every((id) => UUID.test(id))
+      ].every((id) => UUID.test(id)) ||
+      (asked.until !== undefined && !DAY.test(asked.until))
     )
       return { kind: 'unavailable' };
     const wanted = binding.rules.filter(
       (rule) =>
-        !asked.record ||
-        rule.entityId === asked.record.entityId ||
-        rule.about?.entityId === asked.record.entityId,
+        (!asked.record ||
+          rule.entityId === asked.record.entityId ||
+          rule.about?.entityId === asked.record.entityId) &&
+        (asked.type === undefined || rule.entityId === asked.type),
     );
     if (wanted.length === 0) return { kind: 'undeclared' };
     // Each list is asked about once, without recording a denial; what a person
@@ -339,6 +343,13 @@ export function createDueAgainGateway(options: {
         await client.query("SELECT set_config('statement_timeout',$1,true)", [
           String(REPORT_READER_POLICY.statementMs),
         ]);
+        // A whole company is joined by hashing. Its steps are worked out in
+        // the statement, so the planner has no counts for them and would
+        // otherwise compare every record with every reading, one by one.
+        if (!asked.record && !asked.subjects)
+          await client.query(
+            "SELECT set_config('enable_nestloop','off',true)",
+          );
         const today = (await companyAccountHorizon(client, asked.company))
           .businessDate;
         const values: unknown[] = [];
@@ -348,6 +359,7 @@ export function createDueAgainGateway(options: {
           )
           .join('\nUNION ALL\n');
         const show = '$' + String(FIXED + values.length + 1);
+        const until = '$' + String(FIXED + values.length + 2);
         const { rows } = await withModuleRuntimeRole(client, async () =>
           (await activeReportCompany(
             client,
@@ -361,7 +373,9 @@ export function createDueAgainGateway(options: {
                 found: Stored[] | null;
               }>(
                 `WITH what AS (SELECT $1::uuid, $2::date, $3::uuid, $4::uuid[]),
-                 every_due AS MATERIALIZED (${union}),
+                 all_due AS MATERIALIZED (${union}),
+                 every_due AS (SELECT * FROM all_due WHERE ${until}::date IS NULL
+                   OR status = 'overdue' OR due_on <= ${until}::date OR near_use),
                  shown AS (SELECT * FROM every_due WHERE status = ANY(${show}::text[])
                    ORDER BY array_position(ARRAY['overdue','soon','unknown','later'], status),
                      due_on NULLS LAST, left_use / NULLIF(every_use, 0) NULLS LAST, title, record_id
@@ -385,6 +399,7 @@ export function createDueAgainGateway(options: {
                   asked.subjects ?? null,
                   ...values,
                   asked.show ?? ['overdue', 'soon', 'later', 'unknown'],
+                  asked.until ?? null,
                 ],
               )
             : { rows: [] },

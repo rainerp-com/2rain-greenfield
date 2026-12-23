@@ -36,13 +36,15 @@ export type DueShow = keyof typeof DUE_SHOWS;
 
 export interface DueAsk {
   readonly company: string | null;
+  /** One record type; every type when absent. */
+  readonly type: string | null;
   readonly show: DueShow;
 }
 
 /** The page's own address; each value may be given once. */
 export function readDueAsk(url: URL): DueAsk | null {
   if (
-    [DUE_PARAMETER, 'company', 'show'].some(
+    [DUE_PARAMETER, 'company', 'show', 'type'].some(
       (name) => url.searchParams.getAll(name).length > 1,
     )
   )
@@ -51,6 +53,7 @@ export function readDueAsk(url: URL): DueAsk | null {
   if (!Object.hasOwn(DUE_SHOWS, show)) return null;
   return {
     company: url.searchParams.get('company')?.trim() || null,
+    type: url.searchParams.get('type')?.trim() || null,
     show: show as DueShow,
   };
 }
@@ -58,6 +61,7 @@ export function readDueAsk(url: URL): DueAsk | null {
 export function dueHref(ask: Partial<DueAsk>): string {
   const query = new URLSearchParams({ [DUE_PARAMETER]: '' });
   if (ask.company) query.set('company', ask.company);
+  if (ask.type) query.set('type', ask.type);
   if (ask.show && ask.show !== 'now') query.set('show', ask.show);
   return '/?' + query.toString();
 }
@@ -128,4 +132,16 @@ export function dueWords(row: DueRow): {
         : []),
     ],
   };
+}
+
+/** The company's day a booking ends on; an end at midnight is the day before. */
+export function bookingEndDay(end: string, zone: string | null): string | null {
+  const instant = Date.parse(end);
+  if (Number.isNaN(instant) || !zone) return null;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(instant - 1));
 }

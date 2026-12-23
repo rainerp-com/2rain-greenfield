@@ -5,11 +5,14 @@ import { resolve } from 'node:path';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  draftBookableResource,
+  draftBookingSlot,
   parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
-
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
-import { dueChain } from './due-changes.js';
+import { DUE, DUE_NS, dueChain } from './due-changes.js';
 import { rentalApplication } from './line-totals-fixture.js';
 
 type Json = Record<string, unknown>;
@@ -46,4 +49,47 @@ export function dueRelease(chain: readonly Json[] = dueChain()) {
     authored as never,
     customPermissionBindings(authored),
   );
+}
+
+export const HIRE = `${DUE_NS}:entity.custom_hire`;
+/** The same design with a Hire that books a Machine. */
+export function dueBookingChain(): Json[] {
+  const chain: Json[] = [
+    ...dueChain(),
+    {
+      kind: 'addRecordType',
+      label: 'Hire',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+  ];
+  const resource = draftBookableResource(
+    bookableResourceTargets(dueAuthored(chain) as never),
+    {
+      kind: 'declareBookableResource',
+      bookableResource: { action: 'declare', entityId: DUE.machine },
+    },
+  );
+  const owners = dueAuthored(chain) as never;
+  const slot = draftBookingSlot(
+    bookableResourceTargets(owners),
+    bookingOwnerTargets(owners),
+    {
+      kind: 'declareBookingSlot',
+      bookingSlot: {
+        action: 'declare',
+        ownerEntityId: HIRE,
+        resourceEntityId: DUE.machine,
+        role: 'machine',
+        roleLabel: 'Machine',
+        fulfilment: 'scheduled',
+      },
+    },
+    [resource],
+  );
+  chain.push({
+    kind: 'changeSet',
+    patches: [resource, slot] as unknown as Json[],
+  });
+  return chain;
 }

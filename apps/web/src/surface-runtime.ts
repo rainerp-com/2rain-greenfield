@@ -1,6 +1,8 @@
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
+import type { LiveBookings } from './booking-task.js';
 import {
+  bookingEndDay,
   DUE_SHOWS,
   dueHref,
   readDueAsk,
@@ -2269,8 +2271,14 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.records[0]!;
-          const [margin, raisedFrom] = await Promise.all([
+          const [margin, dueBooked, raisedFrom] = await Promise.all([
             besideMargin(gateways, view, compositionScope, page),
+            dueBeforeBookingsEnd(
+              gateways,
+              view,
+              compositionScope,
+              data.composition?.bookings,
+            ),
             gateways
               .raisedFrom?.(view, compositionScope, page)
               .catch(() => undefined),
@@ -2278,6 +2286,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           data = {
             ...data,
             ...margin,
+            ...(dueBooked.length && { dueBooked }),
             ...(raisedFrom?.records.length && { raisedFrom }),
           };
         }
@@ -11171,6 +11180,58 @@ export async function renderOpenAccounts(
   });
 }
 
+/** The record types something is due on, for the page's own choice. */
+const dueTypes = (view: RuntimeViewContract.RequestRuntimeView) =>
+  [
+    ...new Map(
+      dueAgainOf(view.projections.surface.payload).rules.map((rule) => [
+        rule.entityId,
+        rule.entityLabel,
+      ]),
+    ),
+  ].map(([entityId, label]) => ({ entityId, label }));
+
+/**
+ * SERVICE-DUE-1: what falls due on a booked unit before its booking ends, by
+ * unit. A note on the page of the record that books it; nothing is refused.
+ */
+async function dueBeforeBookingsEnd(
+  gateways: SurfaceRuntimeGateways,
+  view: RuntimeViewContract.RequestRuntimeView,
+  company: string,
+  bookings: LiveBookings | undefined,
+) {
+  const { dueAgain } = gateways;
+  if (
+    !dueAgain ||
+    bookings?.status !== 'ready' ||
+    !dueAgainOf(view.projections.surface.payload).rules.length
+  )
+    return [];
+  const found = await Promise.all(
+    [...bookings.slots.values()].slice(0, 12).map(async (booking) => {
+      const until = bookingEndDay(booking.agreed.end, bookings.zone);
+      if (!booking.resourceId || !until) return [];
+      const answer = await dueAgain.read(view as never, {
+        company,
+        subjects: [booking.resourceId],
+        until,
+        show: ['overdue', 'soon', 'later'],
+      });
+      return answer.kind === 'due' && answer.rows.length
+        ? [
+            {
+              until,
+              unit: bookings.titles.get(booking.bookingId) ?? null,
+              answer,
+            },
+          ]
+        : [];
+    }),
+  );
+  return found.flat();
+}
+
 /** SERVICE-DUE-1: everything that is due again in one company. */
 export async function renderDue(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -11191,6 +11252,7 @@ export async function renderDue(
       : await gateways.dueAgain.read(view as never, {
           company,
           show: DUE_SHOWS[ask.show].statuses,
+          ...(ask.type && { type: ask.type }),
         });
   return Object.freeze({
     html: shellDocument(
@@ -11198,7 +11260,7 @@ export async function renderDue(
       selection.surfaces,
       selection.navigation,
       null,
-      duePageBody({ ...ask, company }, answer, companies, {
+      duePageBody({ ...ask, company }, answer, companies, dueTypes(view), {
         surfaces: selection.surfaces,
         view,
         ...(company && { legalEntitySelection: [company] }),
