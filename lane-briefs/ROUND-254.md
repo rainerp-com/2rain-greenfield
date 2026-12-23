@@ -365,3 +365,10 @@ Every save, review, approval and platform upgrade in Customize first rebuilds AL
 4. The general rule above gets its line in `docs/architecture/posting-kernel-guarantees.md`.
 5. Claim 7 and the decision on a named approver are put right.
 Merge origin/packet/BATCH-260 again (fetch first). Last commit `fix(READ-RIGHT-1): review round 2 done`. It then joins 260.
+
+## RETURN-CREDIT-1 ROUND 4 (REVISE at ad7705d38, one condition; review: reviews/RETURN-CREDIT-1.md on origin/claude/review-RETURN-CREDIT-1). Small and quick: batch 260 waits for it
+1. `return-credit-plan.ts` ~1363: "is anything left to credit" is asked of the amount's bill, not of the goods' bill, so the page advises voiding a true price reduction. Fix as the review says: `own ? line.lineId === c.invoiceLineId : drafted.some((d) => d.lineId === line.lineId)`. Red first, by slip, read on the page: CB-1 2 for 10.00, CB-2 3 for 15.00, CN-1 10.00 on CB-1, 2 of CB-2 back; the 9.00 case beside it; one control that puts the old condition back.
+2. The merge of duplicates: a person without the invoice right reads only that something is still open on that order which they may not see, not that billed goods came back.
+3. The small sentences the review lists, only where the change is a word.
+4. The record: numbers of today (migration 0261, readers 176 to 178), the review's join notes for INVOICE-WORDS-1, FREIGHT-COST-1, SERVICE-DUE-1, READ-RIGHT-1 and STEPS-1, controls and gates filled in.
+Merge origin/packet/BATCH-260 (fetch first). Push the fix ALONE first, as soon as its test is green, as `fix(RETURN-CREDIT-1): review round 4 part 1 done`; it is read at once while your gates run. Last commit `fix(RETURN-CREDIT-1): review round 4 done`.
