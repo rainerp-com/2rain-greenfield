@@ -59,7 +59,7 @@
         {
           "file": "test/postgres/invoice-words.test.ts",
           "name": "typed words outlive a line drafted again for the same claim, and only then",
-          "expected": "Hall table"
+          "expected": "typed on 1 line were not kept"
         }
       ]
     },
@@ -76,7 +76,7 @@
         {
           "file": "test/postgres/invoice-words.test.ts",
           "name": "typed words outlive a line drafted again for the same claim, and only then",
-          "expected": "Hall chair"
+          "expected": "typed on 2 lines were not kept"
         },
         {
           "file": "test/postgres/invoice-words.test.ts",
