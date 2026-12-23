@@ -177,7 +177,12 @@ export const BookingSlotTasksPatch = z.strictObject({
   kind: z.literal('addBookingSlotTasks'),
   slotId: id,
   revision: id,
-  choices: z.union([slotTasksChoices, slotStockChoices, slotPeriodChoices, slotExchangeChoices]),
+  choices: z.union([
+    slotTasksChoices,
+    slotStockChoices,
+    slotPeriodChoices,
+    slotExchangeChoices,
+  ]),
 });
 type ResourcePatch = z.infer<typeof BookableResourcePatch>;
 type ResourceChoices = z.infer<typeof resourceChoices>;

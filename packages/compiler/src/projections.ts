@@ -1616,7 +1616,11 @@ function resolvedEffect(
   ).filter(
     (condition) => !doneByOwnStep(packageRevision, transition, condition),
   );
-  if (declared.length !== (conditions?.length ?? 0))
+  // A retired type makes no move, and its conditions are not checked either.
+  if (
+    machine.lifecycle !== 'retired' &&
+    declared.length !== (conditions?.length ?? 0)
+  )
     throw new Error(
       `a condition of ${transition.transitionId} could not be compiled`,
     );

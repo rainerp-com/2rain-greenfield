@@ -9,6 +9,7 @@ import type { MoveConditionDefinition } from '../../canonical-model/src/move-con
 import {
   lineCountsOf,
   linkedHereOf,
+  MAX_LINKED_HERE,
   type LineCount,
   type LinkedHere,
 } from '../../canonical-model/src/record-fact.js';
@@ -125,7 +126,7 @@ export function recordFactSentence(
       (state) => from?.states.find((one) => one.id === state)?.label ?? state,
     ),
   );
-  return `${moves} on ${type} ${ends} while a ${linked} record that links to it is not ${wanted}. Which ones is told only to a person who may read them. A ${type} that no ${linked} record links to ${condition.whenNone ? 'is not affected' : `${ends} too`}.${condition.otherwise === 'refuse' ? ` This is looked at when the action is made: a ${linked} record can still be added or reopened afterwards.` : ''}`;
+  return `${moves} on ${type} ${ends} while a ${linked} record that links to it is not ${wanted}. Which ones is told only to a person who may read them. A ${type} that no ${linked} record links to ${condition.whenNone ? 'is not affected' : `${ends} too`}. An archived one is not looked at.${condition.otherwise === 'refuse' ? ` With more than ${String(MAX_LINKED_HERE)} that are not archived it is refused. This is looked at when the action is made: a ${linked} record can still be added or reopened afterwards.` : ''}`;
 }
 
 /** What the assistant may choose, by listed IDs. */

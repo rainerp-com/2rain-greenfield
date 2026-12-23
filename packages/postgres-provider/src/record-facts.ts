@@ -15,6 +15,7 @@ import {
 } from '../../canonical-model/src/move-condition.js';
 import {
   clocksRead,
+  MAX_LINKED_HERE,
   partsReads,
   type FactCatalogs,
   type FactRead,
@@ -466,9 +467,6 @@ async function hangingOn<R extends QueryResultRow>(
     throw error;
   }
 }
-
-/** More records than this are not held still for one action. */
-export const MAX_LINKED_HERE = 500;
 
 /**
  * Every record that links here is in one of the wanted stages.

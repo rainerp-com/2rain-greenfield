@@ -243,7 +243,7 @@ test('the approver reads what each rule waits for, and who is told', () => {
   );
   const line = (start: RegExp) => lines.filter((one) => start.test(one));
   assert.deepEqual(line(/^Close and Return unit to service on Jobs/u), [
-    'Close and Return unit to service on Jobs is refused while a Visits record that links to it is not Finished or Cancelled. Which ones is told only to a person who may read them. A Jobs that no Visits record links to is not affected. This is looked at when the action is made: a Visits record can still be added or reopened afterwards.',
+    'Close and Return unit to service on Jobs is refused while a Visits record that links to it is not Finished or Cancelled. Which ones is told only to a person who may read them. A Jobs that no Visits record links to is not affected. An archived one is not looked at. With more than 500 that are not archived it is refused. This is looked at when the action is made: a Visits record can still be added or reopened afterwards.',
   ]);
   assert.deepEqual(line(/^Close on Purchase orders/u), [
     'Close on Purchase orders is refused while something on its Order lines is not yet counted by Goods receipts. What is left is named only to a person who may read all that decides it. For anybody else it counts as not finished, so they cannot do this. A Purchase orders without any line is refused too.',

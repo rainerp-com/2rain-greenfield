@@ -216,6 +216,9 @@ export function linkedStateSource(
   };
 }
 
+/** More live records than this are not held still for one action. */
+export const MAX_LINKED_HERE = 500;
+
 /** Another record type that links to this one and has stages. */
 export interface LinkedHere {
   readonly relationId: string;
