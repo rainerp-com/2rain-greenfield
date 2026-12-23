@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/UNIT-EXCHANGE-1` from `packet/BATCH-257` @@BASE@@. Critical: booking, stock, one migration, `0248_unit_exchange.sql`. Provisional numbers: migration 0248, operation reader 157, shards 258 and 259. No table, role, table grant, EXECUTE grant, new change kind, dependency or AI exception. One new right for each role that allows it, given by name only.
+Branch `packet/UNIT-EXCHANGE-1` from `packet/BATCH-257` `0d0a931ef` (its record is BUILT). Critical: booking, stock, one migration, `0248_unit_exchange.sql`. Provisional numbers: migration 0248, operation reader 157, shards 258 and 259. No table, role, table grant, EXECUTE grant, new change kind, dependency or AI exception. One new right for each role that allows it, given by name only.
 
 ## Start
 **Existed.** The booking engine's `swap` (0059) ends one unit's use and begins the other's at one instant inside one booking; billing reads one run of time. Hand over and Return of a unit that is stock move it in the booking's transaction (0221, 0224, `postUnitTransfer`). `addBookingSlotTasks` already changes a role after it was made (its `stock`). `byNameOnly` marks a right nobody gets by default (0216).
@@ -32,10 +32,11 @@ Billing, 30.00 a day, 14 days, week 1 billed and issued before the first of two 
 `booking-slot-exchange.ts` (the choice), `postUnitExchange` in the kernel (`#post` takes an open transaction), `booking-capability-executor.ts` (what moves), `0248` (six functions whole with their addition, named there; two reads say an exchange), `booking-task.ts` and `booking-exchanges.ts` (the pages). The second posting is a request of its own under the same correlation, as each row of a record writer is: an outbox batch names what one request created (0070).
 
 ## Controls
-@@CONTROLS@@
+Seven of its own, each run red and restored (`test/evidence/UNIT-EXCHANGE-1.expected-red.json`): `ue1-right-by-default`, `ue1-taken-said-free`, `ue1-exchange-without-stock`, `ue1-first-not-brought-back`, `ue1-first-still-shown-out`, `ue1-other-unit-not-reviewed`, `ue1-unit-named-without-right`.
+Older controls whose production text moved to 0248 or to a new line were re-pointed; none was weakened.
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
-@@GATES@@
+The final run on the merged tree is in progress; the counts are written when it ends.
 
 ## Not verified
 Full CI and hosted times. A real model call. An exchange on a cancelled record is refused by the code that refuses a Hold there; no test of its own, since such a record keeps no open booking.
