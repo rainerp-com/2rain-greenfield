@@ -256,7 +256,7 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'HOLD-WRITERS-1 re-declares the customer decision definer (0127): the same single move of a customer-designated edge, named the same way, plus one refusal while a slip waits on the record.',
     },
-    'db/migrations/0261_record_holds.sql': {
+    'db/migrations/0262_record_holds.sql': {
       updates: 1,
       names: true,
       reason:
@@ -435,7 +435,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     'db/migrations/0127_customer_link_decisions.sql',
     'db/migrations/0154_ledger_scheduled_reversals.sql',
     'db/migrations/0203_customer_decision_stock_moves.sql',
-    'db/migrations/0261_record_holds.sql',
+    'db/migrations/0262_record_holds.sql',
   ]);
   assert.deepEqual(
     found,
@@ -693,7 +693,7 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Customer decision: postingRule.customerDecision and the compiler sentence.',
     'db/migrations/0203_customer_decision_stock_moves.sql':
       'Customer decision: postingRule.customerDecision and the compiler sentence.',
-    'db/migrations/0261_record_holds.sql':
+    'db/migrations/0262_record_holds.sql':
       'Customer decision: postingRule.customerDecision and the compiler sentence.',
   });
 

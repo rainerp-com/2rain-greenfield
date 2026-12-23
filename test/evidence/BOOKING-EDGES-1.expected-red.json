@@ -578,7 +578,7 @@
     },
     {
       "name": "be-hold-outside-the-move",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "A hold is written inside the governed write of the move it is about, so what rolls the move back rolls it back: without the check a hold could be written on its own.",
       "original": "    OR coalesce(current_setting('north_star.creation_action', true), '') IN ('', 'sealed')\n",
       "replacement": "",
@@ -704,7 +704,7 @@
     },
     {
       "name": "be-stale-after-rollback",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "A hire that ended while a rolled back design was live has nothing when the design comes back.",
       "original": "o.record_type = h.holder_entity AND o.writer_xid > h.seen_xid)",
       "replacement": "o.record_type = h.holder_entity AND o.writer_xid > h.seen_xid AND false)",
@@ -722,7 +722,7 @@
     },
     {
       "name": "be-freed-meanwhile-still-held",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "A unit that stood free since is nobody’s: an old hold does not come back to life.",
       "original": "        AND o.to_state <> ALL (stopped));",
       "replacement": "        AND o.to_state <> ALL (stopped) AND false);",
@@ -758,7 +758,7 @@
     },
     {
       "name": "be-exchange-says-any-unit",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "The hold writer takes a unit from its caller only as the last exchange of that booking says it: without the check any unit could be written as held.",
       "original": "            AND (now.entity_id, now.record_id) = (relation->>'targetEntityId', other_unit)\n",
       "replacement": "",
@@ -776,7 +776,7 @@
     },
     {
       "name": "be-any-record-is-opened",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "Only a record that a move of this very transaction opened about the same unit gets its hold: without the check any record could be given a unit.",
       "original": "        THEN RAISE EXCEPTION 'recordHold.notOpened'; END IF; END IF;",
       "replacement": "        THEN NULL; END IF; END IF;",
@@ -794,7 +794,7 @@
     },
     {
       "name": "be-customer-answer-not-told",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "The customer's answer tells what the record has: without the line a unit in repair is nobody's after its customer answered, and a press by hand makes it bookable.",
       "original": "  PERFORM north_star_internal.record_hold_answered(t,e,platform.document_app(t,e,g.release_id),storage,g.entity_id,g.record_id,operation);\n",
       "replacement": "",
@@ -812,7 +812,7 @@
     },
     {
       "name": "be-customer-cancel-keeps",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "An answer that cancels the record lets go of what it has.",
       "original": "holder_type, holder, operation, ends);",
       "replacement": "holder_type, holder, operation, false);",
@@ -830,7 +830,7 @@
     },
     {
       "name": "be-mover-does-not-tell",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "A door that moves a record without telling what it has does not pass the census of record movers.",
       "original": "  PERFORM north_star_internal.record_hold_answered(t,e,platform.document_app(t,e,g.release_id),storage,g.entity_id,g.record_id,operation);\n",
       "replacement": "",
@@ -1028,7 +1028,7 @@
     },
     {
       "name": "be-merge-takes-a-held-unit",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "A unit another record has, or a record that has a unit, is not merged away.",
       "original": "    THEN RAISE EXCEPTION 'merge.held'; END IF;",
       "replacement": "    AND false THEN RAISE EXCEPTION 'merge.held'; END IF;",
@@ -1046,7 +1046,7 @@
     },
     {
       "name": "be-merge-forgets-a-finished-holder",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "Among the finished records that name the duplicate, one that still has a unit stops the merge, and is named with the reason.",
       "original": "(SELECT array_agg(n.r) FROM n)) h ON (h.entity_id,h.record_id)=(n.e,n.r)\n",
       "replacement": "(SELECT array_agg(n.r) FROM n)) h ON false\n",
@@ -1082,7 +1082,7 @@
     },
     {
       "name": "be-hold-begins-with-the-link",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "The database writes the hold of the same unit the step moved: were it to begin with the link again, the unit that came back could be booked without its check.",
       "original": "      AND y #>> '{fromState,targetId}' <> ALL (",
       "replacement": "      AND '' <> ALL (",
@@ -1100,7 +1100,7 @@
     },
     {
       "name": "be-return-lets-go",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "The hold of an exchange ends by the record’s own step, its cancel or archive, or the next exchange, never by the Return of its booking.",
       "original": "        AND (d.entity_id, d.record_id) = (h.held_entity, h.held_id)))\n",
       "replacement": "        AND f.state IN ('hold', 'confirmed', 'inUse') AND (d.entity_id, d.record_id) = (h.held_entity, h.held_id)))\n",
@@ -1118,7 +1118,7 @@
     },
     {
       "name": "be-over-booking-names-the-unit",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "What a record has comes before what a booking that is over had: a hire started again with the unit it signed for goes on with that one.",
       "original": "    IF north_star_internal.record_hold_counts(h, storage, stopped) THEN\n      unit :=",
       "replacement": "    IF h.source = 'exchange' AND north_star_internal.record_hold_counts(h, storage, stopped) THEN\n      unit :=",
@@ -1154,7 +1154,7 @@
     },
     {
       "name": "be-exchange-forgets-the-action",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "claim": "An exchange hands on the action by which the record has the unit. Without it the stage asked again inside the exchange is another one than the person read, so a unit that broke down could not be exchanged at all: it is refused as changed.",
       "original": "      IF h.held_id = event.returned THEN taken := h.taken_by; END IF; END IF;",
       "replacement": "      taken := move; END IF;",

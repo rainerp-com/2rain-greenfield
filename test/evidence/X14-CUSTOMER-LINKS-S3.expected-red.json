@@ -5,7 +5,7 @@
     {
       "name": "x14-decide-choice-binding",
       "claim": "A challenge proves one outcome: a decline proof cannot approve, so Approved stays unreachable from it.",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "original": "      AND c.answer=choice",
       "replacement": "      AND true",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "x14-decide-stale-price",
       "claim": "The decision rechecks the issued terms under the record lock: a CAD 540 revision, a changed currency or a line change that commits first leaves no move or receipt for the issued version.",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "original": "OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true) IS DISTINCT FROM true",
       "replacement": "OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,false) IS DISTINCT FROM true",
       "test": {
@@ -51,7 +51,7 @@
     {
       "name": "x14-decide-reviewed-digest",
       "claim": "A decision proof binds the digest of the PDF the contact reviewed.",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "original": "IF link IS NULL OR reviewed IS DISTINCT FROM g.digest OR edge.to_state IS NULL",
       "replacement": "IF link IS NULL OR edge.to_state IS NULL",
       "test": {
@@ -69,7 +69,7 @@
     {
       "name": "x14-decide-live-grant",
       "claim": "Every grant term (revocation, issue authority, recipient, issuer account, release fence) is re-read under the held record locks.",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "original": "  g:=platform.contact_live_grant(s.grant_id,epoch); -- every term again, under the held locks",
       "replacement": "  PERFORM platform.contact_recipient(g.tenant_id,g.environment_id,g.company_id,g.definition_id,g.record_id,g.issuer_id); -- every term again, under the held locks",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "x14-decide-replay-authority",
       "claim": "A stored receipt is returned only to a live grant and session at the current fence.",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "original": "    g:=platform.contact_live_grant(s.grant_id,epoch);\n",
       "replacement": "    g:=(SELECT x FROM platform.contact_grants x WHERE x.grant_id=s.grant_id);\n",
       "test": {
@@ -130,7 +130,7 @@
     {
       "name": "x14-decide-key-conflict",
       "claim": "A different answer on a used retry key returns nothing.",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "original": "OR d.grant_id<>s.grant_id OR d.request_digest<>request THEN RETURN; END IF;",
       "replacement": "OR d.grant_id<>s.grant_id THEN RETURN; END IF;",
       "test": {
@@ -256,7 +256,7 @@
     {
       "name": "x14-decide-transition-occurrence",
       "claim": "The customer move records its transition occurrence in its company, as the shared move writer does.",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "original": "  PERFORM north_star_internal.record_transitions(",
       "replacement": "  PERFORM 1 WHERE false AND 0 < north_star_internal.record_transitions(",
       "test": {

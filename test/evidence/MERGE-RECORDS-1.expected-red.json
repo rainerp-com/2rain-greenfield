@@ -413,7 +413,7 @@
     {
       "name": "merge-unit-still-out",
       "claim": "A finished record that names the duplicate and still has a unit out, or a booking, blocks, with a price rule or without one. The mutant never asks the booking engine.",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "original": "      SELECT n.e,n.r,CASE WHEN live.state='inUse' THEN 1 ELSE 2 END AS rank FROM n JOIN live USING (e,r)\n",
       "replacement": "      SELECT n.e,n.r,CASE WHEN live.state='inUse' THEN 1 ELSE 2 END AS rank FROM n JOIN live USING (e,r) WHERE false\n",
       "test": {
@@ -455,7 +455,7 @@
     {
       "name": "merge-customer-link-open",
       "claim": "A customer link that still opens a finished record keeps that record's customer. The mutant does not look for links.",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "original": "          AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()\n",
       "replacement": "          AND g.revoked_at IS NULL AND g.expires_at<g.issued_at\n",
       "test": {
@@ -638,7 +638,7 @@
     {
       "name": "merge-credit-still-expected",
       "claim": "A supplier and a part stay while the supplier still has to credit goods that went back. The mutant takes every such return for credited.",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "original": "          AND d.quantity>coalesce((SELECT sum(u.quantity)",
       "replacement": "          AND 0>coalesce((SELECT sum(u.quantity)",
       "test": {
@@ -677,7 +677,7 @@
     {
       "name": "merge-clocked-time-lost",
       "claim": "Clocked time that a button can still bill keeps the customer. The mutant asks for none.",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "original": "        WHERE n.t IS NOT NULL AND EXISTS (SELECT FROM platform.time_entry_heads h",
       "replacement": "        WHERE false AND EXISTS (SELECT FROM platform.time_entry_heads h",
       "test": {
@@ -745,7 +745,7 @@
     {
       "name": "merge-asset-in-the-books",
       "claim": "A record that is a fixed asset still in the books is not merged away. The mutant asks for disposed ones.",
-      "file": "db/migrations/0261_record_holds.sql",
+      "file": "db/migrations/0262_record_holds.sql",
       "original": "AND f.disposed_on IS NULL)\n",
       "replacement": "AND f.disposed_on IS NOT NULL)\n",
       "test": {
