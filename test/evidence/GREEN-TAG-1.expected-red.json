@@ -258,8 +258,8 @@
       "name": "gt-refused-check-keeps-the-stock",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
       "claim": "A return whose check is refused takes its stock movement back with it: posted on a connection of its own, the unit would be on hand again although nothing was recorded.",
-      "original": "    const client = await writerConnection(this.pool, context);\n",
-      "replacement": "    const client = await this.pool.connect();\n",
+      "original": "      joined?.client ?? (await writerConnection(this.pool, context));\n",
+      "replacement": "      joined?.client ?? (await this.pool.connect());\n",
       "test": {
         "files": ["test/postgres/returned-unit-stock.test.ts"],
         "namePattern": "a return whose check is refused leaves the unit out, in the booking and in stock"

@@ -217,6 +217,7 @@ test('a chain over three types with one link of many is refused by the same walk
   assert.equal(
     three(linked('paidBy', 'Paid'), linked('for', 'Closed')),
     '“Finish” on Visit waits until the linked Bill is Paid. “Pay” on Bill waits until the linked Job is Closed. “Close” on Job waits until every Visit record that links to it is Finished. None of them could ever be done. Let one of these rules only warn, or take one of them off.',
+    'three records that wait for each other were accepted',
   );
   // The same ring closed by a step.
   assert.match(

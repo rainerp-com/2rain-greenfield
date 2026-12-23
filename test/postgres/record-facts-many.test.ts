@@ -34,12 +34,7 @@ const timed = async <T>(run: () => Promise<T>) => {
   return { answer, ms: Math.round(performance.now() - started) };
 };
 /** FIXTURE: one stored record copied `many` times, without its writer. */
-async function copies(
-  admin: pg.Client,
-  recordId: string,
-  many: number,
-  changed = "'{}'::jsonb",
-) {
+async function copies(admin: pg.Client, recordId: string, many: number) {
   const { rows } = await admin.query<{ name: string; columns: string }>(
     `SELECT table_name AS name, string_agg('"' || column_name || '"', ', ') AS columns
        FROM information_schema.columns
@@ -55,15 +50,16 @@ async function copies(
     if (!found.rowCount) continue;
     await admin.query('BEGIN');
     await admin.query('SET LOCAL session_replication_role = replica');
-    await admin.query(
+    const made = await admin.query<{ id: string }>(
       `INSERT INTO ${table} (${columns}) SELECT ${columns} FROM (
-         SELECT (jsonb_populate_record(v, jsonb_build_object('record_id', gen_random_uuid()) || ${changed})).*
-           FROM ${table} v, generate_series(1, $2::int) n WHERE v.record_id = $1) copy`,
+         SELECT (jsonb_populate_record(v, jsonb_build_object('record_id', gen_random_uuid()))).*
+           FROM ${table} v, generate_series(1, $2::int) n WHERE v.record_id = $1) copy
+       RETURNING record_id AS id`,
       [recordId, many],
     );
     await admin.query('COMMIT');
     await admin.query(`ANALYZE ${table}`);
-    return table;
+    return { table, ids: made.rows.map((row) => row.id) };
   }
   throw new Error('the record is stored nowhere');
 }
@@ -82,7 +78,7 @@ test('more than 500 linked records are refused in words; an open one among 50,00
   const admin = new pg.Client({ connectionString: w.world.databaseUrl });
   await admin.connect();
   try {
-    const table = await copies(admin, done, 49_998);
+    const { table, ids } = await copies(admin, done, 49_998);
     const named =
       'Close is not possible now. Visits Visit late is Planned. Every Visits record that links to Job M1 must be Finished or Cancelled. Nothing was changed.';
     const other = new pg.Client({ connectionString: w.world.databaseUrl });
@@ -121,17 +117,9 @@ test('more than 500 linked records are refused in words; an open one among 50,00
     // FIXTURE: all but 500 are archived; those are not asked about.
     await admin.query('BEGIN');
     await admin.query('SET LOCAL session_replication_role = replica');
-    const { rows } = await admin.query<{ column: string }>(
-      `SELECT column_name AS column FROM information_schema.columns
-        WHERE table_schema = 'north_star_module' AND column_name = 'archived_at'
-          AND table_name = $1`,
-      [table.split('"')[1]],
-    );
-    assert.equal(rows.length, 1);
     await admin.query(
-      `UPDATE ${table} SET archived_at = now() WHERE record_id IN
-         (SELECT record_id FROM ${table} WHERE record_id <> ALL($1::uuid[]) ORDER BY record_id LIMIT 49500)`,
-      [[done, late]],
+      `UPDATE ${table} SET archived_at = now() WHERE record_id = ANY($1::uuid[])`,
+      [ids.slice(498)],
     );
     await admin.query('COMMIT');
     const last = await timed(close);
@@ -197,7 +185,7 @@ test('what is left on 200 lines is asked once, and an earlier release still says
       );
     await admin.query(
       `INSERT INTO platform.release_activation_swap_receipts
-       SELECT (jsonb_populate_record(v, jsonb_build_object('activated_release_id', older.id, 'swap_receipt_id', gen_random_uuid(),
+       SELECT (jsonb_populate_record(NULL::platform.release_activation_swap_receipts, to_jsonb(v) || jsonb_build_object('activated_release_id', older.id, 'swap_receipt_id', gen_random_uuid(),
            'activation_attempt_id', gen_random_uuid(), 'approval_id', gen_random_uuid(), 'history_id', gen_random_uuid(),
            'outbox_id', gen_random_uuid(), 'fence', v.fence + 1000 + older.n))).*
          FROM (SELECT * FROM platform.release_activation_swap_receipts ORDER BY fence DESC LIMIT 1) v,

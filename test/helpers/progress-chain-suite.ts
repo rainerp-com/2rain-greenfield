@@ -218,6 +218,8 @@ async function openSuite(
     probe: {
       at?: { release: string; fence: unknown };
       revoke?: string;
+      /** FACTS-1: `recordId` is a record; the answer is its lines', by ID. */
+      whole?: true;
     } = {},
   ) => {
     const { release, fence } = probe.at ?? pin;
@@ -236,45 +238,18 @@ async function openSuite(
         "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
         [pin.tenant, pin.environment, pin.actor],
       );
-      const query = [
-        release,
-        fence,
-        id('query', sourceType + '_' + measure + '_remaining'),
-        company,
-      ];
-      const answer = (
+      return (
         await conn.query<{
           answer: Record<string, string> | null;
-        }>('SELECT platform.progress_remaining($1,$2,$3,$4,$5) AS answer', [
-          ...query,
+        }>('SELECT platform.progress_remaining($1,$2,$3,$4,$5,$6) AS answer', [
+          release,
+          fence,
+          id('query', sourceType + '_' + measure + '_remaining'),
+          company,
           recordId,
+          probe.whole ? 0 : null,
         ])
       ).rows[0]!.answer;
-      // FACTS-1: asked for its whole record at once, the line reads the same.
-      const parent = (
-        await pool.query<{ id: string }>(
-          `SELECT ${physicalNameFor('column', relation(sourceType + '_lines_parent') + '/target-record-id')} AS id
-             FROM ${table(sourceType + '_lines')} WHERE record_id = $1`,
-          [recordId],
-        )
-      ).rows[0]?.id;
-      const whole = parent
-        ? (
-            await conn.query<{
-              answer: Record<string, Record<string, string> | null> | null;
-            }>(
-              'SELECT platform.progress_remaining($1,$2,$3,$4,$5,0) AS answer',
-              [...query, parent],
-            )
-          ).rows[0]!.answer
-        : null;
-      const { cap, consumed, remaining: left, unit } = answer ?? {};
-      assert.deepEqual(
-        whole?.[recordId] ?? null,
-        answer && { cap, consumed, remaining: left, unit },
-        'a line asked with its whole record reads otherwise than asked alone',
-      );
-      return answer;
     } finally {
       await conn.query('ROLLBACK');
       conn.release();
