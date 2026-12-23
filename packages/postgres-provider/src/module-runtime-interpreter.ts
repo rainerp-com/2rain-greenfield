@@ -6886,6 +6886,7 @@ async function rederiveLine(
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
   await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
   await settleReturnedLine(client, storage, line, request, input);
+  await settleHeldLine(client, storage, line, request, input);
   return onHeader
     ? prepared.changes.map((change) =>
         Object.freeze({
@@ -9028,8 +9029,7 @@ async function projectProgressSourceEdit(
 }
 
 /** RETURN-PART-2: a changed order line gives up what its returns had closed
- * beyond what it still orders; the stored line decides, after the write.
- * PART-FOR-JOB-1: so it does with what arrived and is held for it. */
+ * beyond what it still orders; the stored line decides, after the write. */
 async function settleReturnedLine(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -9038,22 +9038,11 @@ async function settleReturnedLine(
   input: MutationInput,
 ): Promise<void> {
   const catalog = request.view.projections.operation.payload;
-  const arrivals = holdsArrivalsFor(catalog, entity.entityId);
-  if (!arrivals && !closesLinesOf(catalog, entity.entityId)) return;
+  if (!closesLinesOf(catalog, entity.entityId)) return;
   const company =
     input.editCompany ??
     writerCompany(entity, input) ??
     (await readRecordCompany(client, entity, input.recordId));
-  if (arrivals)
-    await settleArrivedHolds(
-      client,
-      storage,
-      catalog,
-      entity.entityId,
-      input.recordId,
-      request.context,
-      company,
-    );
   await settleEditedLine(
     client,
     storage,
@@ -9061,6 +9050,30 @@ async function settleReturnedLine(
     entity.entityId,
     input.recordId,
     company,
+  );
+}
+
+/** PART-FOR-JOB-1: a line that was changed or removed lets go what arrived for
+ * it beyond what it still needs, as the stored line says after the write. */
+async function settleHeldLine(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+): Promise<void> {
+  const lines = request.view.projections.operation.payload;
+  if (!holdsArrivalsFor(lines, entity.entityId)) return;
+  await settleArrivedHolds(
+    client,
+    storage,
+    lines,
+    entity.entityId,
+    input.recordId,
+    request.context,
+    input.editCompany ??
+      writerCompany(entity, input) ??
+      (await readRecordCompany(client, entity, input.recordId)),
   );
 }
 
@@ -9192,15 +9205,11 @@ async function executeMutationOnClient(
   if (
     definition.effect.kind === 'updateRecordEffect' ||
     definition.effect.kind === 'transitionStateEffect' ||
-    definition.effect.kind === 'setRelationEffect' ||
-    // PART-FOR-JOB-1: a removed line lets go what arrived for it.
-    (definition.effect.kind === 'archiveRecordEffect' &&
-      holdsArrivalsFor(
-        request.view.projections.operation.payload,
-        entity.entityId,
-      ))
+    definition.effect.kind === 'setRelationEffect'
   )
     await settleReturnedLine(client, storage, entity, request, input);
+  if (definition.effect.kind !== 'createRecordEffect')
+    await settleHeldLine(client, storage, entity, request, input);
   const record = await loadRawRecord(
     client,
     entity,
