@@ -32,7 +32,7 @@ export const CONTRACT = Object.freeze({
 });
 const field = (name: string) => id(`field.${CONTRACT.local}_${name}`);
 
-/** What P1 (DOC-GRANTS-1) is to give the owner's seat for this design. */
+/** What the owner's seat holds once this design is live (DOC-GRANTS-1). */
 export const CONTRACT_PERMISSIONS: readonly (readonly [string, string])[] = [
   ...['view', 'download', 'upload'].map(
     (action) =>

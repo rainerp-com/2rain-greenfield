@@ -55,8 +55,15 @@ export function stockAccountingProblem(
   const binding = StockAccountingBinding.safeParse(op.stockBinding);
   if (!binding.success) return 'stockAccountingBinding';
   const b = binding.data;
-  const route = routes[b.effect];
   const ns = op.operationId.split(':')[0];
+  // SUPPLIER-CREDIT-1: goods sent back are booked on the receipt's route, by
+  // an operation and a capability of their own.
+  const sendsBack =
+    b.effect === 'receipt' &&
+    op.operationId === ns + ':operation.' + routes.receipt.sendBack.operation;
+  const route = sendsBack
+    ? { ...routes.receipt, ...routes.receipt.sendBack }
+    : routes[b.effect];
   const effect = op.effect as {
     kind?: string;
     capability?: { targetId?: string };

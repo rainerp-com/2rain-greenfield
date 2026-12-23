@@ -1,0 +1,40 @@
+// postgres-suite: postgres-202 (estimate 110 s)
+/**
+ * SUPPLIER-CREDIT-1: on the shipped starter the owner clicks "Goods can go back to
+ * the supplier" on Customize, reads what it does and who will hold the new
+ * right, and saves it.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { COMPILE_WAIT } from '../helpers/owner-clicks.js';
+import { openBuilder } from '../helpers/owner-clicks-designs.js';
+import { clickFirstLocation } from '../helpers/owner-clicks-journey.js';
+import { withCreditShop } from '../helpers/supplier-credit-clicks.js';
+import { NAMES } from '../helpers/supplier-credit-design.js';
+
+test('an owner lets goods go back to the supplier, by clicking on Customize', async (t) => {
+  await withCreditShop(
+    t,
+    async ({ o }) => {
+      await clickFirstLocation(o);
+      await openBuilder(o);
+      await o.reveal('Add to Goods receipts');
+      const form = () => o.form('Preview goods back');
+      await o.fill('Record of goods sent back', NAMES.sent, form());
+      await o.fill('Record of goods taken in again', NAMES.again, form());
+      await o.press('Preview goods back');
+      const shown = await o.text();
+      for (const sentence of [
+        /Confirming it takes the goods out of stock at the cost they were received at\./u,
+        /Goods the supplier has not billed: the bill to come covers only what stays\. Goods the supplier has billed wait as Returned, credit expected until the supplier’s credit is entered/u,
+        /The rights to confirm Send goods back and Take goods in again are given by name only\. The owner holds them\. A role that holds every permission does not get them until you give them to it by name\./u,
+        /an administrator must enable both actions once on the company page/u,
+      ])
+        assert.match(shown, sentence);
+      await o.press('Save draft', COMPILE_WAIT);
+      assert.match(await o.text(), /Draft saved for review/u);
+    },
+    'starter',
+  );
+});

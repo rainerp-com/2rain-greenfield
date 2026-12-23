@@ -203,7 +203,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // OWNER-PURCHASE-2 adds one: Preview credit note.
     // APPROVAL-FORM-1, -2: + preview, draft and review of a move's approval.
     // SHARED-NAMES-1: Search on the names page of a shared record type.
-    '<button type="submit">': 31,
+    // SUPPLIER-CREDIT-1: + Preview goods back, on Add to a record type.
+    '<button type="submit">': 32,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
@@ -247,7 +248,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
     // RENTAL-FORMS-1: one price review per price rule of the record.
     // MARK-SENT-1 adds two: Mark as sent, and Review not sent after all.
-    '<button type="submit">': 5,
+    // BILL-AT-CAP-1: the press of Ready to bill and, on a held record, Bill
+    // this again; neither is a step of a declared Task, so no tour names it.
+    '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
+    '<button type="submit">': 6,
     '<button name="cardRecover" value="\' + escapeHtml(r.inbox) + \'">': 1,
     '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
     anchored: 1,
@@ -358,6 +362,8 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
       'Preview booking record',
       'Preview price rule',
       'Preview additions',
+      // SUPPLIER-CREDIT-1: goods of an arrival can go back to the supplier.
+      'Preview goods back',
       'Save draft',
       'Send for review',
     ],

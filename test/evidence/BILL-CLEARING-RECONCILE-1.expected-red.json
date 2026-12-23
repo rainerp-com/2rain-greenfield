@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "reconcile-company-scope",
-      "file": "db/migrations/0180_bill_clearing_reconciliation.sql",
+      "file": "db/migrations/0248_supplier_return_books.sql",
       "claim": "Read only the named company's designated accounts.",
       "original": "designated AS (\n    SELECT b.clearing_account AS account_id FROM platform.stock_accounting_companies b,scope\n      WHERE (b.tenant_id,b.environment_id,b.company_id)=(scope.t,scope.e,scope.c)",
       "replacement": "designated AS (\n    SELECT b.clearing_account AS account_id FROM platform.stock_accounting_companies b,scope\n      WHERE (b.tenant_id,b.environment_id)=(scope.t,scope.e)",
@@ -58,7 +58,7 @@
     },
     {
       "name": "reconcile-missing-receipt",
-      "file": "db/migrations/0180_bill_clearing_reconciliation.sql",
+      "file": "db/migrations/0248_supplier_return_books.sql",
       "claim": "Report an entitlement whose journal credit is missing.",
       "original": "FROM rights r WHERE NOT EXISTS (SELECT FROM links k",
       "replacement": "FROM rights r WHERE false AND NOT EXISTS (SELECT FROM links k",
@@ -76,7 +76,7 @@
     },
     {
       "name": "reconcile-unposted-settlement",
-      "file": "db/migrations/0180_bill_clearing_reconciliation.sql",
+      "file": "db/migrations/0248_supplier_return_books.sql",
       "claim": "Report every settlement without a posted bill journal.",
       "original": "FROM settled s WHERE s.bill_entry IS NULL OR NOT EXISTS",
       "replacement": "FROM settled s WHERE s.bill_entry IS NOT NULL AND NOT EXISTS",
@@ -94,10 +94,10 @@
     },
     {
       "name": "reconcile-settlement-relief",
-      "file": "db/migrations/0180_bill_clearing_reconciliation.sql",
+      "file": "db/migrations/0248_supplier_return_books.sql",
       "claim": "Count net settlements against the expected credit.",
-      "original": "(ledger-(entitlement-booked-settled))::bigint",
-      "replacement": "(ledger-(entitlement-booked))::bigint",
+      "original": "(ledger-(entitlement-booked-settled-waiting))::bigint",
+      "replacement": "(ledger-(entitlement-booked-waiting))::bigint",
       "test": {
         "files": ["test/postgres/bill-clearing-reconciliation.test.ts"],
         "namePattern": "every receipt clearing account reconciles against its journal lines"
@@ -112,7 +112,7 @@
     },
     {
       "name": "reconcile-held-retirement",
-      "file": "db/migrations/0180_bill_clearing_reconciliation.sql",
+      "file": "db/migrations/0248_supplier_return_books.sql",
       "claim": "Keep a held mirror out of the booked retirements.",
       "original": "IS NULL) AS held",
       "replacement": "IS NULL AND false) AS held",
@@ -130,7 +130,7 @@
     },
     {
       "name": "reconcile-unexplained-line",
-      "file": "db/migrations/0180_bill_clearing_reconciliation.sql",
+      "file": "db/migrations/0248_supplier_return_books.sql",
       "claim": "Report a clearing line no link explains.",
       "original": "FROM links k WHERE cardinality(k.links)<>1",
       "replacement": "FROM links k WHERE cardinality(k.links)>1",

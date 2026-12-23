@@ -1435,6 +1435,24 @@
     },
     {
       "schema": "platform",
+      "table": "stock_return_credits_due",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "supplier_credit_claims",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "stock_return_credit_uses",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "stock_books_claims",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

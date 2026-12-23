@@ -26,6 +26,7 @@ import {
   type AddedCost,
   freezeReceiptCosts,
   freezeStockCosts,
+  stockLeft,
   costDigest,
   type FrozenCost,
 } from './document-stock-cost.js';
@@ -38,6 +39,7 @@ import {
   type DocumentStockBinding,
   type DocumentStockLine,
 } from './document-stock.js';
+import type { BackPosition } from './document-stock-back-cost.js';
 
 type Row = { id: string; revision: string } & Record<string, string | null>;
 type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
@@ -78,6 +80,7 @@ export async function readStockCosts(
   proposed: CostMovement[],
   releaseId: string,
   lines: readonly DocumentStockLine[],
+  positions?: ReadonlyMap<string, BackPosition>,
 ) {
   const ns = b.header.entityId.split(':')[0] + ':';
   const parts = Object.entries(inputs.sources).map(([name, source]) => {
@@ -295,11 +298,13 @@ export async function readStockCosts(
           ]),
         ),
       )
-    : freezeStockCosts(inputsForBook, proposed);
+    : freezeStockCosts(inputsForBook, proposed, positions);
   // Preserve the original approval bytes outside enrolled books.
   const { stockJournal, ...valuation } = snapshot;
   return {
     stockJournal: stockJournal === true,
+    // SUPPLIER-CREDIT-1: what stays, shown before a return is confirmed.
+    left: positions ? stockLeft(inputsForBook, proposed, costs) : [],
     digest: costDigest(stockJournal ? snapshot : valuation, costs),
     figuresDigest: createHash('sha256')
       .update(canonicalize(costs))

@@ -741,6 +741,9 @@ const authoredRelationDefinition = normalizedRelationDefinition.extend({
 });
 
 const stateDefinition = z.strictObject({
+  // BOOKED-STAGES-1: the owner says a record is not edited in this state.
+  // Absent stays absent, so every existing state keeps its bytes.
+  editing: z.literal('locked').optional(),
   kind: z.literal('stateDefinition'),
   label: LabelSchema,
   orderKey: boundedOrderKey,
@@ -3715,6 +3718,26 @@ export const DocumentsProjectionSchema = z
       })
       .optional(),
     categories: z.array(DocumentCategoryDefinitionSchema).max(128),
+    // BOOKED-STAGES-1: a document to sign that is made only in the stages the
+    // waiting action leaves, because the owner locked them. Absent otherwise.
+    signingStages: z
+      .array(
+        z.strictObject({
+          templateId: CanonicalIdSchema,
+          stateFieldId: CanonicalIdSchema,
+          states: z
+            .array(
+              z.strictObject({
+                stateId: CanonicalIdSchema,
+                label: LabelSchema,
+              }),
+            )
+            .min(1),
+        }),
+      )
+      .min(1)
+      .max(128)
+      .optional(),
     bindings: z
       .array(
         z.strictObject({

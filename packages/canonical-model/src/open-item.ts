@@ -23,6 +23,11 @@ import type {
   OpenItemApplicationDeclaration,
   OpenItemDeclaration,
 } from './open-item-schema.js';
+import {
+  bindReturnedGoods,
+  PRICE_DIFFERENCE_ROLE,
+  returnedGoodsBinding,
+} from './open-item-returned-goods.js';
 
 /**
  * OPEN-ITEM-1: the order-free open-item core (design note v2 and its binding
@@ -430,6 +435,7 @@ const itemBinding = z.strictObject({
       uses: z.array(creditUseBinding).max(128),
     })
     .optional(),
+  returned: returnedGoodsBinding(id).optional(),
   posting: z
     .strictObject({
       id,
@@ -969,7 +975,12 @@ export function bindOpenItems(
     if (
       new Set(role.allowedRoleIds).size !== role.allowedRoleIds.length ||
       !role.allowedRoleIds.includes(role.defaultRoleId) ||
-      role.allowedRoleIds.some((id) => !counterRoles.has(id))
+      role.allowedRoleIds.some(
+        (id) =>
+          !counterRoles.has(id) &&
+          // SUPPLIER-CREDIT-1: only a credit for goods sent back.
+          !(id === PRICE_DIFFERENCE_ROLE && item.returned),
+      )
     )
       return reject(
         'Counter roles must be distinct known non-control, non-tax roles and include the default.',
@@ -1694,6 +1705,26 @@ export function bindOpenItems(
         uses,
       },
     };
+    bound.set(item.entityId, binding);
+    operationBindings.set(item.issue.operationId, {
+      bindingVersion: 'openItem.issue/v2',
+      item: binding,
+    });
+  }
+
+  // SUPPLIER-CREDIT-1: bound once every item type is: a credit for goods sent
+  // back reads the bill types of the same suppliers.
+  for (const item of items) {
+    if (!item.returned) continue;
+    const goods = bindReturnedGoods(
+      v6,
+      item,
+      bound,
+      postingFloor >= MAPPED_POSTING_OPERATION_READER,
+    );
+    if (typeof goods === 'string')
+      return refuse('$.openItems.returned', item.entityId, goods);
+    const binding = { ...bound.get(item.entityId)!, returned: goods };
     bound.set(item.entityId, binding);
     operationBindings.set(item.issue.operationId, {
       bindingVersion: 'openItem.issue/v2',

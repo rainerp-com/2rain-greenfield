@@ -45,6 +45,30 @@ export function pricingWindows(
   }
   return result;
 }
+/** The continuous window (`serviceTerm`): one window from the calendar's own
+ * start, the first charged moment, through the time now rated. */
+export function continuousWindow(
+  calendar: BillingCalendar,
+  through: number,
+  serviceEnd: number | null,
+): ReturnType<typeof pricingWindows> {
+  const start = calendar.start;
+  if (start >= through) return [];
+  let next = 1;
+  while (calendar.day(next) < through) next++;
+  return [
+    {
+      day: 0,
+      next,
+      start,
+      fullStart: start,
+      end: through,
+      fullEnd: through,
+      closed: through === serviceEnd,
+      monthDays: calendar.monthLength(0),
+    },
+  ];
+}
 export function occurrences(
   calendar: BillingCalendar,
   schedule: BillingSchedule,

@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { HELD_MONEY_ROLE } from '@north-star/canonical-model';
+import {
+  HELD_MONEY_ROLE,
+  PRICE_DIFFERENCE_ROLE,
+} from '@north-star/canonical-model';
 import { isTenantId, localOf } from './apply/shared.js';
 
 const role = <T extends string>(name: T) =>
@@ -21,7 +24,15 @@ const receipt = [role('cash'), role('undeposited_funds')] as const;
 const payment = [role('cash')] as const;
 // DEPOSIT-HOLD-1: HELD_MONEY_ROLE is offered to no document by its shape;
 // only `creditRefund` (apply/open-item-posting.ts) admits it.
-const roles = z.enum([...income, ...expense, ...receipt, HELD_MONEY_ROLE]);
+// SUPPLIER-CREDIT-1: nor is PRICE_DIFFERENCE_ROLE; only a supplier credit for
+// goods sent back takes it, alone.
+const roles = z.enum([
+  ...income,
+  ...expense,
+  ...receipt,
+  HELD_MONEY_ROLE,
+  PRICE_DIFFERENCE_ROLE,
+]);
 export const postingShape = z.strictObject({
   direction: z.enum(['receivable', 'payable']),
   side: z.enum(['debit', 'credit']),

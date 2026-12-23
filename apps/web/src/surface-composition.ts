@@ -1,3 +1,6 @@
+import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
+import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
+import { hoursNotBillable } from './booking-billing-hours.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -796,6 +799,9 @@ export function firstStepGuardHolds(
   ).find((candidate) => candidate.operationId === step.operation.targetId);
   const entityId = surfaceSourceEntityId(view, surface);
   if (!operation || entityId === null) return true;
+  // BOOKED-STAGES-1: Generate charges stays offered in a stage it refuses:
+  // its own review says why, and which action comes first.
+  if (isGenerateCharges(operation)) return true;
   // TAKE-OFFER-1: Take reads back its slip, so its declared record steps are
   // asked here, before the read-back test below would pass it unasked.
   if (
@@ -4958,6 +4964,53 @@ async function submitTaskStage(
       return (chosen && current.labels?.[chosen.inputId]) || 'The unit';
     }
   };
+  /** The sentence for Hold, Change hours and Hand over, or null. */
+  const warnOfHours = (
+    entered: Readonly<Record<string, string>>,
+    statedAt: string | null,
+  ): string | null => {
+    const operation = (
+      parsePinnedOperationCatalog(view.projections.operation.payload).find(
+        (candidate) =>
+          candidate.operationId === current.action.steps[0]?.operation.targetId,
+      ) as { booking?: { operation?: string } } | undefined
+    )?.booking?.operation;
+    const slot = actionBookingSlot(current.action);
+    // Hold is where a page takes the hours; Change hours has no Task yet.
+    if (!slot || !['hold', 'changeInterval', 'start'].includes(operation ?? ''))
+      return null;
+    const bookings = current.data.bookings;
+    const zone = bookingZone(current.data);
+    const moment = (civil: string, offset?: number) => {
+      const read = zone ? resolveTypedEntry(civil, zone, offset) : null;
+      return read?.status === 'resolved' ? Date.parse(read.instant) : null;
+    };
+    const agreedEnd =
+      bookings?.status === 'ready'
+        ? bookings.slots.get(slot)?.agreed.end
+        : null;
+    const typed = current.action.inputs.find((i) => i.type === 'interval');
+    const interval = typed ? intervalValue(entered[typed.inputId] ?? '') : null;
+    const start =
+      operation === 'start'
+        ? Date.parse(statedAt ?? new Date().toISOString())
+        : interval && moment(interval.start, interval.startOffsetSeconds);
+    const end =
+      operation === 'start'
+        ? agreedEnd
+          ? Date.parse(agreedEnd)
+          : null
+        : interval && moment(interval.end, interval.endOffsetSeconds);
+    return start === null
+      ? null
+      : hoursNotBillable(
+          view,
+          current.data.record,
+          slot,
+          { start, end },
+          operation === 'hold',
+        );
+  };
   // §3.2.5-6: Confirm/Cancel show the booking they act on, pinned at review.
   const reviewSlot = current.action.steps[0]?.bindings.some(
     (b) => b.value.source === 'booking' && b.value.field === 'bookingId',
@@ -5457,6 +5510,9 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${back}`,
         );
+      // BOOKED-STAGES-1: hours the record's own dates would leave unbilled are
+      // said here, before they are recorded.
+      const hoursWarning = warnOfHours(collected, statedAt);
       const stepHtml = stepPreview
         ? `${reviewAgain ? '<div role="alert" data-task-review-changed><p>What this would do has changed since you reviewed it. Nothing was done. Review it again and confirm.</p></div>' : ''}<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
             stepPreview.rows.length
@@ -5506,7 +5562,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );

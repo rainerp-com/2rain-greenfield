@@ -83,6 +83,7 @@ export const TIME_RATES_DESIGN: Extract<RentalDesign, { kind: 'form' }> = {
   says: [
     'Time rates holds 4 CAD prices for the time of each of the Rental orders: per hour, per day, per week and per month.',
     'The cheapest combination of them is charged',
+    'The whole time is priced as one stretch from the first moment that is charged',
     '3 weeks: monthly rate 1,000.00, cheaper than 3 x 400.00.',
     'This sets no price. After it is live, publish all its prices together',
   ],

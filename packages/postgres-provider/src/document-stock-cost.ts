@@ -15,6 +15,7 @@ import {
   divide,
   exact,
   fraction,
+  itemCostFigures,
   multiply,
   neg,
   replayInventoryValue,
@@ -25,6 +26,11 @@ import {
   type ReceiptCost,
   type ValuationEffect,
 } from './inventory-valuation.js';
+import {
+  backCost,
+  RETURN_VALUE_SENTENCE,
+  type BackPosition,
+} from './document-stock-back-cost.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 
 export interface Rational {
@@ -374,7 +380,12 @@ export function frozenCostBook(
   } satisfies FrozenCostBook;
 }
 
-export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
+export function freezeStockCosts(
+  inputs: BookInputs,
+  proposed: CostMovement[],
+  /** SUPPLIER-CREDIT-1: goods sent back or taken in again, by source line. */
+  positions?: ReadonlyMap<string, BackPosition>,
+) {
   const ordered = [...proposed].sort(compareCostMovements);
   const first = ordered[0]!;
   const affected = checkCostOrder(inputs, ordered);
@@ -402,17 +413,21 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
       const original = inputs.facts.get(m.reversal);
       const issued = inputs.history.find((h) => h.id === m.reversal);
       if (!original || !issued || !exact(issued.quantity).n) throw badReturn();
-      const cost = putBack(
-        original,
-        neg(exact(issued.quantity)),
-        q,
-        inputs.history
-          .filter((h) => h.reversal === m.reversal && h.id !== m.id)
-          .map((h) => ({
-            quantity: exact(h.quantity),
-            cost: inputs.facts.get(h.id),
-          })),
-      );
+      const position = positions?.get(m.sourceLine);
+      if (positions && !position) throw badReturn();
+      const cost = position
+        ? backCost(original, exact(issued.quantity), q, position)
+        : putBack(
+            original,
+            neg(exact(issued.quantity)),
+            q,
+            inputs.history
+              .filter((h) => h.reversal === m.reversal && h.id !== m.id)
+              .map((h) => ({
+                quantity: exact(h.quantity),
+                cost: inputs.facts.get(h.id),
+              })),
+          );
       costs[m.sourceLine] = cost;
       stored.set(m.id, storedEffect(cost));
       if (cost.coverageReason === invalidPool) poisoned.add(m.id);
@@ -486,10 +501,43 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
   );
   for (const m of ordered) {
     if (!invalidAfter.has(m.id)) continue;
+    if (positions && base.get(m.item)?.complete)
+      throw new InventoryPostingError(
+        'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+        RETURN_VALUE_SENTENCE,
+      );
     if (m.reversal) throw badReturn();
     costs[m.sourceLine] = unknown(exact(m.quantity), invalidPool);
   }
   return costs;
+}
+/** Quantity, value and average of each item once these movements are in. */
+export function stockLeft(
+  inputs: BookInputs,
+  proposed: readonly CostMovement[],
+  costs: Record<string, FrozenCost>,
+): { item: string; figures: string }[] {
+  const { items } = replayInventoryValue(
+    [...inputs.history, ...proposed],
+    inputs.receipts,
+    inputs.charges,
+    frozenCostBook(
+      new Map([
+        ...inputs.facts,
+        ...proposed.map((m) => [m.id, costs[m.sourceLine]!] as const),
+      ]),
+      inputs.minorUnits,
+    ),
+  );
+  return [...new Set(proposed.map((m) => m.item))].map((item) => {
+    const f = itemCostFigures(items.get(item));
+    return {
+      item,
+      figures:
+        `${f.on_hand}, worth ${f.inventory_value ?? 'an amount not stated'}` +
+        (f.average_cost ? `, on average ${f.average_cost} each` : ''),
+    };
+  });
 }
 export function costDigest(input: unknown, costs: Record<string, FrozenCost>) {
   return canonicalizeAndHash({ input, costs }).contentHash;
