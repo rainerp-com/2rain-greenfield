@@ -197,6 +197,11 @@
           "file": "test/postgres/ready-to-bill.test.ts",
           "name": "a draft a person changed is neither refreshed nor added to",
           "expected": "Not billed from here"
+        },
+        {
+          "file": "test/postgres/ready-to-bill.test.ts",
+          "name": "INVOICE-WORDS-1: corrected words are no change of a draft",
+          "expected": "Not billed from here"
         }
       ]
     },
