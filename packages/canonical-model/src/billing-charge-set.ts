@@ -964,7 +964,6 @@ export function usablePins(
   if (liveCoverage(coverage, current).live.length) return coverage.termPins;
   // PRICE-KIND-1: nor may a pin outlive a price agreed on the record since, or
   // one that was agreed and taken back: a person chose otherwise.
-  const agreed = agreedOnRecord(tables)?.version;
   return coverage.termPins.filter((pin) => {
     const held = pinnedTables(tables, pin.version);
     if (
@@ -973,10 +972,11 @@ export function usablePins(
         pinnedSet({
           table: held.table,
           assignment: null,
-          ...(held.fill && { fill: { table: held.fill, assignment: null } }),
+          ...(held.fill && { fill: { table: held.fill } }),
         }).tableDigest
     )
       return false;
+    const agreed = agreedOnRecord(tables, Date.parse(pin.opening))?.version;
     return agreed === undefined
       ? held.table.selector.kind !== 'record'
       : held.table.version === agreed;

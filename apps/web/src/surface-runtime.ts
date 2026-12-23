@@ -747,6 +747,7 @@ export interface RatePriceGateway {
   ): {
     readonly selector?: PriceSelector;
     readonly percentOff?: string;
+    readonly takenBack?: true;
     readonly customerId: string | null;
     readonly list: string | null;
     readonly from: string;
@@ -767,7 +768,11 @@ export interface RatePriceGateway {
 type RatePriceScope =
   | { readonly kind: 'base' }
   | { readonly kind: 'own'; readonly customerId: string }
-  | { readonly kind: 'list'; readonly list: string }
+  | {
+      readonly kind: 'list';
+      readonly list: string;
+      readonly groupId?: string;
+    }
   | {
       readonly kind: 'assign';
       readonly customerId: string;
@@ -783,12 +788,13 @@ type RatePriceScope =
       };
       readonly thing?: { readonly itemId?: string; readonly groupId?: string };
       readonly end?: true;
+      readonly from?: string;
     };
 interface CustomerRatePrices {
   readonly priced?: {
     readonly selectors: Readonly<Partial<Record<PricedKind, PriceSelector>>>;
     readonly names: PricedNames;
-    readonly billedThrough: string | null;
+    readonly billed: { readonly through: string; readonly from: string } | null;
     readonly before: Readonly<Record<string, string>> | null;
     readonly agreed: Readonly<Record<string, string>> | null;
   };
@@ -10897,8 +10903,8 @@ async function ratePricePanel(
   );
 }
 
-const alreadyBilledWords = (through: string) =>
-  `This record is billed through ${through}, and billed time keeps its price. To agree another price, void that invoice first, then agree it and generate the charges again.`;
+const countsFromWords = (through: string) =>
+  `This record is billed through ${through}, and billed time keeps its price: one agreed now counts from the time after that.`;
 
 /** PRICE-KIND-1: a form for each thing this record's prices can be for. What
  * it is for is read from the record again when it is sent, never posted. */
@@ -10912,32 +10918,38 @@ function pricedPriceForms(
     readonly day: (words: string, required: boolean) => string;
   },
 ): string {
-  const { selectors, names, before, agreed, billedThrough } = priced;
+  const { selectors, names, before, agreed, billed } = priced;
   const words = {
     record: 'agreed',
     item: 'one',
     group: 'kind',
     customerItem: 'customer one',
     customerGroup: 'customer kind',
+    listGroup: 'list kind',
   } as const satisfies Record<PricedKind, string>;
   const forms = PRICED_KINDS.flatMap((kind) => {
     const selector = selectors[kind];
     if (!selector || kind === 'record' || !allowed.has(kind)) return [];
     return [
-      `<h4>${escapeHtml(pricedForWords(selector, names))}</h4>` +
+      `<h4>${escapeHtml(
+        selector.kind === 'listGroup'
+          ? `A price on a price list for ${names.group ?? 'its kind'}`
+          : pricedForWords(selector, names),
+      )}</h4>` +
         make.form(
           kind,
-          make.amounts(`${words[kind]} price `) +
+          (kind === 'listGroup'
+            ? `<label>${escapeHtml(plan.planId)} list with this kind price<input name="priceList" autocomplete="off" maxlength="80" required></label>`
+            : '') +
+            make.amounts(`${words[kind]} price `) +
             make.day(`${words[kind]} price from`, true) +
             make.day(`${words[kind]} price last day (optional)`, false),
           `${words[kind]} price`,
         ),
     ];
   });
-  const own = `<h4>A price agreed for this record</h4><p>It holds for the whole record and for no other one.${agreed ? ' One is agreed now.' : ''}</p>`;
+  const own = `<h4>A price agreed for this record</h4><p>It holds for the whole record and for no other one.${agreed ? ' One is agreed now.' : ''}${billed ? ` ${escapeHtml(countsFromWords(billed.through))}` : ''}</p>`;
   if (!allowed.has('record')) return forms.join('');
-  if (billedThrough !== null)
-    return `${own}<p>${escapeHtml(alreadyBilledWords(billedThrough))}</p>${forms.join('')}`;
   return [
     own,
     make.form('record', make.amounts('agreed price '), 'agreed price'),
@@ -10970,7 +10982,12 @@ export function pricedPriceReview(
   stored: unknown,
   reaches: string | null = null,
 ) {
-  const selector = own.priced?.selectors[kind];
+  const mine = own.priced?.selectors[kind];
+  // The list of a list's price is the one that was typed.
+  const selector =
+    mine?.kind === 'listGroup' && row?.selector?.kind === 'listGroup'
+      ? { ...mine, listId: row.selector.listId }
+      : mine;
   if (
     !row?.selector ||
     !own.priced ||
@@ -10983,13 +11000,13 @@ export function pricedPriceReview(
   const { words: after, lastDay } = own.after(stored);
   const always = `It cannot be changed afterwards, only followed by a new one.${reachWords({ reaches })} Time already billed keeps its price until its invoices are voided.`;
   const days = `from ${row.from}${row.until ? ` until ${row.until}` : ''}`;
-  const ends = kind === 'record' && row.until !== null;
+  const ends = row.takenBack === true;
   return {
     summary:
       (kind === 'record'
         ? ends
           ? `Take back the price agreed for this record under ${planId}? ${after}`
-          : `Publish ${row.percentOff === undefined ? price : `${row.percentOff}% off, which is ${price},`} for ${planId}, agreed for this record? It holds for the whole record and for no other one. ${after}`
+          : `Publish ${row.percentOff === undefined ? price : `${row.percentOff}% off, which is ${price},`} for ${planId}, agreed for this record? It is for no other one. ${after}`
         : `Publish ${price} for ${planId}, ${days}? ${whom}. It is used for every record of this type in this company it fits, not only this one. ${after}`) +
       ` ${always}${ends ? '' : priceNotes(row)}`,
     columns: ['Price rule', 'For', 'Price', 'Applies from', 'Last day'],
@@ -10999,7 +11016,9 @@ export function pricedPriceReview(
             planId,
             whom,
             ends ? 'Taken back' : price,
-            'The whole record',
+            own.priced.billed
+              ? `After ${own.priced.billed.through}`
+              : 'The whole record',
             'No end',
           ]
         : [planId, whom, price, row.from, lastDay ?? 'No end'],
@@ -11145,7 +11164,9 @@ async function submitRatePrice(
       : [
           ...(kind === 'record' ? ['pricePercent', 'priceEnd'] : ['priceFrom']),
           ...(kind === 'base' || kind === 'record' ? [] : ['priceUntil']),
-          ...(kind === 'list' || kind === 'assign' ? ['priceList'] : []),
+          ...(kind === 'list' || kind === 'assign' || kind === 'listGroup'
+            ? ['priceList']
+            : []),
           ...(kind === 'assign'
             ? []
             : (plan?.slots ?? []).map((_, i) => `priceAmount${i}`)),
@@ -11299,8 +11320,6 @@ async function submitRatePrice(
       return refusedPage(
         'What this price is for is not on this record any more, or never was. Open the record again and look at its prices.',
       );
-    if (kind === 'record' && own?.priced?.billedThrough)
-      return refusedPage(alreadyBilledWords(own.priced.billedThrough));
     // A percentage is of what the thing on this record costs: with nothing on
     // it, only the list's price is known, and another one may be booked.
     if (pricePercent !== undefined && !thing)
@@ -11313,31 +11332,40 @@ async function submitRatePrice(
       );
     if (priceEnd && !own?.priced?.agreed)
       return refusedPage('No price is agreed for this record now.');
-    const scope: RatePriceScope = selector
-      ? {
-          kind: 'for',
-          selector,
-          ...(pricePercent !== undefined && {
-            off: {
-              percent: pricePercent.trim(),
-              before: own!.priced!.before!,
-            },
-          }),
-          ...(priceEnd && { end: true as const }),
-          ...(kind === 'record' && thing && { thing }),
-        }
-      : kind === 'own'
-        ? { kind, customerId: own!.customerId }
-        : kind === 'list'
-          ? { kind, list: priceList ?? '' }
-          : kind === 'assign'
-            ? {
-                kind,
-                customerId: own!.customerId,
-                list: priceList ?? '',
-                priority: own!.nextPriority,
-              }
-            : { kind: 'base' };
+    const scope: RatePriceScope =
+      selector && kind === 'listGroup'
+        ? {
+            kind: 'list',
+            list: priceList ?? '',
+            groupId: group && 'groupId' in group ? group.groupId : '',
+          }
+        : selector
+          ? {
+              kind: 'for',
+              selector,
+              ...(pricePercent !== undefined && {
+                off: {
+                  percent: pricePercent.trim(),
+                  before: own!.priced!.before!,
+                },
+              }),
+              ...(priceEnd && { end: true as const }),
+              ...(kind === 'record' && thing && { thing }),
+              ...(kind === 'record' &&
+                own?.priced?.billed && { from: own.priced.billed.from }),
+            }
+          : kind === 'own'
+            ? { kind, customerId: own!.customerId }
+            : kind === 'list'
+              ? { kind, list: priceList ?? '' }
+              : kind === 'assign'
+                ? {
+                    kind,
+                    customerId: own!.customerId,
+                    list: priceList ?? '',
+                    priority: own!.nextPriority,
+                  }
+                : { kind: 'base' };
     const proposal = gateway.propose(
       view,
       route.get.queryId,

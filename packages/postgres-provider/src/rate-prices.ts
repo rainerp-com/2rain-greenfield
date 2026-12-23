@@ -23,7 +23,6 @@ import {
 import {
   AGREED_FOR_ANOTHER,
   agreedOnRecord,
-  isListLevel,
   pinnedTables,
   optionalPriceSlots,
   selectedValues,
@@ -47,6 +46,7 @@ import {
 } from './billing-quote.js';
 import { lessPercent } from '../../domain/src/billing/terms.js';
 import {
+  listPassedWords,
   noCloserWords,
   pricedForWords,
   type PricedKind,
@@ -89,7 +89,12 @@ export interface RatePriceRow {
 export type RatePriceScope =
   | { readonly kind: 'base' }
   | { readonly kind: 'own'; readonly customerId: string }
-  | { readonly kind: 'list'; readonly list: string }
+  | {
+      readonly kind: 'list';
+      readonly list: string;
+      /** PRICE-KIND-1: only for this group. */
+      readonly groupId?: string;
+    }
   | {
       readonly kind: 'assign';
       readonly customerId: string;
@@ -109,6 +114,8 @@ export type RatePriceScope =
       readonly thing?: { readonly itemId?: string; readonly groupId?: string };
       /** Of a record: its agreed price is taken back. */
       readonly end?: true;
+      /** Of a record of which a part is billed: where that ends. */
+      readonly from?: string;
     };
 /** PRICE-KIND-1: what one record's prices are for, and what stands there. */
 export interface PricedRecord {
@@ -118,9 +125,9 @@ export interface PricedRecord {
   /** The set that applies without the record's own price, for a percentage;
    * null when there is none. */
   readonly before: Readonly<Record<string, string>> | null;
-  /** The last day something issued bills, or null. Billed time keeps its
-   * price, so no price can be agreed for the record until that is voided. */
-  readonly billedThrough: string | null;
+  /** Through when something issued bills it, or null. Billed time keeps its
+   * price, so one agreed now counts from there. */
+  readonly billed: { readonly through: string; readonly from: string } | null;
   /** The record's own price now, to be taken back; null when it has none. */
   readonly agreed: Readonly<Record<string, string>> | null;
 }
@@ -132,6 +139,8 @@ export interface ScopedRatePrice {
   readonly until: string | null;
   /** Empty when a list is given to a customer: that sets no amount. */
   readonly prices: readonly string[];
+  /** PRICE-KIND-1: that it takes the record's agreed price back. */
+  readonly takenBack?: true;
   /** PRICE-KIND-1: what a price of `for` is for, as stored. */
   readonly selector?: PriceSelector;
   readonly percentOff?: string;
@@ -201,7 +210,6 @@ const notesOf = (
 /** A price agreed on a record holds for the whole record, so it has no first
  * day of its own: this one is before every record. */
 const RECORD_FROM = '2000-01-01T00:00:00.000Z';
-const RECORD_ENDED = '2000-01-02T00:00:00.000Z';
 
 type PublishedTable = BillingRateTable & { publishedAt: string };
 const LATEST = Number.MAX_SAFE_INTEGER;
@@ -219,6 +227,10 @@ interface PriceTerms {
   /** PRICE-KIND-1: what this record is priced by, and those names. */
   readonly thing?: PricedThing;
   readonly names?: PricedNames;
+  /** Who the sentences are about, when it is not this record or customer. */
+  readonly subject?: string;
+  /** A price agreed on a record of which a part is billed already. */
+  readonly sinceBilled?: boolean;
   /** A list given here for the first time: its prices cannot be read yet. */
   readonly unread?: Pick<
     ListAssignment,
@@ -226,6 +238,12 @@ interface PriceTerms {
   >;
 }
 type Chosen = ReturnType<typeof selectTable>;
+
+/** A price of the customer's own, or of the record: before any price list. */
+const isCustomersOwn = (best: Chosen | null) =>
+  ['customer', 'customerItem', 'customerGroup', 'record'].includes(
+    best?.table.selector.kind ?? '',
+  );
 
 /** Whether a row is in force at an instant by its own days alone. */
 const covers = (
@@ -278,7 +296,7 @@ function chosenAt(terms: PriceTerms, at: number) {
   if (terms.thing) {
     const filled = [
       ...(best.fill ? ['what that price leaves out comes from the list'] : []),
-      ...listLevelWords(selector, terms.thing, terms.names ?? {}),
+      ...passedWords(selector, terms, at),
     ]
       .map((words) => `; ${words}`)
       .join('');
@@ -301,9 +319,11 @@ function chosenAt(terms: PriceTerms, at: number) {
 /** Who the sentences are about: of a rule that prices by something the price
  * is this record's, else its customer's. */
 const subjectOf = (terms: PriceTerms) =>
-  terms.thing ? 'this record' : 'this customer';
+  terms.subject ?? (terms.thing ? 'this record' : 'this customer');
 const whyWords = (terms: PriceTerms, at: number) =>
-  `For a period that starts on ${dayIn(new Date(at).toISOString(), terms.zone)}, ${subjectOf(terms)} ${chosenAt(terms, at).words}.`;
+  terms.sinceBilled
+    ? `It counts from ${dayIn(new Date(at).toISOString(), terms.zone)}, the first time of this record not billed yet: from then on it ${chosenAt(terms, at).words}.`
+    : `For a period that starts on ${dayIn(new Date(at).toISOString(), terms.zone)}, ${subjectOf(terms)} ${chosenAt(terms, at).words}.`;
 
 /** At most this many later changes are told; then only that there are more. */
 const CHANGES_TOLD = 3;
@@ -334,8 +354,7 @@ function changesAfter(
   const answer = (at: number) => {
     const { best, words } = chosenAt(terms, at);
     // A price of the customer's own comes before any list, read or not.
-    const open =
-      unread && covers(unread, at) && best?.table.selector.kind !== 'customer';
+    const open = unread && covers(unread, at) && !isCustomersOwn(best);
     return {
       best,
       words: open
@@ -443,7 +462,7 @@ function keptWords(
     ? `: ${priceWords(plan, {
         values: selectedValues({
           table: held.table,
-          ...(held.fill && { fill: { table: held.fill, assignment: null } }),
+          ...(held.fill && { fill: { table: held.fill } }),
         }),
       }).join(', ')} (${pricedForWords(held.table.selector, names)})`
     : '';
@@ -490,15 +509,30 @@ async function issuedUnder(
     : null;
 }
 
-/** A price of the list level, where a closer one was possible: why. */
-function listLevelWords(
+/** The closer prices that were passed over because there are none: why. */
+function passedWords(
   selector: PriceSelector,
-  thing: PricedThing,
-  names: PricedNames,
+  { thing, names, assignments }: PriceTerms,
+  at: number,
 ): readonly string[] {
-  return isListLevel(selector)
-    ? [noCloserWords({ item: !!thing.itemId, group: !!thing.groupId }, names)]
-    : [];
+  const lists = [
+    ...new Set(
+      assignments.filter((given) => covers(given, at)).map((g) => g.listId),
+    ),
+  ];
+  return [
+    ...(['item', 'group', 'base'].includes(selector.kind) && lists.length
+      ? [listPassedWords(lists)]
+      : []),
+    ...(selector.kind === 'base'
+      ? [
+          noCloserWords(
+            { item: !!thing?.itemId, group: !!thing?.groupId },
+            names ?? {},
+          ),
+        ]
+      : []),
+  ];
 }
 
 /** What prices one record can get under a rule that prices by something. */
@@ -506,7 +540,7 @@ function pricedRecord(
   terms: PriceTerms,
   names: PricedNames,
   at: number,
-  billedThrough: string | null,
+  issued: PricedRecord['billed'],
 ): PricedRecord {
   const { customerId, thing, tables, assignments } = terms;
   const { recordId, itemId, groupId } = thing!;
@@ -518,9 +552,12 @@ function pricedRecord(
     },
     at,
   ).best;
-  const agreed = agreedOnRecord(tables);
+  const agreed = agreedOnRecord(
+    tables,
+    Math.max(at, issued ? Date.parse(issued.from) : at),
+  );
   return {
-    billedThrough,
+    billed: issued,
     selectors: {
       record: { kind: 'record', recordId: recordId! },
       ...(itemId && {
@@ -530,6 +567,8 @@ function pricedRecord(
       ...(groupId && {
         group: { kind: 'group', groupId },
         customerGroup: { kind: 'customerGroup', customerId, groupId },
+        // Its list is typed; the form's own name stands until then.
+        listGroup: { kind: 'listGroup', listId: '-', groupId },
       }),
     },
     names,
@@ -722,7 +761,7 @@ export function ratePrices(pool: Pool) {
       );
       const whole = priced?.selector.kind === 'record';
       const at = whole
-        ? { instant: RECORD_FROM, refusal: undefined }
+        ? { instant: priced.from ?? RECORD_FROM, refusal: undefined }
         : dayStart(from, zone);
       if (at.refusal !== undefined) return { refusal: at.refusal };
       const end = until === '' ? null : dayStart(until, zone, true);
@@ -731,9 +770,7 @@ export function ratePrices(pool: Pool) {
         return { refusal: 'The last day is before the first day.' };
       const span = {
         effectiveFrom: at.instant,
-        ...(priced?.end
-          ? { effectiveEnd: RECORD_ENDED }
-          : end && { effectiveEnd: end.instant }),
+        ...(priced?.end ? {} : end && { effectiveEnd: end.instant }),
       };
       try {
         if (scope.kind === 'assign')
@@ -762,11 +799,18 @@ export function ratePrices(pool: Pool) {
                 ? { kind: 'base' }
                 : scope.kind === 'own'
                   ? { kind: 'customer', customerId: scope.customerId }
-                  : { kind: 'priceList', listId: list },
+                  : scope.kind === 'list' && scope.groupId
+                    ? {
+                        kind: 'listGroup',
+                        listId: list,
+                        groupId: scope.groupId,
+                      }
+                    : { kind: 'priceList', listId: list },
           values,
           ...(whole &&
             !priced.end &&
             priced.thing && { agreedFor: priced.thing }),
+          ...(priced?.end && { takenBack: true }),
           ...(off && {
             agreed: { percentOff: off.percent, before: off.before },
           }),
@@ -843,10 +887,11 @@ export function ratePrices(pool: Pool) {
         )
           return null;
         return {
-          ...(selector.kind === kind && !isListLevel(selector) && { selector }),
+          ...(selector.kind === kind && { selector }),
+          ...(table.takenBack && { takenBack: true as const }),
           ...(table.agreed && { percentOff: table.agreed.percentOff }),
           customerId: 'customerId' in selector ? selector.customerId : null,
-          list: selector.kind === 'priceList' ? selector.listId : null,
+          list: 'listId' in selector ? selector.listId : null,
           ...span(table),
           prices: priceWords(plan, table),
           ...notesOf(plan, table),
@@ -939,6 +984,10 @@ export function ratePrices(pool: Pool) {
             recordId,
             ...(own.item && { itemId: own.item }),
             ...(own.item_group && { groupId: own.item_group }),
+            ...(own.frozen_at &&
+              plan.pricingWindow === 'serviceTerm' && {
+                frozenAt: own.frozen_at.toISOString(),
+              }),
             ...(b.pricedBy?.gaps && { fill: [...optionalPriceSlots(plan)] }),
           }
         : undefined;
@@ -974,14 +1023,6 @@ export function ratePrices(pool: Pool) {
         assignments: [...given, ...moreGiven],
         ...(thing && { thing, names: names! }),
       });
-      const billed = issued && {
-        through: lastDayIn(issued.through, zone),
-        words: `Something of this record is billed, through ${lastDayIn(issued.through, zone)}. Time already billed keeps its price${
-          plan.pricingWindow === 'serviceTerm'
-            ? ', and so does the rest of this one stretch of time'
-            : '; the next period takes the price of the day it opens'
-        }${keptWords(plan, tables, issued.pins, names ?? {})}, until that invoice is voided.`,
-      };
       const said = (...sentences: readonly string[]) =>
         sentences.filter(Boolean).join(' ');
       // A record priced by what it has is asked about from its own first moment:
@@ -989,11 +1030,64 @@ export function ratePrices(pool: Pool) {
       const opens = own
         ? (own.handed_over?.getTime() ?? Date.parse(startsAt))
         : Date.now();
+      const nowWords = () => {
+        const all = terms();
+        if (!issued)
+          return said(whyWords(all, opens), changesAfter(all, opens));
+        const from = Date.parse(issued.through);
+        const since = tables.some(
+          (t) =>
+            t.selector.kind === 'record' &&
+            Date.parse(t.effectiveFrom) > opens &&
+            Date.parse(t.effectiveFrom) <= from,
+        );
+        const agreed = agreedOnRecord(tables, from);
+        const next = since
+          ? `The time after that ${
+              chosenAt(
+                agreed
+                  ? all
+                  : {
+                      ...all,
+                      tables: tables.filter(
+                        (t) => t.selector.kind !== 'record',
+                      ),
+                    },
+                agreed ? from : opens,
+              ).words
+            }.`
+          : plan.pricingWindow === 'serviceTerm'
+            ? 'The rest of this one stretch of time keeps it too.'
+            : 'The next period takes the price of the day it opens.';
+        return `This record is billed through ${lastDayIn(issued.through, zone)}, and billed time keeps its price${keptWords(plan, tables, issued.pins, names ?? {})}. ${next}`;
+      };
+      /** What a new price that is not the record's own does: to a record for
+       * the same thing that has not gone out, and to this one when it has. */
+      const others = (then: PriceTerms): PriceTerms =>
+        thing
+          ? {
+              ...then,
+              tables: then.tables.filter((t) => t.selector.kind !== 'record'),
+              thing: { ...thing, frozenAt: undefined },
+              subject: 'a record like this one',
+            }
+          : then;
+      const kept = own?.frozen_at
+        ? 'This record went out already and keeps the prices found then.'
+        : '';
       return {
         customerId,
         customerName: billedName,
         ...(thing && {
-          priced: pricedRecord(terms(), names!, opens, billed?.through ?? null),
+          priced: pricedRecord(
+            terms(),
+            names!,
+            opens,
+            issued && {
+              from: issued.through,
+              through: lastDayIn(issued.through, zone),
+            },
+          ),
         }),
         rows: [
           ...latestFirst(
@@ -1005,9 +1099,17 @@ export function ratePrices(pool: Pool) {
                 : table.selector.kind === 'customer'
                   ? 'This customer'
                   : pricedForWords(table.selector, names ?? {}),
-            from: dayIn(table.effectiveFrom, zone),
-            until: lastDayUsed(table, tables.filter(sameSelector(table)), zone),
-            prices: priceWords(plan, table).join(', '),
+            from:
+              table.effectiveFrom === RECORD_FROM
+                ? 'The whole record'
+                : dayIn(table.effectiveFrom, zone),
+            until:
+              table.selector.kind === 'record'
+                ? null
+                : lastDayUsed(table, tables.filter(sameSelector(table)), zone),
+            prices: table.takenBack
+              ? 'Taken back'
+              : priceWords(plan, table).join(', '),
           })),
           ...latestFirst(given).map((list) => ({
             whom: `Price list ${list.listId}`,
@@ -1019,8 +1121,7 @@ export function ratePrices(pool: Pool) {
             ),
             prices: tables.some(
               ({ selector }) =>
-                selector.kind === 'priceList' &&
-                selector.listId === list.listId,
+                'listId' in selector && selector.listId === list.listId,
             )
               ? 'Given to this customer'
               : 'Given to this customer; the list has no price for this rule yet, so it changes nothing',
@@ -1028,9 +1129,7 @@ export function ratePrices(pool: Pool) {
         ],
         lists: [...new Set(given.map((list) => list.listId))],
         nextPriority: Math.max(0, ...given.map((list) => list.priority)) + 1,
-        now: billed
-          ? billed.words
-          : said(whyWords(terms(), opens), changesAfter(terms(), opens)),
+        now: nowWords(),
         published(proposalText) {
           const { revision, version } = JSON.parse(proposalText) as {
             revision?: string;
@@ -1056,21 +1155,21 @@ export function ratePrices(pool: Pool) {
             // The database shows a list's prices once the customer has the
             // list, so a list new to them is never said to have none.
             if (given.some((row) => row.listId === list.listId)) {
-              const then = terms([], [list]);
+              const then = others(terms([], [list]));
               return {
-                words: said(whyWords(then, at), changesAfter(then, at)),
+                words: said(whyWords(then, at), changesAfter(then, at), kept),
                 lastDay,
               };
             }
-            const then = { ...terms(), unread: list };
-            const own =
-              chosenAt(then, at).best?.table.selector.kind === 'customer';
+            const then = { ...others(terms()), unread: list };
+            const own = isCustomersOwn(chosenAt(then, at).best);
             return {
               words: said(
                 own
                   ? whyWords(then, at)
-                  : `If price list ${list.listId} has a price for this rule, that price then comes before the price for everyone. If it has none, nothing changes until it gets one.`,
+                  : `If price list ${list.listId} has a price for this rule, that price then comes before ${thing ? 'the price for this one, for its kind and' : 'the price'} for everyone. If it has none, nothing changes until it gets one.`,
                 changesAfter(then, at),
+                kept,
               ),
               lastDay,
             };
@@ -1080,14 +1179,17 @@ export function ratePrices(pool: Pool) {
           // A record's own price has no first day: it is its start that counts.
           const at =
             selector.kind === 'record'
-              ? opens
+              ? Math.max(opens, Date.parse(table.effectiveFrom))
               : Date.parse(table.effectiveFrom);
-          const then = terms([table]);
+          const then =
+            selector.kind === 'record'
+              ? { ...terms([table]), sinceBilled: at > opens }
+              : others(terms([table]));
           const series = tables.filter(sameSelector(table));
           // A list's price concerns whoever holds the list, which this
           // customer may not, or may not feel behind a price of their own.
           const holders =
-            selector.kind === 'priceList'
+            selector.kind === 'priceList' && !thing
               ? said(
                   changesAfter(
                     {
@@ -1115,7 +1217,12 @@ export function ratePrices(pool: Pool) {
                 )
               : '';
           return {
-            words: said(whyWords(then, at), changesAfter(then, at), holders),
+            words: said(
+              whyWords(then, at),
+              changesAfter(then, at),
+              holders,
+              selector.kind === 'record' ? '' : kept,
+            ),
             lastDay: lastDayUsed(table, series, zone),
           };
         },

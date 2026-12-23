@@ -209,10 +209,11 @@ test('the closest set wins, whatever was published last', () => {
     [{ kind: 'record', recordId: 'record-1' }, '10'],
     [{ kind: 'customerItem', ...customer, itemId: 'unit-1' }, '20'],
     [{ kind: 'customerGroup', ...customer, groupId: 'large' }, '30'],
-    [{ kind: 'item', itemId: 'unit-1' }, '40'],
-    [{ kind: 'group', groupId: 'large' }, '50'],
-    [{ kind: 'priceList', listId: 'GOLD' }, '60'],
-    [{ kind: 'base' }, '70'],
+    [{ kind: 'listGroup', listId: 'GOLD', groupId: 'large' }, '40'],
+    [{ kind: 'priceList', listId: 'GOLD' }, '50'],
+    [{ kind: 'item', itemId: 'unit-1' }, '60'],
+    [{ kind: 'group', groupId: 'large' }, '70'],
+    [{ kind: 'base' }, '80'],
   ] as const;
   const assignments = [
     {
@@ -247,11 +248,16 @@ test('the closest set wins, whatever was published last', () => {
     set(rule, { kind: 'group', groupId: 'small' }, { day: '1' }),
     set(
       rule,
+      { kind: 'listGroup', listId: 'GOLD', groupId: 'large' },
+      { day: '1' },
+    ),
+    set(
+      rule,
       { kind: 'customerGroup', customerId: 'customer-2', groupId: 'large' },
       { day: '1' },
     ),
   ];
-  assert.equal(amount(rule, [...others, tables[6]!], 1), '7000');
+  assert.equal(amount(rule, [...others, tables[7]!], 1), '8000');
 });
 
 test('gaps from the list: only when the rule says so, only the missing price, and both sets are pinned', () => {
@@ -377,7 +383,7 @@ test('with nothing billed any more, a price agreed since wins over the old pins;
     { week: '500' },
     {
       publishedAt: '2026-05-02T07:00:00.000Z',
-      effectiveEnd: '2026-01-02T07:00:00.000Z',
+      takenBack: true,
     },
   );
   const coverage = (termPins: typeof terms) =>
@@ -397,6 +403,90 @@ test('with nothing billed any more, a price agreed since wins over the old pins;
   assert.equal(kept(own, [kind, agreed]), 1);
   assert.equal(kept(own, [kind, agreed, ended]), 0, 'a price taken back');
   assert.equal(amount(rule, [kind, agreed, ended], 7), '60000');
+});
+
+test('agreed once a week is billed: it counts from there, and taken back from its own day', () => {
+  const rule = planned();
+  const kind = set(rule, { kind: 'group', groupId: 'large' }, LARGE);
+  const week = quote(rule, [kind], 7);
+  const on = (days: number) =>
+    new Date(Date.parse(START) + days * DAY).toISOString();
+  const record = { kind: 'record', recordId: 'record-1' } as const;
+  const agreed = set(
+    rule,
+    record,
+    { day: '50', week: '300' },
+    {
+      effectiveFrom: on(7),
+      publishedAt: on(7.5),
+    },
+  );
+  const then = { termPins: week.terms, pricedAt: START };
+  const cents = (tables: readonly Set[], days: number) =>
+    amount(rule, tables, days, undefined, then);
+  // One week at 600.00 is billed. Then 2 x 50.00, a week 300.00, 300.00 + 50.00.
+  assert.equal(cents([kind, agreed], 7), '60000', 'billed time was repriced');
+  assert.equal(cents([kind, agreed], 9), '70000');
+  assert.equal(cents([kind, agreed], 14), '90000');
+  assert.equal(cents([kind, agreed], 15), '95000');
+  const both = quote(rule, [kind, agreed], 15, undefined, then);
+  assert.deepEqual(both.priceSources![0]!.selector, record);
+  assert.deepEqual(
+    both.timeWindows!.map((w) => w.from),
+    [
+      { at: START, kind: 'agreedStart' },
+      { at: on(7), kind: 'agreedSince' },
+    ],
+  );
+  replayBillingQuote(JSON.parse(JSON.stringify(both)));
+  // Taken back from day 14 on: the kind's price again, a stretch of its own.
+  const back = set(
+    rule,
+    record,
+    { week: '300' },
+    {
+      effectiveFrom: on(14),
+      publishedAt: on(14.5),
+      takenBack: true,
+    },
+  );
+  assert.equal(cents([kind, agreed, back], 14), '90000');
+  assert.equal(cents([kind, agreed, back], 16), '150000', '600 + 300 + 600');
+});
+
+test('the prices found at the hand-over stay; what is published later is for others', () => {
+  const rule = planned();
+  const old = set(rule, { kind: 'group', groupId: 'large' }, LARGE);
+  const dearer = set(
+    rule,
+    { kind: 'group', groupId: 'large' },
+    { week: '900' },
+    {
+      publishedAt: '2026-05-05T07:00:00.000Z',
+    },
+  );
+  const closer = set(
+    rule,
+    { kind: 'item', itemId: 'unit-1' },
+    { day: '1' },
+    {
+      publishedAt: '2026-05-05T07:00:00.000Z',
+    },
+  );
+  const priced = { itemId: 'unit-1', groupId: 'large', frozenAt: START };
+  assert.equal(amount(rule, [old, dearer, closer], 3, priced), '60000');
+  // None was there at the hand-over: the one entered since is charged.
+  assert.equal(amount(rule, [dearer], 3, priced), '90000');
+  // One agreed on the record itself is a person's own choice.
+  const agreed = set(
+    rule,
+    { kind: 'record', recordId: 'record-1' },
+    { day: '5' },
+    {
+      publishedAt: '2026-05-05T07:00:00.000Z',
+    },
+  );
+  assert.equal(amount(rule, [old, dearer, agreed], 3, priced), '1500');
 });
 
 test('a kind with only a week price, billed as soon as 28 days cost no more', () => {

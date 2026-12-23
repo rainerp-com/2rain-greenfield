@@ -6,8 +6,8 @@
 --    says (`bindings.pricedBy`), from stored links and bookings, never from the caller.
 -- 2. billing_quote_terms_for: billing_quote_terms for such a plan, for one record or a page.
 -- 3. billing_publish (0068), whole, with what such a price must be: for something this plan
---    prices by, in this company; a price for one record only from that record, and not once
---    something of it is billed. Prices for an item or a group are prices for everyone, so the
+--    prices by, in this company; a price for one record only from that record, and counting
+--    from no time of it that is billed. Prices for an item or a group are prices for everyone, so the
 --    plan's publish action has them; those of one customer or one record its override action.
 -- 4. require_record_archivable (0264), whole, with one more: a record that has prices of its
 --    own as an item or a group, or as a customer for one of them, is not merged away.
@@ -54,10 +54,10 @@ DECLARE
 
 -- The item: of a booked role, the first unit handed over (its earliest use not voided), so a
 -- unit exchanged later keeps the price that was agreed; with no use yet, the one booked now.
--- Its group: the one it had when it was handed over, or when the service starts; a group
--- changed later never prices the time again.
+-- Its group: the one it had when the hand-over was recorded, or when the service starts; a
+-- group changed later never prices the time again.
 CREATE FUNCTION north_star_internal.billing_priced(released uuid, company uuid, plan jsonb, billed uuid, starts timestamptz)
-RETURNS TABLE(item uuid, item_group uuid, handed_over timestamptz) LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+RETURNS TABLE(item uuid, item_group uuid, handed_over timestamptz, frozen_at timestamptz) LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
   e uuid := north_star_internal.trusted_environment_id();
@@ -66,9 +66,11 @@ DECLARE
   IF source->>'kind' = 'booked' THEN
     SELECT value->>'sourceEntityId' INTO STRICT subject FROM jsonb_array_elements(north_star_internal.billing_projection(released, 'query-catalog')->'queries')
       WHERE value->>'queryId' = plan #>> '{bindings,evidenceQueryId}';
-    SELECT d.record_id, used.effective_start INTO item, handed_over FROM platform.booking_owner_cursors o
+    SELECT d.record_id, used.effective_start, (SELECT min(first.recorded_at) FROM platform.booking_use_revisions first
+          WHERE (first.tenant_id, first.environment_id, first.booking_id, first.evidence_id) = (f.tenant_id, f.environment_id, f.booking_id, used.evidence_id))
+        INTO item, handed_over, frozen_at FROM platform.booking_owner_cursors o
       JOIN platform.booking_commitments f USING (tenant_id, environment_id, owner_key)
-      LEFT JOIN LATERAL (SELECT u.resource_key, u.effective_start FROM north_star_internal.booking_current_evidence(f) u
+      LEFT JOIN LATERAL (SELECT u.resource_key, u.effective_start, u.evidence_id FROM north_star_internal.booking_current_evidence(f) u
         WHERE u.evidence_kind = 'use' AND NOT u.voided ORDER BY u.effective_start, u.evidence_id LIMIT 1) used ON true
       JOIN platform.booking_resources d ON (d.tenant_id, d.environment_id, d.resource_key) =
         (f.tenant_id, f.environment_id, coalesce(used.resource_key, f.resource_key))
@@ -82,14 +84,15 @@ DECLARE
   IF priced_by ? 'group' AND (source IS NULL OR item IS NOT NULL) THEN
     item_group := CASE WHEN source IS NULL
       THEN north_star_internal.billing_link_target(storage, t, e, company, priced_by #>> '{group,relationId}', billed)
-      ELSE north_star_internal.billing_link_at(storage, t, e, company, priced_by #>> '{group,relationId}', item, coalesce(handed_over, starts)) END; END IF;
+      ELSE north_star_internal.billing_link_at(storage, t, e, company, priced_by #>> '{group,relationId}', item,
+        CASE WHEN source->>'kind' = 'booked' THEN frozen_at ELSE starts END) END; END IF;
   RETURN NEXT; END $$;
 
 -- billing_quote_terms' checks, verbatim, once for the call. Each billed record gets the prices
 -- for everyone, its customer's price lists, and those for itself, its item and its group; and
 -- every set it was billed at already, whatever its item belongs to now.
 CREATE FUNCTION platform.billing_quote_terms_for(released uuid, company uuid, canonical_plan text, billed uuid[], customers text[], starts timestamptz[])
-RETURNS TABLE(record uuid, tables jsonb[], assignments jsonb[], as_of timestamptz, item uuid, item_group uuid, handed_over timestamptz)
+RETURNS TABLE(record uuid, tables jsonb[], assignments jsonb[], as_of timestamptz, item uuid, item_group uuid, handed_over timestamptz, frozen_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
@@ -120,7 +123,7 @@ DECLARE
             AND coalesce(p.selector->>'customerId',c.customer)=c.customer)
           OR (p.selector->>'kind' IN ('group','customerGroup') AND p.selector->>'groupId'=x.item_group::text
             AND coalesce(p.selector->>'customerId',c.customer)=c.customer)
-          OR (p.selector->>'kind'='priceList' AND p.selector->>'listId' IN (
+          OR ((p.selector->>'kind'='priceList' OR (p.selector->>'kind'='listGroup' AND p.selector->>'groupId'=x.item_group::text)) AND p.selector->>'listId' IN (
             SELECT lists.list_id FROM (
               SELECT l.list_id FROM platform.billing_list_assignments l
               WHERE (l.tenant_id,l.environment_id,l.company_id,l.plan_digest,l.customer_id)=(t,e,company,plan_hash,c.customer)
@@ -136,7 +139,7 @@ DECLARE
       FROM platform.billing_list_assignments l
       WHERE (l.tenant_id,l.environment_id,l.company_id,l.plan_digest,l.customer_id)=(t,e,company,plan_hash,c.customer)
       ORDER BY l.effective_from,l.revision_id LIMIT 129) lists),
-    statement_timestamp(), x.item, x.item_group, x.handed_over
+    statement_timestamp(), x.item, x.item_group, x.handed_over, x.frozen_at
   FROM (SELECT DISTINCT u.id, u.customer, u.start FROM unnest(billed,customers,starts) u(id,customer,start)) c
     CROSS JOIN LATERAL north_star_internal.billing_priced(released,company,plan,c.id,c.start) x; END $$;
 
@@ -234,7 +237,7 @@ DECLARE
   storage jsonb; spec jsonb; wanted record; live boolean; kind text := selector->>'kind'; BEGIN
   IF kind IN ('base', 'priceList') THEN RETURN true; END IF;
   IF kind = 'customer' THEN RETURN NOT plan->'bindings' ? 'pricedBy'; END IF;
-  IF NOT coalesce(plan->'bindings' ? 'pricedBy', false) OR kind NOT IN ('record','item','group','customerItem','customerGroup') THEN RETURN false; END IF;
+  IF NOT coalesce(plan->'bindings' ? 'pricedBy', false) OR kind NOT IN ('record','item','group','customerItem','customerGroup','listGroup') THEN RETURN false; END IF;
   IF (selector ? 'itemId' AND NOT plan #> '{bindings,pricedBy}' ? 'item')
     OR (selector ? 'groupId' AND NOT plan #> '{bindings,pricedBy}' ? 'group') THEN RETURN false; END IF;
   storage := north_star_internal.billing_projection(released, 'storage-target');
@@ -293,12 +296,12 @@ DECLARE
   IF body ? 'selector' AND NOT north_star_internal.billing_selector_fits(publication.release_id,publication.company,plan,body->'selector')
     THEN RAISE EXCEPTION 'BILLING_TERMS_INVALID'; END IF;
   -- One agreed on a record is that record's alone. Billed time keeps its price, so once something
-  -- is billed it would be shown and never used. The coverage row is Generate's own lock.
+  -- is billed it counts from no earlier than that ends. The coverage row is Generate's own lock.
   IF body->'selector'->>'kind'='record' THEN
     IF body->'selector'->>'recordId' IS DISTINCT FROM publication.record_id THEN RAISE EXCEPTION 'BILLING_TERMS_INVALID'; END IF;
     PERFORM platform.billing_coverage_lock(publication.company,publication.record_type,publication.record_id::uuid,plan->>'id');
     IF EXISTS (SELECT FROM jsonb_array_elements(platform.billing_coverage_state(publication.company,publication.record_type,publication.record_id::uuid,plan->>'id')->'lines') l
-      WHERE (l->>'issued')::boolean AND NOT (l->>'released')::boolean) THEN RAISE EXCEPTION 'BILLING_PRICE_ALREADY_BILLED'; END IF; END IF;
+      WHERE (l->>'issued')::boolean AND NOT (l->>'released')::boolean AND (l->>'periodEnd')::timestamptz>(body->>'effectiveFrom')::timestamptz) THEN RAISE EXCEPTION 'BILLING_PRICE_ALREADY_BILLED'; END IF; END IF;
   IF publication.event_type='northstar.billing:event.list_assigned' AND body->>'schemaVersion'='northstar.billing-list-assignment/v1' THEN
     INSERT INTO platform.billing_list_assignments
       (tenant_id,environment_id,company_id,plan_digest,customer_id,list_id,revision_id,effective_from,content_digest,body,release_id,actor_id,published_at,invocation_id)
@@ -408,7 +411,7 @@ DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')
   -- PRICE-KIND-1: prices for this item or group, or for this customer on one of them.
   IF EXISTS (SELECT FROM platform.billing_rate_tables b WHERE (b.tenant_id,b.environment_id)=
       (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
-      AND b.selector->>'kind' IN ('record','item','group','customerItem','customerGroup')
+      AND b.selector->>'kind' IN ('record','item','group','customerItem','customerGroup','listGroup')
       AND record::text IN (b.selector->>'recordId',b.selector->>'itemId',b.selector->>'groupId',b.selector->>'customerId'))
     THEN RAISE EXCEPTION 'merge.agreedPrices'; END IF;
   IF EXISTS (SELECT FROM platform.fixed_assets f WHERE (f.tenant_id,f.environment_id,f.entity_id,f.record_id)=

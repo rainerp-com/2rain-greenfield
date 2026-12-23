@@ -2,15 +2,28 @@
  * PRICE-KIND-1 on PostgreSQL: a rule whose prices go by the booked one and its
  * kind. The two sets of the brief, typed on the record's own page, billed for
  * the time between hand-over and return; which price wins; what an exchange, a
- * changed kind and a second person do. Every figure is exact; each assertion
- * message names the silent harm it stands against.
+ * changed kind and a price agreed late do. Every figure is exact; each
+ * assertion message names the silent harm it stands against.
  *
  * Hires and pumps are a test case only (rule 17); price-kind-work.test.ts has
- * the second trade.
+ * the second trade, price-kind-once.test.ts two people and two companies.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import {
+  cents,
+  confirm,
+  enter,
+  LARGE,
+  MIXERS,
+  moveKind,
+  named,
+  percentOff,
+  publish,
+  PUMPS,
+  SMALL,
+} from '../helpers/price-kind.js';
 import {
   controls,
   databaseSize,
@@ -18,97 +31,21 @@ import {
   HOUR,
   withHires,
   words,
-  type Hires,
-  type HireRule,
 } from '../helpers/rate-hires.js';
-import { COMPANY } from '../agent/agent-world.js';
 
-const NS = 'northstar.app:';
-const UNITS_OF_TIME = ['day', 'week', 'fourWeek'] as const;
-/** Billed once at the end; and every 7 days, so a price could move between. */
-const HIRES = {
-  local: 'custom_hires',
-  label: 'Hires',
-  tools: 'Pumps',
-  kinds: 'Kinds',
-  schedule: 'end',
-  rule: 'Pump rates',
-  units: UNITS_OF_TIME,
-  prices: [],
-  exchange: true,
-} as const satisfies HireRule;
-const WEEKLY = {
-  local: 'custom_long_hires',
-  label: 'Long hires',
-  tools: 'Mixers',
-  kinds: 'Sizes',
-  schedule: 'days7',
-  rule: 'Mixer rates',
-  units: UNITS_OF_TIME,
-  prices: [],
-} as const satisfies HireRule;
-type Hire = Awaited<ReturnType<Hires['hire']>>;
-
-/** One price form of the record's page, filled in: amounts, a day, others. */
-const enter = async (
-  on: Hire,
-  kind: string | null,
-  amounts: readonly string[],
-  others: Record<string, string> = {},
-) => {
-  const html = await on.get(true);
-  const form = controls(
-    html,
-    'name="priceAmount0"',
-    ...(kind === null
-      ? ['name="priceFrom"']
-      : [`name="priceKind" value="${kind}"`]),
-  );
-  return on.post({
-    ...form,
-    ...Object.fromEntries(
-      amounts.map((amount, k) => [`priceAmount${String(k)}`, amount]),
-    ),
-    ...('priceFrom' in form && { priceFrom: '2026-01-01' }),
-    ...others,
-  });
-};
-/** The same, read and confirmed; what the review said. */
-const publish = async (
-  on: Hire,
-  kind: string | null,
-  amounts: readonly string[],
-  others: Record<string, string> = {},
-) => {
-  const shown = await enter(on, kind, amounts, others);
-  assert.equal(shown.status, 200, words(shown.html));
-  const done = await on.post(controls(shown.html, 'confirmationGrant'));
-  assert.equal(done.status, 303, words(done.html));
-  return words(shown.html);
-};
-const cents = async (on: Hire) => (await on.lines()).map((l) => l.cents);
+const FROM = 'counted from the hand-over on 4 May, 09:00';
 
 test(
   'PRICE-KIND-1: each kind has its own prices, one left out is never charged, and the closest price wins',
   { timeout: 1_800_000 },
   async (t) => {
-    await withHires('price-kind', [HIRES, WEEKLY], false, async (world) => {
-      const { hire, pool, world: ops } = world;
-      const named = async (type: string, name: string) => {
-        const made = await ops.invoke(`custom_${type}_create`, {
-          recordId: crypto.randomUUID(),
-          legalEntityId: COMPANY,
-          relations: {},
-          values: { [`${NS}field.custom_${type}_name`]: name },
-        });
-        assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-        return made.readBack!.recordId;
-      };
-      const small = await named('kinds', 'Small pumps');
-      const large = await named('kinds', 'Large pumps');
-      const bare = await named('kinds', 'Hoses');
+    await withHires('price-kind', [PUMPS, MIXERS], false, async (world) => {
+      const { hire, pool } = world;
+      const small = await named(world, 'kinds', 'Small pumps');
+      const large = await named(world, 'kinds', 'Large pumps');
+      const bare = await named(world, 'kinds', 'Hoses');
       const at = async (kind: string, days: number, party?: string) => {
-        const on = await hire(HIRES, '2026-05-04T09:00', days, party);
+        const on = await hire(PUMPS, '2026-05-04T09:00', days, party);
         on.next.kind = kind;
         return on;
       };
@@ -118,21 +55,19 @@ test(
         async () => {
           const one = await at(small, 3);
           await one.book();
-          const said = await publish(one, 'group', [
-            '90.00',
-            '330.00',
-            '840.00',
-          ]);
-          assert.match(said, /Price for Small pumps/u);
+          assert.match(
+            await publish(one, 'group', SMALL),
+            /Price for Small pumps/u,
+          );
           const two = await at(large, 3);
           await two.book();
           const none = await enter(two, 'group', ['', '', '']);
           assert.equal(none.status, 422);
           assert.match(words(none.html), /Enter at least one of these prices/u);
-          const large_ = await publish(two, 'group', ['', '600.00', '1500.00']);
-          assert.match(large_, /no price per day, CAD 600\.00 per week/u);
+          const said = await publish(two, 'group', LARGE);
+          assert.match(said, /no price per day, CAD 600\.00 per week/u);
           assert.match(
-            large_,
+            said,
             /It has no daily price, so at least one week is charged\./u,
           );
           const base = await publish(one, null, ['70.00', '300.00', '800.00']);
@@ -143,31 +78,31 @@ test(
       for (const [name, kind, length, expected, reason] of [
         [
           'a large one for 3 days costs one week',
-          'large',
+          large,
           3 * DAY,
           '60000',
-          '3 days, counted from the hand-over on 4 May, 09:00: weekly rate 600.00. Price for Large pumps; it has no daily price, so at least one week is charged.',
+          `3 days, ${FROM}: weekly rate 600.00. Price for Large pumps; it has no daily price, so at least one week is charged.`,
         ],
         [
           'a large one for 7 days and an hour costs two weeks',
-          'large',
+          large,
           7 * DAY + HOUR,
           '120000',
           null,
         ],
-        ['a large one for 30 days', 'large', 30 * DAY, '210000', null],
+        ['a large one for 30 days', large, 30 * DAY, '210000', null],
         [
           'a small one for 3 days',
-          'small',
+          small,
           3 * DAY,
           '27000',
-          '3 days, counted from the hand-over on 4 May, 09:00: 3 x daily rate 90.00. Price for Small pumps.',
+          `3 days, ${FROM}: 3 x daily rate 90.00. Price for Small pumps.`,
         ],
-        ['a small one for 15 days', 'small', 15 * DAY, '75000', null],
-        ['a small one for 16 days', 'small', 16 * DAY, '84000', null],
+        ['a small one for 15 days', small, 15 * DAY, '75000', null],
+        ['a small one for 16 days', small, 16 * DAY, '84000', null],
       ] as const)
         await t.test(name, async () => {
-          const on = await at(kind === 'large' ? large : small, 40);
+          const on = await at(kind, 40);
           await on.out(length);
           const shown = await on.generate();
           assert.deepEqual(await cents(on), [expected], `${name}: ${shown}`);
@@ -178,44 +113,35 @@ test(
         });
 
       await t.test(
-        'a kind without a price: the list’s is charged and the page and the review say so',
+        'a kind without a price: the price for everyone is charged, and the page and the review say so',
         async () => {
           const on = await at(bare, 3);
           await on.out(3 * DAY);
-          assert.match(
-            words(await on.get(true)),
-            /there is no price for Hoses, so the list’s is used/u,
-          );
-          const shown = await on.generate();
-          assert.match(
-            shown,
-            /there is no price for Hoses, so the list’s is used/u,
-          );
+          const why =
+            /there is no price for Hoses, so the price for everyone is used/u;
+          assert.match(words(await on.get(true)), why);
+          assert.match(await on.generate(), why);
           assert.deepEqual(await cents(on), ['21000']);
           assert.deepEqual(await on.reasons(), [
-            '3 days, counted from the hand-over on 4 May, 09:00: 3 x daily rate 70.00. List price.',
+            `3 days, ${FROM}: 3 x daily rate 70.00. List price.`,
           ]);
         },
       );
 
       await t.test(
-        'the closest price wins: record, customer and one, customer and kind, the one, its kind, the list',
+        'the closest price wins: the customer’s for the one, for its kind, their list, the one, its kind',
         async () => {
           const party = await world.customer('Own prices');
           const first = await at(small, 3, party);
           const unit = await first.unit(small, 'Pump 7');
-          const others = await at(small, 3);
-          const steps = [
-            [null, '27000', 'Price for Small pumps'],
-            ['item', '30000', 'Price for Pump 7'],
-            ['customerGroup', '24000', 'Price of Own prices for Small pumps'],
-            ['customerItem', '15000', 'Price of Own prices for Pump 7'],
-          ] as const;
-          const day = { item: '100', customerGroup: '80', customerItem: '50' };
           let start = 4;
-          for (const [kind, expected, source] of steps) {
+          const charged = async (
+            expected: string,
+            source: string,
+            price?: () => (on: typeof first) => Promise<unknown>,
+          ) => {
             const on = await hire(
-              HIRES,
+              PUMPS,
               `2026-05-${String(start).padStart(2, '0')}T09:00`,
               3,
               party,
@@ -223,7 +149,7 @@ test(
             start += 5;
             on.next.unit = unit;
             on.next.booking = await on.book();
-            if (kind) await publish(on, kind, [day[kind], '', '']);
+            await price?.()(on);
             await on.out(3 * DAY);
             const shown = await on.generate();
             assert.deepEqual(await cents(on), [expected], source);
@@ -231,11 +157,48 @@ test(
               shown.includes(source),
               `${source}: ${shown.slice(-700)}`,
             );
-          }
-          // Another customer keeps the unit's own price, another unit its kind's.
-          await others.out(3 * DAY);
-          await others.generate();
-          assert.deepEqual(await cents(others), ['27000']);
+          };
+          const day =
+            (kind: string, amount: string, more: Record<string, string> = {}) =>
+            () =>
+            (on: typeof first) =>
+              publish(on, kind, [amount, '', ''], more);
+          await charged('27000', 'Price for Small pumps');
+          await charged('30000', 'Price for Pump 7', day('item', '100'));
+          await charged('18000', 'Price list GOLD', () => async (on) => {
+            await publish(on, 'list', ['60', '', ''], { priceList: 'gold' });
+            await confirm(
+              on,
+              await on.post({
+                ...controls(await on.get(true), 'value="assign"'),
+                priceList: 'gold',
+                priceFrom: '2026-01-01',
+              }),
+            );
+          });
+          await charged(
+            '16500',
+            'Price list GOLD for Small pumps',
+            day('listGroup', '55', { priceList: 'gold' }),
+          );
+          await charged(
+            '24000',
+            'Price of Own prices for Small pumps',
+            day('customerGroup', '80'),
+          );
+          await charged(
+            '15000',
+            'Price of Own prices for Pump 7',
+            day('customerItem', '50'),
+          );
+          const other = await at(small, 3);
+          await other.out(3 * DAY);
+          await other.generate();
+          assert.deepEqual(
+            await cents(other),
+            ['27000'],
+            'another customer or unit was charged these prices',
+          );
         },
       );
 
@@ -244,25 +207,17 @@ test(
         async () => {
           const on = await at(small, 16);
           on.next.booking = await on.book();
-          const off = await on.get(true);
-          const form = controls(off, 'name="pricePercent"');
-          const shown = await on.post({ ...form, pricePercent: '10' });
-          assert.equal(shown.status, 200, words(shown.html));
           assert.match(
-            words(shown.html),
+            await confirm(on, await percentOff(on, '10')),
             /Publish 10% off, which is CAD 81\.00 per day, CAD 297\.00 per week, CAD 756\.00 per 4 weeks/u,
           );
-          const done = await on.post(controls(shown.html, 'confirmationGrant'));
-          assert.equal(done.status, 303, words(done.html));
           await on.out(16 * DAY);
           const billed = await on.generate();
           assert.deepEqual(await cents(on), ['75600'], 'ten per cent off');
           assert.match(billed, /10% off, agreed for this record/u);
-          assert.deepEqual(
-            (await on.reasons()).map((r) => /Agreed price\.$/u.test(String(r))),
-            [true],
-            'the customer’s invoice names a percentage or another price',
-          );
+          const [line] = await on.reasons();
+          assert.match(String(line), /Agreed price\.$/u);
+          assert.doesNotMatch(String(line), /10%/u);
           const other = await at(small, 16);
           await other.out(16 * DAY);
           await other.generate();
@@ -273,10 +228,13 @@ test(
           await publish(back, 'record', ['1.00', '', '']);
           const page = await back.get(true);
           assert.match(words(page), /CAD 1\.00 per day/u);
-          const end = await back.post(controls(page, 'name="priceEnd"'));
-          assert.match(words(end.html), /Take back the price agreed/u);
-          const gone = await back.post(controls(end.html, 'confirmationGrant'));
-          assert.equal(gone.status, 303, words(gone.html));
+          assert.match(
+            await confirm(
+              back,
+              await back.post(controls(page, 'name="priceEnd"')),
+            ),
+            /Take back the price agreed/u,
+          );
           await back.out(3 * DAY);
           await back.generate();
           assert.deepEqual(await cents(back), ['27000'], 'a price taken back');
@@ -303,6 +261,19 @@ test(
       );
 
       await t.test(
+        'a start moved earlier: the agreed price is still the one charged',
+        async () => {
+          const on = await at(small, 3);
+          on.next.booking = await on.book();
+          await publish(on, 'record', ['50.00', '', '']);
+          await on.startAt('2026-05-02T09:00');
+          await on.out(3 * DAY);
+          await on.generate();
+          assert.deepEqual(await cents(on), ['15000']);
+        },
+      );
+
+      await t.test(
         'an exchange for another kind keeps the price; so does a kind changed before the first bill',
         async () => {
           const on = await at(small, 10);
@@ -315,14 +286,13 @@ test(
 
           const moved = await at(large, 7);
           const home = await moved.out(null);
-          const [unit] = moved.booked;
-          const row = await ops.read('custom_pumps', unit!);
-          const changed = await ops.invoke('custom_pumps_set_kind', {
-            recordId: unit!,
-            expectedRevision: row.revision,
-            target: small,
-          } as never);
-          assert.equal(changed.outcome, 'succeeded', JSON.stringify(changed));
+          await moveKind(
+            world,
+            'pumps',
+            moved.booked[0]!,
+            { from: large, to: small },
+            Date.parse('2026-05-09T15:00:00.000Z'),
+          );
           await home(7 * DAY);
           await moved.generate();
           assert.deepEqual(
@@ -334,11 +304,61 @@ test(
       );
 
       await t.test(
-        'the database stays under what GitHub gives it',
+        'billed every week: a kind changed between two bills changes nothing; a price agreed after the first bill counts from the next',
         async () => {
-          t.diagnostic(`database: ${await databaseSize(pool)}`);
+          const big = await named(world, 'sizes', 'Big');
+          const little = await named(world, 'sizes', 'Little');
+          const week = async (kind: string) => {
+            const on = await hire(MIXERS, '2026-05-04T09:00', 21);
+            on.next.kind = kind;
+            on.next.booking = await on.book();
+            return on;
+          };
+          const first = await week(big);
+          await publish(first, 'group', LARGE);
+          await publish(await week(little), 'group', SMALL);
+
+          const back = await first.out(null);
+          await first.elapsed(7 * DAY + HOUR);
+          await first.generate();
+          assert.deepEqual(await cents(first), ['60000']);
+          await first.issue();
+          await moveKind(
+            world,
+            'mixers',
+            first.booked[0]!,
+            { from: big, to: little },
+            Date.parse('2026-05-12T15:00:00.000Z'),
+          );
+          assert.match(
+            words(await first.get(true)),
+            /billed through 2026-05-1[01], and billed time keeps its price: no price per day, CAD 600\.00 per week/u,
+          );
+          const second = await week(big);
+          const next = await second.out(null);
+          await second.elapsed(7 * DAY + HOUR);
+          await second.generate();
+          await second.issue();
+          await next(14 * DAY);
+          await second.generate();
+          assert.deepEqual(await cents(second), ['60000', '60000']);
+
+          assert.match(
+            await publish(first, 'record', ['', '500.00', '']),
+            /It counts from 2026-05-11, the first time of this record not billed yet/u,
+          );
+          await first.elapsed(14 * DAY);
+          await back(14 * DAY);
+          await first.generate();
+          assert.deepEqual(
+            await cents(first),
+            ['60000', '50000'],
+            'the second week was not billed at the agreed price',
+          );
         },
       );
+
+      t.diagnostic(await databaseSize(pool));
     });
   },
 );

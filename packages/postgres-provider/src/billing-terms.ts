@@ -54,7 +54,7 @@ export const checkedRateTable = (plan: unknown, proposal: unknown) =>
 export const isForEveryone = ({ kind }: BillingRateTable['selector']) =>
   kind === 'base' || kind === 'item' || kind === 'group';
 export const PRICE_ALREADY_BILLED =
-  'Something of this record is billed already, and billed time keeps its price. Void that invoice first, then agree the price and generate the charges again.';
+  'More of this record was billed since this price was entered, and billed time keeps its price. Enter the price again: it then counts from the first time not billed.';
 
 const refuse = () =>
   Object.assign(

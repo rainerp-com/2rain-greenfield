@@ -79,7 +79,10 @@ export interface HireRule {
 }
 /** Billed for its agreed time, times the units it states. */
 export const UNITS = { local: 'custom_unit_orders', tools: '' } as const;
-type HireType = HireRule | typeof UNITS;
+/** PRICE-KIND-1: a visit billed for its agreed hours at the price of its kind
+ * of work, a link of the visit itself. */
+export const VISITS = { local: 'custom_visits', tools: '' } as const;
+type HireType = HireRule | typeof UNITS | typeof VISITS;
 const slotOf = (type: HireType) => type.tools.toLowerCase();
 
 export const words = (html: string) =>
@@ -133,6 +136,8 @@ const after = (civil: string, ms: number) => {
 export interface HiresOptions {
   readonly unitRates?: Pick<PriceRuleChoice, 'schedule' | 'unit' | 'also'>;
   readonly onTestClock?: boolean;
+  /** PRICE-KIND-1: also `VISITS`. */
+  readonly visits?: boolean;
   /** CREDIT-PART-1: also a credit note that takes invoice lines back. */
   readonly credits?: boolean;
 }
@@ -144,7 +149,7 @@ async function openHires(
   name: string,
   types: readonly HireRule[],
   eachPeriod: boolean,
-  { unitRates, onTestClock, credits }: HiresOptions = {},
+  { unitRates, onTestClock, credits, visits }: HiresOptions = {},
 ) {
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
@@ -340,6 +345,64 @@ async function openHires(
           },
         ],
       } as CustomizationPatch);
+      if (visits) {
+        const entity = `${NS}entity.${VISITS.local}`;
+        add({
+          kind: 'changeSet',
+          patches: [
+            {
+              kind: 'addRecordType',
+              label: 'Work',
+              companyOwnership: 'entityOwned',
+              fields: [{ label: 'Name', type: 'text', required: true }],
+            },
+            {
+              kind: 'addRecordType',
+              label: 'Visits',
+              companyOwnership: 'entityOwned',
+              fields: [
+                { label: 'Name', type: 'text', required: true },
+                { label: 'Currency', type: 'currency', required: true },
+              ],
+            },
+            ...[
+              ['Customer', NS + 'entity.party'],
+              ['Kind of work', NS + 'entity.custom_work'],
+            ].map(([label, target]) => ({
+              kind: 'addLink',
+              entity,
+              label,
+              target,
+              required: true,
+            })),
+            ...['starts_at', 'ends_at'].map((local) => ({
+              kind: 'addDateTimeField',
+              schemaVersion: 'northstar.date-time-field/v1',
+              target: { kind: 'tenantRecordType', recordTypeId: entity },
+              fieldId: `${NS}field.${VISITS.local}_${local}`,
+              label: local === 'starts_at' ? 'Starts at' : 'Ends at',
+              required: true,
+              zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+            })),
+          ],
+        } as unknown as CustomizationPatch);
+        add(
+          draftPriceRule(authored, {
+            record: entity,
+            name: 'Work rate',
+            unit: 'hour',
+            schedule: 'end',
+            currency: 'CAD',
+            customer: `${NS}relation.${VISITS.local}_customer`,
+            currencyField: `${NS}field.${VISITS.local}_currency`,
+            start: `${NS}field.${VISITS.local}_starts_at`,
+            end: `${NS}field.${VISITS.local}_ends_at`,
+            zone: ZONE,
+            pricedBy: { group: `${NS}relation.${VISITS.local}_kind_of_work` },
+            invoice: { target: NS + 'entity.custom_hire_invoice' },
+          }),
+        );
+      }
       if (credits)
         add(
           draftSettlement(authored, 'Hire credit', {
@@ -446,6 +509,7 @@ async function openHires(
       starts: string,
       agreedDays: number,
       party = standard,
+      links: Record<string, string> = {},
     ) => {
       const value = (civil: string) => ({
         schemaVersion: 'northstar.date-time-value/v1',
@@ -464,7 +528,10 @@ async function openHires(
             [`${NS}field.${type.local}_units`]: '2',
           }),
         },
-        relations: { [`${NS}relation.${type.local}_customer`]: party },
+        relations: {
+          [`${NS}relation.${type.local}_customer`]: party,
+          ...links,
+        },
       });
       if ('contracted' in type && type.contracted) {
         const done = await world.invoke(`${type.local}_action_contract`, {

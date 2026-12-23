@@ -62,7 +62,7 @@ const pricesOf = (evidence: BillingQuoteEvidence, pin: TermPin) => {
     ? digest(
         selectedValues({
           table: held.table,
-          ...(held.fill && { fill: { table: held.fill, assignment: null } }),
+          ...(held.fill && { fill: { table: held.fill } }),
         }),
       )
     : pin.tableDigest;

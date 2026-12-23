@@ -49,6 +49,8 @@ import { periodUsage, readingSegments } from './meter-readings.js';
 import { committedIntervalId } from './service-use.js';
 import { issuedChargesUnmatched } from '../../../canonical-model/src/billing-refusals.js';
 import {
+  agreedOnRecord,
+  agreedSince,
   pinnedSet,
   pinnedTables,
   pricedThing,
@@ -345,7 +347,7 @@ export interface RatedWindow {
    * counted from, and what that moment is. */
   readonly from?: {
     readonly at: string;
-    readonly kind: 'agreedStart' | 'handOver' | 'firstCharged';
+    readonly kind: 'agreedStart' | 'handOver' | 'firstCharged' | 'agreedSince';
   };
   /** Only on a period billed before its end: the period, and the moment from
    * which its price could no longer change. */
@@ -630,11 +632,63 @@ function calculate(
         )
       : null;
   const rating = term ?? calendar;
+  const thing = pricedThing(plan, e);
+  if (e.priced && !thing)
+    throw new Error('Only a plan priced by something names what it prices');
+  // PRICE-KIND-1: a price agreed on the record once part of it was billed counts
+  // from a moment of its own: the stretch ends there and another begins.
+  const since =
+    term && opening !== undefined
+      ? [
+          ...new Set(
+            agreedSince(
+              tables,
+              thing,
+              e.pricedAt ? instant(e.pricedAt) : opening,
+              asOf,
+            ).map((at) => Math.max(at, opening)),
+          ),
+        ]
+      : [];
+  const stretches = since.map((at, k) => ({
+    calendar: new BillingCalendar(
+      at,
+      e.zone,
+      pinned && { ...pinned, boundaries: pinned.pricing ?? [] },
+    ),
+    end: since[k + 1] ?? Infinity,
+  }));
+  /** The calendar a window counts its days on. */
+  const ratingOf = (w: { readonly start: number }) =>
+    stretches.find((s) => s.calendar.start === w.start)?.calendar ?? rating;
+  /** The time of one window, which another stretch may follow. */
+  const timeOf = (
+    w: { readonly start: number; readonly end: number },
+    spans: readonly Span[],
+  ) =>
+    stretches.length
+      ? spans.flatMap((s) => {
+          const span = {
+            start: Math.max(s.start, w.start),
+            end: Math.min(s.end, w.end),
+          };
+          return span.start < span.end ? [span] : [];
+        })
+      : spans;
   const windowsThrough = (end: number) =>
     plan.pricingWindow !== 'serviceTerm'
       ? pricingWindows(calendar, plan.pricingWindow, end, serviceEnd)
       : term
-        ? continuousWindow(term, end, serviceEnd)
+        ? [
+            ...continuousWindow(
+              term,
+              Math.min(end, since[0] ?? end),
+              serviceEnd,
+            ),
+            ...stretches.flatMap((s) =>
+              continuousWindow(s.calendar, Math.min(end, s.end), serviceEnd),
+            ),
+          ]
         : [];
   const windows = windowsThrough(through);
   // The prices of the window: those of its opening, or those that already
@@ -644,7 +698,8 @@ function calculate(
   const pricedAt = term && (e.pricedAt ? instant(e.pricedAt) : term.start);
   if (e.pricedAt && !termPins.has(instant(e.pricedAt)))
     throw new Error('Billed prices require their pinned billing terms');
-  const windowTerms = (at: number) => terms(pricedAt ?? at);
+  const pricesOf = (at: number) => (since.includes(at) ? at : (pricedAt ?? at));
+  const windowTerms = (at: number) => terms(pricesOf(at));
   const countedFrom: RatedWindow['from'] = term
     ? {
         at: iso(term.start),
@@ -664,9 +719,6 @@ function calculate(
       }
     : undefined;
   const prices = new Map<number, ReturnType<typeof selectTable>>();
-  const thing = pricedThing(plan, e);
-  if (e.priced && !thing)
-    throw new Error('Only a plan priced by something names what it prices');
   function terms(at: number) {
     let selection = prices.get(at);
     if (!selection) {
@@ -695,20 +747,32 @@ function calculate(
           );
         };
         selection = pinned(held.table);
-        if (held.fill) {
-          const { table, assignment } = pinned(held.fill);
-          selection = { ...selection, fill: { table, assignment } };
-        }
+        if (held.fill)
+          selection = {
+            ...selection,
+            fill: { table: pinned(held.fill).table },
+          };
         if (digest(termPin(at, selection)) !== digest(pin))
           throw new Error('Pinned billing terms disagree');
       } else {
+        // From a price agreed later on the record: that one; taken back, what
+        // applied without it, as it was found when the stretch began.
+        const agreed = since.includes(at);
+        const from =
+          agreed && !agreedOnRecord(tables, at)
+            ? tables.filter((t) => t.selector.kind !== 'record')
+            : tables;
+        const opened = agreed && from !== tables ? (pricedAt ?? at) : at;
         selection = selectTable(
-          tables,
+          from,
           e.customerId,
           e.assignments,
-          at,
+          opened,
           publishedThrough,
-          thing,
+          // Priced period by period, a later one takes the prices of its day.
+          thing && (term || opening === undefined || at <= opening)
+            ? thing
+            : thing && { ...thing, frozenAt: undefined },
         );
       }
       termPins.set(at, termPin(at, selection));
@@ -942,17 +1006,20 @@ function calculate(
         };
         return span.start < span.end ? [span] : [];
       });
-    const most = union([
-      ...clipped(band.active, anchor, asOf),
-      ...clipped(band.eligible, asOf, through),
-    ]);
+    const most = timeOf(
+      w,
+      union([
+        ...clipped(band.active, anchor, asOf),
+        ...clipped(band.eligible, asOf, through),
+      ]),
+    );
     const c = offered(declared, values);
-    const segments = timeline(rating, w.day, w.next, most);
+    const segments = timeline(ratingOf(w), w.day, w.next, most);
     // Every place a way of the search gets to, and what it cost until there.
     const ways: { readonly pos: Fraction; readonly price: Fraction }[] = [];
     const cover = continuousCover(
       segments,
-      continuousMonths(rating, w.next, most),
+      continuousMonths(ratingOf(w), w.next, most),
       c,
       values,
       { remaining: 100000 },
@@ -1021,15 +1088,16 @@ function calculate(
       let lastPriced: number | null = null;
       let explain: (() => RatedWindow) | null = null;
       for (const w of timeWindows) {
-        const segments = timeline(rating, w.day, w.next, active);
+        const own = timeOf(w, active);
+        const segments = timeline(ratingOf(w), w.day, w.next, own);
         if (!segments.length) continue;
         const chosen = windowTerms(w.start);
         const t = chosen.table,
           values = selectedValues(chosen),
           c = offered(declared, values);
-        lastPriced = pricedAt ?? w.start;
+        lastPriced = pricesOf(w.start);
         const lengths = term
-          ? continuousMonths(term, w.next, active)
+          ? continuousMonths(ratingOf(w), w.next, own)
           : w.monthDays;
         if (ahead) {
           reach = reachOf(c, band, w, values);
@@ -1045,10 +1113,10 @@ function calculate(
               segments,
               w.start < periodStart && periodStart < w.end
                 ? timeline(
-                    rating,
+                    ratingOf(w),
                     w.day,
                     w.next,
-                    active
+                    own
                       .filter((span) => span.start < periodStart)
                       .map((span) => ({
                         ...span,
@@ -1061,7 +1129,11 @@ function calculate(
               values,
               cover,
             ),
-            ...(countedFrom && { from: countedFrom }),
+            ...(countedFrom && {
+              from: since.includes(w.start)
+                ? { at: iso(w.start), kind: 'agreedSince' as const }
+                : countedFrom,
+            }),
           });
           if (spare) explain = why;
           else ratedWindows.push(why());
@@ -1071,7 +1143,7 @@ function calculate(
           c.minimumScope === 'perEnrollment' && enrollmentFloor !== null
             ? zero
             : durationFloor(
-                rating,
+                ratingOf(w),
                 w.day,
                 term ? null : w.next,
                 w.monthDays,
@@ -1083,7 +1155,7 @@ function calculate(
         if (enrollmentFloor === null) {
           enrollmentFloor = cap ? floor.min(cap) : floor;
           floorKept = keep;
-          opening = pricedAt ?? w.start;
+          opening = pricesOf(w.start);
         }
         const gross =
           c.minimumScope === 'perPricingWindow'
@@ -1515,7 +1587,17 @@ function calculate(
       zone: e.zone,
       zoneData: pinned?.zoneData ?? process.versions.tz!,
       boundaries: calendar.boundaries,
-      ...(term && { pricing: term.boundaries }),
+      ...(term && {
+        pricing: stretches.length
+          ? [
+              ...new Map(
+                [term, ...stretches.map((s) => s.calendar)].flatMap((c) =>
+                  c.boundaries.map((b) => [b.local, b] as const),
+                ),
+              ).values(),
+            ].sort((a, b) => a.local.localeCompare(b.local, 'en'))
+          : term.boundaries,
+      }),
     },
     terms: [...termPins.entries()]
       .sort(([a], [b]) => a - b)

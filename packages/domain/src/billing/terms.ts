@@ -44,10 +44,10 @@ export function publishRateTable(plan: BillingPlan, input: unknown) {
   if (
     plan.bindings?.pricedBy
       ? t.version.includes(FILLED)
-      : t.agreed || t.agreedFor
+      : t.agreed || t.agreedFor || t.takenBack
   )
     throw new Error('A set of prices this rule cannot hold');
-  if (t.agreedFor && t.selector.kind !== 'record')
+  if ((t.agreedFor || t.takenBack) && t.selector.kind !== 'record')
     throw new Error('Only a record’s own price is agreed for something');
   const optional = optionalPriceSlots(plan);
   const left = plan.slots.filter(

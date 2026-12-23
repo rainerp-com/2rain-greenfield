@@ -96,7 +96,7 @@ export interface RatedTime {
   /** The moment one continuous stretch was counted from (`serviceTerm`). */
   readonly from?: {
     readonly at: string;
-    readonly kind: 'agreedStart' | 'handOver' | 'firstCharged';
+    readonly kind: 'agreedStart' | 'handOver' | 'firstCharged' | 'agreedSince';
   };
   /** The period of a bill made before its end, and since when its price
    * could no longer change. */
@@ -155,6 +155,8 @@ const COUNTED_FROM = {
   agreedStart: 'the agreed start on ',
   handOver: 'the hand-over on ',
   firstCharged: '',
+  // PRICE-KIND-1: a price agreed on the record once a part was billed.
+  agreedSince: 'the first time not billed yet, ',
 } as const;
 function windowWords(
   window: RatedTime,
@@ -476,6 +478,7 @@ export function priceProposalWords(
               group: 'one kind',
               customerItem: 'one customer and one of what it prices',
               customerGroup: 'one customer and one kind',
+              listGroup: 'one kind on a price list',
             }[selector.kind];
   return `Last entered here: ${priceWords(plan, table.data).join(', ')} for ${whom}, ${span(table.data)}. ${seen}`;
 }

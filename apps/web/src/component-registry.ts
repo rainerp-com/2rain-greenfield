@@ -2756,7 +2756,7 @@ function priceRuleForm(
             ),
           ],
           values[PRICED_BY_CONTROL],
-        )}</select></label><label><input type="checkbox" name="${FILL_GAPS_CONTROL}" value="1"${values[FILL_GAPS_CONTROL] ? ' checked' : ''}>Take a price that is left out from the price list (only when prices can differ)</label><p>${escapeHtml(PRICED_BY_ORDER)} ${escapeHtml(GAPS_WORDS.leave)}</p>`
+        )}</select></label><label><input type="checkbox" name="${FILL_GAPS_CONTROL}" value="1"${values[FILL_GAPS_CONTROL] ? ' checked' : ''}>Take a price that is left out from the price for everyone (only when prices can differ)</label><p>${escapeHtml(PRICED_BY_ORDER)} ${escapeHtml(GAPS_WORDS.leave)}</p>`
       : '') +
     `<label>When it is billed<select name="designSchedule">${designOptions(
       [

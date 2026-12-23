@@ -27,12 +27,12 @@ export function pricedByOf(key: string): PricedByChoice | null {
 }
 
 export const PRICED_BY_ORDER =
-  'The closest price is charged: one agreed for the record, then the customer’s own for this one or its kind, then the price for this one, then for its kind, then the customer’s price list, then the price for everyone.';
+  'The closest price is charged: one agreed for the record, then the customer’s own for this one or its kind, then the customer’s price list, then the price for this one, then for its kind, then the price for everyone. The prices found when it goes out stay until it is back.';
 export const GAPS_WORDS = {
   leave:
     'A time price a set leaves out is not charged, so the next longer one is; it is never taken from another set.',
   fromList:
-    'A time price a set leaves out is taken from the customer’s price list, or else from the price for everyone.',
+    'A time price a set leaves out is taken from the price for everyone.',
 } as const;
 export const PRICED_BOOKED_WORDS =
   'It goes by the one that was handed over first: another one given in exchange keeps the price, unless a person agrees a price for the record.';

@@ -167,7 +167,12 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   // PRICE-KIND-1, only for a plan with `bindings.pricedBy`: what the billed
   // record's prices may be for, beside the record (`serviceId`) itself.
   priced: z
-    .strictObject({ itemId: id.optional(), groupId: id.optional() })
+    .strictObject({
+      itemId: id.optional(),
+      groupId: id.optional(),
+      // When it was handed over: prices published since are for others.
+      frozenAt: time.optional(),
+    })
     .optional(),
 });
 export type BillingQuoteEvidence = z.infer<typeof BillingQuoteEvidenceSchema>;

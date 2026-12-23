@@ -15,6 +15,7 @@ export const PRICED_KINDS = [
   'group',
   'customerItem',
   'customerGroup',
+  'listGroup',
 ] as const;
 export type PricedKind = (typeof PRICED_KINDS)[number];
 /** The names a person may read; null or absent when they may not. */
@@ -53,6 +54,8 @@ export function pricedForWords(
       return `Price for ${group}`;
     case 'customer':
       return `Price of ${customer}`;
+    case 'listGroup':
+      return `Price list ${selector.listId} for ${group}`;
     case 'priceList':
       return `Price list ${selector.listId}`;
     case 'base':
@@ -60,17 +63,21 @@ export function pricedForWords(
   }
 }
 
-/** Why the price of the list level is used where a closer one was possible. */
+/** Why the price for everyone is used where a closer one was possible. */
 export function noCloserWords(
   has: { readonly item: boolean; readonly group: boolean },
   names: PricedNames,
 ): string {
-  if (has.group)
-    return `there is no price for ${name(names.group, 'its kind')}, so the list’s is used`;
-  return has.item
-    ? `there is no price for ${name(names.item, 'this one')} or a kind of it, so the list’s is used`
-    : 'nothing on this record has a price of its own, so the list’s is used';
+  const why = has.group
+    ? `there is no price for ${name(names.group, 'its kind')}`
+    : has.item
+      ? `there is no price for ${name(names.item, 'this one')} and it has no kind`
+      : 'nothing on this record has a price of its own';
+  return `${why}, so the price for everyone is used`;
 }
+/** That the customer has a price list, and it was passed over. */
+export const listPassedWords = (lists: readonly string[]) =>
+  lists.length ? `price list ${lists.join(', ')} has no price for it` : '';
 
 const ORDER = ['hour', 'day', 'week', 'fourWeek', 'month'] as const;
 const NAMES: Record<TimePriceUnit, string> = {
@@ -128,7 +135,7 @@ export function priceSourceWords(
     passed,
     leftOutWords(source.offered, source.leftOut),
     source.filled.length
-      ? `its ${listed(source.filled, 'and')} price is the list’s`
+      ? `its ${listed(source.filled, 'and')} price is the one for everyone`
       : '',
   ]
     .filter(Boolean)
@@ -156,7 +163,7 @@ export function priceSourceOnInvoice(
       ? 'Agreed price'
       : what === null
         ? 'List price'
-        : `${'customerId' in selector ? 'Agreed price' : 'Price'} for ${what}`;
+        : `${'customerId' in selector ? 'Agreed price' : selector.kind === 'listGroup' ? 'List price' : 'Price'} for ${what}`;
   const left = leftOutWords(source.offered, source.leftOut);
   return `${lead}${left && `; ${left}`}.`;
 }

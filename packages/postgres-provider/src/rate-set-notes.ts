@@ -112,7 +112,7 @@ export function rateSetNotes(
   const left = missing.length
     ? [
         plan.bindings?.pricedBy?.gaps
-          ? `It has no price ${missing.map(({ unit }) => PRICE_UNIT_WORDS[unit]).join(' or ')}: that comes from the price list, or the price for everyone.`
+          ? `It has no price ${missing.map(({ unit }) => PRICE_UNIT_WORDS[unit]).join(' or ')}: that comes from the price for everyone.`
           : `${leftOutWords(
               priced!.map(({ unit }) => unit as TimePriceUnit),
               missing.map(({ unit }) => unit as TimePriceUnit),

@@ -554,6 +554,9 @@ async function reviewService(
           priced: {
             ...(snapshot.item && { itemId: snapshot.item }),
             ...(snapshot.item_group && { groupId: snapshot.item_group }),
+            ...(snapshot.frozen_at && {
+              frozenAt: snapshot.frozen_at.toISOString(),
+            }),
           },
         }),
         allocations: prior?.allocations ?? [],
@@ -725,6 +728,8 @@ interface QuoteTerms {
   readonly item_group?: string | null;
   /** The first hand-over of what is booked. */
   readonly handed_over?: Date | null;
+  /** When it was recorded: the prices and the group found then stay. */
+  readonly frozen_at?: Date | null;
 }
 /** One record whose own prices are asked, with the customer it bills. */
 export interface PricedRead {

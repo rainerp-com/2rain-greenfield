@@ -110,7 +110,6 @@ import {
   priceSourceOnInvoice,
   priceSourceWords,
 } from '../../customization/src/price-source-words.js';
-import { isListLevel } from '../../canonical-model/src/billing-selection.js';
 import { earlyChargeWords } from '../../customization/src/early-start-words.js';
 import {
   nextDueWords,
@@ -1197,13 +1196,18 @@ async function sourceWords(
           !source.leftOut.includes(period),
       ),
     };
-    const list = isListLevel(source.selector);
+    const list = source.selector.kind === 'base';
     const names = await pricedNames(
       view,
       queryGateway,
       plan,
       company,
-      list ? (thing ?? {}) : source.selector,
+      list
+        ? {
+            ...(thing?.itemId && { itemId: thing.itemId }),
+            ...(thing?.groupId && { groupId: thing.groupId }),
+          }
+        : source.selector,
       customer,
     );
     page.set(

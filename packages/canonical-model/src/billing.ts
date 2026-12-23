@@ -807,14 +807,17 @@ export const BillingRateTableSchema = z.strictObject({
       customerId: id,
       groupId: id,
     }),
+    z.strictObject({ kind: z.literal('listGroup'), listId: id, groupId: id }),
   ]),
   values: rateValues,
   // PRICE-KIND-1, only on one record's prices: what was on the record when
-  // they were agreed (they are for that and nothing else), the percentage
+  // they were agreed (they are for that and nothing else), that they are
+  // taken back from their first day on, and the percentage
   // and the prices it was taken off. The values must be exactly that.
   agreedFor: z
     .strictObject({ itemId: id.optional(), groupId: id.optional() })
     .optional(),
+  takenBack: z.literal(true).optional(),
   agreed: z
     .strictObject({
       percentOff: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,4})?$/u),

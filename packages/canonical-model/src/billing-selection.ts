@@ -66,23 +66,28 @@ export interface PricedThing {
   readonly groupId?: string | undefined;
   /** The prices a set may leave out and the list level then supplies. */
   readonly fill?: readonly string[] | undefined;
+  /** When it was handed over: the prices found then stay. Prices published
+   * since count only when there were none, or on the record itself. */
+  readonly frozenAt?: string | undefined;
 }
 
-/** The closest price wins: agreed on this record, then the customer's for this
- * item or its group, the item's own, its group's, and the list level: the
- * customer's price list, then everyone. A plan without `pricedBy` has only
- * `customer`, `priceList` and `base`, in the order they always had. */
+/** The closest price wins: agreed on this record; then the customer's, first a
+ * price of their own for this item or its group, then the price list given to
+ * them (its price for the group before its price for everything); then the
+ * item's own; its group's; and the price for everyone. A plan without
+ * `pricedBy` has only `customer`, `priceList` and `base`, in the order they
+ * always had. */
 const RANKS: Record<Selector['kind'], number> = {
   record: 7,
   customerItem: 6,
   customerGroup: 5,
   customer: 4,
-  item: 3,
-  group: 2,
-  priceList: 1,
+  listGroup: 3,
+  priceList: 3,
+  item: 2,
+  group: 1,
   base: 0,
 };
-export const isListLevel = (selector: Selector) => RANKS[selector.kind] <= 1;
 
 function isFor(s: Selector, customer: string, thing: PricedThing | undefined) {
   switch (s.kind) {
@@ -93,6 +98,7 @@ function isFor(s: Selector, customer: string, thing: PricedThing | undefined) {
     case 'item':
       return s.itemId === thing?.itemId;
     case 'group':
+    case 'listGroup':
       return s.groupId === thing?.groupId;
     case 'customerItem':
       return s.customerId === customer && s.itemId === thing?.itemId;
@@ -159,6 +165,7 @@ export function pricedThing(
       | {
           readonly itemId?: string | undefined;
           readonly groupId?: string | undefined;
+          readonly frozenAt?: string | undefined;
         }
       | undefined;
   },
@@ -178,8 +185,8 @@ export interface SelectedPrices {
   readonly priority: number;
   readonly table: PublishedTable;
   readonly assignment: ListAssignment | null;
-  /** The list level's set, when it filled prices this one leaves out. */
-  readonly fill?: Pick<SelectedPrices, 'table' | 'assignment'>;
+  /** The set for everyone, when it filled prices this one leaves out. */
+  readonly fill?: Pick<SelectedPrices, 'table'>;
 }
 /** The prices that are charged: the set's own, then those that filled it. */
 export const selectedValues = ({
@@ -194,8 +201,8 @@ const setDigest = ({ publishedAt, ...body }: PublishedTable) => {
   return digest(body);
 };
 /**
- * What a term pin says of the prices it holds. Of a set whose gaps the list
- * level filled it names both, so that a program that knows only one set per
+ * What a term pin says of the prices it holds. Of a set whose gaps the set for
+ * everyone filled it names both, so that a program that knows only one set per
  * pin finds none and refuses in words, instead of charging the one alone.
  */
 export const FILLED = '+';
@@ -209,8 +216,7 @@ export const pinnedSet = ({
     ? digest([setDigest(table), setDigest(fill.table)])
     : setDigest(table),
   version: fill ? table.version + FILLED + fill.table.version : table.version,
-  // Only the list level goes by an assignment, and it is never itself filled.
-  assignment: fill ? fill.assignment : assignment,
+  assignment,
 });
 /** The sets a pin names, among those still published; null when one is not. */
 export function pinnedTables<T extends PublishedTable>(
@@ -226,16 +232,46 @@ export function pinnedTables<T extends PublishedTable>(
   return table && fill && !more.length ? { table, fill } : null;
 }
 
-/** The price agreed on a record now, or null: its newest set, unless that one
- * takes the price back. */
+/** The sets published on one record, the one that holds last first: by the
+ * moment they count from, then by when they were published. */
+const recordSets = (tables: readonly PublishedTable[]) =>
+  tables
+    .filter((t) => t.selector.kind === 'record')
+    .sort(
+      (a, b) =>
+        instant(b.effectiveFrom) - instant(a.effectiveFrom) ||
+        instant(b.publishedAt) - instant(a.publishedAt),
+    );
+/** The price agreed on a record at an instant, or null: none was, or it was
+ * taken back by then. */
 export function agreedOnRecord(
   tables: readonly PublishedTable[],
+  at: number,
 ): PublishedTable | null {
-  const [head] = tables
-    .filter((t) => t.selector.kind === 'record')
-    .sort((a, b) => instant(b.publishedAt) - instant(a.publishedAt));
-  return head && !head.effectiveEnd ? head : null;
+  const head = recordSets(tables).find((t) => instant(t.effectiveFrom) <= at);
+  return head && !head.takenBack ? head : null;
 }
+/** The moments after `opening` from which a price agreed on the record counts,
+ * or no longer does. Time before them is billed at what it was billed at. */
+export const agreedSince = (
+  tables: readonly PublishedTable[],
+  thing: PricedThing | undefined,
+  opening: number,
+  publishedThrough: number,
+): readonly number[] =>
+  [
+    ...new Set(
+      recordSets(tables)
+        .filter(
+          (t) =>
+            t.selector.kind === 'record' &&
+            t.selector.recordId === thing?.recordId &&
+            instant(t.publishedAt) <= publishedThrough &&
+            instant(t.effectiveFrom) > opening,
+        )
+        .map((t) => instant(t.effectiveFrom)),
+    ),
+  ].sort((a, b) => a - b);
 /** Whether a record's price was agreed for another thing than it has now. */
 const agreedForAnother = (
   { agreedFor }: PublishedTable,
@@ -256,6 +292,28 @@ export function selectTable(
   publishedThrough: number,
   thing?: PricedThing,
 ): SelectedPrices {
+  if (thing?.frozenAt !== undefined) {
+    const { frozenAt, ...rest } = thing;
+    const then = <T extends { publishedAt: string }>(rows: readonly T[]) =>
+      rows.filter((row) => instant(row.publishedAt) <= instant(frozenAt));
+    const select = (
+      from: readonly PublishedTable[],
+      given: readonly ListAssignment[],
+    ) => selectTable(from, customer, given, opening, publishedThrough, rest);
+    try {
+      return select(
+        [
+          ...then(tables.filter((t) => t.selector.kind !== 'record')),
+          ...tables.filter((t) => t.selector.kind === 'record'),
+        ],
+        then(assignments),
+      );
+    } catch (error) {
+      // None was found at the hand-over, so there is nothing to keep.
+      if ((error as Error).message !== MISSING) throw error;
+      return select(tables, assignments);
+    }
+  }
   let best: SelectedPrices[] = [];
   // A successor ends only the series with the identical selector. An ended
   // successor never revives an older override.
@@ -274,9 +332,9 @@ export function selectTable(
   for (const t of [...series.values()].flat()) {
     if (t.effectiveEnd && instant(t.effectiveEnd) <= opening) continue;
     const s = t.selector;
-    if (!isFor(s, customer, thing)) continue;
+    if (!isFor(s, customer, thing) || t.takenBack) continue;
     const matches =
-      s.kind === 'priceList'
+      s.kind === 'priceList' || s.kind === 'listGroup'
         ? (assignmentHeads.get(s.listId) ?? []).filter(
             (a) => !a.effectiveEnd || opening < instant(a.effectiveEnd),
           )
@@ -285,7 +343,9 @@ export function selectTable(
       const rank = RANKS[s.kind];
       const candidate = {
         rank,
-        priority: assignment?.priority ?? 0,
+        // Of one list its price for the group is closer than its general one.
+        priority:
+          2 * (assignment?.priority ?? 0) + (s.kind === 'listGroup' ? 1 : 0),
         table: t,
         assignment,
       };
@@ -309,21 +369,28 @@ export function selectTable(
   const gaps = (thing?.fill ?? []).filter(
     (slot) => chosen!.table.values[slot] === undefined,
   );
-  const list = tables.filter((t) => isListLevel(t.selector));
-  if (!gaps.length || isListLevel(chosen!.table.selector) || !list.length)
+  const everyone = tables.filter((t) => t.selector.kind === 'base');
+  if (
+    !gaps.length ||
+    chosen!.table.selector.kind === 'base' ||
+    !everyone.length
+  )
     return chosen!;
-  let fill: SelectedPrices;
+  let table: PublishedTable;
   try {
-    fill = selectTable(list, customer, assignments, opening, publishedThrough);
+    ({ table } = selectTable(
+      everyone,
+      customer,
+      [],
+      opening,
+      publishedThrough,
+    ));
   } catch (error) {
-    // No list price that day fills nothing; two that tie are still refused.
+    // No price for everyone that day fills nothing; two that tie are refused.
     if ((error as Error).message === MISSING) return chosen!;
     throw error;
   }
-  return gaps.some((slot) => fill.table.values[slot] !== undefined)
-    ? {
-        ...chosen!,
-        fill: { table: fill.table, assignment: fill.assignment },
-      }
+  return gaps.some((slot) => table.values[slot] !== undefined)
+    ? { ...chosen!, fill: { table } }
     : chosen!;
 }
