@@ -26,6 +26,11 @@
           "file": "test/postgres/due-again.test.ts",
           "name": "a drop stored before the block is not counted",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a first figure that is itself a drop",
+          "expected": "Missing expected rejection"
         }
       ]
     },
