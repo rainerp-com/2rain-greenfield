@@ -70,3 +70,6 @@ The check's join notes are reviews/MERGE-RECORDS-1.md on origin/claude/review-ME
 Then CLOSE: RETURN-CREDIT-1 with BILL-TAKEN-1 is REVISE again (round 2 lane) and comes only if its JOIN NOW line stands here when the rest is joined and its gates are done; do not wait for it. When batch 258's final head is on its branch or on main, merge it, finish the gates and say BUILT.
 
 ## EARLY-OUT-1: its last commit is 9129267a7 (record only, BUILT). Merge it at your next merge; its record is the one the batch cites.
+
+## BATCH-258 IS FINAL at e85cc7644: merge it once, then close
+It is in its last full run and then in the merge queue; nothing more comes on that branch. The difference from 401ae904b is two entries in `test/evidence/BOOKED-STAGES-1.expected-red.json` and six records (line 4 now cites the green run: keep those lines). Its lane's own gates branch never came; do not wait for it. When your listed pieces and gates are done, last commit `docs(BATCH-259): record BUILT`.
