@@ -15,3 +15,11 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(LEDGER-ENTRIES-2): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration 0273 (renumbered at the join if taken) only if needed; reader 208 only if you need one only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(LEDGER-ENTRIES-2): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## Rulings on the design read (21:30Z)
+Design read: GO WITH CHANGES (line 1 of claude/review-LEDGER-ENTRIES-2 says REVISE only because the script knows no other word). Build all five changes and the header's additions. Precisely:
+- Change 1: two POSTED mirrors or nothing. If the put-back would be held (inactive account, closed period), the whole press is refused before anything is written, in words that name the reason and what to do. A held put-back stays possible only for the single undo, as today.
+- Change 2: one day for both, the day of the undo, compared at commit.
+- 0273 replaces only the check function; `ledger_write_entry` is not restated.
+- The journey test shows that the void runs inside a caller's transaction: write it FIRST; if it can not, push `docs(LEDGER-ENTRIES-2): STOP, a question` with the reason.
+- The header says that a list of steps does not reach this door by itself (whoever needs that widens the steps, never the kernel).
