@@ -291,17 +291,22 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         await o.open('Order 1');
         await o.openRow('Order 1/1');
         assert.equal(o.record(), part);
-        await o.press('Prepare return');
-        await o.press('Review Prepare return');
-        await o.press('Confirm Prepare return');
-        assert.match(await o.text(), /Prepare return: done/u);
+        // RETURN-PART-2: the page asks how many came back, and whether they
+        // are sent again.
+        await o.press('Put back');
+        await o.fill('Line 1 · Seal kit · 7 EA still out', '7');
+        await o.fill('Send them again?', 'Yes, they are still owed');
+        await o.press('Review Put back');
+        await o.press('Confirm Put back');
+        assert.match(await o.text(), /Put back: done/u);
         await o.press('Back to order');
-        await o.press('Open return');
+        await o.openRow(' return ', 'Ready');
         const back = o.record();
         await o.press('Put back in stock');
         assert.deepEqual(
           (await o.preview()).rows,
-          shown('7', 'CAD 19.75'),
+          // What comes back, of what was shipped.
+          shown('7', 'CAD 19.75').map((row) => row.toSpliced(2, 0, '7')),
           'the return did not come back at the cost it left at',
         );
         await o.press('Confirm Put back in stock');
