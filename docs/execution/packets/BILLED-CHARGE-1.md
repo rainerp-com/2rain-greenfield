@@ -9,28 +9,40 @@ Branch `packet/BILLED-CHARGE-1` from `packet/BATCH-263`, its tip 088454c48 merge
 - The same charge changed from 150.00 to 250.00 after Issue: the invoice says 150.00, the record **250.00**, and nobody is told.
 
 ## Claims
-1. While a record that Collect billed is on an issued, not voided invoice, what its line was made from stays: customer, currency, day, quantity (or its two times), price with everything a calculated price reads or is looked up by, tax code, and the texts copied onto the line (`collectedFromIds`). It is not archived, and does not leave the stages Collect bills in. Its company can never be changed. A note, or any field the button does not read, may change; so may a value sent again unchanged (compared by the database in the column's type).
+1. While a record that Collect billed is on an issued, not voided invoice, what its line was made from stays: customer, currency, day, quantity (or its two times), price with everything a calculated price reads or is looked up by, tax code, and the texts copied onto the line (`collectedFromIds`). It is not archived, and does not leave the stages Collect bills in; one already past them moves on freely. Its company can never be changed. A note, or any field the button does not read, may change; so may a value sent again unchanged (compared by the database in the column's type).
 2. The refusal names the field and the invoice, "it is on issued invoice IN-000004. Void that invoice first, or leave the record as it is and credit the invoice.", the number only to a person who may open the list of such invoices. Page, linked step and opened record show the sentence; before, they did not know this code, so the older "Bill lines" refusal is shown now too.
 3. On a **draft** nothing is refused. Issue refuses a draft whose record moved; the next press of Collect drafts a changed charge again at its new amount and takes an archived one off. The charge raised instead is billed once, and the archived one cannot be restored beside it.
 4. After a **void** the record is free, and is billed once more, once.
 5. **Against Issue at the same moment** one wins and the other is told, in both orders. The write locks its record before it asks (`readRecordCompany`, FOR NO KEY UPDATE, ADR-0094 point 9: the write's own row first); Issue holds the same row FOR SHARE before it marks its lines.
-6. **Every door.** The question is asked for the prepared write in `prepareMutationOnClient`, which form, list, import, an action with its values, a linked step, a set link, a merge, the assistant and a workflow pass; calculated values are already final there. Engines that write a stage themselves (stock documents, slips) meet it in `assertRecordStateMove`. The other direct writers of module tables (read one by one) touch stock, reservation, order and invoice columns, never a field of a collected record. Merging two customers rewrites no charge. A void writes the invoice only, so nothing is let past.
+6. **Every door but one** (see the next section). The question is asked for the prepared write in `prepareMutationOnClient`, which form, list, import, an action with its values, a linked step, a set link, a merge, the assistant and a workflow pass; calculated values are already final there. Engines that write a stage themselves (stock documents, slips) meet it in `assertRecordStateMove`. The other direct writers of module tables (read one by one) touch stock, reservation, order and invoice columns, never a field of a collected record. Merging two customers rewrites no charge. A void writes the invoice only, so nothing else is let past.
 7. One read with the older guard (`invoicedLines` on `open_item_line_invoiced`). A company that collects nothing: not one query more, and the release digests are unchanged (`check:app-release`; no compiler or customization file is touched).
 
 ## Decisions
-- "Whether it is billable" is the stage, so leaving the billable stages is refused after Issue. **An owner whose charges go on to "Closed" or "Paid" after billing must name that stage as billable in Collect too**; a record is billed once in any case. The brief's rule 1, taken literally; the reviewer should look at it.
+- "Whether it is billable" is the stage, so leaving the billable stages is refused after Issue. **An owner whose charges go on to "Closed" or "Paid" after billing must name that stage as billable in Collect too**; a record is billed once in any case. The brief's rule 1, taken literally; the reviewer accepts it.
 - Copied words count as "item": correcting a typo in a name printed on an issued invoice is refused.
 - The code `DOCGEN_LINE_INVOICED` is kept for both guards.
 - A credited invoice still holds the record: a credit does not free it to be billed again.
 - A record is also held when an issued invoice of another button (a rate plan) names it: the reader does not say which button billed it.
 - The stub view in `cancel-effects.test.ts` got the `surface` part a real view always has; no assertion changed.
 
+## Open: one door
+**A customer's answer on a link** (`platform.contact_decide`, migration 0264) moves a stage in SQL and never meets this guard. Where Collect bills "Sent" and "Approved", a charge of 150.00 is issued while "Sent"; the customer presses Decline; the record is "Declined", the invoice still asks 150.00 and nobody is told. No amount changes. Closing it needs a migration and a decision (refuse the customer, or tell the staff): a packet of its own.
+
+## Review round 1 (ACCEPT at 264699060), what changed
+- S1: a move is refused only when it LEAVES a billed stage; test R6 and a unit case, control `bc1-billed-stage-left`. S2: the open door above.
+- R1's name says what it covers. The fixture says why Charge has no rule or calculation. One assertion of the last subtest compared two lines in an order nobody promised: sorted now.
+
+## Follow-ups
+- **COLLECT-READD-1:** the guard reads today's design. A type taken off Collect frees its billed records; collected again later, one archived and raised again is billed twice (300.00). Not run.
+- The approver's text for Collect does not say that a billed record stays in its billed stages and is not archived; one sentence in `render.ts` (review).
+- The reader does not say which button billed a record (match the supply key); it matters for a package that rents on an order's lines and collects the order (review N2).
+- A charge archived and raised again before this packet is still billed a second time; nothing lists such pairs (N5).
+
 ## The same hole beside it
 - **"Bill lines" without a declared lock, not fixed, reproduced** (last subtest of `billed-charge.test.ts`). Customize's form declares none. After Issue such a line can be changed (the next press says so) and, silently, archived and typed again: billed 150.00 twice. X5-DOCGEN makes the lock a choice of the design and its approver reads it, so holding every design's lines is a ruling, not this guard's fix.
 - **Billed by what was taken**: the price on the source line can be changed after Issue; the next press names it. Read in `docgen-bill.ts`, not run.
 - **A unit's rent** (rate plans): each period is kept in Billing's own coverage, and Generate compares the record with it. Whether archiving the rented record and making another by hand bills twice was not run.
 - **Freight, expenses, deliveries, time sheets** kept as records are billed by Collect: closed by this guard. **Clocked time** cannot be corrected in the product.
-- Once a design no longer collects a type, its already billed records are free again; collected anew later, an archived and re-raised one would be billed twice. Not run.
 
 ## Controls (`test/evidence/BILLED-CHARGE-1.expected-red.json`)
 PENDING: the four controls are running on 264699060; results follow in the next commit.
@@ -39,7 +51,7 @@ PENDING: the four controls are running on 264699060; results follow in the next 
 PENDING: `billed-charge` 8/8 subtests passed; neighbouring suites are running on 264699060.
 
 ## Not verified
-Full CI, `check:schema`, the browser specs, the sentence clicked on a page (its mapping is unit-tested), a real stock document that Collect bills (its stage check is unit-tested), an import and a workflow run end to end (both enter by the same gateway).
+Full CI, `check:schema`, the browser specs, a changed customer link, tax code, calculated price or pair of times on PostgreSQL (what is compared is unit-tested), the sentence clicked on a page (its mapping is unit-tested), a real stock document that Collect bills (its stage check is unit-tested), an import and a workflow run end to end (both enter by the same gateway).
 
 ## Test it yourself
 1. `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH; node --import tsx --test test/postgres/billed-charge.test.ts` (about six minutes).
