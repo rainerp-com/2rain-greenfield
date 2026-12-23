@@ -30,7 +30,58 @@
         "files": ["test/postgres/part-pairs.test.ts"],
         "namePattern": "two parts pressed on one order add up, and are taken back"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/part-pairs.test.ts",
+          "name": "two parts pressed on one order add up, and are taken back",
+          "expected": "9 subtests failed"
+        },
+        {
+          "file": "test/postgres/part-pairs.test.ts",
+          "name": "billTime, then handOver",
+          "expected": "the two together are not what each adds alone"
+        },
+        {
+          "file": "test/postgres/part-pairs.test.ts",
+          "name": "billTime, then take",
+          "expected": "the two together are not what each adds alone"
+        },
+        {
+          "file": "test/postgres/part-pairs.test.ts",
+          "name": "agree, then billTime",
+          "expected": "the two together are not what each adds alone"
+        },
+        {
+          "file": "test/postgres/part-pairs.test.ts",
+          "name": "repair, then billTime",
+          "expected": "the two together are not what each adds alone"
+        },
+        {
+          "file": "test/postgres/part-pairs.test.ts",
+          "name": "billTime, then credit",
+          "expected": "the two together are not what each adds alone"
+        },
+        {
+          "file": "test/postgres/part-pairs.test.ts",
+          "name": "makeJob, then billTime",
+          "expected": "the two together are not what each adds alone"
+        },
+        {
+          "file": "test/postgres/part-pairs.test.ts",
+          "name": "billTime, then pay",
+          "expected": "the two together are not what each adds alone"
+        },
+        {
+          "file": "test/postgres/part-pairs.test.ts",
+          "name": "billTime, then fee",
+          "expected": "the two together are not what each adds alone"
+        },
+        {
+          "file": "test/postgres/part-pairs.test.ts",
+          "name": "billTime, then bill",
+          "expected": "the two together are not what each adds alone"
+        }
+      ]
     }
   ]
 }
