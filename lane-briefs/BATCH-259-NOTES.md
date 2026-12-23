@@ -40,3 +40,11 @@ Numbers promised: SERVICE-DUE-1 reader 163, shards 266 to 268; PART-FOR-JOB-1 re
 
 ## BLOCK-GAPS-1 cfdb2affa: ACCEPT. JOIN LAST, after every other piece
 Docs, one architecture test and its data; no product code. Its test asks for the pairs of every new kind and choice: answer them in `test/helpers/block-pairs.ts` for what this batch joins (UNIT-EXCHANGE-1, COST-HIDDEN-1, MERGE-RECORDS-1, BOOKED-NUMBER-1, BILL-TAKEN-1 with RETURN-CREDIT-1), truthfully, from each packet's record; correct a cited text that moved. Never widen the test to let something through.
+
+## EARLY-OUT-1 (code accepted at d7f9cfcad, round 3; take the branch's present head). JOIN NOW, after UNIT-EXCHANGE-1
+- Reader 165, no migration, shards from 273 (yours to pack). It already stands on 258.
+- By hand: `staff-design-screen.ts` keeps all three exceptions (`TICKS`, `EXCHANGE`, `EARLY_START_CONTROL`); if the last is lost the price rule form is refused. `test/helpers/rate-hires.ts` keeps both `book(booked, late)` and `tool(name)`. The other four conflicts are lists to regenerate.
+- Write one test with UNIT-EXCHANGE-1: out an hour early, billed, exchanged, then the first hand-over corrected.
+- Later pieces that write the line fence keep `startedAt` or `agreedAt`, and `reached` (RETURN-CREDIT-1, BILL-TAKEN-1).
+- After the join run the `eo`, `rs1` and BILL-AT-CAP-1 controls, and `bs1-hours-not-warned`.
+THE LIST for 259 is at most: COST-HIDDEN-1, DAILY-STEP, UNIT-EXCHANGE-1, EARLY-OUT-1, MERGE-RECORDS-1, BOOKED-NUMBER-1, RETURN-CREDIT-1 (with BILL-TAKEN-1), BLOCK-GAPS-1. Each joins when it has its JOIN NOW line; when 258 is on main and the rest is not ready within an hour, close with what you have.
