@@ -353,8 +353,17 @@ export function withStoredReads(
         ? { ledgerDimensions: stored.ledgerDimensions }
         : {}),
     },
-    ...(release.rules
-      ? { rules: { ...release.rules, rules: stored.rules } }
+    ...(release.rules && (stored.rules as Row[]).length > 0
+      ? {
+          rules: {
+            ...release.rules,
+            // What the reader leaves out of a rule stays the release's own.
+            bindings: (stored.rules as Row[]).map((rule, index) => ({
+              ...(release.rules!.bindings as Row[])[index],
+              ...rule,
+            })),
+          },
+        }
       : {}),
   };
 }

@@ -33,6 +33,19 @@ const [TENANT, ENVIRONMENT, RELEASE, REVISION, POINTER, PERSON] = [
   1, 2, 3, 4, 5, 6,
 ].map(uuid) as [string, string, string, string, string, string];
 
+/** What every trusted transaction asks of its connection first. */
+const LOGIN = {
+  role: 'north_star_runtime',
+  session_role: 'north_star_runtime',
+  can_login: true,
+  bypass_rls: false,
+  create_database: false,
+  create_role: false,
+  inherits_privileges: false,
+  replication: false,
+  superuser: false,
+};
+
 const encode = (value: unknown) =>
   Buffer.from(canonicalize(value as never), 'utf8');
 const hash = (domain: string, bytes: Uint8Array) =>
@@ -196,13 +209,15 @@ function poolOf(file: SerializedRelease): { pool: Pool; registered: boolean } {
     release: () => undefined,
     query: async (statement: string | { text: string }) => {
       const text = typeof statement === 'string' ? statement : statement.text;
-      const rows = /FROM platform\.app_package_revisions/u.test(text)
-        ? [revision()]
-        : !/AS pointer/u.test(text)
-          ? []
-          : /artifact_canonical_bytes/u.test(text)
-            ? snapshot()
-            : [pointer];
+      const rows = /FROM pg_catalog\.pg_roles/u.test(text)
+        ? [LOGIN]
+        : /FROM platform\.app_package_revisions/u.test(text)
+          ? [revision()]
+          : !/AS pointer/u.test(text)
+            ? []
+            : /artifact_canonical_bytes/u.test(text)
+              ? snapshot()
+              : [pointer];
       // Its first write: every check of the registration is behind it.
       if (/INSERT INTO|release_artifact_blobs/u.test(text)) {
         state.registered = true;

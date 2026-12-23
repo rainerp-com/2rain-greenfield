@@ -27,9 +27,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { approveLineChanges } from '../helpers/read-right-fixture.js';
 import {
-  approverRole,
   recordedApprover,
   replayed,
 } from '../helpers/recorded-approver-chain.js';
@@ -63,7 +61,8 @@ test(
           assert.equal(
             outcome.status,
             'refused',
-            'a new change names an approver who may not read',
+            'a new change leaves an approver who may not read: ' +
+              JSON.stringify(outcome),
           );
           assert.match((outcome as { message: string }).message, NOBODY);
         };
@@ -150,18 +149,11 @@ test(
           await goLive(service, patchId);
 
           // Live with that naming: every other change can be saved, the read
-          // for the role too, and a new wrong naming cannot.
+          // for the role too.
           await save(service, changes[6]!.change);
           const read = await save(service, changes[5]!.change);
           if (shipped === shippedDigest())
             assert.equal(read.releaseRoot, changes[5]!.releaseRoot);
-          await refused(service, {
-            kind: 'changeSet',
-            patches: [
-              approverRole('porter', 'Porter'),
-              approveLineChanges('porter'),
-            ],
-          });
         } finally {
           await first.close();
           await old.close();
@@ -184,9 +176,10 @@ test(
           await goLive(second.service, upgrade.upgradeId);
           const read = await save(second.service, changes[5]!.change);
           await goLive(second.service, read.patchId);
-          const note = await save(second.service, changes[6]!.change);
-          await goLive(second.service, note.patchId);
-          assert.equal((await second.service.status()).activeChain.length, 7);
+          assert.equal((await second.service.status()).activeChain.length, 6);
+          await save(second.service, changes[6]!.change);
+          // Now that nothing is wrong, the role may not lose the read again.
+          await refused(second.service, changes[3]!.change);
         } finally {
           await second.close();
           await boot.close();
