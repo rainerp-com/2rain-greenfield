@@ -1,8 +1,8 @@
 # BILL-TAKEN-1 — An order is billed for what its slips took, once
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: PARTIAL (round 2 built; its last gates and controls are running)
 CI tier: pending full
-Branch `packet/BILL-TAKEN-1`; `packet/BATCH-253` 3fe4ec9f6, `claude/older-controls-254`, `packet/TAKE-QUANTITY-1` 650485b10, `packet/PRICED-SUPPLY-1` 9c40a591b (finished) and `packet/HOURS-TO-BILL-1` ddcaf5c02 (accepted) merged. Review round 1 (26e97e289, REVISE) is answered below. Critical: migration, money. No workflow dispatched, no dependency added.
+Branch `packet/BILL-TAKEN-1`; `packet/BATCH-253` 3fe4ec9f6, `claude/older-controls-254`, `packet/TAKE-QUANTITY-1` 650485b10, `packet/PRICED-SUPPLY-1` 9c40a591b, `packet/HOURS-TO-BILL-1` ddcaf5c02 and `packet/BATCH-254` 66bd5ac12 merged. Review rounds 1 (26e97e289) and 2 (0f92dfe00), both REVISE, are answered below. Critical: migration, money. No workflow dispatched, no dependency added.
 
 **Exists.** "Bill lines" bills one stored amount per order line, whatever left stock (`docgen-bill.ts`); one unchangeable movement per slip line, a return with the opposite sign (0099/0100). **Missing.** Nothing tied a bill to a slip: an order that shipped 7 of 10 was billed 50.00 or typed by hand, and could be billed again.
 **Slice.** Slice 1 of design BILL-SHIPPED-1 only: a second line source, `taken`, for the existing billing button; the database refuses a second claim. Any owner-built record whose lines take stock can use it.
@@ -12,10 +12,10 @@ Branch `packet/BILL-TAKEN-1`; `packet/BATCH-253` 3fe4ec9f6, `claude/older-contro
 1. "Bill what was taken" drafts one line per confirmed slip line: the quantity still out by the stock movements, times the line's price per unit. 7 of 10 at CAD 5 is 35.00, the other 3 are 15.00. A part is never billed at the whole line's amount: 4, then 6 of 10 at 5.00 are 20.00 and 30.00.
 2. The database refuses, for every caller: a second live bill line for one slip line; more than is out, at draft and again at issue; more of a line while goods billed on it came back; a line billed both whole and by slip. One lock per order line, in one order, serializes them.
 3. Goods put back before issue: the draft cannot be issued, and the next press takes them off. Put back after issue: every press names the bill, and the record page says more is billed than is out, also when nobody presses. More of the line waits until that bill is voided.
-4. The person reads before Confirm, and again after it (the stored receipt too): a typed total that is not quantity times price, with both amounts; a line that never takes stock, by name and amount; a bill typed by hand for the same customer. A press that billed nothing never reads "done": its warnings go into the refusal.
-5. After an edited order line the words say what stays billed and what is still to bill. They never advise typing a line by hand or voiding a correct bill.
-6. A line, slip, quantity or bill number is named only to a person who may read that record type; anybody else reads a plain sentence. Without the right to read slips the press refuses, slips or none.
-7. Refused at design time: a document that prices its own lines (`PRICED_LINES_NOT_SUPPLIED`), a line quantity that can be entered in another unit, "Bill lines" beside this button on one line table.
+4. The person reads before Confirm, and again after it (the stored receipt too): the line's own total, typed or calculated, when it is not quantity times price, with both amounts, whichever way the button was made; a line that never takes stock, by name and amount; a bill typed by hand for the same customer. A press that billed nothing never reads "done": its warnings go into the refusal.
+5. After an edited order line the words say what stays billed, what is on an open draft (named with its total) and what is still to bill; every live claim counts, on a draft of another bill type too. They never advise typing a line by hand or voiding a correct bill.
+6. A line, slip, quantity or bill number is named only to a person who may read that record type; anybody else reads a plain sentence. What a bill comes to needs the right to read its lines; without it a typed bill is named without an amount. Without the right to read slips the press refuses, slips or none.
+7. Refused at design time: a document that prices its own lines (`PRICED_LINES_NOT_SUPPLIED`), a line quantity that can be entered in another unit, "Bill lines" beside this button on one line table, a price that is worked out from the quantity, and (for a new button) lines that keep another amount when the button names no line total.
 8. Customize and the AI drafter offer it from one list; the Builder's order form gets "Price per unit (bills what was taken)".
 
 9. Goods on another bill type (the button was moved there): on a live draft they stay, and the press names the draft, its total and the way out; on a removed draft, or as a removed line, they are billable again, once; on an issued bill they count until it is voided.
@@ -25,35 +25,33 @@ Branch `packet/BILL-TAKEN-1`; `packet/BATCH-253` 3fe4ec9f6, `claude/older-contro
 
 **It is a warning, not a lock; the gap is not closed.** A typed line names no slip, so the database cannot refuse billing the same goods again. Beside a new draft the page and the press name bills of the same customer, company, currency and bill type that have typed lines and are not void, with their typed amount; three by name, then a count. When the owner has linked the bill to the order: a bill that names this order says so, one that names another order is left out. Bills of another type are not looked at. A customer billed by hand for years reads this at each press that drafts. "Bill lines" (the older button) gives no such warning.
 
-## Review round 1: what changed
+## Review round 2: what changed
 
-- Defect 1 (notes never reach the person): claim 4, on PRICED-SUPPLY-1's shared notes. Defect 2 (a line without stock is never billed): claim 4 and the approver's text; it is still not billed. Defect 3 (a false instruction): claim 5.
-- Points (a) to (e) of the ruling: notes in the refusal; at most 600 characters, the rest counted (`oneSentenceEach`); every source of a draft line is compared; a kept line keeps its claim; priced documents refused, rung 146 after HOURS-TO-BILL-1's 145 (provisional).
-- Joining PRICED-SUPPLY-1 round 3: the amount to agree with is, for a part taken, the order's price for exactly that quantity (`chosen` in `docgen-bill.ts`). The fourth argument of `priceSuppliedLine` is gone together with the comparison.
-- PRICED-SUPPLY-1's control `priced-supply-checked-after-pricing` was re-pointed (one variable renamed) and run red again.
+- **Defect 1.** "Bill lines on an invoice" and the assistant left out the line total. One other amount on the line is chosen by itself; with several the form asks on a page of its own and the assistant must answer `billTotal`; any other way to hand the change over is refused at design time (`unnamedTakenTotal` in `apply.ts`, asked of new drafts only, so a published design still replays). A button published without one compares every other amount and says so on the record page, before Confirm and in each press. Form, assistant and approver name the amount that is not billed and the discount that is not taken off. A line with a discount is said, not refused (the ruling's words).
+- **Defect 2.** Claim 5, one builder (`changedLineSentence`): 7 billed, edited to 12, 5 drafted: "35.00 stays billed on CB-1; 25.00 is on the draft customer bill of CAD 25.00 (it has no number yet); nothing more of it is to bill", on the third press too, after a refused press, and with the button moved to another type.
+- **Typed bills** (ruling 3): amounts need the bill lines' right, on the page and in the press. **Void advice** (ruling 4): `voidAdvice` and `billedMoreThanOutSentence` take `credited` ("Void the credit first, then the bill").
+- Its notes: goods of a removed draft no longer count as billed on the page; goods that came back are not called free to bill; a draft of another type is corrected by removing its line there; the Customize form says what a "what was taken" choice bills and when it is earned.
+- Red first: the new PostgreSQL cases failed on 5e6ad5b2a (nine in `bill-taken`, one in `bill-taken-drafts`).
+- Round 1 (notes that reach the person, lines without stock, the words after an edit, HOURS-TO-BILL-1's points): claims 3, 4, 5, 9 and 10; the shared lookup is `docgen-open-drafts.ts`.
 
-## Added to this round (from the review of HOURS-TO-BILL-1)
+## For the join (BATCH-256)
 
-- Claims 9 and 10. The lookup HOURS-TO-BILL-1 built is now shared (`docgen-open-drafts.ts`: `draftedElsewhere`, `draftWords`, `openDraftsOf`), and its time press uses it too; its behaviour is unchanged, except that the total of another draft is told only to a person who may also read that bill's lines (its review's note).
-- "Bill lines" and this button cannot meet on one draft: Customize allows one lines button per record type and bill type (they share one operation ID), so only goods and time are tested.
+- Migration 0237 here, 0242 there; rung 146 must become the highest; shards 221 to 230 here. BATCH-254's `returned` figures and this packet's `billed` column stand side by side.
+- CREDIT-PART-1: pass `credited` at its three callers (two in `docgen-bill.ts`, one in `line-position.ts`) and in `supplyDuplicate`'s fixed words (`refusal-sentences.ts`), then walk 7 billed, 2 back, credited, both voided, billed again.
+- RETURN-PART-2: "still to bill" here is ordered less every claim; after "No, not owed" it must also take off what is not sent again. Its sentence about "Bill lines" must not stand on an order billed by what was taken.
 
 ## Migration and grants
 
-`0231_supplied_quantity_claims` (provisional). Four claim columns, three indexes, `stock_line_out`, a lock helper; replaces `open_item_supplied_forward`, `open_item_supply_lines`, `open_item_mark_supplied`. The first six controls below point at it.
+`0237_supplied_quantity_claims` (provisional; 0231 before BATCH-254). Four claim columns, three indexes, `stock_line_out`, a lock helper; replaces `open_item_supplied_forward`, `open_item_supply_lines`, `open_item_mark_supplied`. The first six controls below point at it.
 Grants: EXECUTE on `stock_line_out` to `north_star_runtime`, as the design names. `open_item_supplied_by_key_prefix` returns the claim too, so it is dropped and created and its existing EXECUTE stated again. No table grant, permission or role. The typed-bill warning uses functions the runtime could already call.
 
-## Controls, 26/26 red and restored (`test/evidence/BILL-TAKEN-1.expected-red.json`)
+## Controls
 
-`taken-once-per-slip-line`, `-not-more-than-out`, `-returned-then-shipped-again`, `-billed-other-way`, `-claims-serialized`, `-other-company`, `-quantity-not-ordered`, `-slip-read`, `-total-before-confirm`, `-total-said`, `-not-from-stock-named`, `-notes-in-refusal`, `-edited-line-words`, `-returned-bill-named`, `-every-source-compared`, `-priced-document-refused`, `-not-from-stock-approved`, `-page-says-overbilled`, `-bill-number-needs-read`, `-told-from-slip-lines`; new in this round: `-part-not-whole-line`, `-typed-bill-said`, `-typed-bill-before-confirm`, `-typed-bill-of-other-order`, `taken-other-type-lost`, `taken-one-draft-with-time`. The last two, `-priced-document-refused` and `-returned-bill-named` (re-pointed) and `htb-other-type-lost` ran on the final code; the other 22 ran before HOURS-TO-BILL-1 was merged, their text unchanged.
+Round 2 is being run.
 
-## Gates (sandbox PostgreSQL 16, Node 22.22.2, Chromium of the machine)
+## Gates
 
-- Clean on the final code: typecheck, the production build (`tsconfig.build.json`), eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (5155 entries).
-- PostgreSQL on the final code, 0 failed: `bill-taken` 18 (84 s, 178 MB), `taken-claims` 10, `bill-taken-drafts` 1 (155 s, 352 MB on the larger volume), `time-billing` 10, `time-billing-invoice-type` 1, `docgen-bill` 21, `priced-supply` 4, `builder-line-billing` 4, `billable-sources` 10, `record-invoiced` 1, `line-stock` 14, `take-quantity` 9, `three-in-one-repair` 1, `three-in-one-repair-billed` 1, and the clicked journey `owner-clicks-distribution` 1 (ship 7 of 10, bill 35.00, ship 3, bill 15.00, return).
-- Before HOURS-TO-BILL-1 was merged and not run again, 0 failed: `docgen-raise` 27, `billing-drafts` 8, `entered-units-posting` 2, `tasks-refused` 10, `price-lists` 6, `charge-so-far` 8, `staff-stock-planning` parts 1 and 2, `from-blank-sale` 1, `record-import` 1, `customer-price-form` 15, `rate-price-form` 9, `tasks-survive-staff` 9, `owner-clicks-sale` 1. Three of them and the clicked journey were first killed for lack of memory and passed alone.
-- Unit folder (281 files) and integration folder (472): 0 failed. Compiler: 241 of 243 beside other suites; the two time budgets pass alone. Architecture: 398 of 404; the same six fail on untouched 9c40a591b (real Docker, or a lease this sandbox cannot record).
-- **Over 200 s:** `owner-clicks-distribution` takes 709 s here. Clicking its five designs from a blank company is 480 s of it, so every part of a split would start with that; not split.
-- Not run: full CI, hosted runners, `apps/web` Playwright specs, tax on a taken bill.
+Round 2 is being run.
 
 ## Test it yourself
 
@@ -67,12 +65,12 @@ Grants: EXECUTE on `stock_line_out` to `north_star_runtime`, as the design names
 
 ## Owner may change
 
-A line without stock is named, not billed (recommended choice; billing it is a follow-up). O1 and O2 (tax and permission of a credit) belong to slice 4. Tax: today's rules, no new treatment.
+A line agreed at another amount is billed at quantity times price and said, not refused. With several other amounts one must be named; "none of them" is no answer. A line without stock is named, not billed (recommended choice; billing it is a follow-up). O1 and O2 (tax and permission of a credit) belong to slice 4. Tax: today's rules, no new treatment.
 
 ## Left
 
 - An existing design with "Bill lines" cannot swap to this button: no Customize change retires a billing button.
-- Goods and time pressed in the same second can still get two drafts: each press has its own lock. The page's "Billed by button" counts goods of a removed draft until the next press.
+- Goods and time pressed in the same second can still get two drafts: each press has its own lock. An issued bill of another type is "another bill" in the words, without its number.
 - Credit part of a bill, return part of a slip (slices 4 and 5); typed bills of another bill type; a link that is a picked text field is not read as naming the order.
 
 ```record-claim
