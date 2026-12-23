@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Lane 2026-12-23, `packet/LEDGER-ENTRIES-1` from `packet/BATCH-263` 088454c48. Tier: Critical. Migration 0272 (see Decisions), no reader. No permission, change kind or option. One EXECUTE for the runtime login, on `platform.ledger_plan_entries`: it takes locks and gives no right.
+Lane 2026-12-23, `packet/LEDGER-ENTRIES-1` from `packet/BATCH-263`, merged again at 044fefa81 (its code final). Tier: Critical. Migration 0272 (see Decisions), no reader. No permission, change kind or option. One EXECUTE for the runtime login, on `platform.ledger_plan_entries`: it takes locks and gives no right.
 
 ## What it does
 One press may take parts at their cost and issue the customer's invoice in a company that keeps its stock in the books (STEPS-TWO-ENTRIES-1). Entry 1 keeps the company's counter to commit, and entry 2 used to wait for rows of somebody who waits for that counter (ADR-0093 R4). Now one plan takes, before the first entry and for all of them: number series keys; item rows ascending; the stock period row; the company's books row, all FOR NO KEY UPDATE. Behind the books row no account, map, balance, dimension set or counter can be held by another. Records and stock keys come before the plan.
@@ -49,7 +49,19 @@ One press may take parts at their cost and issue the customer's invoice in a com
 - LOST-UNIT-1 calls `planJournalEntries` itself; the header of `entry-plan.ts` gives the order.
 
 ## Gates
-@@GATES@@
+Run in the lane's sandbox (PostgreSQL 16, not GitHub's image), on the code after the last merge unless said.
+- Typecheck, eslint and prettier on touched files; `regen-shared --check`; the schema snapshot written again without a difference; every control still names live text (6295).
+- PostgreSQL: `ledger-entry-plans` 10, `step-posting-locks` 26, `step-posting-books` 9, `step-posting` 7. Before that merge: `step-posting-words` 9, `step-posting-approval` 5, `step-actions` 11, `step-list` 8, `step-edges` 13, `step-edges-locks` 5, `step-field` 7, `docgen-bill` 21, `line-stock-hold` 8, `migrations` 10, `application-grants` 4, `engine-grants-explicit` 6, `ledger-journal-core` 41, `ledger-intercompany` 11, `ledger-document-post` 24, `posting-rule-step` 4.
+- Unit, all 377 files, before that merge: 4396 of 4401. One was ours (the merge list, cured), one ran while files were edited, three need Node 22.22.2; all five pass now, and the unit files touched were run again after the merge (92).
+- Architecture: 420 of 426. The six others need Docker or a user that is not root, and fail on BATCH-263 alone too.
+- Review: design read (go with changes, all seven taken), code read ACCEPT at 658869c28; its small rest is done here and has not been read again: the open draft locked first, the warning for an action's own rule, four more controls.
+
+## Controls (all red as declared and restored)
+- New, 22: entry-outside-the-plan, plan-books-row-left-out, plan-books-row-shared, plan-series-key-left-out, plan-series-key-beside-issue, plan-second-company, plan-after-a-hidden-entry, planned-credit-side, planned-supplier-bill, planned-series, planned-origin-key, planned-slip-item, second-entry-balance, plan-item-row-left-out, plan-item-row-shared, plan-period-row-left-out, plan-period-row-shared, named-item-left-out, named-records-left-out, open-draft-not-first, stock-key-not-asked-again, loser-at-the-invoice.
+- `step-number-series-first` (STEPS-2) on its new test, and the 51 older ones that mutate `ledger_write_entry`, now in 0272.
+
+## Not verified
+No run on GitHub. No transfer by quantity and no real freight button beside a list, only freight's own lock function. `lockDrafts` with lines of another record on the same draft has no test: a list makes no such draft.
 
 ## Test it yourself
 1. In a company with stock in its books, give a job's “Finish” the steps: make the slip, take it, bill, date and issue.
