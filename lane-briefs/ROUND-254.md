@@ -204,3 +204,14 @@ Commit and push these as "review round 6, part 1 done", and name that SHA in you
 Last commit "review round 6 done".
 
 ## NUMBERS, further: readers TOTALS-KEPT-1 175 (if it needs one), BOOKING-EDGES-1 176 to 178. Next free 179.
+
+## FACTS-1 ROUND 1 (REVISE at 4e512a011; review: reviews/FACTS-1.md on origin/claude/review-FACTS-1)
+1. **B1: a rule over MANY records that waits for itself is refused in words**, in the one function Customize and the compiler share: (a) "Close the job waits for every visit Finished" together with a linked step by which "Finish visit" closes the job (two open visits: neither can ever finish); (b) a type linked to itself, rule 1 on the whole and rule 2 on its parts. Both orders of the two changes; a rule that only warns stays allowed. Say the way out: warn instead of refuse, or take the step off. Test and control for each. Think for yourself of a third shape (a chain over three types with one "many" link in it) and cover it with the same walk, not with a case.
+2. **A bound on `linkedHereIn`**: look first without locks (a record that clearly refuses answers at once); lock only what must be locked; above 500 live linked records the action is refused in words, naming the number only to a person who may read them. Measure 50,000 linked records.
+3. **`countedInFull` asks once for the whole record**, not once for each line, and does not parse the catalog of every release ever activated while the order is locked. Measure 200 lines on a company with 50 releases, before and after.
+4. `partsReads` asks for the read of a return's lines too. The number of people clocked in gets its test and control.
+5. Merge packet/BATCH-258's tip (ac148fb0c or later), then the numbers: readers 161 to 163 of GREEN-TAG-1 are taken: take 179 to 181 provisionally for its three, 174 stays yours. BOOKING-EDGES-1's round 6 will replace the hold files: keep your lines there few and marked (`waitsHere`, B1), and name them in the join notes.
+Last commit "review round 1 done", with the gate results written.
+For later, not now: a linked step that runs only when its record may already move ("the last visit closes the job"): STEPS-1.
+
+## NUMBERS, further: readers GREEN-TAG-1's three 179 to 181; READ-RIGHT-1 182 if it needs one. Next free 183.
