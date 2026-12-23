@@ -1,77 +1,75 @@
-Verdict: REVISE
-89c64591b9f6571af45dec8ddc20426664b691ec
+Verdict: ACCEPT
+e35be22e0a6683f1b1fc8055a3e02432d12832b6
 
-Round 2. The first review (03faf1caf) is kept as HAS-NOW-1.r1.md. Judged: 2b73bd6ce, 2c330b76a, eb2eb4dbb and the merges up to
-this tip. The branch moved from 6ceb688b8 to this SHA while I read; the only new code is eb2eb4dbb, and all checks were run again on it.
-
-In short: both locks of round 1 are gone and I could not build a new one. One thing went too far the other way: a normal design now
-closes a hire in silence with the loader out, although "Return" is there to press. Small fix, one place.
+Round 3 (after "HAS-NOW-1 ROUND 2"). Earlier reviews: HAS-NOW-1.r1.md, HAS-NOW-1.r2.md. Read: 8e6e9e92b, 4c000fbdd, the merges
+032ce6f36 and 41631857c, and e35be22e0, which was pushed while I read (only the Reopen sentence and its test). ACCEPT is for the code.
+Before the join the lane must still finish the record: see "Must be in the last commit".
 
 ## Blocking
+None.
 
-**B1 (medium). A later action that also moves another linked record switches the check off.**
-`packages/postgres-provider/src/record-finish.ts:224` (`!links.includes(one.link)`), with 241-256.
-A way back counts only if it can be walked to an end of the record, and every action with a step on a link over which nothing is
-out is left out of that walk. That is right for an action that must be pressed to get the thing back. It is wrong for what comes after.
-- The owner builds a hire: Start (hands the loader out), Return (On hire to Returned, takes the loader back), Close (Returned to Closed,
-  its step sets the linked JOB to Done), Write off (On hire to Written off). Each action has one step, as Customize allows today.
-- The loader is with the customer. Somebody presses Write off. It goes through and nothing is said. The way "Return, Close" is thrown
-  away because Close touches the job, and a job is never something the hire "has". So "no way back" is the answer, although Return
-  can be pressed at this moment and gives the loader back.
-- Then the loader is stuck as well: the written-off hire still holds it, no action leads on from there, and "Take back" on the loader by
-  hand is refused while it is held. Only archiving the hire frees it.
-- Round 1's code refused this in words ("Press Return first"). Checked: I compiled exactly this design with the real compiler and asked
-  both versions. Round 1: Return. Now: nothing. Without the step on Close, both say Return.
-- Fix: such a step only spoils what is given back AFTER it on the way, never what was given back before it. Let the walk go on through
-  that action and carry a mark "not sure"; an action that gives something back behind the mark does not count. `press` is cut at the
-  last give-back already, so no unsure action is ever named. If the job then stops Close, that is the owner's own rule, in
-  its own words, with the loader home. I tried this in a scratch copy over the same 24,000 random designs: the design above names Return
-  again, no record is locked in, and the silent finishes of this kind fall from 252 to 2.
-- Test: the design above (Write off names Return; Return, then Close). The random test cannot see this: its steps are all on
-  units, and it only follows refusals that appear. Add: where one action that is pressable now gives everything back and leads to
-  an end, finishing without it IS refused; and give some random actions a step on a record that is never held. One control.
+## The points of the ruling
+1. **The silent Write off: closed at the cause.** An action with a step on another record may now stand on the way; only what is given
+   back by it or after it does not count (`record-finish.ts`, `unsure`). Write off is refused and names Return. The PostgreSQL test uses
+   exactly the review's design and goes on to the closed rental and the job Done (read, not run). The control removes the right line.
+2. **Random designs, both directions, my own generator** (36,000 designs with at most one step per action, as today; the unit's own
+   stages, "keeps", a job that is never held):
+   - about 20,000 refusals followed: every named action can be pressed, none is refused itself, none cancels, no record is locked in;
+   - where one action that can be pressed gives everything back and the record can then end by its own actions: 0 silent finishes.
+3. **The rest cases are two kinds, and they are not listed yet.** 323 situations out of about 351,000 finishes with something out.
+   - (a) After Return the record can only end by TAKING something again: Return, then "Start second period" (hands a loader out), then
+     its Return. Write off on the first day goes through in silence. Rare; list it.
+   - (b) After Return the end has a step on the SAME unit that starts where the unit does not stand yet: Return leaves the loader In
+     check, somebody brings it to Available by hand, and only then Close can move it on to Ready. Write off goes through in silence. This is
+     round 2's defect again in a much narrower design. Cure, tried in a scratch copy: ask "does it stand there" only while the unit
+     is still OUT (`at.out` instead of `links`), and call it `unsure` afterwards. All 14 unit tests stay green, no lock and no
+     unpressable name appears in the 36,000. If it is not done, list it.
+   The lane's reverse test leaves both kinds out on purpose (`strict`), so it cannot show them.
+4. **Small points: done.** A step that cannot begin where the unit stands is not named; an end marked "still has it" gives nothing back;
+   the Reopen sentence also names a posting and money (e35be22e0).
+5. **Controls:** 19. Every original text stands exactly once; every pattern is the full test title; titles and expected words exist. I ran the
+   three that need no database (`hn-engine-moves-unread`, `hn-two-ends-name-each-other`, `hn-own-step-gives-it-back`): each red
+   in exactly its own test with the declared words. The other 16 need PostgreSQL.
+6. **Merges kept both sides.** `booking-edges-exchange.test.ts` equals BOOKING-EDGES-1's; the state writer's stand-in answers
+   the new question and still counts one booking read; nothing of the fix differs between 8e6e9e92b and the merge.
+Run by me on the tip, pure: record-finish 14 of 14, cancel-effects 21 of 21, move-kind 17 of 17.
 
-## Round 1's defects
-- **Old B1, closed at the cause.** The engines' own bindings are read (109-126). Issue, part and full payment are not refused; Void waits.
-  I tried to add an ordinary "Close" to a type with money owed: the compiler refuses it, so Void is its closing act, as the record says.
-  The undescribed-engine rule does not switch the check off for real designs: over the lane's own world and the big three-in-one company
-  (383 operations) no undescribed engine names a type that books, clocks or takes something. Jobs, rentals and hires still finish where they should.
-- **Old B2, closed.** Over 24,000 random designs of my own (the unit's own stages, "keeps", steps between stopped stages, unit moves by
-  hand), about 9,200 refusals were followed: none ended in a lock. The one kind of unpressable name is small point 1. Archived unit: closed.
-- **Forgotten clock:** as ruled; same comparison as the time list's own mark; a fresh clock still stops. Name and time only for who may see them.
-- **Outside persons:** the customer's yes has its own door and is not asked; money moves return before any question (471).
-- **Race test, line and header, Reopen in Customize, serial numbers accepted, lost unit:** done. No lock was changed; ADR-0094 point 9 holds.
+## Must be in the last commit (record only)
+- `@@CTL@@` and `@@GATES@@` with real counts, the 19 controls red. The status still says "review round 1".
+- The two kinds of point 3 (or the cure of (b)). LOST-UNIT-1: a lost unit whose hand-over moves stock still needs a false Return;
+  line 43 promises more than that today.
+- Claim 4: End may close a hire whose booking is still open; it now stands only in the round-1 history.
 
-## Small, not blocking
-1. A step that has nothing to do with stopping bookings (Available to Checked), on the very unit that is still out, is walked as if it could be
-   pressed; it refuses. Only a design that never works gets there. One line: skip `does === 'other'` while that link is out.
-2. **Lost unit in the usual rental set-up.** Where the hand-over also moves the unit's stock, the action `..._unit_move_stock` names the unit type and says
-   nothing of its moves, so it "leads on" from every stage and "Lost" is never last: a false Return is asked again. Checked on the
-   three-in-one design: with that action 1 booking asked back, without it 0. It moves no stage: say so, or list it (the record promises more).
-3. An ending action whose own step is marked "still has it" counts as giving it back (409): a hire may end and keep the unit while another
-   action returns it. `letsGo` of eb2eb4dbb is the right question there too. It was so in round 1.
-4. eb2eb4dbb: End closes a hire whose loader is still handed over by booking. This is how it worked before the packet, the page says it and nobody
-   can book the loader twice. But the loader stays "in use" until somebody opens the closed hire and presses Return. Claim 4 of the record should say so.
-5. The new Customize sentence about Reopen looks at drawn actions only; an engine's move out of a last stage is not mentioned. A miss in words.
-
-## Tests and controls
-- All 18 controls of the packet: the original text stands exactly once, test names and expected words exist. The 68 controls of all packets
-  on files changed since round 1 were counted at 6ceb688b8: each exactly once, no double names.
-- None weakened: the changed older tests come from BOOKING-EDGES-1 and BATCH-260; `merge-running-time` hands over after Close, same assertions.
-- "Closing against clocking in" was renamed to what it proves, and a new test holds a clock-in open while Close is pressed.
-- Nothing proves the round-2 loosening does not go too far: see B1.
-
-## Join notes
-- **STEPS-1 makes B1 much more common**: with up to four steps on one action, Return itself may also move the job, and then falls out of the
-  walk directly. After that join, decide by where the other record stands now, not by "we do not have it". Also find `keeps` by the step's
-  id (the record says so).
-- GREEN-TAG-1: 0263 must run after its migration, and its `opened` holds go through the same walk. `record_open_clocks` should read `hasNow`.
-- FACTS-1 takes `hasNow` as it is. 0263 starts from 0262's bodies; rebuild it if 262 changes them.
-- The record still has `@@CTL@@` and `@@GATES@@`: not to be joined before they are filled with real counts.
+## What batch 263 must do
+Migrations
+1. 0261 and 0262 of this branch ARE 262's 0263 and 0264 (0262 and 0264 are byte for byte equal): keep 262's. 0263 here gets a number above
+   262's highest (0268) and runs after 0266. 0266 does not replace the two functions this packet replaces, so its bodies stay
+   right; point the controls and comments at the new file names. git also conflicts in surface-composition.ts, surface-runtime.ts,
+   linked-step.ts, composed-application-runtime.ts, reader-rungs.ts, document-posting-engines.ts and generated lists.
+With STEPS-1 (nothing turns red by itself for 2 to 5)
+2. **Return itself may now have a second step.** `if (gives && unsure) continue` then drops Return whenever it also moves the job, or lists a
+   trailer the hire never took: Write off is silent again. With up to three steps per action I found about 860 such cases in
+   12,000 designs, and 0 today. Decide by where the OTHER record stands now: read its stage under the locks the list takes anyway;
+   it can be pressed if it stands at the step's start or end. An empty link cannot. Red first: Return = loader back + job Done.
+3. **"Only when it can" (`whenRefused: goOn`).** Such a step on another record never stops the action, so it is not "unsure".
+4. **Close with "Clock out" in its own list.** This check runs before the steps, so Close is refused for the clock it is about to stop, and
+   the list can never be done in one press. Leave out the pressing person's own clock on this record when the list stops it; others' still count.
+5. Other steps (slip, bill lines, Hand over, Return on another record) are not looked at by `wayBack`. An action that also drafts a slip may
+   refuse with nothing to take and would still be named. Treat what is not a move as "unsure" too, or ask the step's own check.
+With GREEN-TAG-1
+6. A record a step opened lets go of its unit when it finishes (`finishedLinks`, `record_hold_finish`). `mustGiveBack` does not know: an
+   inspection with "Pass" (gives the unit back by a step) and "Fail" (no step) would have Fail refused, naming Pass, a false
+   statement. Leave out the links `finishedLinks` returns. Red first with exactly these two ends.
+With clocks: FACTS-1 and LINE-HOST-1
+7. `clocks` of `booking_move_open` (0265) counts the record's own clocks only. Let `clocksStopped` read `hasNow`: then clocks on LINES count, and
+   a forgotten clock and one of a closed account do not lock there either. Two answers to one question would contradict each other on one page.
+8. HAS-NOW-1 finds a clock on a line already, and looks the clock-out up by the line's type, which is right. The sentence says "on this
+   record ... presses Clock out": it must name the line. The page's line needs the time list of the LINE's type for the right to the name.
+9. Tests: Close refused while somebody is clocked in on a line, allowed after; a forgotten one stops nothing; Close and a clock-in on a line at one
+   moment (LINE-HOST-1's record says neither waits today: say which way it reads, no lock-out follows from it).
+After the join run the random test with lists of steps, both directions.
 
 ## Not verified
-- No test, control, PostgreSQL file, browser or CI was run by me; PostgreSQL results are the lane's to show. Migration, triggers, page and both
-  race tests were read only. That a hold stays on a closed hire I take from the lane's own test, not from a run.
-- By accident a helper I imported to compile the lane's test design started a PostgreSQL container twice (about 20 and 13 seconds). My script asked nothing
-  of it, both removed themselves, no other container was touched.
-- That regenerated files (schema snapshot, CI list, older-designs fixture) equal what their scripts produce.
+- No PostgreSQL, browser, CI or full gates; the new PostgreSQL test and the 16 database controls are the lane's to show. I started no container.
+- STEPS-1, GREEN-TAG-1, FACTS-1 and LINE-HOST-1 were read only where they meet this packet; points 2 to 9 are from reading, not from a joined tree
+  (the count in point 2 is from random designs on this branch's code).
