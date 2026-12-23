@@ -719,18 +719,23 @@ test(
             await holder.query(
               `LOCK TABLE ${table(DUE.reading)} IN SHARE MODE`,
             );
-            const both = Promise.allSettled([
-              w.edit('reading', first, { hours: '145' }),
-              w.edit('reading', second, { hours: '120' }, 'buyer'),
-            ]);
-            for (let waiting = 0, tries = 0; waiting < 2; tries += 1) {
-              assert.ok(tries < 400, 'two writers never came to wait');
-              await new Promise((done) => setTimeout(done, 25));
-              const { rows } = await w.admin.query<{ n: number }>(
-                'SELECT count(DISTINCT pid)::integer AS n FROM pg_locks WHERE NOT granted',
-              );
-              waiting = rows[0]!.n;
-            }
+            // Until so many writers wait. The first one to wait stores first,
+            // so what refuses the other never depends on who was quicker.
+            const waiting = async (writers: number) => {
+              for (let tries = 0; ; tries += 1) {
+                const { rows } = await w.admin.query<{ n: number }>(
+                  'SELECT count(DISTINCT pid)::integer AS n FROM pg_locks WHERE NOT granted',
+                );
+                if (rows[0]!.n >= writers) return;
+                assert.ok(tries < 400, 'two writers never came to wait');
+                await new Promise((done) => setTimeout(done, 25));
+              }
+            };
+            const one = w.edit('reading', first, { hours: '145' });
+            await waiting(1);
+            const other = w.edit('reading', second, { hours: '120' }, 'buyer');
+            const both = Promise.allSettled([one, other]);
+            await waiting(2);
             await holder.query('COMMIT');
             assert.deepEqual(
               (await both).map((x) => x.status).sort(),
