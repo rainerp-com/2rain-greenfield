@@ -1,0 +1,60 @@
+# RETURN-CREDIT-1 — Billed goods that came back offer a credit note, already filled in
+
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
+Branch `packet/RETURN-CREDIT-1` from `packet/BATCH-257` e6a60db35 (RETURN-PART-2 joined), 0e7ea24c5 merged before the last gates. Critical: money. **No migration, permission kind, role, change kind or AI exception.** Reader rung 157 and shards 258 to 262 are provisional: that branch still moves and integration renumbers them.
+
+## Start
+- **Exists:** "Put back" names the billed lines and says that nothing was credited (`line-position.ts`); a credit note takes back chosen invoice lines, never more than was billed (0241); a button of a record that makes another through that type's own create (`docgen-capability-executor.ts`); "Add to <type>".
+- **Missing:** nobody joined them: a person typed the credit from memory, and nothing counted goods.
+- **Slice:** one more target of the existing button block (`documentGenerations[].target.kind: credit`), and one box in "Add to". Any record type whose lines take stock with part returns and are billed by lines.
+- **Left:** see Follow-ups.
+
+## Claims
+1. After a return is confirmed, "Draft a credit for what came back" stands on the order and on the return. It makes one DRAFT credit note per invoice, one line per billed line: what came back and is not credited yet, at the price it was billed at. The review shows every line first. Nothing is issued, refunded or used; the draft is dated today (never before its invoice) and a person may lower or remove lines.
+2. **Cents.** The part due for all that is credited so far (half up), less the part before, as `stock_part_minor` counts. The last part takes exactly the rest.
+3. **Never a second credit for the same goods.** Everything is worked out again under the locks of the order and its invoices; if it differs, nothing is made. An open draft of the invoice is named, not doubled. A credit that states a quantity is refused at its review and at Issue when more would be credited than came back, whoever made it: a removed draft put back, or a credit typed meanwhile. A voided credit frees its goods.
+4. **Never more than was billed** less what is credited, typed credits used on the invoice included; the page says when that lowers the draft. A credit by hand without a quantity stands for as many as its amount pays for to the cent; any other amount is money, and is taken off once.
+5. **Which bill:** the newest invoice of the line first, each up to what it billed; the page says so. A line changed after it was billed is left to a person: no price is guessed. Goods not billed, or on a draft invoice: no credit, and the page says so. Hours, rate cards and fees are not touched.
+6. **CREDIT-USED-ELSEWHERE-1:** typed credits of the customer, used on any invoice, held, paid back or unused, are named before the draft (number, amount, day, where). It warns only. The newest five are named, the rest counted; a used-up one dated before the invoices is left out.
+7. **"Send them again: Yes"** does not stop a credit. The page says that sending them again bills nothing by itself; tested: "Bill lines" then finds nothing new. A credited line stays billed; no text promises otherwise.
+8. A person who may not read the invoice, its lines or their amounts gets no button, no sentence and no figure; a press is refused without one.
+
+| 7 billed at 40.00 less 10% (36.00 each, 252.00) | back | credited before | draft |
+|---|---|---|---|
+| 1 credited by hand, 2 back | 2 | 1 for 36.00 | 1 for 36.00 |
+| 1 more back | 3 | 2 for 72.00 | 1 for 36.00 |
+| asked again | 3 | 3 for 108.00 | nothing; the customer owes 144.00 |
+
+Others: 0.10 for 3, one at a time: 0.03, 0.04, 0.03. 2 cases of 12 at 100.00: 3 back 12.50, 1 more 4.17. 5 serials at 100.00: S-2 back, 20.00, named. Two invoices of 5 at 100.00, 7 back, 3 out: 5 for 100.00 on the newest, 2 for 40.00 on the older.
+
+## What a credit stores (for BILL-TAKEN-1)
+Each line links the INVOICE LINE, holds the amount, and "Quantity back" (`target.quantityFieldId`): how many came back, in the item's stock unit; empty means money, not goods. It writes no claim row. BILL-TAKEN-1's round 3 gives the credit type its own Quantity (`credits.quantityFieldId`): at the join `returnCreditMembers` names that field instead of adding one, and `returnCreditTerms` must also admit its `taken` lines; a claim's own quantity is read already.
+
+## Decisions
+- Goods that came back and were ALREADY sent out again are not credited: the customer has them, on the same bill. Before they leave again they are. Crediting them would give goods away; the page names them, and a person can still type a credit.
+- An open draft credit blocks its whole invoice, also for another line or order of it.
+- Sales tax: nothing decided. An invoice type with tax cannot have a line credit today (CREDIT-PART-1), so no box appears for it. Owner's list, unchanged.
+- The box stands in the signed-in "Add to" form and the assistant's same choice; the installer-side Customize screen has no form for it.
+
+## Controls (`test/evidence/RETURN-CREDIT-1.expected-red.json`, 14)
+@@CONTROLS@@
+`return-credit-goods-twice`, `-money-twice`, `-goods-with-the-customer`, `-older-runtime`, `-two-presses`, `-open-draft-not-named`, `-issued-beyond-the-return`, `-over-the-invoice`, `-elsewhere-not-named`, `-older-invoice-first`, `-of-a-draft-invoice`, `-price-guessed`, `-of-another-company`, `-without-the-right`.
+
+## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
+@@GATES@@
+
+## Not verified
+Hosted CI and the full matrix; a real model drafting the box or proposing the press. Two invoices of one line, a changed line and another company's invoice are fixture states: no released step of this base makes them.
+
+## Test it yourself
+1. Builder: have a credit note "line by line" for your invoice type. Open "Add to Sales orders", tick "Offer a filled-in credit draft when billed goods came back", preview, save, send, approve.
+2. Sell 7, take them, press Bill lines, issue the invoice. On the slip press Put back, type 2, confirm the return.
+3. The return's page and the order show "Draft a credit for what came back". Press it: the review shows 2 and their price. Confirm, open the draft credit, read it, issue it. The invoice owes that much less.
+4. Press it on the order again: the button is gone and the page says that 2 of 2 are on a credit note.
+5. Automated: `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`, then `node --import tsx --test test/postgres/owner-clicks-return-credit.test.ts` (2 minutes).
+
+## Follow-ups
+- A second record type billed onto the same invoice type gets the button only together with another box: a change without new storage cannot be sent for review alone yet.
+- What was billed is read from the claim, from a copy on the invoice line, or from the unchanged order line; storing it on every bill would also cover a changed line.
+- Two or more returns of one line are described together; the credit does not link the return itself.

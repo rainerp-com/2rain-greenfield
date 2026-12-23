@@ -22,6 +22,7 @@ import {
   returnCreditInitial,
 } from '../helpers/return-credit-world.js';
 import { BILL, CREDIT } from '../helpers/staff-held-money.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
 
 test('billed goods that came back are credited once, for what they were billed at', async (t) => {
@@ -100,12 +101,17 @@ test('billed goods that came back are credited once, for what they were billed a
       // One more comes back; a retry of the same press makes no second draft.
       await w.back(order.id, slip, [[line, '1']]);
       const key = randomUUID();
-      const revision = await w.revision(
-        'northstar.app:entity.custom_dispatch_orders',
-        order.id,
+      // The page, the review and the press each hold one connection at a time.
+      const page = {
+        entityId: 'northstar.app:entity.custom_dispatch_orders',
+        recordId: order.id,
+      };
+      const [offer] = await onPoolOfOne('the page', () => w.offers(page));
+      assert.equal(offer?.offered, true);
+      await onPoolOfOne('the review', () => w.preview(order.id));
+      const made = await onPoolOfOne('drafting a credit', () =>
+        w.done(w.draftCredit(order.id, key)),
       );
-      assert.ok(revision);
-      const made = await w.done(w.draftCredit(order.id, key));
       assert.match(
         w.notesOf(made),
         /Made a draft credit note for CB-0*1 \(CAD 36\.00\)\./u,

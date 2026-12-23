@@ -89,6 +89,11 @@
           "file": "test/postgres/return-credit.test.ts",
           "name": "two people press at once: one draft",
           "expected": "two presses at once did not make one draft"
+        },
+        {
+          "file": "test/postgres/return-credit.test.ts",
+          "name": "billed goods that came back are credited once, for what they were billed at",
+          "expected": "the open draft was not named"
         }
       ]
     },
