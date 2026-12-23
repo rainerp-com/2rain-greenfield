@@ -111,6 +111,11 @@ import {
 import { operationMessageRef } from './gateway-error-codes.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import {
+  closeStoppedByReversals,
+  reversalStopsClose,
+  type JournalReversalsGateway,
+} from './journal-reversal.js';
+import {
   joinedPressNotes,
   pressNotes,
   pressNotesHtml,
@@ -4325,7 +4330,8 @@ function engineRefusalSentence(failure: unknown): string | null {
 export function typedRefusal(failure: unknown): boolean {
   if (!(failure instanceof Error)) return false;
   if (uncertainFailure(failure)) return false;
-  if (engineRefusalSentence(failure)) return true;
+  if (engineRefusalSentence(failure) || reversalStopsClose(failure))
+    return true;
   if (failure.message === 'The operation was refused.') return true;
   if (
     [
@@ -7173,6 +7179,23 @@ async function submitTaskStage(
             `<div role="alert" data-booking-refusal><p>${h(refusal.sentence)}</p></div>${previewInputs()}${back}`,
         );
       else {
+        // SIGNIN-CARE-1: which journals stop the close, and the way out.
+        if (current.next === 0 && reversalStopsClose(failure)) {
+          const company = current.data.record.recordId;
+          const asked = current.stepInputs[0]?.arguments as
+            Readonly<Record<string, unknown>> | undefined;
+          const words = await closeStoppedByReversals(
+            view,
+            gateways.journalReversals,
+            company,
+            asked?.date,
+            ({ entityId, recordId }) => {
+              const page = lineRecordPage(view, entityId);
+              return page ? linePageHref(view, page, recordId, company) : null;
+            },
+          );
+          return taskDocument(() => words + previewInputs() + back);
+        }
         // BILL-TAKEN-1: the first step's engine said no, in its own words.
         const words =
           current.next === 0 ? engineRefusalSentence(failure) : null;
@@ -7933,6 +7956,8 @@ interface NumbersOf {
 }
 
 interface CompositionGateways {
+  /** SIGNIN-CARE-1: the journals a close is refused for. */
+  readonly journalReversals?: JournalReversalsGateway;
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;
   /** LOT-SERIAL-2: how items are followed, and the numbers free at a place. */

@@ -279,6 +279,7 @@ import {
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
+import type { JournalReversalsGateway } from './journal-reversal.js';
 import { pressNotes, pressNotesHtml } from './press-notes.js';
 import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-step.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
@@ -820,6 +821,8 @@ export interface StockTrackingScreens {
   ) => Promise<string | null>;
 }
 export interface SurfaceRuntimeGateways {
+  /** SIGNIN-CARE-1: a journal's reversal still to post, and who waits for it. */
+  readonly journalReversals?: JournalReversalsGateway;
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
@@ -2640,6 +2643,12 @@ async function renderSurfaceRuntimeWithDataInContext(
         const waitingFor =
           compositionScope ??
           (legalEntitySelection.length <= 1 ? company : undefined);
+        const journalReversal =
+          waitingFor && !url.searchParams.has('print')
+            ? await gateways.journalReversals
+                ?.ofJournal(view, waitingFor, data.records[0])
+                .catch(() => null)
+            : undefined;
         const creditsWaiting =
           waitingFor && !url.searchParams.has('print')
             ? await gateways
@@ -2650,6 +2659,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           data = {
             ...data,
             ...(creditsWaiting && { creditsWaiting }),
+            ...(journalReversal && { journalReversal }),
             openBalances:
               legalEntitySelection.length === 1
                 ? (await openBalances(

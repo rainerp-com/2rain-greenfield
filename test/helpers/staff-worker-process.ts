@@ -16,7 +16,11 @@ export function startStaffWorkerProcess(
   f: BrowserStaffFixture,
   /** GO-LIVE-WAIT-1: seconds between regular looks (a deployment has 30). */
   intervalSeconds = 1,
+  /** SIGNIN-CARE-1: settings the deployment gives beside the usual ones. */
+  settings: Readonly<Record<string, string>> = {},
 ) {
+  // A setting of the machine that runs the test is never the deployment's.
+  const { STAFF_WORKER_HOUSEKEEPING: _withheld, ...inherited } = process.env;
   const { review, realm } = f;
   assert.ok(review);
   const child = spawn(
@@ -24,7 +28,7 @@ export function startStaffWorkerProcess(
     ['--import', 'tsx', 'apps/api/src/staff-main.ts', 'services'],
     {
       env: {
-        ...process.env,
+        ...inherited,
         STAFF_TENANT_ID: realm.tenantId,
         STAFF_ENVIRONMENT_ID: realm.environmentId,
         STAFF_ERP_ORIGIN: realm.erpOrigin,
@@ -36,6 +40,7 @@ export function startStaffWorkerProcess(
         STAFF_PUBLISHING_DATABASE_URL: review.databaseUrl('postgres'),
         STAFF_SERVICES: 'worker',
         STAFF_WORKER_INTERVAL_SECONDS: String(intervalSeconds),
+        ...settings,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     },

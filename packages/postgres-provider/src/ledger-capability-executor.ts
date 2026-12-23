@@ -40,6 +40,12 @@ import type {
 import type { CurrentPolicyPermissionBinding } from './current-policy.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type { PoolClient } from 'pg';
+import {
+  APPLY_REVERSAL,
+  REVERSAL_DIGEST,
+  reversalReview,
+  reviewedReversal,
+} from './journal-reversals.js';
 import { authorisedStockBooksSource } from './published-stock-books-choices.js';
 import {
   parseConfirmedAccount,
@@ -717,10 +723,23 @@ function dimensionColumns(definition: object): string[] {
   )
     return ['Cost object'];
   return binding.dimensions.map((d: { dimensionId: string }) =>
-    d.dimensionId === 'costObject'
-      ? 'Cost object'
-      : d.dimensionId.charAt(0).toUpperCase() +
-        d.dimensionId.slice(1).replace(/[A-Z]/gu, (c) => ' ' + c.toLowerCase()),
+    dimensionColumn(d.dimensionId),
+  );
+}
+
+function dimensionColumn(id: string): string {
+  return id === 'costObject'
+    ? 'Cost object'
+    : id.charAt(0).toUpperCase() +
+        id.slice(1).replace(/[A-Z]/gu, (c) => ' ' + c.toLowerCase());
+}
+
+/** SIGNIN-CARE-1: a confirmed review of the reversal, not of the journal. */
+function confirmsReversal(definition: object, args: unknown): boolean {
+  return (
+    declaresJournalCostObject(definition as never) &&
+    object(args) &&
+    REVERSAL_DIGEST in args
   );
 }
 
@@ -747,6 +766,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       !UUID.test(request.company)
     )
       return refused();
+    let notReady: unknown;
     const plan = await withTrustedRequestTransaction(
       this.service.pool,
       request.context,
@@ -768,7 +788,28 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
             request.recordId,
           ])
         ).rows[0]!.plan,
-    );
+    ).catch((error: unknown) => {
+      if ((error as Error).message !== 'ledger.notReady') throw error;
+      notReady = error;
+      return null;
+    });
+    // SIGNIN-CARE-1: a journal that is posted already has one thing left that
+    // its Post can do: put the reversal it named in the books, by hand.
+    if (!plan) {
+      const mirror = await reversalReview(this.service.pool, request.context, {
+        releaseId: request.view.release.releaseId,
+        operationId: request.definition.operationId,
+        company: request.company,
+        recordId: request.recordId,
+      });
+      if (!mirror) throw notReady;
+      if (!mirror.due) return refused('ledger.reversalNotDue');
+      return reviewedReversal(
+        request.recordId,
+        mirror,
+        mirror.kinds.map(dimensionColumn),
+      );
+    }
     return {
       input: {
         recordId: request.recordId,
@@ -896,7 +937,11 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     const input = request.input;
     const args = object(input) ? input.arguments : undefined;
     const argumentKeys = declaresJournalCostObject(request.definition)
-      ? ['postingDigest']
+      ? [
+          confirmsReversal(request.definition, args)
+            ? REVERSAL_DIGEST
+            : 'postingDigest',
+        ]
       : this.action.argumentKeys;
     if (
       request.definition.effect.capability.targetId !== this.capabilityId ||
@@ -1026,6 +1071,9 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         arguments: page.arguments as unknown as typeof ledgerInput,
       };
     }
+    const apply = confirmsReversal(request.definition, request.input.arguments)
+      ? APPLY_REVERSAL
+      : this.action.apply;
     await this.service.approvalPool.query(
       'SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
       [
@@ -1066,7 +1114,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
           (
             await client
               .query<{ result: unknown }>(
-                `SELECT ${this.action.apply}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
+                `SELECT ${apply}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
                 [
                   grant,
                   request.view.release.releaseId,

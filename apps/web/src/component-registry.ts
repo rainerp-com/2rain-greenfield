@@ -1,4 +1,8 @@
 import {
+  renderJournalReversal,
+  type JournalReversalPanel,
+} from './journal-reversal.js';
+import {
   hasWords,
   waitingWords,
   whoHasWords,
@@ -554,6 +558,8 @@ export type SurfaceDataRenderState =
       /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
       readonly supply?: RecordSupply;
       readonly purposes?: OrderPurposes;
+      /** SIGNIN-CARE-1: the reversal of this journal, still to post. */
+      readonly journalReversal?: JournalReversalPanel;
       /** HAS-NOW-1: who has this record now, and what it still has. */
       readonly hasNow?: HasNowPanel;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
@@ -6076,6 +6082,15 @@ function renderSections(context: SurfaceComponentContext): string {
       ? (context.data.recordNote
           ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}</p>`
           : '') +
+        renderJournalReversal(context.data.journalReversal, {
+          action: surfaceHref(
+            context.surface,
+            context.data.records[0]?.recordId,
+            false,
+            context,
+          ),
+          recordId: context.data.records[0]?.recordId ?? '',
+        }) +
         renderDueBooked(context) +
         renderDuePanel(context) +
         renderRaisedFrom(context) +
