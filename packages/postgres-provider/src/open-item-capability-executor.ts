@@ -3815,6 +3815,13 @@ export interface ReplacedLine {
    * are not the same.
    */
   readonly bills: 'same' | 'another' | readonly string[];
+  /**
+   * Whether the words the supplier writes name the thing that is billed, so
+   * that comparing them tells another machine from the same one. The rates a
+   * charge used, or a quantity on a slip, do not: there the record itself is
+   * compared as well (`describedFields`). Never optional.
+   */
+  readonly names: boolean;
 }
 
 /** A3, N4: one source header cell a supplied row is fenced on at issue: a
@@ -3889,7 +3896,8 @@ export function suppliedLineCells(
  * the same: only words were changed on that line, both claim one amount,
  * classification and set of copied values, the record bills the same numbers,
  * and the words the button writes now are those it wrote then. A button that
- * says nothing there cannot tell, so then the record itself must be as it was
+ * says nothing there, or whose words never name what is billed (`names`),
+ * cannot tell, so then the record itself must be as it was
  * in everything a person could have described (`describedFields`). Anything else
  * gives nothing on, because the typed words may no longer be true; they are
  * returned, so that the press can quote them.
@@ -4039,7 +4047,9 @@ async function keepTypedWords(
         line: line.lineId,
         old: lineId,
         replaces: line.replaces,
-        says: cells.some(({ fieldId, value }) => words.has(fieldId) && value),
+        says:
+          line.replaces.names &&
+          cells.some(({ fieldId, value }) => words.has(fieldId) && value),
         typed: mine,
         /** Typed on this very line: its own history says what stood there. */
         typedHere: mine.filter((fieldId) => !before.has(fieldId)),

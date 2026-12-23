@@ -981,6 +981,8 @@ export async function executeBillTime(
               revision: expectedRevision,
             },
             bills: same ? 'same' : 'another',
+            // Who worked, and when: its claim keeps no revision to compare.
+            names: true,
           }
         );
       };

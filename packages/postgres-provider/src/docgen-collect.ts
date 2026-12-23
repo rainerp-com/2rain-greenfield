@@ -1061,6 +1061,7 @@ export async function executeCollect(
               revision: Number(c.revision),
             },
             bills: billedNumbers(c),
+            names: true,
           },
           candidate: c,
           earned: c.cells.earned!,

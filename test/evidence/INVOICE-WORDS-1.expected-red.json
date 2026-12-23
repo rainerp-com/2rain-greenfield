@@ -525,6 +525,74 @@
           "expected": "Kits for the yard"
         }
       ]
+    },
+    {
+      "name": "invoice-words-rates-name-nothing",
+      "claim": "Under a price rule with several prices, words typed about one machine never stay unsaid on a line that bills another: the rates a charge used do not name it.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "        names: false,",
+      "replacement": "        names: true,",
+      "test": {
+        "files": ["test/postgres/invoice-words-rates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words-rates.test.ts",
+          "name": "INVOICE-WORDS-1: under a rule of several prices typed words never stay beside another machine",
+          "expected": "Loader 7, first four weeks"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-exchanged-unit",
+      "claim": "Words typed about one machine never stay unsaid on the charge of the machine it was exchanged for, although the billed record itself did not change.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "                  since.add(cursor);",
+      "replacement": "                  since.delete(cursor);",
+      "test": {
+        "files": ["test/postgres/invoice-words-rates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words-rates.test.ts",
+          "name": "INVOICE-WORDS-1: under a rule of several prices typed words never stay beside another machine",
+          "expected": "Loader 7, serial 1"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-another-link",
+      "claim": "Typed words never stay beside a record that now links to another thing.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "      .filter((x) => x.sourceEntityId === entity.entityId)\n      .map((x) => x.relationId),",
+      "replacement": "      .filter((x) => x.sourceEntityId !== x.sourceEntityId)\n      .map((x) => x.relationId),",
+      "test": {
+        "files": ["test/postgres/invoice-words-other-link.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/invoice-words-other-link.test.ts",
+          "name": "INVOICE-WORDS-1: typed words never stay beside a record that links to another thing now",
+          "expected": "To the hall"
+        }
+      ]
+    },
+    {
+      "name": "invoice-words-slip-names-nothing",
+      "claim": "Words typed about the goods of a slip never stay unsaid when the order line names other goods: a quantity and a slip do not name them.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            names: !unit,",
+      "replacement": "            names: true,",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "INVOICE-WORDS-1: corrected words stay on the line of their own slip, and never beside another quantity",
+          "expected": "false"
+        }
+      ]
     }
   ]
 }

@@ -100,7 +100,7 @@ import {
   timeChargeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
-import { serviceUseFence } from './service-use-fence.js';
+import { serviceUseFence, serviceUseSameThings } from './service-use-fence.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -1084,6 +1084,8 @@ const replacedCharge = (
   stored: StoredCoverage['lines'],
   quantity: string | undefined,
   record: ReplacedLine['record'],
+  /** The earlier use cursors since which another thing was handed over. */
+  exchanged: ReadonlySet<string>,
 ): ReplacedLine | undefined => {
   const was = stored.filter(
     (x) =>
@@ -1097,7 +1099,13 @@ const replacedCharge = (
     ? {
         lineId: was[0]!.lineId,
         record,
-        bills: was[0]!.fence.quantity === quantity ? 'same' : 'another',
+        bills:
+          was[0]!.fence.quantity === quantity &&
+          !exchanged.has(was[0]!.fence.cursor)
+            ? 'same'
+            : 'another',
+        // Its words are the rates used and why, never what is hired.
+        names: false,
       }
     : undefined;
 };
@@ -1768,6 +1776,32 @@ function generateExecutor(
                 ),
               ),
             ];
+            // INVOICE-WORDS-1: another machine handed over for the first one
+            // leaves the billed record as it was; the use record tells.
+            const exchanged = new Map<string, Set<string>>();
+            for (const { plan, reviewed, set, storedLines } of supplies) {
+              const { use } = reviewed;
+              const since = new Set<string>();
+              exchanged.set(plan.id, since);
+              for (const cursor of new Set(
+                !use
+                  ? []
+                  : storedLines
+                      .filter((line) => set.withdraw.includes(line.lineId))
+                      .map((line) => line.fence.cursor)
+                      .filter((cursor) => cursor !== use.cursor),
+              ))
+                if (
+                  !(await serviceUseSameThings(use!.binding)?.(
+                    client,
+                    r.view.release.releaseId,
+                    r.view.pointer.fence,
+                    use!,
+                    cursor,
+                  ))
+                )
+                  since.add(cursor);
+            }
             const supplied = supplies.flatMap(
               ({
                 plan,
@@ -1796,6 +1830,7 @@ function generateExecutor(
                         recordId,
                         revision: current.revision,
                       },
+                      exchanged.get(plan.id)!,
                     ),
                     ...(roleId !== undefined && { roleId }),
                     ...(taxCode !== undefined && { taxCode }),

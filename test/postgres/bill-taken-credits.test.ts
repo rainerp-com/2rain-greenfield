@@ -53,6 +53,26 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
         const slip = await ship(sold.id);
         await ship(sold.id);
         const { documentId } = await press(sold.id);
+        const savedAsItWas = async (lineId: string) => {
+          await editLine(lineId, { description: 'Seal kit' });
+          const db = await pool.connect();
+          try {
+            await db.query('SET session_replication_role = replica');
+            const { rowCount } = await db.query(
+              `INSERT INTO platform.trust_business_change_documents
+               SELECT (jsonb_populate_record(d, jsonb_build_object(
+                 'change_document_id',gen_random_uuid(),'invocation_id',gen_random_uuid(),'revision',d.revision+1,
+                 'changes',(SELECT jsonb_agg(c || jsonb_build_object('oldState',c->'newState')) FROM jsonb_array_elements(d.changes) c)))).*
+                 FROM platform.trust_business_change_documents d
+                WHERE d.record_id=$1 AND d.invocation_outcome='SUCCEEDED' ORDER BY d.revision DESC LIMIT 1`,
+              [lineId],
+            );
+            assert.equal(rowCount, 1);
+          } finally {
+            await db.query('RESET session_replication_role');
+            db.release();
+          }
+        };
         const type = async (amount: string, item: string) => {
           const line = (await billLines(documentId!)).find(
             (l) => l.amount === amount,
@@ -74,8 +94,9 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
           Object.fromEntries(
             (await shown(documentId!)).map(([item, amount]) => [amount, item]),
           );
-        // The order line moves, what it bills does not: each keeps its own.
-        await editLine(sold.lines[0]!, { description: 'Seal kit, new' });
+        // The order line is saved as it was, with its history: each keeps its
+        // own. (No page of this order edits a line once it is Open.)
+        await savedAsItWas(sold.lines[0]!);
         const again = await press(sold.id);
         assert.deepEqual([again.drafted, again.withdrawn], [2, 2]);
         assert.deepEqual(await said(), {
@@ -83,6 +104,18 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
           '30.00': 'Kits for the yard',
         });
         assert.ok(!again.notes.some((note) => /Words typed/u.test(note)));
+        // Its words are a quantity and a slip, never the goods: other goods on
+        // the order line, and what was typed about the old ones is quoted.
+        await editLine(sold.lines[0]!, { description: 'Pump kit' });
+        const goods = await press(sold.id);
+        const quoted = goods.notes.find((text) => /Words typed/u.test(text));
+        assert.ok(
+          quoted === kept('Kits for the hall', 'Kits for the yard') ||
+            quoted === kept('Kits for the yard', 'Kits for the hall'),
+          goods.notes.join(),
+        );
+        await type('70.00', 'Kits for the hall');
+        await type('30.00', 'Kits for the yard');
         // 2 of the 7 come back and the price goes up: 5 at 14.00 are 70.00.
         await partBack(sold.id, slip, '2');
         await editLine(sold.lines[0]!, { quote: '14', charge: '140' });

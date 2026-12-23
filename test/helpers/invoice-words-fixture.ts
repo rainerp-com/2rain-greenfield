@@ -351,14 +351,59 @@ export function collectButton(words?: null) {
   });
 }
 
-export function invoiceWordsApplication(more: readonly unknown[] = []) {
+/**
+ * Another product on a trip, as a person's own change with its history.
+ * Customize makes no such action (and a line table can have none), so it is
+ * written by hand, a copy of the update's grant and read, as in
+ * `link-set-fixture.ts`.
+ */
+export const SET_PRODUCT = 'custom_trip_set_product';
+function withProductChange(authored: ReturnType<typeof wordsAuthored>) {
+  const operations = authored.operations as unknown as (Record<
+    string,
+    unknown
+  > & { operationId: string; effect: Record<string, unknown> })[];
+  const update = operations.find(
+    (one) => one.operationId === id('operation', 'custom_trip_update'),
+  );
+  assert.ok(update, 'the update of a trip');
+  operations.push({
+    ...update,
+    operationId: id('operation', SET_PRODUCT),
+    label: 'Set product',
+    confirmation: 'humanRequired',
+    effect: {
+      entity: update.effect.entity,
+      kind: 'setRelationEffect',
+      relationId: relation('trip_product'),
+      schemaVersion: update.effect.schemaVersion,
+    },
+  });
+}
+
+export function invoiceWordsApplication(
+  more: readonly unknown[] = [],
+  /** With it no page of the application can be shown: operations only. */
+  { productChange = false } = {},
+) {
   const authored = wordsAuthored([
     withSerial(billButton('order')),
     billButton('old_order', null).member,
     collectButton(),
     reminderButton(),
     invoiceTemplate(),
+    ...(productChange
+      ? [
+          {
+            kind: 'addLink',
+            entity: entity('trip'),
+            label: 'Product',
+            target: entity('product'),
+          },
+        ]
+      : []),
     ...more,
   ]);
+  if (productChange) withProductChange(authored);
   return rentalApplication(authored, customPermissionBindings(authored));
 }

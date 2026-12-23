@@ -1300,6 +1300,8 @@ export async function executeBill(
                 row.quantity !== null && sameDecimal(row.quantity, unit.out)
                 ? 'same'
                 : 'another',
+            // What was taken is told by its quantity and its slip alone.
+            names: !unit,
           }
         );
       };
