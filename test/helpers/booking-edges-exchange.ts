@@ -23,8 +23,11 @@ export async function booked(
   name: string,
   unit: string,
   stocked = false,
+  /** Another way to make the record, or one that is there already. */
+  made?: string,
 ) {
-  const id = (await w.world.create(type, { name }, { loader: unit })).recordId;
+  const id =
+    made ?? (await w.world.create(type, { name }, { loader: unit })).recordId;
   const press = async (
     verb: string,
     args: Record<string, ImmutableJsonValue>,

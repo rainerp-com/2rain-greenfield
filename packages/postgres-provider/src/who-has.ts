@@ -33,8 +33,13 @@ export const Has = z.strictObject({
   until: z.string().optional(),
   /** One unit of a booked set or class, named by its booking already. */
   part: z.boolean(),
-  /** False for a clock whose person can no longer sign in to stop it. */
+  /** False where nobody can end it any more: a clock whose person can no
+   * longer sign in, a thing a step took that is archived since. */
   canEnd: z.boolean(),
+  /** A clock open longer than the business's own "flag open after" hours. */
+  forgotten: z.boolean(),
+  /** The stage the thing stands in now; not of a clock's person. */
+  stands: z.string().optional(),
 });
 export type Has = z.infer<typeof Has>;
 export const HasNow = z.strictObject({

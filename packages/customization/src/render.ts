@@ -2951,6 +2951,7 @@ function moveMeaningSentences(
     else if (!cancels && was === undefined && looksLikeCancellation(label))
       lines.push(MOVE_KIND_SENTENCES.suggest(label));
   }
+  lines.push(...reopenedEndSentences(from, to, entityLabel));
   // The holds the change re-declares: a release move it adds.
   const releasesOf = (definition: DiffDefinition) => {
     const found = new Map<string, readonly string[]>();
@@ -2983,6 +2984,47 @@ function moveMeaningSentences(
       );
   }
   return lines;
+}
+
+/**
+ * HAS-NOW-1: a record waits with its last action until what it has is given
+ * back. An action that now leads on from such a last stage takes that away, so
+ * the approver reads it, for a type whose records can have something: a booked
+ * record, a person's clock, a record a linked step takes.
+ */
+function reopenedEndSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  entityLabel: (entityId: string) => string,
+): string[] {
+  const machines = (of: DiffDefinition) => (of.stateMachines ?? []) as Json[];
+  const moves = (machine: Json) => (machine.transitions ?? []) as Json[];
+  const stage = (ref: unknown) => String((ref as Json).targetId);
+  const entityOf = (machine: Json) => stage(machine.entity);
+  const canHave = (machine: Json) =>
+    moves(machine).some(
+      (move) => ((move.linkedSteps ?? []) as Json[]).length > 0,
+    ) ||
+    ((to.operations ?? []) as Json[]).some(
+      (op) =>
+        op.lifecycle !== 'retired' &&
+        ((op.booking as Json | undefined)?.ownerEntity === entityOf(machine) ||
+          (op.timeClock as Json | undefined)?.entityId === entityOf(machine)),
+    );
+  return machines(to).flatMap((machine) => {
+    const old = machines(from).find((m) => m.machineId === machine.machineId);
+    if (!old || !canHave(machine)) return [];
+    return ((old.states ?? []) as Json[]).flatMap((state) => {
+      const leaving = (of: Json) =>
+        moves(of).filter((move) => stage(move.fromState) === state.stateId);
+      const on = leaving(machine);
+      if (leaving(old).length || !on.length) return [];
+      const label = String(state.label);
+      return [
+        `${on.map((move) => String(move.label)).join(' and ')} ${on.length === 1 ? 'leads' : 'lead'} on from ${label}, so ${label} is no longer the end of a ${entityLabel(entityOf(machine))}. An action that leads to ${label} then no longer waits until bookings are returned, people have clocked out and other records are given back. An action marked as cancelling still waits for bookings and clocks.`,
+      ];
+    });
+  });
 }
 
 /** What naming a staff role as the approver means; the booked record's form

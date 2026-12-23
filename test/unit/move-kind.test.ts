@@ -385,6 +385,57 @@ test('an existing move gains the kind through an ordinary change, and the hold i
   });
 });
 
+test('HAS-NOW-1: an action that leads on from a last stage is said to end the wait there', () => {
+  // People clock in on this type; without that its records have nothing.
+  const clocked = (authored: Authored, on = true) => {
+    const made = normalizeApplicationPackage(
+      authored,
+    ) as unknown as DiffDefinition;
+    return {
+      ...made,
+      operations: [
+        ...(made.operations ?? []),
+        ...(on
+          ? [
+              {
+                operationId: id('operation', 'repair_order_clock_out'),
+                timeClock: { entityId: ent('repair_order') },
+              },
+            ]
+          : []),
+      ],
+    } as DiffDefinition;
+  };
+  const before = applied(lifecycle(false));
+  const read = (after: Authored, on?: boolean) =>
+    renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: clocked(before, on),
+      to: clocked(after, on),
+      storage: [],
+    }).text;
+  const grown = (from: string, to: string) =>
+    applied(
+      [
+        {
+          kind: 'extendLifecycle',
+          entity: ent('repair_order'),
+          states: [],
+          transitions: [{ label: 'Open again', from, to }],
+        },
+      ],
+      before,
+    );
+  const said =
+    'Open again leads on from Invoiced, so Invoiced is no longer the end of a Repair order. An action that leads to Invoiced then no longer waits until bookings are returned, people have clocked out and other records are given back. An action marked as cancelling still waits for bookings and clocks.';
+  assert.ok(read(grown('Invoiced', 'Open')).includes(said));
+  assert.ok(
+    !read(grown('Invoiced', 'Open'), false).includes('no longer waits'),
+  );
+  // From a stage that other actions leave already nothing changes.
+  assert.ok(!read(grown('Requested', 'Open')).includes('no longer waits'));
+});
+
 test('the kind change refuses what the hold rules refuse, in plain words', () => {
   const pause = [
     hostChange(),

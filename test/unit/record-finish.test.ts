@@ -15,6 +15,11 @@ import {
   mustGiveBack,
 } from '../../packages/postgres-provider/src/record-finish.js';
 import type { Has } from '../../packages/postgres-provider/src/who-has.js';
+import {
+  compileOpenItems,
+  NOTE,
+  openItemCustomized,
+} from '../helpers/open-item-fixture.js';
 import type { RegisteredOperationDefinition } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
 const [HIRE, UNIT, LINK] = ['x:entity.hire', 'x:entity.unit', 'x:relation.u'];
@@ -37,11 +42,11 @@ const move = (
     ...more,
   },
 });
-const step = (operation: string, keeps?: true) => ({
+const step = (operation: string, keeps?: true, link = LINK) => ({
   linkedSteps: [
     {
       stepId: 's',
-      relationId: LINK,
+      relationId: link,
       operationKind: 'move',
       operationId: `x:operation.${operation}`,
       targetEntityId: UNIT,
@@ -49,10 +54,14 @@ const step = (operation: string, keeps?: true) => ({
     },
   ],
 });
+const engineEffect = (targetId: string) => ({
+  kind: 'registeredCapabilityEffect',
+  capability: { targetId },
+});
 const role = (operation: string, more: object = {}) => ({
   operationId: `x:operation.role_${operation}`,
   lifecycle: 'active',
-  effect: { kind: 'registeredCapabilityEffect' },
+  effect: engineEffect('northstar.booking:capability.commitments'),
   booking: {
     ownerEntity: HIRE,
     resourceEntity: UNIT,
@@ -65,7 +74,7 @@ const role = (operation: string, more: object = {}) => ({
 const clockOut = {
   operationId: 'x:operation.clock_out',
   lifecycle: 'active',
-  effect: { kind: 'registeredCapabilityEffect' },
+  effect: engineEffect('northstar.time:capability.entries'),
   timeClock: { entityId: HIRE, blockId: 'block', operation: 'clockOut' },
 };
 const design = (...more: object[]) =>
@@ -85,6 +94,7 @@ const has = (source: Has['source'], more: Partial<Has> = {}): Has => ({
   since: '2026-12-22T15:00:00Z',
   part: false,
   canEnd: true,
+  forgotten: false,
   ...(source === 'step' ? { relationId: LINK } : {}),
   ...more,
 });
@@ -110,7 +120,7 @@ const ask = (
   return [
     still.bookings.length,
     still.clocks.length,
-    still.steps.map((one) => one.action),
+    (still.steps?.press ?? []).map((one) => one.replace('x:operation.', '')),
   ];
 };
 
@@ -130,6 +140,240 @@ test('a move finishes a record where no action leads on, of whatever kind', () =
     lifecycle: 'retired',
   };
   assert.equal(finishes(design(END, retired), edge('closed')), true);
+});
+
+test('what an engine does next is read from the binding it runs: a bill can be issued and settled', () => {
+  const { authored, bindings } = openItemCustomized();
+  const compiled = compileOpenItems(authored, bindings);
+  assert.ok(compiled.status === 'compiled');
+  const catalog = (
+    compiled.bundle as unknown as {
+      artifacts: { canonicalBytes: Uint8Array }[];
+    }
+  ).artifacts
+    .map(
+      ({ canonicalBytes }) =>
+        JSON.parse(new TextDecoder().decode(canonicalBytes)) as {
+          readonly kind?: string;
+          readonly operations?: RegisteredOperationDefinition[];
+        },
+    )
+    .find(({ kind }) => kind === 'operationCatalogPayload')!.operations!;
+  const edge = (from: string, to: string) => ({
+    entityId: NOTE,
+    stateFieldId: 'northstar.app:derived_state_field.machine.custom_fee_note',
+    fromStateId: `northstar.app:state.custom_fee_note_${from}`,
+    toStateId: `northstar.app:state.custom_fee_note_${to}`,
+  });
+  assert.equal(
+    finishes(catalog, edge('draft', 'open')),
+    false,
+    'issuing a bill reads as the end of the record',
+  );
+  assert.equal(finishes(catalog, edge('open', 'partially_settled')), false);
+  assert.equal(finishes(catalog, edge('open', 'settled')), false);
+  assert.equal(finishes(catalog, edge('open', 'void')), true);
+});
+
+test('an engine of which nobody says what it moves leads on: a miss, not a lock-out', () => {
+  const edge = {
+    entityId: HIRE,
+    stateFieldId: `${HIRE}.state`,
+    fromStateId: 'hire',
+    toStateId: 'closed',
+  };
+  const engine = (entityId: string, targetId = 'x:capability.new') =>
+    ({
+      operationId: 'x:operation.engine',
+      lifecycle: 'active',
+      effect: engineEffect(targetId),
+      about: { entityId },
+    }) as object;
+  assert.equal(finishes(design(END, engine(HIRE)), edge), false);
+  assert.equal(finishes(design(END, engine(UNIT)), edge), true);
+  // One that is known to move nothing does not lead on.
+  const known = engine(HIRE, 'northstar.booking:capability.commitments');
+  assert.equal(finishes(design(END, known), edge), true);
+});
+
+const SECOND = 'x:relation.second';
+const both = [
+  has('step', { by: 'x:operation.Start' }),
+  has('step', { by: 'x:operation.Add', relationId: SECOND }),
+];
+const two = (...more: object[]) =>
+  design(
+    role('hold'),
+    move('Add', HIRE, 'hire', 'both', step('Hand out', undefined, SECOND)),
+    ...more,
+  );
+
+test('an action is named as the way back only where it can be pressed and leads to the end', () => {
+  // The review's: two ends, each of which gives back one of two units.
+  const ends = two(
+    move('End one', HIRE, 'both', 'closed', step('Take back')),
+    move(
+      'End two',
+      HIRE,
+      'both',
+      'closed',
+      step('Take back', undefined, SECOND),
+    ),
+    move('Leave', HIRE, 'both', 'dropped'),
+  );
+  for (const label of ['End one', 'End two', 'Leave'])
+    assert.deepEqual(
+      ask(ends, label, both),
+      [0, 0, []],
+      'two ends of a record name each other for ever',
+    );
+  // One after the other: both are named, in their order, and nothing after.
+  const queue = two(
+    move('Back', HIRE, 'both', 'one', step('Take back', undefined, SECOND)),
+    move('Look', HIRE, 'one', 'looked'),
+    move('End', HIRE, 'looked', 'done', step('Take back')),
+    move('File', HIRE, 'done', 'closed'),
+    move('Leave', HIRE, 'both', 'dropped'),
+  );
+  assert.deepEqual(ask(queue, 'Leave', both), [0, 0, ['Back', 'Look', 'End']]);
+  // The first unit is archived: no step can read it, so only the other counts.
+  const archived = [{ ...both[0]!, canEnd: false }, both[1]!];
+  assert.deepEqual(ask(queue, 'Leave', archived), [0, 0, []]);
+  assert.deepEqual(
+    ask(design(END, role('hold')), 'Drop', [has('step', { canEnd: false })]),
+    [0, 0, []],
+    'a record is told to give back a unit no action can read',
+  );
+});
+
+/** Small designs at random, walked on a plain account of what is out. */
+test('from every stage of any design the sentence can be followed to the end of the record', () => {
+  let seed = 20261223;
+  const random = (below: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return Math.floor((seed / 2147483648) * below);
+  };
+  const LINKS = [LINK, SECOND, 'x:relation.third'];
+  let refusals = 0;
+  let long = 0;
+  for (let round = 0; round < 1500; round += 1) {
+    const stages = 2 + random(4);
+    const moves = Array.from({ length: 2 + random(7) }, (_, n) => ({
+      label: `M${String(n)}`,
+      from: random(stages),
+      to: random(stages),
+      link: random(LINKS.length + 1),
+      takes: random(3) === 0,
+      cancels: random(8) === 0,
+    })).filter((one) => one.from !== one.to);
+    const catalog = [
+      move('Hand out', UNIT, 'in', 'out'),
+      move('Take back', UNIT, 'out', 'in'),
+      role('hold'),
+      ...moves.map((one) =>
+        move(one.label, HIRE, String(one.from), String(one.to), {
+          ...(LINKS[one.link]
+            ? step(
+                one.takes ? 'Hand out' : 'Take back',
+                undefined,
+                LINKS[one.link],
+              )
+            : {}),
+          ...(one.cancels ? { cancels: true } : {}),
+        }),
+      ),
+    ] as unknown as RegisteredOperationDefinition[];
+    const archived = random(4) === 0 ? LINKS[0] : undefined;
+    const end = (stage: number) => !moves.some(({ from }) => from === stage);
+    const now = (out: readonly string[]) =>
+      out.map((relationId) =>
+        has('step', { relationId, canEnd: relationId !== archived }),
+      );
+    /** What pressing it leaves out, or null where its own step refuses. */
+    const after = (one: (typeof moves)[number], out: readonly string[]) => {
+      const link = LINKS[one.link];
+      if (link === undefined) return out;
+      if (link === archived) return null;
+      // One it has already it goes on having (`stepOutcome`, `goesOn`).
+      if (one.takes) return out.includes(link) ? out : [...out, link];
+      return out.filter((known) => known !== link);
+    };
+    const refused = (one: (typeof moves)[number], out: readonly string[]) =>
+      end(one.to) ? (ask(catalog, one.label, now(out))[2] as string[]) : [];
+    for (let stage = 0; stage < stages; stage += 1)
+      for (let mask = 0; mask < 8; mask += 1) {
+        const out = LINKS.filter((_, n) => mask & (1 << n));
+        for (const last of moves.filter(
+          (one) => one.from === stage && after(one, out) !== null,
+        )) {
+          const press = refused(last, out);
+          if (!press.length) continue;
+          refusals += 1;
+          if (press.length > 1) long += 1;
+          let [at, left] = [stage, out as readonly string[]];
+          for (const label of press) {
+            const one = moves.find((move) => move.label === label)!;
+            const said = `${label} of ${JSON.stringify({ moves, stage, out, archived })}`;
+            assert.equal(one.from, at, `cannot be pressed there: ${said}`);
+            assert.equal(one.cancels, false, `cancels the record: ${said}`);
+            assert.deepEqual(refused(one, left), [], `refused itself: ${said}`);
+            const next = after(one, left);
+            assert.ok(next, `its step cannot be done: ${said}`);
+            [at, left] = [one.to, next];
+          }
+          assert.ok(left.length < out.length, 'nothing came back');
+          // And on from there the record comes to an end that is not refused.
+          const seen = new Set<string>();
+          const walk: [number, readonly string[]][] = [[at, left]];
+          let ended = false;
+          for (const [here, still] of walk) {
+            if (end(here)) ended = true;
+            for (const one of moves.filter(({ from }) => from === here)) {
+              const next = after(one, still);
+              if (!next || one.cancels || refused(one, still).length) continue;
+              const key = JSON.stringify([one.to, [...next].sort()]);
+              if (!seen.has(key)) {
+                seen.add(key);
+                walk.push([one.to, next]);
+              }
+            }
+          }
+          assert.ok(
+            ended,
+            `locked in: ${JSON.stringify({ moves, stage, out })}`,
+          );
+        }
+      }
+  }
+  assert.ok(refusals > 500, `only ${String(refusals)} refusals were followed`);
+  assert.ok(long > 20, `only ${String(long)} of them had an order`);
+});
+
+test('a forgotten clock, and a unit that never comes back, stop nothing', () => {
+  const all = design(role('hold'), role('return'), clockOut);
+  assert.deepEqual(ask(all, 'Drop', [has('clock')]), [0, 1, []]);
+  assert.deepEqual(
+    ask(all, 'Drop', [has('clock', { forgotten: true })]),
+    [0, 0, []],
+    'a clock its person forgot locks the record',
+  );
+  // Out, from where "Take back" leads on; then a stage nothing leaves.
+  const stands = (stage: string) => [has('booking', { stands: stage })];
+  assert.deepEqual(ask(all, 'Drop', stands('out')), [1, 0, []]);
+  const lost = {
+    ...role('hold'),
+    booking: {
+      ...role('hold').booking,
+      resourceBlocks: { fieldId: `${UNIT}.state`, values: ['out', 'lost'] },
+    },
+  };
+  assert.deepEqual(ask(design(lost, role('return')), 'Drop', stands('lost')), [
+    0,
+    0,
+    [],
+  ]);
+  // A last stage that does not stop bookings says nothing of the kind.
+  assert.deepEqual(ask(all, 'Drop', stands('lost')), [1, 0, []]);
 });
 
 test('what a step took stops only a move beside one that gives it back', () => {
@@ -212,6 +456,7 @@ test('the page names a holder only where it was given one', () => {
   const line = {
     other: { entityId: HIRE, recordId: 'h', name: 'Hire 7' },
     clock: false,
+    forgotten: false,
     since: '2026-12-22 08:00',
     until: '2026-12-25 17:00',
   };
@@ -229,7 +474,13 @@ test('the page names a holder only where it was given one', () => {
     'Hire 7 is clocked in since 2026-12-22 08:00.',
   );
   assert.equal(
-    said(hasWords({ other: null, clock: true, since: null, until: null })),
+    said(hasWords({ ...line, clock: true, until: null, forgotten: true })),
+    'Hire 7 is clocked in since 2026-12-22 08:00. The clock was left running: the hours of this entry need correcting.',
+  );
+  assert.equal(
+    said(
+      hasWords({ ...line, other: null, clock: true, since: null, until: null }),
+    ),
     'A person who is not shown to you is clocked in.',
   );
   assert.equal(waitingWords(0), null);

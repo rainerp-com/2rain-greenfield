@@ -94,10 +94,14 @@ ON CONFLICT DO NOTHING;
 -- One open row as a value, or null where it no longer counts. `since` and `until` are the
 -- engine's own at this moment: a corrected hand-over is corrected here too. `until` is what was
 -- agreed, and says nothing about whether it was given back. `part`: a unit of a set or class.
--- `canEnd`: false for a clock nobody can stop any more, its person's account being closed.
+-- `canEnd`: false where nobody can end it any more: a clock whose person's account is closed,
+-- and a thing a step took that is archived since, which no action can read. `forgotten`: a
+-- clock open longer than the business's own "flag open after" hours. `stands`: the stage the
+-- thing stands in; what a stage means is the reader's to judge.
 CREATE FUNCTION north_star_internal.record_hold_value(h platform.record_holds, app jsonb, storage jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE since timestamptz := h.taken_at; until timestamptz; part boolean := false; ends boolean := true; BEGIN
+DECLARE since timestamptz := h.taken_at; until timestamptz; part boolean := false; ends boolean := true; forgotten boolean := false;
+  spec jsonb; stage text; stands jsonb; BEGIN
   IF h.let_go_at IS NOT NULL THEN RETURN NULL; END IF;
   IF h.source = 'booking' THEN
     SELECT coalesce((SELECT max(u.effective_start) FROM north_star_internal.booking_current_evidence(f) u
@@ -109,17 +113,27 @@ DECLARE since timestamptz := h.taken_at; until timestamptz; part boolean := fals
     IF NOT FOUND THEN RETURN NULL; END IF;
   ELSIF h.source = 'clock' THEN
     SELECT c.started_at, EXISTS (SELECT FROM platform.staff_accounts a
-        WHERE (a.tenant_id, a.environment_id, a.principal_id, a.status) = (c.tenant_id, c.environment_id, c.principal_id, 'active'))
-      INTO since, ends FROM platform.time_entry_heads c
+        WHERE (a.tenant_id, a.environment_id, a.principal_id, a.status) = (c.tenant_id, c.environment_id, c.principal_id, 'active')),
+        coalesce(north_star_internal.time_now() - c.started_at
+          > make_interval(hours => (storage #>> '{timeClockRules,flagOpenAfterHours}')::integer), false)
+      INTO since, ends, forgotten FROM platform.time_entry_heads c
       WHERE (c.tenant_id, c.environment_id, c.entry_id, c.state) = (h.tenant_id, h.environment_id, h.engine_id, 'open');
     IF NOT FOUND THEN RETURN NULL; END IF;
   ELSIF NOT (h.source = 'opened' OR north_star_internal.record_hold_link(app, h.holder_entity, h.relation_id))
     OR NOT north_star_internal.record_hold_counts(h, storage, north_star_internal.record_hold_stopped(app, h.held_entity))
     THEN RETURN NULL; END IF;
+  SELECT value INTO spec FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId' = h.held_entity;
+  IF h.source <> 'clock' AND spec IS NOT NULL THEN
+    EXECUTE format('SELECT to_jsonb(x) FROM north_star_module.%I x WHERE tenant_id = $1 AND environment_id = $2 AND record_id = $3',
+      spec->>'physicalTableName') INTO stands USING h.tenant_id, h.environment_id, h.held_id;
+    ends := stands->>'archived_at' IS NULL;
+    SELECT c->>'physicalName' INTO stage FROM jsonb_array_elements(app->'stateMachines') m, jsonb_array_elements(spec->'columns') c
+      WHERE m->>'lifecycle' = 'active' AND m #>> '{entity,targetId}' = h.held_entity
+        AND c->>'canonicalFieldId' = m #>> '{stateField,fieldId}'; END IF;
   RETURN jsonb_strip_nulls(jsonb_build_object('source', h.source, 'by', h.taken_by, 'relationId', h.relation_id,
     'holder', jsonb_build_object('entityId', h.holder_entity, 'recordId', h.holder_id),
     'held', jsonb_build_object('entityId', h.held_entity, 'recordId', h.held_id),
-    'since', since, 'until', until, 'part', part, 'canEnd', ends)); END $$;
+    'since', since, 'until', until, 'part', part, 'canEnd', ends, 'forgotten', forgotten, 'stands', stands->>stage)); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.record_hold_value(platform.record_holds, jsonb, jsonb) FROM PUBLIC;
 
 -- What is stored about one record: `who` has it, what it `has` itself or through its lines,
@@ -185,13 +199,15 @@ DECLARE
     'now', CASE WHEN asking_type IS NOT NULL THEN
       (SELECT u.unit FROM north_star_internal.record_unit_now(r, t, e, asking_type, asking, asking_link, held_type, held, taking) u) END); END $$;
 
--- 0262's body with the one condition marked HAS-NOW-1.
+-- 0262's body with the two conditions marked HAS-NOW-1.
 CREATE OR REPLACE FUNCTION north_star_internal.record_hold_own_move(t uuid, e uuid, storage jsonb, holder_type text, holder uuid, move text, ends boolean)
 RETURNS void LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE h platform.record_holds; spec jsonb; BEGIN
   IF NOT ends THEN
     UPDATE platform.record_holds u SET seen_xid = pg_current_xact_id()
       WHERE (u.tenant_id, u.environment_id, u.holder_id) = (t, e, holder) AND u.holder_entity = holder_type AND u.let_go_at IS NULL
+        -- HAS-NOW-1: a move of the record says nothing about an engine's own row.
+        AND u.engine_id IS NULL
         AND NOT EXISTS (SELECT FROM platform.record_creation_occurrences o
           WHERE (o.tenant_id, o.environment_id, o.record_id) = (t, e, holder) AND o.kind = 'transitioned'
             AND o.record_type = holder_type AND o.writer_xid > u.seen_xid AND o.writer_xid <> pg_current_xact_id());

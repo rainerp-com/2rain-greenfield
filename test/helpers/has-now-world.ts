@@ -1,10 +1,15 @@
 /**
  * HAS-NOW-1: the shipped application with two types an owner built.
- * Trailers stand Available or Out. A hire can book one, take one by its own
- * step, and is clocked on. "Drop" ends a hire without giving anything back;
- * "Write off" is the only way on for one that was lent.
+ * Trailers stand Available, Out or Lost, the last of which nothing leaves. A
+ * hire can book one, take one by its own step, and is clocked on; a line of it
+ * can book one too. "Drop" ends a hire without giving anything back; "Write
+ * off" is the only way on for one that was lent. With a second trailer it
+ * stands in Both out, whose two ends give back one each, or in a Convoy, where
+ * both come back one after the other.
+ * `moneyWorld`: a type with money owed whose records book a trailer.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import pg from 'pg';
@@ -22,7 +27,10 @@ import {
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
+import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
+import { patches, rolePatches } from './open-item-fixture.js';
 import { edgesWorld, op } from './booking-edges-world.js';
 import { manager, type World } from './booking-slot-ui-world.js';
 import { timeWorld } from './time-clock-world.js';
@@ -30,7 +38,33 @@ import { timeWorld } from './time-clock-world.js';
 type Patch = customization.CustomizationPatch;
 export const TRAILER = 'custom_trailers';
 export const HIRE = 'custom_hires';
+export const LINE = 'custom_hires_lines';
+export const NOTE = 'custom_fee_note';
 const entity = (type: string) => `${NS}:entity.${type}`;
+
+/** The booking role "Loader" on a type, for a trailer that is handed over. */
+const draftRole = (
+  authored: never,
+  owner: string,
+  resource: ReturnType<typeof customization.draftBookableResource>,
+) =>
+  customization.draftBookingSlot(
+    customization.bookableResourceTargets(authored),
+    customization.bookingOwnerTargets(authored),
+    {
+      kind: 'declareBookingSlot',
+      bookingSlot: {
+        action: 'declare',
+        ownerEntityId: entity(owner),
+        resourceEntityId: entity(TRAILER),
+        role: 'loader',
+        roleLabel: 'Loader',
+        fulfilment: 'tracked',
+        maxBackdateDays: 2,
+      },
+    },
+    [resource],
+  );
 
 function changes(base: Readonly<Record<string, unknown>>): Patch[] {
   const more: Patch[] = [];
@@ -69,17 +103,28 @@ function changes(base: Readonly<Record<string, unknown>>): Patch[] {
   type(
     'Trailers',
     TRAILER,
-    ['Available', 'Out'],
+    ['Available', 'Out', 'Lost'],
     [
       ['Hand out', 'Available', 'Out'],
       ['Lend out', 'Available', 'Out'],
       ['Take back', 'Out', 'Available'],
+      ['Miss', 'Available', 'Lost'],
     ],
   );
   type(
     'Hires',
     HIRE,
-    ['Open', 'On hire', 'Lent', 'Closed', 'Dropped', 'Called off'],
+    [
+      'Open',
+      'On hire',
+      'Lent',
+      'Closed',
+      'Dropped',
+      'Called off',
+      'Both out',
+      'Convoy',
+      'Loader left',
+    ],
     [
       ['Close', 'Open', 'Closed'],
       ['Call off', 'Open', 'Called off', true],
@@ -88,14 +133,28 @@ function changes(base: Readonly<Record<string, unknown>>): Patch[] {
       ['Drop', 'On hire', 'Dropped'],
       ['Lend', 'Open', 'Lent'],
       ['Write off', 'Lent', 'Dropped'],
+      ['Add trailer', 'On hire', 'Both out'],
+      ['End with loader', 'Both out', 'Closed'],
+      ['End with trailer', 'Both out', 'Closed'],
+      ['Add escort', 'On hire', 'Convoy'],
+      ['Unhitch', 'Convoy', 'Loader left'],
+      ['Finish', 'Loader left', 'Closed'],
+      ['Give up', 'Convoy', 'Dropped'],
     ],
   );
+  for (const label of ['Loader', 'Trailer'])
+    add({
+      kind: 'addLink',
+      entity: entity(HIRE),
+      label,
+      target: entity(TRAILER),
+      required: false,
+    });
   add({
-    kind: 'addLink',
+    kind: 'addLineTable',
     entity: entity(HIRE),
-    label: 'Loader',
-    target: entity(TRAILER),
-    required: false,
+    label: 'Lines',
+    fields: [{ label: 'Note', type: 'text' }],
   });
   const resource = customization.draftBookableResource(
     customization.bookableResourceTargets(now()),
@@ -104,24 +163,10 @@ function changes(base: Readonly<Record<string, unknown>>): Patch[] {
       bookableResource: { action: 'declare', entityId: entity(TRAILER) },
     },
   );
-  const slot = customization.draftBookingSlot(
-    customization.bookableResourceTargets(now()),
-    customization.bookingOwnerTargets(now()),
-    {
-      kind: 'declareBookingSlot',
-      bookingSlot: {
-        action: 'declare',
-        ownerEntityId: entity(HIRE),
-        resourceEntityId: entity(TRAILER),
-        role: 'loader',
-        roleLabel: 'Loader',
-        fulfilment: 'tracked',
-        maxBackdateDays: 2,
-      },
-    },
-    [resource],
+  const [slot, lineSlot] = [HIRE, LINE].map((owner) =>
+    draftRole(now(), owner, resource),
   );
-  add(resource, slot);
+  add(resource, slot, lineSlot);
   // After the role: a type with a clock has two rights to change it, and the
   // role's form then asks which one is meant (BLOCK-GAPS, section 2).
   const time = customization.draftTimeEntries(
@@ -137,7 +182,7 @@ function changes(base: Readonly<Record<string, unknown>>): Patch[] {
         action: 'declare',
         resourceEntity: entity(TRAILER),
         fieldId: `${NS}:derived_state_field.machine.${TRAILER}`,
-        values: [`${NS}:state.${TRAILER}_out`],
+        values: [`${NS}:state.${TRAILER}_out`, `${NS}:state.${TRAILER}_lost`],
       },
     }),
   );
@@ -148,15 +193,21 @@ function changes(base: Readonly<Record<string, unknown>>): Patch[] {
     }),
     ...(
       [
-        ['Start', 'hand_out'],
-        ['End', 'take_back'],
-        ['Lend', 'lend_out'],
+        ['Start', 'hand_out', 'loader'],
+        ['End', 'take_back', 'loader'],
+        ['Lend', 'lend_out', 'loader'],
+        ['Add trailer', 'hand_out', 'trailer'],
+        ['End with loader', 'take_back', 'loader'],
+        ['End with trailer', 'take_back', 'trailer'],
+        ['Add escort', 'lend_out', 'trailer'],
+        ['Unhitch', 'take_back', 'trailer'],
+        ['Finish', 'take_back', 'loader'],
       ] as const
-    ).map(([action, move]) => ({
+    ).map(([action, move, link]) => ({
       kind: 'addLinkedStep',
       entity: entity(HIRE),
       action,
-      link: `${NS}:relation.${HIRE}_loader`,
+      link: `${NS}:relation.${HIRE}_${link}`,
       operation: op(`${TRAILER}_action_${move}`),
     })),
   );
@@ -202,14 +253,27 @@ export async function hasNowWorld(name: string) {
           {},
         )
       ).recordId,
-    hire: async (unit?: string) =>
+    hire: async (unit?: string, trailer?: string) =>
       (
         await w.world.create(
           HIRE,
           { name: `Hire ${String((next += 1))}` },
-          unit ? { loader: unit } : {},
+          { ...(unit && { loader: unit }), ...(trailer && { trailer }) },
         )
       ).recordId,
+    line: async (hire: string) =>
+      (
+        await w.world.create(
+          LINE,
+          { line_number: String((next += 1)), note: 'Extra' },
+          { parent: hire },
+        )
+      ).recordId,
+    archive: async (type: string, recordId: string) =>
+      w.world.invoke(`${type}_archive`, {
+        recordId,
+        expectedRevision: (await w.world.read(type, recordId)).revision,
+      }),
     /** What the one reader says of a record, as the serving login. */
     now: (type: string, recordId: string): Promise<HasNow> =>
       time.asRuntime('manager', (client, view) =>
@@ -245,3 +309,122 @@ export type HasNowWorld = Awaited<ReturnType<typeof hasNowWorld>>;
 /** Who has it, as short words: which block, and which record. */
 export const holders = (now: HasNow) =>
   now.who.map((one) => [one.source, one.holder.recordId]);
+
+/** Fee notes with lines, receipts and their applications, as Customize builds
+ * them (`open-item-fixture.ts`); a note books a trailer. */
+export async function moneyWorld(name: string) {
+  const base = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Record<string, unknown>;
+  const more = [...patches, ...rolePatches] as unknown as Patch[];
+  const now = () => {
+    const applied = customization.applyCustomizationPatches(
+      base,
+      more.map((one) => customization.CustomizationPatchSchema.parse(one)),
+    );
+    assert.ok(applied.status === 'applied', JSON.stringify(applied));
+    return applied.authored as Record<string, unknown>;
+  };
+  more.push({
+    kind: 'addRecordType',
+    label: 'Trailers',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  } as Patch);
+  const resource = customization.draftBookableResource(
+    customization.bookableResourceTargets(now() as never),
+    {
+      kind: 'declareBookableResource',
+      bookableResource: { action: 'declare', entityId: entity(TRAILER) },
+    },
+  );
+  const slot = draftRole(now() as never, NOTE, resource);
+  more.push(resource, slot);
+  const authored = now();
+  authored.package = base.package;
+  const w = await edgesWorld(
+    name,
+    nextPlatformRelease(
+      readCompiledRelease('apps/web/release/app.compiled') as never,
+      authored,
+      customization.customPermissionBindings(authored),
+    ),
+  );
+  const admin = new pg.Pool({ connectionString: w.world.databaseUrl });
+  admin.on('error', () => undefined);
+  // Every company shares the accounts, so one is created for none.
+  const party = randomUUID();
+  await w.world.invoke('custom_account_create', {
+    recordId: party,
+    values: { [`${NS}:field.custom_account_name`]: 'Harbour' },
+    relations: {},
+  });
+  const press = async (
+    operation: string,
+    recordId: string,
+    type: string,
+    args: Record<string, ImmutableJsonValue>,
+  ) => {
+    const done = await w.world.invoke(operation, {
+      recordId,
+      expectedRevision: (await w.world.read(type, recordId)).revision,
+      arguments: args,
+    });
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  };
+  return {
+    ...w,
+    admin,
+    trailer: async () =>
+      (await w.world.create(TRAILER, { name: 'Loader' }, {})).recordId,
+    /** A draft over 100.00 with one line. */
+    note: async () => {
+      const { recordId } = await w.world.create(
+        NOTE,
+        { name: 'Hire billed', currency: 'CAD' },
+        { account: party },
+      );
+      const line = await w.world.create(
+        `${NOTE}_lines`,
+        { line_number: '1', item: 'Hire', amount: '100' },
+        { parent: recordId },
+      );
+      return {
+        id: recordId,
+        issue: () =>
+          press(`${NOTE}_action_issue`, recordId, NOTE, {
+            total: '100.00',
+            lineSetDigest: openItemLineSetDigest([
+              { recordId: line.recordId, revision: line.revision },
+            ]),
+          }),
+        void: () => press(`${NOTE}_action_void`, recordId, NOTE, {}),
+      };
+    },
+    /** What the customer pays on it: a receipt, issued and applied. */
+    pay: async (note: string, amount: string) => {
+      const type = 'custom_receipt';
+      const { recordId } = await w.world.create(
+        type,
+        { name: 'Bank transfer', currency: 'CAD', amount },
+        { account: party },
+      );
+      await press(`${type}_action_issue`, recordId, type, {
+        total: `${amount}.00`,
+      });
+      await press(`${type}_application_create`, recordId, type, {
+        lines: [
+          {
+            applicationId: randomUUID(),
+            target: note,
+            amount: `${amount}.00`,
+          },
+        ],
+      });
+    },
+    async close() {
+      await admin.end();
+      await w.world.close();
+    },
+  };
+}
