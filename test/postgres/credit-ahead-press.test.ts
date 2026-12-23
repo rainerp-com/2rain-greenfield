@@ -59,7 +59,11 @@ test(
             words(await on.get()),
             /open draft credit “Time not used on Hire” takes these invoice lines back already/u,
           );
-          assert.equal((await w.seen(on)).preparedId, undefined);
+          assert.equal(
+            (await w.seen(on)).preparedId,
+            undefined,
+            'a second draft was offered',
+          );
           await w.removeDraft(on);
           await (await w.review(on)).confirm();
           assert.deepEqual(
@@ -112,7 +116,11 @@ test(
           await w.toOtherCompany(on.invoice);
           await confirm();
           assert.deepEqual(await w.amounts(on), []);
-          assert.equal((await w.seen(on)).preparedId, undefined);
+          assert.equal(
+            (await w.seen(on)).preparedId,
+            undefined,
+            'an invoice of another company was offered',
+          );
         },
       );
 

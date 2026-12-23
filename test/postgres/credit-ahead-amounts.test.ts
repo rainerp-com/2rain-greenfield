@@ -1,4 +1,4 @@
-// postgres-suite: postgres-299 (estimate 260 s)
+// postgres-suite: postgres-303 (estimate 260 s)
 /**
  * CREDIT-AHEAD-1 on PostgreSQL. 28 days are billed ahead at 1,000.00 and a
  * waiver of 12 %, 120.00; the invoice is issued once they have passed and the
@@ -157,7 +157,12 @@ test(
           async () => {
             const on = await w.late(AHEAD, 10);
             await w.use('custom_goodwill', on.customerId, on.invoice, '336');
-            const { shown } = await w.seen(on);
+            const { shown, preparedId } = await w.seen(on);
+            assert.equal(
+              preparedId,
+              undefined,
+              'it was drafted beside a credit already used',
+            );
             assert.deepEqual(await w.amounts(on), []);
             assert.match(
               shown + words(await on.get()),

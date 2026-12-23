@@ -19,7 +19,10 @@ import {
 } from '../../packages/canonical-model/src/unused-time.js';
 import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
-import { unusedTimeOf } from '../../packages/postgres-provider/src/billing-generate.js';
+import {
+  timeEnded,
+  unusedTimeOf,
+} from '../../packages/postgres-provider/src/billing-generate.js';
 import { aheadPlan } from '../helpers/credit-ahead-plan.js';
 
 const DAY = 86_400_000;
@@ -31,6 +34,10 @@ interface Case {
   readonly back: number | null;
   /** Days after the hand-over the review is made. */
   readonly now: number;
+  /** Days after the agreed start it was handed over. */
+  readonly out?: number;
+  /** The agreed end, in days. */
+  readonly agreed?: number;
   readonly keeps?: true;
   readonly minimum?: number;
   readonly term?: number;
@@ -60,14 +67,16 @@ function review(c: Case) {
     zone: 'America/Edmonton',
     anchor: at(0),
     periodStart: at(0),
-    serviceEnd: at(90),
+    serviceEnd: at(c.agreed ?? 90),
     asOf: at(c.now),
     basis: 'agreed',
     bands: [
       {
         id: 'booking',
         quantity: '1',
-        intervals: [{ id: 'x', revision: '1', start: at(0), end: at(90) }],
+        intervals: [
+          { id: 'x', revision: '1', start: at(0), end: at(c.agreed ?? 90) },
+        ],
       },
     ],
     pauses: [],
@@ -116,12 +125,12 @@ function review(c: Case) {
           subjectId: 'slot',
           mode: 'actual',
           unit: 'each',
-          agreedEnd: at(90),
+          agreedEnd: at(c.agreed ?? 90),
           legs: [
             {
               id: 'leg',
               revision: '1',
-              start: at(0),
+              start: at(c.out ?? 0),
               end: c.back === null ? null : at(c.back),
               quantity: '1',
               unit: 'each',
@@ -198,6 +207,26 @@ test('once it is back the time costs the cheapest price, and the percentage foll
     review({ back: 10, now: 11, billed: FIRST, pins: first() }).rest,
     [-30_000, -3_600],
   );
+});
+
+test('a late hand-over is no early end: the days from the agreed start stay charged', () => {
+  // Agreed from day 0, handed over on day 5, back on day 10: 10 days.
+  assert.deepEqual(
+    review({ out: 5, back: 10, now: 11 }).owed,
+    [70_000, 8_400],
+    'the days before the hand-over were given back',
+  );
+});
+
+test('time billed by its use ends with the return, never with the agreed end', () => {
+  const seen = review({ out: 5, back: null, agreed: 28, now: 29 });
+  assert.deepEqual(
+    seen.owed[0]! >= 100_000,
+    true,
+    'given back while it is out',
+  );
+  assert.equal(timeEnded(seen.evidence), false);
+  assert.equal(timeEnded(review({ back: 10, now: 11 }).evidence), true);
 });
 
 test('time that stood still in an earlier period never makes the whole too cheap', () => {
