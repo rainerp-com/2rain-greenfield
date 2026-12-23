@@ -1,7 +1,7 @@
 # INVOICE-WORDS-1 — An invoice drafted from other records says what is billed, and a person may correct those words
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 261; that run and what followed it: BATCH-261.md)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51420974503
 Branch `packet/INVOICE-WORDS-1`; it holds RETURN-CREDIT-1 44688576d (its review round 5 done; BILL-TAKEN-1 included) and packet/BATCH-260 bbdf07244. Money: Critical (Issue's fence); no amount changes. **No migration, permission, role or grant of its own.** Surface reader rung **184**: 180 is FREIGHT-COST-1's and 181 to 183 RETURN-CREDIT-1's, as joined in batch 261. Shards as the script packs them.
 
 ## What existed, what was missing, what this builds

@@ -1,7 +1,7 @@
 # RETURN-CREDIT-1 — Billed goods that came back offer a credit note, already filled in
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 261; that run and what followed it: BATCH-261.md)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51420974503
 Branch `packet/RETURN-CREDIT-1`; it carries BILL-TAKEN-1 and stands on `packet/BATCH-260` 6fb46e93d. Critical: money, and BILL-TAKEN-1's migration, **0262** `supplied_quantity_claims` (0261 in this lane). No permission, role, change kind or AI exception. Review rounds 1 (8f4e257c0), 2 (b30e1ad74), 3 (e5c94825b), 4 (ad7705d38) and 5 (b24f89289), all REVISE, are answered.
 **Numbers, as joined in batch 261:** migration **0262**, operation reader **181** (a credit's quantity), surface **182** (the credit button) and **183** (billed by what was taken); 176, 177, 178 in this lane. Shards packed again.
 
