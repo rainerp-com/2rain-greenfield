@@ -464,6 +464,7 @@ const suiteDefinitions = [
   {
     discoveryPattern: 'test/architecture/**/*.test.ts',
     expectedFiles: [
+      'test/architecture/block-pairs.test.ts',
       'test/architecture/build-mode.test.ts',
       'test/architecture/business-calendar.test.ts',
       'test/architecture/canonical-contracts-purity.test.ts',

@@ -6,7 +6,8 @@
  *
  * Answers:
  * - together: the ordinary connection works. A limit is said after "Limit:".
- * - refused:  the ordinary connection is refused, in words.
+ * - refused:  the ordinary connection is not made, and a sentence says so (on
+ *             a form, on a page, or from the compiler when the design is saved).
  * - silent:   both are accepted side by side, the one does not react to the
  *             other, and nobody says so.
  * - breaks:   accepted, and then a figure or a record is wrong.
@@ -354,8 +355,8 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'view',
       'together',
       'Every type gets a list and a page.',
-      APPLY + 'record-type.ts',
-      'already exists.',
+      CU + 'targets.ts',
+      'customizationTargets(definition: {',
     ],
     [
       'role',
@@ -392,7 +393,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'A rule follows one named link. Limit: not "every record that links here".',
       CU + 'guard-move.ts',
-      "kind: 'path'",
+      'relationIds: [link.link],',
     ],
     [
       'approval',
@@ -412,8 +413,8 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'booking',
       'silent',
       'A record’s link to a unit and the unit it books are two facts. Nothing fills or compares them, so the costs of a unit can miss a record that only booked it.',
-      CM + 'booking.ts',
-      'ownerEntity',
+      CM + 'booking-binding-schema.ts',
+      'binding.resourceEntity === binding.ownerEntity',
     ],
     [
       'stock',
@@ -462,7 +463,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'A record shows the costs of records that link to it.',
       T + 'cost-many.test.ts',
-      'COST-MANY-1',
+      'two record types collect cost, each once, and a linked record shows both',
     ],
     [
       'time',
@@ -511,7 +512,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The assistant drafts links and finds records by name.',
       'packages/runtime/src/resolve-by-name.ts',
-      'export',
+      'export async function resolveByName(',
     ],
   ],
   line: [
@@ -526,8 +527,8 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'rule',
       'together',
       'A rule on a line’s fields and on its actions.',
-      CU + 'targets.ts',
-      'validationTargets',
+      CU + 'guard-move.ts',
+      'export function guardMoveTargets(',
     ],
     [
       'approval',
@@ -548,7 +549,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'A line books its own unit. Limit: no price rule reads that booking.',
       T + 'cancel-effects-lines.test.ts',
-      'line bookings',
+      'CANCEL-EFFECTS-1 review fixes: line bookings',
     ],
     [
       'stock',
@@ -576,7 +577,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'refused',
       'A price rule is for a record, never for a line: ten units on ten lines cannot be charged by line.',
       APPLY + 'billing-binding.ts',
-      'isLine ||',
+      'const isLine = rows(',
     ],
     [
       'owed',
@@ -604,7 +605,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'refused',
       'Nobody can clock in on a line (one task of a job).',
       CU + 'time-clock.ts',
-      'isLine ||',
+      'const isLine = (source.relations',
     ],
     [
       'paper',
@@ -632,21 +633,21 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Lines have lists and reports. Limit: no calendar of units for a line’s bookings.',
       CU + 'report-revision.ts',
-      'export',
+      'export function reportTargets(',
     ],
     [
       'role',
       'together',
       'Lines have their own permissions.',
-      APPLY + 'line-table.ts',
-      'permission',
+      'packages/customization/src/learn-guide.ts',
+      'for (const permission of definition.permissions)',
     ],
     [
       'assist',
       'together',
       'The assistant drafts line tables.',
       CU + 'ai-draft-kinds.ts',
-      'STAFF_LINE_FORMATS',
+      'addLineTable: {',
     ],
   ],
   stage: [
@@ -760,7 +761,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Boards by stage, lists by status.',
       CU + 'board-revision.ts',
-      'export',
+      'export function boardOffer(',
     ],
     [
       'role',
@@ -774,7 +775,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The assistant drafts stages and asks before it moves a record.',
       CU + 'ai-draft-kinds.ts',
-      'declareLifecycle',
+      'declareLifecycle: {',
     ],
   ],
   rule: [
@@ -820,7 +821,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'price',
       'silent',
-      '"Close only when everything is billed" cannot be asked; the page says what is not billed.',
+      '"Close only when everything is billed" cannot be a rule; on some records closing only names what is not billed.',
       ...GUARD_KINDS,
     ],
     [
@@ -835,7 +836,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The posting action is an ordinary action, so its rules run.',
       T + 'posting-rule-mirror-guards.test.ts',
-      'test(',
+      'posting rules beside a linked step, a bank deposit and a fixed asset keep every balance',
     ],
     [
       'cost',
@@ -875,7 +876,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'A card moved on a board meets the same rules.',
       T + 'board-policy.test.ts',
-      'test(',
+      'a company-scoped Board offers only granted live moves',
     ],
     [
       'role',
@@ -889,7 +890,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The assistant drafts rules; the server applies them to it.',
       CU + 'ai-draft-kinds.ts',
-      'addValidation',
+      'addValidation: {',
     ],
   ],
   approval: [
@@ -918,7 +919,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'count',
       'refused',
       'A type the stock engine moves, such as a receipt, takes no approval on any action.',
-      CM + 'move-approval.ts',
+      CO + 'move-approvals.ts',
       'An approval is declared only on a lifecycle that no other writer moves undeclared',
     ],
     [
@@ -987,32 +988,32 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'view',
       'together',
-      'Requests stand in the approver’s inbox. Limit: a board only refuses such an action.',
-      T + 'personal-inbox.test.ts',
-      'test(',
+      'The record page shows its requests and who may decide. Limit: a board only refuses such an action.',
+      'packages/runtime/src/record-approvals.ts',
+      'export function approvalDeciderSentence(',
     ],
     [
       'role',
       'together',
       'The owner names the role that approves. Limit: one role, one approval.',
       T + 'named-approver.test.ts',
-      'test(',
+      'the approver the owner names decides on the record page, and no one else',
     ],
     [
       'assist',
       'together',
       'The assistant drafts approvals.',
       CU + 'ai-draft-kinds.ts',
-      'requireApproval',
+      'requireApproval: {',
     ],
   ],
   step: [
     [
       'booking',
-      'together',
-      'An action hands over or takes back a linked booking. Limit: it cannot hold or confirm one.',
-      T + 'linked-step.test.ts',
-      'one confirmation completes the delivery and hands the unit over',
+      'breaks',
+      'An action hands over or takes back a linked booking. But when two records take the same unit out of service, the first to finish frees it, and it can be booked while the second still has it.',
+      T + 'three-in-one-one-unit.test.ts',
+      'gap: booked while job B still has it',
     ],
     [
       'stock',
@@ -1048,7 +1049,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'A step changes no cost; the link carries it.',
       T + 'cost-many.test.ts',
-      'COST-MANY-1',
+      'two record types collect cost, each once, and a linked record shows both',
     ],
     ['time', 'refused', 'A step cannot clock anybody in or out.', ...STEP_ONLY],
     [
@@ -1084,7 +1085,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The person needs the permission of both actions.',
       CM + 'linked-step.ts',
-      "'permission',",
+      'export const LINKED_STEP_REFUSALS = [',
     ],
     [
       'assist',
@@ -1139,10 +1140,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'cost',
-      'silent',
-      'The cost of a booked unit or person does not reach the record that booked it.',
-      T + 'cost-many-left-out.test.ts',
-      'book',
+      'refused',
+      'The cost of a booked unit or person does not reach the record that booked it, and the page says so.',
+      'apps/web/src/record-invoiced.ts',
+      'A record that only books this one, names it on a line',
     ],
     [
       'time',
@@ -1190,7 +1191,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The assistant drafts roles and books.',
       CU + 'ai-draft-kinds.ts',
-      'declareBookingSlot',
+      'declareBookingSlot: {',
     ],
   ],
   stock: [
@@ -1227,7 +1228,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Stock value and cost of sales post. Limit: the owner confirms accounts again after some changes.',
       T + 'document-stock-valued.test.ts',
-      'test(',
+      'a valued issue and its return persist the reviewed company book basis',
     ],
     [
       'cost',
@@ -1241,7 +1242,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Parts and hours stand on one record.',
       T + 'three-in-one-repair.test.ts',
-      'test(',
+      'the same company runs a repair job with parts at cost, taken by a technician',
     ],
     [
       'paper',
@@ -1276,14 +1277,14 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Taking has its own right. Limit: at cost it also needs seven reads of purchases.',
       PG + 'published-stock-access-read.ts',
-      'export',
+      'export async function readPublishedStockAccess(',
     ],
     [
       'assist',
       'together',
       'The assistant drafts the setting. Limit: not item flows (a frozen exception).',
       CU + 'ai-draft-kinds.ts',
-      'declareLineStock',
+      'declareLineStock: {',
     ],
   ],
   count: [
@@ -1313,14 +1314,14 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'A price difference is found and posted.',
       T + 'price-difference-account.test.ts',
-      'test(',
+      'only the credit for returned goods posts it',
     ],
     [
       'cost',
       'together',
       'A bill settles the cost its receipt recorded.',
       T + 'bill-clearing-relief.test.ts',
-      'test(',
+      'SQL receipt relief follows line identity and the exact split across partial bills and voids',
     ],
     [
       'time',
@@ -1368,7 +1369,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The assistant drafts a matching rule.',
       CU + 'ai-draft-kinds.ts',
-      'declareDocumentMatch',
+      'declareDocumentMatch: {',
     ],
   ],
   raise: [
@@ -1398,7 +1399,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The record shows what was invoiced beside its cost.',
       PG + 'record-invoiced-read.ts',
-      'export',
+      'export function recordInvoicedRead(',
     ],
     [
       'time',
@@ -1433,7 +1434,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'A list of what is ready to bill.',
       T + 'ready-to-bill.test.ts',
-      'test(',
+      'ready to bill lists what is due and bills the picked records once each',
     ],
     [
       'role',
@@ -1447,7 +1448,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The assistant drafts such buttons.',
       CU + 'ai-draft-kinds.ts',
-      'declareDocumentGeneration',
+      'declareDocumentGeneration: {',
     ],
   ],
   price: [
@@ -1470,7 +1471,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Revenue stands beside cost on the record.',
       T + 'ledger-record-profitability.test.ts',
-      'test(',
+      'revenue, cost by account group and margin tie to the ledger',
     ],
     [
       'time',
@@ -1484,7 +1485,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The agreed fields print. Limit: the price table itself does not.',
       T + 'contract-draft.test.ts',
-      'test(',
+      'one change makes a record, its contract and the wait for the signature',
     ],
     [
       'auto',
@@ -1504,21 +1505,21 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'A list shows the charge so far.',
       T + 'charge-so-far.test.ts',
-      'test(',
+      'the charge so far is what is billed plus what Generate would draft',
     ],
     [
       'role',
       'together',
       'Prices are published under their own right.',
       APPLY + 'billing-binding.ts',
-      'permission',
+      'ids.termsPermissionId',
     ],
     [
       'assist',
       'together',
       'The assistant drafts price rules.',
       CU + 'ai-draft-kinds.ts',
-      'bindRatePlan',
+      'bindRatePlan: {',
     ],
   ],
   owed: [
@@ -1527,7 +1528,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Issue, payment and void post.',
       T + 'open-item-posting.test.ts',
-      'test(',
+      'G12 untaxed receivable issue and void',
     ],
     [
       'cost',
@@ -1541,14 +1542,14 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Hours go onto the owner’s own invoice type.',
       T + 'time-billing-invoice-type.test.ts',
-      'test(',
+      'time drafted onto an invoice type the button no longer uses is not lost',
     ],
     [
       'paper',
       'together',
       'Invoices print and are paid by card. Limit: card payment only for the declared receipt type.',
       T + 'hosted-card-collection.test.ts',
-      'test(',
+      'hosted card collection settles a declared invoice',
     ],
     [
       'auto',
@@ -1569,7 +1570,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Ageing and statements.',
       T + 'open-accounts.test.ts',
-      'test(',
+      'an earlier day ignores what happened later',
     ],
     [
       'role',
@@ -1583,7 +1584,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The assistant drafts and prepares. Limit: not opening amounts (a frozen exception).',
       CU + 'ai-draft-kinds.ts',
-      'declareOpenItem',
+      'declareOpenItem: {',
     ],
   ],
   books: [
@@ -1621,21 +1622,21 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Trial balance and statements.',
       T + 'ledger-statements.test.ts',
-      'test(',
+      'income statement and balance sheet beside the prior period',
     ],
     [
       'role',
       'together',
       'The books have their own rights.',
       PG + 'ledger-report-read-model.ts',
-      'export',
+      'export const reportReadRegistration = {',
     ],
     [
       'assist',
       'together',
       'The assistant drafts posting rules.',
       CU + 'ai-draft-kinds.ts',
-      'addPostingRule',
+      'addPostingRule: {',
     ],
   ],
   cost: [
@@ -1660,7 +1661,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Profit per record and across records. Limit: a panel and one report, no list column.',
       T + 'ledger-record-profitability.test.ts',
-      'test(',
+      'a cost-object record reports its profitability from its own postings',
     ],
     [
       'role',
@@ -1674,7 +1675,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The assistant drafts labour cost.',
       CU + 'change-kinds/declare-labour-cost.ts',
-      'drafter',
+      'Use declareLabourCost when an owner wants clocked time',
     ],
   ],
   time: [
@@ -1735,14 +1736,14 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Sending a link needs its own right.',
       T + 'staff-owner-document-grants.test.ts',
-      'test(',
+      'the owner seat alone holds the document and signing rights of the live design',
     ],
     [
       'assist',
       'together',
       'The assistant drafts links and slots. Limit: not retiring a slot (a frozen exception).',
       CU + 'ai-draft-kinds.ts',
-      'declareCustomerLink',
+      'declareCustomerLink: {',
     ],
   ],
   auto: [
@@ -1772,7 +1773,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The assistant writes automations.',
       CU + 'ai-draft-kinds.ts',
-      'saveWorkflow',
+      'saveWorkflow: {',
     ],
   ],
   calc: [
@@ -1795,7 +1796,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The assistant drafts formulas and calculations.',
       CU + 'ai-draft-kinds.ts',
-      'addDerivedValue',
+      'addDerivedValue: {',
     ],
   ],
   view: [
@@ -1820,7 +1821,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'The assistant drafts roles and acts with the person’s own rights.',
       CU + 'ai-draft-kinds.ts',
-      'saveStaffRole',
+      'saveStaffRole: {',
     ],
   ],
 };
@@ -1836,3 +1837,131 @@ export const PAIRS: readonly Pair[] = Object.entries(ROWS).flatMap(
       text,
     })),
 );
+
+/**
+ * Why a pair is not together: one cause each, so a gap is closed by a general
+ * change and not by one more private wire. `purpose` and `who` stay as they
+ * are until the owner decides otherwise.
+ */
+export const CAUSES = {
+  door: {
+    label:
+      'A record is moved through several doors, and only one runs every block',
+    pairs: [
+      'approval+step',
+      'approval+count',
+      'step+count',
+      'step+books',
+      'step+paper',
+      'step+assist',
+      'stock+paper',
+      'books+paper',
+    ],
+  },
+  start: {
+    label: 'Only its own button starts a step of a block',
+    pairs: [
+      'rule+raise',
+      'rule+owed',
+      'approval+booking',
+      'approval+raise',
+      'approval+owed',
+      'step+stock',
+      'step+raise',
+      'step+price',
+      'step+owed',
+      'step+time',
+      'raise+auto',
+      'price+auto',
+      'books+auto',
+      'auto+view',
+    ],
+  },
+  happened: {
+    label: 'Most blocks do not say that something happened',
+    pairs: [
+      'link+auto',
+      'stock+auto',
+      'count+auto',
+      'cost+auto',
+      'time+auto',
+      'paper+auto',
+    ],
+  },
+  now: {
+    label: 'No shared record of who has a thing now',
+    pairs: [
+      'link+booking',
+      'stage+time',
+      'step+booking',
+      'booking+cost',
+      'booking+time',
+    ],
+  },
+  quantity: {
+    label:
+      'Taken, billed, credited and returned are counted in separate places',
+    pairs: [
+      'rule+count',
+      'booking+count',
+      'stock+price',
+      'count+raise',
+      'count+price',
+      'count+time',
+      'raise+price',
+      'price+time',
+    ],
+  },
+  read: {
+    label: 'A block’s figures can be read on its own page only',
+    pairs: [
+      'rule+booking',
+      'rule+stock',
+      'rule+price',
+      'rule+cost',
+      'rule+time',
+      'approval+cost',
+      'booking+raise',
+      'booking+paper',
+      'booking+calc',
+      'count+paper',
+      'count+calc',
+      'price+calc',
+      'cost+paper',
+      'cost+calc',
+      'time+paper',
+      'time+view',
+      'paper+calc',
+      'paper+view',
+    ],
+  },
+  line: {
+    label: 'A block works on a record and not on its line',
+    pairs: [
+      'line+approval',
+      'line+step',
+      'line+price',
+      'line+cost',
+      'line+time',
+      'line+paper',
+    ],
+  },
+  who: {
+    label:
+      'A right is for a role and a whole record type, never for the person a record names',
+    pairs: ['link+approval', 'link+role'],
+  },
+  purpose: {
+    label: 'Kept apart on purpose',
+    pairs: [
+      'stage+owed',
+      'stage+cost',
+      'owed+calc',
+      'books+time',
+      'time+assist',
+    ],
+  },
+} as const satisfies Record<
+  string,
+  { readonly label: string; readonly pairs: readonly string[] }
+>;

@@ -17,6 +17,7 @@ import { CUSTOMIZATION_PATCH_KINDS } from '../../packages/customization/src/inde
 import {
   BLOCKS,
   CARRIER_KINDS,
+  CAUSES,
   PAIRS,
   type Block,
   type Pair,
@@ -101,6 +102,13 @@ test('every change kind and engine belongs to one block, and every pair of block
 });
 
 test('the code or test each answer names still says it', () => {
+  // A word that stands in any file proves nothing.
+  assert.deepEqual(
+    PAIRS.filter(({ text }) => text.length < 14).map(
+      ({ a, b, text }) => `${a} + ${b}: “${text}” is too short to prove it`,
+    ),
+    [],
+  );
   const files = new Map<string, string>();
   const stale = PAIRS.filter(({ file, text }) => {
     if (!files.has(file))
@@ -113,6 +121,17 @@ test('the code or test each answer names still says it', () => {
         `${a} + ${b}: ${file} no longer holds “${text}”; answer this pair again`,
     ),
     [],
+  );
+});
+
+test('every pair that is not together names one cause', () => {
+  assert.deepEqual(
+    Object.values(CAUSES)
+      .flatMap(({ pairs }) => pairs as readonly string[])
+      .sort(),
+    PAIRS.filter(({ answer }) => answer !== 'together')
+      .map(({ a, b }) => `${a}+${b}`)
+      .sort(),
   );
 });
 
