@@ -212,6 +212,21 @@
           "file": "test/postgres/step-posting-words.test.ts",
           "name": "W1: a draft dated and due by hand: the review says the customer, both dates, the month it counts in and that it is overdue; a due date changed since is named and nothing is done",
           "expected": "the person posts on a day nobody told"
+        },
+        {
+          "file": "test/postgres/step-posting-words.test.ts",
+          "name": "W2: a blank due date is said",
+          "expected": "did not match the regular expression /Document date"
+        },
+        {
+          "file": "test/postgres/step-posting-words.test.ts",
+          "name": "W6: an approved list that issues: the approver reads the customer, the dates and the lines; a date moved since is asked again; approved again, it is issued once",
+          "expected": "did not match the regular expression /Customer: Acme"
+        },
+        {
+          "file": "test/postgres/step-posting-words.test.ts",
+          "name": "W7: the owner adds the step the sentence names: a new job is dated the day it is confirmed, and Done",
+          "expected": "did not match the regular expression /Document date"
         }
       ]
     },
