@@ -214,7 +214,7 @@ Last commit "review round 6 done".
 Last commit "review round 1 done", with the gate results written.
 For later, not now: a linked step that runs only when its record may already move ("the last visit closes the job"): STEPS-1.
 
-## NUMBERS, further: SERVICE-DUE-1 holds reader 179; READ-RIGHT-1 182 if it needs one; GREEN-TAG-1's three 183 to 185; FACTS-1 174. Next free 186.
+## NUMBERS, further: SERVICE-DUE-1 holds reader 179; READ-RIGHT-1 182 if it needs one; GREEN-TAG-1's three 183 to 185; FACTS-1 174; STEPS-1 186. Next free 187.
 
 ## RETURN-CREDIT-1 ROUND 2 (REVISE at b30e1ad74, the same at eda3ef4c5; review: reviews/RETURN-CREDIT-1.md on origin/claude/review-RETURN-CREDIT-1). Two fixes; do nothing wider
 1. **Defect 1, a credit too low without a word.** `returnedCredits` returns what it could not place. The draft's page and its review say it BEFORE the yes: the amount, which credit took it, on which bill, and the way that works (credit that amount on the bill whose goods it was taken for, without a quantity). The button does not draft that second credit itself; one press stays one credit. The figures of the review followed to the end by slip and by whole invoices, in both orders. The random test asks for the lower side too: never below what the goods were billed at, unless a sentence names the rest. One control that drops the rest without a word.
