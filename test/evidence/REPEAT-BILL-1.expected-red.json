@@ -207,7 +207,12 @@
         {
           "file": "test/postgres/prepared-bills-release.test.ts",
           "name": "the price published before it stands, and February is prepared at it",
-          "expected": "deep-equal"
+          "expected": "the price published before is lost"
+        },
+        {
+          "file": "test/postgres/prepared-bills-release.test.ts",
+          "name": "rolled back to the release before: it is prepared again, at the same price",
+          "expected": "the price is lost after a rollback"
         }
       ]
     },

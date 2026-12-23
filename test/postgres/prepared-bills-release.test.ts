@@ -99,7 +99,8 @@ test(
               assert.deepEqual(
                 await cents(),
                 [month(1, '50000'), month(2, '50000')],
-                JSON.stringify(await p.itemsOf(scheduleId)),
+                'the price published before is lost: ' +
+                  JSON.stringify(await p.itemsOf(scheduleId)),
               );
             },
           );
@@ -160,7 +161,8 @@ test(
               assert.deepEqual(
                 (await p.standing(next.recordId)).map((l) => l.cents),
                 ['50000'],
-                JSON.stringify(await p.itemsOf(scheduleId, next.recordId)),
+                'the price is lost after a rollback: ' +
+                  JSON.stringify(await p.itemsOf(scheduleId, next.recordId)),
               );
             },
           );
