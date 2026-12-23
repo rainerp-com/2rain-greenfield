@@ -73,3 +73,6 @@ Review: reviews/PART-FOR-JOB-1.md on origin/claude/review-PART-FOR-JOB-1. Join i
 - **Tests to add:** a booked item where 3 arrive for the job and 1 goes back; the merge of a part with a live hold or an open order line, and its lines in `merge-points-at.test.ts`; free stock taken by another job before a held part goes back; the half of the cost check that stands under the lock.
 - FREIGHT-COST-1, when it comes: a freight bill line that links the arrival's line and names the job is refused today: decide it by one rule, the job gets its share once, with one test.
 - A person who may not read supplier returns loses the whole "ordered for" panel: say what is not shown, and show the rest.
+
+## For batch 261, from FACTS-1's second review
+BOOKING-EDGES-1 asks `unitNow` (the unit after an exchange) inside `linkedIn` in `move-conditions.ts`; in FACTS-1 that code lives in `record-facts.ts`: "the door only" loses it silently. `mutualWaits` of BOOKING-EDGES-1 is a list with `older`: the ring joins it as `older: false`, in the before AND the after list of `apply.ts`. Its reader stands above BOOKING-EDGES-1's and GREEN-TAG-1's, below STEPS-1's. `block-pairs.ts`: rule and link is no longer "not their stage".
