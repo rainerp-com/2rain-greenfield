@@ -252,6 +252,26 @@
           "file": "test/postgres/record-stays.test.ts",
           "name": "after it closed: made, reopened, brought back and stepped are refused; a finished one may come",
           "expected": "a task of a closed job was reopened"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "\"Reopen both\" takes the job back in the same press; a task open before the rule is not trapped",
+          "expected": "is finished, and it was finished only because"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "a check that is a line of the job: named when open, and not reopened once it is closed",
+          "expected": "a check of a closed job was opened again"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "at the same moment, whichever comes first: never a closed job with an open task",
+          "expected": "both went through"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "a task made or reopened while the job closes waits for it, and is then refused",
+          "expected": "a task was reopened without waiting"
         }
       ]
     },
