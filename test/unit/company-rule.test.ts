@@ -48,6 +48,7 @@ import { logicBlockFromForm } from '../../packages/customization/src/logic-block
 import { stepListSentences } from '../../packages/customization/src/step-list-words.js';
 import { linkedStepRemovals } from '../../packages/customization/src/linked-step.js';
 import { logicBlocksUsedOn } from '../../packages/postgres-provider/src/logic-block-binding.js';
+import { RULE_NOT_ASKED } from '../../packages/postgres-provider/src/linked-step-runner.js';
 import { compileLogicBlock } from '../../packages/postgres-provider/src/logic-block-compile.js';
 import { releaseLogicBlockIssues } from '../../packages/postgres-provider/src/logic-block-runtime.js';
 import {
@@ -1019,6 +1020,9 @@ test('the approver reads the rule, its steps in order, what it reads, where it d
     '  > More than 250 hours: the loader goes to service and the cleaning is charged.',
     'It runs when a person presses “Returned” on a Hire, and at no other time: not on a save, not on a timer, and not for a workflow, an import or the assistant.',
     'It reads only “Hours used” of the Hire, as stored.',
+    // Slice 2 asks the rule at the press: it takes this line and
+    // RULE_NOT_ASKED away together.
+    'This version cannot ask the rule yet: while the rule is on, nobody can do “Returned” on a Hire, whatever the rule would answer.',
     '“Found” leads to the same stage, and the rule does not run there.',
     'Example “250 hours”: Hours used 250: nothing to add.',
   ])
@@ -1065,6 +1069,7 @@ test('the approver reads the rule, its steps in order, what it reads, where it d
     'From now on “Returned” is refused to the workflow “close-hires”, because a person must read the steps.',
   ]);
   assert.deepEqual(refusedWorkflow(customerBAuthored()), []);
+  assert.match(RULE_NOT_ASKED, /this version cannot ask the rule yet/u);
   // Nothing about rules is said of an application that has none.
   assert.deepEqual(
     companyRuleReviewLines(

@@ -60,6 +60,14 @@ function actionOf(design: MergedDesign<Design>, use: LogicBlockUse) {
   return null;
 }
 
+/**
+ * Slice 1 only: no press asks a rule yet, so its action offers no yes
+ * (`RULE_NOT_ASKED` in linked-step-runner.ts). The approver reads that here;
+ * the slice that asks the rule at the press takes both away together.
+ */
+export const ruleNotAskedYet = (action: string, type: string): string =>
+  `This version cannot ask the rule yet: while the rule is on, nobody can do “${action}” on a ${type}, whatever the rule would answer.`;
+
 function useLines(
   from: MergedDesign<Design>,
   to: MergedDesign<Design>,
@@ -110,6 +118,7 @@ function useLines(
       refOf(other.toState) === refOf(transition.toState),
   );
   return [
+    ruleNotAskedYet(action, type),
     `It runs when a person presses “${action}” on a ${type}, and at no other time: not on a save, not on a timer, and not for a workflow, an import or the assistant.`,
     `It can ask for ${mine.length === 1 ? 'this step' : 'these steps'} and no others: ${mine.map((step, at) => `${String(at + 1)}. ${place(step)}`).join('; ')}.`,
     ...(steps.length > mine.length

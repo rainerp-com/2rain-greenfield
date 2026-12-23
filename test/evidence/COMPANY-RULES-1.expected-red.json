@@ -317,6 +317,23 @@
           "expected": "saveLogicBlock: "
         }
       ]
+    },
+    {
+      "name": "company-rule-stops-its-action-unsaid",
+      "claim": "While no press can ask a rule, whoever approves one reads that its action stops. The mutant leaves the line out; the approver reads only what the rule will do.",
+      "file": "packages/customization/src/company-rule-review.ts",
+      "original": "    ruleNotAskedYet(action, type),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "the approver reads the rule, its steps in order, what it reads, where it does not run, and each example as a sentence",
+          "expected": "missing: This version cannot ask the rule yet"
+        }
+      ]
     }
   ]
 }

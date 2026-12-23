@@ -130,6 +130,10 @@ test(
           );
           assert.match(
             drafted.renderedDiff,
+            /This version cannot ask the rule yet: while the rule is on, nobody can do “Returned” on a Hire/u,
+          );
+          assert.match(
+            drafted.renderedDiff,
             /Example “250 hours”: Hours used 250: nothing to add\./u,
           );
           const ruled = await a.stored();
