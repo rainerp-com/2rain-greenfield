@@ -96,8 +96,8 @@
       "name": "bls-issue-cancelled-unnamed",
       "claim": "Issue names a record that was cancelled after its draft was made. The mutant looks at no record.",
       "file": "apps/web/src/bill-stage-words.ts",
-      "original": "  for (const { entityId, stage, parts, name } of sources) {\n",
-      "replacement": "  for (const { entityId, stage, parts, name } of sources.slice(\n    sources.length,\n  )) {\n",
+      "original": "  for (const { entityId, stage, parts, name } of draft.records) {\n",
+      "replacement": "  for (const { entityId, stage, parts, name } of draft.records.slice(\n    draft.records.length,\n  )) {\n",
       "test": {
         "files": ["test/postgres/bill-stages.test.ts"],
         "namePattern": "a draft made before the cancellation"
@@ -292,6 +292,47 @@
           "file": "test/postgres/bill-stages.test.ts",
           "name": "Cancel counts as billed only what stands on a draft or an issued invoice now",
           "expected": "a line Issue refuses counts as billed"
+        }
+      ]
+    },
+    {
+      "name": "bls-freed-draft-called-dead",
+      "claim": "A draft that the press of one button frees is not called dead: whoever types it by hand beside the live draft bills the rest twice. The mutant takes the whole draft for lost when one part is.",
+      "file": "apps/web/src/bill-stage-words.ts",
+      "original": "          if (!press) return undefined;\n",
+      "replacement": "          if (!press || press) return undefined;\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "only the time is lost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "lines and time on one draft, only the time is lost: Issue names the press that frees it (Task P)",
+          "expected": "a draft that one press frees is called dead"
+        },
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "lines and time on one draft, only the time is lost: Issue names the press that frees it (Check P)",
+          "expected": "a draft that one press frees is called dead"
+        }
+      ]
+    },
+    {
+      "name": "bls-refusal-reason-hidden",
+      "claim": "Issue refused for a line somebody took off says that and the press that helps, not only that the record is cancelled. The mutant does not tell that Issue was refused.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "        )[0],\n        true,\n      );\n      if (why)\n",
+      "replacement": "        )[0],\n      );\n      if (why)\n",
+      "test": {
+        "files": ["test/postgres/bill-stages.test.ts"],
+        "namePattern": "refused for a line taken off by hand"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-stages.test.ts",
+          "name": "Issue refused for a line taken off by hand says that and the press that helps, before the cancellation",
+          "expected": "the refusal does not say what stopped it"
         }
       ]
     }

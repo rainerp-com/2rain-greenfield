@@ -282,28 +282,27 @@ export function stoppedSources(
           ? parts.filter((part) => !suits(part, nearest.state))
           : blocked;
         staying = parts.filter((part) => !goes.includes(part));
-        const words = goes.every(isTime)
-          ? 'its time'
-          : goes.some(isTime)
-            ? 'what this draft bills of it'
-            : 'its lines';
-        // Billed on another draft later, where an action still leads there.
-        const again = goes.flatMap(({ states }) => {
-          const route = stageRoute(view, entityId, stage, states!);
-          return route.way ? [route.names] : [];
+        // Button by button: what goes, whether an action still leads to where
+        // it is billed (on another draft then), and the press that takes it off.
+        const takenOff = [
+          ...new Set(goes.map(({ operationId }) => operationId)),
+        ].map((id) => {
+          const mine = goes.filter(({ operationId }) => operationId === id);
+          const [press] = presses(mine);
+          if (!press) return undefined;
+          const [words, them] = isTime(mine[0]!)
+            ? ['its time', 'it']
+            : by(id)!.target.kind === 'collect'
+              ? ['it', 'it']
+              : ['its lines', 'them'];
+          const later = stageRoute(view, entityId, stage, mine[0]!.states!);
+          return later.way
+            ? `${name} is ${is}: ${words} can be issued only once ${name} is ${later.names}, not on one draft with the rest. Press ${press} to take ${them} off this draft.`
+            : `${name} is ${is}: ${words} can no longer be billed by a button. Press ${press} to take ${them} off this draft. To bill ${words} all the same, type an invoice for its customer by hand.`;
         });
-        const press = presses(goes);
-        const takeOff =
-          press.length && goes.every(({ operationId }) => by(operationId))
-            ? `${name} is ${is}: ${words} ${
-                again.length === goes.length
-                  ? `can be issued only once it is ${[...new Set(again)].join(', or ')}, not on one draft with the rest`
-                  : 'can no longer be billed by a button'
-              }. Press ${press.join(' and ')} to take ${words === 'its lines' ? 'them' : 'it'} off this draft.` +
-              (again.length === goes.length
-                ? ''
-                : ` To bill ${words} all the same, type an invoice for its customer by hand.`)
-            : undefined;
+        const takeOff = takenOff.includes(undefined)
+          ? undefined
+          : takenOff.join(' ');
         if (nearest || goes.length < parts.length) {
           if (!takeOff) {
             never.push(`${name} is ${is}.`);
@@ -322,8 +321,7 @@ export function stoppedSources(
       }
     } else left = true;
     // What stays was changed since: the press of its button puts it right.
-    const other = staying.filter((part) => part.changed);
-    for (const part of other) {
+    for (const part of staying.filter((part) => part.changed)) {
       const [press] = presses([part]);
       changed.add(
         `Something this draft bills for ${name ?? 'a record which is not shown to you'} was changed or taken off after it was drafted. ${

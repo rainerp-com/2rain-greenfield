@@ -64,6 +64,7 @@ const suiteDefinitions = [
       'test/unit/bill-at-cap-over.test.ts',
       'test/unit/bill-at-cap.test.ts',
       'test/unit/bill-differences.test.ts',
+      'test/unit/bill-stage-issue-words.test.ts',
       'test/unit/bill-stages.test.ts',
       'test/unit/billable-sources-customize.test.ts',
       'test/unit/billing-binding-customize.test.ts',
