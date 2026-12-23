@@ -63,8 +63,9 @@ export interface DueReader {
 }
 
 export interface DailyStep {
-  /** The one existing operation this step carries out. */
-  readonly operationId: string;
+  /** The one existing operation this step carries out, fixed or named by the
+   * schedule's own payload, which its owner signed. */
+  readonly operationId: string | ((payload: unknown) => string);
   /**
    * The operation's input for one record, read now; or, in words, why there is
    * nothing to do any more.
@@ -81,7 +82,13 @@ export interface DailyWork {
   readonly kind: string;
   readonly due: DueReader;
   readonly step: DailyStep;
+  /** A refusal of this kind of work in its own words, or null. */
+  readonly refusal?: (error: unknown) => string | null;
 }
+const operationOf = ({ step }: DailyWork, payload: unknown) =>
+  typeof step.operationId === 'string'
+    ? step.operationId
+    : step.operationId(payload);
 
 export interface ClaimedItem extends DueRecord {
   readonly scope: ScheduleScope;
@@ -268,7 +275,7 @@ export function dailyListing(
       const started = monotonic();
       try {
         return await port.asRun(occurrence, async (view) => {
-          const { operationId } = work.step;
+          const operationId = operationOf(work, occurrence.payload);
           let {
             already,
             total,
@@ -316,7 +323,10 @@ export function dailyListing(
             },
           };
         if (operationFaultOf(error)) throw error;
-        return { state: 'failed', outcome: { reason: words(error) } };
+        return {
+          state: 'failed',
+          outcome: { reason: work.refusal?.(error) ?? words(error) },
+        };
       }
     },
   };
@@ -413,7 +423,7 @@ async function carryOut(
   if (item.receipt)
     return finish({ state: 'done', reason: null, result: item.receipt });
   const work = works.get(item.kind);
-  if (!work || work.step.operationId !== item.step)
+  if (!work || operationOf(work, item.payload) !== item.step)
     return failed('This kind of work is not known here.');
   const idempotencyKey = dailyRequestKey(item);
   let end: ItemEnd | null;
@@ -455,7 +465,7 @@ async function carryOut(
     if (lapsed === DONE_AFTER_ALL) return 'done';
     if (lapsed !== null) return 'stopped';
     if (fault) throw error;
-    return failed(options.words(error));
+    return failed(work.refusal?.(error) ?? options.words(error));
   }
   return end && finish(end);
 }

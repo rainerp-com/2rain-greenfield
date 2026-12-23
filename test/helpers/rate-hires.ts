@@ -130,6 +130,8 @@ export interface HiresOptions {
   readonly onTestClock?: boolean;
   /** CREDIT-PART-1: also a credit note that takes invoice lines back. */
   readonly credits?: boolean;
+  /** REPEAT-BILL-1: the drafts of these record types are prepared when due. */
+  readonly prepared?: readonly string[];
 }
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 /** The application with these rules live; `types[0]` brings the invoice.
@@ -139,7 +141,7 @@ async function openHires(
   name: string,
   types: readonly HireRule[],
   eachPeriod: boolean,
-  { unitRates, onTestClock, credits }: HiresOptions = {},
+  { unitRates, onTestClock, credits, prepared = [] }: HiresOptions = {},
 ) {
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
@@ -319,6 +321,12 @@ async function openHires(
             creditRole: CREDIT_INVOICE_LINES,
           }) as CustomizationPatch,
         );
+      for (const local of prepared)
+        add({
+          kind: 'declarePreparedBills',
+          entity: `${NS}entity.${local}`,
+          prepare: 'whenDue',
+        });
       const first = members;
       members = [];
       for (const rule of later) add(draftPriceRule(authored, rule));

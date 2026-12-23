@@ -29,7 +29,7 @@ Used by at least three trades: equipment rental (28 days), storage or property r
 | The person left or lost the right | the authority is suspended when that commits; the list says so |
 | Another company | authority, coverage and list are each one company's |
 
-## Migration 0290
+## Migration 0272 (0290 is reserved; a branch must be contiguous, so the join renumbers)
 `billing_has_grant` also answers for a run: its holder's live rights, cut to the signed list and the one company, never more. `billing_projection` leaves out `prepared`. Two read functions for the list. No table, role or permission.
 
 ## Left off

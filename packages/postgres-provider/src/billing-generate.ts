@@ -6,6 +6,7 @@ import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
+import { standingAuthorityOf } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
 import {
   PROJECTION_FAMILY_IDS,
@@ -95,6 +96,7 @@ import {
   suppliedLineStates,
   writeSuppliedDraft,
   type ReplacedLine,
+  type SaidByButton,
   type SuppliedClaims,
   type OpenItemIssueBinding,
 } from './open-item-capability-executor.js';
@@ -340,6 +342,9 @@ const formUnknown = (planId: string, how: string) =>
     `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which ${how}, so generating it now would price the same time again. ${voidingWords('that charge', 'none')}, then generate the charges again at the prices of the rule as it is now. Or put the earlier billing rules back, or bill the rest by hand.`,
   );
 
+/** Its time has not begun: nothing can be due, and nothing is wrong. */
+export const NOT_BEGUN =
+  'no hand-over is recorded for this record yet, so its time cannot be worked out';
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
 export const REASONS: Readonly<Record<string, string>> = {
   'billing.sourceChanged':
@@ -362,7 +367,7 @@ export const REASONS: Readonly<Record<string, string>> = {
   'Ambiguous rate table selection':
     'more than one published price applies to it equally',
   'Billing requires one identifiable actual engagement in its subject: none has use':
-    'no hand-over is recorded for this record yet, so its time cannot be worked out',
+    NOT_BEGUN,
   'Billing source identity, currency or interval disagrees':
     'the record’s customer, currency, dates or quantity do not fit the plan',
   'Billing requires readings for every meter cycle':
@@ -1351,22 +1356,29 @@ export async function pressedOnList<T>(
   try {
     return { done: await listPress.run(press, generate) };
   } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code;
-    const message = error instanceof Error ? error.message : '';
-    const why = Object.hasOwn(REASONS, message)
-      ? bindingRefusal(error)
-      : code === 'SEMANTIC_OPERATION_INPUT_INVALID' && / /u.test(message)
-        ? message
-            .replace(/^billing\.[A-Za-z]+: /u, '')
-            .replace(/^Nothing was drafted\. /u, '')
-        : null;
     return {
       refused:
-        why === null
-          ? 'This could not be finished. Open the record and look at its invoices before you try again.'
-          : `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/\.$/u, '')}.`,
+        billingRefusalWords(error) ??
+        'This could not be finished. Open the record and look at its invoices before you try again.',
     };
   }
+}
+
+/** Why Generate charges refused one record, as a sentence for a list of
+ * several; null when the error is no answer of its own. */
+export function billingRefusalWords(error: unknown): string | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  const message = error instanceof Error ? error.message : '';
+  const why = Object.hasOwn(REASONS, message)
+    ? bindingRefusal(error)
+    : code === 'SEMANTIC_OPERATION_INPUT_INVALID' && / /u.test(message)
+      ? message
+          .replace(/^billing\.[A-Za-z]+: /u, '')
+          .replace(/^Nothing was drafted\. /u, '')
+      : null;
+  return (
+    why && `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/\.$/u, '')}.`
+  );
 }
 
 function generateExecutor(
@@ -1548,6 +1560,8 @@ function generateExecutor(
       const recordId = i.recordId,
         expectedRevision = i.expectedRevision;
       const issued = receivableIssue(r.view, documentEntityId);
+      // REPEAT-BILL-1: the daily run presses, and nobody is there to look.
+      const run = standingAuthorityOf(r.context) !== null;
       // Fix round 2 (B1) and its review's N4: known coverage is at most that
       // of a plan THIS Generate drafts. Never one merely declared (a binding
       // rolled back leaves its plan declared and its charges issued), nor one
@@ -1711,7 +1725,7 @@ function generateExecutor(
             refused('billing.sourceChanged');
           // BILL-AT-CAP-1: a press on a list drafts every period due, together.
           const press = previews.has(r) ? undefined : listPress.getStore();
-          if (press) {
+          if (press || run) {
             const fact = (
               await billingPageFacts(
                 client,
@@ -1729,7 +1743,7 @@ function generateExecutor(
               )
             ).get(recordId);
             if (!fact) throw unbound();
-            if (fact.hold && !press.again) refused(fact.hold);
+            if (fact.hold && !press?.again) refused(fact.hold);
             if (fact.touched) refused(fact.touched);
           }
           const planned: {
@@ -1740,7 +1754,7 @@ function generateExecutor(
           for (const charge of charges)
             planned.push({
               charge,
-              periods: !press
+              periods: !(press || run)
                 ? charge.set.status === 'draft'
                   ? [{ ...charge, set: charge.set }]
                   : []
@@ -1797,6 +1811,14 @@ function generateExecutor(
                 `The amount is ${currency} ${amount} now, not ${currency} ${press.amount}. Look at it again.`,
               );
           }
+          if (run)
+            await refuseAnothersDraft(
+              client,
+              r,
+              company,
+              recordId,
+              drafting.flatMap(({ set }) => set.withdraw),
+            );
           const status = drafting.length ? 'draft' : 'nothingDue';
           let documentId: string | null = null;
           let dropped = NOTHING_DROPPED;
@@ -1893,73 +1915,109 @@ function generateExecutor(
                 )
                   since.add(cursor);
             }
-            const supplied = supplies.flatMap(
-              ({
-                plan,
-                classify,
-                lines,
-                reasons,
-                set,
-                storedLines,
-                quantity,
-              }) =>
-                lines.map((line) => {
-                  const { roleId, taxCode } = classify(line.componentId);
-                  // A blank stored code is refused by name, nothing drafted.
-                  if (taxCode === null)
-                    throw named(refusal('billing.lineTaxCodeMissing'), plan.id);
-                  return {
-                    lineId: line.lineId,
-                    cents: line.cents,
-                    replaces: replacedCharge(
-                      line,
-                      set.withdraw,
-                      storedLines,
-                      quantity,
-                      {
-                        entityId: entity.entityId,
-                        recordId,
-                        revision: current.revision,
-                      },
-                      exchanged.get(plan.id)!,
-                    ),
-                    ...(roleId !== undefined && { roleId }),
-                    ...(taxCode !== undefined && { taxCode }),
-                    ...(wordsFields.length && {
-                      cells: wordsFields.map((fieldId) => ({
-                        fieldId,
-                        value:
-                          plan.bindings?.drafts?.wordsFieldId === fieldId
-                            ? (reasons.get(reasonKey(line)) ?? null)
-                            : null,
-                      })),
-                    }),
-                  };
-                }),
-            );
+            const suppliedOf = (some: readonly (typeof supplies)[number][]) =>
+              some.flatMap(
+                ({
+                  plan,
+                  classify,
+                  lines,
+                  reasons,
+                  set,
+                  storedLines,
+                  quantity,
+                }) =>
+                  lines.map((line) => {
+                    const { roleId, taxCode } = classify(line.componentId);
+                    // A blank stored code is refused by name, nothing drafted.
+                    if (taxCode === null)
+                      throw named(
+                        refusal('billing.lineTaxCodeMissing'),
+                        plan.id,
+                      );
+                    return {
+                      lineId: line.lineId,
+                      cents: line.cents,
+                      replaces: replacedCharge(
+                        line,
+                        set.withdraw,
+                        storedLines,
+                        quantity,
+                        {
+                          entityId: entity.entityId,
+                          recordId,
+                          revision: current.revision,
+                        },
+                        exchanged.get(plan.id)!,
+                      ),
+                      ...(roleId !== undefined && { roleId }),
+                      ...(taxCode !== undefined && { taxCode }),
+                      ...(wordsFields.length && {
+                        cells: wordsFields.map((fieldId) => ({
+                          fieldId,
+                          value:
+                            plan.bindings?.drafts?.wordsFieldId === fieldId
+                              ? (reasons.get(reasonKey(line)) ?? null)
+                              : null,
+                        })),
+                      }),
+                    };
+                  }),
+              );
             const withdraw = supplies.flatMap(({ set }) => set.withdraw);
-            const written = await writeSuppliedDraft(client, {
-              storage,
-              issue: issued,
-              ...tenantScope,
-              company,
-              counterpartyId: customerId,
-              currency,
-              documentId: reusableDraft([...candidates.values()], {
+            // A person's press puts everything onto one invoice; a run makes
+            // one for each period, the oldest first.
+            const invoices = run
+              ? invoicePerPeriod(supplies, new Set(candidates.keys()))
+              : [
+                  {
+                    supplies,
+                    documentIds: [...candidates.keys()],
+                    withdraw,
+                  },
+                ];
+            const documentDate = run
+              ? await companyDayOf(
+                  client,
+                  company,
+                  charges[0]!.reviewed.evidence.asOf,
+                )
+              : undefined;
+            const said = new Map<string, WordsSaid>();
+            const documentOf = new Map<object, string | null>();
+            for (const invoice of invoices) {
+              const written = await writeSuppliedDraft(client, {
+                storage,
+                issue: issued,
+                ...tenantScope,
+                company,
                 counterpartyId: customerId,
                 currency,
-                companyId: company,
-              }),
-              lines: supplied,
-              withdraw,
-              claims: claimsOf(
-                r.view,
-                supplies.flatMap(({ storedLines }) => storedLines),
-              ),
-            });
-            dropped = written.wordsDropped;
-            const { said } = written;
-            documentId = written.documentId;
+                documentId: reusableDraft(
+                  invoice.documentIds.map((id) => candidates.get(id)!),
+                  {
+                    counterpartyId: customerId,
+                    currency,
+                    companyId: company,
+                  },
+                ),
+                lines: suppliedOf(invoice.supplies),
+                withdraw: invoice.withdraw,
+                claims: claimsOf(
+                  r.view,
+                  supplies.flatMap(({ storedLines }) => storedLines),
+                ),
+                documentDate,
+              });
+              dropped = {
+                anew: [...dropped.anew, ...written.wordsDropped.anew],
+                gone: [...dropped.gone, ...written.wordsDropped.gone],
+              };
+              for (const [lineId, words] of written.said)
+                said.set(lineId, words);
+              for (const supply of invoice.supplies)
+                documentOf.set(supply, written.documentId);
+              documentId ??= written.documentId;
+            }
             // The sources, after the draft header (the document core's lock
             // order: header, sources, then service-use cursors).
             for (const source of supplies.flatMap(({ sources }) => sources)) {
@@ -1996,8 +2054,8 @@ function generateExecutor(
                 }
               }
             }
-            const bodies = supplies.map(
-              ({
+            const bodies = supplies.map((supply) => {
+              const {
                 plan,
                 coverage,
                 current,
@@ -2008,46 +2066,45 @@ function generateExecutor(
                 lines,
                 reviewed,
                 reviewStatus,
-              }) => {
-                return {
-                  chargeSetId: randomUUID(),
-                  legalEntityId: company,
-                  serviceEntity: entity.entityId,
-                  serviceRecord: recordId,
-                  planId: plan.id,
-                  planVersion: plan.version,
-                  planDigest: billingPlanDigest(plan),
-                  quoteDigest: due
-                    ? due.quoteDigest
-                    : chargeDigest({ status: reviewStatus }),
-                  cycleEnd: closed ? due!.cycle!.end : null,
-                  // A binding that drafted no line names no document.
-                  documentId: lines.length ? documentId : null,
-                  supplements: set.supplements,
-                  expectedRevision: coverage.revision,
-                  pinsCustomer: customerId,
-                  termPins: mergedPins({ coverage, customerId, due }),
-                  lines: lines.map((line) => ({
-                    lineId: line.lineId,
-                    componentId: line.componentId,
-                    occurrence: line.occurrence,
-                    periodStart: line.periodStart,
-                    periodEnd: line.periodEnd,
-                    covers: line.covers,
-                    cents: line.cents,
-                    currency: line.currency,
-                    taxClassification: line.taxClassification,
-                    fence: {
-                      ...lineFence(
-                        { plan, due, current, reviewed, coverage, set },
-                        line.componentId,
-                      ),
-                      quantity,
-                    },
-                  })),
-                };
-              },
-            );
+              } = supply;
+              return {
+                chargeSetId: randomUUID(),
+                legalEntityId: company,
+                serviceEntity: entity.entityId,
+                serviceRecord: recordId,
+                planId: plan.id,
+                planVersion: plan.version,
+                planDigest: billingPlanDigest(plan),
+                quoteDigest: due
+                  ? due.quoteDigest
+                  : chargeDigest({ status: reviewStatus }),
+                cycleEnd: closed ? due!.cycle!.end : null,
+                // A binding that drafted no line names no document.
+                documentId: lines.length ? documentOf.get(supply)! : null,
+                supplements: set.supplements,
+                expectedRevision: coverage.revision,
+                pinsCustomer: customerId,
+                termPins: mergedPins({ coverage, customerId, due }),
+                lines: lines.map((line) => ({
+                  lineId: line.lineId,
+                  componentId: line.componentId,
+                  occurrence: line.occurrence,
+                  periodStart: line.periodStart,
+                  periodEnd: line.periodEnd,
+                  covers: line.covers,
+                  cents: line.cents,
+                  currency: line.currency,
+                  taxClassification: line.taxClassification,
+                  fence: {
+                    ...lineFence(
+                      { plan, due, current, reviewed, coverage, set },
+                      line.componentId,
+                    ),
+                    quantity,
+                  },
+                })),
+              };
+            });
             afterReceipt = async (
               transaction: Parameters<typeof recordSuppliedLines>[0],
             ) => {
@@ -2056,32 +2113,35 @@ function generateExecutor(
                 operationId: r.definition.operationId,
                 requestKey: r.idempotencyKey,
                 said,
-                rows: supplies.flatMap(({ plan, lines, sources, reviewed }) =>
-                  lines.map((line) => ({
+                rows: supplies.flatMap((supply) =>
+                  supply.lines.map((line) => ({
                     legalEntityId: company,
-                    itemId: documentId!,
+                    itemId: documentOf.get(supply)!,
                     lineId: line.lineId,
                     lineRevision: 1,
                     // BILL-AT-CAP-1: a period billed once its price is
                     // reached is earned already: its whole amount is what the
                     // time until the review costs by itself.
                     earnedPeriodEnd:
-                      reviewed.evidence.owed === undefined
+                      supply.reviewed.evidence.owed === undefined
                         ? line.periodEnd
-                        : earlier(line.periodEnd, reviewed.evidence.asOf),
+                        : earlier(
+                            line.periodEnd,
+                            supply.reviewed.evidence.asOf,
+                          ),
                     counterpartyId: customerId,
                     currency,
                     // The idempotence key: one live draft line per charge.
                     supplyKey: JSON.stringify([
                       entity.entityId,
                       recordId,
-                      plan.id,
+                      supply.plan.id,
                       line.componentId,
                       line.occurrence,
                       line.periodEnd,
                     ]),
-                    sources,
-                    useFences: reviewed.use ? [reviewed.use] : [],
+                    sources: supply.sources,
+                    useFences: supply.reviewed.use ? [supply.reviewed.use] : [],
                   })),
                 ),
                 withdrawn: withdraw,
@@ -2137,7 +2197,13 @@ function generateExecutor(
                 decision: 'ALLOW' as const,
                 evaluatorVersion: r.policyEvaluatorVersion,
                 policyVersion: r.policyVersion,
-                relevantInputs: metadata,
+                relevantInputs: run
+                  ? {
+                      ...metadata,
+                      // The run's own guard reads its company here (0245).
+                      legalEntityId: metadata.companyId,
+                    }
+                  : metadata,
                 schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
               },
               change: {
@@ -2213,6 +2279,136 @@ function generateExecutor(
     },
   };
   return executor;
+}
+
+type WordsSaid = SaidByButton extends ReadonlyMap<string, infer W> ? W : never;
+
+interface PeriodSupply {
+  readonly due: ReviewedBinding['due'];
+  readonly set: { readonly withdraw: readonly string[] };
+  readonly storedLines: StoredCoverage['lines'];
+  readonly lines: readonly {
+    readonly componentId: string;
+    readonly periodEnd: string;
+  }[];
+}
+
+/**
+ * REPEAT-BILL-1: what a run drafts, as one invoice for each period: every rule
+ * of the record whose period ends at the same moment goes onto the same one,
+ * oldest first. A draft whose lines are taken off is used again for the same
+ * charge of the same period, else for the next period that has none, so that a
+ * correction renews the drafts that stand and leaves no second one beside them.
+ */
+export function invoicePerPeriod<Supply extends PeriodSupply>(
+  supplies: readonly Supply[],
+  open: ReadonlySet<string>,
+): readonly {
+  readonly supplies: readonly Supply[];
+  readonly documentIds: readonly string[];
+  readonly withdraw: readonly string[];
+}[] {
+  const endOf = (supply: Supply) =>
+    Date.parse(
+      supply.due?.cycle?.end ??
+        [...supply.lines].map((line) => line.periodEnd).sort()[0] ??
+        '1970-01-01',
+    );
+  const periods = new Map<number, Supply[]>();
+  for (const supply of supplies.filter(({ lines }) => lines.length)) {
+    const end = endOf(supply);
+    periods.set(end, [...(periods.get(end) ?? []), supply]);
+  }
+  const old = supplies.flatMap(({ set, storedLines }) =>
+    storedLines.filter(({ lineId }) => set.withdraw.includes(lineId)),
+  );
+  const free = new Set(
+    [...old]
+      .sort((a, b) => Date.parse(a.periodEnd) - Date.parse(b.periodEnd))
+      .map(({ documentId }) => documentId)
+      .filter((id) => open.has(id)),
+  );
+  const taken = (id: string | undefined) => {
+    if (id === undefined || !free.delete(id)) return [];
+    return [id];
+  };
+  const invoices = [...periods]
+    .sort(([a], [b]) => a - b)
+    .map(([, of]) => ({
+      supplies: of,
+      documentIds: taken(
+        old.find(
+          (line) =>
+            free.has(line.documentId) &&
+            of.some(({ lines }) => lines.some((now) => samePeriod(now, line))),
+        )?.documentId,
+      ),
+    }))
+    .map((invoice) => ({
+      ...invoice,
+      documentIds: invoice.documentIds.length
+        ? invoice.documentIds
+        : taken([...free][0]),
+    }));
+  const none = supplies.filter(({ lines }) => !lines.length);
+  const all = none.length
+    ? [...invoices, { supplies: none, documentIds: [] }]
+    : invoices;
+  // A line is taken off with the one that replaces it, which keeps the words a
+  // person typed on it; the first invoice takes off the rest.
+  const left = new Map(old.map((line) => [line.lineId, line]));
+  const replaced = all.map((invoice) =>
+    [...left.values()].flatMap((line) =>
+      invoice.supplies.some(({ lines }) =>
+        lines.some((now) => samePeriod(now, line)),
+      ) && left.delete(line.lineId)
+        ? [line.lineId]
+        : [],
+    ),
+  );
+  return all.map((invoice, k) => ({
+    ...invoice,
+    withdraw: [...replaced[k]!, ...(k === 0 ? left.keys() : [])].sort(),
+  }));
+}
+const samePeriod = (
+  a: { readonly componentId: string; readonly periodEnd: string },
+  b: { readonly componentId: string; readonly periodEnd: string },
+) =>
+  a.componentId === b.componentId &&
+  Date.parse(a.periodEnd) === Date.parse(b.periodEnd);
+
+/** The day a run's drafts are dated: the company's own, at the review. */
+async function companyDayOf(client: PoolClient, company: string, at: string) {
+  const { rows } = await client.query<{ day: string }>(
+    'SELECT platform.billing_run_day($1,$2)::text AS day',
+    [company, at],
+  );
+  return rows[0]!.day;
+}
+
+/** REPEAT-BILL-1: a run renews only what a run drafted. A draft a person made
+ * is theirs, also when the record changed under it. */
+async function refuseAnothersDraft(
+  client: PoolClient,
+  r: {
+    readonly view: ChargeView;
+    readonly definition: { readonly operationId: string };
+  },
+  company: string,
+  recordId: string,
+  withdraw: readonly string[],
+) {
+  if (!withdraw.length) return;
+  const { rows } = await client.query<{ line: string; by_run: boolean }>(
+    'SELECT line, by_run FROM platform.billing_prepared_lines($1,$2,$3,$4,100,0)',
+    [r.view.release.releaseId, company, r.definition.operationId, recordId],
+  );
+  const ours = new Set(rows.flatMap((row) => (row.by_run ? [row.line] : [])));
+  if (withdraw.some((line) => !ours.has(line)))
+    refused(
+      'Nothing was drafted. A person made the draft invoice that stands, and the record changed since. Open the record and generate its charges there.',
+    );
 }
 
 /**

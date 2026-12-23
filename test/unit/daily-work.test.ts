@@ -1,7 +1,8 @@
 /**
- * DAILY-STEP: the block is built switched off, and these tests hold it there: no
- * kind of work is registered, no page offers it, no deployment starts it, and the
- * default configuration leaves it off. Then the block's pure parts, both clock
+ * DAILY-STEP: the block is built switched off, and these tests hold it there. One
+ * kind of work exists (REPEAT-BILL-1) and only the local demo may start it: no page
+ * offers the permission, no deployment starts it, no signed-in store runs it, and
+ * the default configuration leaves it off. Then the block's pure parts, both clock
  * changes included.
  */
 import assert from 'node:assert/strict';
@@ -41,18 +42,38 @@ const PRODUCT = globSync([
   'apps/*/scripts/**/*.{ts,mjs,js}',
   'packages/*/src/**/*.{ts,tsx,mts,mjs}',
 ]).filter((file) => !OWN.test(file));
+/** The one kind of work, and the one place that may start it. */
+const PREPARES = 'packages/postgres-provider/src/prepared-bills.ts';
 const naming = (files: readonly string[], pattern: RegExp) =>
   files.filter((file) => pattern.test(readFileSync(file, 'utf8')));
 
-test('off 1: no kind of daily work is registered', () => {
+test('off 1: one kind of daily work exists, and only the local demo names it', () => {
   assert.ok(PRODUCT.length > 300, String(PRODUCT.length));
   assert.deepEqual(
     naming(
       PRODUCT,
       /daily-(?:work|items)|\bDailyWork\b|\bDueReader\b|dailyWorkRegistration|drainDailyItems|scheduleWorkRegistration\(\{/u,
     ),
-    [],
+    [PREPARES],
     'product code names the daily block',
+  );
+  assert.deepEqual(
+    naming(PRODUCT, /startPreparingBills|setUpPreparedBills/u).sort(),
+    ['apps/api/src/composition-root.ts', PREPARES].sort(),
+    'something else can start it or set it up',
+  );
+  const root = readFileSync('apps/api/src/composition-root.ts', 'utf8');
+  assert.equal(root.match(/startPreparingBills\(/gu)?.length, 1);
+  assert.match(
+    root,
+    /if \(options\.prepareBills && runtime\.identityMode === 'LOCAL_DEMO'\)\s+bills = await startPreparingBills\(/u,
+    'it starts outside the local demo',
+  );
+  // It never says that ADR-0073's condition is closed, so a store people sign
+  // in to refuses it whatever started it.
+  assert.match(
+    readFileSync(PREPARES, 'utf8'),
+    /startDailyRun\(\s*\{ \.\.\.config, signInItem1Closed: false \}/u,
   );
 });
 
@@ -91,8 +112,13 @@ test('off 3: no deployment starts it', () => {
   assert.ok(started.length > 50, String(started.length));
   assert.deepEqual(
     naming([...started, ...PRODUCT], /NORTH_STAR_DAILY_RUN|startDailyRun/u),
-    [],
+    [PREPARES],
     'something starts the daily run',
+  );
+  // The demo's own switch is read by the demo's own entry and set by nothing.
+  assert.deepEqual(
+    naming([...started, ...PRODUCT], /NORTH_STAR_PREPARE_BILLS/u),
+    ['apps/api/src/main.ts'],
   );
 });
 

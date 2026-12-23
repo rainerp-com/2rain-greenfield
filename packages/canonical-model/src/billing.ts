@@ -938,6 +938,24 @@ export function hasBillingPrepared(plan: unknown): boolean {
   );
 }
 
+/** The Generate charges operations of a release whose drafts may be prepared:
+ * one price rule that says so is enough, because one press drafts them all. */
+export function preparedGenerates(surface: unknown): readonly string[] {
+  const plans = isRecord(surface) ? surface.billingPlans : undefined;
+  return [
+    ...new Set(
+      (Array.isArray(plans) ? plans : [])
+        .filter(hasBillingPrepared)
+        .map((plan) =>
+          String(
+            (plan as { bindings: { drafts: { generateOperationId: unknown } } })
+              .bindings.drafts.generateOperationId,
+          ),
+        ),
+    ),
+  ];
+}
+
 /** Whether a plan prices its time in one continuous window (the service-term
  * reader). It reads the stored JSON shape. */
 export function hasBillingServiceTerm(plan: unknown): boolean {

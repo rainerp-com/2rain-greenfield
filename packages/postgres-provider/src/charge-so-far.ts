@@ -603,6 +603,7 @@ export function chargesSoFar(
             })),
             zone: group[0]!.b.agreedInterval!.zone,
             customerId: first.customerId,
+            coverage: reviews.map((r) => r.coverage.revision).join('.'),
             since:
               billed.flatMap((period) => dueSince(period) ?? []).sort()[0] ??
               null,

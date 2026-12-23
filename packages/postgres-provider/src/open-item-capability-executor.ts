@@ -2378,6 +2378,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             },
           },
           summary: `Total ${currency} ${total}. ${detail}`.trim(),
+          money: { currency, total },
           columns,
           rows,
         };
@@ -4022,6 +4023,8 @@ export interface SuppliedDraft {
     { readonly fieldId: string; readonly value: string } | null | undefined;
   /** The claims of every line it withdraws or replaces (`suppliedClaims`). */
   readonly claims: SuppliedClaims;
+  /** REPEAT-BILL-1: the date of a new draft nobody is there to date. */
+  readonly documentDate?: string | undefined;
 }
 
 /**
@@ -4379,6 +4382,13 @@ export async function writeSuppliedDraft(
   const scope = [supply.tenantId, supply.environmentId];
   const currencyColumn = item.column(binding.currencyFieldId);
   const stateColumn = item.column(binding.stateFieldId);
+  const dateField = binding.posting?.documentDateFieldId;
+  const extra = [
+    ...(supply.name ? [[supply.name.fieldId, supply.name.value] as const] : []),
+    ...(supply.documentDate !== undefined && dateField
+      ? [[dateField, supply.documentDate] as const]
+      : []),
+  ];
   return withModuleRuntimeRole(client, async () => {
     if (!supply.lines.length) {
       // Only withdrawn lines: no draft is created or locked.
@@ -4399,8 +4409,8 @@ export async function writeSuppliedDraft(
       await client.query(
         `INSERT INTO ${item.table}
            (tenant_id,environment_id,${item.company},record_id,revision,archived_at,
-            ${item.counterparty},${currencyColumn},${stateColumn}${supply.name ? `,${item.column(supply.name.fieldId)}` : ''})
-         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7${supply.name ? ',$8' : ''})`,
+            ${item.counterparty},${currencyColumn},${stateColumn}${extra.map(([fieldId]) => `,${item.column(fieldId)}`).join('')})
+         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7${extra.map((_, k) => `,$${String(k + 8)}`).join('')})`,
         [
           ...scope,
           supply.company,
@@ -4408,7 +4418,7 @@ export async function writeSuppliedDraft(
           supply.counterpartyId,
           supply.currency,
           binding.states.draft,
-          ...(supply.name ? [supply.name.value] : []),
+          ...extra.map(([, value]) => value),
         ],
       );
       await recordCreations(client, item.entity, supply.company, [documentId]);
