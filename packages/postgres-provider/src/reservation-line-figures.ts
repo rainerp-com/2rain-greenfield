@@ -470,7 +470,10 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
               const stated = await get(
                 own.entityId,
                 part.recordId.toLowerCase(),
-                [own.quantityFieldId],
+                [
+                  own.quantityFieldId,
+                  ...(own.closedFieldId ? [own.closedFieldId] : []),
+                ],
                 [own.parentRelationId, own.originalLineRelationId],
               );
               const original = stated.links[own.originalLineRelationId];
@@ -480,13 +483,25 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
                 !original
               )
                 unavailable('identity', 'A return line is elsewhere.');
+              // RETURN-PART-2: what is back and not owed again leaves the line
+              // settled for that much.
+              const closed =
+                own.closedFieldId === undefined
+                  ? null
+                  : (stated.record.values[own.closedFieldId] ?? null);
               returned.set(
                 original!,
                 (returned.get(original!) ?? 0n) +
                   exactQuantity(
                     stated.record.values[own.quantityFieldId],
                     'A return line has no exact quantity.',
-                  ),
+                  ) -
+                  (closed === null
+                    ? 0n
+                    : exactQuantity(
+                        closed,
+                        'A return line has no exact quantity.',
+                      )),
               );
             }
           }

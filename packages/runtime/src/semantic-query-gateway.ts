@@ -2848,6 +2848,16 @@ async function authorizeSharedListProjection(
                       ] as const,
                     ]
                   : []),
+                ...(stock.returnLine?.closedFieldId !== undefined
+                  ? [
+                      [
+                        stock.returnLine.queryId,
+                        stock.returnLine.entityId,
+                        stock.returnLine.closedFieldId,
+                        [stock.returnLine.parentRelationId],
+                      ] as const,
+                    ]
+                  : []),
               ]
             : []),
         ] as const) {

@@ -1,5 +1,8 @@
 import { readStockCosts } from './document-stock-cost-inputs.js';
 import { display, fraction } from './inventory-valuation.js';
+import { billsAsOrdered } from '../../canonical-model/src/line-stock.js';
+import { frozenLineStockBindings } from './line-stock-guard.js';
+import { asOrderedButton } from './line-stock-position-read.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { type StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
@@ -182,7 +185,7 @@ export class DocumentStockExecutor {
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
     const binding = this.#binding(request.definition);
-    const { image } = await this.#discover(
+    const { image, header } = await this.#discover(
       request,
       binding,
       request.company,
@@ -323,6 +326,44 @@ export class DocumentStockExecutor {
       return `. Restore ${quantity} and reverse ${amounts.join(' and ')} of the original cost of sales, on the same accounts and the same record when the take recorded one. Closed books or inactive accounts hold the journal.`;
     };
     const numbers = image.lines.some((l) => l.trackingNumber !== undefined);
+    // RETURN-PART-2: what the return itself answered, in the sentence the
+    // person confirms: a place that is not offered, and whether it is owed.
+    const answers = () => {
+      const owner = frozenLineStockBindings(
+        request.view.projections.operation.payload,
+      ).find(
+        ({ binding: b }) =>
+          b.return.returnOperation === request.definition.operationId,
+      )?.binding;
+      const again = owner?.return.sendAgain;
+      const asOrdered =
+        owner && again && header.values[again.field] === again.no
+          ? asOrderedButton(request.view.projections.surface.payload, owner)
+          : undefined;
+      const places = new Set(
+        image.lines.flatMap((l) =>
+          l.returnPlace ? [locations.get(l.returnPlace)!] : [],
+        ),
+      );
+      return [
+        ...(places.size
+          ? [
+              `${image.lines.every((l) => l.returnPlace) ? 'They go' : 'Some go'} to ${[...places].join(' and ')}, whose stock is not offered.`,
+            ]
+          : []),
+        ...(again
+          ? [
+              header.values[again.field] === again.no
+                ? 'They are not sent again: they are no longer owed.'
+                : 'They are owed again until they are sent.',
+              'Nothing is credited: if they were billed, credit the customer separately.',
+              ...(asOrdered === undefined ? [] : [billsAsOrdered(asOrdered)]),
+            ]
+          : []),
+      ]
+        .map((words) => ' ' + words)
+        .join('');
+    };
     const original =
       binding.original && image.original
         ? (await label(binding.original.link, [image.original.record])).get(
@@ -353,7 +394,9 @@ export class DocumentStockExecutor {
           : image.original
             ? `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
             : 'Issue stock effective ' + image.effectiveAt) +
-        (image.part ? partSummary() : journalSummary()),
+        (image.part
+          ? partSummary().replace(/([^.])$/u, '$1.') + answers()
+          : journalSummary()),
       columns: [
         'Item',
         'Location',

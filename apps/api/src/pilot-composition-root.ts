@@ -8,7 +8,10 @@ import {
 } from '../../../packages/postgres-provider/src/record-invoiced-read.js';
 import { recordLinkedFiguresRead } from '../../../packages/postgres-provider/src/record-linked-figures-read.js';
 import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
-import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
+import {
+  lineStockPositionRead,
+  slipStockPositionRead,
+} from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import { accountLinkStates } from '../../../packages/postgres-provider/src/account-link-read-model.js';
 import {
@@ -256,6 +259,7 @@ export async function createPilotApplication(options: {
         accountLinkStates: (view, entityId, ids) =>
           accountLinkStates(pool, view, entityId, ids),
         lineStockPosition: lineStockPositionRead(queryGateway, pool),
+        slipStockPosition: slipStockPositionRead(queryGateway),
         // REPAIR-EDGES-1: the stored link of a bill, read both ways.
         recordInvoiced: recordInvoicedRead(
           queryGateway,

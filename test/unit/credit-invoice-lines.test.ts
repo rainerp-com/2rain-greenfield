@@ -30,6 +30,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { heldUseRefusal } from '../../apps/web/src/surface-runtime.js';
 import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
+import { withoutLineNumbers } from '../helpers/without-line-numbers.js';
 import { creditLineRefusal } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 
 type Json = Record<string, unknown>;
@@ -108,9 +109,10 @@ test('a line credit reverses the invoice’s own account and is bound to its lin
     ns + 'entity.custom_bill_credit',
     'the invoice could be voided under a live credit',
   );
+  // The shipped stock lines name lots and serials, a later reader (155).
   const floors = (authored: Json) =>
     postingOperationReaderFloors(
-      normalizeApplicationPackage(structuredClone(authored) as never),
+      normalizeApplicationPackage(withoutLineNumbers(authored) as never),
     );
   assert.equal(floors(credited)[0], CREDIT_LINES_OPERATION_READER);
   assert.notEqual(floors(base)[0], CREDIT_LINES_OPERATION_READER);

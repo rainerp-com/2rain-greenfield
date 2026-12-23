@@ -106,6 +106,40 @@
           "expected": "a new person column must refuse a robot"
         }
       ]
+    },
+    {
+      "name": "batch-257-serials-look-alike",
+      "file": "apps/web/src/line-position.ts",
+      "claim": "Wrong unit put back: five serials on one slip have five different labels, so a person never puts back another one than they hold.",
+      "original": "${line.trackingNumber ? ` · number ${line.trackingNumber}` : ''}",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/put-back-numbered.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-numbered.test.ts",
+          "name": "BATCH-257: five serials out, S-3 put back",
+          "expected": "the boxes of five serials cannot be told apart"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-part-return-guard-asks-only-the-left-one",
+      "file": "db/migrations/0247_part_return_rollback.sql",
+      "claim": "Wrong quantity: the guard asks about the design being entered, also when the one that is left has no such return; else 2 of 7 back would read as 7.",
+      "original": "    CONTINUE WHEN part.before IS NOT NULL\n      AND ",
+      "replacement": "    CONTINUE WHEN part.before IS NULL\n      OR ",
+      "test": {
+        "files": ["test/postgres/put-back-rollback-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-rollback-again.test.ts",
+          "name": "BATCH-257: a design that reads whole slips is not entered while a return of a part stands",
+          "expected": "a return of 2 of 7 would read as the whole slip"
+        }
+      ]
     }
   ]
 }
