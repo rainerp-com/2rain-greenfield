@@ -1,5 +1,55 @@
 Verdict: ACCEPT
-86de5b79c18b63099b979d2eaa0020ce82c6854c
+f3ceabec9d2b59f228113d244240785002c45017
+
+STEPS-1, third and short read: 86de5b79c..f3ceabec9, against "STEPS-1 ROUND 2". By reading, except where "run" is written. Round 2 follows below, whole, with its join notes; round 1 stands in STEPS-1.r1.md.
+
+## Round 3: can another person's change slip through? No
+The press locks the pressed record, every linked record, their parents and the billed lines (`FOR UPDATE`). Only then does `checkReviewedRevisions` read each linked record and compare it. Nothing is written before that, and the locks stay to the end.
+- **Changed after the review, before the lock:** the comparison is a new statement after the locks, so it sees what the other person saved while we waited: "changed". Archived meanwhile: "unavailable".
+- **Changed after the comparison:** not possible, the row is locked.
+- **The link itself changed:** the link is a field of the pressed record, whose own write compares its revision. Every step also reads the link again and compares the record it names.
+- **The pressed record:** compared by its own write, the first one. Its later engine steps take the revision of that moment.
+- **A record the list makes:** no later step can name it today.
+- **The same request again:** the receipt answers before any lock or comparison. An engine step finds the revision it was sent with by the digest of its receipt; no other revision can match. A press that failed left no receipt and is compared like new.
+- **A line changed without its header:** the revision does not tell it, and never did. The draft is compared with what was shown (E12), without date-times, numbers and the bill's header, as listed.
+- **One linked move alone** (live before this packet) takes the same locks and comparison. `linked-changed-record` points at the new line.
+
+## Is the press's own change ever taken for another person's? In two rare cases, both safe
+1. **Hand over or return after a move of a line**, on a record whose stored total that move raises. The booking command carries the reviewed revision and the engine compares it (0062, line 375). The record lists it.
+2. **Not listed:** a linked move that needs an approval of its own. An approval is bound to the record's revision. If an earlier step raises that revision, the approval no longer fits. Example: mark the line delivered, then close the order whose Close was approved. A list of moves only offers the yes, then says "needs approval". With "only when it can" the order stays open and the page says so.
+
+## Round 3: the other points
+- "Finish the job, then bill its lines" is allowed now (E11). The two sentences name a way out. "Done before" asks for action, person and key (E12). The record has 80 lines, claim 5 is right.
+- Run: 24 unit tests of the four step files pass. My model of 19,446 lists gives the same picture as before, without the lifted refusal. Three one-step designs keep their bytes. All 302 controls on the six source files touched have their original exactly once. The three new controls and the three re-pointed older ones are genuine by reading.
+- Not tested, only read: a change saved WHILE the press waits for the lock. E10 saves it before. One test with two connections in 262 would hold it.
+
+## New for 262
+- `checkReviewedRevisions` reads `targetRecordId`: with BOOKING-EDGES-1 the review must store the unit after an exchange there. After that join it must be the unit that is locked AND the one that is moved.
+- BOOKING-EDGES-1's `runLinkedMove` still hands over the reviewed revision. Keep this packet's `b.revision`; the comparison at the start must stay the only one. Both `linked-changed-record` and `step-edges-changed-by-another` must be red after the join.
+- The record says the refusals of a list judge recorded changes too. With BOOKING-EDGES-1's word "recorded" that ends: `stepListProblem` is asked in the compiler, so it needs a way past for recorded changes, else the note stays true.
+- One `stepRevision` search looks 256 revisions far. If a sibling raises a record more often in one press, a repeat says "unavailable" although all was done.
+
+## For STEPS-2, the traps first
+1. **A repeat of a finished press must say "done".** `stepRevision` finds the old revision only while the input is exactly `{recordId, expectedRevision}`. Add a reviewed total to the input and it finds nothing: the page says "unavailable" about a bill that WAS issued, and the person issues again. Teach it the new shape, with a test per kind: same key twice.
+2. **The stock engine commits by itself.** `inventory-posting-service.ts` takes its own connection, `BEGIN` and `COMMIT` (1917 to 1937). Called as it is, the stock is gone although the list is refused later. It has a `joined` way in (unit exchange). Red first: the last step refuses, and no movement is there.
+3. **Reads on another connection.** The posting executor reads the slip through `withTrustedRequestTransaction` (260, 882, 922), which opens its own connection. In a list it sees the slip as before the list: silently wrong lines, or no slip. A second connection that asks for a row the list holds waits for its own press, and the database cannot see that as a deadlock. Every read on the held connection (`withRecordWrite`).
+4. **Order of locks.** The stock identities are locked before the request key and the release pointer, at the top of the transaction. In a list the action's own write comes first, so take them in the action's `serializeBeforeRequestKey`, for all stock steps in one plan; also Issue's customer key (`northstar.openitem:counterparty`) and its number, in `lockStepKeys`.
+5. **The rehearsal of Issue leaves a row.** Its approval is written through `approvalPool`, another connection, and stays when the rehearsal is undone. Bookings were solved with 0260. Do the same, or say plainly that an unusable rehearsal row stays. A new grant is not yours to give.
+6. **A review now holds what others need:** stock, the customer's key, the number series, up to 15 s. Measure Issue by hand beside open reviews.
+7. **`lock_timeout`:** the stock engine sets 15 s for the rest of the transaction. In a review (5 s a statement, 15 s in all) set it back after the step.
+8. **What the person read is not bound yet.** The approval does not cover figures, and the draft comparison leaves out numbers, date-times and the bill's header. For Issue bind total, tax, due date, accounts and period; for stock each line's part, place, quantity and number. Say what changed.
+9. **"Bill, then issue it" names a record the list makes.** It has no link, no reviewed revision and another ID in the rehearsal than at the press. Hand it over by step, inside the list, never through the token; its figures must equal what was shown.
+10. **Set a field, then something else.** Moves and drafts take the live revision. Hand over and Return do not, and an approval of the linked record breaks (the two cases above). Refuse those orders in words or cure them; the field write goes before drafts. Its value ("today") is fixed at the review and shown.
+11. **No savepoint around a step.** Many checks of the books compare transaction numbers, so a posting step may never be "only when it can".
+12. **Issue with money applied at once** (a deposit, a credit) refuses inside a list today (`leg && attempt`). Keep that, with a sentence at the design and in the review.
+13. **Nothing outside before the commit:** mail, files and events go only through the outbox rows of the same transaction.
+14. **Requests:** each posting step runs under its own request (`withStepRequest`), or two postings of one action share one event. The unit exchange already found this for stock (0070).
+
+## Not verified in round 3
+No PostgreSQL, browser or control was run; E9 to E12 were read. The two rare cases above are by reading. Nothing merged or built with the siblings.
+
+---
+# Round 2 (86de5b79c, ACCEPT), whole. Its small points 1 to 5 are done in f3ceabec9
 
 STEPS-1, second independent review: its own commits since 23efda936 (against its merge of BATCH-259, 7bd3f9831). Round 1 stands in reviews/STEPS-1.r1.md.
 By reading, except where "run" is written. No database was used. The lane still runs its last gates.
