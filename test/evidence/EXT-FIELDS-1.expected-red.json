@@ -91,8 +91,8 @@
       "name": "ext-compiler-shared-link-unchecked",
       "claim": "Crossed company: the compiler refuses a forged link from a shared record to a record that belongs to one company.",
       "file": "packages/compiler/src/conformance.ts",
-      "original": "    declaredTenantOwnership(target) === 'tenantShared' &&\n    sourceFamily.status === 'classified'\n",
-      "replacement": "    sourceFamily.status === 'classified'\n",
+      "original": "    declaredTenantOwnership(target) === 'tenantShared' &&\n    isCustomizableRecordType(source.entityId) &&\n",
+      "replacement": "    isCustomizableRecordType(source.entityId) &&\n",
       "test": {
         "files": ["test/unit/ext-fields.test.ts"]
       },
@@ -101,6 +101,108 @@
           "file": "test/unit/ext-fields.test.ts",
           "name": "the compiler refuses a forged link from a shared record to a company record",
           "expected": "a shared record compiled a link into one company"
+        }
+      ]
+    },
+    {
+      "name": "ext-compiler-posting-record-links",
+      "claim": "The compiler refuses a forged owner link from a posting record such as a goods receipt.",
+      "file": "packages/compiler/src/conformance.ts",
+      "original": "    isCustomizableRecordType(source.entityId) &&\n",
+      "replacement": "    true &&\n",
+      "test": {
+        "files": ["test/unit/ext-fields.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ext-fields.test.ts",
+          "name": "the compiler refuses a forged link from a posting record, and a built-in record as lines of an owner type",
+          "expected": "a posting record took an owner link"
+        }
+      ]
+    },
+    {
+      "name": "ext-money-rate-in-another-currency",
+      "claim": "Wrong amount: a selling rate kept in CAD is offered only for an invoice in CAD.",
+      "file": "packages/customization/src/time-billing-draft.ts",
+      "original": "            ? ratesOf(amountsIn(currency))\n            : [...own, ...rates];",
+      "replacement": "            ? ratesOf(amountsIn(currency))\n            : [...own, ...rates, ...ratesOf(amountsIn('CAD'))];",
+      "test": {
+        "files": ["test/unit/time-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/time-billing.test.ts",
+          "name": "EXT-FIELDS-1: a rate kept as money in one currency is offered in that currency, and bills in no other",
+          "expected": "money in CAD is offered for an invoice in another currency"
+        }
+      ]
+    },
+    {
+      "name": "ext-agreed-price-right-not-asked",
+      "claim": "A price agreed with a customer is shown only to a person who may read the price lists.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "  if (namesField(named, prices) && !(await mayReadAgreedPrices(policy, view)))",
+      "replacement": "  if (namesField(named, prices) && (await mayReadAgreedPrices(policy, view)) === null)",
+      "test": {
+        "files": ["test/postgres/customer-own-rate.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-own-rate.test.ts",
+          "name": "a person who may not read price lists sees neither the rate nor what is worked out from it, and saving keeps it",
+          "expected": "the rate is shown without price_list_read"
+        }
+      ]
+    },
+    {
+      "name": "ext-agreed-price-one-read-enough",
+      "claim": "All three price list reads are asked for, not the first alone.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "  for (const type of PRICE_LISTS) {",
+      "replacement": "  for (const type of PRICE_LISTS.slice(0, 1)) {",
+      "test": {
+        "files": ["test/postgres/customer-own-rate.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-own-rate.test.ts",
+          "name": "a person who may not read price lists sees neither the rate nor what is worked out from it, and saving keeps it",
+          "expected": "the rate is shown without price_list_entry_read"
+        }
+      ]
+    },
+    {
+      "name": "ext-agreed-price-copy-shown",
+      "claim": "What is worked out from an agreed price, on any record type, is withheld with it.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "        if (namesField(from, found)) found.add(fieldId);",
+      "replacement": "        if (namesField(from, new Set())) found.add(fieldId);",
+      "test": {
+        "files": ["test/postgres/customer-own-rate.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-own-rate.test.ts",
+          "name": "a person who may not read price lists sees neither the rate nor what is worked out from it, and saving keeps it",
+          "expected": "the rate is shown without price_list_read"
+        }
+      ]
+    },
+    {
+      "name": "ext-agreed-price-in-a-save",
+      "claim": "An operation returns no agreed price to a person who may not read it.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "  const held = new Set(named.filter((fieldId) => hidden.has(fieldId)));",
+      "replacement": "  const held = new Set(named.filter((fieldId) => !hidden.has(fieldId)));",
+      "test": {
+        "files": ["test/postgres/customer-own-rate.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-own-rate.test.ts",
+          "name": "a person who may not read price lists sees neither the rate nor what is worked out from it, and saving keeps it",
+          "expected": "a save shows the rate to who may not see it"
         }
       ]
     }

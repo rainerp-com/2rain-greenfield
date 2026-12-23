@@ -28,6 +28,7 @@ import {
   draftPatchFromRequest,
   parseCustomizationPatch,
   preparePatchForRecording,
+  renderReleaseDiff,
   type CustomizationTargets,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
@@ -282,6 +283,103 @@ test('the compiler refuses a forged link from a shared record to a company recor
   );
 });
 
+test('the compiler refuses a forged link from a posting record, and a built-in record as lines of an owner type', () => {
+  const outcome = applied(
+    applied(base, category()).authored as Row,
+    categoryLink('item'),
+  );
+  const compiled = (change: (relation: Row) => void) => {
+    const forged = structuredClone(outcome.authored) as Row;
+    const relations = forged.relations as Row[];
+    const extra = structuredClone(
+      relations.find(
+        (r) => r.relationId === `${NS}:relation.custom_item_group`,
+      )!,
+    );
+    extra.relationId = `${NS}:relation.custom_item_forged`;
+    extra.orderKey = 900_001;
+    change(extra);
+    relations.push(extra);
+    return JSON.stringify(
+      compileOpenItems(forged as never, outcome.permissionBindings),
+    );
+  };
+  const undeclared = /INVENTORY_RELATION_ENTITY_SEMANTICS_UNDECLARED/u;
+  assert.match(
+    compiled((relation) => {
+      relation.sourceEntity.targetId = entity('goods_receipt');
+    }),
+    undeclared,
+    'a posting record took an owner link',
+  );
+  // The canonical model refuses this one before the compiler sees it.
+  assert.throws(
+    () =>
+      compiled((relation) => {
+        relation.ownership = 'parentScopedChild';
+        relation.required = true;
+      }),
+    /CANON_RELATION_PARENT_TOPOLOGY_INVALID/u,
+  );
+});
+
+test('the approver reads who will see an added field and what going live does to the table', () => {
+  const typed = applied(base, category()).authored as Row;
+  const diff = (...members: unknown[]) =>
+    renderReleaseDiff({
+      diff: {
+        changes: (
+          normalizeApplicationPackage(
+            applied(typed, ...members).authored,
+          ) as unknown as Row
+        ).fields
+          .filter(
+            (f: Row) =>
+              !(typed.fields as Row[]).some((g) => g.fieldId === f.fieldId),
+          )
+          .map((f: Row) => ({
+            changeKind: 'added',
+            subjectId: f.fieldId,
+            constructKind: 'fieldDefinition',
+          })),
+      } as never,
+      from: normalizeApplicationPackage(typed) as never,
+      to: normalizeApplicationPackage(
+        applied(typed, ...members).authored,
+      ) as never,
+      storage: [],
+    }).text;
+  const field = (local: string, rest: Row) => ({
+    kind: 'addField',
+    entity: entity(local),
+    field: rest,
+  });
+  const rate = {
+    label: 'Own hourly rate',
+    type: 'money',
+    currency: { kind: 'fixed', code: 'CAD' },
+  };
+  const money = diff(field('party', rate));
+  assert.match(
+    money,
+    /Only people who may read price lists see it, and what is worked out from it\./u,
+  );
+  assert.doesNotMatch(money, /rewrite the whole/u);
+  assert.doesNotMatch(
+    diff(field('sales_order', rate)),
+    /Only people who may read price lists/u,
+    'an order shows its amounts to whoever reads it',
+  );
+  assert.match(
+    diff(field('item', { label: 'Handling', type: 'longText' })),
+    /Everybody who may open a .+ sees it, in every company\. It is searched, so going live may rewrite the whole .+ table of every company while nobody can use it\. That is refused above 10,000 records/u,
+  );
+  assert.match(
+    diff(categoryLink('item')),
+    /Going live checks the whole .+ table of every company, however many records it has/u,
+  );
+});
+
 // ---- the Customize form and the AI drafter draft the same change ----
 function screen(targets: CustomizationTargets, drafted: unknown[]) {
   const service = {
@@ -357,6 +455,7 @@ test('the Customize form offers every kind and drafts the same bytes as the AI d
         'su',
       ),
     );
+  assert.match(html, /shown only to people who may read price lists/u);
   const form: Record<string, string> = {
     kind: 'addField',
     entity: entity('item'),

@@ -31,6 +31,10 @@ import {
   timeButton,
   VISIT,
 } from '../helpers/time-billing-fixture.js';
+import {
+  customerRateAuthored,
+  customerRateButton,
+} from '../helpers/customer-rate-fixture.js';
 import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 
 type Json = Record<string, unknown>;
@@ -268,4 +272,37 @@ test('the preview says whose rate, the rounding, the approval and what a line sh
   ])
     assert.match(job, part);
   assert.match(diff(VISIT), /no names.*nobody has to approve it first/su);
+});
+
+test('EXT-FIELDS-1: a rate kept as money in one currency is offered in that currency, and bills in no other', () => {
+  const authored = customerRateAuthored(false);
+  const own = 'Own hourly rate of its Customer';
+  const targets = customization
+    .timeBillingTargets(authored)
+    .filter((t) => t.description.startsWith('Calls → Customer bill'));
+  assert.deepEqual(
+    targets.map((t) => [t.description, t.rates.some((r) => r.label === own)]),
+    [
+      ['Calls → Customer bill · Customer · Currency', false],
+      ['Calls → Customer bill · Customer · always CAD', true],
+    ],
+    'money in CAD is offered for an invoice in another currency',
+  );
+  const member = customerRateButton(authored, own) as unknown as Json;
+  const target = member.target as Json;
+  assert.deepEqual(target.currency, { code: 'CAD' });
+  assert.equal(refusal(member, authored), 'applied');
+  assert.match(
+    refusal(
+      {
+        ...member,
+        target: {
+          ...target,
+          currency: { fieldId: `${NS}:field.custom_calls_currency` },
+        },
+      },
+      authored,
+    ),
+    /Own hourly rate is in CAD; bill it in CAD\./u,
+  );
 });
