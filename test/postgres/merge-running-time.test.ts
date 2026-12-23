@@ -570,11 +570,6 @@ test('a contract that was billed too much and then cancelled still has to be cre
   const { on, invoice } = await issuedContract(old);
   // Back after 10 days: 1,000.00 is due of the 2,800.00 issued.
   await on.back(-30);
-  assert.deepEqual(
-    await whyOf(old, kept, on.recordId),
-    [['overBilled']],
-    'the case is not one: nothing too much was billed',
-  );
   await on.act('cancel_contract');
   assert.deepEqual(
     await whyOf(old, kept, on.recordId),
@@ -582,6 +577,14 @@ test('a contract that was billed too much and then cancelled still has to be cre
     'a cancelled contract hides the credit its customer is owed',
   );
   assert.match(await pageOf(old, kept), /has to be credited/u);
+  // As the same hire says when it is closed.
+  const [other, stays] = [await party('Willow'), await party('Willow Ltd')];
+  const closed = (await issuedContract(other)).on;
+  await closed.back(-30);
+  await closed.act('close');
+  assert.deepEqual(await whyOf(other, stays, closed.recordId), [
+    ['overBilled'],
+  ]);
   // The invoice itself is a document that is not paid: a reason of its own.
   assert.ok(
     (await inTheWay(old, kept)).some(({ record }) => record === invoice),
