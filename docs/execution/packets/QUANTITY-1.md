@@ -49,6 +49,7 @@ A stored table of quantities; the built-in orders; "bill it one way" becoming "n
 
 ## Follow-ups (from round 2, older than this packet)
 - The press (`docgen-bill.ts`, `editedLines`) takes the claim of an item before off the new item: "3 EA of 10 EA is still to bill" where 10 are; and it names goods of the item before by the new item. Words only; for the packet that switches the press.
+- An item not kept in stock has `toTake` 0, and a line without a quantity `asked` 0, as if known: before FACTS-1 reads them. A line changed to an item not kept in stock has no row in the page's table, so bills of the item before are told only by the press. Never compared on PostgreSQL: "not sent again" and fractions.
 - The other-unit note still says "are not billed" after a person billed them by hand; the button's warning about typed bills is the only guard there.
 
 ## For the join
@@ -59,6 +60,8 @@ Batch 263 joins it with BATCH-262, which is not merged here: only shared lists c
 
 ## Gates
 Round 2: still running on the final code; the counts follow in the last commit.
+- **Round 1's lane, on 266bead20** (batch 261 at 115c8607c joined; 1995b52a8 adds only one assertion's words and a declared kill; **before** round 2's code, so no proof of it): build, typecheck, eslint, `regen-shared --check`, shard check clean. PostgreSQL 35 files, 203 tests, 0 failed: every `return-credit*`, `bill-taken*`, `taken-*` and `line-account*` file, `line-stock`, `-hold`, `-part-return`, `put-back-owed`, `-part`, `-numbered`, `-upgrade` and the page's others; `line-stock` was once killed for lack of memory and is green on its rerun (14). `owner-clicks-distribution`, one of them, ran alone: green, 630 s. Not run: `put-back-rollback*`, `line-stock-offer`, `line-stock-hold-window`. Unit: the 37 files that name these modules, 697 passed. Architecture: 5 files, 67 of 68; the red one needs a real Docker.
+- Round 1's controls: all 11 of this packet red and restored; `quantity-units-never-mixed` had not declared a second test it stops, and does now. Older ones on the code moved here, 6 of 6: `taken-page-says-overbilled`, `taken-typed-bill-before-confirm`, `taken-typed-amount-needs-lines`, `taken-amount-credit-settled-first`, `taken-credited-still-out`, `owed-hidden-not-zero`.
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/line-account.test.ts` (seconds), then with the sandbox PostgreSQL `test/postgres/line-account-cases.test.ts` (one minute) and `line-account.test.ts` (two).
