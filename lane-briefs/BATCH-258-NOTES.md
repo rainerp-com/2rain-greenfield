@@ -30,3 +30,4 @@ Numbers: name every migration and reader anew; readers merge SILENTLY on equal n
 - **MERGE-RECORDS-1: ACCEPT, but NOT for 258.** Do not join it: its own lane brings it onto the final 258, and it goes into batch 259.
 - BATCH-257 gets one more push of test repairs (count table column, 18 receipt-line scenarios, `task: first open` budget, a bigger disk for stock-tracking-upgrade): merge it again before BUILT.
 - **GREEN-TAG-1: ACCEPT (round 3), but NOT for 258**: it would bring BOOKING-EDGES-1's withdrawn hold rule with it. Both go into batch 259, BOOKING-EDGES-1 first.
+- **258's list is closed**: SUPPLIER-CREDIT-1, RATE-START-1, BOOKED-STAGES-1, BILL-AT-CAP-1, and UNIT-EXCHANGE-1 only if its BUILT is there before your last gates end; otherwise it is in 259. EARLY-OUT-1 is for 259.
