@@ -263,6 +263,7 @@ export const reachabilityProducers = [
     'test/unit/rate-card.test.ts',
     'test/unit/billing-followups.test.ts',
     'test/unit/totals-kept.test.ts',
+    'test/unit/totals-shown.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

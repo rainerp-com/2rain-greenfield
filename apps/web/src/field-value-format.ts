@@ -101,45 +101,55 @@ export function logicalSuffix(
 }
 
 type Measured = CompiledLogicalField | 'number';
-interface PinnedTotal {
-  readonly fieldId: string;
-  readonly operator?: string;
-  readonly aggregandFieldId?: string;
+/** The totals of one pinned query, as far as their measure depends on them. */
+export interface PinnedTotals {
+  readonly rollups?: readonly {
+    readonly fieldId: string;
+    readonly operator?: string;
+    readonly aggregandFieldId?: string;
+  }[];
+  readonly derivedTotals?: readonly {
+    readonly fieldId: string;
+    readonly expression: DerivedTerm;
+  }[];
 }
-const totalMeasures = new WeakMap<
-  RequestRuntimeView,
-  ReadonlyMap<string, Measured>
->();
+
 /**
- * TOTALS-SHOWN-1: what a total, or a formula over totals, is measured in: the
+ * TOTALS-SHOWN-1: what each total, or formula over totals, is measured in: the
  * currency or unit of the values it adds up, as each of them reads on its own
  * page. A count, a ratio and anything else without one measure is a number;
  * a currency is never guessed.
  */
-function totalMeasure(
-  view: RequestRuntimeView,
-  fieldId: string,
-): Measured | undefined {
-  let measures = totalMeasures.get(view);
-  if (!measures) {
-    const found = new Map<string, Measured>();
-    const of = (id: string): Measured => {
-      const known = found.get(id);
-      if (known) return known;
-      const logical = presentedField(view, id)?.logical;
-      return logical?.logicalType === 'money' ||
-        logical?.logicalType === 'quantity'
-        ? logical
-        : 'number';
-    };
-    const term = (value: DerivedTerm): Measured => {
-      if (value.kind === 'field') return of(value.fieldId);
-      if (value.kind === 'round') return term(value.operand);
-      if (value.kind === 'conditional') return either(value.then, value.else);
-      if (value.kind === 'least' || value.kind === 'greatest')
+export function measuresOfTotals(
+  queries: readonly PinnedTotals[],
+  logicalOf: (fieldId: string) => CompiledLogicalField | undefined,
+): ReadonlyMap<string, Measured> {
+  const found = new Map<string, Measured>();
+  const of = (id: string): Measured => {
+    const logical = found.get(id) ?? logicalOf(id);
+    return typeof logical === 'object' &&
+      (logical.logicalType === 'money' || logical.logicalType === 'quantity')
+      ? logical
+      : 'number';
+  };
+  const either = (left: DerivedTerm, right: DerivedTerm): Measured => {
+    const [a, b] = [term(left), term(right)];
+    if (a === 'number') return b;
+    return b !== 'number' && b.logicalType === 'money' ? b : a;
+  };
+  const term = (value: DerivedTerm): Measured => {
+    switch (value.kind) {
+      case 'field':
+        return of(value.fieldId);
+      case 'round':
+        return term(value.operand);
+      case 'conditional':
+        return either(value.then, value.else);
+      case 'least':
+      case 'greatest':
         return either(value.left, value.right);
-      if (value.kind !== 'arithmetic') return 'number';
-      if (value.operator === 'divide') {
+      case 'arithmetic': {
+        if (value.operator !== 'divide') return either(value.left, value.right);
         const [left, right] = [term(value.left), term(value.right)];
         // Money by a quantity is a price; like by like is a plain number.
         return right === 'number' ||
@@ -147,38 +157,60 @@ function totalMeasure(
           ? left
           : 'number';
       }
-      return either(value.left, value.right);
-    };
-    const either = (left: DerivedTerm, right: DerivedTerm): Measured => {
-      const [a, b] = [term(left), term(right)];
-      if (a === 'number') return b;
-      return b !== 'number' && b.logicalType === 'money' ? b : a;
-    };
-    const { queries = [] } = view.projections.query.payload as unknown as {
-      queries?: readonly {
-        rollups?: readonly PinnedTotal[];
-        derivedTotals?: readonly {
-          readonly fieldId: string;
-          readonly expression: DerivedTerm;
-        }[];
-      }[];
-    };
-    for (const { rollups = [], derivedTotals = [] } of queries) {
-      for (const total of rollups)
-        found.set(
-          total.fieldId,
-          total.operator === 'count' || !total.aggregandFieldId
-            ? 'number'
-            : of(total.aggregandFieldId),
-        );
-      // In evaluation order: each reads the ones before it.
-      for (const total of derivedTotals)
-        found.set(total.fieldId, term(total.expression));
+      default:
+        return 'number';
     }
-    measures = found;
+  };
+  for (const { rollups = [], derivedTotals = [] } of queries) {
+    for (const total of rollups)
+      found.set(
+        total.fieldId,
+        total.operator === 'count' || !total.aggregandFieldId
+          ? 'number'
+          : of(total.aggregandFieldId),
+      );
+    // In evaluation order: each reads the ones before it.
+    for (const total of derivedTotals)
+      found.set(total.fieldId, term(total.expression));
+  }
+  return found;
+}
+
+const totalMeasures = new WeakMap<
+  RequestRuntimeView,
+  ReadonlyMap<string, Measured>
+>();
+function totalMeasure(
+  view: RequestRuntimeView,
+  fieldId: string,
+): Measured | undefined {
+  let measures = totalMeasures.get(view);
+  if (!measures) {
+    // A view's query projection always carries its queries; a page rendered
+    // from a partial view (a preview) has none and shows plain values.
+    const payload = view.projections.query?.payload as unknown as
+      { readonly queries?: readonly PinnedTotals[] } | undefined;
+    measures = measuresOfTotals(
+      payload?.queries ?? [],
+      (id) => presentedField(view, id)?.logical,
+    );
     totalMeasures.set(view, measures);
   }
   return measures.get(fieldId);
+}
+
+/** A total's figure with its currency or unit, read on its own record. */
+export function totalText(
+  measure: Measured,
+  value: string,
+  record: { readonly values: Readonly<Record<string, unknown>> },
+): string {
+  const plain = value.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1');
+  if (measure === 'number') return plain;
+  // The rows added up read their currency on this record, their header.
+  const suffix = logicalSuffix(measure, record, record);
+  const shown = measure.logicalType === 'money' ? moneyText(value) : plain;
+  return suffix ? `${shown} ${suffix}` : shown;
 }
 
 /** Presents a stored value by its compiled field kind; shared with declared Lists. */
@@ -236,14 +268,8 @@ export function displayFieldValue(
     return suffix ? `${shown} ${suffix}` : shown;
   }
   const measure = field ? undefined : totalMeasure(view, fieldId);
-  if (measure && typeof value === 'string') {
-    const plain = value.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1');
-    if (measure === 'number') return plain;
-    // The rows added up read their currency on this record, their header.
-    const suffix = logicalSuffix(measure, record, record);
-    const shown = measure.logicalType === 'money' ? moneyText(value) : plain;
-    return suffix ? `${shown} ${suffix}` : shown;
-  }
+  if (measure && typeof value === 'string')
+    return totalText(measure, value, record);
   const result = record.displayValues?.[fieldId] ?? text(value);
   if (
     field &&

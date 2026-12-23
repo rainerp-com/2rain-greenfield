@@ -25,6 +25,10 @@ import {
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
+import {
+  measuresOfTotals,
+  totalText,
+} from '../../apps/web/src/field-value-format.js';
 import { readListTotals } from '../../apps/web/src/surface-runtime.js';
 import { withListTotals } from '../../apps/web/src/component-registry.js';
 import { SemanticQueryPolicyDeniedError } from '../../packages/runtime/src/semantic-query-gateway.js';
@@ -36,6 +40,7 @@ import {
 } from '../helpers/derived-chains-fixture.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
+  type Authored,
   compileRental,
   CONTRACT,
   h,
@@ -43,7 +48,7 @@ import {
   query,
 } from '../helpers/line-totals-fixture.js';
 
-type Row = Record<string, any>;
+type Row = Authored;
 const member = (value: unknown) => ({
   kind: 'addDerivedValue',
   schemaVersion: 'v6',
@@ -311,4 +316,112 @@ test('a person without the right sees no column and no zero, and is asked about 
   }));
   assert.equal(asked, 1);
   assert.deepEqual([...withheld.hidden], [COLUMN.field]);
+});
+
+test('one withheld total among others is named, never shown as a figure', async () => {
+  const cells = await readListTotals({
+    fields: ['open', 'closed'],
+    records: [row('a'), row('b')],
+    byRecord: true,
+    read: (record) =>
+      Promise.resolve({
+        ...(record as Row),
+        values: { open: '0', ...(record.recordId === 'b' && { closed: '7' }) },
+        ...(record.recordId === 'a' && { withheldFieldIds: ['closed'] }),
+      } as never),
+    text: (record, field) => String(record.values[field]),
+  });
+  assert.deepEqual(cells.rows.get('a'), {
+    open: '0',
+    closed: { missing: 'not shown to you' },
+  });
+  assert.deepEqual(cells.rows.get('b'), { open: '0', closed: '7' });
+  assert.equal(cells.hidden.size, 0);
+});
+
+test('money reads in the record’s own currency, a formula in the currency of its totals, a count and a ratio in none', () => {
+  const money = {
+    logicalType: 'money',
+    currency: {
+      kind: 'stored',
+      fieldId: 'currency',
+      via: 'parent',
+      codes: ['CAD', 'USD'],
+    },
+  };
+  const field = (fieldId: string) => ({ kind: 'field', fieldId }) as const;
+  const divide = (left: string, right: string) =>
+    ({
+      kind: 'arithmetic',
+      operator: 'divide',
+      left: field(left),
+      right: field(right),
+      scale: 2,
+      rounding: 'halfAwayFromZero',
+    }) as const;
+  const measures = measuresOfTotals(
+    [
+      {
+        rollups: [
+          { fieldId: 'total', aggregandFieldId: 'amount' },
+          { fieldId: 'lines', operator: 'count' },
+        ],
+        derivedTotals: [
+          { fieldId: 'each', expression: divide('total', 'lines') },
+          { fieldId: 'share', expression: divide('each', 'total') },
+        ],
+      },
+    ],
+    (id) => (id === 'amount' ? (money as never) : undefined),
+  );
+  const shown = (id: string, value: string, currency: string) =>
+    totalText(measures.get(id)!, value, { values: { currency } });
+  assert.equal(shown('total', '1850.00', 'USD'), '1,850.00 USD');
+  assert.equal(shown('total', '1850.00', 'CAD'), '1,850.00 CAD');
+  assert.equal(shown('each', '925.00', 'CAD'), '925.00 CAD');
+  assert.equal(shown('lines', '2', 'CAD'), '2');
+  assert.equal(shown('share', '0.50', 'CAD'), '0.5');
+});
+
+test('a list cannot show another type’s total, a line’s value, or more rows than it reads', () => {
+  const good = applied(base, total(BOTH));
+  const refused = (change: (list: Row) => void): string => {
+    const copy = structuredClone(good);
+    change(listOf(copy));
+    try {
+      normalizeApplicationPackage(copy as never);
+      return 'admitted';
+    } catch (error) {
+      return JSON.stringify((error as { diagnostics?: unknown }).diagnostics);
+    }
+  };
+  assert.equal(
+    refused(() => undefined),
+    'admitted',
+  );
+  const foreign = /a total of the List's record type/u;
+  assert.match(
+    refused((list) => {
+      list.columns.at(-1).field = LINE_AMOUNT;
+    }),
+    foreign,
+  );
+  assert.match(
+    refused((list) => {
+      list.columns.at(-1).total.query.targetId = query('lines_get');
+    }),
+    foreign,
+  );
+  assert.match(
+    refused((list) => {
+      list.pageSize = 50;
+    }),
+    /at most 25 rows a page/u,
+  );
+  assert.match(
+    refused((list) => {
+      list.columns.at(-1).sortable = true;
+    }),
+    /unsorted plain value/u,
+  );
 });

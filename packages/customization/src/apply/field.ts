@@ -30,7 +30,6 @@ import {
   list,
   localOf,
   namespaceOf,
-  nextOrder,
   push,
   refusal,
   slug,
