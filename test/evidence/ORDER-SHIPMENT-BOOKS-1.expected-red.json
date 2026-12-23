@@ -124,7 +124,7 @@
     {
       "name": "ship-books-mirror",
       "claim": "Record the positive cost of the reversed shipment and link it to the original.",
-      "file": "db/migrations/0164_stock_books_ship.sql",
+      "file": "db/migrations/0260_stock_cost_additions.sql",
       "original": "m.movement_id,k.currency,k.minor_scale,-k.minor_delta,",
       "replacement": "m.movement_id,k.currency,k.minor_scale,CASE WHEN shipping THEN k.minor_delta ELSE -k.minor_delta END,",
       "test": {
