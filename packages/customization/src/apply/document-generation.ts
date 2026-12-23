@@ -454,7 +454,7 @@ export function billedOntoAnotherType(
     target.lines.kind !== 'relation'
   )
     return null;
-  const { relation } = target.lines;
+  const { relation, share } = target.lines;
   const other = (
     (authored.documentGenerations ??
       []) as unknown as DocumentGenerationDeclaration[]
@@ -463,7 +463,9 @@ export function billedOntoAnotherType(
       g.target.kind === 'bill' &&
       g.target.lines.kind === 'relation' &&
       g.target.lines.relationId === relation &&
-      g.target.documentEntityId !== target.document,
+      g.target.documentEntityId !== target.document &&
+      // EVERY-LINKED-1: two that bill shares add up to one line at most.
+      !(share && g.target.lines.share),
   );
   if (!other) return null;
   const line = rows(authored, 'relations').find(

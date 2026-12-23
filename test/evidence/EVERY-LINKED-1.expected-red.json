@@ -65,12 +65,12 @@
       "original": "    RAISE EXCEPTION 'openItem.supplyShareMoved'; END IF;\n",
       "replacement": "    NULL; END IF;\n",
       "test": {
-        "files": ["test/postgres/billed-shares.test.ts"]
+        "files": ["test/postgres/billed-shares-buttons.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/billed-shares.test.ts",
-          "name": "another button and another kind of bill: one line is never billed above 100 %",
+          "file": "test/postgres/billed-shares-buttons.test.ts",
+          "name": "two share buttons at once: one of them bills the 40 %",
           "expected": "one share was billed by two buttons"
         }
       ]
@@ -82,12 +82,12 @@
       "original": "        AND (w.share_line_id IS NULL) <> (n.share_line_id IS NULL)\n",
       "replacement": "        AND false\n",
       "test": {
-        "files": ["test/postgres/billed-shares.test.ts"]
+        "files": ["test/postgres/billed-shares-buttons.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/billed-shares.test.ts",
-          "name": "another button and another kind of bill: one line is never billed above 100 %",
+          "file": "test/postgres/billed-shares-buttons.test.ts",
+          "name": "a share and the whole line at once: one of them bills it",
           "expected": "a line was billed whole and in shares"
         }
       ]
@@ -99,13 +99,13 @@
       "original": "     AND (NEW.share_line_id, NEW.share_from, NEW.share_percent, NEW.share_agreed_minor, NEW.share_minor, NEW.share_deposit_agreed_minor, NEW.share_deposit_minor)\n       IS NOT DISTINCT FROM (OLD.share_line_id, OLD.share_from, OLD.share_percent, OLD.share_agreed_minor, OLD.share_minor, OLD.share_deposit_agreed_minor, OLD.share_deposit_minor)\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/billed-shares.test.ts"]
+        "files": ["test/postgres/billed-shares-buttons.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/billed-shares.test.ts",
-          "name": "another button and another kind of bill: one line is never billed above 100 %",
-          "expected": "Missing expected rejection"
+          "file": "test/postgres/billed-shares-buttons.test.ts",
+          "name": "the figures kept with a bill never change, not even by hand",
+          "expected": "a figure of a bill was changed after it"
         }
       ]
     },
@@ -116,12 +116,12 @@
       "original": "      AND s.legal_entity_id = company AND s.share_line_id = ANY(lines)",
       "replacement": "      AND s.share_line_id = ANY(lines)",
       "test": {
-        "files": ["test/postgres/billed-shares.test.ts"]
+        "files": ["test/postgres/billed-shares-buttons.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/billed-shares.test.ts",
-          "name": "another button and another kind of bill: one line is never billed above 100 %",
+          "file": "test/postgres/billed-shares-buttons.test.ts",
+          "name": "another company is told of no share",
           "expected": "the bills of one company were told to another"
         }
       ]

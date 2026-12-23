@@ -112,9 +112,12 @@ export const shares = () => ({
       'Share phases',
       `${NS}entity.custom_share_bill`,
     ),
-    button(undefined, 'Whole phases', `${NS}entity.custom_whole_bill`),
   ],
 });
+
+/** Customize refuses it beside the others; a design from before may have it. */
+export const wholeButton = () =>
+  button(undefined, 'Whole phases', `${NS}entity.custom_whole_bill`);
 
 /** The same without a database: what Customize lists, applies and says. */
 export function sharesInCustomize() {
