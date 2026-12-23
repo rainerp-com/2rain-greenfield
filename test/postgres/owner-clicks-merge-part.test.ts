@@ -2,7 +2,8 @@
 /**
  * MERGE-RECORDS-1, slice 1b, clicked: a company with stock accounting bought
  * one part under two numbers. The owner merges the duplicate on its page: the
- * open order refuses by name, then all its stock moves at its exact cost in
+ * open order refuses by name, and so do goods whose bill is not in and paid
+ * yet; then all its stock moves at its exact cost in
  * one posting, the books do not change by a cent, and the part that stayed is
  * sold out at the two lots' joint value.
  */
@@ -10,9 +11,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { netByRole } from '../helpers/from-blank-journey.js';
-import { stockMovements } from '../helpers/owner-clicks-journey.js';
+import type { OwnerClicks } from '../helpers/owner-clicks.js';
 import {
+  companyToday,
+  stockMovements,
+} from '../helpers/owner-clicks-journey.js';
+import {
+  applyTo,
   buy,
+  issue,
   move,
   newItem,
   newParty,
@@ -24,6 +31,37 @@ import {
   trialBalance,
   withThreeInOne,
 } from '../helpers/three-in-one.js';
+
+/** The supplier's bill for lot 2, issued, and the money that pays it. */
+async function billAndPay(o: OwnerClicks) {
+  await ownList(o, 'Supplier bills');
+  await o.press('New');
+  await o.fill('Name', 'Bill of Lot 2');
+  await o.fill('Currency', 'CAD');
+  await o.fill('Document date', companyToday());
+  await o.choose('Supplier', 'Supplier', 'Supplier A');
+  await o.fill('Line 1 description', 'Bill of Lot 2');
+  await o.fill('Line 1 unit', 'EA');
+  await o.choose('Line 1 request', 'Goods', 'Goods of Lot 2');
+  await o.choose('Line 1 product', 'Gasket', 'Gasket set');
+  await o.choose('Line 1 delivery', 'Goods', 'Goods of Lot 2');
+  await o.fill('Line 1 billed', '3');
+  await o.fill('Line 1 price', '1.335');
+  await o.fill('Line 1 amount', '4.01');
+  await o.press('Save draft');
+  const { number } = await issue(o);
+  await ownList(o, 'Supplier payments');
+  await o.press('New');
+  await o.fill('Supplier', 'Supplier A');
+  await o.fill('Name', 'Payment of Lot 2');
+  await o.fill('Currency', 'CAD');
+  await o.fill('Document date', companyToday());
+  await o.fill('Amount', '4.01');
+  await o.press('Save');
+  await o.open('Payment of Lot 2');
+  await issue(o);
+  await applyTo(o, `Bill of Lot 2 · ${number} · CAD 4.01`, '4.01');
+}
 
 test('a duplicate part is merged with its stock and the books keep every cent', async (t) => {
   await withThreeInOne(t, async (shop) => {
@@ -46,7 +84,6 @@ test('a duplicate part is merged with its stock and the books keep every cent', 
       quantity: '3',
       cost: '1.335',
     });
-    const before = await trialBalance(o);
     const old = await stockOf(o, 'Gasket set');
     assert.equal(old.onHand, '3');
     mark('two lots bought');
@@ -61,9 +98,13 @@ test('a duplicate part is merged with its stock and the books keep every cent', 
     const blocked = await o.text();
     assert.match(blocked, /cannot be merged yet/u);
     assert.match(blocked, /Purchase orders: Lot 2/u);
+    assert.match(blocked, /Goods receipts: Delivery of Lot 2/u);
     await ownList(o, 'Purchase orders');
     await o.open('Lot 2');
     await move(o, 'Close');
+    await billAndPay(o);
+    mark('billed and paid');
+    const before = await trialBalance(o);
 
     await o.visit(part);
     await o.press('Merge duplicate');
@@ -120,9 +161,12 @@ test('a duplicate part is merged with its stock and the books keep every cent', 
     });
     await shipWhole(o, order);
     assert.deepEqual(await netByRole(f), {
-      accrued_liability: '-1871',
+      // Lot 1 is not billed; lot 2 is, and was paid from the bank.
+      accrued_liability: '-1470',
+      cash: '-401',
       cost_of_sales: '1871',
       inventory_asset: '0',
+      payable: '0',
     });
     // The stored costs and the journal agree, checked by the database's own
     // reconciliation, in the company the owner enrolled.
