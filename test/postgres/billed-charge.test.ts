@@ -634,11 +634,12 @@ test(
                 /^This record cannot leave the stage it was billed in: it is on issued invoice/u,
               );
               // Moved on before this rule stood.
-              const state = entity(CHARGE.charge).columns.find((c) =>
-                c.canonicalFieldId.includes(':derived_state_field.'),
-              )!.physicalName;
+              const state = col(
+                CHARGE.charge,
+                'northstar.app:derived_state_field.machine.custom_charge',
+              );
               const moved = await pool.query(
-                `UPDATE ${tableOf(CHARGE.charge)} SET ${escapeIdentifier(state)}=$2 WHERE record_id=$1 AND ${escapeIdentifier(state)}=$3`,
+                `UPDATE ${tableOf(CHARGE.charge)} SET ${state}=$2 WHERE record_id=$1 AND ${state}=$3`,
                 [id, b.state('charge_filed'), b.state('charge_checked')],
               );
               assert.equal(moved.rowCount, 1);
