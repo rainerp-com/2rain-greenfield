@@ -385,6 +385,7 @@ import {
   withReadSnapshot,
   withTrustedRequestRead,
   isStaffSessionRefusal,
+  NoSpareConnectionError,
   verifyHeldStaffSession,
   withTrustedRequestTransaction,
   type ReadSnapshotHandle,
@@ -1491,6 +1492,7 @@ export class PostgresModuleRuntimeInterpreter
         error.code === 'MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND'
       )
         return unavailableProgressResult(request.definition.queryId);
+      if (error instanceof NoSpareConnectionError) throw error;
       throw providerBoundaryFailure(
         error,
         request.definition.sourceEntityId,

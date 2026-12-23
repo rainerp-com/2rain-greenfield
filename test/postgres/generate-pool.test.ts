@@ -17,6 +17,7 @@ import { trustedContext } from '../../packages/postgres-provider/src/composed-ap
 import {
   NoSpareConnectionError,
   readsOnHeldConnection,
+  withReadSnapshot,
   withTrustedRequestCheck,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -369,6 +370,21 @@ test(
                 );
                 assert.equal(rows[0]!.bound, '0');
                 assert.equal(pool.totalCount, 1);
+                // Clocked hours are added up in one snapshot, which this
+                // transaction cannot give: that read needs its own connection
+                // and waits for it no longer than any other.
+                pool.options.max = 1;
+                await assert.rejects(
+                  readsOnHeldConnection(pool, mine, c, () =>
+                    withReadSnapshot(pool, () =>
+                      withTrustedRequestRead(pool, mine, (d) =>
+                        d.query('SELECT 1'),
+                      ),
+                    ),
+                  ),
+                  NoSpareConnectionError,
+                );
+                await c.query('SELECT 1');
               });
               const { rowCount } = await w.pool.query(
                 "SELECT FROM public.pool_rows WHERE label = 'by a read'",
