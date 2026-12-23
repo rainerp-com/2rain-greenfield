@@ -454,7 +454,13 @@ export function edgesOver(world: World) {
         COMPANY,
       ),
     );
-  const confirm = (type: string, action: string, reviewed: Reviewed) =>
+  const confirm = (
+    type: string,
+    action: string,
+    reviewed: Reviewed,
+    /** The same key again is the same confirmation arriving twice. */
+    idempotencyKey: string = randomUUID(),
+  ) =>
     world.runtime.entry.run(manager, (view) =>
       world.runtime.operationGateway.invoke(
         view,
@@ -462,7 +468,7 @@ export function edgesOver(world: World) {
           schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
           operationId: op(`${type}_action_${action}`),
           input: reviewed.input ?? null,
-          idempotencyKey: randomUUID(),
+          idempotencyKey,
           confirmationGrant: reviewed.grant ?? null,
         },
         world.runtime.operationMediation.issueInvocation(view, 'UI'),

@@ -415,7 +415,7 @@ test('nothing to take, or nothing to bill: the form says it when the step is add
   const refused = (
     kind: 'makeSlip' | 'billLines',
     error: Error,
-    instead: readonly string[],
+    instead: readonly { label: string; leaves?: 'bill' | 'take' }[],
   ) =>
     stepActionRefusal(error, {
       kind,
@@ -428,15 +428,58 @@ test('nothing to take, or nothing to bill: the form says it when the step is add
     { name: 'LineStockDraftRefusal' },
   );
   assert.match(
-    refused('makeSlip', take, ['Write off']),
-    /“Finish” also takes parts, so nothing of it was done: .* put that slip back and press “Finish” again\. Or press “Write off”, which leads to the same stage without it\./u,
+    refused('makeSlip', take, [{ label: 'Write off', leaves: 'bill' }]),
+    /“Finish” also takes parts, so nothing of it was done: .* put that slip back and press “Finish” again\. Or press “Write off”, which leads to the same stage without it; it does not bill either\./u,
   );
   const bill = Object.assign(new Error('Nothing new to bill on J-1.'), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
   assert.match(
     refused('billLines', bill, []),
-    /“Finish” also bills, .* No other action leads to the stage of “Finish”: ask whoever may change the application/u,
+    /“Finish” also bills, .* No other action that you may press leads to the stage of “Finish”: ask whoever may change the application/u,
+  );
+});
+
+test('a job whose lines are all free has a way on, and an approver who sees no lines is told why', () => {
+  const free = Object.assign(
+    new Error('Every line on J-1 is 0.00 or blank; nothing was billed.'),
+    { code: 'SEMANTIC_OPERATION_INPUT_INVALID' },
+  );
+  assert.match(
+    stepActionRefusal(free, {
+      kind: 'billLines',
+      step: 'Bill work order',
+      typeLabel: 'Work order',
+      press: {
+        action: 'Finish',
+        record: 'work order',
+        instead: [{ label: 'Write off', leaves: 'take' }],
+      },
+    }),
+    /give its line an amount and press “Finish” again\. Or press “Write off”, which leads to the same stage without it; it takes no parts either\./u,
+  );
+  const said = (lines: StepFigures['lines']) =>
+    approvalStepSentence(
+      {
+        operationId: ISSUE,
+        targetEntityId: 'i',
+        posts: true,
+        access: 'read',
+        figures: { ...figures, ...(lines ? { lines } : {}) },
+      },
+      [{ operationId: ISSUE, label: 'Issue' }] as never,
+      { target: 'Invoice', state: String },
+    );
+  assert.match(
+    said({ tables: [], queryIds: [] }),
+    /Its lines are not shown here: the page of that record has no table of them/u,
+  );
+  assert.doesNotMatch(
+    said({
+      tables: [{ title: 'Lines', columns: ['Item'], rows: [['A']] }],
+      queryIds: [],
+    }),
+    /Its lines/u,
   );
 });
 

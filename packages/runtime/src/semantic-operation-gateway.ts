@@ -486,7 +486,7 @@ export interface SemanticOperationResultEnvelope {
     readonly outboxId: string;
   } | null;
   readonly unsupportedReason: string | null;
-  /** GREEN-TAG-1: the record this step opened, in the same transaction. */
+  /** GREEN-TAG-1: the record this step opened, in the same commit. */
   readonly opened?: { readonly entityId: string; readonly recordId: string };
 }
 
@@ -663,7 +663,7 @@ export interface LineFillPreview {
   };
 }
 export interface SemanticOperationExecutor {
-  /** GREEN-TAG-1: runs a step and the record it opens in one transaction. */
+  /** GREEN-TAG-1: runs a step and the record it opens in one commit. */
   readonly openedRecords?: OpenedRecordHost | undefined;
   previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
   /** LINKED-STEP S1: read-only; reads A, its link and B's live booking. */
@@ -770,7 +770,7 @@ export interface SemanticOperationExecutor {
   }): Promise<number | null>;
   /**
    * STEPS-1 (c): runs one step of `runTogether`'s work under a request of its
-   * own, in the same transaction and without a savepoint.
+   * own, in the same commit and without a savepoint.
    */
   withStepRequest?<T>(
     view: IssuedRequestRuntimeView,
@@ -1854,6 +1854,21 @@ export class NoSuchRegisteredCapabilityError extends Error {
   }
 }
 
+/** STEPS-2: whether an action of these records posts by its list. Told from
+ * the design alone, so a page of any other record asks nothing. */
+export function recordsPostByStep(
+  view: IssuedRequestRuntimeView,
+  entityId: string,
+): boolean {
+  assertRequestRuntimeView(view);
+  return readPinnedOperationCatalog(view).some(
+    ({ effect }) =>
+      effect.kind === 'transitionStateEffect' &&
+      effect.entity.targetId === entityId &&
+      postsWhatItMakes(effect.linkedSteps),
+  );
+}
+
 /** Sole application mutation ingress for the request-pinned semantic contract. */
 export class SemanticOperationGateway {
   readonly #capabilityExecutors: ReadonlyMap<
@@ -2306,14 +2321,8 @@ export class SemanticOperationGateway {
     entityId: string,
     recordId: string,
   ): Promise<readonly StepPosting[]> {
-    assertRequestRuntimeView(view);
-    const posts = readPinnedOperationCatalog(view).some(
-      ({ effect }) =>
-        effect.kind === 'transitionStateEffect' &&
-        effect.entity.targetId === entityId &&
-        postsWhatItMakes(effect.linkedSteps),
-    );
-    if (!posts || !this.executor?.readStepPostings) return [];
+    if (!recordsPostByStep(view, entityId) || !this.executor?.readStepPostings)
+      return [];
     return this.executor.readStepPostings({
       view,
       context: trustedContextForRequestRuntimeView(view),
@@ -3056,9 +3065,7 @@ export class SemanticOperationGateway {
     invocation: TrustedSemanticOperationInvocation,
   ): Promise<SemanticOperationResultEnvelope> {
     assertRequestRuntimeView(view);
-    const definition = readPinnedOperationCatalog(view).find(
-      (op) => op.operationId === attemptedOperationId(requestInput),
-    );
+    const definition = this.#pressed(view, requestInput);
     if (definition?.opens && definition.lifecycle === 'active')
       return this.#invokeOpening(
         view,
@@ -3068,16 +3075,17 @@ export class SemanticOperationGateway {
         definition.opens,
       );
     // STEPS-1 (c): a list with an engine action is one commit around the
-    // ordinary door of each. The compiler refuses one that also opens a record.
-    const listed = this.#actionListOf(view, requestInput);
-    return listed
-      ? this.#invokeActionList(view, listed, requestInput, invocation)
+    // ordinary door of each. No release has one that also opens a record.
+    return definition &&
+      declaresLinkedStep(definition) &&
+      actionSteps(definition.effect.linkedSteps).length
+      ? this.#invokeActionList(view, definition, requestInput, invocation)
       : this.#invokeOne(view, requestInput, invocation);
   }
 
   /**
    * GREEN-TAG-1: the step and the record it opens, all or nothing. A refused
-   * attempt is written after the transaction rolled back, so it is kept.
+   * attempt is written after the whole rolled back, so it is kept.
    */
   async #invokeOpening(
     view: IssuedRequestRuntimeView,
@@ -3353,7 +3361,7 @@ export class SemanticOperationGateway {
     view: IssuedRequestRuntimeView,
     requestInput: unknown,
     invocation: TrustedSemanticOperationInvocation,
-    /** A part of a host transaction: its refusal rolls back with the rest, so
+    /** A part of a host's one commit: its refusal rolls back with the rest, so
      * the host writes it afterwards. */
     part = false,
   ): Promise<SemanticOperationResultEnvelope> {
@@ -3367,24 +3375,18 @@ export class SemanticOperationGateway {
     return readBackWithoutItemCosts(this.currentPolicy, view, result);
   }
 
-  /** The pinned move this request presses, when its list has an action. */
-  #actionListOf(view: IssuedRequestRuntimeView, requestInput: unknown) {
+  /** The pinned operation this request presses, read once for its opened
+   * record and its list. */
+  #pressed(view: IssuedRequestRuntimeView, requestInput: unknown) {
     let catalog: readonly RegisteredOperationDefinition[];
     try {
       catalog = readPinnedOperationCatalog(view);
     } catch {
       // A malformed catalog is refused by the ordinary door, after its policy.
-      return null;
+      return undefined;
     }
-    const definition = catalog.find(
-      (op) =>
-        isRecord(requestInput) && op.operationId === requestInput.operationId,
-    );
-    return definition &&
-      declaresLinkedStep(definition) &&
-      actionSteps(definition.effect.linkedSteps).length
-      ? definition
-      : null;
+    const pressed = attemptedOperationId(requestInput);
+    return catalog.find((op) => op.operationId === pressed);
   }
 
   /**
