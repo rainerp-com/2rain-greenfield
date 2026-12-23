@@ -55,6 +55,8 @@ import { recordCatalogParse } from './catalog-parse-count.js';
 import {
   PROGRESS_REMAINING_CAPABILITY,
   TIME_ENTRIES_READ_CAPABILITY,
+  derivedStateFieldId,
+  workPlanFields,
   WORK_LOG_READ_CAPABILITY,
   QueryReadModelSchema,
   type QueryReadModel,
@@ -1969,8 +1971,30 @@ export class SemanticQueryGateway {
         return readDispatchPage(this, view, timeline, timelineAsk);
       }
       const intervalSource = timeline.body.sources[0];
-      if (!intervalSource || intervalSource.kind !== 'relatedInterval')
+      if (
+        !intervalSource ||
+        (intervalSource.kind !== 'relatedInterval' &&
+          intervalSource.kind !== 'plannedWork')
+      )
         throw new Error('Timeline interval binding unavailable.');
+      if (
+        intervalSource.kind === 'plannedWork'
+          ? Object.keys(timelineAsk.filters).length ||
+            timelineAsk.cursor !== undefined ||
+            timelineAsk.resource !== undefined
+          : timelineAsk.withoutQuoted !== undefined
+      )
+        throw new MalformedSemanticQueryRequestError(
+          'Timeline selection unavailable.',
+        );
+      // SHOP-PLAN-1: every date, number and stage a plan reads of the work.
+      const planFields =
+        intervalSource.kind === 'plannedWork'
+          ? [
+              ...workPlanFields(intervalSource).map((f) => f.fieldId),
+              derivedStateFieldId(intervalSource.stages.machineId),
+            ]
+          : [];
       for (const [queryId, fieldIds, relationIds] of [
         [
           intervalSource.resourceListQueryId,
@@ -1987,17 +2011,23 @@ export class SemanticQueryGateway {
           [
             timeline.body.title.fieldId,
             ...timeline.body.facts.map((f) => f.fieldId),
+            ...planFields,
           ],
           [],
         ],
         [
           timeline.body.listQuery.queryId,
-          [
-            intervalSource.interval.start.fieldId,
-            intervalSource.interval.end.fieldId,
-            ...Object.keys(timelineAsk.filters),
-          ],
-          [intervalSource.relationId],
+          intervalSource.kind === 'plannedWork'
+            ? [timeline.body.title.fieldId]
+            : [
+                intervalSource.interval.start.fieldId,
+                intervalSource.interval.end.fieldId,
+                ...Object.keys(timelineAsk.filters),
+              ],
+          intervalSource.kind === 'plannedWork' &&
+          intervalSource.afterRelationId
+            ? [intervalSource.relationId, intervalSource.afterRelationId]
+            : [intervalSource.relationId],
         ],
       ] as const) {
         const dep = await this.#dependentAsRead(view, queryId, fieldIds);

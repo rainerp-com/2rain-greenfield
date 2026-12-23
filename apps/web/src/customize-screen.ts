@@ -346,6 +346,7 @@ interface CustomizationTargets {
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
+  readonly workPlans?: ServiceTargets['workPlans'];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
   readonly documentTargets?: readonly {
@@ -498,6 +499,7 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import { displayInstant } from './date-time-field.js';
+import { workPlanForm, workPlanSubmission } from './work-plan-form.js';
 import { escapeHtml } from './html.js';
 import { formulaFields, NEW_VALUE } from './customize-formula.js';
 import {
@@ -765,6 +767,28 @@ export async function renderCustomizeScreen(
         return page(
           previous ? 'Edit timeline' : 'Add Timeline view',
           timelineEditor(target, previous) + backLink(),
+        );
+      }
+      const workPlan =
+        url.searchParams.get('workPlan') ??
+        (url.searchParams.get('viewType') === 'workPlan'
+          ? url.searchParams.get('viewList')
+          : null);
+      if (workPlan) {
+        const offer = (await loadTargets()).workPlans?.find(
+          (o) => o.frame.listSurfaceId === workPlan,
+        );
+        if (!offer)
+          return failure(
+            'Choose a record type with stages, a number field for its hours and a link to a machine or person.',
+          );
+        const heading =
+          offer.plan && offer.plan.lifecycle !== 'retired'
+            ? 'Edit work plan'
+            : 'Add Work plan';
+        return page(
+          heading,
+          pageHeading(heading) + workPlanForm(offer) + backLink(),
         );
       }
       const board =
@@ -2059,6 +2083,18 @@ export async function renderCustomizeScreen(
             timelinePreview(target, revision),
           );
         }
+        if (submission.kind === 'addWorkPlan')
+          // The draft's own sentences say every choice (workPlanSentences).
+          return drafted(
+            await service.draft(
+              workPlanSubmission(
+                (await loadTargets()).workPlans ?? [],
+                submission,
+              ),
+              'visualBuilder',
+            ),
+            '',
+          );
         if (submission.kind === 'addCalendarViewRevision') {
           const targets = (await loadTargets()).calendars ?? [];
           const revision = calendarSubmission(targets, submission);
@@ -4486,15 +4522,16 @@ function bindingFromForm(
 function collectionViewPicker(targets: CustomizationTargets) {
   const boards = targets.boards ?? [],
     calendars = targets.calendars ?? [],
-    timelines = (targets.timelines ?? []).filter((t) => t.links.length);
-  const lists = new Map(
-    [...boards, ...calendars, ...timelines].map((t) => [
-      t.frame.listSurfaceId,
-      t.listLabel,
-    ]),
-  );
+    timelines = (targets.timelines ?? []).filter((t) => t.links.length),
+    plans = targets.workPlans ?? [];
+  const lists = new Map([
+    ...plans.map((t) => [t.frame.listSurfaceId, t.listLabel] as const),
+    ...[...boards, ...calendars, ...timelines].map(
+      (t) => [t.frame.listSurfaceId, t.listLabel] as const,
+    ),
+  ]);
   if (!lists.size) return '';
-  return `<form method="get"><fieldset class="panel"><legend>Add view</legend><input type="hidden" name="customize" value=""><label>Record type <select name="viewList">${[...lists].map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('')}</select></label> ${boards.length ? '<button class="primary-action" name="viewType" value="board">Add Board view</button>' : ''} ${calendars.length ? '<button class="primary-action" name="viewType" value="calendar">Add Calendar view</button>' : ''} ${timelines.length ? '<button class="primary-action" name="viewType" value="timeline">Add Timeline view</button>' : ''}</fieldset></form>`;
+  return `<form method="get"><fieldset class="panel"><legend>Add view</legend><input type="hidden" name="customize" value=""><label>Record type <select name="viewList">${[...lists].map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('')}</select></label> ${boards.length ? '<button class="primary-action" name="viewType" value="board">Add Board view</button>' : ''} ${calendars.length ? '<button class="primary-action" name="viewType" value="calendar">Add Calendar view</button>' : ''} ${timelines.length ? '<button class="primary-action" name="viewType" value="timeline">Add Timeline view</button>' : ''}${plans.length ? ' <button class="primary-action" name="viewType" value="workPlan">Work plan</button>' : ''}</fieldset></form>`;
 }
 /** TIMELINE-VIEW-S1 §3.1: the timeline form, script-free like the Calendar's. */
 function timelineEditor(

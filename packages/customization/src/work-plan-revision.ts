@@ -133,6 +133,7 @@ export interface WorkPlanOffer {
   >;
   readonly entityId: string;
   readonly label: string;
+  readonly listLabel: string;
   readonly machineId: string;
   readonly stages: readonly Choice[];
   /** Number fields that can say how many hours. */
@@ -245,6 +246,7 @@ export function workPlanOffers(
         frame,
         entityId,
         label: labelOf(source, entityId),
+        listLabel: offer.listLabel,
         machineId,
         stages: ((machine.states ?? []) as Row[])
           .filter(active)

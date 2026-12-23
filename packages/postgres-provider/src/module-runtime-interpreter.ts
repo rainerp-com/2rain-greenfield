@@ -1,4 +1,21 @@
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
+import {
+  TIME_ENTRIES_READ_CAPABILITY,
+  WORK_PLAN_MAXIMUM,
+  derivedStateFieldId,
+  resourcePlanOf,
+  workDayAfter,
+  workPlansOf,
+  type WorkPhase,
+  type WorkPlanPage,
+} from '@north-star/canonical-model';
+import {
+  assembleWorkPlan,
+  planToday,
+  tooMuchWork,
+  type TimeOffRow,
+  type WorkRow,
+} from './work-plan-read.js';
 import { standingAuthorityOf } from '@north-star/runtime';
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
@@ -1485,6 +1502,16 @@ export class PostgresModuleRuntimeInterpreter
                     )
                   ).rows[0];
             if (!cal) throw new Error('calendar.undeclared');
+            if (timeline.body.sources[0]?.kind === 'plannedWork')
+              return readWorkPlan(
+                client,
+                storage,
+                req,
+                snapshot,
+                ask,
+                timeline,
+                cal,
+              );
             return withModuleRuntimeRole(client, () =>
               readRelatedTimeline(
                 client,
@@ -13046,6 +13073,345 @@ async function listRecords(
     values,
   );
   return rows.rows.map((row) => rawRecord(entity, row));
+}
+
+/** The resources without work a plan's page lists, at most. */
+const IDLE_RESOURCES = 200;
+/** Days off read for one plan, at most; more is refused, never cut. */
+const TIME_OFF_ROWS = 20_000;
+
+/**
+ * SHOP-PLAN-1: the open work of every type planned on this resource type,
+ * placed day by day. Two steps in one snapshot: the module role reads the
+ * work, the resources and their days off; the runtime login asks the clock
+ * for the hours done, under the reader's own Time permission.
+ *
+ * Every open record on a resource takes its hours, also one of another
+ * company, outside the List's filter or of another type: `visible` marks the
+ * reader's own, and only those leave this read by name (assembleWorkPlan).
+ */
+async function readWorkPlan(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  req: SemanticQueryExecutionRequest,
+  snapshot: ReadSnapshotHandle | null,
+  ask: TimelinePageInput,
+  timeline: SurfaceTimeline,
+  cal: { zone: string; boundary: string; id: string; version: number },
+): Promise<SemanticQueryResultEnvelope> {
+  const source = timeline.body.sources[0];
+  if (source?.kind !== 'plannedWork' || req.list || req.companyListScope)
+    throw new Error('Invalid work plan view.');
+  const manifest = req.view.projections.surface.payload as {
+    surfaces?: readonly unknown[];
+  };
+  const catalog = req.view.projections.operation.payload as {
+    operations?: readonly unknown[];
+  };
+  const capacity = resourcePlanOf(catalog.operations, source.resourceEntityId);
+  if (!capacity?.calendar) throw new Error('Work plan hours unavailable.');
+  const plans = workPlansOf(manifest.surfaces).filter(
+    (p) => p.source.resourceEntityId === source.resourceEntityId,
+  );
+  const now = Date.now();
+  const quotedLeftOut = ask.withoutQuoted === true;
+  const resource = requiredEntity(storage, source.resourceEntityId);
+  const columnOf = (entity: StorageEntity, fieldId: string) => {
+    const column = entity.columns.find((c) => c.canonicalFieldId === fieldId);
+    if (!column) throw new Error('Work plan field unavailable: ' + fieldId);
+    return quoted(column.physicalName);
+  };
+  const text = (entity: StorageEntity, fieldId: string | undefined) =>
+    fieldId ? columnOf(entity, fieldId) + '::text' : 'NULL::text';
+  const linkOf = (entity: StorageEntity, relationId: string | undefined) =>
+    relationId
+      ? quoted(relationTargetPlans(storage, entity, [relationId])[0]!.column) +
+        '::text'
+      : 'NULL::text';
+
+  const read = await withModuleRuntimeRole(client, async () => {
+    const own = requiredEntity(storage, timeline.body.entityId);
+    const scope = await verifyLegalEntityReadScope(
+      client,
+      snapshot,
+      storage,
+      req.legalEntityReadScope,
+      [own, resource],
+    );
+    const work: (Omit<WorkRow, 'clocked'> & {
+      readonly entityId: string;
+      readonly storedId: string;
+      readonly company: string | null;
+    })[] = [];
+    const finished = new Set<string>();
+    for (const { body, source: plan } of plans) {
+      const entity = requiredEntity(storage, body.entityId);
+      const mine = body.entityId === timeline.body.entityId;
+      // Two types may hold one record ID: another type's work is told apart.
+      const key = (id: string) => (mine ? id : body.entityId + ' ' + id);
+      const phases = new Map<string, WorkPhase>([
+        ...(quotedLeftOut
+          ? []
+          : plan.stages.quoted.map((s) => [s, 'quoted'] as const)),
+        ...plan.stages.agreed.map((s) => [s, 'agreed'] as const),
+        ...plan.stages.started.map((s) => [s, 'started'] as const),
+      ]);
+      const state = columnOf(entity, derivedStateFieldId(plan.stages.machineId));
+      const pk = quoted(entity.recordIdentity.column);
+      const values: unknown[] = [];
+      const visible: string[] = mine ? ['true'] : ['false'];
+      if (mine) {
+        appendLegalEntityReadScopePredicate(entity, scope, values, visible);
+        appendQueryFilterPredicates(
+          entity,
+          req.filterPlans,
+          values,
+          visible,
+          undefined,
+          req.parameterValues,
+        );
+      }
+      const company = legalEntityReadScopeRequirement(entity);
+      const found = await client.query<{
+        id: string;
+        state: string;
+        resource: string | null;
+        after: string | null;
+        needed: string | null;
+        earliest: string | null;
+        fixed: string | null;
+        due: string | null;
+        priority: string | null;
+        since: string | null;
+        label: string | null;
+        company: string | null;
+        visible: boolean | null;
+      }>(
+        `SELECT ${pk}::text AS id, ${state}::text AS state,
+                ${linkOf(entity, plan.relationId)} AS resource,
+                ${linkOf(entity, plan.afterRelationId)} AS after,
+                ${text(entity, plan.neededFieldId)} AS needed,
+                ${text(entity, plan.earliestFieldId)} AS earliest,
+                ${text(entity, plan.fixedFieldId)} AS fixed,
+                ${text(entity, plan.dueFieldId)} AS due,
+                ${text(entity, plan.priorityFieldId)} AS priority,
+                ${text(entity, plan.sinceFieldId)} AS since,
+                ${text(entity, body.title.fieldId)} AS label,
+                ${company ? quoted(company.column) + '::text' : 'NULL::text'} AS company,
+                (${visible.join(' AND ')}) AS visible
+           FROM north_star_module.${quoted(entity.physicalTableName)}
+          WHERE ${archivePredicate(entity, false).join(' AND ')}
+            AND ${state}::text = ANY(${parameter(values, [...phases.keys()])}::text[])
+          ORDER BY ${pk} LIMIT ${parameter(values, WORK_PLAN_MAXIMUM + 1 - work.length)}`,
+        values,
+      );
+      for (const r of found.rows)
+        work.push({
+          recordId: key(r.id),
+          storedId: r.id,
+          entityId: entity.entityId,
+          company: r.company,
+          phase: phases.get(r.state)!,
+          resourceId: r.resource,
+          needed: r.needed,
+          afterId: r.after === null ? null : key(r.after),
+          earliest: r.earliest,
+          fixed: r.fixed,
+          due: r.due,
+          priority: r.priority === null ? null : Number(r.priority),
+          since: r.since,
+          label: r.label ?? r.id,
+          visible: r.visible === true,
+        });
+      if (work.length > WORK_PLAN_MAXIMUM) return null;
+      // Awaited work that is not open: done lets the waiting work go on.
+      const open = new Set(found.rows.map((r) => r.id));
+      const awaited = [
+        ...new Set(
+          found.rows.flatMap((r) =>
+            r.after !== null && !open.has(r.after) ? [r.after] : [],
+          ),
+        ),
+      ];
+      if (awaited.length)
+        for (const r of (
+          await client.query<{ id: string }>(
+            `SELECT ${pk}::text AS id
+               FROM north_star_module.${quoted(entity.physicalTableName)}
+              WHERE ${pk} = ANY($1::uuid[]) AND ${state}::text = ANY($2::text[])`,
+            [awaited, plan.stages.done],
+          )
+        ).rows)
+          finished.add(key(r.id));
+    }
+    const params: unknown[] = [];
+    const seen = ['true'];
+    appendLegalEntityReadScopePredicate(resource, scope, params, seen);
+    const rpk = quoted(resource.recordIdentity.column);
+    const used = [
+      ...new Set(work.flatMap((w) => (w.resourceId ? [w.resourceId] : []))),
+    ];
+    const columns = `${rpk}::text AS id,
+      ${text(resource, source.resourceTitle.fieldId)} AS label,
+      ${text(resource, capacity.capacityFieldId)} AS at_once,
+      ${text(resource, source.resourceHoursFieldId)} AS hours,
+      (${seen.join(' AND ')}) AS visible`;
+    const from = `FROM north_star_module.${quoted(resource.physicalTableName)}
+      WHERE ${archivePredicate(resource, false).join(' AND ')}`;
+    const list = parameter(params, used);
+    const resources = (
+      await client.query<{
+        id: string;
+        label: string | null;
+        at_once: string | null;
+        hours: string | null;
+        visible: boolean | null;
+        idle: boolean;
+      }>(
+        `(SELECT ${columns}, false AS idle ${from} AND ${rpk} = ANY(${list}::uuid[]))
+         UNION ALL
+         (SELECT ${columns}, true AS idle ${from} AND ${rpk} <> ALL(${list}::uuid[])
+             AND ${seen.join(' AND ')}
+           ORDER BY ${rpk} LIMIT ${String(IDLE_RESOURCES + 1)})`,
+        params,
+      )
+    ).rows;
+    const idle = resources.filter((r) => r.idle);
+    const cut = idle.length > IDLE_RESOURCES ? idle.at(-1) : undefined;
+    const kept = resources.filter((r) => r !== cut);
+    let timeOff: TimeOffRow[] = [];
+    if (capacity.timeOff && kept.length) {
+      const spec = capacity.timeOff;
+      const entity = requiredEntity(storage, spec.entityId);
+      const link = quoted(
+        relationTargetPlans(storage, entity, [spec.relationId])[0]!.column,
+      );
+      const [a, b] = [spec.fromFieldId, spec.toFieldId].map((f) =>
+        columnOf(entity, f),
+      );
+      const rows = (
+        await client.query<{ id: string; from: string; to: string | null }>(
+          `SELECT ${link}::text AS id, ${a!}::text AS from, ${b!}::text AS to
+             FROM north_star_module.${quoted(entity.physicalTableName)}
+            WHERE ${archivePredicate(entity, false).join(' AND ')}
+              AND ${link} = ANY($1::uuid[]) AND ${a!} IS NOT NULL
+              AND greatest(${a!}::date, ${b!}::date) >= $2::date
+            LIMIT ${String(TIME_OFF_ROWS + 1)}`,
+          [kept.map((r) => r.id), planToday(cal.zone, now)],
+        )
+      ).rows;
+      if (rows.length > TIME_OFF_ROWS) return null;
+      timeOff = rows.map((r) => ({ resourceId: r.id, from: r.from, to: r.to }));
+    }
+    return {
+      work,
+      finished,
+      timeOff,
+      moreRows: cut !== undefined,
+      resources: kept.map((r) => ({
+        recordId: r.id,
+        label: r.label ?? r.id,
+        visible: r.visible === true,
+        atOnce: r.at_once,
+        hours: r.hours,
+      })),
+    };
+  });
+
+  const answer = (plan: WorkPlanPage): SemanticQueryResultEnvelope => {
+    const days = Math.max(1, plan.days.length);
+    const date = plan.days[0] ?? plan.today;
+    const at = (day: string) =>
+      new Date(
+        calendarWindow('day', day, cal.zone, '00:00:00', now).startInstant,
+      ).toISOString();
+    return {
+      ...queryResult(req.definition.queryId, 'exact', [], null),
+      timelinePage: {
+        rows: [],
+        cursor: null,
+        restart: false,
+        partial: false,
+        continuation: false,
+        zone: cal.zone,
+        boundary: '00:00:00',
+        date,
+        start: at(date),
+        end: at(workDayAfter(date, days)),
+        previous: workDayAfter(date, -days),
+        nextDate: workDayAfter(date, days),
+        calendarId: cal.id,
+        calendarVersion: cal.version,
+        readInstant: new Date(now).toISOString(),
+        plan,
+      },
+    };
+  };
+  if (!read) return answer(tooMuchWork(cal.zone, now, quotedLeftOut));
+
+  // The hours done, one call per type, each record in its own company. A
+  // record whose time the reader may not see is not answered for.
+  const clocked = new Map<string, number>();
+  const timed = new Set<string>();
+  const queries = req.view.projections.query.payload as {
+    queries?: readonly Record<string, unknown>[];
+  };
+  for (const { body } of plans) {
+    const time = queries.queries?.find(
+      (q) =>
+        q.lifecycle === 'active' &&
+        q.queryType === 'get' &&
+        q.sourceEntityId === body.entityId &&
+        (q.readModel as { capability?: { targetId?: string } } | undefined)
+          ?.capability?.targetId === TIME_ENTRIES_READ_CAPABILITY,
+    );
+    if (!time) continue;
+    timed.add(body.entityId);
+    const asked = read.work.filter(
+      (w) => w.entityId === body.entityId && w.company !== null,
+    );
+    if (!asked.length) continue;
+    const { rows } = await unmemoised(client).query<{
+      record: string;
+      seconds: string;
+    }>(
+      `SELECT record::text, seconds::text
+         FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[])`,
+      [
+        req.view.release.releaseId,
+        time.permissionId,
+        body.entityId,
+        asked.map((w) => w.storedId),
+        asked.map((w) => w.company),
+        asked.map(() => true),
+      ],
+    );
+    for (const row of rows)
+      clocked.set(
+        body.entityId + ' ' + row.record,
+        Math.floor(Number(row.seconds)),
+      );
+  }
+  return answer(
+    assembleWorkPlan({
+      zone: cal.zone,
+      now,
+      from: ask.date,
+      shown: ask.days ?? 14,
+      calendar: capacity.calendar,
+      work: read.work.map((w) => ({
+        ...w,
+        clocked:
+          clocked.get(w.entityId + ' ' + w.storedId) ??
+          (timed.has(w.entityId) ? null : 0),
+      })),
+      finished: read.finished,
+      resources: read.resources,
+      timeOff: read.timeOff,
+      quotedLeftOut,
+      moreRows: read.moreRows,
+    }),
+  );
 }
 
 async function readRelatedTimeline(

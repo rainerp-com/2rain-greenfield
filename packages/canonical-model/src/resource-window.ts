@@ -109,6 +109,8 @@ export const TimelinePageInput = z.strictObject({
   filters: z
     .record(z.string(), z.string().max(240))
     .refine((f) => Object.keys(f).length <= 8),
+  /** SHOP-PLAN-1: plan as if quoted work did not exist. */
+  withoutQuoted: z.literal(true).optional(),
 });
 export type TimelinePageInput = z.infer<typeof TimelinePageInput>;
 export const deskCursor = z.strictObject({
