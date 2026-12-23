@@ -2271,18 +2271,18 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.records[0]!;
-          const [margin, dueBooked, raisedFrom] = await Promise.all([
+          const [margin, raisedFrom] = await Promise.all([
             besideMargin(gateways, view, compositionScope, page),
-            dueBeforeBookingsEnd(
-              gateways,
-              view,
-              compositionScope,
-              data.composition?.bookings,
-            ),
             gateways
               .raisedFrom?.(view, compositionScope, page)
               .catch(() => undefined),
           ]);
+          const dueBooked = await dueBeforeBookingsEnd(
+            gateways,
+            view,
+            compositionScope,
+            data.composition?.bookings,
+          );
           data = {
             ...data,
             ...margin,
@@ -11208,28 +11208,25 @@ async function dueBeforeBookingsEnd(
     !dueAgainOf(view.projections.surface.payload).rules.length
   )
     return [];
-  const found = await Promise.all(
-    [...bookings.slots.values()].slice(0, 12).map(async (booking) => {
-      const until = bookingEndDay(booking.agreed.end, bookings.zone);
-      if (!booking.resourceId || !until) return [];
-      const answer = await dueAgain.read(view as never, {
-        company,
-        subjects: [booking.resourceId],
+  const found = [];
+  // One at a time: each read takes a database connection of its own.
+  for (const booking of bookings.slots.values()) {
+    const until = bookingEndDay(booking.agreed.end, bookings.zone);
+    if (!booking.resourceId || !until) continue;
+    const answer = await dueAgain.read(view as never, {
+      company,
+      subjects: [booking.resourceId],
+      until,
+      show: ['overdue', 'soon', 'later'],
+    });
+    if (answer.kind === 'due' && answer.rows.length)
+      found.push({
         until,
-        show: ['overdue', 'soon', 'later'],
+        unit: bookings.titles.get(booking.bookingId) ?? null,
+        answer,
       });
-      return answer.kind === 'due' && answer.rows.length
-        ? [
-            {
-              until,
-              unit: bookings.titles.get(booking.bookingId) ?? null,
-              answer,
-            },
-          ]
-        : [];
-    }),
-  );
-  return found.flat();
+  }
+  return found;
 }
 
 /** SERVICE-DUE-1: everything that is due again in one company. */
