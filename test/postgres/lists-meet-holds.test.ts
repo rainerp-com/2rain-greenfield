@@ -497,7 +497,11 @@ test('a list of steps and the record the same action opens are one confirmation:
     await w.state(PAPER, paper),
     await services(w, 'Rent F'),
   ];
-  await assert.rejects(press(), (error: Error) => error.message.includes(RULE));
+  await assert.rejects(
+    press(),
+    (error: { details?: { message?: string } }) =>
+      error.details?.message === RULE,
+  );
   assert.deepEqual(await stands(), ['on_hire', 'out', 'open', 0]);
   await edit(w, unit, { counted: 'yes' });
   const done = await press();
