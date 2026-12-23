@@ -214,6 +214,7 @@ test('the approver reads what a step opens, and that taking it off leaves record
     /When a person confirms Not usable on a Unit checks, the same confirmation also opens one Jobs record linked to it\./u,
   );
   assert.match(said, /whose Stage is Fail\./u);
+  assert.match(said, /reads them there, also without a right to read where/u);
   assert.match(said, /is refused and nothing changes\./u);
   const removals = targetsOf(full.authored).openedRecordRemovals!;
   assert.equal(removals.length, 3);

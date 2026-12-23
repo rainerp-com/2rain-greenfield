@@ -131,6 +131,7 @@ export const reachabilityProducers = [
     'test/unit/customize-open.test.ts',
     'test/unit/booking-edges.test.ts',
     'test/unit/returned-unit.test.ts',
+    'test/unit/opened-stages.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',

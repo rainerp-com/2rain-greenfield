@@ -60,8 +60,8 @@
       "name": "gt-refused-part-left-out",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "claim": "All or nothing: were the refusal of the opened record passed over, the unit would come back bookable with no check and nobody told.",
-      "original": "            throw partRefusal(step, plan.label, kind, error) ?? error;",
-      "replacement": "            if (!partRefusal(step, plan.label, kind, error)) throw error;",
+      "original": "            throw partRefusal(step, plan.label, kind, error, move) ?? error;",
+      "replacement": "            if (!partRefusal(step, plan.label, kind, error, move)) throw error;",
       "test": {
         "files": ["test/postgres/returned-unit-rules.test.ts"],
         "namePattern": "a return whose check cannot be opened is refused in words and changes nothing"
@@ -125,6 +125,60 @@
           "file": "test/postgres/returned-unit-repair.test.ts",
           "name": "a unit that is not usable is repaired, and the repair lets it go when its own work is settled",
           "expected": "Someone is still clocked in"
+        }
+      ]
+    },
+    {
+      "name": "gt-settled-then-edited",
+      "file": "packages/compiler/src/compiler.ts",
+      "claim": "No release lets a record be edited after its approval: were the compiler not to ask, a quote approved at 100 could be raised to 1,000 with the approval still standing.",
+      "original": "  const openedStages = openedStagesProblem(packageRevision);\n",
+      "replacement": "  const openedStages = null as ReturnType<typeof openedStagesProblem>;\n",
+      "test": {
+        "files": ["test/unit/opened-stages.test.ts"],
+        "namePattern": "the compiler refuses a release with both, however it was composed"
+      },
+      "kills": [
+        {
+          "file": "test/unit/opened-stages.test.ts",
+          "name": "the compiler refuses a release with both, however it was composed",
+          "expected": "a release in which an approved quote can be edited was accepted"
+        }
+      ]
+    },
+    {
+      "name": "gt-settled-after-opening",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "An approval added after the stages were opened is refused while the owner drafts it, as the other order is.",
+      "original": "    const settled = openedStagesProblem(authored);\n",
+      "replacement": "    const settled = null as ReturnType<typeof openedStagesProblem>;\n",
+      "test": {
+        "files": ["test/unit/opened-stages.test.ts"],
+        "namePattern": "a move that needs an approval and further stages for editing refuse each other in both orders"
+      },
+      "kills": [
+        {
+          "file": "test/unit/opened-stages.test.ts",
+          "name": "a move that needs an approval and further stages for editing refuse each other in both orders",
+          "expected": "the stage came first"
+        }
+      ]
+    },
+    {
+      "name": "gt-assistant-opens-unread",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "The assistant opens no second record that the person's yes did not name: without this check a confirmed step would also open one nobody had read about.",
+      "original": "      if (invocation.channel === 'AGENT' && !named)\n",
+      "replacement": "      if (invocation.channel === 'AGENT' && !named && !this.executor)\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-assistant.test.ts"],
+        "namePattern": "a record opened by an ordinary first move is named in the plan too"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-assistant.test.ts",
+          "name": "a record opened by an ordinary first move is named in the plan too",
+          "expected": "the assistant opened a record nobody had read about"
         }
       ]
     }

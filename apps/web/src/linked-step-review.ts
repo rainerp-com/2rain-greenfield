@@ -5,6 +5,7 @@ import type {
   LinkedStepRunLine,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { openedRecordSentence } from '../../../packages/runtime/src/opened-record-run.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { stillHeldBy } from '../../../packages/canonical-model/src/linked-step.js';
 
@@ -117,12 +118,11 @@ export function opensSentence(
   operationIds: readonly string[],
   label: (entityId: string) => string,
 ): string | null {
-  const opens = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  ).find((op) => op.opens && operationIds.includes(op.operationId))?.opens;
-  return opens
-    ? `The same confirmation also opens one ${label(opens.entityId)} record${opens.lines ? ', with its lines' : ''}. If it cannot be opened, nothing is recorded.`
-    : null;
+  return openedRecordSentence(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    operationIds,
+    label,
+  );
 }
 
 /**

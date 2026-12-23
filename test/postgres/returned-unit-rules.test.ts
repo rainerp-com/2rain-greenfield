@@ -87,7 +87,7 @@ test('a return whose check cannot be opened is refused in words and changes noth
   const { TYPES, CHECK } = w;
   for (const [permission, part] of [
     [`${CHECK}_create`, 'add one'],
-    [`${CHECK}_action_start_check`, 'make its first move'],
+    [`${CHECK}_action_start_check`, 'make its first move, “Start check”'],
   ] as const) {
     const refused = await w.without(permission, () =>
       refusal(w.press(rental, 'return', booking)),

@@ -5,6 +5,7 @@
 import { rulesWaitingFor } from '../signed-terms.js';
 import { settleSignedTerms } from './document.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
+import { openedStagesProblem } from '../../../canonical-model/src/opened-stages.js';
 import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
 import { receiveLifecycleStock } from './lifecycle-receive.js';
 import { redeclareLineStock } from './line-stock-edit.js';
@@ -77,9 +78,8 @@ export function extendLifecycle(
  * GREEN-TAG-1: opens more stages of a record for editing: the edit's own
  * precondition, which its lines' guards are read from, and the editor.
  *
- * Refused where a later edit would change something already settled: a record
- * whose moves or edits need an approval, that posts to the books or to stock
- * itself, is an open item, or that a customer signs or decides. A stage no
+ * Refused where a later edit would change something already settled
+ * (`openedStagesProblem`, asked of every later change too). A stage no
  * action leaves stays closed: finished work is not edited.
  */
 export function editableStages(
@@ -111,39 +111,6 @@ export function editableStages(
     return refused(
       'it can be edited in every stage, or has no lines, so there is no stage to open.',
     );
-  const own = new Set([
-    entityId,
-    ...list(authored, 'relations')
-      .filter(
-        (r) =>
-          r.ownership === 'parentScopedChild' &&
-          (r.targetEntity as Json).targetId === entityId,
-      )
-      .map((r) => String((r.sourceEntity as Json).targetId)),
-  ]);
-  const settled =
-    (machine.transitions as Json[]).some((t) => t.approval) ||
-    list(authored, 'operations').some((operation) => {
-      const effect = operation.effect as Json;
-      const target = String((effect.entity as Json | undefined)?.targetId);
-      const header = (
-        (operation.documentPosting as Json | undefined)?.header as
-          Json | undefined
-      )?.entity;
-      return (
-        (operation.changeApproval && own.has(target)) || header === entityId
-      );
-    }) ||
-    JSON.stringify([
-      authored.openItems ?? null,
-      authored.openItemPostings ?? null,
-      authored.postingRules ?? null,
-      authored.customerLinks ?? null,
-    ]).includes(`"${entityId}"`);
-  if (settled)
-    return refused(
-      'it needs an approval, posts to the books or to stock, or is signed or decided by a customer. An edit in a later stage would change what was settled.',
-    );
   const states = machine.states as Json[];
   const open = new Set(editor.editableStateIds as string[]);
   for (const label of labels) {
@@ -163,6 +130,13 @@ export function editableStages(
       );
     open.add(String(state.stateId));
   }
+  const settled = openedStagesProblem(authored, {
+    entityId,
+    stateIds: [...open].filter(
+      (id) => id !== (machine.initialState as Json).targetId,
+    ),
+  });
+  if (settled) return unsupported('editing in more stages', settled.rule);
   if (ask) return null;
   editor.editableStateIds = [...open];
   const stateFieldId = String(editor.stateFieldId);

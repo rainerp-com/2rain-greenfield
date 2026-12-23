@@ -221,6 +221,7 @@ const suiteDefinitions = [
       'test/unit/open-item-line-cost-object.test.ts',
       'test/unit/open-item-posting-customize.test.ts',
       'test/unit/openai-model.test.ts',
+      'test/unit/opened-stages.test.ts',
       'test/unit/pack-postgres-shards.test.ts',
       'test/unit/party-definition.test.ts',
       'test/unit/posted-freeze.test.ts',

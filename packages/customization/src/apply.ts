@@ -90,6 +90,7 @@ import {
 } from './apply/shared.js';
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
+import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { mutualWaitProblem } from '../../canonical-model/src/record-hold.js';
 import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
 import {
@@ -303,6 +304,16 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_GUARD_MOVE_INVALID' as const,
         message: waiting.rule,
+        patchIndex: patches.length - 1,
+      });
+    // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a
+    // customer's signature or decision added after its stages were opened.
+    const settled = openedStagesProblem(authored);
+    if (settled)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_OPENED_STAGES_CONFLICT' as const,
+        message: settled.rule,
         patchIndex: patches.length - 1,
       });
   }

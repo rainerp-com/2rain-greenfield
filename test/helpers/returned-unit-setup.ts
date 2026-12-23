@@ -209,6 +209,28 @@ const answered = (
   },
 });
 
+/** An outcome of a check that opens a job with what failed on it. */
+const openedJob = (action: string, moves: readonly string[]): Step =>
+  opening({
+    from: check,
+    action,
+    opens: job,
+    copies: {
+      Name: 'Name',
+      Customer: 'Customer',
+      Currency: 'Currency',
+      Location: 'Location',
+      'Fleet unit': 'Fleet unit',
+      'Rental order': 'Rental order',
+    },
+    lines: {
+      table: /^Answers/u,
+      copies: { Finding: 'Question' },
+      only: ['Stage', 'Fail'],
+    },
+    moves,
+  });
+
 export const RETURNED_UNIT_STEPS: readonly Step[] = [
   {
     name: 'Kinds of units and their questions',
@@ -382,32 +404,8 @@ export const RETURNED_UNIT_STEPS: readonly Step[] = [
     },
     moves: ['Start check', 'Start check of a noted unit'],
   }),
-  ...(
-    [
-      ['Not usable', ['Open with the unit in']],
-      ['Usable with a note', ['Open']],
-    ] as const
-  ).map(([action, moves]) =>
-    opening({
-      from: check,
-      action,
-      opens: job,
-      copies: {
-        Name: 'Name',
-        Customer: 'Customer',
-        Currency: 'Currency',
-        Location: 'Location',
-        'Fleet unit': 'Fleet unit',
-        'Rental order': 'Rental order',
-      },
-      lines: {
-        table: /^Answers/u,
-        copies: { Finding: 'Question' },
-        only: ['Stage', 'Fail'],
-      },
-      moves,
-    }),
-  ),
+  openedJob('Not usable', ['Open with the unit in']),
+  openedJob('Usable with a note', ['Open']),
 ];
 
 let composed: ThreeInOne | undefined;
@@ -421,4 +419,90 @@ export const composeUnstocked = (): ThreeInOne =>
       (step) => step.name !== 'Hand over and Return move the unit in stock',
     ),
   );
+/**
+ * The unstocked company of an owner who went on: a unit waits for its repair
+ * in a second stage that cannot be booked, and a check can also be handed to
+ * the workshop, whose job is opened by an ordinary first move.
+ */
+export const composeSecondStop = (): ThreeInOne =>
+  composeCompany([
+    ...[...STEPS, ...RETURNED_UNIT_STEPS].filter(
+      (step) =>
+        ![
+          'Hand over and Return move the unit in stock',
+          `Not usable opens ${job}`,
+        ].includes(step.name),
+    ),
+    {
+      name: 'A second stage that cannot be booked, and the workshop',
+      draft: () =>
+        set([
+          {
+            kind: 'extendLifecycle',
+            entity: entity(unit),
+            states: [{ label: 'Awaiting repair', role: 'blocked' }],
+            transitions: [
+              {
+                label: 'Queue for repair',
+                from: 'In repair',
+                to: 'Awaiting repair',
+              },
+              {
+                label: 'Begin repair',
+                from: 'Awaiting repair',
+                to: 'In repair',
+              },
+            ],
+          },
+          {
+            kind: 'extendLifecycle',
+            entity: entity(check),
+            states: [{ label: 'With the workshop' }],
+            transitions: [
+              {
+                label: 'Hand to the workshop',
+                from: 'Being checked',
+                to: 'With the workshop',
+              },
+            ],
+          },
+          {
+            kind: 'extendLifecycle',
+            entity: entity(job),
+            states: [],
+            transitions: [
+              {
+                label: 'Open with a queued unit',
+                from: 'Draft',
+                to: 'Unit in repair',
+              },
+            ],
+          },
+        ]),
+    },
+    linkedMove(
+      check,
+      'Not usable',
+      `${NS}:operation.${unit}_action_queue_for_repair`,
+    ),
+    linkedMove(
+      job,
+      'Open with a queued unit',
+      `${NS}:operation.${unit}_action_begin_repair`,
+    ),
+    openedJob('Not usable', ['Open with a queued unit']),
+    opening({
+      from: check,
+      action: 'Hand to the workshop',
+      opens: job,
+      copies: {
+        Name: 'Name',
+        Customer: 'Customer',
+        Currency: 'Currency',
+        Location: 'Location',
+        'Fleet unit': 'Fleet unit',
+      },
+      moves: ['Open'],
+    }),
+  ]);
 export const returnedUnitInitial = () => companyInitial(composeReturnedUnit());
