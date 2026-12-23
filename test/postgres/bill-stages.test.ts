@@ -438,3 +438,31 @@ test('a cancelled record: a line changed after it was drafted goes from the draf
     /Removed Seal on Job E1 from its open invoice: it changed after it was drafted\. Job E1 is Cancelled: nothing more is billed\./u,
   );
 });
+
+test('who may not read the invoices is told that nothing more is billed, without an amount', async () => {
+  const x = await shop();
+  const { s } = x;
+  const { w } = s;
+  const job = await s.job('Job H1');
+  const permission = `${NS}:permission.${BILL}_read`;
+  const scope = [w.tenant, w.environment, permission];
+  const taken = await w.admin.query<{ role_id: string }>(
+    'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL RETURNING role_id::text',
+    scope,
+  );
+  assert.ok(taken.rowCount);
+  try {
+    const warned = await x.confirming(JOB, job, 'cancel');
+    assert.match(warned, /After this “Bill lines” bills nothing more/u);
+    assert.doesNotMatch(
+      warned,
+      /Not billed yet/u,
+      'an amount is shown to somebody who may not read the invoices',
+    );
+  } finally {
+    await w.admin.query(
+      'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND role_id=ANY($4::uuid[])',
+      [...scope, taken.rows.map((r) => r.role_id)],
+    );
+  }
+});
