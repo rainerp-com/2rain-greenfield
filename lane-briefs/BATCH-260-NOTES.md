@@ -200,3 +200,11 @@ The global order is: an EXISTING LINE first, then its HEADER. docs/design-notes/
 
 ## For 262 and later, from HAS-NOW-1's first review
 GREEN-TAG-1 and FACTS-1 each bring `record_open_clocks`: one function in 262, not two. HAS-NOW-1 joins after 262; its migration comes after `record_holds` and `opened_record_holds`; then `clocksStopped` and FACTS-1's clock ask `hasNow`. STEPS-1: `giveBackAction` must read ALL steps of an action.
+
+## BATCH 261, join review: ACCEPT at 9c91538cc (reviews/BATCH-261.md on origin/claude/review-BATCH-261). For 261's lane, to finish
+1. Merge packet/BATCH-260 22f2e7c9f (Chrome for two clicked tests).
+2. Four older controls now also stop a test another piece added; add it to `kills` and run each once: `taken-credit-frees-its-quantity` and `return-credit-draft-that-cannot-be-issued` (both: INVOICE-WORDS-1 "words on a line taken off because its goods came back are quoted once, as gone"; give its `refused.drafted` check a message), `cos1-issue-keeps-record` (FREIGHT-COST-1 "a later cost of the goods taken counts on the record they were taken for", 6.00 instead of 21.00), `bc9-list-writes-over-a-person` (INVOICE-WORDS-1 "corrected words are no change of a draft"). Look the same way at old tests that gained an assertion.
+3. The record: the two ways a price reduction still ends too low; SERVICE-DUE-1's merge of two machines refused though the kept one's later service covers it; no test yet asks the SQL and the TypeScript "who may read" rule the same question.
+4. READ-RIGHT-1's list of spelled places gets `supplied-line-words.ts:356`. Stale words: INVOICE-WORDS-1.md:69, BILL-TAKEN-1.md:43.
+5. One extra run: a list total over an item's cost, for a person without the cost right, now that freight is in that cost.
+Push points 1, 2 and 4 ALONE at once as `fix(BATCH-261): join review done, code final`: the pull request opens on it. Then gates and `docs(BATCH-261): record BUILT`.
