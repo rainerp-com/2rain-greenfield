@@ -1,7 +1,7 @@
 # MERGE-RECORDS-1 — One duplicate record becomes another: customers, suppliers, parts, and any type an owner built
 
-Status: BUILT (joined by batch 259, which ran its files; its own lane's last gates were not finished, see Gates)
-CI tier: pending full
+Status: BUILT (joined by batch 259, which ran its files; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51330596446
 Branch `packet/MERGE-RECORDS-1`, base `packet/BATCH-258` `18f22d472` (round 4). Design: `docs/design-notes/MERGE-RECORDS.md`. **Critical: money and stock.** No permission, role, grant, table, dependency or limit added; no reader raised. No model call, no workflow dispatched.
 
 ## Start
@@ -53,7 +53,7 @@ BOOKING-EDGES-1 (`record_holds`), UNIT-EXCHANGE-1, SERVICE-DUE-1, GREEN-TAG-1: e
 
 ## Controls (`test/evidence/MERGE-RECORDS-1.expected-red.json`, 35)
 - **New in round 4 (8):** `merge-credit-still-expected`, `merge-taken-in-again-counted-gone`, `merge-clocked-time-lost`, `merge-numbered-stock`, `merge-landing-unread`, `merge-over-billed-finished`, `merge-asset-in-the-books`, `merge-live-clause-lost`. `bs1-booked-unit-shipped` (BOOKED-STOCK-1) now points at 0258: it takes `booking_stock_keep` out of THIS body and the booked-stock test must go red.
-- Red runs of all 35, and of the 123 older ones on the files round 4 changed or the review lists, are running here now.
+- Red runs of all 35, and of the 123 older ones on the files round 4 changed or the review lists, were started here and not written down; batch 259 ran the 35 on GitHub, each red for its reason and restored.
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
 - Clean: typecheck, production build, eslint and prettier on touched files, `regen-shared --check`, expected-red `validate` (5,590). `db/schema.snapshot.json` regenerated.

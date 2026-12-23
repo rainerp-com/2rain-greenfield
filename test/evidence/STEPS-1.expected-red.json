@@ -282,7 +282,7 @@
     {
       "name": "step-edges-approval-only-rehearsed",
       "claim": "A booking that is kept needs the approval of a person, given by the issuer. The mutant lets the wrapper write one in a transaction that commits; the serving login then returns a unit with nobody’s yes.",
-      "file": "db/migrations/0260_reviewed_booking_steps.sql",
+      "file": "db/migrations/0261_reviewed_booking_steps.sql",
       "original": "        AND m.mode='rehearsal'\n",
       "replacement": "",
       "test": {

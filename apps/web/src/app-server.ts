@@ -91,6 +91,8 @@ import type { StaffTransport } from './staff-names-screen.js';
 import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
 import { CSRF_REQUEST_HEADER, mountDocumentHttp } from './document-http.js';
 
+import { MAXIMUM_LIFECYCLE_STATES } from '../../../packages/canonical-model/src/line-rows.js';
+import { PLANNED_STAGE_LABELS } from '../../../packages/customization/src/bill-stage-words.js';
 import {
   renderCustomizeScreen,
   renderStaffActivationSettings,
@@ -2155,17 +2157,37 @@ const bookingControls = [
   'previewBookedLate',
   'previewBookedExchange',
 ];
+// BILL-LINES-STAGE-1: the ticked stages, each by its label.
+const INVOICE_STAGE_CONTROLS = PLANNED_STAGE_LABELS.map(
+  (_, i) => `previewInvoiceStage${String(i)}`,
+);
+const ADDITION_STAGE_CONTROLS = Array.from(
+  { length: MAXIMUM_LIFECYCLE_STATES },
+  (_, i) => `previewAddBillStage${String(i)}`,
+);
+/** The labels in the order of the boxes; null when one is not a label. */
+function tickedStages(
+  form: Readonly<Record<string, string>>,
+  controls: readonly string[],
+): readonly string[] | null {
+  const ticked = controls.flatMap((name) => form[name] ?? []);
+  return ticked.some((label) => !label.trim() || label.length > 80)
+    ? null
+    : ticked;
+}
 // BUILDER-EXISTING-1: "Add to <record type>".
 const additionControls = [
   'previewAdd',
   'previewAddTime',
   'previewAddCost',
   'previewAddPartReturns',
+  'previewAddOrderedOn',
   'previewAddGoodsBack',
   'previewAddGoodsAgain',
   'previewAddBill',
   'previewAddBillPrefix',
   'previewAddBillFrom',
+  ...ADDITION_STAGE_CONTROLS,
   'previewAddReceipt',
   'previewAddReceiptPrefix',
   'previewAddApplication',
@@ -2202,6 +2224,7 @@ const lineControlNames = [
   'previewInvoice',
   'previewInvoiceAmount',
   'previewInvoicePrefix',
+  ...INVOICE_STAGE_CONTROLS,
   'previewInvoiceReceipt',
   'previewInvoiceReceiptPrefix',
   'previewInvoiceApplication',
@@ -2418,10 +2441,13 @@ function previewAdditions(
     'previewAddReceiptPrefix',
     'previewAddApplication',
   ]);
+  const stages = tickedStages(form, ADDITION_STAGE_CONTROLS);
   const goods = group(['previewAddGoodsBack', 'previewAddGoodsAgain']);
   const prefixed = /^[A-Z][A-Z0-9]{0,7}$/u;
   if (
     goods === null ||
+    stages === null ||
+    (stages.length > 0 && !bill && !previewOnly) ||
     (goods && (bill || paid || goods.some((name) => name.length > 80))) ||
     !form.previewAdd?.includes(':entity.') ||
     !CanonicalIdSchema.safeParse(form.previewAdd).success ||
@@ -2451,10 +2477,21 @@ function previewAdditions(
     (paid[0]!.length > 80 || !prefixed.test(paid[1]!) || paid[2]!.length > 80)
   )
     return null;
+  // PART-FOR-JOB-1: the record type to order on; its offer decides the rest.
+  const orderedOn = form.previewAddOrderedOn;
+  if (
+    orderedOn &&
+    (!orderedOn.includes(':entity.') ||
+      !CanonicalIdSchema.safeParse(orderedOn).success)
+  )
+    return null;
   const boxes = {
     ...(form.previewAddTime && { timeEntries: true as const }),
     ...(form.previewAddCost && { recordCost: true as const }),
     ...(form.previewAddPartReturns && { partReturns: true as const }),
+    ...(orderedOn && {
+      orderedOn: { recordType: orderedOn, expected: true as const },
+    }),
     ...(goods && {
       goodsBack: { label: goods[0]!, againLabel: goods[1]! },
     }),
@@ -2466,6 +2503,7 @@ function previewAdditions(
           prefix: bill[1]!,
           amount,
           customer,
+          ...(stages.length && { stages }),
           ...(paid && {
             receipt: {
               label: paid[0]!,
@@ -2633,6 +2671,8 @@ function previewColumns(
     prefix: form.previewInvoiceReceiptPrefix,
     applicationLabel: form.previewInvoiceApplication?.trim(),
   };
+  const stages = tickedStages(form, INVOICE_STAGE_CONTROLS);
+  if (!stages) return null;
   const sent = Object.values(receipt).filter((v) => v !== undefined).length;
   if (sent !== 0 && sent !== 3) return null;
   const paid = Object.values(receipt).some((value) => value);
@@ -2646,7 +2686,7 @@ function previewColumns(
     prefix === '' &&
     !paid
   )
-    return { ...fields, invoiceFields: 3 + sent };
+    return { ...fields, invoiceFields: 3 + sent + stages.length };
   const matches = columns.filter((column) => column.label === amountLabel);
   if (
     !label ||
@@ -2670,11 +2710,12 @@ function previewColumns(
     return null;
   return {
     ...fields,
-    invoiceFields: 3 + sent,
+    invoiceFields: 3 + sent + stages.length,
     invoice: {
       label,
       amountLabel,
       prefix,
+      ...(stages.length && { stages }),
       ...(paid && { receipt: receipt as StaffInvoiceReceipt }),
     },
   };

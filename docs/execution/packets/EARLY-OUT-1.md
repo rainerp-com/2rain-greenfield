@@ -1,7 +1,7 @@
 # EARLY-OUT-1 — a unit picked up before the agreed start is billed without waiting for it to come back
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 259; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51330596446
 Branch `packet/EARLY-OUT-1` from `packet/BATCH-256` with `packet/RATE-START-1` 48c013864, and since round 2 `packet/BATCH-258` 18f22d472 merged (its later tip, with UNIT-EXCHANGE-1, is for the join). Review round 3: ACCEPT at d7f9cfcad; since then only controls, 258's test repairs and this record. For batch 259. Money: Critical. No migration, permission, grant, Customize change kind, AI exception or dependency. Surface reader 165; shards 266 and 267 (273 to 275 in the lane).
 
 ## What exists, what was missing, what is built

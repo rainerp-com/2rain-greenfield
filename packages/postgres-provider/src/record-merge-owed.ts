@@ -1,4 +1,8 @@
 import type { V6NormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
+import {
+  billStagesOf,
+  chosenBillStages,
+} from '../../canonical-model/src/bill-stages.js';
 import { documentGenerationsOf } from '../../canonical-model/src/document-generation.js';
 import { HELD_MONEY_ROLE } from '../../canonical-model/src/open-item.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
@@ -141,6 +145,34 @@ function uncollected(
   ];
 }
 
+/** BILL-LINES-STAGE-1: a button that names no stages bills nothing on a
+ * cancelled record, now or later, so nothing there waits for it. The rule is
+ * the press's own. */
+function neverCancelled(
+  release: MergeRelease,
+  entity: MergeEntity,
+  generation: ReturnType<typeof documentGenerationsOf>[number],
+  alias: string,
+  bind: Bind,
+): string[] {
+  const machine = machineOf(release, entity);
+  if (!machine || chosenBillStages(generation)) return [];
+  const ended = billStagesOf(definitionOf(release), entity.entityId)
+    .filter(({ cancelled }) => cancelled)
+    .map(({ id }) => id);
+  return ended.length
+    ? [
+        '(' +
+          alias +
+          '.' +
+          quoted(machine.column) +
+          '::text=ANY(' +
+          bind(ended) +
+          '::text[])) IS NOT TRUE',
+      ]
+    : [];
+}
+
 /** What a button that bills the record's lines would still bill. A last stage
  * that the button does not accept can never be billed by it. */
 function unbilledLines(
@@ -176,7 +208,9 @@ function unbilledLines(
           '::text=ANY(' +
           bind([...generation.gateStateIds]) +
           '::text[]) AND '
-        : '';
+        : neverCancelled(release, entity, generation, alias, bind)
+            .map((term) => term + ' AND ')
+            .join('');
     const direction =
       definition.openItems?.find((i) => i.entityId === target.documentEntityId)
         ?.direction ?? 'receivable';
@@ -248,6 +282,7 @@ export function billableTime(
           ]
         : [],
     );
+    at.push(...neverCancelled(release, entity, generation, 'o', bind));
     // Time at a rate of zero is never drafted. A rate that is missing is not
     // zero: somebody still has to set it.
     const zero = (alias: string, of: MergeEntity, fieldId: string) => {

@@ -1,0 +1,163 @@
+/**
+ * BILL-LINES-STAGE-1: in which stages a record is billed by a button that
+ * bills its lines or its clocked time. The owner chooses them (the button's
+ * `gateStateIds`). A design that says nothing bills in every stage but a
+ * cancelled one: a stage no action leaves, which the owner marked as one that
+ * ends the work without finishing it. Read from marks only, never from a name:
+ * the stage has the meaning Blocked, or every action into it is marked as
+ * cancelling the record. An end with neither mark cannot be told from a
+ * finished one and is billed as before.
+ */
+export interface StageMove {
+  readonly from: string;
+  readonly to: string;
+  readonly cancels: boolean;
+}
+
+export function isCancelledEnd(
+  state: string,
+  moves: readonly StageMove[],
+  blocked: boolean,
+): boolean {
+  const real = moves.filter((move) => move.from !== move.to);
+  if (real.some((move) => move.from === state)) return false;
+  const into = real.filter((move) => move.to === state);
+  return blocked || (into.length > 0 && into.every((move) => move.cancels));
+}
+
+type Json = Record<string, unknown>;
+const rows = (value: unknown): Json[] =>
+  Array.isArray(value) ? (value as Json[]) : [];
+const targetOf = (value: unknown) =>
+  String((value as Json | undefined)?.targetId ?? '');
+
+/** The meaning the owner gave a stage, as the record's lists carry it. */
+export function hasStageMeaning(
+  surfaces: unknown,
+  state: string,
+  meaning: 'blocked' | 'success',
+): boolean {
+  return rows(surfaces).some((surface) =>
+    rows((surface.list as Json | undefined)?.columns).some((column) =>
+      rows(column.statusRoles).some(
+        (entry) => entry.value === state && entry.role === meaning,
+      ),
+    ),
+  );
+}
+
+export interface BillStage {
+  readonly id: string;
+  readonly label: string;
+  /** Not billed by a button that names no stages. */
+  readonly cancelled: boolean;
+  /** Counted as cancelled because its meaning is Blocked. */
+  readonly blockedEnd: boolean;
+  /** An end nobody marked: billed, because it cannot be told. */
+  readonly unmarkedEnd: boolean;
+}
+
+/** The stages of a record type in the lifecycle's order; none without one. */
+export function billStagesOf(
+  definition: unknown,
+  entityId: string,
+): readonly BillStage[] {
+  const { stateMachines, surfaces } = (definition ?? {}) as Json;
+  const machine = rows(stateMachines).find(
+    (m) => m.lifecycle !== 'retired' && targetOf(m.entity) === entityId,
+  );
+  const moves = rows(machine?.transitions).map((t) => ({
+    from: targetOf(t.fromState),
+    to: targetOf(t.toState),
+    cancels: t.meaning === 'cancels',
+  }));
+  return rows(machine?.states).map((state) => {
+    const id = String(state.stateId);
+    const blocked = hasStageMeaning(surfaces, id, 'blocked');
+    const cancelled = isCancelledEnd(id, moves, blocked);
+    return {
+      id,
+      label: String(state.label ?? id),
+      cancelled,
+      blockedEnd: cancelled && blocked,
+      unmarkedEnd:
+        !cancelled &&
+        !moves.some((move) => move.from === id && move.to !== id) &&
+        !hasStageMeaning(surfaces, id, 'success'),
+    };
+  });
+}
+
+interface BillButton {
+  readonly gateStateIds?: readonly string[] | undefined;
+  readonly target: unknown;
+}
+/** The stages a button names itself; undefined when its design says nothing. */
+export function chosenBillStages(
+  button: BillButton,
+): readonly string[] | undefined {
+  const { lines } = button.target as {
+    readonly lines?: {
+      readonly kind?: string;
+      readonly approvedStateIds?: readonly string[];
+    };
+  };
+  const approved =
+    lines?.kind === 'time' && lines.approvedStateIds?.length
+      ? lines.approvedStateIds
+      : undefined;
+  const gate = button.gateStateIds?.length ? button.gateStateIds : undefined;
+  return gate && approved
+    ? gate.filter((state) => approved.includes(state))
+    : (gate ?? approved);
+}
+
+export const listOr = (names: readonly string[]): string =>
+  names.length < 2
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} or ${names.at(-1)!}`;
+
+/** What a button has not drafted yet, as one person may read it. */
+export type UnbilledLines =
+  | { readonly status: 'none' }
+  | { readonly status: 'open'; readonly amount: string }
+  | { readonly status: 'withheld' };
+
+/**
+ * A live draft that holds lines of one record under a limit of its own: the
+ * stages it was stored with, in which alone it can be issued. `shown` is what
+ * one person may read of it: its number (none yet: null) and this record's
+ * part before tax, or `withheld`.
+ */
+export interface LimitedDraft {
+  readonly states: readonly string[];
+  readonly shown:
+    { readonly number: string | null; readonly amount: string } | 'withheld';
+}
+
+/** What one record put on a draft, as stored: by which button, held to what. */
+export interface DraftSource {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly stage: string | null;
+  readonly parts: readonly {
+    /** The live button whose lines these are; null when there is none. */
+    readonly operationId: string | null;
+    /** The stages it can be issued in; null for every stage. */
+    readonly states: readonly string[] | null;
+    /**
+     * Asked only once Issue was refused: a line of these was changed or taken
+     * off, or its source changed, since it was drafted.
+     */
+    readonly changed: boolean;
+  }[];
+}
+
+/** What stands on a draft: per record, and what nobody but a person typed. */
+export interface DraftContent {
+  readonly records: readonly DraftSource[];
+  /** A live line no button put there: it stays when every other one goes. */
+  readonly typed: boolean;
+  /** Its customer or currency is not the one its lines were drafted for. */
+  readonly readdressed: boolean;
+}

@@ -1,5 +1,6 @@
 import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
+import { billStopSentences } from './bill-stage-words.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
@@ -77,6 +78,7 @@ import {
 } from './surface-contract.js';
 import {
   displayFieldValue,
+  isTotal,
   presentedField,
   text,
 } from './field-value-format.js';
@@ -325,6 +327,8 @@ export interface CompositionData {
   selectedDatasetId: string | null;
   url: string;
   scope: string | null;
+  /** BILL-LINES-STAGE-1: why it is not billed in the stage it is in. */
+  billStops?: readonly string[];
   /** UNIT-EXCHANGE-1: the units of its exchanged bookings, or the exchanged
    * bookings this unit was out on. */
   exchanges?: readonly ExchangeNote[];
@@ -449,6 +453,7 @@ export function compositionRelationTargets(
     ...definition.selections.map((selection) => selection.fieldId),
     ...Object.values(definition.readModel?.resultFields ?? {}),
     ...(definition.rollups ?? []).map((rollup) => rollup.fieldId),
+    ...(definition.derivedTotals ?? []).map((total) => total.fieldId),
     ...calculatedDisplaysForQuery(view, definition.queryId).map(
       ({ declaration }) => declaration.fieldId,
     ),
@@ -661,9 +666,11 @@ async function present(
       continue;
     }
     if (record.withheldFieldIds?.includes(column.field)) {
-      cells[column.columnId] = itemCostFieldIds(view).has(column.field)
-        ? NAME_NOT_SHOWN
-        : 'Unavailable';
+      // A total withheld here is named in the list with the same words.
+      cells[column.columnId] =
+        itemCostFieldIds(view).has(column.field) || isTotal(view, column.field)
+          ? NAME_NOT_SHOWN
+          : 'Unavailable';
       continue;
     }
     const value = recordValue(record, column.field);
@@ -1059,6 +1066,17 @@ export async function loadSurfaceComposition(
       }),
   );
   data.offeredActionIds = offeredActionIds;
+  data.billStops = billStopSentences(
+    view,
+    record,
+    ownerLabel(surface),
+    (operationId) =>
+      composition.actions.some(
+        (action) =>
+          offeredActionIds.has(action.actionId) &&
+          action.steps.some((step) => step.operation.targetId === operationId),
+      ),
+  );
   if (usesTimeClockValues(composition))
     data.timeClock = gateways.timeClock
       ? await gateways.timeClock
@@ -2711,6 +2729,28 @@ function renderCompositionTotals(
   return `<dl class="composition-totals">${shown.map((id) => `<div><dt>${h(label(id))}${id === last && currency && currency !== '—' ? ` <span class="composition-totals__currency">${h(currency)}</span>` : ''}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`).join('')}</dl>`;
 }
 
+/**
+ * TOTALS-SHOWN-1: the record's totals that stand under a table of its rows,
+ * each a label and its amount, right-aligned; on a phone too they follow the
+ * rows. The record's own read states them, so they show with no rows as well.
+ */
+function renderTotalsUnderRows(
+  surface: CompiledSurfaceDefinition | undefined,
+  data: CompositionData,
+  child: CompositionData['children'][number],
+): string {
+  const ids = child.definition.totals ?? [];
+  if (!surface || !ids.length || data.fieldsFailed) return '';
+  return `<dl class="composition-totals" data-totals-under-rows>${ids
+    .map((id) => {
+      const column = surface.composition!.fields.find((c) => c.columnId === id);
+      return column
+        ? `<div data-field-id="${h(column.field)}"><dt>${h(column.label)}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`
+        : '';
+    })
+    .join('')}</dl>`;
+}
+
 /** The URL of this record's printable document, preserving its scope. */
 export function compositionPrintHref(data: CompositionData): string {
   const url = new URL(data.url, 'http://surface-runtime.local');
@@ -2810,7 +2850,11 @@ export function renderCompositionFields(
       ]
     : [];
   const blocks = surface.composition!.presentation?.blocks ?? [];
-  const blocked = new Set(blocks.flatMap((block) => block.columns));
+  const blocked = new Set([
+    ...blocks.flatMap((block) => block.columns),
+    // TOTALS-SHOWN-1: these stand under their rows.
+    ...surface.composition!.children.flatMap((child) => child.totals ?? []),
+  ]);
   const fields = surface.composition!.fields.filter(
     (column) =>
       !assigned.includes(column.columnId) && !blocked.has(column.columnId),
@@ -2935,7 +2979,9 @@ export function renderCompositionChildren(
           return '';
         }
         const presented = renderPresentedChild(child, data, surface, view);
-        const totals = renderCompositionTotals(surface, data, child);
+        const totals =
+          renderCompositionTotals(surface, data, child) +
+          renderTotalsUnderRows(surface, data, child);
         return totals
           ? `${presented.slice(0, -'</section>'.length)}${totals}</section>`
           : presented;
@@ -2965,7 +3011,7 @@ export function renderCompositionChildren(
                   return `<tr data-compact-card="true" data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a></td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${h(row.cells[column.columnId] ?? '—')}</td>`).join('')}</tr>`;
                 })
                 .join('')}</tbody></table></div>`
-      }</section>`;
+      }${renderTotalsUnderRows(surface, data, child)}</section>`;
     })
     .join('');
   // TIME-CLOCK §6.3: the record's Time list, after its other lists.
@@ -3048,6 +3094,11 @@ export function renderCompositionActions(
     .map(
       (notice) =>
         `<p role="status" class="composition-booking-notice" data-booking-notice="${h(notice.kind)}">${h(notice.sentence)}</p>`,
+    )
+    .concat(
+      (data.billStops ?? []).map(
+        (sentence) => `<p role="status" data-bill-stop>${h(sentence)}</p>`,
+      ),
     )
     .concat((data.exchanges ?? []).map(exchangeNoteHtml))
     .join('');
@@ -5721,6 +5772,18 @@ async function submitTaskStage(
       // BOOKED-STAGES-1: hours the record's own dates would leave unbilled are
       // said here, before they are recorded.
       const hoursWarning = warnOfHours(collected, statedAt);
+      // BILL-LINES-STAGE-1: the press will say this too.
+      const billStops = billStopSentences(
+        view,
+        current.data.record,
+        ownerLabel(surface),
+        (operationId) =>
+          current.action.steps.some(
+            (step) => step.operation.targetId === operationId,
+          ),
+      )
+        .map((sentence) => `<p role="status" data-bill-stop>${h(sentence)}</p>`)
+        .join('');
       const stepHtml = stepPreview
         ? `${reviewAgain ? '<div role="alert" data-task-review-changed><p>What this would do has changed since you reviewed it. Nothing was done. Review it again and confirm.</p></div>' : ''}<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
             stepPreview.rows.length
@@ -5783,7 +5846,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );

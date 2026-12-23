@@ -893,7 +893,7 @@ export async function prepareLinkedSteps(
    * approval given for it is usable there alone (0105). In the review's
    * rehearsal nobody has approved anything yet and nothing is attested: the
    * booking engine tries the command inside that transaction, which can never
-   * commit (0260), so no approval is left behind.
+   * commit (0261), so no approval is left behind.
    */
   attempt?: {
     readonly mode: 'commit' | 'rehearsal';
