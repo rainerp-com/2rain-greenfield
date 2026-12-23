@@ -9,7 +9,9 @@
       "original": "  const term =\n    plan.pricingWindow === 'serviceTerm' && opening !== undefined\n      ? new BillingCalendar(\n          opening,\n          e.zone,\n          pinned && { ...pinned, boundaries: pinned.pricing ?? [] },\n        )\n      : null;\n  const rating = term ?? calendar;\n  const windowsThrough = (end: number) =>\n    plan.pricingWindow !== 'serviceTerm'\n      ? pricingWindows(calendar, plan.pricingWindow, end, serviceEnd)\n",
       "replacement": "  const term =\n    plan.pricingWindow === 'serviceTerm' && opening === Number.MIN_VALUE\n      ? new BillingCalendar(\n          opening,\n          e.zone,\n          pinned && { ...pinned, boundaries: pinned.pricing ?? [] },\n        )\n      : null;\n  const rating = term ?? calendar;\n  const windowsThrough = (end: number) =>\n    !term\n      ? pricingWindows(\n          calendar,\n          plan.pricingWindow === 'serviceTerm' ? 'month' : plan.pricingWindow,\n          end,\n          serviceEnd,\n        )\n",
       "test": {
-        "files": ["test/unit/rate-start.test.ts"]
+        "files": [
+          "test/unit/rate-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -51,7 +53,9 @@
       "original": "    : coverage.active[0]?.start;\n",
       "replacement": "    : coverage.active.length\n      ? anchor\n      : undefined;\n",
       "test": {
-        "files": ["test/unit/rate-start.test.ts"]
+        "files": [
+          "test/unit/rate-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -83,7 +87,9 @@
       "original": "  units.length > 1 && !eachPeriod\n    ? 'serviceTerm'",
       "replacement": "  units.length > 0 && !eachPeriod\n    ? 'serviceTerm'",
       "test": {
-        "files": ["test/unit/rate-start.test.ts"]
+        "files": [
+          "test/unit/rate-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -100,7 +106,9 @@
       "original": "    : coverage.active[0]?.start;\n",
       "replacement": "    : coverage.active.find((span) => span.end > periodStart) && Math.max(periodStart, coverage.active[0]!.start);\n",
       "test": {
-        "files": ["test/unit/rate-start.test.ts"]
+        "files": [
+          "test/unit/rate-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -117,7 +125,9 @@
       "original": "calendar.monthLength(dates[dayAt(pos)]!)",
       "replacement": "calendar.monthLength(dates[dayAt(pos)]! * 0)",
       "test": {
-        "files": ["test/unit/rate-start.test.ts"]
+        "files": [
+          "test/unit/rate-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -139,7 +149,9 @@
       "original": "  return isRecord(plan) && plan.pricingWindow === 'serviceTerm';",
       "replacement": "  return isRecord(plan) && plan.pricingWindow === 'never';",
       "test": {
-        "files": ["test/unit/rate-start.test.ts"]
+        "files": [
+          "test/unit/rate-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -156,7 +168,9 @@
       "original": "        at: iso(term.start),\n        kind:",
       "replacement": "        at: iso(anchor),\n        kind:",
       "test": {
-        "files": ["test/unit/rate-start.test.ts"]
+        "files": [
+          "test/unit/rate-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -178,7 +192,9 @@
       "original": "  const cost = a.price.compare(b.price) || a.count - b.count;",
       "replacement": "  const cost = b.price.compare(a.price) || a.count - b.count;",
       "test": {
-        "files": ["test/unit/rate-start.test.ts"]
+        "files": [
+          "test/unit/rate-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -210,7 +226,9 @@
       "original": "term && (e.pricedAt ? instant(e.pricedAt) : term.start)",
       "replacement": "term && (e.pricedAt === '' ? instant(e.pricedAt) : term.start)",
       "test": {
-        "files": ["test/unit/rate-start.test.ts"]
+        "files": [
+          "test/unit/rate-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -222,12 +240,14 @@
     },
     {
       "name": "rs1-billed-prices-not-kept",
-      "claim": "Generate charges keeps with each drafted time line which prices it was charged at, and the next review reads it (silent harm: the page asks for billed time again at new prices).",
+      "claim": "Generate charges keeps with each drafted time line which prices it was charged at, and the next review reads it (harm: billed time could not be told from time of the rule's other form; since review round 2 that is refused aloud, before it the page asked for billed time again at new prices).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
       "original": "  return pricedAt ? { ...current, pricedAt } : current;",
       "replacement": "  return pricedAt === '' ? { ...current, pricedAt } : current;",
       "test": {
-        "files": ["test/postgres/rate-start-corrections.test.ts"]
+        "files": [
+          "test/postgres/rate-start-corrections.test.ts"
+        ]
       },
       "kills": [
         {
@@ -243,12 +263,12 @@
         {
           "file": "test/postgres/rate-start-corrections.test.ts",
           "name": "more time after the correction is charged at the prices that were billed",
-          "expected": "not charged at the prices of the bill before it"
+          "expected": "billed under an earlier form of this rule"
         },
         {
           "file": "test/postgres/rate-start-corrections.test.ts",
           "name": "lower prices since, and a hand-over days later: still nothing to credit",
-          "expected": "that needs a credit"
+          "expected": "billed under an earlier form of this rule"
         }
       ]
     },
@@ -259,27 +279,28 @@
       "original": "  if (otherForm.some((line) => line.issued)) throw formUnknown(plan.id);",
       "replacement": "  if (otherForm.some((line) => line.issued)) void formUnknown(plan.id);",
       "test": {
-        "files": ["test/postgres/billing-binding-rollback.test.ts"],
-        "namePattern": "^RATE-START-1 B3"
+        "files": [
+          "test/postgres/rate-rule-remade.test.ts"
+        ]
       },
       "kills": [
         {
-          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "file": "test/postgres/rate-rule-remade.test.ts",
           "name": "made again as one stretch, the same start: refused in words, nothing drafted",
           "expected": "billed under an earlier form of this rule"
         },
         {
-          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "file": "test/postgres/rate-rule-remade.test.ts",
           "name": "made again as one stretch, the start an hour later: refused in words, nothing drafted",
           "expected": "was priced anew"
         },
         {
-          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "file": "test/postgres/rate-rule-remade.test.ts",
           "name": "made again as month by month, the same start: refused in words, nothing drafted",
           "expected": "billed under an earlier form of this rule"
         },
         {
-          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "file": "test/postgres/rate-rule-remade.test.ts",
           "name": "made again as month by month, the start an hour later: refused in words, nothing drafted",
           "expected": "was priced anew"
         }

@@ -3,7 +3,7 @@
  * and made again under its own name in its other form (one stretch, or month by
  * month), sees the time its earlier form billed, and drops the price lists it
  * can no longer read once nothing live was charged at them. The route itself is
- * in test/postgres/billing-binding-rollback.test.ts.
+ * in test/postgres/rate-rule-remade.test.ts.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
