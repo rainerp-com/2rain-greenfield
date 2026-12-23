@@ -22,13 +22,10 @@ Lane 2026-12-23, `packet/READ-RIGHT-1` from `origin/packet/ONE-DOOR-1` `d391197d
 ## Review round 2 (REVISE at aa7f039e7): what changed
 - **Blocking, and right:** every save, review, approval and platform upgrade compiles all recorded changes again, so the stricter check locked out for ever a company that had once named such an approver. The compiler now accepts what the base accepted (`moveApprovalProblem`). The read is asked only of the change being saved, against the live design (`newNamedApproverProblem`, in the service's draft step and the form).
 - `recorded-approver.json`: the reviewer's seven changes with the roots `84079231a` gave them. The unit test makes each root again. `recorded-approver` plays them through the service on PostgreSQL, with a platform upgrade while the wrong naming is live.
-- `stored-release-reads.test.ts` now asks the real registration and the real loader, over a pool in memory, instead of a copy of three comparisons. That showed that the copy never put the stored rules back (wrong key); now it does. The upkeep text says: run it on the NEW commit and accept only root changes.
-- The general rule has its line in `posting-kernel-guarantees.md`.
+- `stored-release-reads.test.ts` now asks the real registration and the real loader, over a pool in memory, instead of a copy of three comparisons. That showed that the copy never put the stored rules back (wrong key); now it does. The upkeep text says: run it on the NEW commit and accept only root changes. The general rule has its line in `posting-kernel-guarantees.md`.
 
-## Review round 1 (REVISE at 68e2f6c6f): what changed
-- **Blocking, and right:** five compiler picks (`ledger-cost-object`, `ledger-dimension`, `line-fill`, `formula-validation-path`, `document-stock-dependencies`) are the base's text again: a live release is compared with them at every load.
-- `stored-release-reads.test.ts` holds it, with what the compiler BEFORE this packet stored (`designs.json`): a booked Visit in every engine, three-in-one, the combined business of 86 types, and all shipped releases.
-- "Nobody can approve" names a way out that exists: ask the assistant in Customize to take the approval off. `record-labels.ts` names a booked record by its type's own read.
+## Review round 1 (REVISE at 68e2f6c6f)
+Five compiler picks (`ledger-cost-object`, `ledger-dimension`, `line-fill`, `formula-validation-path`, `document-stock-dependencies`) are the base's text again: a live release is compared with them at every load. `stored-release-reads.test.ts` holds it, with what the compiler BEFORE this packet stored (`designs.json`): a booked Visit in every engine, three-in-one, the combined business of 86 types, all shipped releases. "Nobody can approve" names the way out that exists: ask the assistant in Customize to take the approval off.
 
 ## Every place found that picked a query
 - Approvals: `record-read-state.ts`, `approval-linked-step.ts` (its own copy removed), `workflow-approvals.ts`, compiler `move-approvals.ts` (both copies).
@@ -43,38 +40,36 @@ Left, and why (the list above is changed to the one function):
 - Interpreter `#authorizeLinkTargetRead` demands every plain query of the target: also too strict (the bookings right to link to a visit). Loosening it would let more people link, so it is untouched here (LINK-READ-1).
 - `release-verification-service.ts:3832` reads its own sentinel, not a person's right. Exports and prints use the page's own query.
 - By permission, page, ID or read model, not by position: booking, clocked time, work log, quote and stock position queries; `documents.ts`, `address.ts`, `targets.ts`, `guard-move.ts`, `progress.ts`, `booking-slot-stock.ts`, `booking-task.ts` `resourceGet`. The five picks above are kept as stored.
-- SQL: 0048 and 0060 (through the record page's query), 0063 `communication_exact_query`, 0106 `ledger_visible_source` (a booked source is withheld from everybody, the owner too), 0116 `contact_record_caption` (any granted read that shows the title), 0178. None gives sight or a decision by the wrong right.
+- SQL: 0048 and 0060 (through the record page's query), 0063 `communication_exact_query`, 0106 `ledger_visible_source` (a booked source is withheld from everybody, the owner too), 0116 `contact_record_caption` (any granted read that shows the title), 0178; and `stock_cost_reads` when FREIGHT-COST-1 joins (it asks the read of the type's create, so the rule stands twice). None of ours gives sight or a decision by the wrong right.
 
 ## Decisions
 - A type without a create (the platform's own movements, balances, period lock) is read by its plain query when it has exactly one. With two or more, or two creates that read back different queries, there is no answer.
 - **Who gains an approval:** people with the read but not the bookings right; and, for customers, items, orders and bills, people with the plain read who lack a part of a composed one. Nobody gets a right.
-- A named approver who lost sight: the request waits. The way out is to add the read to the role (that change can be saved), to name another role, or a decline.
+- A named approver who lost sight: the request waits. The way out is to add the read to the role (that change can be saved), to name another role, or a decline. Another person who asks still reads “Waiting for <name> to approve”, a person who cannot (older; follow-up PRINT-WAITING-NAME-1).
 - A draft with such a naming, saved before this packet and not yet live, can still be sent and approved: it is recorded, not being saved.
 - The Customize sentence stands on the form, not in the release text an approver is bound to, so that waiting reviews keep their text.
 - For batch 261: `booking-task.ts` `name()` in BOOKING-EDGES-1, GREEN-TAG-1 and FACTS-1 uses `pinnedRecordReadQuery`; new callers of `recordReadState` drop `readBackQueryId`; STEPS-1 keeps `undeclared` and `whenRefused`.
 
-## Controls (`test/evidence/READ-RIGHT-1.expected-red.json`), each run red and restored on the joined tree, 8/8 (@@CTRL@@)
-- `read-right-approver-sees`, `read-right-direct-approval`: the first query taken again → R1, R2 on PostgreSQL.
-- `read-right-named-approver`: the same → the role is accepted at compile.
+## Controls (`test/evidence/READ-RIGHT-1.expected-red.json`), each run red and restored on the joined tree, 8/8
+- `read-right-approver-sees`, `read-right-direct-approval`: the first query taken again → R1, R2 on PostgreSQL; `read-right-named-approver`: the same → the change being saved is not refused.
 - `read-right-never-guessed`: the first query where there is no answer → unit.
 - `read-right-stored-release-opens`: one compiler pick put back → the live release refuses to open.
 - `read-right-role-names-readable`: the author's read not asked → the type is named to them.
 - `read-right-recorded-approver-replays`: the check put back into the compiler → the company can never save a change again.
 - `read-right-saved-naming-refused`: the service's own check left out → a new wrong naming is saved (PostgreSQL).
-- Older: red again on the joined tree: `form-only-readable-types` (APPROVAL-FORM-2), `rc2-invoice-permission` (RUNNING-CHARGE-2).
+- Older, red again in round 1: `form-only-readable-types` (APPROVAL-FORM-2), `rc2-invoice-permission` (RUNNING-CHARGE-2).
 
-## Gates
-- typecheck, the production build, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (5750 entries): clean.
-- PostgreSQL 16 through `fake-docker.sh`, Node 22.22.2, run on the merge of `6164924a7` (only two test files of the batch are newer): `approver-reads` 3/3, `staff-approval-draft` 1/1, `approved-linked-step` 8/8, `named-approver` 6/6, `by-name-narrows-holders` 1/1, `purchase-approvals` 1/1, `linked-move-approval` 7/7, `x30-approval-block` 30/30, `approval-composes` 11/11, `charge-so-far` 8/8, `ready-to-bill` 10/10, `workflow-record-created-approval` 1/1, `shared-names` 9/9, `merge-records` 15/15, `merge-owed` 5/5, `supplier-credit` 14/14, `supplier-credit-edges` 6/6, `guard-move` 7/7, `ledger-cost-objects` 8/8, `ledger-dimensions` 13/13, `line-fill` 1/1, `staff-assistant-record` 1/1 (a 15 s click timed out beside eight other suites; alone it passes, as on the batch).
-- Unit: the 76 files that touch approvals, titles, charges or lists, 1268/1268. Compiler 244/244 (the two time budgets failed beside other runs, alone 7/7). Agent 109/109, web contracts 92/92.
-- Architecture: 6 tests fail, the same six as on the untouched batch (a real `docker ps`, and a lease that cannot be recorded). `approver-reads` moved to a lighter shard, because the joined one was over its budget.
+## Gates (round 2, on `b98c2059f` of the batch; later batch commits are tests and records only)
+- typecheck, the production build's typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (5800 entries): clean.
+- PostgreSQL 16 through `fake-docker.sh`, Node 22.22.2: `recorded-approver` 1/1 (run again on the final tree: running), `named-approver` 6/6, `staff-approval-draft` 1/1, `approver-reads` 3/3, `by-name-narrows-holders` 1/1, `owner-clicks-approval-form` 1/1 and `owner-clicks-approval-people` 1/1 (Chromium), `staff-review-approval-change` 1/1, `approved-linked-step` 8/8, `approval-composes` 11/11, `customization-equipment-upgrade` 1/1, `x30-approval-block` running.
+- Unit: the 46 files that touch approvals, roles or Customize, 922/922. Compiler suite: all but its two time budgets, which failed beside other runs; run alone: pending.
+- Not run again since round 1, whose code did not move: charges, lists, merges, supplier credits, ledger and line fill on PostgreSQL (all green then), agent 109/109, web contracts 92/92, the whole architecture suite (six failures, the same as on the untouched batch).
 
 ## Not verified
 - No click in a browser. The page is rendered and the decision sent through the same gateway.
-- The assistant's changed identity check has no test of its own for a booked type; its suites pass.
 - Claim 5 was not played through two releases on PostgreSQL; the request was seen to stay PENDING after a refused approval.
 - The rules of the stored Visit are compared by the loader's own functions, not installed: activation's sample writer cannot fill a record under "differs from the linked name" (older, not this packet).
-- No design with a second plain read on an invoice type exists, so the charge so far there has no test.
+- No test of their own: the assistant's changed identity check for a booked type (its suites pass), and the charge so far with a second plain read on an invoice type (no such design exists).
 
 ## Test it yourself
 1. In Customize: a record type Visit with stages, a unit booked on it, lines, and a calendar with a row for each unit. Let edits of its lines wait for an approval while it is Out. Publish.
