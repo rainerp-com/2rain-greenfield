@@ -520,6 +520,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               label: block.label,
               fields: block.fields,
               current: block.current?.predicate,
+              ...(block.steps.length ? { steps: block.steps } : {}),
               ...(block.canPlan
                 ? {
                     capacityFields: block.capacityFields,

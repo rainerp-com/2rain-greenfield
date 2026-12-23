@@ -8,12 +8,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { diffSemanticModels } from '../../packages/compiler/src/index.js';
 import { linkableMove } from '../../packages/canonical-model/src/linked-step.js';
 import { compiledMoveConditions } from '../../packages/canonical-model/src/move-condition.js';
 import {
   applyCustomizationPatches,
   customPermissionBindings,
 } from '../../packages/customization/src/apply.js';
+import {
+  bookingRuleTargets,
+  draftResourceStatusChange,
+} from '../../packages/customization/src/booking-rules.js';
+import { liveMoveSteps } from '../../packages/customization/src/linked-step.js';
+import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { moveConditionLines } from '../../packages/customization/src/guard-move.js';
 import { POSTING_RULE_LINKED_STEP_REFUSAL } from '../../packages/canonical-model/src/posting-rule.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
@@ -47,6 +54,7 @@ const authored = (outcome: ReturnType<typeof apply>) => {
 };
 
 const JOB = `${NS}:entity.${TYPES.job}`;
+const UNIT = `${NS}:entity.${TYPES.unit}`;
 const UNIT_LINK = `${NS}:relation.${TYPES.job}_fleet_unit`;
 /** Every job move, with what it still waits for once compiled. */
 const waitsOf = (of: Row) => {
@@ -421,4 +429,199 @@ test('a move the runtime does in place of a step’s own is one the compiler adm
   ])
     assert.deepEqual(both({ [key]: {} }), [false, false], key);
   assert.deepEqual(both({ confirmation: 'none' }), [false, false]);
+});
+
+/** The company with a stage in which a unit waits for its repair, and a job
+ * that fetches it from there: the step first, then the list. */
+const NEEDS = 'Needs repair';
+const FETCHING = [
+  {
+    kind: 'extendLifecycle',
+    entity: UNIT,
+    states: [{ label: NEEDS, role: 'attention' }],
+    transitions: [
+      { label: 'Report a fault', from: 'Available', to: NEEDS },
+      { label: 'Fetch for repair', from: NEEDS, to: 'In repair' },
+    ],
+  },
+  {
+    kind: 'extendLifecycle',
+    entity: JOB,
+    states: [{ label: 'Fetched', role: 'inProgress' }],
+    transitions: [
+      { label: 'Fetch unit', from: 'Open', to: 'Fetched' },
+      { label: 'Bring back', from: 'Fetched', to: 'Closed' },
+    ],
+  },
+  step('Bring back', 'back_in_service'),
+] as unknown as CustomizationPatch[];
+function step(action: string, move: string, keeps = false) {
+  return {
+    kind: 'addLinkedStep',
+    entity: JOB,
+    action,
+    link: UNIT_LINK,
+    operation: `${NS}:operation.${TYPES.unit}_action_${move}`,
+    ...(keeps ? { keeps: true } : {}),
+  } as unknown as CustomizationPatch;
+}
+const stage = (local: string) => `${NS}:state.${TYPES.unit}_${local}`;
+const LIST = ['needs_repair', 'in_repair'].map(stage);
+/** The list the company has now, exchanged for this one. */
+const list = (
+  of: Row,
+  values: readonly string[],
+  steps?: Parameters<typeof draftResourceStatusChange>[3],
+) => {
+  const offers = bookingRuleTargets(of as never);
+  const { fieldId } = offers.blocks.find((b) => b.resourceEntity === UNIT)!
+    .current!.predicate!;
+  return {
+    kind: 'changeSet',
+    patches: draftResourceStatusChange(
+      offers,
+      UNIT,
+      { fieldId, values: [...values] },
+      steps,
+    ),
+  } as unknown as CustomizationPatch;
+};
+/** As a change that is being saved, not one that is replayed. */
+const save = (...more: readonly unknown[]) =>
+  applyCustomizationPatches(
+    composed().base,
+    [...chain(), ...(more as CustomizationPatch[])],
+    undefined,
+    true,
+  );
+const stepsOf = (of: Row) =>
+  (
+    (of.stateMachines as Row[]).find((m) => (m.entity as Row).targetId === JOB)!
+      .transitions as Row[]
+  ).map((t) => [t.label, t.linkedSteps ?? null]);
+const reads = (from: Row, to: Row) => {
+  const [a, b] = [from, to].map((of) =>
+    normalizeApplicationPackage(
+      structuredClone({ ...of, package: composed().base.package }) as never,
+    ),
+  );
+  return renderReleaseDiff({
+    diff: { changes: diffSemanticModels(a!, b!) } as never,
+    from: a as never,
+    storage: [],
+    to: b as never,
+  }).text;
+};
+
+test('the stages that stop bookings and a step between them give the same design in either order, with the owner’s answer', () => {
+  for (const keeps of [true, false]) {
+    const answer = [{ entity: JOB, action: 'Fetch unit', keeps }];
+    const stepFirst = authored(
+      apply(...FETCHING, step('Fetch unit', 'fetch_for_repair')),
+    );
+    const listLast = authored(
+      save(
+        ...FETCHING,
+        step('Fetch unit', 'fetch_for_repair'),
+        list(stepFirst, LIST, answer),
+      ),
+    );
+    const before = authored(apply(...FETCHING));
+    const listFirst = authored(
+      save(
+        ...FETCHING,
+        list(before, LIST),
+        step('Fetch unit', 'fetch_for_repair', keeps),
+      ),
+    );
+    assert.deepEqual(
+      stepsOf(listLast),
+      stepsOf(listFirst),
+      'the order of two changes decides whether a repair has its unit',
+    );
+    assert.equal(
+      liveMoveSteps(listLast).find((s) => s.action === 'Fetch unit')!.keeps,
+      keeps,
+    );
+    // The approver reads the job, its action and the answer.
+    const told = reads(stepFirst, listLast);
+    assert.ok(
+      told.includes(
+        `“Fetch unit” on Jobs (it also does “Fetch for repair” on the Fleet units): ${
+          keeps
+            ? 'After this the jobs still has the fleet units: the fleet units cannot be booked until the jobs lets it go.'
+            : 'After this the jobs no longer has the fleet units: it passes it on as it stands, for whoever may bring it back.'
+        } This counts from the next time somebody does it.`,
+      ),
+      told,
+    );
+    // Steps the list does not touch are not named.
+    assert.doesNotMatch(told, /“Bring back” on Jobs/u);
+    // A plan or another list later carries the answer on, and it can be changed.
+    const kept = draftResourceStatusChange(
+      bookingRuleTargets(listLast as never),
+      UNIT,
+      {
+        fieldId: bookingRuleTargets(listLast as never).blocks[0]!.current!
+          .predicate!.fieldId,
+        values: LIST,
+      },
+    );
+    assert.deepEqual(kept.at(-1)!.choices?.steps, answer);
+    // Taken off the list again, the job takes the unit by itself, and the
+    // approver reads that too.
+    const narrower = authored(
+      save(
+        ...FETCHING,
+        step('Fetch unit', 'fetch_for_repair'),
+        list(stepFirst, LIST, answer),
+        list(listLast, [stage('in_repair')]),
+      ),
+    );
+    assert.match(
+      reads(listLast, narrower),
+      /“Fetch unit” on Jobs \(it also does “Fetch for repair” on the Fleet units\): it now takes the fleet units, which cannot be booked until the jobs lets it go\./u,
+    );
+  }
+});
+
+test('a list that leaves the meaning of a step in use open is refused by name, whoever wrote it; a live one is in nobody’s way', () => {
+  const inUse = [...FETCHING, step('Fetch unit', 'fetch_for_repair')];
+  const now = authored(apply(...inUse));
+  const said =
+    /“Fetch unit” on Jobs \(it also does “Fetch for repair” on the Fleet units\)\. It goes between two stages in which Fleet units cannot be booked\. Say yes or no for it\. After this, does this record still have the Fleet units\?/u;
+  assert.throws(() => list(now, LIST), said);
+  // Written past the form and the assistant: refused where it is saved.
+  const answered = list(now, LIST, [
+    { entity: JOB, action: 'Fetch unit', keeps: true },
+  ]) as unknown as { patches: { choices: Row | null }[] };
+  const silent = structuredClone(answered);
+  delete silent.patches.at(-1)!.choices!.steps;
+  const refused = save(...inUse, silent);
+  assert.equal(refused.status, 'refused', 'nobody was asked');
+  assert.match((refused as { message: string }).message, said);
+  // The same change live from before it asked: replayed as it was, and the
+  // company's next change goes through.
+  const live = authored(apply(...inUse, silent));
+  assert.equal(
+    liveMoveSteps(live).find((s) => s.action === 'Fetch unit')!.keeps,
+    false,
+  );
+  authored(
+    save(...inUse, silent, {
+      kind: 'addRecordType',
+      label: 'Notes',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    }),
+  );
+  // An answer about an action that does not ask is refused, too.
+  assert.throws(
+    () =>
+      list(now, LIST, [
+        { entity: JOB, action: 'Fetch unit', keeps: true },
+        { entity: JOB, action: 'Bring back', keeps: true },
+      ]),
+    /“Bring back” does not go between two of the stages/u,
+  );
 });

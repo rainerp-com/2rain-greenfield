@@ -33,6 +33,7 @@ import {
 } from '../../packages/canonical-model/src/record-hold.js';
 import { billedPeriodWords } from '../../packages/canonical-model/src/billed-period.js';
 import { normalizeApplicationPackage } from '@north-star/canonical-model';
+import { draftResourceBlock } from '../../packages/customization/src/booking-rules.js';
 import { diffSemanticModels } from '../../packages/compiler/src/index.js';
 import { composeThreeInOne, TYPES } from '../helpers/three-in-one-setup.js';
 
@@ -776,9 +777,29 @@ test('the assistant and the form draft the same two changes from the listed choi
       told,
     );
   }
-  // Unsaid, the form asks before anything is drafted, and proposes yes: the
-  // job goes on from there.
-  const asked = await screen(submitted, further);
+  // Unsaid, the form asks before anything is drafted. No later action of the
+  // job moves the unit, so no is proposed: a finished job would keep it.
+  const alone = await screen(submitted, further);
+  assert.equal(alone.drafts.length, 0, 'drafted without the owner’s word');
+  assert.match(alone.html, /value="no" checked/u);
+  assert.match(alone.html, /With yes, the Jobs has it until/u);
+  assert.doesNotMatch(
+    alone.html,
+    /value="yes" checked/u,
+    'a finished record is proposed to keep its unit',
+  );
+  // With “Check passed” bringing it back, yes.
+  const gives = authored(
+    applyCustomizationPatches(withCheck(), [
+      {
+        kind: 'addLinkedStep',
+        ...step,
+        action: 'Check passed',
+        operation: `${NS}:operation.${TYPES.unit}_action_checked`,
+      } as unknown as CustomizationPatch,
+    ]) as ReturnType<typeof apply>,
+  );
+  const asked = await screen(submitted, customizationTargets(gives as never));
   assert.equal(asked.drafts.length, 0, 'drafted without the owner’s word');
   assert.match(
     asked.html,
@@ -786,4 +807,82 @@ test('the assistant and the form draft the same two changes from the listed choi
   );
   assert.match(asked.html, /value="yes" checked/u);
   assert.doesNotMatch(asked.html, /value="no" checked/u);
+
+  // Round 6: the list of stages that stop bookings, changed while a step
+  // between two of them is in use: one question for it, then the change.
+  const used = authored(
+    applyCustomizationPatches(withCheck(), [
+      { kind: 'addLinkedStep', ...step } as unknown as CustomizationPatch,
+    ]) as ReturnType<typeof apply>,
+  );
+  const inRepair = `${NS}:state.${TYPES.unit}_in_repair`;
+  const check = `${NS}:state.${TYPES.unit}_awaiting_check`;
+  const narrow = JSON.parse(JSON.stringify(used), (key, value: unknown) =>
+    key === 'values' &&
+    JSON.stringify(value) === JSON.stringify([inRepair, check])
+      ? [inRepair]
+      : value,
+  ) as Row;
+  const offered = customizationTargets(narrow as never);
+  const block = offered.bookingRules!.blocks.find(
+    (one) => one.resourceEntity === entity,
+  )!;
+  const chosen = {
+    kind: 'declareResourceBlock',
+    resourceEntity: entity,
+    statusField: block.current!.predicate!.fieldId,
+    [`status:${inRepair}`]: 'on',
+    [`status:${check}`]: 'on',
+  };
+  const question = await screen(chosen, offered);
+  assert.equal(question.drafts.length, 0, 'the list was drafted unasked');
+  assert.match(
+    question.html,
+    /Send for check on Jobs: After this, does this record still have the Fleet units\?/u,
+  );
+  assert.match(question.html, /name="keeps:0" value="no" checked/u);
+  const answer = { entity: step.entity, action: step.action, keeps: true };
+  const answeredList = (await form(
+    {
+      ...chosen,
+      'step:0': `${step.entity} ${step.action}`,
+      'keeps:0': 'yes',
+    },
+    offered,
+  )) as { patches: { choices: Row | null }[] };
+  assert.equal(answeredList.patches[0]!.choices, null);
+  assert.deepEqual(answeredList.patches[1]!.choices!.steps, [answer]);
+  // The assistant names the same step; without an answer nothing is drafted.
+  const free = JSON.parse(JSON.stringify(narrow), (key, value: unknown) =>
+    key === 'resourceBlocks' ? undefined : value,
+  ) as Row;
+  const resourceBlock = {
+    action: 'declare',
+    resourceEntity: entity,
+    fieldId: chosen.statusField,
+    values: [inRepair, check],
+  };
+  const byAssistant = await assistant(
+    'declareResourceBlock',
+    { resourceBlock: { ...resourceBlock, steps: [answer] } },
+    customizationTargets(free as never),
+  );
+  assert.deepEqual(
+    byAssistant.choices,
+    answeredList.patches[1]!.choices,
+    'the assistant and the form draft two different changes',
+  );
+  const unanswered = customizationTargets(free as never);
+  assert.throws(
+    () =>
+      draftResourceBlock(unanswered.bookingRules!, {
+        kind: 'declareResourceBlock',
+        resourceBlock,
+      }),
+    /“Send for check” on Jobs .* Say yes or no for it\./u,
+  );
+  await assert.rejects(
+    assistant('declareResourceBlock', { resourceBlock }, unanswered),
+    /"status":"invalid"/u,
+  );
 });

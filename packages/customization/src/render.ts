@@ -18,7 +18,14 @@ import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
 import { relationLabels } from './relation-labels.js';
-import { betweenStopped, keepsSentence, stepEdge } from './linked-step.js';
+import {
+  askedStep,
+  asksWhoHas,
+  betweenStopped,
+  keepsSentence,
+  liveMoveSteps,
+  stepEdge,
+} from './linked-step.js';
 import { stepDoes } from '../../canonical-model/src/record-hold.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
@@ -3030,7 +3037,14 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
   const lines: string[] = [];
   // LINKED-STEP-MOVE-2 (review B1): a step's ID names only the record type and
   // the action, so another operation or link on that action keeps the ID.
-  const same = (a: Step, b: Step) => canonicalize(a) === canonicalize(b);
+  // Its answer about who has the record (BOOKING-EDGES-1) is read below.
+  const same = (a: Step, b: Step) => {
+    const bare = (one: Step) => {
+      const { keeps: _keeps, ...rest } = one;
+      return canonicalize(rest);
+    };
+    return bare(a) === bare(b);
+  };
   const actionOf = (
     definition: DiffDefinition,
     { machine, transition }: { machine: Json; transition: Json },
@@ -3065,6 +3079,38 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       .flatMap((machine) => (machine.transitions ?? []) as Json[])
       .find((transition) => transition.transitionId === id)?.approval;
   };
+  // BOOKING-EDGES-1 (round 6): the stages that stop bookings decide what a
+  // step means for who has the record. When they change, or an answer does,
+  // the approver reads every step in use that this touches, with its answer.
+  const liveBefore = new Map(liveMoveSteps(from).map((s) => [s.stepId, s]));
+  const liveAfter = new Map(liveMoveSteps(to).map((s) => [s.stepId, s]));
+  const holdChange = (stepId: string): string[] => {
+    const [was, now] = [liveBefore.get(stepId), liveAfter.get(stepId)];
+    if (!was || !now) return [];
+    const means = (step: typeof was) =>
+      stepDoes(step.edge, step.cancels, step.edge.stopped) === 'other'
+        ? 'other'
+        : asksWhoHas(step)
+          ? `asked ${String(step.keeps)}`
+          : stepDoes(step.edge, step.cancels, step.edge.stopped);
+    const list = (step: typeof was) => [...step.edge.stopped].sort().join();
+    const [old, next] = [means(was), means(now)];
+    if (old === next && !(asksWhoHas(now) && list(was) !== list(now)))
+      return [];
+    const record = now.record.toLowerCase();
+    const target = now.target.toLowerCase();
+    return [
+      `${askedStep(now)}: ${
+        next === 'keeps'
+          ? `it now takes the ${target}, which cannot be booked until the ${record} lets it go.`
+          : next === 'lets'
+            ? `after this the ${record} no longer has the ${target}.`
+            : next === 'other'
+              ? `it no longer says who has the ${target}.`
+              : keepsSentence(record, target, now.keeps)
+      } This counts from the next time somebody does it.`,
+    ];
+  };
   for (const [stepId, { step, machine, transition }] of after) {
     const was = before.get(stepId);
     if (was && same(was.step, step)) {
@@ -3078,6 +3124,7 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
             ? `${actionOf(to, { machine, transition })} also does ${does(to, step)}, so it now waits too: unless that record has already moved, neither record moves without an approval that covers it as it is.`
             : `${actionOf(to, { machine, transition })} also does ${does(to, step)}, and no longer waits for an approval of it.`,
         );
+      lines.push(...holdChange(stepId));
       continue;
     }
     if (was)

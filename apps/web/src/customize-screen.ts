@@ -10,7 +10,9 @@ import {
   type BookingStatesTarget,
 } from '../../../packages/customization/src/booking-states.js';
 import {
+  askedByBlock,
   draftResourcePlanChange,
+  draftResourceStatusChange,
   type BookingRuleTargets,
 } from '../../../packages/customization/src/booking-rules.js';
 import {
@@ -1476,15 +1478,35 @@ export async function renderCustomizeScreen(
           let members: ReturnType<typeof draftResourcePlanChange>;
           try {
             if (!targets) throw new Error('No resource can carry a plan.');
-            // A status block on the resource stays: the plan is declared
-            // beside it, and retiring the plan keeps it (review fix).
-            members = draftResourcePlanChange(
-              targets,
-              String(submission.resourceEntity ?? ''),
-              submission.planAction === 'retire'
-                ? undefined
-                : resourcePlanFrom(submission),
-            );
+            // BOOKING-EDGES-1: the statuses that stop bookings, its own form.
+            if (submission.statusField !== undefined) {
+              const block = targets.blocks.find(
+                (t) => t.resourceEntity === submission.resourceEntity,
+              );
+              const said = resourceStatusFrom(submission, block);
+              const question =
+                block && resourceStatusQuestion(submission, block, said);
+              if (question)
+                return page(
+                  'One question first',
+                  `${pageHeading('One question first', 'Nothing is drafted yet')}${question}${backLink()}`,
+                );
+              members = draftResourceStatusChange(
+                targets,
+                String(submission.resourceEntity ?? ''),
+                said.predicate,
+                said.given,
+              );
+            } else
+              // A status block on the resource stays: the plan is declared
+              // beside it, and retiring the plan keeps it (review fix).
+              members = draftResourcePlanChange(
+                targets,
+                String(submission.resourceEntity ?? ''),
+                submission.planAction === 'retire'
+                  ? undefined
+                  : resourcePlanFrom(submission),
+              );
           } catch (error) {
             return page(
               'Not drafted',
@@ -2137,6 +2159,7 @@ function overviewGroups(
         bookingSlotStockForms(targets.bookingSlotStock ?? []),
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
+        resourceStatusForms(targets.bookingRules?.blocks ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
         metricPicker(targets),
         calculatedDisplaySelector(targets),
@@ -5527,6 +5550,82 @@ function linkedStepSubmission(form: CustomizeScreenSubmission) {
   };
 }
 
+/** Why an answer is proposed, and what yes means where nothing lets it go. */
+const keepsProposal = (record: string, target: string, goesOn: boolean) =>
+  goesOn
+    ? `A later action of ${record} still moves the ${target}, so yes is proposed.`
+    : `No later action of ${record} moves the ${target}, so no is proposed. With yes, the ${record} has it until the record is cancelled or archived, its link is changed, or you add an action that lets it go.`;
+
+/**
+ * BOOKING-EDGES-1 (round 6): "When can {resource} not be booked?", one form
+ * for each status that can decide it. The answers for steps in use are asked
+ * on the next page, one question for each (`resourceStatusQuestion`).
+ */
+function resourceStatusForms(blocks: BookingRuleTargets['blocks']): string {
+  return blocks
+    .flatMap((t) =>
+      t.fields.map((field) => {
+        const current =
+          t.current?.predicate?.fieldId === field.fieldId
+            ? t.current.predicate.values
+            : [];
+        return `<form method="post" data-resource-status="${escapeHtml(t.resourceEntity)}"><fieldset class="panel"><legend>When can ${escapeHtml(t.label)} not be booked?</legend><p>While its ${escapeHtml(field.label)} is one of these, it takes no new booking. Bookings it has stay.${t.current?.predicate && !current.length ? ' This replaces the status that stops bookings now.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareResourceBlock"><input type="hidden" name="resourceEntity" value="${escapeHtml(t.resourceEntity)}"><input type="hidden" name="statusField" value="${escapeHtml(field.fieldId)}">${field.values.map((v) => `<label><input type="checkbox" name="status:${escapeHtml(v.valueId)}"${current.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}</label>`).join(' ')}<button>Review when it cannot be booked</button></fieldset></form>`;
+      }),
+    )
+    .join('');
+}
+
+/** What the form above says, and the answers that came with it. */
+function resourceStatusFrom(
+  form: CustomizeScreenSubmission,
+  block: BookingRuleTargets['blocks'][number] | undefined,
+) {
+  const values = Object.keys(form)
+    .filter((key) => key.startsWith('status:') && form[key] === 'on')
+    .map((key) => key.slice('status:'.length));
+  const predicate = values.length
+    ? { fieldId: String(form.statusField), values }
+    : undefined;
+  const asked = block ? askedByBlock(block, predicate) : [];
+  const given = asked.flatMap(({ entity, action }, index) => {
+    const said = form[`keeps:${String(index)}`];
+    // The page names the step it asked about: another list meanwhile asks anew.
+    return (said === 'yes' || said === 'no') &&
+      form[`step:${String(index)}`] === pair(entity, action)
+      ? [{ entity, action, keeps: said === 'yes' }]
+      : [];
+  });
+  return { predicate, asked, given };
+}
+
+/** One question for each step in use whose meaning the new list leaves open. */
+function resourceStatusQuestion(
+  form: CustomizeScreenSubmission,
+  block: BookingRuleTargets['blocks'][number],
+  { asked, given }: ReturnType<typeof resourceStatusFrom>,
+): string | null {
+  if (!asked.length || given.length === asked.length) return null;
+  const stage = (valueId: string) =>
+    block.fields.flatMap((f) => f.values).find((v) => v.valueId === valueId)
+      ?.label ?? valueId;
+  const hidden = Object.entries(form)
+    .filter(([name]) => !/^(?:keeps|step):/u.test(name))
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(String(value))}">`,
+    )
+    .join('');
+  const questions = asked
+    .map((step, index) => {
+      const yes = step.answered ?? step.proposed;
+      const answer = (keeps: boolean) =>
+        `<label><input type="radio" name="keeps:${String(index)}" value="${keeps ? 'yes' : 'no'}"${keeps === yes ? ' checked' : ''}> ${keeps ? 'Yes, it keeps it.' : 'No, it passes it on.'} ${escapeHtml(keepsSentence(step.record, step.target, keeps))}</label>`;
+      return `<fieldset class="panel" data-linked-step-keeps><legend>${escapeHtml(`${step.action} on ${step.record}: ${keepsQuestion(step.target)}`)}</legend><p>${escapeHtml(`${step.action} also does ${step.operationLabel} on the ${step.target}, from ${stage(step.from)} to ${stage(step.to)}. It cannot be booked in either. ${step.answered === undefined ? keepsProposal(step.record, step.target, step.proposed) : `Its answer now is ${step.answered ? 'yes' : 'no'}.`}`)}</p><input type="hidden" name="step:${String(index)}" value="${escapeHtml(pair(step.entity, step.action))}">${answer(true)}${answer(false)}</fieldset>`;
+    })
+    .join('');
+  return `<form method="post"><p>${escapeHtml(asked.length === 1 ? 'An action in use changes its meaning with this list.' : 'Actions in use change their meaning with this list.')}</p>${hidden}${questions}<button>Review when it cannot be booked</button></form>`;
+}
+
 /**
  * BOOKING-EDGES-1: a step between two stages in which the linked record cannot
  * be booked does not say who has it afterwards, so the owner is asked, with a
@@ -5545,9 +5644,11 @@ function linkedStepQuestion(
     return null;
   const hidden = (name: string, value: string) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  // Yes only where a later action still moves it: a closed hire keeps nothing.
+  const goesOn = move.movesLater?.includes(step.link) === true;
   const answer = (keeps: boolean) =>
-    `<label><input type="radio" name="keeps" value="${keeps ? 'yes' : 'no'}"${keeps === (move.goesOn === true) ? ' checked' : ''}> ${keeps ? 'Yes, it keeps it.' : 'No, it passes it on.'} ${escapeHtml(keepsSentence(target.label, step.targetLabel, keeps))}</label>`;
-  return `<form method="post"><fieldset class="panel" data-linked-step-keeps><legend>${escapeHtml(keepsQuestion(step.targetLabel))}</legend><p>${escapeHtml(`${move.action} on ${target.label} also does ${step.operationLabel} on the ${step.targetLabel}, between two stages in which it cannot be booked. ${move.goesOn ? `${target.label} go on from ${move.to}, so yes is proposed.` : `Nothing follows ${move.to}, so no is proposed.`}`)}</p>${hidden('action', 'draft')}${hidden('kind', member.kind)}${hidden('entity', member.entity)}${hidden('move', member.action)}${hidden('step', pair(member.link, member.operation))}${answer(true)}${answer(false)}<button>Review linked step</button></fieldset></form>`;
+    `<label><input type="radio" name="keeps" value="${keeps ? 'yes' : 'no'}"${keeps === goesOn ? ' checked' : ''}> ${keeps ? 'Yes, it keeps it.' : 'No, it passes it on.'} ${escapeHtml(keepsSentence(target.label, step.targetLabel, keeps))}</label>`;
+  return `<form method="post"><fieldset class="panel" data-linked-step-keeps><legend>${escapeHtml(keepsQuestion(step.targetLabel))}</legend><p>${escapeHtml(`${move.action} on ${target.label} also does ${step.operationLabel} on the ${step.targetLabel}, between two stages in which it cannot be booked. ${keepsProposal(target.label, step.targetLabel, goesOn)}`)}</p>${hidden('action', 'draft')}${hidden('kind', member.kind)}${hidden('entity', member.entity)}${hidden('move', member.action)}${hidden('step', pair(member.link, member.operation))}${answer(true)}${answer(false)}<button>Review linked step</button></fieldset></form>`;
 }
 
 function lineStockForms(targets: readonly LineStockTarget[]): string {

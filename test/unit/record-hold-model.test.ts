@@ -8,7 +8,11 @@
  * Then: a unit is freed only when nobody has it, a record that let go has
  * nothing, and from every state every record can finish and every unit can
  * become free. The model reads what the owner meant; the product reads the
- * compiled moves. (The table itself is tried on PostgreSQL.)
+ * compiled moves. Round 6: who has a unit is kept twice, as it is and as the
+ * table says it (its row, whether it was told of every move, whether the unit
+ * stood free since), and the two must agree in every state. Some moves are the
+ * customer's, by a door of its own; some are made by a program or a release
+ * that knows no holds, which ends them. (The table is tried on PostgreSQL.)
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -33,6 +37,9 @@ interface Press {
   readonly cancels?: true;
   readonly unit?: readonly [from: string, to: string];
   readonly has?: boolean;
+  /** Who makes it, where that is not a person of the company: the customer on
+   * a link, or a program that tells no hold (which ends it). */
+  readonly by?: 'customer' | 'older';
 }
 interface Design {
   readonly stages: number;
@@ -97,12 +104,30 @@ function drawn(next: (below: number) => number): Design {
       add('Cancel', at, last, next(2) === 0, true);
     else if (kind === 5 && at > 0) add('Undo', last, next(last));
   }
+  // Moves without a step: one the customer answers with, or cancels by, and
+  // now and then one that nobody tells the table of.
+  if (last > 1) {
+    const at = 1 + next(last - 1);
+    add('Answer', at, 1 + next(last), true);
+    add('Turn down', at, last, true, next(2) === 0);
+    if (next(3) === 0) add('Older', at, last, true);
+  }
   // One action of a name.
   return {
     stages,
-    moves: moves.filter(
-      (m, i) => moves.findIndex((one) => one.label === m.label) === i,
-    ),
+    moves: moves
+      .filter(
+        (m, i) =>
+          m.from !== m.to &&
+          moves.findIndex((one) => one.label === m.label) === i,
+      )
+      .map((m) =>
+        /^(?:Answer|Turn down)/u.test(m.label)
+          ? { ...m, by: 'customer' as const }
+          : m.label.startsWith('Older')
+            ? { ...m, by: 'older' as const }
+            : m,
+      ),
   };
 }
 
@@ -217,8 +242,12 @@ function ruled(
 interface Rec {
   readonly stage: number;
   readonly link: number;
-  /** The unit its open hold is on, or -1. */
+  /** The unit it has, or -1. */
   readonly hold: number;
+  /** The table: the unit of its open row, or -1, and whether that row is over
+   * (a move it was not told of, or the unit stood free since). */
+  readonly row: number;
+  readonly over: boolean;
   readonly had: boolean;
   readonly archived: boolean;
 }
@@ -231,6 +260,8 @@ const START: State = {
     stage: 0,
     link: 0,
     hold: -1,
+    row: -1,
+    over: false,
     had: false,
     archived: false,
   })) as unknown as [Rec, Rec],
@@ -238,8 +269,12 @@ const START: State = {
 };
 const has = (rec: Rec, unit = rec.link) =>
   !rec.archived && rec.hold === unit && rec.link === unit;
+/** What `record_hold_counts` answers. */
+const tableSays = (rec: Rec, unit = rec.link) =>
+  !rec.archived && rec.row === unit && rec.link === unit && !rec.over;
+const gone = { hold: -1, row: -1, over: false };
 const keyOf = ({ recs, units }: State) =>
-  `${recs.map((r) => `${String(r.stage)}${String(r.link)}${String(r.hold)}${r.had ? 'h' : ''}${r.archived ? 'x' : ''}`).join('|')}|${units.join()}`;
+  `${recs.map((r) => `${String(r.stage)}${String(r.link)}${String(r.hold)}${String(r.row)}${r.over ? 'o' : ''}${r.had ? 'h' : ''}${r.archived ? 'x' : ''}`).join('|')}|${units.join()}`;
 const put = <T>(pair: readonly [T, T], at: number, value: T) =>
   (at === 0 ? [value, pair[1]] : [pair[0], value]) as unknown as readonly [
     T,
@@ -250,6 +285,8 @@ const put = <T>(pair: readonly [T, T], at: number, value: T) =>
 function walk(
   designs: readonly [Design, Design],
   count: Record<string, number>,
+  /** The door as it was: the customer's answer tells the table nothing. */
+  forgets = false,
 ) {
   const catalog = compiled(designs);
   const operation = (id: string) =>
@@ -271,9 +308,17 @@ function walk(
     `${what}: ${JSON.stringify(s)}\n${JSON.stringify(designs)}`;
   const go = (from: string, s: State, counts = true) => {
     // A unit that stands free is nobody's: an old hold on it is over.
-    const recs = s.recs.map((r) =>
-      r.hold >= 0 && s.units[r.hold] === FREE ? { ...r, hold: -1 } : r,
-    ) as unknown as State['recs'];
+    const recs = s.recs.map((r) => ({
+      ...r,
+      ...(r.hold >= 0 && s.units[r.hold] === FREE ? { hold: -1 } : {}),
+      ...(r.row >= 0 && s.units[r.row] === FREE ? { over: true } : {}),
+    })) as unknown as State['recs'];
+    recs.forEach((r) => {
+      if (tableSays(r) !== has(r))
+        assert.fail(
+          say({ ...s, recs }, 'the table and who has the unit do not agree'),
+        );
+    });
     const next = { ...s, recs };
     const key = keyOf(next);
     if (!states.has(key)) states.set(key, next);
@@ -298,18 +343,32 @@ function walk(
       if (rec.stage === design.stages - 1)
         go(key, {
           ...s,
-          recs: put(s.recs, at, { ...rec, archived: true, hold: -1 }),
+          recs: put(s.recs, at, { ...rec, ...gone, archived: true }),
         });
-      const mine = has(rec);
-      const others = has(s.recs[1 - at]!, rec.link);
+      const mine = tableSays(rec);
+      const others = tableSays(s.recs[1 - at]!, rec.link);
       const unit = s.units[rec.link]!;
       for (const m of design.moves) {
         if (m.from !== rec.stage) continue;
         const moved = { ...rec, stage: m.to };
         if (!m.unit) {
+          const untold =
+            m.by === 'older' || (forgets && m.by === 'customer')
+              ? { over: rec.row >= 0 }
+              : {};
           go(key, {
             ...s,
-            recs: put(s.recs, at, m.cancels ? { ...moved, hold: -1 } : moved),
+            recs: put(s.recs, at, {
+              ...moved,
+              ...(m.by === 'older'
+                ? { hold: -1 }
+                : m.cancels
+                  ? forgets && m.by === 'customer'
+                    ? { hold: -1 }
+                    : gone
+                  : {}),
+              ...untold,
+            }),
           });
           continue;
         }
@@ -378,7 +437,9 @@ function walk(
           units: put(s.units, rec.link, unitNow),
           recs: put(s.recs, at, {
             ...moved,
-            hold: told.has ? rec.link : -1,
+            ...(told.has
+              ? { hold: rec.link, row: rec.link, over: false }
+              : gone),
             had: rec.had || told.has,
           }),
         });
@@ -387,7 +448,7 @@ function walk(
     for (const unit of [0, 1] as const)
       for (const [from, to] of BY_HAND) {
         if (s.units[unit] !== from) continue;
-        const someone = s.recs.some((r) => has(r, unit));
+        const someone = s.recs.some((r) => tableSays(r, unit));
         const refused = freed.get(unitMove(from, to))! && someone;
         if (from !== FREE && to === FREE && refused !== someone)
           assert.fail(say(s, 'a held unit was freed by hand'));
@@ -429,4 +490,13 @@ test('a unit is freed only when nobody has it, a record that let go has nothing,
     else count.tooLarge += 1;
   console.log(`# ${JSON.stringify(count)}`);
   assert.ok(count.pairs > 300, JSON.stringify(count));
+});
+
+test('a door that moves a record and does not tell the table is found', () => {
+  const next = numbers(20261223);
+  const count = { pairs: 0, tooLarge: 0, states: 0, presses: 0 };
+  assert.throws(() => {
+    for (let i = 0; i < 40; i += 1)
+      walk([drawn(next), drawn(next)], count, true);
+  }, /the table and who has the unit do not agree/u);
 });

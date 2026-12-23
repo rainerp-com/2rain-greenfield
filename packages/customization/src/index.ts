@@ -97,6 +97,7 @@ export * from './ai-draft-kinds.js';
 export {
   draftResourceBlock,
   draftResourceEligibility,
+  draftResourceStatusChange,
 } from './booking-rules.js';
 export { draftBookingClass } from './booking-class.js';
 export {

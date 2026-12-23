@@ -2,7 +2,12 @@ import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
 import { changeMemberTitle } from './change-member.js';
-import { retiredBookingRules, isBookingRule } from './booking-rules.js';
+import {
+  askingSteps,
+  isBookingRule,
+  retiredBookingRules,
+  undecidedSteps,
+} from './booking-rules.js';
 import { declareBookingRule } from './apply/booking-rule.js';
 import { retiredBookingClasses } from './booking-class.js';
 import { retiredBookableResources } from './booking-slot.js';
@@ -201,6 +206,14 @@ export function applyCustomizationPatches(
     const change = patches[index]!;
     const members = change.kind === 'changeSet' ? change.patches : [change];
     if (index === patches.length - 1) waitedBefore = mutualWaits(authored);
+    // BOOKING-EDGES-1: which steps asked who has the record before a change
+    // that is being saved; a stored change is replayed as it was accepted.
+    const askedBefore =
+      checkLinksOnLastChange &&
+      index === patches.length - 1 &&
+      members.some((m) => m.kind === 'declareResourceBlock')
+        ? askingSteps(authored)
+        : undefined;
     // SHARED-RECORD-TYPE-1: a "use an existing record type" choice is
     // resolved into ordinary members before drafting; never applied as is.
     if (change.kind === 'changeSet' && change.reuse)
@@ -258,6 +271,18 @@ export function applyCustomizationPatches(
       if (outcome)
         return Object.freeze({
           ...outcome,
+          patchIndex: index,
+          ...memberOf(change, memberIndex),
+        });
+      const undecided =
+        askedBefore &&
+        isBookingRule(effectivePatch) &&
+        undecidedSteps(askedBefore, authored, effectivePatch);
+      if (undecided)
+        return Object.freeze({
+          status: 'refused' as const,
+          code: 'CUSTOMIZE_BOOKING_RULE_CONFLICT' as const,
+          message: undecided,
           patchIndex: index,
           ...memberOf(change, memberIndex),
         });

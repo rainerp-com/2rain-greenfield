@@ -48,8 +48,12 @@ export interface LinkedStepMove {
   readonly action: string;
   readonly from: string;
   readonly to: string;
-  /** Another action goes on from there: what the form proposes to keep for. */
-  readonly goesOn?: true;
+  /**
+   * BOOKING-EDGES-1: the links over which a later action of this record still
+   * moves the linked one on from a stage that stops bookings. Only then does
+   * the form propose that the record keeps it: a closed hire keeps nothing.
+   */
+  readonly movesLater?: readonly string[];
 }
 
 export interface LinkedStepChoice {
@@ -220,6 +224,7 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
           (op.effect as Row | undefined)?.kind === 'transitionStateEffect' &&
           targetOf((op.effect as Row).transition) === t.transitionId,
       );
+      const later = movesLater(source, machine, t);
       // Rules 1 (no argument may rewrite the link), 6 and 7, and a move a
       // person confirms.
       return t.linkedSteps === undefined &&
@@ -233,11 +238,7 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
               action: String(t.label),
               from: stateLabel(t.fromState),
               to: stateLabel(t.toState),
-              ...(rows(machine, 'transitions').some(
-                (next) => targetOf(next.fromState) === targetOf(t.toState),
-              )
-                ? { goesOn: true as const }
-                : {}),
+              ...(later.length ? { movesLater: later } : {}),
             },
           ]
         : [];
@@ -349,15 +350,113 @@ export function stepEdge(
   }
   return null;
 }
+/** The links over which an action that can follow `after` moves the linked
+ * record on from a stage that stops bookings. */
+function movesLater(source: unknown, machine: Row, after: Row): string[] {
+  const moves = rows(machine, 'transitions');
+  const reached = new Set([targetOf(after.toState)]);
+  const links = new Set<string>();
+  for (const state of reached)
+    for (const move of moves) {
+      if (targetOf(move.fromState) !== state) continue;
+      reached.add(targetOf(move.toState));
+      if (move === after) continue;
+      for (const step of rows(move, 'linkedSteps')) {
+        const edge = stepEdge(source, String(step.operationId));
+        if (edge?.stopped.has(edge.from)) links.add(String(step.relationId));
+      }
+    }
+  return [...links].sort();
+}
+
+/** A step an action does today that moves the linked record. */
+export interface LiveMoveStep {
+  readonly stepId: string;
+  /** The record type and action that do it, as `addLinkedStep` names them. */
+  readonly entity: string;
+  readonly action: string;
+  readonly record: string;
+  readonly targetEntityId: string;
+  readonly target: string;
+  readonly operation: string;
+  readonly operationLabel: string;
+  /** The linked record's stages it goes between, and those that stop bookings. */
+  readonly edge: NonNullable<ReturnType<typeof stepEdge>>;
+  readonly keeps: boolean;
+  /** Its own action cancels the record, so it lets go whatever it does. */
+  readonly cancels: boolean;
+  /** What the form proposes: a later action still moves the linked record. */
+  readonly proposed: boolean;
+}
+
+export function liveMoveSteps(source: unknown): LiveMoveStep[] {
+  const labelOf = (key: string, id: string, value: unknown) =>
+    String(rows(source, key).find((r) => r[id] === value)?.label ?? value);
+  return rows(source, 'stateMachines')
+    .filter(active)
+    .flatMap((machine) =>
+      rows(machine, 'transitions').flatMap((t) =>
+        rows(t, 'linkedSteps').flatMap((step) => {
+          const edge =
+            step.operationKind === 'move'
+              ? stepEdge(source, String(step.operationId))
+              : null;
+          if (!edge) return [];
+          const entity = String(targetOf(machine.entity));
+          const relation = rows(source, 'relations').find(
+            (r) => r.relationId === step.relationId,
+          );
+          const targetEntityId = String(targetOf(relation?.targetEntity));
+          return [
+            {
+              stepId: String(step.stepId),
+              entity,
+              action: String(t.label),
+              record: labelOf('entities', 'entityId', entity),
+              targetEntityId,
+              target: labelOf('entities', 'entityId', targetEntityId),
+              operation: String(step.operationId),
+              operationLabel: labelOf(
+                'operations',
+                'operationId',
+                step.operationId,
+              ),
+              edge,
+              keeps: step.keeps === true,
+              cancels: t.meaning === 'cancels',
+              proposed: movesLater(source, machine, t).includes(
+                String(step.relationId),
+              ),
+            },
+          ];
+        }),
+      ),
+    );
+}
+
+/** A step for which the stages do not say who has the linked record after it. */
+export const asksWhoHas = (
+  { edge, cancels }: Pick<LiveMoveStep, 'edge' | 'cancels'>,
+  stopped: ReadonlySet<string> = edge.stopped,
+): boolean => !cancels && stopped.has(edge.from) && stopped.has(edge.to);
+
 /** Does this move go from one stage that stops bookings to another? */
 export function betweenStopped(source: unknown, operationId: string): boolean {
   const edge = stepEdge(source, operationId);
-  return !!edge && edge.stopped.has(edge.from) && edge.stopped.has(edge.to);
+  return !!edge && asksWhoHas({ edge, cancels: false });
 }
 
 /** The owner's word, in the form, for the approver and for the assistant. */
 export const keepsQuestion = (target: string) =>
   `After this, does this record still have the ${target}?`;
+/** One step whose answer a change of the booking rule carries or lacks. */
+export const askedStep = ({
+  record,
+  action,
+  operationLabel,
+  target,
+}: Pick<LiveMoveStep, 'record' | 'action' | 'operationLabel' | 'target'>) =>
+  `“${action}” on ${record} (it also does “${operationLabel}” on the ${target})`;
 export const keepsSentence = (
   record: string,
   target: string,
