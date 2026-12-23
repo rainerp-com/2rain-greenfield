@@ -68,3 +68,5 @@ The check's join notes are reviews/MERGE-RECORDS-1.md on origin/claude/review-ME
 
 ## BOOKED-NUMBER-1 e0dac36e9 (accepted): JOIN NOW, after MERGE-RECORDS-1. Its migration after those two; its review's join notes are on origin/claude/review-BOOKED-NUMBER-1
 Then CLOSE: RETURN-CREDIT-1 with BILL-TAKEN-1 is REVISE again (round 2 lane) and comes only if its JOIN NOW line stands here when the rest is joined and its gates are done; do not wait for it. When batch 258's final head is on its branch or on main, merge it, finish the gates and say BUILT.
+
+## EARLY-OUT-1: its last commit is 9129267a7 (record only, BUILT). Merge it at your next merge; its record is the one the batch cites.
