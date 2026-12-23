@@ -511,6 +511,7 @@ test('a refused reading names its figure only to who may open the list', async (
     })),
     derivedStateFields: [],
   });
+  const rule = dueAgain.rules[0]!;
   const job = dueAgain.readings.find((r) => r.entityId === DUE.job)!;
   const storage = {
     entities: [
@@ -521,14 +522,23 @@ test('a refused reading names its figure only to who may open the list', async (
         job.reasonFieldId,
         job.newMeterFieldId!,
       ]),
+      entity(DUE.plan, [
+        rule.titleFieldId,
+        rule.start!.dayFieldId,
+        rule.start!.readingFieldId!,
+      ]),
     ],
-    relations: [reading, job].map((r) => ({
-      relationId: r.relationId,
-      sourceEntityId: r.entityId,
-      relationColumn: { physicalName: r.relationId.replace(/\W/gu, '_') },
+    relations: [
+      ...[reading, job].map((r) => [r.relationId, r.entityId] as const),
+      [rule.aboutRelationId!, DUE.plan] as const,
+    ].map(([relationId, sourceEntityId]) => ({
+      relationId,
+      sourceEntityId,
+      relationColumn: { physicalName: relationId.replace(/\W/gu, '_') },
     })),
   };
-  const refusedTo = async (open: boolean) => {
+  /** `first`: a plan line's own figure at which the meter went down. */
+  const refusedTo = async (open: boolean, first = false) => {
     const asked: string[] = [];
     const write: MeterWrite = {
       effectKind: 'createRecordEffect',
@@ -552,16 +562,27 @@ test('a refused reading names its figure only to who may open the list', async (
         Promise.resolve({
           rows: / AS late$/u.test(sql)
             ? [{ late: false }]
-            : /planned/u.test(sql)
-              ? [
-                  {
-                    own: true,
-                    lastEntity: DUE.reading,
-                    lastValue: '640.0',
-                    lastDay: '2026-06-10',
-                  },
-                ]
-              : [],
+            : /^WITH others/u.test(sql)
+              ? first
+                ? [
+                    {
+                      rule_no: 0,
+                      title: 'Oil',
+                      day: '2026-06-09',
+                      figure: '3.0',
+                    },
+                  ]
+                : []
+              : /planned/u.test(sql)
+                ? [
+                    {
+                      own: true,
+                      lastEntity: DUE.reading,
+                      lastValue: '640.0',
+                      lastDay: '2026-06-10',
+                    },
+                  ]
+                : [],
         }),
     };
     const words = await requireMeterReading(
@@ -574,7 +595,7 @@ test('a refused reading names its figure only to who may open the list', async (
       () => 'stored',
       (error: Error) => error.message,
     );
-    assert.deepEqual(asked, [reading.listQueryId]);
+    assert.deepEqual(asked, [first ? rule.listQueryId : reading.listQueryId]);
     return words;
   };
   assert.match(
@@ -585,5 +606,17 @@ test('a refused reading names its figure only to who may open the list', async (
     await refusedTo(false),
     /higher than this one\. Say why/u,
     'a figure was named to somebody who may not read it',
+  );
+  // A first figure stands on a plan line: its own list is asked about.
+  assert.match(
+    await refusedTo(true, true),
+    /^“Last hours” of “Oil” is 3 on 2026-06-09, .* First add a record in “Reading”/u,
+  );
+  const hidden = await refusedTo(false, true);
+  assert.match(hidden, /at a first figure on a Plan/u);
+  assert.doesNotMatch(
+    hidden,
+    /Oil|2026|\b3\b/u,
+    'a first figure was named to somebody who may not read it',
   );
 });

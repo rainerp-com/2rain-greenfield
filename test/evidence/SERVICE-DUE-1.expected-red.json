@@ -651,6 +651,87 @@
           "expected": "a figure was named to somebody who may not read it"
         }
       ]
+    },
+    {
+      "name": "due-first-figure-drop-unknown",
+      "claim": "A first figure on the record itself that is lower than the reading of an earlier day makes the use not known until it is told as a reading; it is never counted as if the meter had not been changed.",
+      "file": "packages/postgres-provider/src/due-again-read.ts",
+      "original": "WHEN y.above IS NOT NULL THEN 'startLower'",
+      "replacement": "WHEN y.above IS NOT NULL AND y.base IS NULL THEN 'startLower'",
+      "test": {
+        "files": [
+          "test/postgres/due-again.test.ts",
+          "test/postgres/due-again-histories.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a first figure that is itself a drop",
+          "expected": "3 after 500"
+        },
+        {
+          "file": "test/postgres/due-again-histories.test.ts",
+          "name": "histories with older notes and a first figure, by the words of the page",
+          "expected": "a wrong figure, seed"
+        }
+      ]
+    },
+    {
+      "name": "due-new-meter-twice-said",
+      "claim": "One change of a meter said on two days is told with both days, never counted without a word.",
+      "file": "apps/web/src/due-again.ts",
+      "original": "...(row.newMeterTwice\n",
+      "replacement": "...(row.newMeterTwice && row.newMeterTwice.first === ''\n",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a drop stored before the block is not counted",
+          "expected": "the later mark takes 7 away without a word"
+        },
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a first figure that is itself a drop",
+          "expected": "again on"
+        }
+      ]
+    },
+    {
+      "name": "due-first-figure-asked-first",
+      "claim": "A later reading is not marked as the first of a new meter while a first figure before it already shows the change: the use between them would be lost.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "        if (told)\n",
+      "replacement": "        if (told && next.value === '')\n",
+      "test": {
+        "files": ["test/postgres/due-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/due-again.test.ts",
+          "name": "a first figure that is itself a drop",
+          "expected": "to match"
+        }
+      ]
+    },
+    {
+      "name": "due-first-figure-needs-the-list",
+      "claim": "A refusal names a first figure only to a person who may open the list it stands in.",
+      "file": "packages/postgres-provider/src/meter-readings.ts",
+      "original": "  if (!seen)\n    return `${source.meter} already",
+      "replacement": "  if (!seen && title === '')\n    return `${source.meter} already",
+      "test": {
+        "files": ["test/unit/due-again-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/due-again-customize.test.ts",
+          "name": "a refused reading names its figure only to who may open the list",
+          "expected": "to match"
+        }
+      ]
     }
   ]
 }
