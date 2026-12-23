@@ -182,7 +182,7 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
         assert.deepEqual(
           rows.map((row) => [row[0], row.at(-2), row.at(-1)]),
           [
-            ['6000 Expense', '12.00', ''],
+            ['6000 Operating expenses', '12.00', ''],
             ['2000 Accounts payable', '', '12.00'],
           ],
         );
@@ -213,7 +213,7 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
         await openTask('Carriage 1', add);
         assert.match(
           await o.text(),
-          /This bill charged CAD 12\.00 to 6000 Expense, of which CAD 12\.00 is not in stock yet\./u,
+          /This bill charged CAD 12\.00 to 6000 Operating expenses, of which CAD 12\.00 is not in stock yet\./u,
         );
         const [lotOne, lotTwo] = [
           await goods('Delivery 1'),
@@ -236,7 +236,7 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
         const reviewed = await o.text();
         assert.match(
           reviewed,
-          /CAD 12\.00 moves out of 6000 Expense on \d{4}-\d\d-\d\d: CAD 7\.20 into stock and CAD 4\.80 into cost of sales, for goods already gone\./u,
+          /CAD 12\.00 moves out of 6000 Operating expenses on \d{4}-\d\d-\d\d: CAD 7\.20 into stock and CAD 4\.80 into cost of sales, for goods already gone\./u,
         );
         for (const [name, cells] of [
           [

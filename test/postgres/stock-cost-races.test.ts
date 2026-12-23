@@ -314,6 +314,42 @@ test(
               as(stranger, (db) => c.plan(bill, all(line, '1'), db)),
               /stockCost\.receiptUnavailable/u,
             );
+            // One action of the item whose costs this person may not read (0225)
+            // withholds the item: the page then hears of no added cost either.
+            await p.take(item, '1');
+            await assert.rejects(
+              p.scoped(async (db) => {
+                await db.query("SET LOCAL session_replication_role='replica'");
+                for (const table of [
+                  'inventory_document_grants',
+                  'inventory_movement_facts',
+                ])
+                  await db.query(
+                    `UPDATE platform.${table} SET operation_id='test:operation.hidden' WHERE transaction_id IN (
+                     SELECT transaction_id FROM platform.inventory_movement_facts WHERE item_id=$1 AND effect='issue')`,
+                    [item],
+                  );
+                const { rows } = await db.query<{
+                  withheld: number;
+                  added: { item: string }[] | null;
+                }>(
+                  `SELECT jsonb_array_length(v->'withheld') AS withheld,v->'additions' AS added
+                   FROM north_star_internal.inventory_value_costs($1,$2) v`,
+                  [COMPANY, c.released],
+                );
+                assert.deepEqual(
+                  [
+                    rows[0]!.withheld,
+                    (rows[0]!.added ?? []).filter((one) => one.item === item)
+                      .length,
+                  ],
+                  [1, 0],
+                  'a withheld item told of its added cost',
+                );
+                throw new Error('rolled back on purpose');
+              }),
+              /rolled back on purpose/u,
+            );
           },
         );
 
