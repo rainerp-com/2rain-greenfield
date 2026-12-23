@@ -13,3 +13,5 @@ Waiting: BOOKING-EDGES-1 (round 6 brings itself onto 259), GREEN-TAG-1 (after it
 - Batch 259, HAPPENED-1 and BILL-LINES-STAGE-1: only shared lists and imports conflict.
 - When BOOKING-EDGES-1 joins: its step can leave the linked record where it is, or run a different move into the same stage, while the approval binds only the compiled step. On an action that needs an approval those outcomes are REFUSED in words (ruling: refuse; telling and binding them is a later packet). Who keeps the unit goes into `approvalLinkedSteps` AND `approvalStepsReadable`. Its sentence "both are done, or neither" must stay true.
 - FACTS-1 and GREEN-TAG-1: a large hand merge around `previewLinkedSteps`: keep their write transaction and warnings, and this packet's `withOwnApproval`; in `surface-runtime.ts` both the warning and the step's text.
+
+## BOOKING-EDGES-1 with MERGE-RECORDS-1 (in 259): `require_record_archivable` must ask `record_holds` in both its places, for the held record AND the holder, only holds that still count; its reason goes at the END of the ranked list; any restatement starts from the merge's body, never from 0088.
