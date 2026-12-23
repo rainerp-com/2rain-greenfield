@@ -41,7 +41,7 @@ Branch `packet/BILL-TAKEN-1`; `packet/BATCH-253` 3fe4ec9f6, `claude/older-contro
 
 ## Migration and grants
 `0259_supplied_quantity_claims` (provisional). Four claim columns, three indexes, `stock_line_out`, a lock helper; replaces `open_item_supplied_forward`, `open_item_supply_lines`, `open_item_mark_supplied`. The table `open_item_credited_claims` (forced row security, no grant, append and close only), internal functions nobody may call, and 0241's facts and plan wrapped so that the review and the post check the same quantities.
-Grants: EXECUTE on `stock_line_out` to `north_star_runtime`, as the design names. `open_item_supplied_by_key_prefix` is dropped and created with the claim and its credits (each one without a quantity by ID and amount), its existing EXECUTE stated again. No table grant, permission or role.
+Grants: EXECUTE on `stock_line_out` to `north_star_runtime`, as the design names. `open_item_supplied_by_key_prefix` is dropped and created with the claim and its credits, its existing EXECUTE stated again. **Changed by RETURN-CREDIT-1, review round 2:** `credits` holds every live credit with its quantity, amount and time (it was `credited_unmeasured`, only those without a quantity), so that one rule says which amount is still open. No table grant, permission or role.
 
 ## Controls, 45 (`test/evidence/BILL-TAKEN-1.expected-red.json`)
 - **New in round 4, 5/5 red and restored:** `taken-amount-credit-settled-first` (brings "2 more" back), `taken-credits-voided-in-turn`, `taken-credit-not-over-quantity` (both checks at once), `taken-credited-still-out`, `taken-last-cent`.
