@@ -1180,7 +1180,11 @@ function billProblem(
     return `${decl.label}: a line billed by what it took is earned on the day it was taken, and only such a line is.`;
   // A stored amount of the line, in the currency the bill is in.
   // Null: the field is no such amount.
-  const amountIn = (fieldId: string): Field | string | null => {
+  const amountIn = (
+    fieldId: string,
+    /** Compared, never billed: in any currency, told apart at each press. */
+    comparedOnly = false,
+  ): Field | string | null => {
     const amount = fieldOn(lines.entityId, fieldId);
     const kind = amount?.fieldType.kind;
     const currency = amount && lineAmountCurrency(def, amount);
@@ -1191,6 +1195,7 @@ function billProblem(
       !currency
     )
       return null;
+    if (comparedOnly) return amount;
     // Fix round 1: a fixed-currency amount bills only in that fixed code; a
     // stored currency field could name another and mislabel every cent.
     if (
@@ -1242,10 +1247,9 @@ function billProblem(
     )
       return `${price.label} is worked out from the line's quantity; choose the price of one unit.`;
     if (bill.lines.totalFieldId !== undefined) {
-      const total = amountIn(bill.lines.totalFieldId);
-      if (!total)
+      const total = amountIn(bill.lines.totalFieldId, true);
+      if (!total || typeof total === 'string')
         return `Choose a total of ${lines.label} to compare with: a stored amount in a currency.`;
-      if (typeof total === 'string') return total;
       if (total.fieldId === price.fieldId)
         return `Choose a price and a total of ${lines.label} that are two fields.`;
     }

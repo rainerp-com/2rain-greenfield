@@ -1,9 +1,9 @@
 import {
   billDiscountFits,
   billsPricedLines,
-  canonicalize,
   docgenLineNumberFieldId,
   fieldsBehind,
+  ownCurrency,
   pricedOperandIds,
   pricingBehind,
   pricingFieldIds,
@@ -200,16 +200,25 @@ export function workedOutFrom(def: Def, fieldId: string, from: string) {
 
 type Loose = Readonly<Record<string, unknown>>;
 
+/** Another amount of a line; `code` when it is always in that currency. */
+export interface TakenLineTotal {
+  readonly id: string;
+  readonly label: string;
+  readonly code?: string;
+}
+
 /**
- * BILL-TAKEN-1: the other amounts of a line, typed or calculated, in the
- * currency of its price: what was agreed for the line may stand in any of
- * them. Read from a definition before or after it is normalized.
+ * BILL-TAKEN-1: all the other amounts of a line, typed or calculated, however
+ * their currency is declared: what was agreed for the line may stand in any of
+ * them. The one list for the form, the assistant, the approver and the check
+ * of a change handed over; `comparedAmounts` is the same list at run time.
+ * Read from a definition before or after it is normalized.
  */
 export function takenLineTotals(
   source: unknown,
   lineEntityId: string,
   priceFieldId: string,
-): readonly { readonly id: string; readonly label: string }[] {
+): readonly TakenLineTotal[] {
   const { entities = [], fields = [] } = source as {
     readonly entities?: readonly Loose[];
     readonly fields?: readonly Loose[];
@@ -229,14 +238,33 @@ export function takenLineTotals(
   if (!price) return [];
   return amounts.flatMap((a) => {
     const field = fields.find((f) => f.fieldId === a.fieldId);
-    return a.fieldId === priceFieldId ||
-      !field ||
-      field.lifecycle === 'retired' ||
-      canonicalize(a.currency) !== canonicalize(price.currency)
-      ? []
-      : [{ id: a.fieldId, label: String(field.label) }];
+    if (a.fieldId === priceFieldId || !field || field.lifecycle === 'retired')
+      return [];
+    const own = ownCurrency(a.currency, price.currency);
+    return [
+      {
+        id: a.fieldId,
+        label: String(field.label),
+        ...(own && 'code' in own && { code: own.code }),
+      },
+    ];
   });
 }
+
+/** Said beside a total that is always in one currency; empty for others. */
+export const fixedTotalWords = (
+  totals: readonly TakenLineTotal[],
+  named: (total: TakenLineTotal) => string = (t) => t.label,
+): string =>
+  totals
+    .flatMap((t) =>
+      t.code
+        ? [
+            ` ${named(t)} is always in ${t.code}, so it is compared only on a record in ${t.code}.`,
+          ]
+        : [],
+    )
+    .join('');
 
 /**
  * BILL-TAKEN-1: what a bill of quantity times price does not bill: the line's
@@ -246,10 +274,11 @@ export function takenLineTotals(
 export function takenAmountWords(
   def: Def,
   priceFieldId: string,
-  totals: readonly string[],
+  others: readonly TakenLineTotal[],
   named: (id: string) => string,
 ): string {
-  if (!totals.length) return '';
+  if (!others.length) return '';
+  const totals = others.map((t) => t.id);
   const lines = def.fields.find((f) => f.fieldId === priceFieldId)?.entity
     .targetId;
   const derived = lines === undefined ? [] : derivedOn(def, lines);
@@ -267,7 +296,8 @@ export function takenAmountWords(
     ) +
     (discounts.length
       ? ` ${discounts.map(named).join(' and ')} ${discounts.length > 1 ? 'are' : 'is'} not taken off by this button.`
-      : '')
+      : '') +
+    fixedTotalWords(others, (t) => named(t.id))
   );
 }
 

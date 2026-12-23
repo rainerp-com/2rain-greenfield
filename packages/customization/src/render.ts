@@ -3731,12 +3731,7 @@ function documentGenerationSentence(
       const table = def.fields.find((f) => f.fieldId === lines.priceFieldId)
         ?.entity.targetId;
       const totals = takenLineTotals(def, String(table), lines.priceFieldId);
-      const others = takenAmountWords(
-        def,
-        lines.priceFieldId,
-        totals.map((t) => t.id),
-        named,
-      );
+      const others = takenAmountWords(def, lines.priceFieldId, totals, named);
       return (
         `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each quantity a ${lineTable(lines.relationId)} line took from stock on a confirmed slip, less what was put back, times the line's ${named(lines.priceFieldId)}, becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
         `Each line is rounded once, half to even, to the cent${lines.describeFieldId ? `, and its ${named(lines.describeFieldId)} says the quantity, unit and slip` : ''}. ` +

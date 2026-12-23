@@ -18,6 +18,7 @@ import {
 } from '../../canonical-model/src/line-stock.js';
 import {
   comparedAmounts,
+  type ComparedAmounts,
   handTypedSentences,
   notFromStockSentence,
   lineTotalSentences,
@@ -169,7 +170,7 @@ export function lineStockPositionRead(
             status: 'ready' as const,
             ...figures,
             ...(buttons.length && {
-              billing: buttons.map((button) => {
+              billing: await inBatches(buttons, async (button) => {
                 const compared = comparedAmounts(
                   view.projections.surface.payload,
                   button.label,
@@ -180,7 +181,7 @@ export function lineStockPositionRead(
                   unnamedTotal: compared.unnamed,
                   cautions: [
                     ...(compared.unnamed ? [compared.unnamed] : []),
-                    ...cautions(button.lines.priceFieldId, compared.amounts),
+                    ...(await cautions(button, compared.amounts)),
                     ...(typed.get(button.operationId) ?? []),
                   ],
                 };
@@ -660,34 +661,94 @@ async function figuresOf(
   ];
   const figures = lineStockFigures(hostLines, slipLines);
   const fromStock = new Set(figures.map((line) => line.lineId));
-  /** BILL-TAKEN-1: said before a press, from this person's own reads. */
-  const cautions = (
-    priceFieldId: string,
-    compared: readonly { readonly fieldId: string; readonly label: string }[],
-  ) =>
-    hostLines.flatMap(({ row, lineId, lineNumber, item: named, quantity }) => {
-      const name = `Line ${String(lineNumber)}${named ? ` · ${named}` : ''}`;
-      const hidden = [priceFieldId, ...compared.map((c) => c.fieldId)].some(
-        (id) => row.withheldFieldIds?.includes(id) || !(id in row.values),
-      );
-      const words = {
-        name,
-        ordered: quantity,
-        price: hidden ? null : cell(row, priceFieldId),
-        totals: hidden
-          ? []
-          : compared.map(({ fieldId, label }) => ({
-              label,
-              amount: cell(row, fieldId),
-            })),
-      };
-      if (!fromStock.has(lineId)) return [notFromStockSentence(words)];
-      if (hidden)
-        return [
-          `${name}: its amounts are not shown to you, so its total was not compared.`,
-        ];
-      return lineTotalSentences(words);
+  /** The record's own cells, as this person may read them. */
+  const hostRow = async (): Promise<SemanticRecordDto | undefined> => {
+    const definition = registeredSemanticQueryFromPinnedView(
+      view,
+      getOf(host.entity),
+    );
+    if (definition?.queryType !== 'get') return undefined;
+    const read = await queries.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: getOf(host.entity),
+      arguments: {
+        recordId: hostId,
+        includeArchived: false,
+        ...(definition.legalEntityScope && {
+          [definition.legalEntityScope.operand.parameterId]: company,
+        }),
+      },
     });
+    return read.outcome === 'exact' ? read.records[0] : undefined;
+  };
+  /** BILL-TAKEN-1: said before a press, from this person's own reads. */
+  const cautions = async (
+    { currency, lines: { priceFieldId } }: TakenButton,
+    compared: ComparedAmounts['amounts'],
+  ) => {
+    // The record is read only when an amount may be in another currency.
+    const record = compared.some((c) => c.currency)
+      ? await hostRow().catch(() => undefined)
+      : undefined;
+    return hostLines.flatMap(
+      ({ row, lineId, lineNumber, item: named, quantity }) => {
+        const name = `Line ${String(lineNumber)}${named ? ` · ${named}` : ''}`;
+        const cells = [
+          ...[priceFieldId, ...compared.map((c) => c.fieldId)].map(
+            (id) => [row, id] as const,
+          ),
+          ...compared.flatMap((c) => [
+            ...(c.currency && 'fieldId' in c.currency
+              ? [
+                  [
+                    c.currency.on === 'line' ? row : record,
+                    c.currency.fieldId,
+                  ] as const,
+                ]
+              : []),
+            ...(c.currency && 'fieldId' in currency
+              ? [[record, currency.fieldId] as const]
+              : []),
+          ]),
+        ];
+        const hidden = cells.some(
+          ([from, id]) =>
+            !from ||
+            from.withheldFieldIds?.includes(id) ||
+            !(id in from.values),
+        );
+        const words = {
+          name,
+          ordered: quantity,
+          price: hidden ? null : cell(row, priceFieldId),
+          currency:
+            'code' in currency
+              ? currency.code
+              : record && !hidden
+                ? cell(record, currency.fieldId)
+                : null,
+          totals: hidden
+            ? []
+            : compared.map(({ fieldId, label, currency: own }) => ({
+                label,
+                amount: cell(row, fieldId),
+                ...(own && {
+                  currency:
+                    'code' in own
+                      ? own.code
+                      : cell(own.on === 'line' ? row : record!, own.fieldId),
+                }),
+              })),
+        };
+        if (!fromStock.has(lineId)) return [notFromStockSentence(words)];
+        if (hidden)
+          return [
+            `${name}: its amounts are not shown to you, so its total was not compared.`,
+          ];
+        return lineTotalSentences(words);
+      },
+    );
+  };
   return {
     cautions,
     lines: figures,

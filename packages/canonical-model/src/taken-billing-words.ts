@@ -1,4 +1,3 @@
-import { canonicalize } from './canonicalize.js';
 import { billableCents } from './document-generation.js';
 
 /**
@@ -11,11 +10,50 @@ export interface TakenBillLine {
   readonly name: string;
   readonly ordered: string | null;
   readonly price: string | null;
+  /** The currency the record is billed in; read only beside `totals`' own. */
+  readonly currency?: string | null;
   /** The line's other amounts, compared and never billed (`comparedAmounts`). */
   readonly totals: readonly {
     readonly label: string;
     readonly amount: string | null;
+    /** Its own currency; left out when it is the price's by declaration. */
+    readonly currency?: string | null;
   }[];
+}
+
+/** Where an amount's currency stands when it is not simply the price's. */
+export type OwnCurrency =
+  | { readonly code: string }
+  | { readonly fieldId: string; readonly on: 'line' | 'record' };
+
+/**
+ * How an amount of a line declares its currency, beside the price that is
+ * billed: undefined when both say the same, so they are in one currency on
+ * every record. No amount is ever left out for its currency.
+ */
+export function ownCurrency(
+  amount: unknown,
+  price: unknown,
+): OwnCurrency | undefined {
+  const read = (declared: unknown): OwnCurrency => {
+    const c = declared as {
+      readonly kind?: string;
+      readonly currencyCode?: string;
+      readonly fieldId?: string;
+      readonly via?: readonly string[];
+    } | null;
+    return c?.kind === 'stored'
+      ? { fieldId: String(c.fieldId), on: c.via ? 'record' : 'line' }
+      : { code: c?.currencyCode ?? '' };
+  };
+  const [own, of] = [read(amount), read(price)];
+  return (
+    'code' in own
+      ? 'code' in of && of.code === own.code
+      : 'fieldId' in of && of.fieldId === own.fieldId
+  )
+    ? undefined
+    : own;
 }
 
 /** What a button that bills what was taken compares its line amount with. */
@@ -23,6 +61,8 @@ export interface ComparedAmounts {
   readonly amounts: readonly {
     readonly fieldId: string;
     readonly label: string;
+    /** Read beside the amount: compared only when it is the record's. */
+    readonly currency?: OwnCurrency | undefined;
   }[];
   /**
    * Said on the page and by every press that drafts: the design names no line
@@ -32,8 +72,8 @@ export interface ComparedAmounts {
 }
 
 /**
- * The line total the design names, or every other amount of the line in the
- * currency of its price when it names none: a discount agreed on the line is
+ * The line total the design names, or every other amount of the line when it
+ * names none, however its currency is declared: a discount agreed on the line is
  * never billed away in silence, whichever way the button was made. Read from
  * the surface manifest, so the page and the press compare the same amounts.
  */
@@ -74,9 +114,7 @@ export function comparedAmounts(
             (b) =>
               b.entityId === price.entityId &&
               b.fieldId !== price.fieldId &&
-              b.logicalType === 'money' &&
-              canonicalize(b.currency ?? null) ===
-                canonicalize(price.currency ?? null),
+              b.logicalType === 'money',
           )
           .map((b) => b.fieldId)
       : [];
@@ -91,7 +129,12 @@ export function comparedAmounts(
     const text = words.replace(/_/gu, ' ');
     return labels.get(id) ?? text.charAt(0).toUpperCase() + text.slice(1);
   };
-  const amounts = ids.map((fieldId) => ({ fieldId, label: labelOf(fieldId) }));
+  const amounts = ids.map((fieldId) => {
+    const binding = bindings.find((b) => b.fieldId === fieldId);
+    const currency =
+      binding && price && ownCurrency(binding.currency, price.currency);
+    return { fieldId, label: labelOf(fieldId), ...(currency && { currency }) };
+  });
   return {
     amounts,
     unnamed:
@@ -125,23 +168,40 @@ const whole = (line: TakenBillLine) =>
 const inCents = (amount: string | null) =>
   blank(amount) ? undefined : billableCents(amount!, '1');
 
-/** Another amount of the line that is not quantity times price: both, named. */
+/** In the record's own currency, or in no other one that is known. */
+const comparable = (
+  line: TakenBillLine,
+  total: TakenBillLine['totals'][number],
+) => total.currency === undefined || total.currency === line.currency;
+
+/**
+ * Another amount of the line that is not quantity times price: both, named.
+ * One in another currency is never converted: it is said not to be compared.
+ */
 export function lineTotalSentences(line: TakenBillLine): readonly string[] {
   const billed = whole(line);
-  return line.totals.flatMap(({ label, amount }) => {
-    const other = inCents(amount);
-    return billed === undefined || other === undefined || billed === other
+  return line.totals.flatMap((total) => {
+    const other = inCents(total.amount);
+    if (other === undefined) return [];
+    const agreed = `the line's ${total.label} of ${centsText(other)}`;
+    if (!comparable(line, total))
+      return [
+        `${line.name}: ${agreed} ${total.currency ? `is in ${total.currency}` : 'has no currency'} and this record ${line.currency ? `is in ${line.currency}` : 'has none'}, so it was not compared; the price per unit is what is billed.`,
+      ];
+    return billed === undefined || billed === other
       ? []
       : [
-          `${line.name}: ${plainDecimal(line.ordered!)} at ${plainDecimal(line.price!)} is ${centsText(billed)}, not the line's ${label} of ${centsText(other)}; the price per unit is what is billed.`,
+          `${line.name}: ${plainDecimal(line.ordered!)} at ${plainDecimal(line.price!)} is ${centsText(billed)}, not ${agreed}; the price per unit is what is billed.`,
         ];
   });
 }
 
 /** A line that never takes stock is named: this button never bills it. */
 export function notFromStockSentence(line: TakenBillLine): string {
-  const total = line.totals.length === 1 ? line.totals[0]!.amount : null;
-  const amount = inCents(total) ?? whole(line);
+  const [total] = line.totals.length === 1 ? line.totals : [];
+  const amount =
+    (total && comparable(line, total) ? inCents(total.amount) : undefined) ??
+    whole(line);
   return `${line.name}${amount === undefined ? '' : `, ${centsText(amount)},`} does not come from stock and is not billed by this button.`;
 }
 

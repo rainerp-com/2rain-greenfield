@@ -257,16 +257,18 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             /** Left out where the line works it out. */
             readonly total?: string;
             readonly percent?: string;
+            readonly agreed?: string;
             readonly perSlip: string;
             readonly item?: string;
             readonly name?: string;
           }[],
           buyer = customer,
           kind = ORDER,
+          currency = 'CAD',
         ) => {
           const { recordId } = await world.create(
             kind,
-            { name, currency: 'CAD' },
+            { name, currency },
             { customer: buyer, location },
           );
           const ids: string[] = [];
@@ -284,6 +286,9 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
                     ...(line.total !== undefined && { charge: line.total }),
                     ...(line.percent !== undefined && {
                       percent_off: line.percent,
+                    }),
+                    ...(line.agreed !== undefined && {
+                      agreed_total: line.agreed,
                     }),
                     batch_size: line.perSlip,
                   },
@@ -845,7 +850,7 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
               );
               assert.match(done, /: done, with notes</u);
               const unnamed =
-                '“Bill taken” was set up without a line total to compare with. It bills the quantity taken times Quote; Charge on the same line is not billed. Check each line before you issue.';
+                '“Bill taken” was set up without a line total to compare with. It bills the quantity taken times Quote; Agreed total and Charge on the same line are not billed. Check each line before you issue.';
               const page = await pageNotes(agreed.id, kind);
               assert.deepEqual(
                 [before, done].map((html) => html.includes(unnamed)),
@@ -869,6 +874,52 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
               );
             },
           );
+
+        await t.test(
+          'a total that is always in one currency is compared in it, and said not to be in another',
+          async () => {
+            for (const [currency, said] of [
+              [
+                'CAD',
+                "10 at 5 is 50.00, not the line's Agreed total of 45.00; the price per unit is what is billed.",
+              ],
+              [
+                'USD',
+                "the line's Agreed total of 45.00 is in CAD and this record is in USD, so it was not compared; the price per unit is what is billed.",
+              ],
+            ] as const) {
+              const name = `Fixed ${currency}`;
+              const agreed = await order(
+                name,
+                [
+                  {
+                    quantity: '10',
+                    price: '5',
+                    total: '50',
+                    perSlip: '10',
+                    agreed: '45',
+                  },
+                ],
+                customer,
+                EARLIER,
+                currency,
+              );
+              await ship(agreed.id, EARLIER);
+              const { review, result } = await pressPage(agreed.id, EARLIER);
+              const shownText = said.replace(/'/gu, '&#39;');
+              assert.ok(
+                review
+                  .slice(0, review.indexOf('value="confirm"'))
+                  .includes(`Line 1 · Sample: ${shownText}`),
+                `the ${currency} order's agreed total was not told before Confirm`,
+              );
+              assert.ok(
+                (await result()).includes(`Seal kit on ${name}: ${shownText}`),
+                `the ${currency} order's agreed total was not told by the press`,
+              );
+            }
+          },
+        );
 
         await t.test(
           'a refused line keeps its draft and its claim; corrected, it is billed once',

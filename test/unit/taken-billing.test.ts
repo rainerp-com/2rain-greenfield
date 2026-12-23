@@ -8,6 +8,7 @@ import test from 'node:test';
 
 import {
   billDeclarationDigest,
+  deriveLogicalFieldBindings,
   documentGenerationProblem,
   documentGenerationsOf,
   normalizeApplicationPackage,
@@ -52,11 +53,13 @@ import {
   handTypedSentences,
   notFromStockSentence,
   changedLineSentence,
+  comparedAmounts,
   lineTotalSentences,
   voidAdvice,
 } from '../../packages/canonical-model/src/taken-billing-words.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 import {
+  agreedField,
   BILL,
   chargeField,
   chargeLessPercent,
@@ -677,6 +680,72 @@ test('the owner and the approver read the other amount and the discount', () => 
     /Charge is worked out from the line's quantity; choose the price of one unit\./u,
     'ten would be billed at the amount of all ten, ten times',
   );
+});
+
+test('a total that is always in one currency is listed, named and compared like any other', () => {
+  const base = unbilled([], [agreedField(ORDER)], false);
+  const [offered, ...rest] = takenBillingTargets(base);
+  assert.equal(rest.length, 0);
+  assert.deepEqual(
+    offered!.taken!.totals,
+    [{ id: field('agreed_total'), label: 'Agreed total', code: 'CAD' }],
+    'an amount that is always in CAD was left out in silence',
+  );
+  const { member, total } = draftLineBilling(
+    [offered!],
+    lineBillingKey(offered!),
+    'Bill',
+  );
+  assert.match(total!, /Agreed total is always in CAD/u);
+  const made = draftOnto(base, member, true);
+  assert.ok(made.status === 'applied', JSON.stringify(made).slice(0, 500));
+  assert.match(approved(made.authored), /“Agreed total” is always in CAD/u);
+  // Handed over without it, on any other way, it is refused.
+  const lines = { ...(member.target as { lines: object }).lines };
+  delete (lines as { total?: string }).total;
+  const silent = { ...member, target: { ...member.target, lines } };
+  const refused = draftOnto(base, silent, true);
+  assert.ok(refused.status === 'refused', 'a silent button was drafted');
+  assert.match(refused.message, /its lines also keep Agreed total\./u);
+  // An older button without it compares it all the same, and says so.
+  const button = { priceFieldId: field('quote') };
+  const surface = {
+    logicalFieldBindings: deriveLogicalFieldBindings(
+      normalizeApplicationPackage(base) as never,
+    ),
+  };
+  assert.ok(surface.logicalFieldBindings.status === 'bound');
+  const found = comparedAmounts(
+    { logicalFieldBindings: surface.logicalFieldBindings.bindings },
+    'Bill',
+    button,
+  );
+  assert.deepEqual(found.amounts, [
+    {
+      fieldId: field('agreed_total'),
+      label: 'Agreed total',
+      currency: { code: 'CAD' },
+    },
+  ]);
+  assert.match(found.unnamed!, /Agreed total on the same line is not billed/u);
+  const at = (currency: string | null, amount: string | null = '45') => ({
+    name: 'A',
+    ordered: '10',
+    price: '5',
+    currency: 'CAD',
+    totals: [{ label: 'Agreed total', amount, currency }],
+  });
+  assert.deepEqual(lineTotalSentences(at('CAD')), [
+    "A: 10 at 5 is 50.00, not the line's Agreed total of 45.00; the price per unit is what is billed.",
+  ]);
+  assert.deepEqual(lineTotalSentences(at('CAD', '50')), []);
+  assert.deepEqual(lineTotalSentences(at('USD')), [
+    "A: the line's Agreed total of 45.00 is in USD and this record is in CAD, so it was not compared; the price per unit is what is billed.",
+  ]);
+  assert.deepEqual(lineTotalSentences(at('USD', null)), []);
+  assert.match(lineTotalSentences(at(null))[0]!, /has no currency/u);
+  // An amount in another currency is never said as the amount of the line.
+  assert.match(notFromStockSentence(at('USD')), /^A, 50\.00, does not come/u);
 });
 
 test('an edited line counts drafts; a bill with a credit is voided after it', () => {

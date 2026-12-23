@@ -5,7 +5,10 @@ import {
   billableCents,
   type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
-import { plainDecimal } from '../../canonical-model/src/taken-billing-words.js';
+import {
+  plainDecimal,
+  type ComparedAmounts,
+} from '../../canonical-model/src/taken-billing-words.js';
 import { lineStockBindings } from '../../canonical-model/src/line-stock.js';
 import type { RegisteredCapabilityOperationExecutionRequest } from '../../runtime/src/semantic-operation-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
@@ -58,7 +61,7 @@ export function takenSource(
   storage: StorageTargetPayloadV1,
   lines: DocumentGenerationTakenLines,
   /** The line's other amounts, compared with what is billed. */
-  compared: readonly string[],
+  compared: ComparedAmounts['amounts'],
   unbound: () => Error,
 ): TakenSource & { readonly slipEntityId: string } {
   const binding = lineStockBindings(operationPayload).find(
@@ -103,9 +106,12 @@ export function takenSource(
       ...(binding.host.unit
         ? [['unit', at.column(host, binding.host.unit)] as const]
         : []),
-      ...compared.map(
-        (id, k) => [`total${String(k)}`, at.column(host, id)] as const,
-      ),
+      ...compared.flatMap(({ fieldId, currency }, k) => [
+        [`total${String(k)}`, at.column(host, fieldId)] as const,
+        ...(currency && 'fieldId' in currency && currency.on === 'line'
+          ? [[`own${String(k)}`, at.column(host, currency.fieldId)] as const]
+          : []),
+      ]),
     ],
     async stocked(client, itemIds) {
       if (!itemIds.length) return new Set();

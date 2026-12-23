@@ -347,7 +347,7 @@ export async function executeBill(
           r.view.projections.operation.payload,
           storage,
           bill.lines,
-          compared.amounts.map(({ fieldId }) => fieldId),
+          compared.amounts,
           unbound,
         )
       : undefined;
@@ -494,6 +494,12 @@ export async function executeBill(
         : 'NULL',
     ],
     ['party', column(source, bill.counterpartyRelationId)],
+    // The currency of a compared amount, when a field of the record names it.
+    ...compared.amounts.flatMap(({ currency }, k) =>
+      currency && 'fieldId' in currency && currency.on === 'record'
+        ? [[`own${String(k)}`, column(source, currency.fieldId)] as const]
+        : [],
+    ),
   ];
   const json = (cells: readonly (readonly [string, string])[]) =>
     `jsonb_build_object(${cells.map(([k, c]) => `'${k}', ${c}::text`).join(',')})`;
@@ -711,9 +717,23 @@ export async function executeBill(
         name: nameOf(line),
         ordered: line.cells.ordered ?? null,
         price: line.cells.price ?? null,
-        totals: compared.amounts.map(({ label }, k) => ({
+        currency:
+          'code' in bill.currency
+            ? bill.currency.code
+            : blank(head.cells.currency),
+        totals: compared.amounts.map(({ label, currency }, k) => ({
           label,
           amount: line.cells[`total${String(k)}`] ?? null,
+          ...(currency && {
+            currency:
+              'code' in currency
+                ? currency.code
+                : blank(
+                    (currency.on === 'record' ? head : line).cells[
+                      `own${String(k)}`
+                    ],
+                  ),
+          }),
         })),
       });
       /** Source line -> a claim on it that is more than its slip has out. */
@@ -1303,7 +1323,7 @@ export async function executeBill(
               notes.push(
                 ofLine(
                   note,
-                  'Another amount of a line of this record is not its quantity times its price per unit; the price per unit is what is billed.',
+                  'Another amount of a line of this record is not its quantity times its price per unit, or is in another currency; the price per unit is what is billed.',
                 ),
               );
         }

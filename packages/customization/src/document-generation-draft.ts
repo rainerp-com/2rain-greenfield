@@ -25,7 +25,9 @@ import {
   otherAmounts,
   pricedBillCopies,
   takenAmountWords,
+  fixedTotalWords,
   takenLineTotals,
+  type TakenLineTotal,
   workedOutFrom,
   type DiscountChoice,
 } from './priced-bill-copies.js';
@@ -792,7 +794,7 @@ export interface LineBillingTarget {
   readonly taken?: {
     readonly describe?: string;
     /** The line's other amounts: one of them is its total, compared with. */
-    readonly totals: readonly { readonly id: string; readonly label: string }[];
+    readonly totals: readonly TakenLineTotal[];
   };
 }
 
@@ -976,12 +978,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
           .map((d) => ` · ${discountQuestion(d)}`)
           .join('');
         const others = taken
-          ? takenAmountWords(
-              def,
-              String(amount.fieldId),
-              totals.map((t) => t.id),
-              nameOf,
-            )
+          ? takenAmountWords(def, String(amount.fieldId), totals, nameOf)
           : billedAmountWords(
               String(amount.label),
               otherAmounts(def, String(amount.fieldId)).map(nameOf),
@@ -1148,7 +1145,7 @@ export function draftLineBilling(
     description: target.description,
     /** What a bill of what was taken is compared with, beside the preview. */
     total: total
-      ? `The page and the press say when a line’s ${total.label} is not its quantity times its price per unit. The price per unit is what is billed.`
+      ? `The page and the press say when a line’s ${total.label} is not its quantity times its price per unit. The price per unit is what is billed.${fixedTotalWords([total])}`
       : null,
     /** The pairs that were chosen, said beside the preview. */
     discounts: chosen.map(({ from, intoLabel }) =>

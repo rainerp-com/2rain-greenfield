@@ -96,6 +96,17 @@ export const chargeField = (order: string) => ({
   },
 });
 
+/** An optional amount of the line that is always in CAD. */
+export const agreedField = (order: string) => ({
+  kind: 'addField',
+  entity: `${NS}entity.${order}_lines`,
+  field: {
+    label: 'Agreed total',
+    type: 'money',
+    currency: { kind: 'fixed', code: 'CAD' },
+  },
+});
+
 export const percentField = (order: string) => ({
   kind: 'addField',
   entity: `${NS}entity.${order}_lines`,
@@ -158,7 +169,8 @@ export const listedTaken = (authored: unknown, order: string) => {
 /**
  * `base`, then: Listed orders (typed Charge; "Bill lines on an invoice"),
  * Assisted orders (Charge calculated less Percent off; the assistant's draft)
- * and Earlier orders (typed Charge; a stored button without a line total).
+ * and Earlier orders (typed Charge, and an Agreed total that is always in CAD;
+ * a stored button without a line total).
  */
 export function withOtherRoutes(base: readonly CustomizationPatch[]) {
   let at = { patches: [...base], authored: firstPartyAuthored as unknown };
@@ -197,12 +209,15 @@ export function withOtherRoutes(base: readonly CustomizationPatch[]) {
     ),
   );
   add((authored) => orderOnly('Earlier orders', false, authored));
+  add(() => agreedField(EARLIER));
   add((authored) => {
     const target = listedTaken(authored, EARLIER);
     const { member } = draftLineBilling(
       [target],
       lineBillingKey(target),
       'Bill taken',
+      {},
+      `${NS}field.${EARLIER}_lines_charge`,
     );
     const lines = { ...(member.target as { lines: object }).lines };
     delete (lines as { total?: string }).total;
