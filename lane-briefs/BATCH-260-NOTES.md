@@ -7,3 +7,9 @@ Waiting: BOOKING-EDGES-1 (round 6 brings itself onto 259), GREEN-TAG-1 (after it
 - `capability-inserts.ts` rows that must survive: RETURN-CREDIT-1's `credit: 'generatedTarget'` (else its button blocks every total); FREIGHT-COST-1's two new `none` rows TOGETHER with this packet's narrowed ledger rows (its branch still has the old `unknown` ones).
 - ONE-DOOR-1 keeps refreshing stored totals after its shared write. A later packet that moves a stage (EXCHANGE-STAGE-1) declares the move, or a total by stage is silently wrong.
 - Add at the join: a test that edits a line of the document being posted (two connections); a merge where the duplicate is a line under a stored total.
+
+## ONE-DOOR-1 d391197d1 (code accepted at ee1b3d1c7, round 1): JOIN NOW, second of 260
+- No migration; reader 173 becomes one above 259's highest (a runtime accepts every rung up to its highest).
+- Batch 259, HAPPENED-1 and BILL-LINES-STAGE-1: only shared lists and imports conflict.
+- When BOOKING-EDGES-1 joins: its step can leave the linked record where it is, or run a different move into the same stage, while the approval binds only the compiled step. On an action that needs an approval those outcomes are REFUSED in words (ruling: refuse; telling and binding them is a later packet). Who keeps the unit goes into `approvalLinkedSteps` AND `approvalStepsReadable`. Its sentence "both are done, or neither" must stay true.
+- FACTS-1 and GREEN-TAG-1: a large hand merge around `previewLinkedSteps`: keep their write transaction and warnings, and this packet's `withOwnApproval`; in `surface-runtime.ts` both the warning and the step's text.
