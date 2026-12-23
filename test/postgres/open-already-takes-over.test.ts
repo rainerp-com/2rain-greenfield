@@ -293,10 +293,10 @@ test('a step that opens a job waits for the key of a due job before it holds any
   try {
     const { rows } = await admin.query<{ text: string }>(
       `SELECT concat_ws('|', 'northstar.due:' || r.tenant_id, r.environment_id, $3::text, $2::text, $1::text) AS text
-         FROM platform.booking_resources r WHERE r.record_id=$1::uuid LIMIT 1`,
+         FROM platform.record_creation_occurrences r WHERE r.record_id=$1::uuid LIMIT 1`,
       [unit, `${NS}:relation.${TYPES.job}_fleet_unit`, COMPANY],
     );
-    assert.equal(rows.length, 1, 'the unit is no booked resource');
+    assert.equal(rows.length, 1, 'the unit has no scope');
     await other.query('BEGIN');
     await other.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
       rows[0]!.text,
