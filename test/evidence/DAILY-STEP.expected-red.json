@@ -276,7 +276,7 @@
       "name": "daily-step-one-failure",
       "claim": "One failing record never stops the rest.",
       "file": "packages/runtime/src/daily-work.ts",
-      "original": "    return failed(options.words(error));",
+      "original": "    return failed(work.refusal?.(error) ?? options.words(error));",
       "replacement": "    throw error;",
       "test": {
         "files": ["test/postgres/daily-step.test.ts"],
@@ -453,8 +453,8 @@
       "name": "daily-step-fault-is-no-ending",
       "claim": "A deadlock, a timeout or a lost connection inside the gateway never ends a record as failed.",
       "file": "packages/runtime/src/daily-work.ts",
-      "original": "    if (fault) throw error;\n    return failed(options.words(error));",
-      "replacement": "    return failed(options.words(error));",
+      "original": "    if (fault) throw error;\n    return failed(work.refusal?.(error) ?? options.words(error));",
+      "replacement": "    return failed(work.refusal?.(error) ?? options.words(error));",
       "test": {
         "files": ["test/postgres/daily-step-faults.test.ts"],
         "namePattern": "^(?:a deadlock, a timeout, a lost connection inside the gateway: tried again, never called refused)$"

@@ -1022,6 +1022,7 @@ jobs:
             178,
             196,
             299,
+            304,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
