@@ -286,6 +286,8 @@ async function databaseGuard(
 async function liveOn(
   client: PoolClient,
   rows: readonly FamilyRow[],
+  /** Its own booking and clock are `databaseGuard`'s to say. */
+  duplicateId: string,
 ): Promise<readonly OpenReference[]> {
   if (!rows.length) return [];
   const name = (value: string) =>
@@ -315,7 +317,9 @@ async function liveOn(
         readonly r: string;
         readonly why: OpenReason['kind'];
       }[]
-    ).map(({ r, why }) => ({ ...holders.get(r)!, why: [{ kind: why }] }));
+    )
+      .filter(({ r, why }) => r !== duplicateId || why === 'link')
+      .map(({ r, why }) => ({ ...holders.get(r)!, why: [{ kind: why }] }));
   }
 }
 
@@ -402,12 +406,7 @@ async function readPlan(
             : []),
           ...(await openReferences(client, release, entity, own.ids)),
           ...named.more,
-          // A booking or a clock on the duplicate itself is the guard's.
-          ...(await liveOn(client, finished)).filter(
-            (one) =>
-              one.recordId !== pair.duplicateId ||
-              one.why?.some((why) => why.kind === 'link'),
-          ),
+          ...(await liveOn(client, finished, pair.duplicateId)),
           ...stock!.open,
         ]
       : [],

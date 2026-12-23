@@ -1760,11 +1760,12 @@ export class PostgresInventoryPostingService {
       // Fulfillment takes these same locks before serializing stock on replay.
       await assertRuntimeLogin(client);
       await setTrustedIdentity(client, context);
-      // MERGE-RECORDS-1: goods that come back under a part merged away go on
-      // to the one that stayed, whose stock is locked here with the rest.
-      const leads = within
-        ? new Map<string, string>()
-        : await this.#whereReturnsLead(client, movements);
+      // MERGE-RECORDS-1: what is put back of a slip whose part was merged away
+      // goes on to the part that stayed, whose stock is locked here with it.
+      const leads =
+        posting.postingRole === 'return'
+          ? await this.#whereReturnsLead(client, movements)
+          : new Map<string, string>();
       await acquireStockIdentityLocks(client, [
         ...identities,
         ...movements.flatMap((movement) => {
@@ -2882,7 +2883,7 @@ export class PostgresInventoryPostingService {
       );
       if (isMerge(posting)) await posting.merge.archive?.(client);
       if (within) return result;
-      if (leads.size)
+      if (leads.size && isDocumentPosting(posting))
         await this.#carryOn(client, context, actorEnvelope, admission, {
           posting,
           ordered,
@@ -3002,17 +3003,12 @@ export class PostgresInventoryPostingService {
     admission: PostingAdmission,
     back: {
       readonly leads: ReadonlyMap<string, string>;
-      readonly posting: ParsedPosting;
+      readonly posting: DeclaredStockPosting;
       readonly ordered: readonly PlannedMovement[];
     },
   ): Promise<void> {
-    const { command } = back.posting;
-    const human =
-      actorEnvelope.actor.approvingHumanId ??
-      (actorEnvelope.actor.executionPrincipal.kind === 'HUMAN'
-        ? context.principalId
-        : null);
-    if (!human || !this.issuer) return approvalRequired();
+    const { command, request: returned } = back.posting;
+    if (!this.issuer) return approvalRequired();
     const kernel = new PostgresInventoryPostingService(
       this.pool,
       { ...this.registration, capabilityId: INVENTORY_POSTING_CAPABILITY_ID },
@@ -3030,9 +3026,7 @@ export class PostgresInventoryPostingService {
         entityId: this.#binding.item.entityId,
         company: command.legalEntityId,
         transactionId: command.transactionId,
-        operationId: isDocumentPosting(back.posting)
-          ? back.posting.request.operationId
-          : null,
+        operationId: back.posting.request.operationId,
         duplicateId,
         keepId,
         movements: back.ordered,
@@ -3046,7 +3040,7 @@ export class PostgresInventoryPostingService {
           context.tenantId,
           context.environmentId,
           context.principalId,
-          human,
+          returned.humanId,
           this.registration.releaseId,
           admission.fence,
           INVENTORY_POSTING_CAPABILITY_ID,
@@ -3075,7 +3069,7 @@ export class PostgresInventoryPostingService {
         // action's records once: the kernel's own name, which no role holds.
         operationId: INVENTORY_POSTING_CAPABILITY_ID,
         grantId,
-        humanId: human,
+        humanId: returned.humanId,
         releaseId: this.registration.releaseId,
         channel: command.channel,
         idempotencyKey: plan.requestKey,

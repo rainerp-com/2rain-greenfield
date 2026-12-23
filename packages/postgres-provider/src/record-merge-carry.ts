@@ -167,9 +167,9 @@ interface CarriedReturn {
   readonly releaseId: string;
   readonly entityId: string;
   readonly company: string;
-  /** The return this follows, and its declared action when it has one. */
+  /** The return this follows, and its declared action. */
   readonly transactionId: string;
-  readonly operationId: string | null;
+  readonly operationId: string;
   readonly duplicateId: string;
   readonly keepId: string;
   readonly movements: readonly {

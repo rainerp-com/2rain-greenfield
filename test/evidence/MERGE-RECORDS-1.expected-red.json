@@ -473,8 +473,8 @@
       "name": "merge-return-strands-stock",
       "claim": "Goods that come back under a part that was merged away go on to the part that stayed, where people can use them. The mutant lets the return land and stops there.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "      if (leads.size)\n",
-      "replacement": "      if (leads.size && Date.now() < 0)\n",
+      "original": "      if (leads.size && isDocumentPosting(posting))\n",
+      "replacement": "      if (leads.size && isDocumentPosting(posting) && Date.now() < 0)\n",
       "test": {
         "files": [
           "test/postgres/merge-stock.test.ts",

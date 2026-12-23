@@ -32,6 +32,11 @@ Words: **D** is the duplicate (goes away), **K** is the record that stays.
    - nothing is left to bill: Collect's billable stage, a billing button's lines (in every stage the button accepts), shipped or
      received quantities of the built-in orders, receipts that supplier bill lines name, and time a price rule charges (the
      billing engine's own answer, `chargesSoFar`), each covered by an issued, not voided document. A draft is not enough.
+   - nothing is due YET (review round 3): a price rule whose service has not ended keeps its record open, with the day of its
+     next bill (`upcomingCharge`, the billing engine's own calendar); so do a unit still out, a booking, a running clock and a
+     customer link that still opens, on the record or on one of its lines, with a price rule or without one. The database
+     answers for all finished records in one statement of the archive guard; what an engine cannot answer blocks as unknown;
+   - goods that went back to the supplier are owed no bill.
    D itself is judged by the same rule, with its own lines. Everything else blocks and is listed by type and name; a record the
    person may not open is counted, not named. An ordinary archive keeps today's rule unchanged.
 4. **Nothing open is moved.** No order line, draft, price rule or booking is re-pointed: the person finishes or changes it with
@@ -52,9 +57,16 @@ Words: **D** is the duplicate (goes away), **K** is the record that stays.
 11. **A document written at the same moment.** Links hold their target FOR SHARE. The built-in documents store the id as text,
    so their writer takes a shared advisory lock on each id it stores and then asks whether that record was merged; the merge
    takes the same lock alone before it reads. Billing drafts hold the customer, and any record their lines link, live.
-12. **Stock that comes back later.** Nothing is posted under D after the merge, in or out: a return on an old document is refused
-   in words (record it on K by a stock adjustment), and the preview says so first. Landing the return on K would need the
-   database's exact-copy rule for returns, the reconciliation and the clearing history to follow a second item: not small.
+12. **Stock that comes back later lands** (review round 3). A put-back of an owner-built slip, whole or in part, posts under D
+   exactly as every return does: its own frozen cost, its own journal, no rule of a return touched. In the same transaction a
+   second posting, the pair of a merge marked `merge.carry`, takes those goods and exactly that cost on to the live end of
+   D's chain, and D is at zero again at every place. The person reads "comes in as K" before confirming. The database asks
+   again that D stands merged into that part, that nothing is left on D and that the two costs are opposite. Once goods went
+   on, D cannot be restored. The carry spends its own grant, attested inside the return after its cost is known, and is
+   recorded under the kernel's own action name: the return's right is enough, and no right is added.
+   A built-in receipt or shipment is not: its line and its order name D, and undoing a shipment holds the goods for that
+   order again. It is refused, with a stock adjustment on K as the way out where the company accepts one, and with none in a
+   company whose stock is in the books, which refuses adjustments.
 
 ## Parts with stock
 - One posting in the stock kernel, in the same transaction as the archive: for each location, D out and K in, same quantity,
@@ -79,5 +91,5 @@ Words: **D** is the duplicate (goes away), **K** is the record that stays.
 ## Follow-ups, listed not built
 - Moving open business (re-pointing order lines, price rows, a preferred supplier) from the merge page.
 - Undo of a merge with stock by the opposite posting.
-- A return of an old shipment after the merge that lands on K at its frozen cost (refused today).
+- Undoing a built-in receipt or shipment of D after the merge (refused today, in words).
 - Stock of one shared part in several companies at once.

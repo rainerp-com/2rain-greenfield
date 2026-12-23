@@ -446,6 +446,29 @@ test('an open or unbilled record does not merge away with its own lines', async 
   );
   await move('job', open, 'close');
   assert.deepEqual(await inTheWay(JOB, open, kept), []);
+  // A clock on one of its own lines, stored as the clock stores it, counts.
+  const parent = storage.relations.find((r) => r.relationId === JOB_PARENT)!
+    .relationColumn.physicalName;
+  const clocks = await pool.connect();
+  try {
+    await clocks.query("SET session_replication_role='replica'");
+    await clocks.query(
+      `INSERT INTO platform.time_entry_heads(tenant_id,environment_id,entry_id,revision,state,principal_id,block_id,entity_id,record_id,company_id,started_at)
+     SELECT tenant_id,environment_id,entry_id,revision,state,principal_id,'b',$1,record_id,$2,clock_timestamp()
+       FROM (SELECT tenant_id,environment_id,record_id,gen_random_uuid() AS entry_id,1 AS revision,'open' AS state,gen_random_uuid() AS principal_id
+         FROM ${table(JOB_LINE)} WHERE "${parent}"=$3) line`,
+      [JOB_LINE, COMPANY, open],
+    );
+    assert.deepEqual(
+      await inTheWay(JOB, open, kept),
+      [[JOB, open]],
+      'a clock that runs on its own line was not seen',
+    );
+    await clocks.query('DELETE FROM platform.time_entry_heads');
+  } finally {
+    await clocks.query('RESET session_replication_role');
+    clocks.release();
+  }
   const { lines } = await preview(JOB, open, kept);
   assert.deepEqual(
     lines.map((one) => one.count),
