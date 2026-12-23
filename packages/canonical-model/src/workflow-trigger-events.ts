@@ -91,18 +91,23 @@ export const WORKFLOW_TRIGGER_READER = Object.freeze({
 /** The highest member rung a set of workflow triggers needs. */
 export function workflowTriggerReaderFloor(
   triggers: readonly WorkflowTrigger[],
-  engineMoves: readonly { readonly recordTypeId: string }[] = [],
+  engineMoves: readonly {
+    readonly recordTypeId: string;
+    readonly reader?: number;
+  }[] = [],
 ): number {
   return Math.max(
     0,
     ...triggers.map((trigger) =>
       typeof trigger === 'string'
         ? 0
-        : trigger.kind === 'recordTransitioned' &&
-            engineMoves.some(
-              (move) => move.recordTypeId === trigger.recordTypeId,
+        : trigger.kind === 'recordTransitioned'
+          ? Math.max(
+              WORKFLOW_TRIGGER_READER.recordTransitioned,
+              ...engineMoves
+                .filter((move) => move.recordTypeId === trigger.recordTypeId)
+                .map((move) => move.reader ?? ENGINE_TRANSITION_TRIGGER_READER),
             )
-          ? ENGINE_TRANSITION_TRIGGER_READER
           : WORKFLOW_TRIGGER_READER[trigger.kind],
     ),
   );
