@@ -293,7 +293,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         name: 'Spare',
         base_unit: 'EA',
       });
-      const receiptInTheWay = async () => {
+      const asked = async () => {
         const shown = await visit(
           '/?' +
             new URLSearchParams({
@@ -304,6 +304,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         );
         assert.match(shown.html, /cannot be merged yet/u);
         return shown.html.includes(ids.delivery);
+      };
+      // The two pilots answer in turn, and later steps count on whose turn
+      // it is: both are asked, and both say the same.
+      const receiptInTheWay = async () => {
+        const [one, two] = [await asked(), await asked()];
+        assert.equal(one, two);
+        return one;
       };
       assert.ok(await receiptInTheWay(), 'an unbilled receipt was not named');
       // Only the order names the supplier: it is asked for its receipts too.
