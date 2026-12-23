@@ -61,19 +61,26 @@ test(
               const live = await w.customize.activate(patchId);
               assert.equal(live.status, 'activated', JSON.stringify(live));
             };
+            // One set, one go-live (as named-approver publishes them): two
+            // took 282 s of the 470 on a slow runner.
             await publish({
-              kind: 'saveStaffRole',
-              role: {
-                roleKey: 'rental-desk',
-                label: 'Rental desk',
-                applicationPermissions: [APPROVE_RIGHT, READ_RIGHT],
-              },
-            } as Parameters<typeof w.customize.draft>[0]);
-            await publish({
-              kind: 'requireApproval',
-              entity: `${NS}:entity.${ORDER}`,
-              action: 'Approve',
-              approver: { kind: 'role', roleKey: 'rental-desk' },
+              kind: 'changeSet',
+              patches: [
+                {
+                  kind: 'saveStaffRole',
+                  role: {
+                    roleKey: 'rental-desk',
+                    label: 'Rental desk',
+                    applicationPermissions: [APPROVE_RIGHT, READ_RIGHT],
+                  },
+                },
+                {
+                  kind: 'requireApproval',
+                  entity: `${NS}:entity.${ORDER}`,
+                  action: 'Approve',
+                  approver: { kind: 'role', roleKey: 'rental-desk' },
+                },
+              ],
             } as Parameters<typeof w.customize.draft>[0]);
             // The owner gives the manager that role in the company, by a signed
             // staff decision. Disclosed fixtures: the accounts and the owner's
