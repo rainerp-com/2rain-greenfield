@@ -27,3 +27,5 @@ Numbers: name every migration and reader anew; readers merge SILENTLY on equal n
 - DAILY-STEP: a run must read `overBilled` and end such a record as "needs a person"; Generate answers "nothing due" for it.
 - BILL-AT-CAP-1 is final at 5de0b980d (since the accepted 68a86d0e8 only its record changed; I read the difference): JOIN THAT ONE.
 - FOR THE 258 LANE, a chore of your own: the job "Operations browser runner" (12 tests, 14 to 16 minutes of its 20) was cut off on a slow machine one second after its last test passed (run 51245461750, the merge run of batch 256). Split it in two as batch 257 split the sales PostgreSQL job (cf1686bb8): own job and own reachability producer each, every test once, CI gate needs both, the limit untouched. Look at every other job whose usual time is above 70% of its limit and list them in the record.
+- **MERGE-RECORDS-1: ACCEPT, but NOT for 258.** Do not join it: its own lane brings it onto the final 258, and it goes into batch 259.
+- BATCH-257 gets one more push of test repairs (count table column, 18 receipt-line scenarios, `task: first open` budget, a bigger disk for stock-tracking-upgrade): merge it again before BUILT.
