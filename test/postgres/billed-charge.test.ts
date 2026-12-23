@@ -44,6 +44,7 @@ interface Plan {
     entityId: string;
     physicalTableName: string;
     columns: { canonicalFieldId: string; physicalName: string }[];
+    derivedStateFields: { fieldId: string; physicalName: string }[];
   }[];
   relations: { relationId: string; relationColumn: { physicalName: string } }[];
 }
@@ -634,9 +635,8 @@ test(
                 /^This record cannot leave the stage it was billed in: it is on issued invoice/u,
               );
               // Moved on before this rule stood.
-              const state = entity(CHARGE.charge).columns.find((c) =>
-                c.canonicalFieldId.endsWith('charge_state'),
-              )!.physicalName;
+              const state = entity(CHARGE.charge).derivedStateFields[0]!
+                .physicalName;
               const moved = await pool.query(
                 `UPDATE ${tableOf(CHARGE.charge)} SET ${escapeIdentifier(state)}=$2 WHERE record_id=$1 AND ${escapeIdentifier(state)}=$3`,
                 [id, b.state('charge_filed'), b.state('charge_checked')],
