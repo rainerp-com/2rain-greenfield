@@ -185,7 +185,7 @@ export const LINE_HOURS_SENTENCES = {
     `The hours of these lines cannot be added up on the ${record}: the server writes these lines itself. Each line shows its own time.`,
   /** The total is there and stands nowhere: the form that places it. */
   unplaced: (record: string, total: string) =>
-    `The ${record} adds the hours of these lines as “${total}”, but no page and no list shows it yet. Once this change is live, place it in Customize: “${SHOW_TOTAL_FORM}”, ${record}: ${total}.`,
+    `The ${record} adds the hours of these lines as “${total}”, but no page and no list shows it yet. When it is live, place it in Customize: “${SHOW_TOTAL_FORM}”, ${record}: ${total}.`,
   where: (lines: string, record: string) =>
     `People open one line of ${lines} from its ${record} and clock in there.`,
   heard: (lines: string, record: string) =>
