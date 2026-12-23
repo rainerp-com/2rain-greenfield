@@ -13,9 +13,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import pg from 'pg';
-
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
+import {
+  RequestWorkMeter,
+  runWithRequestWorkMeter,
+} from '../../packages/postgres-provider/src/request-work-meter.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import {
@@ -61,6 +63,15 @@ const REACHED = 15 * DAY + 4 * HOUR;
 const CREDIT = 'custom_hire_credit';
 const ended = (amount: string) =>
   `Billed ${amount} more than the time costs; no later bill can take it off, so credit it.`;
+
+/** How often a request reads the prices to work a charge out. */
+class TermsMeter extends RequestWorkMeter {
+  terms = 0;
+  override observe(client: object, text: string, values: unknown) {
+    if (/billing_quote_terms/u.test(text)) this.terms += 1;
+    super.observe(client, text, values);
+  }
+}
 
 async function price({ hire }: Hires) {
   const on = await hire(HIRES, AGREED, 2);
@@ -234,42 +245,21 @@ test(
             const { chargesSoFar, entry } = app.runtime;
             /** What the list asks the database about charges. */
             const asked = async () => {
-              const { Client } = pg;
-              const original = Client.prototype.query;
-              const seen: string[] = [];
-              Client.prototype.query = function (
-                this: pg.Client,
-                ...input: unknown[]
-              ) {
-                const [query] = input;
-                const text =
-                  typeof query === 'string'
-                    ? query
-                    : (query as { text?: string } | null)?.text;
-                if (text && /billing_quote_terms/u.test(text)) seen.push(text);
-                return (original as (...all: unknown[]) => unknown).apply(
-                  this,
-                  input,
-                );
-              } as typeof original;
-              try {
-                // The read a list with a "Charge so far" column makes.
-                const { status } = await entry.run(
-                  { headers: ready.headers },
-                  (view) =>
-                    chargesSoFar.read(view, {
-                      quoteQueryId: chargesSoFar.quoteFor(
-                        view,
-                        `${NS}entity.${HIRES.local}`,
-                      )!,
-                      records,
-                      company: COMPANY,
-                    }),
-                );
-                return { status, terms: seen.length };
-              } finally {
-                Client.prototype.query = original;
-              }
+              const meter = new TermsMeter();
+              // The read a list with a "Charge so far" column makes.
+              const { status } = await runWithRequestWorkMeter(meter, () =>
+                entry.run({ headers: ready.headers }, (view) =>
+                  chargesSoFar.read(view, {
+                    quoteQueryId: chargesSoFar.quoteFor(
+                      view,
+                      `${NS}entity.${HIRES.local}`,
+                    )!,
+                    records,
+                    company: COMPANY,
+                  }),
+                ),
+              );
+              return { status, terms: meter.terms };
             };
             const may = await asked();
             assert.equal(may.status, 'read');
