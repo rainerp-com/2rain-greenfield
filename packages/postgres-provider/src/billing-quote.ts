@@ -817,8 +817,6 @@ async function readArrearsCycle(
   return reviewArrearsCharges(plan, evidence, undefined, side);
 }
 
-/** The earliest period start of the record's issued, unreleased charge
- * lines under one plan (Generate's issued start, fix round 2 R3), or none. */
 /** What is billed for a record under one plan, and at which prices. */
 async function billedCoverageOf(
   pool: Pool,
@@ -854,6 +852,8 @@ async function billedCoverageOf(
   };
 }
 
+/** The earliest period start of the record's issued, unreleased charge
+ * lines under one plan (Generate's issued start, fix round 2 R3), or none. */
 async function issuedStartOf(
   pool: Pool,
   view: Parameters<SemanticQueryReadModelExecutor>[0]['view'],
