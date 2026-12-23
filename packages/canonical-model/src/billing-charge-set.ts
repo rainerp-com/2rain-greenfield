@@ -62,10 +62,24 @@ export interface BillingSourceFence {
    * of the pinned prices it was charged at. Kept with the line, never
    * compared: a line does not go stale by it. */
   readonly pricedAt?: string | undefined;
+  /** EARLY-OUT-1: on every line of a plan that charges from an early
+   * hand-over, the start its periods and prices were counted from. Kept with
+   * the line, never compared. */
+  readonly startedAt?: string | undefined;
+  /** EARLY-OUT-1: on a line of any other plan, the agreed start it was counted
+   * from, kept only when the lines' own dates do not say it (`agreedStartOf`):
+   * where no start moved a line stores what it always did. Never compared. */
+  readonly agreedAt?: string | undefined;
   /** BILL-AT-CAP-1: on a drafted time line of a rule that also bills once its
    * price is reached. Its periods are shorter than those of the same rule
    * without that. Kept with the line, never compared. */
   readonly reached?: true | undefined;
+}
+
+/** A start live lines were counted from, and how far time was billed on it. */
+export interface BilledStart {
+  readonly at: string;
+  readonly through: string;
 }
 
 export interface BillingCoverageLine {
@@ -125,6 +139,90 @@ export function sameFence(a: BillingSourceFence, b: BillingSourceFence) {
 const key = (componentId: string, occurrence: string) =>
   JSON.stringify([componentId, occurrence]);
 
+/** The start of the lines that do not name one: the first of them was drafted
+ * from the service's start, so it is the earliest date they carry. */
+const agreedStartOf = (
+  lines: readonly {
+    readonly periodStart: string;
+    readonly fence?: BillingSourceFence;
+  }[],
+): string | undefined => {
+  const dates = lines
+    .filter((l) => !l.fence?.startedAt && !l.fence?.agreedAt)
+    .map((l) => Date.parse(l.periodStart));
+  return dates.length ? new Date(Math.min(...dates)).toISOString() : undefined;
+};
+
+type StartedLine = Pick<
+  BillingCoverageLine,
+  'occurrence' | 'periodStart' | 'periodEnd' | 'covers' | 'fence'
+>;
+/** Every start `lines` were counted from and how far time was billed on it, in
+ * the order of the lines. `all`: every line ever kept, which together say the
+ * start of those that do not name one. */
+function billedStarts(
+  lines: readonly StartedLine[],
+  all: readonly StartedLine[],
+): readonly BilledStart[] {
+  const unnamed = agreedStartOf(all);
+  const starts = new Map<string, number>();
+  for (const line of lines) {
+    const at = line.fence.startedAt ?? line.fence.agreedAt ?? unnamed!;
+    const through =
+      periodKind(line.occurrence) === 'time'
+        ? Math.max(
+            Date.parse(line.periodEnd),
+            ...coverSpans(line).map(([, end]) => end),
+          )
+        : Date.parse(at);
+    starts.set(at, Math.max(starts.get(at) ?? through, through));
+  }
+  return [...starts].map(([at, through]) => ({
+    at,
+    through: new Date(through).toISOString(),
+  }));
+}
+
+/**
+ * EARLY-OUT-1, review round 2: what a review without the coverage needs when no
+ * published price applies at the start of the service: the prices of what is
+ * billed, for a start moved to before those prices apply. Null when nothing is
+ * billed for this customer: then no price applies, and that is the answer.
+ */
+export function pricesOfBilled(
+  coverage: {
+    readonly termPins: BillingCoverage['termPins'];
+    readonly pinsCustomerId: string | null;
+    readonly lines: readonly (StartedLine &
+      Pick<BillingCoverageLine, 'issued' | 'released'>)[];
+  },
+  customerId: string,
+) {
+  const standing = coverage.lines.filter((line) => !line.released);
+  if (!standing.length || coverage.pinsCustomerId !== customerId) return null;
+  const oldest = [
+    ...standing.filter((line) => line.issued),
+    ...standing.filter((line) => !line.issued),
+  ];
+  return {
+    termPins: coverage.termPins,
+    billedFrom: billedStarts(oldest, coverage.lines),
+    pricedAt: oldest.find((l) => l.fence.pricedAt)?.fence.pricedAt,
+  };
+}
+
+/** What the new lines of a service that starts at `anchor` must keep of it:
+ * nothing while the lines say it themselves. */
+export const agreedStartToKeep = (
+  stored: readonly BillingCoverageLine[],
+  drafted: readonly { readonly periodStart: string }[],
+  anchor: string,
+): { readonly agreedAt?: string } =>
+  Date.parse(agreedStartOf([...stored, ...drafted]) ?? anchor) ===
+  Date.parse(anchor)
+    ? {}
+    : { agreedAt: anchor };
+
 /** The live lines of a coverage under the current read, and the stale ones. */
 export function liveCoverage(
   coverage: BillingCoverage,
@@ -183,13 +281,24 @@ export function coverageEvidence(
     )
       periodStart = set.cycleEnd;
   }
-  // Time already billed keeps its prices when the first charged moment is
-  // corrected (ADR-0083: under the original rates). An issued line decides; a
-  // draft that is still current was charged at the same prices.
-  const pricedAt = (
-    live.find((l) => l.issued && l.fence.pricedAt) ??
-    live.find((l) => l.fence.pricedAt)
-  )?.fence.pricedAt;
+  // Time already billed keeps its prices when a start is corrected (ADR-0083:
+  // under the original rates), however often. Issued lines decide, the oldest
+  // first; a draft that is still current was charged at the same prices.
+  const setOrder = new Map(
+    coverage.chargeSets.map((set, k) => [set.chargeSetId, k]),
+  );
+  const order = (line: BillingCoverageLine) =>
+    (line.issued ? 0 : coverage.chargeSets.length + 1) +
+    (setOrder.get(line.chargeSetId) ?? 0);
+  const oldest = [...live].sort((a, b) => order(a) - order(b));
+  const pricedAt = oldest.find((l) => l.fence.pricedAt)?.fence.pricedAt;
+  const starts = billedStarts(oldest, coverage.lines);
+  // Nothing moved: nothing is carried, and the review is what it always was.
+  const billedFrom: readonly BilledStart[] | undefined = starts.some(
+    ({ at }) => Date.parse(at) !== Date.parse(anchor),
+  )
+    ? starts
+    : undefined;
   const cents = new Map<string, bigint>();
   for (const line of live) {
     const k = key(line.componentId, line.occurrence);
@@ -214,12 +323,14 @@ export function coverageEvidence(
     termPins,
     customerId,
     ...(pricedAt && { pricedAt }),
+    ...(billedFrom && { billedFrom }),
   });
   return {
     periodStart,
     allocations,
     termPins,
     pricedAt,
+    billedFrom,
     stale: stale.map((line) => line.lineId).sort(),
     revision: coverage.revision,
     digest: stateDigest,
@@ -570,6 +681,25 @@ export function unaccountedLines(
   const rated = new Set(plan.components.map((c) => c.id));
   return live.filter((line) => !rated.has(line.componentId));
 }
+
+/**
+ * EARLY-OUT-1: the unreleased lines counted from the other kind of start than
+ * the rule now drafted counts from. A rule that was rolled back and made again
+ * under its own name with the other choice finds the old charges, and would
+ * count their time again from another moment, at prices chosen anew: treated as
+ * `otherFormLines` are. In normal use every line of a rule that charges from
+ * the hand-over says its start and no other line does.
+ */
+export const countedFromOtherStart = <
+  L extends Pick<BillingCoverageLine, 'released' | 'fence'>,
+>(
+  lines: readonly L[],
+  fromHandOver: boolean,
+): L[] =>
+  lines.filter(
+    (line) =>
+      !line.released && (line.fence.startedAt !== undefined) !== fromHandOver,
+  );
 
 /** A charge of a plan, with the days its amount is for. */
 export interface PlanPeriodCharge extends PlanCharge {
