@@ -56,6 +56,7 @@ Branch `packet/EARLY-OUT-1` from `packet/BATCH-256` 38bb5b898 (its final tip, me
 - **BILL-AT-CAP-1** (a9f2c57a6): `startService` runs before `reachedPeriod`. With `orWhen` set, `movedPeriodStart` must leave the checkpoint where it is (never before the start), or nothing is ever billed again after a correction: test and control (review: 6,800.00 on days 58 to 200). Set `options.owed` in its early return too. `timeChargeWords`: `lead`, then its `early`, both also when nothing else fits. Keep the `handOver` branch in BOTH catches of its `rate`.
 - **BOOKED-STAGES-1** (3c44f35f0): ORDER, instead of the earlier "must skip". `hoursNotBillable` finds `early` only for plans WITHOUT `earlyHandOver`; for the others `earlyHoursNotice` (`booking-early-charge.ts`) stands at the same places of the Task review. Run `early-out-moves` and its `booked-stages-billing`; controls eo15 and bs1-hours-not-warned. `billing.returnedBeforeStart` goes into `EDITS_RECORD`, with charges issued `ELSEWHERE`; `billing.movedAcrossPrices` too. "Not billed until the unit is back" goes only for rules that made the choice.
 - **BATCH-257 and later**: reader 154 is taken there; take 157 or later, once, and correct "54 !== 154" in eo6. Shards 254 and 255 are provisional. `lineFence` now needs `coverage` and `set`; `mergedPins` lets the review's own pins win. `coverageEvidence` returns `billedFrom`, not `startedAt`.
+- **RATE-START-1**: its rung is 153 and its shards 252, 253 and 255 here; its rollback world is `billing-remade-world.ts`, because BATCH-256 has another `billing-rollback-world.ts`.
 - **DAILY-STEP**: ask the review what is due, never the agreed start.
 
 ## Controls (`test/evidence/EARLY-OUT-1.expected-red.json`; CONTROLS_HERE)
@@ -63,6 +64,10 @@ Branch `packet/EARLY-OUT-1` from `packet/BATCH-256` 38bb5b898 (its final tip, me
 
 ## Gates (round 1)
 GATES_HERE
+- Before it, by the build lane at 895846d5e: 31 PostgreSQL files 201 passed, unit 3,808, integration 475, compiler 243, 0 failed; architecture 403 passed and the six that also fail on `packet/BATCH-256` in a sandbox (real Docker, a user other than root).
+
+## Not verified
+Full CI and GitHub's 256 MB database (the two new files peak at 122 MB). Whether the live assistant follows the guidance (no model call). `check:language-coverage` and `check:reachability` need a whole CI run. The joins above were read, not run.
 
 ## Test it yourself
 1. Customize, "Price rule for ...": per day, every 28 days, "When it goes out earlier than agreed": "Charge from the hand-over". Send, approve, enter 100.
