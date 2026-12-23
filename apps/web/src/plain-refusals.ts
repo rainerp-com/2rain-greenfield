@@ -51,6 +51,7 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'INVENTORY_DOCUMENT_RETURN_QUANTITY',
   // MERGE-RECORDS-1: an item that was merged away. One fixed sentence.
   'INVENTORY_ITEM_MERGED',
+  'INVENTORY_RETURN_NOT_CARRIED',
 ]);
 
 export const PROGRESS_EXCEEDED =

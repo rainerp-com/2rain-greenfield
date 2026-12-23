@@ -104,6 +104,10 @@ export class InventoryPostingError extends Error {
 export const STOCK_ACTION_NOT_ENABLED_SENTENCE =
   'Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to open the company page and use Set up stock accounting.';
 
-/** MERGE-RECORDS-1: names no record, for the same reason. */
-export const ITEM_MERGED_SENTENCE =
-  'An item on this document was merged into another item, so nothing can come in or go out under it any more. Nothing was changed. Open the old item to see which one stayed, and record these goods on that one with a stock adjustment.';
+/** MERGE-RECORDS-1: names no record, for the same reason, and no way out that
+ * this company would refuse. */
+export const itemMergedSentence = (inBooks: boolean) =>
+  'An item on this document was merged into another item, so this document can no longer bring goods in or send them out. Nothing was changed. ' +
+  (inBooks
+    ? 'This company keeps its stock in the books, which accept no stock adjustment, so these goods cannot be recorded in stock again here.'
+    : 'Open the old item to see which one stayed, and record these goods on that one with a stock adjustment. What they cost before is not restored.');

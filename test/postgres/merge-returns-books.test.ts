@@ -13,6 +13,7 @@ import type {
   MergePair,
   RecordMergeAnswer,
 } from '../../packages/postgres-provider/src/record-merge.js';
+import { mergeEffects } from '../../apps/web/src/record-merge.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { partReturns } from '../helpers/part-return-world.js';
@@ -65,7 +66,8 @@ const buy = async (
   item: string,
   costs: readonly (readonly [string, string])[],
 ) => {
-  const { order } = await p.receive(item, costs);
+  const received = await p.receive(item, costs);
+  const { order } = received;
   const total = String(costs.reduce((sum, [q]) => sum + Number(q), 0));
   const post = async (
     kind: string,
@@ -105,6 +107,7 @@ const buy = async (
     expectedRevision: await revision(w.ns + 'entity.purchase_order', order),
   });
   assert.equal(done.outcome, 'succeeded');
+  return received;
 };
 
 const pairOf = (duplicateId: string, keepId: string): MergePair => ({
@@ -116,20 +119,19 @@ const preview = (pair: MergePair) =>
   w.runtime.entry.run(w.manager, (view) =>
     w.runtime.recordMerges.preview(view, pair),
   );
-const confirm = async (pair: MergePair) => {
+const merge = async (duplicateId: string, keepId: string) => {
+  const pair = pairOf(duplicateId, keepId);
   const seen = await preview(pair);
   assert.ok(seen.kind === 'preview' && seen.confirmation, JSON.stringify(seen));
-  return w.runtime.entry.run(w.manager, (view) =>
+  const answer = await w.runtime.entry.run(w.manager, (view) =>
     w.runtime.recordMerges.confirm(view, {
       ...pair,
       ...seen.confirmation!,
       requestKey: randomUUID(),
     }),
   );
-};
-const merge = async (duplicateId: string, keepId: string) => {
-  const answer = await confirm(pairOf(duplicateId, keepId));
   assert.equal(answer.kind, 'merged', JSON.stringify(answer));
+  return seen;
 };
 const onHand = async (item: string) => {
   const { rows } = await w.pool.query<{ quantity: string; minor: string }>(
@@ -209,9 +211,10 @@ test('the person reads where the goods come in before they confirm', async () =>
   await buy(old, [['2', '5']]);
   const slip = await p.take(old, '2');
   const [oldName, keptName] = await Promise.all(
-    [old, kept].map(async (id) =>
-      String((await w.world.read('item', id)).values[w.ns + 'field.item_name']),
-    ),
+    [old, kept].map(async (id) => {
+      const { values } = await w.world.read('item', id);
+      return `${String(values[w.ns + 'field.item_name'])} (${String(values[w.ns + 'field.item_sku'])})`;
+    }),
   );
   const plain = await p.reviewBack(slip, []);
   assert.doesNotMatch(plain.review.summary, /merged into/u);
@@ -252,6 +255,58 @@ test('goods of a part without stock at the merge still go on, along a chain, and
     }),
     /its stock moved to the record that stayed/u,
     'a part whose goods went on was restored',
+  );
+});
+
+test('in the books, no refusal and no preview names a stock adjustment, which such a company refuses', async () => {
+  const [old, kept] = [await p.newItem(), await p.newItem()];
+  const { receipt, orderLines, order } = await buy(old, [['2', '5']]);
+  await p.take(old, '2');
+  const seen = await merge(old, kept);
+  assert.deepEqual(seen.laterReturns, {
+    land: true,
+    refused: true,
+    inBooks: true,
+  });
+  const said = mergeEffects(seen).filter((effect) =>
+    /put back later|no longer be returned/u.test(effect),
+  );
+  assert.equal(said.length, 2);
+  assert.match(said[0]!, /come in as .+, at exactly what they cost/u);
+  assert.match(said[1]!, /cannot be recorded in stock again here/u);
+  assert.doesNotMatch(said.join(' '), /with a stock adjustment/u);
+  const { rows } = await w.pool.query<{ id: string }>(
+    'SELECT movement_id::text AS id FROM platform.inventory_movement_facts WHERE source_record_id=$1',
+    [receipt],
+  );
+  const back = await w.world.create(
+    'goods_receipt',
+    {
+      state: w.ns + 'option.goods_receipt_state_draft',
+      kind: w.ns + 'option.goods_receipt_kind_reversal',
+      effective_at: new Date().toISOString(),
+      location_id: w.location,
+      reason_code: 'REVERSE',
+      reason_narrative: 'Merge proof',
+    },
+    { order, supersedes: receipt },
+  );
+  await assert.rejects(
+    w.world.create(
+      'goods_receipt_line',
+      {
+        line_number: '1',
+        item_id: old,
+        quantity: '-2',
+        unit_id: 'EA',
+        cost_status: w.ns + 'option.goods_receipt_line_cost_status_known',
+        unit_cost: '5',
+        currency: 'CAD',
+        reversal_of_movement_id: rows[0]!.id,
+      },
+      { receipt: back.recordId, order_line: orderLines[0]! },
+    ),
+    /keeps its stock in the books, which accept no stock adjustment/u,
   );
 });
 

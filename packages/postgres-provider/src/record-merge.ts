@@ -60,6 +60,7 @@ import {
 import { mergePairs } from './record-merge-carry.js';
 import {
   readMergeStock,
+  type LaterReturns,
   type MergeStockGuard,
   type MergeStockPlan,
 } from './record-merge-stock.js';
@@ -150,8 +151,8 @@ export type RecordMergeAnswer =
       readonly blockers: readonly MergeBlockerGroup[];
       readonly guards: readonly MergeGuard[];
       readonly stock: MergeStockPreview | null;
-      /** Goods on its old documents can no longer be returned on them. */
-      readonly laterReturns: boolean;
+      /** What becomes of goods returned later on its old documents. */
+      readonly laterReturns: LaterReturns | null;
       /** Received goods that this release has no bill for. */
       readonly receivedWithoutBill: boolean;
       /** Its own lines, aliases and addresses, which stay with it. */
@@ -326,7 +327,7 @@ interface MergePlan {
   readonly open: readonly OpenReference[];
   readonly guards: readonly MergeGuard[];
   readonly stock: MergeStockPlan | null;
-  readonly laterReturns: boolean;
+  readonly laterReturns: LaterReturns | null;
   /** The duplicate and every finished record that names it, with their
    * lines: what a price rule may still charge. */
   readonly finished: readonly FamilyRow[];
@@ -417,7 +418,7 @@ async function readPlan(
         ]
       : [],
     stock: stock?.plan ?? null,
-    laterReturns: stock?.laterReturns ?? false,
+    laterReturns: stock?.laterReturns ?? null,
     finished,
     lines: own.lines,
   };
@@ -803,7 +804,8 @@ export function createRecordMergeGateway(options: {
       blockers: await namedBlockers(view, release, open),
       guards: [...guards, ...time.guards],
       laterReturns: plan.laterReturns,
-      receivedWithoutBill: plan.laterReturns && receivesWithoutBills(release),
+      receivedWithoutBill:
+        plan.laterReturns !== null && receivesWithoutBills(release),
       lines: plan.lines.map(({ entityId, count }) => ({
         typeLabel: typeLabels.get(entityId) ?? 'Line',
         count,

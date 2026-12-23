@@ -133,6 +133,35 @@ export async function costedActions(
   return readable;
 }
 
+/**
+ * Does this company keep its stock in the books? Asked of the database's own
+ * gate for stock documents, which refuses a document nobody reviewed only in
+ * such a company. It then accepts no stock adjustment either.
+ */
+export async function stockInBooks(
+  client: PoolClient,
+  company: string,
+): Promise<boolean> {
+  await client.query('SAVEPOINT stock_in_books');
+  try {
+    await client.query(
+      "SELECT north_star_internal.stock_check_document($1,'00000000-0000-0000-0000-000000000000')",
+      [company],
+    );
+    await client.query('RELEASE SAVEPOINT stock_in_books');
+    return false;
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      error.message !== 'stockAccounting.valuedRefused'
+    )
+      throw error;
+    await client.query('ROLLBACK TO SAVEPOINT stock_in_books');
+    await client.query('RELEASE SAVEPOINT stock_in_books');
+    return true;
+  }
+}
+
 interface CarriedReturn {
   readonly storage: StorageTargetPayloadV1;
   readonly releaseId: string;

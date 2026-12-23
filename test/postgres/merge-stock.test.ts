@@ -337,7 +337,11 @@ test('goods that come back under a merged part go on to the one that stayed, at 
   await w.post(early, randomUUID(), early.grant, putBack);
   const pair = pairOf(old, kept);
   const seen = await ready(pair);
-  assert.equal(seen.laterReturns, true, 'the preview says nothing of returns');
+  assert.deepEqual(
+    seen.laterReturns,
+    { land: true, refused: true, inBooks: false },
+    'the preview says nothing true of later returns',
+  );
   assert.equal((await confirm(pair, seen)).kind, 'merged');
   // 13.35 came, 4.01 left, 1.34 of it is back: 10.68 for the eight left.
   assert.deepEqual(await facts(old), [

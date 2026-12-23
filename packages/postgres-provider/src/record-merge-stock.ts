@@ -21,6 +21,7 @@ import {
   mergeLines,
   mergePairs,
   proposedAt,
+  stockInBooks,
   type MergeCostDependencies,
   type MergeStockLine,
 } from './record-merge-carry.js';
@@ -68,14 +69,23 @@ export interface MergeStockReading {
   readonly guards: readonly MergeStockGuard[];
   readonly open: readonly OpenReference[];
   readonly plan: MergeStockPlan | null;
-  /** Goods moved on its documents that could still be returned on them. */
-  readonly laterReturns: boolean;
+  readonly laterReturns: LaterReturns | null;
+}
+/** Goods moved on its documents that could still be returned on them. */
+export interface LaterReturns {
+  /** Taken with a slip the owner built: they come in as the part that stays. */
+  readonly land: boolean;
+  /** Such a slip, in a design where nothing can carry them on, or a built-in
+   * receipt or shipment, whose own order line names the old part. */
+  readonly refused: boolean;
+  /** A company with its stock in the books takes no stock adjustment. */
+  readonly inBooks: boolean;
 }
 const NOTHING: MergeStockReading = {
   guards: [],
   open: [],
   plan: null,
-  laterReturns: false,
+  laterReturns: null,
 };
 const refused = (guard: MergeStockGuard): MergeStockReading => ({
   ...NOTHING,
@@ -139,49 +149,60 @@ function stockOf(release: MergeRelease, entity: MergeEntity) {
 
 /**
  * Did goods come in or go out on a document, and not all of them back? The
- * merge leaves those documents alone, and the stock kernel refuses a return
- * under a merged item, so the preview says it first.
+ * merge leaves those documents alone; the preview says what becomes of a
+ * return that is made on one of them later.
  */
 async function returnable(
   client: PoolClient,
   release: MergeRelease,
   itemId: string,
-): Promise<boolean> {
+): Promise<LaterReturns | null> {
   const movement = release.storage.entities.find((e) => e.factStorage)!;
   const column = (name: string) =>
     movement.columns.find((c) =>
       c.canonicalFieldId.endsWith(':field.inventory_movement_' + name),
     )?.physicalName;
   const names = {
+    company: movement.legalEntity?.column,
     item: column('item_id'),
     quantity: column('quantity_delta'),
-    source: column('source_type'),
     role: column('posting_role'),
     reversal: column('reversal_of_movement_id'),
   };
-  if (Object.values(names).some((name) => name === undefined)) return true;
+  if (Object.values(names).some((name) => name === undefined))
+    return { land: false, refused: true, inBooks: true };
   const at = (alias: string, name: string | undefined) =>
     alias + '.' + quoted(name!);
   const id = quoted(movement.recordIdentity.column);
-  const { rows } = await client.query<{ left: boolean }>(
+  const { rows } = await client.query<{ company: string; slip: boolean }>(
     [
-      'SELECT EXISTS (SELECT FROM north_star_module.' +
-        quoted(movement.physicalTableName),
+      'SELECT DISTINCT ' + at('m', names.company) + '::text AS company,',
+      at('m', names.role) + "::text ~ '_issue$' AS slip",
+      'FROM north_star_module.' + quoted(movement.physicalTableName),
       'm WHERE ' + at('m', names.item) + '::text=$1',
       'AND ' + at('m', names.reversal) + ' IS NULL',
-      'AND (' + at('m', names.role) + "::text ~ '(receipt|shipment)$'",
-      'OR ' + at('m', names.source) + "::text='documentStock')",
+      'AND ' + at('m', names.role) + "::text ~ '_(receipt|shipment|issue)$'",
       'AND abs(' + at('m', names.quantity) + ')>coalesce((SELECT',
       'abs(sum(' +
         at('b', names.quantity) +
         ')) FROM north_star_module.' +
         quoted(movement.physicalTableName),
       'b WHERE ' + at('b', names.reversal) + '::text=m.' + id + '::text),0)',
-      ') AS left',
     ].join(' '),
     [itemId],
   );
-  return rows[0]?.left ?? true;
+  if (!rows.length) return null;
+  const costed = release.storage.documentStock?.operations.some(
+    (op) => op.block.costing === 'movingAverage',
+  );
+  let inBooks = false;
+  for (const company of new Set(rows.map((row) => row.company)))
+    inBooks ||= await stockInBooks(client, company);
+  return {
+    land: !!costed && rows.some((row) => row.slip),
+    refused: rows.some((row) => !row.slip || !costed),
+    inBooks,
+  };
 }
 
 const GUARD_OF: Readonly<Record<string, MergeStockGuard>> = {

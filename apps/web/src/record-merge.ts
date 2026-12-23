@@ -39,6 +39,12 @@ export interface MergeStockPreview {
   readonly values: readonly string[];
   readonly uncosted: string;
 }
+/** What becomes of goods returned later on the duplicate's documents. */
+interface LaterReturns {
+  readonly land: boolean;
+  readonly refused: boolean;
+  readonly inBooks: boolean;
+}
 interface MergeSides {
   readonly typeLabel: string;
   readonly company: string | null;
@@ -52,7 +58,7 @@ export type RecordMergeAnswer =
       readonly blockers: readonly MergeBlockerGroup[];
       readonly guards: readonly string[];
       readonly stock: MergeStockPreview | null;
-      readonly laterReturns: boolean;
+      readonly laterReturns: LaterReturns | null;
       readonly receivedWithoutBill: boolean;
       readonly lines: readonly {
         readonly typeLabel: string;
@@ -230,7 +236,7 @@ export function mergeEffects(sides: {
   readonly duplicate: MergeSide;
   readonly keep: MergeSide;
   readonly stock: MergeStockPreview | null;
-  readonly laterReturns: boolean;
+  readonly laterReturns: LaterReturns | null;
   readonly receivedWithoutBill: boolean;
   readonly lines: readonly {
     readonly typeLabel: string;
@@ -258,9 +264,17 @@ export function mergeEffects(sides: {
           `What belongs to ${duplicate.label} stays with it and is not copied: ${lines.map(({ typeLabel, count }) => `${typeLabel} (${String(count)})`).join(', ')}.`,
         ]
       : []),
-    ...(laterReturns
+    ...(laterReturns?.land
       ? [
-          `Goods of ${duplicate.label} that already came in or went out can no longer be returned on their old documents. If some come back or go back later, record them on ${keep.label} with a stock adjustment.`,
+          `Goods that were taken as ${duplicate.label} and are put back later come in as ${keep.label}, at exactly what they cost when they were taken.`,
+        ]
+      : []),
+    ...(laterReturns?.refused
+      ? [
+          `Goods of ${duplicate.label} that already came in on a receipt or went out on a shipment can no longer be returned on it. ` +
+            (laterReturns.inBooks
+              ? 'This company keeps its stock in the books, which accept no stock adjustment, so such goods cannot be recorded in stock again here.'
+              : `If some come back or go back later, record them on ${keep.label} with a stock adjustment. What they cost before is not restored.`),
         ]
       : []),
     ...(sides.receivedWithoutBill

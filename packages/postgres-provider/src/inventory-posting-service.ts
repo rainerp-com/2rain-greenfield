@@ -56,11 +56,11 @@ import {
 import { createHash, randomUUID } from 'node:crypto';
 import { mergedAway } from './record-merge-lock.js';
 import { MERGED_CARRY, mergedInto } from './record-merge-state.js';
-import { planCarry } from './record-merge-carry.js';
+import { planCarry, stockInBooks } from './record-merge-carry.js';
 import {
   InventoryPostingError,
   type InventoryPostingErrorCode,
-  ITEM_MERGED_SENTENCE,
+  itemMergedSentence,
 } from './inventory-posting-error.js';
 
 import { canonicalize, canonicalizeAndHash } from '@north-star/canonical-model';
@@ -5266,7 +5266,10 @@ async function assertPostingMasters(
       return result;
     })) !== null
   )
-    throw postingError('INVENTORY_ITEM_MERGED', ITEM_MERGED_SENTENCE);
+    throw postingError(
+      'INVENTORY_ITEM_MERGED',
+      itemMergedSentence(await stockInBooks(client, legalEntityId)),
+    );
   const checkedItems = new Map(
     items.rows
       .filter(

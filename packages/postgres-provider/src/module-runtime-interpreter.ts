@@ -28,6 +28,8 @@ import {
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
 import { holdNamedRecords, namedRecordIds } from './record-merge-lock.js';
+import { itemMergedSentence } from './inventory-posting-error.js';
+import { stockInBooks } from './record-merge-carry.js';
 import {
   MERGED_INTO,
   MERGED_STOCK,
@@ -7155,8 +7157,25 @@ async function prepareMutationBody(
       ),
       (read) => asTrustedRuntimeLogin(client, read),
     );
-    if (merged !== null)
-      throw failure('MODULE_NAMED_RECORD_MERGED', NAMED_RECORD_MERGED, merged);
+    if (merged !== null) {
+      // A line that undoes a stock movement must name the item it moved: the
+      // record that stayed is no way out there.
+      const undoes = entity.columns.some(
+        (c) =>
+          c.canonicalFieldId.endsWith('_reversal_of_movement_id') &&
+          !!input.patch[c.canonicalFieldId],
+      );
+      const company = undoes ? writerCompany(entity, input) : null;
+      throw failure(
+        'MODULE_NAMED_RECORD_MERGED',
+        undoes
+          ? itemMergedSentence(
+              !company || (await stockInBooks(client, company)),
+            )
+          : NAMED_RECORD_MERGED,
+        merged,
+      );
+    }
   }
   if (kind === 'restoreRecordEffect' && !verifying)
     await requireNoMergedStock(client, entity, input.recordId);

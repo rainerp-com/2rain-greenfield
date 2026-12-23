@@ -244,6 +244,32 @@ const receiptBills = (release: MergeRelease) => {
 export const receivesWithoutBills = (release: MergeRelease): boolean =>
   receiveBlocks(release).length > 0 && receiptBills(release).length === 0;
 
+/** What went back of the goods a received line brought in: nobody bills that.
+ * Undefined when this release's movements cannot say. */
+function sentBackOf(release: MergeRelease, lineId: string) {
+  const movement = release.storage.entities.find((e) => e.factStorage);
+  const names = [
+    'quantity_delta',
+    'source_line',
+    'reversal_of_movement_id',
+  ].map(
+    (name) =>
+      movement?.columns.find((c) =>
+        c.canonicalFieldId.endsWith(':field.inventory_movement_' + name),
+      )?.physicalName,
+  );
+  const [quantity, line, reversal] = names;
+  if (!movement || !quantity || !line || !reversal) return undefined;
+  return [
+    'coalesce((SELECT -sum(v.' + quoted(quantity) + ') FROM',
+    tableOf(movement),
+    'v JOIN',
+    tableOf(movement),
+    'g ON ' + idOf(movement, 'g') + '::text=v.' + quoted(reversal) + '::text',
+    'WHERE g.' + quoted(line) + '::text=' + lineId + '::text),0)',
+  ].join(' ');
+}
+
 /** Goods received that the supplier's bill lines name by link: each line of
  * the receipt is billed for its whole quantity by issued bills. Asked of the
  * receipt itself, and of what the receipt or its lines were made for (an
@@ -333,6 +359,24 @@ function unbilledReceipts(
       !machine
     )
       return ['true'];
+    const issued = [
+      'coalesce((SELECT sum(l.' + quoted(taken) + ') FROM',
+      tableOf(billLine),
+      'l JOIN',
+      tableOf(bill),
+      'h ON',
+      idOf(bill, 'h'),
+      '=l.' + quoted(billParent.relationColumn.physicalName),
+      'WHERE l.' + quoted(link.relationColumn.physicalName),
+      '=' + idOf(line, 'b'),
+      'AND',
+      live(billLine, 'l'),
+      'AND h.' + quoted(machine.column),
+      '::text<>ALL(' + bind([item.states.draft, item.states.void]),
+      '::text[])),0)',
+    ].join(' ');
+    const sentBack = sentBackOf(release, idOf(line, 'b'));
+    if (!sentBack) return ['true'];
     return [
       [
         'EXISTS (SELECT FROM',
@@ -349,21 +393,10 @@ function unbilledReceipts(
         'AND x.' + quoted(state) + '::text=ANY(',
         bind(postedStates(release, receipt.entityId, block.state.to)),
         '::text[])',
-        'AND b.' + quoted(quantity),
-        '>coalesce((SELECT sum(l.' + quoted(taken) + ') FROM',
-        tableOf(billLine),
-        'l JOIN',
-        tableOf(bill),
-        'h ON',
-        idOf(bill, 'h'),
-        '=l.' + quoted(billParent.relationColumn.physicalName),
-        'WHERE l.' + quoted(link.relationColumn.physicalName),
-        '=' + idOf(line, 'b'),
-        'AND',
-        live(billLine, 'l'),
-        'AND h.' + quoted(machine.column),
-        '::text<>ALL(' + bind([item.states.draft, item.states.void]),
-        '::text[])),0))',
+        // The movements are read only for a line that looks unbilled.
+        'AND CASE WHEN b.' + quoted(quantity) + '>' + issued,
+        'THEN b.' + quoted(quantity) + '>' + issued + '+' + sentBack,
+        'ELSE false END)',
       ].join(' '),
     ];
   });

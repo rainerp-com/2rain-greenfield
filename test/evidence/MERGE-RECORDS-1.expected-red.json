@@ -313,23 +313,6 @@
       ]
     },
     {
-      "name": "merge-return-strands-stock",
-      "claim": "No stock comes back under a part that was merged away, where nobody could use it. The mutant lets the return post.",
-      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "    archivedItems.length &&\n",
-      "replacement": "    archivedItems.length < 0 &&\n",
-      "test": {
-        "files": ["test/postgres/merge-stock.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/merge-stock.test.ts",
-          "name": "stock never comes back under a part that was merged away",
-          "expected": "two pieces came back to a part nobody can use, merge or restore"
-        }
-      ]
-    },
-    {
       "name": "merge-beside-a-new-document",
       "claim": "A merge and a writer that stores the record by its id as text meet on one lock. The mutant reads without it: an order and the merge of its customer both commit.",
       "file": "packages/postgres-provider/src/record-merge.ts",
@@ -387,6 +370,253 @@
           "file": "test/unit/merge-owed.test.ts",
           "name": "a code withheld from the person is never compared for them",
           "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "merge-not-due-yet",
+      "claim": "Nothing due yet is not billed: a record whose time still runs blocks, with the day of its next bill. The mutant takes a zero that is due now for the whole answer.",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "original": "                ...(cell.running\n",
+      "replacement": "                ...(cell.running && Date.now() < 0\n",
+      "test": {
+        "files": ["test/postgres/merge-running-time.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a hire closed on day 20 of its first 28 days, with its unit out, is named with the day it is billed",
+          "expected": "2,000.00 of running time was taken for billed"
+        },
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a closed hire billed every seven days blocks while its time runs",
+          "expected": "time that is not due yet was taken for billed"
+        },
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a closed hire billed every month blocks while its time runs",
+          "expected": "time that is not due yet was taken for billed"
+        },
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a closed hire billed by several prices every 28 days blocks while its time runs",
+          "expected": "time that is not due yet was taken for billed"
+        },
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "an agreed end that is still ahead keeps a hire open, also before its unit goes out",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "merge-unit-still-out",
+      "claim": "A finished record that names the duplicate and still has a unit out, or a booking, blocks, with a price rule or without one. The mutant never asks the booking engine.",
+      "file": "db/migrations/0237_merged_records.sql",
+      "original": "      SELECT n.e,n.r,CASE WHEN live.state='inUse' THEN 1 ELSE 2 END AS rank FROM n JOIN live USING (e,r)\n",
+      "replacement": "      SELECT n.e,n.r,CASE WHEN live.state='inUse' THEN 1 ELSE 2 END AS rank FROM n JOIN live USING (e,r) WHERE false\n",
+      "test": {
+        "files": ["test/postgres/merge-running-time.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a hire closed on day 20 of its first 28 days, with its unit out, is named with the day it is billed",
+          "expected": "2,000.00 of running time was taken for billed"
+        },
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a closed hire billed every seven days blocks while its time runs",
+          "expected": "time that is not due yet was taken for billed"
+        },
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a closed hire billed every month blocks while its time runs",
+          "expected": "time that is not due yet was taken for billed"
+        },
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a closed hire billed by several prices every 28 days blocks while its time runs",
+          "expected": "time that is not due yet was taken for billed"
+        },
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "without any price rule, a closed record with a booking or a unit out is named",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a booking made after the preview refuses the confirmation",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "merge-customer-link-open",
+      "claim": "A customer link that still opens a finished record keeps that record's customer. The mutant does not look for links.",
+      "file": "db/migrations/0237_merged_records.sql",
+      "original": "          AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()\n",
+      "replacement": "          AND g.revoked_at IS NULL AND g.expires_at<g.issued_at\n",
+      "test": {
+        "files": ["test/postgres/merge-running-time.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-running-time.test.ts",
+          "name": "a customer link that still opens, and a running clock, keep a finished record’s customer",
+          "expected": "a customer link that still opens was not seen"
+        }
+      ]
+    },
+    {
+      "name": "merge-return-strands-stock",
+      "claim": "Goods that come back under a part that was merged away go on to the part that stayed, where people can use them. The mutant lets the return land and stops there.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      if (leads.size)\n",
+      "replacement": "      if (leads.size && Date.now() < 0)\n",
+      "test": {
+        "files": [
+          "test/postgres/merge-stock.test.ts",
+          "test/postgres/merge-returns-books.test.ts",
+          "test/postgres/merge-returns.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-stock.test.ts",
+          "name": "goods that come back under a merged part go on to the one that stayed, at what they cost",
+          "expected": "two pieces came back to a part nobody can use, merge or restore"
+        },
+        {
+          "file": "test/postgres/merge-returns-books.test.ts",
+          "name": "a part and then the rest come back under the old part and go on to the one that stayed, to the cent",
+          "expected": "what came back is not on the part that stayed at what it cost"
+        },
+        {
+          "file": "test/postgres/merge-returns-books.test.ts",
+          "name": "goods of a part without stock at the merge still go on, along a chain, and then nothing is restored",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/merge-returns-books.test.ts",
+          "name": "two people who bring the same goods back at once bring them once",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/merge-returns-books.test.ts",
+          "name": "a return and a merge of the part it leads to, at once, never strand the goods",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/merge-returns-books.test.ts",
+          "name": "goods bought in another currency than the part that stayed are refused in words, and nothing moves",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/merge-returns.test.ts",
+          "name": "a slip put back whole after the merge comes in as the part that stayed",
+          "expected": "a whole return did not reach the part that stayed"
+        }
+      ]
+    },
+    {
+      "name": "merge-restored-after-goods-went-on",
+      "claim": "A part that had no stock at its merge cannot be restored once goods came back under it and went on, or they would be on one part and their slip on another. The mutant asks only for stock that moved with the merge.",
+      "file": "packages/postgres-provider/src/record-merge-state.ts",
+      "original": "  return !!rowCount;\n",
+      "replacement": "  return !!rowCount && Date.now() < 0;\n",
+      "test": {
+        "files": ["test/postgres/merge-returns-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-returns-books.test.ts",
+          "name": "goods of a part without stock at the merge still go on, along a chain, and then nothing is restored",
+          "expected": "a part whose goods went on was restored"
+        }
+      ]
+    },
+    {
+      "name": "merge-bill-button-lines",
+      "claim": "A closed record whose lines a billing button would still bill keeps its customer. The mutant takes a line that no invoice names for billed.",
+      "file": "packages/postgres-provider/src/record-merge-owed.ts",
+      "original": "        ' IS DISTINCT FROM 0 AND NOT ' +\n",
+      "replacement": "        ' IS DISTINCT FROM 0 AND false AND NOT ' +\n",
+      "test": {
+        "files": ["test/postgres/merge-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-owed.test.ts",
+          "name": "a closed job whose lines are not billed is named, and one with nothing to bill is not",
+          "expected": "a closed job that was never billed was taken for finished"
+        },
+        {
+          "file": "test/postgres/merge-owed.test.ts",
+          "name": "an open or unbilled record does not merge away with its own lines",
+          "expected": "a job with 80.00 to bill merged away"
+        }
+      ]
+    },
+    {
+      "name": "merge-supplier-bill-receipts",
+      "claim": "Received goods that no issued supplier bill line names keep their item. The mutant never compares them.",
+      "file": "packages/postgres-provider/src/record-merge-owed.ts",
+      "original": "        'AND CASE WHEN b.' + quoted(quantity) + '>' + issued,\n",
+      "replacement": "        'AND false AND CASE WHEN b.' + quoted(quantity) + '>' + issued,\n",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "an unbilled receipt was not named"
+        }
+      ]
+    },
+    {
+      "name": "merge-sent-back-owed-a-bill",
+      "claim": "What went back to the supplier is owed no bill. The mutant asks a bill for all that came.",
+      "file": "packages/postgres-provider/src/record-merge-owed.ts",
+      "original": "        'THEN b.' + quoted(quantity) + '>' + issued + '+' + sentBack,\n",
+      "replacement": "        'THEN b.' + quoted(quantity) + '>' + issued,\n",
+      "test": {
+        "files": ["test/postgres/staff-receipt-payable.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-receipt-payable.test.ts",
+          "name": "a signed-in owner publishes a payable against an existing priced receipt",
+          "expected": "goods that went back were still owed a bill"
+        }
+      ]
+    },
+    {
+      "name": "merge-writer-without-the-lock",
+      "claim": "A writer that stores a record by its id as text meets a merge of it on one lock, and refuses once it is merged. The mutant writes without asking.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    const merged = await holdNamedRecords(\n",
+      "replacement": "    const merged = Date.now() > 0 ? null : await holdNamedRecords(\n",
+      "test": {
+        "files": ["test/postgres/merge-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "a purchase order written at the same moment as the merge is seen by it",
+          "expected": "the merge went through beside a document that names the record"
+        },
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "an order without a customer price rule written at the same moment as the merge is seen by it",
+          "expected": "the merge went through beside a document that names the record"
+        },
+        {
+          "file": "test/postgres/merge-records.test.ts",
+          "name": "a line of a purchase order written at the same moment as the merge is seen by it",
+          "expected": "the merge went through beside a document that names the record"
         }
       ]
     }

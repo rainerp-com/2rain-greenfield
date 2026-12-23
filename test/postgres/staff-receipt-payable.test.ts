@@ -324,7 +324,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           [published.release],
         )
       ).rows[0]!.plan;
-      const orderOwes = async () => {
+      const orderOwes = async (db: Pick<typeof pool, 'query'> = pool) => {
         const order = storage.entities.find(
           (e) => e.entityId === ns + 'entity.custom_source_requests',
         )!;
@@ -335,7 +335,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
           'o',
           (value) => '$' + String(values.push(value)),
         );
-        const { rows } = await pool.query<{ owed: boolean }>(
+        const { rows } = await db.query<{ owed: boolean }>(
           `SELECT ${terms.join(' OR ')} AS owed FROM ${fulfillmentTable(order)} o WHERE o.record_id=$1`,
           values,
         );
@@ -2073,6 +2073,67 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       );
       assert.equal(await receiptInTheWay(), false);
       assert.equal(await orderOwes(), false);
+      // What went back to the supplier is not owed a bill: of 5 received one
+      // went back, and 4 are billed; with 3 billed, one is still owed. No
+      // action of this release sends such goods back, so the movement a later
+      // one writes is stored here and taken away again.
+      const trial = await pool.connect();
+      try {
+        await trial.query('BEGIN');
+        await trial.query("SET LOCAL session_replication_role='replica'");
+        const of = (id: string) =>
+          storage.entities.find((e) => e.entityId === ns + 'entity.' + id)!;
+        const columnOf = (id: string, fieldId: string) =>
+          '"' +
+          of(id).columns.find(
+            (c) => c.canonicalFieldId === ns + 'field.' + fieldId,
+          )!.physicalName +
+          '"';
+        const billed = columnOf(name + '_lines', name + '_lines_billed');
+        const oneLess = () =>
+          trial.query(
+            `UPDATE ${fulfillmentTable(of(name + '_lines'))} SET ${billed}=${billed}-1 WHERE record_id=$1`,
+            [parts.idsForLines[1]],
+          );
+        const moved = (field: string) =>
+          columnOf('inventory_movement', 'inventory_movement_' + field);
+        await oneLess();
+        assert.equal(await orderOwes(trial), true, 'one of five has no bill');
+        const { rows: columns } = await trial.query<{ name: string }>(
+          `SELECT quote_ident(attname) AS name FROM pg_attribute
+            WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+          [fulfillmentTable(of('inventory_movement'))],
+        );
+        const bare = (quotedName: string) => quotedName.replaceAll('"', '');
+        const replaced = new Map([
+          ['record_id', 'gen_random_uuid()'],
+          [bare(moved('quantity_delta')), '-1'],
+          [bare(moved('source_id')), 'gen_random_uuid()'],
+          [bare(moved('source_line')), 'gen_random_uuid()'],
+          [bare(moved('reversal_of_movement_id')), 'g.record_id'],
+        ]);
+        const back = await trial.query(
+          `INSERT INTO ${fulfillmentTable(of('inventory_movement'))} (${columns.map((c) => c.name).join()})
+           SELECT ${columns.map((c) => replaced.get(bare(c.name)) ?? 'g.' + c.name).join()}
+             FROM ${fulfillmentTable(of('inventory_movement'))} g WHERE g.${moved('source_line')}::text=$1`,
+          [ids.deliveryLine],
+        );
+        assert.equal(back.rowCount, 1);
+        assert.equal(
+          await orderOwes(trial),
+          false,
+          'goods that went back were still owed a bill',
+        );
+        await oneLess();
+        assert.equal(
+          await orderOwes(trial),
+          true,
+          'one kept piece has no bill',
+        );
+      } finally {
+        await trial.query('ROLLBACK');
+        trial.release();
+      }
       const stored = (
         await pool.query(
           `SELECT g.grant_id::text, g.consumed_xact IS NOT NULL AS consumed,
