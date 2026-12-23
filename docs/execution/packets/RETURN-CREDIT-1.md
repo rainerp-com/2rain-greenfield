@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/RETURN-CREDIT-1` from `packet/BATCH-257` e6a60db35 (RETURN-PART-2 joined), 0e7ea24c5 merged before the last gates. Critical: money. **No migration, permission kind, role, change kind or AI exception.** Reader rung 157 and shards 258 to 262 are provisional: that branch still moves and integration renumbers them.
+Branch `packet/RETURN-CREDIT-1` from `packet/BATCH-257` e6a60db35 (RETURN-PART-2 joined), f903acc18 merged before the last gates. Critical: money. **No migration, permission kind, role, change kind or AI exception.** Reader rung 157 and shards 258 to 262 are provisional: that branch still moves and integration renumbers them.
 
 ## Start
 - **Exists:** "Put back" names the billed lines and says that nothing was credited (`line-position.ts`); a credit note takes back chosen invoice lines, never more than was billed (0241); a button of a record that makes another through that type's own create (`docgen-capability-executor.ts`); "Add to <type>".
@@ -13,8 +13,8 @@ Branch `packet/RETURN-CREDIT-1` from `packet/BATCH-257` e6a60db35 (RETURN-PART-2
 ## Claims
 1. After a return is confirmed, "Draft a credit for what came back" stands on the order and on the return. It makes one DRAFT credit note per invoice, one line per billed line: what came back and is not credited yet, at the price it was billed at. The review shows every line first. Nothing is issued, refunded or used; the draft is dated today (never before its invoice) and a person may lower or remove lines.
 2. **Cents.** The part due for all that is credited so far (half up), less the part before, as `stock_part_minor` counts. The last part takes exactly the rest.
-3. **Never a second credit for the same goods.** Everything is worked out again under the locks of the order and its invoices; if it differs, nothing is made. An open draft of the invoice is named, not doubled. A credit that states a quantity is refused at its review and at Issue when more would be credited than came back, whoever made it: a removed draft put back, or a credit typed meanwhile. A voided credit frees its goods.
-4. **Never more than was billed** less what is credited, typed credits used on the invoice included; the page says when that lowers the draft. A credit by hand without a quantity stands for as many as its amount pays for to the cent; any other amount is money, and is taken off once.
+3. **Never a second credit for the same goods.** Everything is worked out again under the locks of the order and its invoices; if it differs, nothing is made. An open draft of the invoice is named, not doubled. A credit that states a quantity is refused at its review and at Issue when more would be credited than came back, whoever made it, such as a removed draft put back. A credit issued meanwhile makes a review stale. A voided credit frees its goods.
+4. **Never more than was billed** less what is credited, typed credits used on the invoice included; the page says when that lowers the draft. **A credit without a quantity is money whose goods nobody stated** (ruling in ROUND-254): it is taken off the draft once and settles no goods, and the page says the way out: "CN-1 took back 36.00 without saying how many. If it was for these goods, void it and give it again with the quantity 2. If it was only a price reduction, credit the 2 by quantity." While goods stand open like that, nothing says "nothing left to credit".
 5. **Which bill:** the newest invoice of the line first, each up to what it billed; the page says so. A line changed after it was billed is left to a person: no price is guessed. Goods not billed, or on a draft invoice: no credit, and the page says so. Hours, rate cards and fees are not touched.
 6. **CREDIT-USED-ELSEWHERE-1:** typed credits of the customer, used on any invoice, held, paid back or unused, are named before the draft (number, amount, day, where). It warns only. The newest five are named, the rest counted; a used-up one dated before the invoices is left out.
 7. **"Send them again: Yes"** does not stop a credit. The page says that sending them again bills nothing by itself; tested: "Bill lines" then finds nothing new. A credited line stays billed; no text promises otherwise.
@@ -22,14 +22,14 @@ Branch `packet/RETURN-CREDIT-1` from `packet/BATCH-257` e6a60db35 (RETURN-PART-2
 
 | 7 billed at 40.00 less 10% (36.00 each, 252.00) | back | credited before | draft |
 |---|---|---|---|
-| 1 credited by hand, 2 back | 2 | 1 for 36.00 | 1 for 36.00 |
-| 1 more back | 3 | 2 for 72.00 | 1 for 36.00 |
-| asked again | 3 | 3 for 108.00 | nothing; the customer owes 144.00 |
+| 36.00 credited by hand without a quantity, 2 back | 2 | 36.00 | 2 for 36.00 |
+| 1 more back | 3 | 36.00, and 2 for 36.00 | 1 for 36.00 |
+| asked again | 3 | 108.00, 3 by quantity | nothing; the customer owes 144.00 |
 
 Others: 0.10 for 3, one at a time: 0.03, 0.04, 0.03. 2 cases of 12 at 100.00: 3 back 12.50, 1 more 4.17. 5 serials at 100.00: S-2 back, 20.00, named. Two invoices of 5 at 100.00, 7 back, 3 out: 5 for 100.00 on the newest, 2 for 40.00 on the older.
 
 ## What a credit stores (for BILL-TAKEN-1)
-Each line links the INVOICE LINE, holds the amount, and "Quantity back" (`target.quantityFieldId`): how many came back, in the item's stock unit; empty means money, not goods. It writes no claim row. BILL-TAKEN-1's round 3 gives the credit type its own Quantity (`credits.quantityFieldId`): at the join `returnCreditMembers` names that field instead of adding one, and `returnCreditTerms` must also admit its `taken` lines; a claim's own quantity is read already.
+Each line links the INVOICE LINE, holds the amount, and "Quantity back" (`target.quantityFieldId`): how many came back, in the item's stock unit; empty means money, not goods. It writes no claim row. BILL-TAKEN-1's round 3 gives the credit type its own Quantity (`credits.quantityFieldId`): at the join `returnCreditMembers` names that field instead of adding one, and `returnCreditTerms` must also admit its `taken` lines; a claim's own quantity is read already. The sentence of claim 4 is one function, `creditWithoutQuantityWords` (`return-credit.ts`), marked JOIN: BILL-TAKEN-1's round 4 replaces it. Its question on the credit's review ("How many came back? Leave it empty only for a price reduction.") is built there, not here.
 
 ## Decisions
 - Goods that came back and were ALREADY sent out again are not credited: the customer has them, on the same bill. Before they leave again they are. Crediting them would give goods away; the page names them, and a person can still type a credit.
