@@ -339,7 +339,7 @@ test('release admission refuses a shown total below its reader rung, and the run
         ),
       ),
       { code: 'SHOWN_TOTAL_READER_MISMATCH' },
-      reason,
+      `${reason}: a disagreeing reader floor was not refused by its own check`,
     );
   }
 });

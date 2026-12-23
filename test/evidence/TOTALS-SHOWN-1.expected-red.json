@@ -196,7 +196,7 @@
         {
           "file": "test/postgres/report-admission.test.ts",
           "name": "release admission refuses a shown total below its reader rung, and the rung without a shown total",
-          "expected": "SHOWN_TOTAL_READER_MISMATCH"
+          "expected": "a total on the page: a disagreeing reader floor was not refused by its own check"
         }
       ]
     },

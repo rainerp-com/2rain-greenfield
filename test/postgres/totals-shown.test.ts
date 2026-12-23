@@ -363,7 +363,10 @@ test(
                 .getByRole('link', { name: 'Open Order Order 1' })
                 .first()
                 .click();
-              assert.equal(await beside(page, 'Order total'), 'not shown to you');
+              assert.equal(
+                await beside(page, 'Order total'),
+                'not shown to you',
+              );
               assert.doesNotMatch(await main.innerText(), /1,850/u);
             },
           );
