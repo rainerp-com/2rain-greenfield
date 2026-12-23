@@ -74,6 +74,7 @@ test('19 days late: each bill names the days it adds, and none twice', () => {
       [{ start: day(28), end: day(47) }, 40000n],
       [{ start: day(47), end: day(75) }, 100000n],
     ],
+    'the bills follow the agreed start alone',
   );
   // Asked in between, the page says when the next bill comes.
   const waits = press(use, use.out + 30 * DAY, second.prior).result;

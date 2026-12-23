@@ -218,7 +218,7 @@
         {
           "file": "test/unit/bill-at-cap-late.test.ts",
           "name": "19 days late: each bill names the days it adds, and none twice",
-          "expected": "."
+          "expected": "the bills follow the agreed start alone"
         },
         {
           "file": "test/unit/bill-at-cap-late.test.ts",
