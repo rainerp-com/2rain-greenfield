@@ -17,11 +17,16 @@ import {
 import { COMPANY, NS } from '../agent/agent-world.js';
 import {
   CUSTOMER_RATE,
+  HOURS,
   customerRateRelease,
   LIST_RATE,
   OWN_RATE,
   PRICE_LIST,
+  SHEET,
+  SHEET_TOTAL,
   SOLD_AT,
+  STATEMENT,
+  TOTAL_DUE,
 } from '../helpers/customer-rate-fixture.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import { CALL } from '../helpers/time-billing-fixture.js';
@@ -132,6 +137,38 @@ test('a job bills its customer’s own hourly rate, and another customer the pri
   ]);
 });
 
+test('after a new rate, a job nobody saved bills the amount it shows, and a job somebody saved bills the new one', async () => {
+  const s = await shop();
+  const customer = await s.customer('85');
+  const [kept, saved] = [
+    await s.job('Job kept', customer),
+    await s.job('Job saved', customer),
+  ];
+  await s.clocked(s.w.ben, CALL, kept, '2025-03-10T16:00:00Z', 60);
+  await s.clocked(s.w.ben, CALL, saved, '2025-03-11T16:00:00Z', 60);
+  await s.setRate(customer, '90');
+  await s.invoke(`${CALL}_update`, {
+    recordId: saved,
+    expectedRevision: await s.revisionOf(CALL, saved),
+    patch: { [`${NS}:field.${CALL}_name`]: 'Job corrected' },
+  });
+  for (const [recordId, day, rate] of [
+    [kept, 10, '85.00'],
+    [saved, 11, '90.00'],
+  ] as const) {
+    const shown = await s.read(s.w.ana, `${CALL}_get`, {
+      recordId,
+      [SCOPE(CALL)]: COMPANY,
+    });
+    assert.equal(Number(shown.records[0]!.values[SOLD_AT]), Number(rate));
+    assert.deepEqual(
+      await s.lines((await s.press(CALL, recordId)).documentId!),
+      [[`1 h at CAD ${rate} an hour, ${String(day)} Mar 2025`, rate]],
+      'the bill does not take the amount the job shows',
+    );
+  }
+});
+
 test('a person who may not read price lists sees neither the rate nor what is worked out from it, and saving keeps it', async () => {
   const s = await shop();
   const { ana, ben } = s.w;
@@ -143,6 +180,20 @@ test('a person who may not read price lists sees neither the rate nor what is wo
     ben.principal,
   );
   const RATES = [OWN_RATE, CUSTOMER_RATE, SOLD_AT];
+  // Review round 1, B1: 3 hours on a day sheet, and a statement made of it.
+  const TOTALS = [SHEET_TOTAL, TOTAL_DUE];
+  const sheet = await s.made(
+    SHEET,
+    { name: 'Sheet one', dollar: '1' },
+    { customer },
+  );
+  await s.made(HOURS, { line_number: '1', quantity: '3' }, { parent: sheet });
+  await s.invoke(`${SHEET}_statements_generate`, {
+    recordId: sheet,
+    expectedRevision: await s.revisionOf(SHEET, sheet),
+  });
+  const [made] = await s.w.world.list(`${NS}:query.${STATEMENT}_list`);
+  const statement = made!.recordId;
   const seen = async (who: Person) => {
     const answers = [
       await s.read(who, 'party_get', { recordId: customer }),
@@ -151,13 +202,26 @@ test('a person who may not read price lists sees neither the rate nor what is wo
       await s.read(who, `${CALL}_list`, {
         [`${NS}:parameter.${CALL}_list_legal_entity_scope`]: COMPANY,
       }),
+      await s.read(who, `${SHEET}_get`, {
+        recordId: sheet,
+        [SCOPE(SHEET)]: COMPANY,
+      }),
+      await s.read(who, `${STATEMENT}_get`, {
+        recordId: statement,
+        [SCOPE(STATEMENT)]: COMPANY,
+      }),
     ];
     const records = answers.flatMap((a) => a.records);
     return {
-      shown: RATES.filter((id) =>
-        records.some((r) => Number(r.values[id] ?? 0) === 85),
-      ),
-      withheld: RATES.filter((id) =>
+      shown: [
+        ...RATES.filter((id) =>
+          records.some((r) => Number(r.values[id] ?? 0) === 85),
+        ),
+        ...TOTALS.filter((id) =>
+          records.some((r) => Number(r.values[id] ?? 0) === 255),
+        ),
+      ],
+      withheld: [...RATES, ...TOTALS].filter((id) =>
         records.some((r) => r.withheldFieldIds?.includes(id)),
       ),
       list: records.some((r) => Number(r.values[LIST_RATE] ?? 0) === 95),
@@ -173,7 +237,7 @@ test('a person who may not read price lists sees neither the rate nor what is wo
     withheld,
     list,
   });
-  const all = { shown: RATES, withheld: [], list: true };
+  const all = { shown: [...RATES, ...TOTALS], withheld: [], list: true };
   assert.deepEqual(
     what(await seen(ana)),
     all,
@@ -189,10 +253,10 @@ test('a person who may not read price lists sees neither the rate nor what is wo
     const clerk = await seen(ben);
     assert.deepEqual(
       what(clerk),
-      { shown: [], withheld: RATES, list: true },
+      { shown: [], withheld: [...RATES, ...TOTALS], list: true },
       `the rate is shown without ${without}`,
     );
-    assert.doesNotMatch(clerk.text, /"85(?:\.0+)?"/u);
+    assert.doesNotMatch(clerk.text, /"(?:85|255)(?:\.0+)?"/u);
   }
   // A write shows it no more than a read, and leaves it as it was.
   const saved = await s.invoke(
@@ -235,7 +299,7 @@ test('a person who may not read price lists sees neither the rate nor what is wo
   try {
     // Starting the demo gives its people their first roles again.
     await give({ company: null, without: ['price_list_entry_read'] });
-    assert.deepEqual((await seen(ben)).withheld, RATES);
+    assert.deepEqual((await seen(ben)).withheld, [...RATES, ...TOTALS]);
     const page = async (role: string, actor: string) =>
       (
         await fetch(

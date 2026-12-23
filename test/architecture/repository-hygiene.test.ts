@@ -47,6 +47,7 @@ const suiteDefinitions = [
     expectedFiles: [
       'test/unit/acct-doc-baseline.test.ts',
       'test/unit/address-connector.test.ts',
+      'test/unit/agreed-prices.test.ts',
       'test/unit/ai-builder-parity.test.ts',
       'test/unit/ai-coverage-reachability.test.ts',
       'test/unit/ai-import-corpus.test.ts',

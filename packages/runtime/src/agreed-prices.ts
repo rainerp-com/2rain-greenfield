@@ -1,3 +1,4 @@
+import { opensOf } from '../../canonical-model/src/opened-record.js';
 import { isCustomizableRecordType } from '../../canonical-model/src/layout.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
 import { parseCalculatedDisplayProjection } from '../../canonical-model/src/calculated-display-projection.js';
@@ -22,7 +23,8 @@ import type { SemanticRecordDto } from './semantic-query-gateway.js';
  * query, and the answer names it as withheld.
  *
  * What the platform works out from it goes with it, on any record type: a
- * copy of the rate on a job, and a value computed from that copy.
+ * copy of the rate on a job, a value or a total computed from that copy, and
+ * what a button copies of either onto another record.
  *
  * Orders are not covered: whoever reads an order reads its prices.
  */
@@ -88,7 +90,7 @@ export function agreedPriceFieldIds(
   return found;
 }
 
-/** Every stored formula and shown calculation of the release. */
+/** Every stored formula, shown calculation and copy of the release. */
 function workedOut(
   view: RequestRuntimeView,
 ): readonly { readonly fieldId: string; readonly from: unknown }[] {
@@ -98,9 +100,11 @@ function workedOut(
       (operation) =>
         rowsAt(operation.inputContract, 'derivedFields').map((field) => ({
           fieldId: String(field.fieldId),
-          from: [field.expression, field.pricing ?? null],
+          // A stored total names the lines it adds up in `totals` alone.
+          from: [field.expression, field.pricing ?? null, field.totals ?? null],
         })),
     ),
+    ...copiesOf(view),
     ...(typeof shown === 'object' &&
     shown !== null &&
     Object.hasOwn(shown, 'calculatedFields')
@@ -112,6 +116,44 @@ function workedOut(
         )
       : []),
   ];
+}
+
+/**
+ * What a button that makes a record, or a step that opens one, copies from
+ * one owner's field into another. A copy on an invoice or on a built-in
+ * record is not followed: whoever reads an invoice or an order reads its
+ * prices. What an owner's own calculation writes cannot be told from the
+ * release's projections; the approver and the form say so.
+ */
+function copiesOf(
+  view: RequestRuntimeView,
+): readonly { readonly fieldId: string; readonly from: unknown }[] {
+  const operations = rowsAt(view.projections.operation.payload, 'operations');
+  const invoices = new Set(
+    operations.map((o) => {
+      const { item } = (o.openItem ?? {}) as {
+        readonly item?: { readonly entityId?: unknown };
+      };
+      return item?.entityId;
+    }),
+  );
+  return [
+    ...rowsAt(view.projections.surface.payload, 'documentGenerations').map(
+      (generation) => generation.target,
+    ),
+    ...operations.map(opensOf),
+  ].flatMap((made) => {
+    if (typeof made !== 'object' || made === null) return [];
+    const { entityId, header, lines } = made as {
+      readonly entityId?: unknown;
+      readonly header?: unknown;
+      readonly lines?: unknown;
+    };
+    if (invoices.has(entityId)) return [];
+    return [...rowsAt({ header }, 'header'), ...rowsAt(lines, 'map')]
+      .filter(({ to }) => String(to).includes(':field.custom_'))
+      .map(({ from, to }) => ({ fieldId: String(to), from }));
+  });
 }
 
 /**

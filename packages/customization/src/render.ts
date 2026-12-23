@@ -2497,7 +2497,7 @@ function builtInFieldNote(
   const order = /:entity\.(?:purchase|sales)_order$/u.test(entityId);
   return [
     logical?.logicalType === 'money' && !order
-      ? ' Only people who may read price lists see it, and what is worked out from it.'
+      ? ' Only people who may read price lists see it, and what formulas and totals work out from it or a button copies onto a record of yours. Whoever may open an invoice or an order sees the prices on it, and a value that a calculation of your own writes is seen by whoever opens that record.'
       : ` Everybody who may open a ${label} sees it${order ? '' : ', in every company'}.`,
     ...(searchedKind(field, logical?.logicalType)
       ? [
@@ -4353,6 +4353,13 @@ function documentGenerationSentence(
                   ])}`
                 : ''
             }`;
+    const rateFieldId =
+      rate.kind === 'lookup' ? rate.valueFieldId : rate.fieldId;
+    const workedOutRate = (
+      to as unknown as {
+        derivedDecimals?: readonly { fieldId: string }[];
+      }
+    ).derivedDecimals?.some((d) => d.fieldId === rateFieldId);
     const detail = {
       entry:
         'one line per time entry, naming the person, the time, the rate and the day',
@@ -4373,7 +4380,7 @@ function documentGenerationSentence(
       : '';
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: the time clocked on it becomes lines on a draft ${entity(target.documentEntityId)} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}: ${detail}, written in ${named(time.describeFieldId)}${time.role ? `, posting to ${postingRoleLabel(time.role.roleId)}` : ''}${!time.taxCode ? '' : 'code' in time.taxCode ? `, tax ${time.taxCode.code}` : `, tax code from ${named(time.taxCode.fieldId)}`}. ` +
-      `An hour is sold at ${said}, read at each press, in ${'code' in target.currency ? target.currency.code : 'the record’s currency'}, so time clocked before a new rate is billed at the new one; a draft follows it at the next press, and an issued invoice never changes. The press reads the rate without checking that the person may open the record it is kept on; the invoice line shows it. This is a selling rate: pay rates are not read and not shown. ` +
+      `An hour is sold at ${said}, read at each press, in ${'code' in target.currency ? target.currency.code : 'the record’s currency'}, so time clocked before a new rate is billed at the new one; a draft follows it at the next press, and an issued invoice never changes. ${workedOutRate ? 'This rate is worked out when a record is saved: a record keeps the amount it shows until somebody saves it, and the press bills the amount it shows. ' : ''}The press reads the rate without checking that the person may open the record it is kept on; the invoice line shows it. This is a selling rate: pay rates are not read and not shown. ` +
       `${rounding}; each line’s amount is rounded once, to the cent. ${approved}` +
       `Each time entry is billed once; voiding the invoice frees it. Time that changes after it was invoiced is named at the next press, never billed again by itself. A drafted line stays on its invoice until the customer, currency or company changes${holds}; then press again. ` +
       'Time also typed as a charge on the record’s own lines is billed there too; use one of the two. ' +

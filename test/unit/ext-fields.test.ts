@@ -362,7 +362,7 @@ test('the approver reads who will see an added field and what going live does to
   const money = diff(field('party', rate));
   assert.match(
     money,
-    /Only people who may read price lists see it, and what is worked out from it\./u,
+    /Only people who may read price lists see it, and what formulas and totals work out from it or a button copies onto a record of yours\. Whoever may open an invoice or an order sees the prices on it, and a value that a calculation of your own writes is seen by whoever opens that record\./u,
   );
   assert.doesNotMatch(money, /rewrite the whole/u);
   assert.doesNotMatch(

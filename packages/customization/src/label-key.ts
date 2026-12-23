@@ -12,7 +12,8 @@
  * `catalogType`). An abandoned item of the same shape keeps its identity (its
  * column is reused, as before); a numbered identity of the same shape is
  * shared the same way. Nothing of another type is ever chosen, so nothing
- * that ever held a record is reused for another type.
+ * that ever held a record is reused for another type. The type does not tell a
+ * currency: `returnedAmountProblem` refuses the reuse that would change one.
  */
 import {
   physicalNameFor,
@@ -22,6 +23,8 @@ import {
   LABEL_KEY_MAXIMUM_SUFFIX,
   labelKeyFor,
 } from '../../canonical-model/src/record-members.js';
+import { currencyBindingOf } from '../../canonical-model/src/line-totals.js';
+import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 import {
   TENANT_LOCAL_PREFIX,
@@ -32,6 +35,65 @@ import {
 } from './apply/shared.js';
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
+type Definition = Extract<
+  VersionedNormalizedApplicationPackage,
+  { languageVersion: 'v6' }
+>;
+
+/** What the numbers of one decimal field are: money in a currency, or not. */
+function measureOf(def: Definition, field: Definition['fields'][number]) {
+  const kind = field.fieldType.kind;
+  return kind === 'exactDecimalFieldType' || kind === 'moneyFieldType'
+    ? (currencyBindingOf(def as never, field as never) ?? 'number')
+    : undefined;
+}
+const measureWords = (measure: string) =>
+  measure === 'number'
+    ? 'plain numbers'
+    : measure.startsWith('fixed:')
+      ? `amounts in ${measure.slice('fixed:'.length)}`
+      : 'amounts in the currency each record names';
+
+/** The decimal fields `next` declares and `live` does not, by ID. */
+export function addedMeasuredFieldIds(live: unknown, next: unknown): string[] {
+  const held = new Set((live as Definition).fields.map((f) => f.fieldId));
+  return (next as Definition).fields
+    .filter(
+      (f) =>
+        !held.has(f.fieldId) && measureOf(next as Definition, f) !== undefined,
+    )
+    .map((f) => f.fieldId);
+}
+
+/**
+ * EXT-FIELDS-1 (review round 1, B2): the second half of the rule, for any
+ * change that adds a decimal or money field, by itself, with its record type
+ * or in a line table. Every currency is stored in the same column type, so an
+ * added field whose identity was live before finds the numbers typed then. As
+ * the same measure they return, which is wanted; as another they would read,
+ * and be billed, as amounts nobody typed: 85.00 CAD as 85.00 USD. `earlier`
+ * holds the definitions of this company's releases that were live. Null, or
+ * the sentence that refuses the change.
+ */
+export function returnedAmountProblem(
+  live: unknown,
+  next: unknown,
+  earlier: readonly unknown[],
+): string | null {
+  const def = next as Definition;
+  const added = new Set(addedMeasuredFieldIds(live, next));
+  for (const field of def.fields) {
+    if (!added.has(field.fieldId)) continue;
+    const now = measureOf(def, field)!;
+    for (const past of earlier as readonly Definition[]) {
+      const before = past.fields.find((f) => f.fieldId === field.fieldId);
+      const held = before && measureOf(past, before);
+      if (held === undefined || held === now) continue;
+      return `"${field.label}" held ${measureWords(held)} before it was taken away, and they would come back as ${measureWords(now)}. Choose another name.`;
+    }
+  }
+  return null;
+}
 
 /** The field ID `addField` gives a label (or key) on a record type. */
 export function addedFieldId(

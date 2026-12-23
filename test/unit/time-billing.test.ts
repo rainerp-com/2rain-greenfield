@@ -305,4 +305,79 @@ test('EXT-FIELDS-1: a rate kept as money in one currency is offered in that curr
     ),
     /Own hourly rate is in CAD; bill it in CAD\./u,
   );
+  // Review round 1, N2: a rate a formula works out moves with a save alone.
+  const words = (rate: string) => {
+    const outcome = apply(customerRateButton(authored, rate), authored);
+    assert.ok(outcome.status === 'applied');
+    return customization.renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalizeApplicationPackage(authored) as never,
+      to: normalizeApplicationPackage(outcome.authored as Json) as never,
+      storage: [],
+    }).text;
+  };
+  const stored =
+    /worked out when a record is saved: a record keeps the amount it shows until somebody saves it, and the press bills the amount it shows/u;
+  assert.match(words('Hour sold at of the Calls'), stored);
+  assert.doesNotMatch(words(own), stored);
+});
+
+test('EXT-FIELDS-1: money whose record names its own currency is not read through a link', () => {
+  const party = `${NS}:entity.party`;
+  const outcome = customization.applyCustomizationPatches(
+    types,
+    [
+      {
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addField',
+            entity: party,
+            field: { label: 'Rate currency', type: 'currency' },
+          },
+          {
+            kind: 'addField',
+            entity: party,
+            field: {
+              label: 'Agreed rate',
+              type: 'money',
+              currency: { kind: 'stored', fieldLabel: 'Rate currency' },
+            },
+          },
+          {
+            kind: 'addField',
+            entity: `${NS}:entity.custom_calls`,
+            field: {
+              label: 'Customer rate',
+              type: 'money',
+              currency: { kind: 'fixed', code: 'CAD' },
+            },
+          },
+          {
+            kind: 'addDerivedValue',
+            schemaVersion: 'v6',
+            entity: `${NS}:entity.custom_calls`,
+            value: {
+              kind: 'derived',
+              fieldId: `${NS}:field.custom_calls_customer_rate`,
+              expression: {
+                kind: 'path',
+                relationIds: [`${NS}:relation.custom_calls_customer`],
+                fieldId: `${NS}:field.custom_party_agreed_rate`,
+              },
+            },
+          },
+        ],
+      } as never,
+    ].map((member) =>
+      customization.preparePatchForRecording(
+        customization.CustomizationPatchSchema.parse(member),
+      ),
+    ),
+  );
+  assert.match(
+    outcome.status === 'refused' ? outcome.message : outcome.status,
+    /only when it is always in one currency; Agreed rate keeps its currency in another field/u,
+    'an amount lost its currency on the way through a link',
+  );
 });

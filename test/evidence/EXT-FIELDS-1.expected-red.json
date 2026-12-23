@@ -205,6 +205,108 @@
           "expected": "a save shows the rate to who may not see it"
         }
       ]
+    },
+    {
+      "name": "ext-agreed-price-in-a-total",
+      "claim": "A stored total of amounts worked out from an agreed price is withheld with it.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "          from: [field.expression, field.pricing ?? null, field.totals ?? null],\n",
+      "replacement": "          from: [field.expression, field.pricing ?? null],\n",
+      "test": {
+        "files": ["test/unit/agreed-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/agreed-prices.test.ts",
+          "name": "an agreed price is followed through formulas, stored totals and the button that copies it, and never onto an invoice",
+          "expected": "a stored total gives the rate away"
+        }
+      ]
+    },
+    {
+      "name": "ext-agreed-price-copied-by-a-button",
+      "claim": "What a button copies of an agreed price onto a record of the owner is withheld with it.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "    ...copiesOf(view),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/agreed-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/agreed-prices.test.ts",
+          "name": "an agreed price is followed through formulas, stored totals and the button that copies it, and never onto an invoice",
+          "expected": "a button gives the rate away"
+        }
+      ]
+    },
+    {
+      "name": "ext-old-currency-returns",
+      "claim": "Wrong amount: an amount typed in one currency never comes back as another when the field is added again.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "      if (held === undefined || held === now) continue;\n",
+      "replacement": "      if (held !== undefined || held === now) continue;\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "EXT-FIELDS-1: an amount never comes back as another currency, wherever the owner added it",
+          "expected": "amounts typed in CAD come back in USD"
+        }
+      ]
+    },
+    {
+      "name": "ext-old-currency-draft",
+      "claim": "The Customize service asks which currency the field held when a change is drafted.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    if (returned)\n      return {\n",
+      "replacement": "    if (returned === '')\n      return {\n",
+      "test": {
+        "files": ["test/postgres/returned-amounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-amounts.test.ts",
+          "name": "a rate typed in CAD never comes back in USD",
+          "expected": "the CAD amounts come back in USD"
+        }
+      ]
+    },
+    {
+      "name": "ext-old-currency-approve",
+      "claim": "A change drafted before the field was live is asked again when it is approved.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      const returned = upgrade\n        ? null\n",
+      "replacement": "      const returned = record\n        ? null\n",
+      "test": {
+        "files": ["test/postgres/returned-amounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-amounts.test.ts",
+          "name": "a rate typed in CAD never comes back in USD",
+          "expected": "a change drafted earlier brings the CAD amounts back in USD"
+        }
+      ]
+    },
+    {
+      "name": "ext-link-loses-currency",
+      "claim": "Wrong currency: money whose record names its own currency is not read through a link.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    if (storedBindingField(type.binding))\n      return `A stored value reads money",
+      "replacement": "    if (type.binding === '')\n      return `A stored value reads money",
+      "test": {
+        "files": ["test/unit/time-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/time-billing.test.ts",
+          "name": "EXT-FIELDS-1: money whose record names its own currency is not read through a link",
+          "expected": "an amount lost its currency on the way through a link"
+        }
+      ]
     }
   ]
 }

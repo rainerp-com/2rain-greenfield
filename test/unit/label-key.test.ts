@@ -7,13 +7,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { canonicalize } from '../../packages/canonical-model/src/index.js';
+import {
+  canonicalize,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/index.js';
 import {
   addedFieldId,
   applyCustomizationPatches,
   chooseLabelKeys,
   parseCustomizationPatch,
+  returnedAmountProblem,
   type CustomizationPatch,
   type LabelKeyInput,
 } from '../../packages/customization/src/index.js';
@@ -542,5 +546,81 @@ test('a keyed priced record type builds its line table on the key', () => {
   assert.ok(
     !JSON.stringify(authored).includes('custom_site_visit_lines'),
     'nothing is built on the unkeyed identity',
+  );
+});
+
+test('EXT-FIELDS-1: an amount never comes back as another currency, wherever the owner added it', () => {
+  const CAD = { kind: 'fixed', code: 'CAD' };
+  const USD = { kind: 'fixed', code: 'USD' };
+  const own = { kind: 'stored', fieldLabel: 'Currency' };
+  const money = (label: string, currency: unknown) => ({
+    label,
+    type: 'money',
+    currency,
+  });
+  const release = (...changes: unknown[]) =>
+    normalizeApplicationPackage(applied(...changes));
+  const live = release();
+  const onCustomer = (field: unknown) => ({
+    kind: 'addField',
+    entity: `${ns}:entity.party`,
+    field,
+  });
+  const onType = (currency: unknown) => ({
+    kind: 'addRecordType',
+    label: 'Asset',
+    fields: [
+      { label: 'Name', type: 'text' },
+      { label: 'Currency', type: 'currency' },
+      money('Fee', currency),
+    ],
+  });
+  const onLines = (currency: unknown) => ({
+    kind: 'changeSet',
+    patches: [
+      asset,
+      {
+        kind: 'addLineTable',
+        entity: assetId,
+        label: 'Parts',
+        fields: [{ label: 'Part', type: 'text' }, money('Fee', currency)],
+      },
+    ],
+  });
+  for (const made of [
+    (currency: unknown) => onCustomer(money('Fee', currency)),
+    onType,
+    onLines,
+  ]) {
+    const before = [live, release(made(CAD))];
+    assert.equal(
+      returnedAmountProblem(live, release(made(USD)), before),
+      '"Fee" held amounts in CAD before it was taken away, and they would come back as amounts in USD. Choose another name.',
+      'amounts typed in CAD come back in USD',
+    );
+    // The same measure returns, as it always did; a new name never asks.
+    assert.equal(returnedAmountProblem(live, release(made(CAD)), before), null);
+    assert.equal(returnedAmountProblem(live, release(made(USD)), [live]), null);
+    // A field that is live is not coming back.
+    const now = release(made(CAD));
+    assert.equal(returnedAmountProblem(now, now, before), null);
+  }
+  assert.match(
+    returnedAmountProblem(live, release(onType(own)), [release(onType(CAD))]) ??
+      '',
+    /held amounts in CAD .* come back as amounts in the currency each record names/u,
+  );
+  // A plain number reads as an amount in the record's currency when billed.
+  const plain = release(
+    onCustomer({ label: 'Fee', type: 'decimal', scale: 2 }),
+  );
+  const cad = release(onCustomer(money('Fee', CAD)));
+  assert.match(
+    returnedAmountProblem(live, plain, [cad]) ?? '',
+    /plain numbers/u,
+  );
+  assert.match(
+    returnedAmountProblem(live, cad, [plain]) ?? '',
+    /plain numbers/u,
   );
 });

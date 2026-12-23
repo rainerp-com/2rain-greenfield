@@ -40,10 +40,15 @@ const cad = (label: string) => ({
   currency: { kind: 'fixed', code: 'CAD' },
 });
 const set = (patches: readonly unknown[]) => ({ kind: 'changeSet', patches });
-const calculated = (fieldId: string, expression: unknown, rest = {}) => ({
+const calculated = (
+  fieldId: string,
+  expression: unknown,
+  rest = {},
+  on = CALL,
+) => ({
   kind: 'addDerivedValue',
   schemaVersion: 'v6',
-  entity: entity(CALL),
+  entity: entity(on),
   value: { kind: 'derived', fieldId, expression, ...rest },
 });
 const linked = (link: string, fieldId: string) => ({
@@ -106,6 +111,142 @@ const BEFORE_BUTTON = [
     ]),
 ];
 
+export const SHEET = 'custom_day_sheets';
+export const HOURS = `${SHEET}_lines`;
+export const STATEMENT = 'custom_statements';
+export const SHEET_TOTAL = field(`${SHEET}_sheet_total`);
+export const SHEET_RATE = field(`${SHEET}_rate`);
+export const RATE_NUMBER = field(`${SHEET}_rate_number`);
+export const HOUR_AMOUNT = field(`${HOURS}_amount`);
+export const TOTAL_DUE = field(`${STATEMENT}_total_due`);
+/**
+ * Review round 1, B1: the rate reaches a day sheet, its lines, a stored total
+ * of the lines, and a statement through a button. The binder refuses the two
+ * short ways (lines that read a customer of their own cannot be totalled, and
+ * a line reads no money of its sheet), so the sheet makes a number of it: the
+ * rate divided by one dollar.
+ */
+const CARRIERS = [
+  () =>
+    set([
+      {
+        kind: 'addRecordType',
+        label: 'Day sheets',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          cad('Rate'),
+          cad('Dollar'),
+          { label: 'Rate number', type: 'decimal', scale: 2 },
+          { label: 'Sheet total', type: 'decimal', scale: 2 },
+        ],
+      },
+      {
+        kind: 'addLineTable',
+        entity: entity(SHEET),
+        label: 'Hours',
+        fields: [
+          { label: 'Note', type: 'text' },
+          { label: 'Quantity', type: 'decimal', scale: 2 },
+          { label: 'Amount', type: 'decimal', scale: 2 },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: entity(SHEET),
+        label: 'Customer',
+        target: entity('party'),
+      },
+      {
+        kind: 'addRecordType',
+        label: 'Statements',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Total due', type: 'decimal', scale: 2 },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: entity(STATEMENT),
+        label: 'Sheet',
+        target: entity(SHEET),
+      },
+    ]),
+  () =>
+    set([
+      calculated(
+        SHEET_RATE,
+        {
+          kind: 'path',
+          relationIds: [relation(`${SHEET}_customer`)],
+          fieldId: OWN_RATE,
+        },
+        {},
+        SHEET,
+      ),
+      calculated(
+        RATE_NUMBER,
+        {
+          kind: 'arithmetic',
+          operator: 'divide',
+          left: read(SHEET_RATE),
+          right: read(field(`${SHEET}_dollar`)),
+        },
+        {},
+        SHEET,
+      ),
+      calculated(
+        HOUR_AMOUNT,
+        {
+          kind: 'arithmetic',
+          operator: 'multiply',
+          left: read(field(`${HOURS}_quantity`)),
+          right: {
+            kind: 'path',
+            relationIds: [relation(`${HOURS}_parent`)],
+            fieldId: RATE_NUMBER,
+          },
+        },
+        {},
+        HOURS,
+      ),
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: entity(SHEET),
+        value: {
+          kind: 'total',
+          label: 'Hours total',
+          relationId: relation(`${HOURS}_parent`),
+          aggregandFieldId: HOUR_AMOUNT,
+        },
+      },
+      calculated(
+        SHEET_TOTAL,
+        { kind: 'value', label: 'Hours total' },
+        {},
+        SHEET,
+      ),
+    ]),
+  () => ({
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Make statement',
+    source: entity(SHEET),
+    target: {
+      kind: 'create',
+      entity: entity(STATEMENT),
+      backLink: relation(`${STATEMENT}_sheet`),
+      header: [
+        { from: field(`${SHEET}_name`), to: field(`${STATEMENT}_name`) },
+        { from: SHEET_TOTAL, to: TOTAL_DUE },
+      ],
+      repeat: 'once',
+    },
+  }),
+];
+
 /** The button that bills the calls' time, always in CAD, at `rate`. */
 export function customerRateButton(authored: unknown, rate: string) {
   const targets = timeBillingTargets(authored).filter(
@@ -131,6 +272,7 @@ export const customerRateAuthored = (withButton = true) =>
       ? [
           (authored: Record<string, unknown>) =>
             customerRateButton(authored, 'Hour sold at of the Calls'),
+          ...CARRIERS,
         ]
       : []),
   ]).authored;
