@@ -287,3 +287,13 @@ Last commit stays "review round 6 done".
 5. One total over an item cost for a person without the cost right (COST-HIDDEN-1): page and list both say that it is not shown to them, in the same words.
 6. **Then merge origin/packet/BATCH-260** (fetch first): regenerate shared lists, never pick a side; your rung stands above the highest surface rung there (take the next free one above 186, so that nobody has to move it: **187**). With SERVICE-DUE-1 later, at the `renderDeclaredList` call: keep `totalled.list`, `totalled.records`, `totalled.missing` and `totalled.note`; write that into your join notes.
 Last commit `fix(TOTALS-SHOWN-1): review round 1 done`. NUMBERS: next free reader is now 188.
+
+## READ-RIGHT-1 ROUND 1 (REVISE at 68e2f6c6f; review: reviews/READ-RIGHT-1.md on origin/claude/review-READ-RIGHT-1). The part on sight and approvals is right; the compiler part is not
+1. **Take the compiler's picks for engines OUT of this packet:** `ledger-cost-object.ts`, `ledger-dimension.ts`, `line-fill.ts`, `formula-validation-path.ts`, `document-stock-dependencies.ts` go back to the base's text, byte for byte. They run again when a live release is loaded and are compared with what is stored (`request-runtime-view-service.ts:1079`, `:1298`; `release-repository.ts:1482`), so a live application would refuse to open and nobody could repair it. They ask no person's right, so nothing is lost. `move-approvals.ts` stays, if it is NOT asked at load: prove it.
+2. **A test that holds this for ever:** releases compiled by the base (a Visit with a calendar that is a cost object, a dimension, a fill source and a rule target; the combined rental, repair and distribution design; the shipped ones) load under this packet's code, and the packet compiles each to the SAME bytes. One control that puts one pick back and goes red.
+3. The new "role without read" sentences (`staff-approval-draft.ts:138`) use the readable filter: an author never reads the name of a type they may not read.
+4. The way out in the "no answer" sentence is one that exists.
+5. `record-labels.ts`: a booked job or a rental order is not "a record with no title": ask the type's own read. Display only.
+6. `#authorizeLinkTargetRead` stays as it is (its own later packet LINK-READ-1).
+7. The record: which designs change bytes (none now), who gains an approval (people with the read but not the bookings right), the SQL places 0048/0060, 0063, 0106, 0116, 0178, that a named approver without the read stops the next publish, controls by name, gates with counts, and line 4 exactly `CI tier: pending full`.
+Then merge origin/packet/BATCH-260 (fetch first) and give `booking-exchanges.ts` its line. Last commit `fix(READ-RIGHT-1): review round 1 done`.
