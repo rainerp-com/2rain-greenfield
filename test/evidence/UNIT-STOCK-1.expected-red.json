@@ -5,9 +5,9 @@
     {
       "name": "unit-stock-pairing",
       "claim": "(a) A hand-over that moves no stock cannot commit from any door. Without the deferred check, the booking engine called alone (what a linked step does) commits the unit as out while it is still counted on the shelf.",
-      "file": "db/migrations/0221_unit_stock_custody.sql",
-      "original": "THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF;",
-      "replacement": "THEN NULL; END IF;",
+      "file": "db/migrations/0254_unit_exchange.sql",
+      "original": "north_star_internal.booking_stock_matches(a,NEW,'out')) THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF;",
+      "replacement": "north_star_internal.booking_stock_matches(a,NEW,'out')) THEN NULL; END IF;",
       "test": {
         "files": ["test/postgres/unit-stock-custody.test.ts"],
         "namePattern": "^(?:no\\ other\\ door\\ commits\\ half\\ of\\ it\\:\\ a\\ booking\\ event\\ without\\ its\\ transfer)$"
@@ -77,7 +77,7 @@
     {
       "name": "unit-stock-company",
       "claim": "(e) The transfer that satisfies a booking is in the unit's own company. Without this equality a transfer is accepted while the unit belongs to another company.",
-      "file": "db/migrations/0224_unit_stock_books.sql",
+      "file": "db/migrations/0254_unit_exchange.sql",
       "original": "AND (d.entity_id,d.record_id,d.company_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id,a.company_id))",
       "replacement": "AND (d.entity_id,d.record_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id))",
       "test": {
@@ -114,7 +114,7 @@
       "name": "unit-stock-one-connection",
       "claim": "(g) The booking is applied on the posting's own connection, so a stock refusal takes the hand-over back. The mutant applies it in a transaction of its own; the deferred pairing check is then the only thing left to stop a unit that is out with its stock on the shelf, and the stock refusal the person needs is never reached.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "        booking = await applyUnitBooking(client, u);\n",
+      "original": "        booking = joined?.after?.booking ?? (await applyUnitBooking(client, u));\n",
       "replacement": "        const second = await this.pool.connect();\n        try {\n          await second.query('BEGIN');\n          await setTrustedIdentity(second, context);\n          booking = await applyUnitBooking(second, u);\n          await second.query('COMMIT');\n        } finally {\n          await second.query('ROLLBACK');\n          second.release();\n        }\n",
       "test": {
         "files": ["test/postgres/unit-stock-custody.test.ts"],
@@ -131,7 +131,7 @@
     {
       "name": "unit-stock-owner-company",
       "claim": "(e) The transfer that satisfies a booking is in the booking record's own company. Without this equality a transfer is accepted while the record that booked the unit belongs to another company.",
-      "file": "db/migrations/0224_unit_stock_books.sql",
+      "file": "db/migrations/0254_unit_exchange.sql",
       "original": "AND (d.entity_id,d.record_id,d.company_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id,a.company_id))",
       "replacement": "AND (d.entity_id,d.record_id,d.company_id)=(a.source_entity_id,a.source_record_id,a.company_id))",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "unit-stock-transfer-alone",
       "claim": "A stock transfer whose booking event is missing cannot commit, even with a genuine receipt, audit document and movements. Without the booking branch of the receipt check it is accepted.",
-      "file": "db/migrations/0255_merged_stock.sql",
+      "file": "db/migrations/0256_merged_stock.sql",
       "original": "AND north_star_internal.booking_stock_matches(NEW,h,NEW.reviewed#>>'{custody,phase}'))\n      ELSE EXISTS",
       "replacement": "AND north_star_internal.booking_stock_matches(NEW,h,NEW.reviewed#>>'{custody,phase}')) OR true\n      ELSE EXISTS",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "unit-stock-book-history",
       "claim": "In a company not in stock accounting, a unit's hand-over leaves every costed stock document working. Without the custody branch the first hand-over makes the company's cost history unavailable for good.",
-      "file": "db/migrations/0255_merged_stock.sql",
+      "file": "db/migrations/0256_merged_stock.sql",
       "original": "    WHEN m.effect IN ('transferOut','transferIn') AND a.reviewed ? 'custody' THEN\n      a.operation_id<>m.operation_id OR a.source_entity_id<>m.source_entity_id OR a.source_record_id<>m.source_record_id\n      OR a.source_revision<>m.source_revision OR m.disposition<>'quantityOnly'\n      OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true\n",
       "replacement": "",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "unit-stock-history-proof",
       "claim": "A transfer with neither a legacy grant nor a custody grant still withholds the company's cost history. The mutant takes any transfer without a custody grant for a neutral one.",
-      "file": "db/migrations/0255_merged_stock.sql",
+      "file": "db/migrations/0256_merged_stock.sql",
       "original": "\n    ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR\n",
       "replacement": "\n    WHEN m.effect IN ('transferOut','transferIn') AND legacy.grant_id IS NULL THEN false\n    ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR\n",
       "test": {

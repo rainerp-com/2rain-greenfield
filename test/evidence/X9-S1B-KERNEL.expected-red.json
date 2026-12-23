@@ -5,7 +5,7 @@
     {
       "name": "x9-terminal-source",
       "claim": "Even a different operation, revision and companion cannot claim an issued document again.",
-      "file": "db/migrations/0255_merged_stock.sql",
+      "file": "db/migrations/0256_merged_stock.sql",
       "original": "CREATE UNIQUE INDEX inventory_document_terminal_source",
       "replacement": "CREATE INDEX inventory_document_terminal_source",
       "test": {

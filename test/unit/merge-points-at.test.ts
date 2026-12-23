@@ -265,11 +265,11 @@ test('every table has an answer to what a merge does with it', () => {
 });
 
 test('what says it is asked is named where it is read', () => {
-  const sql = readFileSync('db/migrations/0254_merged_records.sql', 'utf8');
+  const sql = readFileSync('db/migrations/0255_merged_records.sql', 'utf8');
   for (const [by, tables] of Object.entries(ASKED))
     if (by.endsWith(': `require_record_archivable`'))
       for (const table of tables)
-        assert.ok(sql.includes(table), `0254 does not read ${table}`);
+        assert.ok(sql.includes(table), `0255 does not read ${table}`);
 });
 
 /** The parts of a design: what a merge does with what each can point at. */

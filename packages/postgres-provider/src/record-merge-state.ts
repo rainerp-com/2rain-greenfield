@@ -66,7 +66,7 @@ export interface MergeDocument {
 /**
  * Every archive of this type that named a target, as the runtime login (the
  * module role cannot read the trust tables). `mergedInto` is the literal the
- * partial index of migration 0254 is built on.
+ * partial index of migration 0255 is built on.
  */
 export async function readMergeDocuments(
   client: PoolClient,

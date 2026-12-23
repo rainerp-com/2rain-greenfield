@@ -11,6 +11,7 @@ import type {
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
+import { slotExchangeSentence } from '../../../packages/customization/src/booking-slot-exchange.js';
 import { bookedStockWords } from './booked-stock.js';
 import {
   invoicedWords,
@@ -419,6 +420,8 @@ export interface StaffBookingChoice {
   readonly homeLink: string;
   readonly outLink: string;
   readonly lateDays?: number;
+  /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
+  readonly exchange?: true;
 }
 export interface StaffChainChoice {
   readonly target: string;
@@ -2484,6 +2487,8 @@ export function renderSharedNames(
   );
 }
 
+const EXCHANGE_BOX =
+  'The booked one can be exchanged for another while the booking goes on';
 function bookedRecordForm(
   base: string,
   offers: StaffDesignOffers,
@@ -2503,6 +2508,7 @@ function bookedRecordForm(
       values.designBooked,
     )}</select></label>` +
     `<label>Name of what is booked<input name="designBookedLabel" maxlength="80" value="${escapeHtml(values.designBookedLabel ?? '')}"></label>` +
+    `<label><input type="checkbox" name="designExchange" value="1"${values.designExchange ? ' checked' : ''}> ${EXCHANGE_BOX}</label>` +
     `<label>Stages<select name="designStages">${designOptions(
       [
         ['', 'No stages'],
@@ -3526,7 +3532,17 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       ? `<p>Create <strong>${booked.record}</strong>, each with a Name and three required links: <strong>${booked.item}</strong> to the item it is in stock, <strong>${booked.home}</strong> to where it sits when it is available, and <strong>${booked.out}</strong> to where it is when it is out.</p>` +
         `<p>Create <strong>${name}</strong>, each with a Name. One books one <strong>${booked.record}</strong> for chosen hours: Hold, Confirm, Cancel, Hand over and Return.</p>` +
         `<p>Hand over moves one of its item in stock from <strong>${booked.home}</strong> to <strong>${booked.out}</strong>, and Return moves it back to where it left from. The confirmation shows the item and both places. Moving this stock is its own permission. The value of stock does not change and nothing is posted to the books.</p>` +
-        `<p>${booking.lateDays ? `A hand-over or return can be recorded up to ${String(booking.lateDays)} day${booking.lateDays === 1 ? '' : 's'} late, with a note.` : 'A hand-over or return can be recorded later the same day, with a note; not on a later day.'}</p>`
+        `<p>${booking.lateDays ? `A hand-over or return can be recorded up to ${String(booking.lateDays)} day${booking.lateDays === 1 ? '' : 's'} late, with a note.` : 'A hand-over or return can be recorded later the same day, with a note; not on a later day.'}</p>` +
+        (booking.exchange
+          ? `<p>${escapeHtml(
+              slotExchangeSentence({
+                role: booking.record,
+                ownerLabel: label ?? '',
+                resourceLabel: booking.record,
+                movesStock: true,
+              }),
+            )}</p>`
+          : '')
       : '';
   const { deliveries, accounts } = staffChargeOptions(
     chargeChoices,
@@ -4125,6 +4141,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           `<label>Link to where it sits when it is available<input name="previewBookedHome" maxlength="80" required value="${booked.home}"></label>` +
           `<label>Link to where it is when it is out<input name="previewBookedOut" maxlength="80" required value="${booked.out}"></label>` +
           `<label>Days a hand-over or return may be recorded late<input name="previewBookedLate" type="number" min="0" max="${String(MAX_BOOKING_BACKDATE_DAYS)}" value="${String(booking?.lateDays ?? 0)}"></label>` +
+          `<label><input type="checkbox" name="previewBookedExchange" value="yes"${booking?.exchange ? ' checked' : ''}> ${EXCHANGE_BOX}</label>` +
           '<button type="submit">Preview booking</button></form>'
         : '';
       const chainForm = chainChoices.length
@@ -4405,7 +4422,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 : '')
             : '') +
           (booking
-            ? `<input type="hidden" name="previewBooked" value="${booked.record}"><input type="hidden" name="previewBookedItem" value="${booked.item}"><input type="hidden" name="previewBookedHome" value="${booked.home}"><input type="hidden" name="previewBookedOut" value="${booked.out}"><input type="hidden" name="previewBookedLate" value="${String(booking?.lateDays ?? 0)}">`
+            ? `<input type="hidden" name="previewBooked" value="${booked.record}"><input type="hidden" name="previewBookedItem" value="${booked.item}"><input type="hidden" name="previewBookedHome" value="${booked.home}"><input type="hidden" name="previewBookedOut" value="${booked.out}"><input type="hidden" name="previewBookedLate" value="${String(booking?.lateDays ?? 0)}">${booking?.exchange ? '<input type="hidden" name="previewBookedExchange" value="yes">' : ''}`
             : '') +
           (chain
             ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`

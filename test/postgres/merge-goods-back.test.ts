@@ -1,4 +1,4 @@
-// postgres-suite: postgres-230 (estimate 170 s)
+// postgres-suite: postgres-222 (estimate 170 s)
 /**
  * MERGE-RECORDS-1, round 4, on PostgreSQL: a supplier and a part are never
  * merged away while goods received are not billed, or while the supplier still

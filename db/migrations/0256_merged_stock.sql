@@ -389,7 +389,7 @@ AS $function$
         AND m.reversal_of_movement_id IS NOT DISTINCT FROM x.reversal_of_movement_id AND north_star_internal.inventory_cost_matches(a,m) AND m.basis_digest IS NOT DISTINCT FROM x.basis_digest)))
 $function$;
 
--- 0221 whole: a merge's posting leaves the duplicate's row alone; its transition is the
+-- 0254 whole: a merge's posting leaves the duplicate's row alone; its transition is the
 -- archive of the same transaction, which must name the same target and this posting. What is
 -- carried on after a return has its archive behind it (inventory_merge_whole asked for it).
 CREATE OR REPLACE FUNCTION north_star_internal.inventory_document_receipt()
@@ -417,8 +417,8 @@ AS $function$ BEGIN
           jsonb_build_object('fieldId','mergedStock','newState',jsonb_build_object('value',NEW.transaction_id::text))))
       WHEN NEW.reviewed ? 'custody' THEN EXISTS (SELECT FROM platform.booking_history h WHERE
         (h.tenant_id,h.environment_id,h.booking_id)=(NEW.tenant_id,NEW.environment_id,(NEW.reviewed#>>'{custody,bookingId}')::uuid)
-        AND ((h.after_fact->>'state'='inUse')<>(coalesce(h.before_fact->>'state','')='inUse'))
-        AND (h.after_fact->>'state'='inUse')=(NEW.reviewed#>>'{custody,phase}'='out')
+        AND CASE WHEN NEW.reviewed#>>'{custody,phase}'='out' THEN h.after_fact ELSE h.before_fact END->>'state'='inUse'
+        AND (h.after_fact->>'state',h.after_fact->>'resource_key') IS DISTINCT FROM (h.before_fact->>'state',h.before_fact->>'resource_key')
         AND north_star_internal.booking_stock_matches(NEW,h,NEW.reviewed#>>'{custody,phase}'))
       ELSE EXISTS (SELECT FROM platform.record_creation_occurrences o JOIN platform.record_creation_batches b
       USING (tenant_id,environment_id,writer_xid,request_id,action_id) WHERE

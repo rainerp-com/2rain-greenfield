@@ -113,7 +113,7 @@
     {
       "name": "document-receive-review",
       "claim": "Require an explicit direction in the stored review.",
-      "file": "db/migrations/0255_merged_stock.sql",
+      "file": "db/migrations/0256_merged_stock.sql",
       "original": "OR a.reviewed->>'effect' IS DISTINCT FROM 'receive'\n",
       "replacement": "OR false\n",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "document-receive-plan",
       "claim": "Forbid invented cost plans on a quantity-only receipt.",
-      "file": "db/migrations/0255_merged_stock.sql",
+      "file": "db/migrations/0256_merged_stock.sql",
       "original": "x->>'cost_plan' IS NOT NULL",
       "replacement": "false",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "document-receive-sign",
       "claim": "Require positive quantity on the committed receipt.",
-      "file": "db/migrations/0255_merged_stock.sql",
+      "file": "db/migrations/0256_merged_stock.sql",
       "original": "CASE WHEN effect IN ('return','receive') THEN 1 ELSE -1 END",
       "replacement": "CASE WHEN effect='return' THEN 1 ELSE -1 END",
       "test": {

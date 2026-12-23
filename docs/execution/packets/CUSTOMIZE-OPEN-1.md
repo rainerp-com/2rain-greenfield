@@ -1,7 +1,7 @@
 # CUSTOMIZE-OPEN-1 — the Customize page opens fast, first time after a go-live included
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51266147224
 Branch `packet/CUSTOMIZE-OPEN-1` from `packet/BATCH-254` `27350d567`; merged again at `66bd5ac12`, which already holds the urgent fix. No migration, permission, grant, limit or dependency changed; no Critical path; no AI exception.
 
 ## Start (what exists, what is missing, the slice)

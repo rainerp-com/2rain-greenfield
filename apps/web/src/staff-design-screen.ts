@@ -150,8 +150,11 @@ export const alsoControl = (unit: string) => `designAlso_${unit}`;
 /** RATE-START-1: a tick for the other pricing window. */
 export const EACH_PERIOD_CONTROL = 'designEachPeriod';
 const TICKS = [...TIME_PRICE_UNITS.map(alsoControl), EACH_PERIOD_CONTROL];
+/** UNIT-EXCHANGE-1: a tick, posted only when it is on. */
+const EXCHANGE = 'designExchange';
 export const DESIGN_CONTROLS: readonly string[] = [
   'designKind',
+  EXCHANGE,
   ...TICKS,
   ...CONTROLS.bookedRecord,
   ...BOOKED_EXTRAS,
@@ -189,7 +192,8 @@ export function staffDesignChoice(
         !controls.includes(key) &&
         !extras.includes(key) &&
         !(COMMON as readonly string[]).includes(key) &&
-        !(kind === 'priceRule' && TICKS.includes(key) && form[key] === '1'),
+        !(kind === 'priceRule' && TICKS.includes(key) && form[key] === '1') &&
+        !(kind === 'bookedRecord' && key === EXCHANGE && form[key] === '1'),
     )
   )
     return null;
@@ -234,6 +238,7 @@ export function staffDesignChoice(
       }),
       ...(amounts.length && { amounts }),
       ...(contract && { contract }),
+      ...(form[EXCHANGE] && { exchange: true as const }),
     };
   }
   const unit = value('designUnit');
@@ -320,6 +325,7 @@ export function staffDesignControls(
         (name, at) => [`designAmount${String(at + 1)}`, name] as const,
       ),
       ...(choice.contract ? staffContractControls(choice.contract) : []),
+      ...(choice.exchange ? [[EXCHANGE, '1'] as const] : []),
     ];
   const { invoice } = choice;
   return [

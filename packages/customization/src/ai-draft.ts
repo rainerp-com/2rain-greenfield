@@ -32,6 +32,7 @@ import {
   lineBillingKey,
 } from './document-generation-draft.js';
 import { draftSlotStock } from './booking-slot-stock.js';
+import { draftSlotExchange } from './booking-slot-exchange.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
 import { draftReport } from './report-revision.js';
 import {
@@ -686,6 +687,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for the stock each moves (addBookingSlotTasks with action linkStock or unlinkStock): the Item links (items) and Location links (locations) of the booked record (mayBeEmpty: a record that leaves it empty cannot be handed over), the roles changed with it (together), what it moves today (linked), and why it cannot be linked as the app is now (problem):',
           ...targets.bookingSlotStock.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotExchange?.length
+      ? [
+          'Booking roles that track hand-over and return, for exchanging the booked record while the booking goes on (addBookingSlotTasks with action allowExchange or stopExchange): whether it can be exchanged today (allowed), whether it moves stock (movesStock), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotExchange.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.timelines?.length
@@ -2150,6 +2157,11 @@ function convertMember(
     case 'addBookingSlotTasks': {
       // UNIT-STOCK-2: the same change kind also says what stock a role moves.
       const { bookingSlotTasks: setting } = BookingSlotTasksDraft.parse(input);
+      if (
+        setting.action === 'allowExchange' ||
+        setting.action === 'stopExchange'
+      )
+        return [draftSlotExchange(local().bookingSlotExchange ?? [], setting)];
       return setting.action === 'add'
         ? [draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input)]
         : draftSlotStock(local().bookingSlotStock ?? [], setting);
