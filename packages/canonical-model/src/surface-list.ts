@@ -17,6 +17,7 @@ import {
 } from './item-flow.js';
 import { searchChildProblem } from './picker-eligibility.js';
 import { BILLING_QUOTE_CAPABILITY } from './billing.js';
+import { readsRollups } from './line-totals.js';
 import {
   CONTEXT_OPERAND_IDS,
   isViewerOperand,
@@ -84,6 +85,95 @@ export function listNeedsRunningChargeReader(list: unknown): boolean {
     Array.isArray(list.columns) &&
     list.columns.some((column) => isObject(column) && isObject(column.charge))
   );
+}
+
+/** TOTALS-SHOWN-1: a declared List shows a total of its records. */
+export function listShowsTotals(list: unknown): boolean {
+  return (
+    isObject(list) &&
+    Array.isArray(list.columns) &&
+    list.columns.some((column) => isObject(column) && isObject(column.total))
+  );
+}
+
+/**
+ * TOTALS-SHOWN-1 (rung SHOWN_TOTAL_SURFACE_READER): whether any surface shows
+ * a total in a List or under a dataset. Over the stored JSON shape, so the
+ * compiler and the release repository ask the same question.
+ */
+export function surfacesShowTotals(surfaces: readonly unknown[]): boolean {
+  return surfaces.some(
+    (surface) =>
+      isObject(surface) &&
+      (listShowsTotals(surface.list) ||
+        (isObject(surface.composition) &&
+          Array.isArray(surface.composition.children) &&
+          surface.composition.children.some(
+            (child) => isObject(child) && Array.isArray(child.totals),
+          ))),
+  );
+}
+
+/** The most rows a page of a List with a total shows: one read a row. */
+export const LIST_TOTAL_PAGE_LIMIT = 25;
+
+/** The totals and derived totals a record type's own get answers with. */
+export function totalFieldsOf(
+  model: VersionedNormalizedApplicationPackage,
+  entityId: string,
+): ReadonlySet<string> {
+  const { rollups = [], derivedTotals = [] } = model as {
+    readonly rollups?: readonly { entityId: string; fieldId: string }[];
+    readonly derivedTotals?: readonly { entityId: string; fieldId: string }[];
+  };
+  return new Set(
+    [...rollups, ...derivedTotals].flatMap((total) =>
+      total.entityId === entityId ? [String(total.fieldId)] : [],
+    ),
+  );
+}
+
+/**
+ * A total column reads its List's own record type, through an active direct
+ * `get` under that query's own policy, once per row shown. It exists only
+ * after paging: never sorted, filtered, formatted or labelled like a field.
+ */
+function shownTotalProblem(
+  model: VersionedNormalizedApplicationPackage,
+  listQuery: VersionedNormalizedApplicationPackage['queries'][number],
+  list: SurfaceList,
+  column: SurfaceList['columns'][number],
+  fail: (id: string, reason: string) => never,
+): void {
+  const get = model.queries.find(
+    (q) => String(q.queryId) === column.total!.query.targetId,
+  );
+  const entityId = String(listQuery.sourceEntity.targetId);
+  if (
+    !get ||
+    !readsRollups(get) ||
+    get.sourceEntity.targetId !== entityId ||
+    !totalFieldsOf(model, entityId).has(column.field)
+  )
+    fail(
+      column.columnId,
+      "a total column reads a total of the List's record type through that type's own get",
+    );
+  if (
+    column.relation ||
+    column.sortable ||
+    column.role !== 'value' ||
+    column.format ||
+    column.reference ||
+    column.statusRoles ||
+    column.overdue
+  )
+    fail(column.columnId, 'a total column is an unsorted plain value');
+  if (list.pageSize > LIST_TOTAL_PAGE_LIMIT)
+    fail(
+      column.columnId,
+      `a List with a total column shows at most ${String(LIST_TOTAL_PAGE_LIMIT)} rows a page`,
+    );
 }
 
 /** The most rows a page of a List with a running charge column shows. */
@@ -292,6 +382,10 @@ export function validateSurfaceLists(
     for (const column of list.columns) {
       if (column.charge) {
         runningChargeProblem(model, query, list, column, fail);
+        continue;
+      }
+      if (column.total) {
+        shownTotalProblem(model, query, list, column, fail);
         continue;
       }
       if (column.relation) {

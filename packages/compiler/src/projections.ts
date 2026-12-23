@@ -167,7 +167,10 @@ import {
   billingReleaseTerms,
   RUNNING_CHARGE_SURFACE_READER,
 } from '../../canonical-model/src/billing.js';
-import { listNeedsRunningChargeReader } from '../../canonical-model/src/surface-list.js';
+import {
+  listNeedsRunningChargeReader,
+  surfacesShowTotals,
+} from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   POPUP_READER,
@@ -202,6 +205,7 @@ import {
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
   LIST_FILTER_SURFACE_READER,
+  SHOWN_TOTAL_SURFACE_READER,
   listNeedsListFilterReader,
   isViewerBoundView,
   UNIQUE_SCOPE_SURFACE_READER,
@@ -2181,6 +2185,8 @@ function surfaceManifestPayload(
     )
       ? RUNNING_CHARGE_SURFACE_READER
       : 0,
+    // TOTALS-SHOWN-1: a total in a List or under a dataset.
+    surfacesShowTotals(original.surfaces) ? SHOWN_TOTAL_SURFACE_READER : 0,
     original.entities.some(
       (entity) => 'reportSource' in entity && entity.reportSource,
     )

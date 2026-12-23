@@ -1,7 +1,7 @@
 /**
  * The install step of the browser jobs (.github/actions/install-chromium): it
  * installs packages only when the cached browser lacks a library, limits each
- * try, tries three times, and says in the log which way it took. The package
+ * try, tries twice, and says in the log which way it took. The package
  * manager, `ldd` and `sudo` are stand-ins here; nothing is installed.
  */
 import assert from 'node:assert/strict';
@@ -91,22 +91,22 @@ test('a missing library, a browser that is not there or not read: the packages a
     assert.deepEqual(run.calls, [
       'node_modules/@playwright/test/cli.js install-deps chromium',
     ]);
-    assert.match(run.said, /installed by try 1 of 3/u);
+    assert.match(run.said, /installed by try 1 of 2/u);
   }
 });
 
-test('a try that hangs is ended and tried again, three times at most', () => {
+test('a try that hangs is ended and tried again, twice at most', () => {
   const second = step({
     ldd: LACKING,
     node: 'if [ "$try" = 1 ]; then sleep 60; fi',
   });
   assert.equal(second.status, 0, second.said);
-  assert.match(second.said, /try 1 of 3 failed or took over 1 seconds/u);
-  assert.match(second.said, /installed by try 2 of 3/u);
+  assert.match(second.said, /try 1 of 2 failed or took over 1 seconds/u);
+  assert.match(second.said, /installed by try 2 of 2/u);
   assert.ok(second.seconds < 30, 'the hanging try was not ended');
   const never = step({ ldd: LACKING, node: 'exit 1' });
-  assert.deepEqual([never.status, never.calls.length], [1, 3]);
-  assert.match(never.said, /::error::.*not installed in 3 tries/u);
+  assert.deepEqual([never.status, never.calls.length], [1, 2]);
+  assert.match(never.said, /::error::.*not installed in 2 tries/u);
 });
 
 test('the action uses it for a cached and for a downloaded browser, and nothing else installs packages', () => {

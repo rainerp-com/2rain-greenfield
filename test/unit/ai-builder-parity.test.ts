@@ -986,6 +986,9 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     kind: 'addTimeEntries',
     status: { exception: true },
   },
+  // TOTALS-SHOWN-1: the same member, with where the total is shown.
+  'screen addLineTotal': { kind: 'addDerivedValue', status: { member: true } },
+  'screen showTotal': { kind: 'addDerivedValue', status: { member: true } },
   'screen addTimeTotal': { kind: 'addDerivedValue', status: { member: true } },
   // UNIVERSAL-CALCULATIONS-1: the formula editor drafts addDerivedValue,
   // which the drafter emits directly (listed at the RATED-SOURCES-1 merge).

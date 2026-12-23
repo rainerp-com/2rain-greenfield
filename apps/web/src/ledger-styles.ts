@@ -645,6 +645,8 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .composition-totals__currency{color:var(--muted);font-size:11px;font-weight:500}
 .composition-totals dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 .composition-totals div:last-child{margin-top:4px;padding:8px 0 3px;border-top:1px solid var(--ink);border-bottom:3px double var(--ink);font-weight:600;font-size:14px}
+.composition-totals[data-totals-under-rows] div:last-child{margin-top:0;padding:0;border:0;font-weight:inherit;font-size:inherit}
+.composition-totals[data-totals-under-rows] dd{font-weight:600;overflow-wrap:anywhere}
 .line-progress{display:inline;white-space:nowrap;color:var(--muted)}
 .line-progress b{color:var(--ink);font-weight:600}
 .line-progress progress{vertical-align:middle;margin-inline-end:10px;-webkit-appearance:none;appearance:none;width:44px;height:3px;border:0;border-radius:2px;background:var(--rule);overflow:hidden}

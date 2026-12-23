@@ -25,6 +25,7 @@ import type { OpenItemLedgerBinding } from '../../canonical-model/src/open-item-
 import type { RecordProfitabilityPosting } from '../../canonical-model/src/record-profitability.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
+  derivedOperandIds,
   isTimeEntryRollup,
   parseCompiledDerivedTotals,
   parseCompiledRollups,
@@ -427,6 +428,12 @@ export interface SemanticQueryExecutionContext {
    * no part of a request.
    */
   readonly itemCostStartsPriceOf?: string;
+  /**
+   * TOTALS-SHOWN-1: the only totals of this get the caller shows (see
+   * `totalsRead`). Any other is neither authorized nor worked out: it is
+   * named as withheld, and so is a formula that reads it. Absent, all are.
+   */
+  readonly onlyTotals?: ReadonlySet<string>;
 }
 
 export interface SemanticQueryExecutionRequest {
@@ -1928,6 +1935,7 @@ export class SemanticQueryGateway {
             legalEntityReadScope?.legalEntityIds,
             this.observePredicateReceipt,
             hidden,
+            executionContext.onlyTotals,
           )
         : undefined;
     const mapGroupRead =
@@ -2455,6 +2463,19 @@ export async function authorizeDependentRead(
   };
 }
 
+/** TOTALS-SHOWN-1: the shown totals and every total their formulas read. */
+export function totalsRead(
+  { derivedTotals = [] }: Pick<RegisteredQueryDefinition, 'derivedTotals'>,
+  shown: readonly string[],
+): ReadonlySet<string> {
+  const read = new Set(shown);
+  // In evaluation order each reads only earlier ones, so from the last back.
+  for (const total of derivedTotals.toReversed())
+    if (read.has(total.fieldId))
+      for (const id of derivedOperandIds(total.expression)) read.add(id);
+  return read;
+}
+
 /**
  * A get's on-read totals (ADR-0094), each authorized through the shared
  * dependent read under its lines' list query. A total is withheld -- and its
@@ -2475,6 +2496,7 @@ async function authorizeRollups(
   observePredicateReceipt:
     ((receipt: PredicateKernelReceipt) => void) | undefined,
   hidden: ReadonlySet<string>,
+  only?: ReadonlySet<string>,
 ): Promise<AuthorizedRollups | undefined> {
   if (!definition.rollups?.length) return undefined;
   const authorized: string[] = [];
@@ -2518,7 +2540,7 @@ async function authorizeRollups(
     return true;
   };
   for (const rollup of definition.rollups) {
-    if (narrowed) {
+    if (narrowed || (only && !only.has(rollup.fieldId))) {
       withheld.push(rollup.fieldId);
       continue;
     }

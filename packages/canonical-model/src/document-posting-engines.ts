@@ -51,12 +51,14 @@ import {
   hasLineStock,
   hasLineStockHold,
   hasLineStockHoldHistory,
+  hasLineStockOrderedOn,
   hasLineStockReturnChoices,
   hasLineStockTakeIn,
   hasLineStockLimit,
   LINE_STOCK_HOLD_OPERATION_READER,
   LINE_STOCK_TAKE_IN_OPERATION_READER,
   LINE_STOCK_HOLD_HISTORY_OPERATION_READER,
+  LINE_STOCK_ORDERED_ON_OPERATION_READER,
   LINE_STOCK_RETURN_CHOICE_OPERATION_READER,
   LINE_STOCK_LIMIT_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
@@ -294,6 +296,8 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_HOLD_HISTORY_OPERATION_READER);
   if (hasLineStockReturnChoices(revision))
     declared.push(LINE_STOCK_RETURN_CHOICE_OPERATION_READER);
+  if (hasLineStockOrderedOn(revision))
+    declared.push(LINE_STOCK_ORDERED_ON_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.

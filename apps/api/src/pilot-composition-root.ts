@@ -6,6 +6,7 @@ import {
   recordInvoicedRead,
   storedInvoiceLinks,
 } from '../../../packages/postgres-provider/src/record-invoiced-read.js';
+import { orderedForRead } from '../../../packages/postgres-provider/src/ordered-for-read.js';
 import { recordLinkedFiguresRead } from '../../../packages/postgres-provider/src/record-linked-figures-read.js';
 import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
 import {
@@ -272,6 +273,8 @@ export async function createPilotApplication(options: {
         raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
         // BILL-LINES-STAGE-1: said before a move that ends the billing.
         unbilledLines: unbilledLinesRead(pool, queryGateway),
+        // PART-FOR-JOB-1: ordered for a record, and what an order is for.
+        orderedFor: orderedForRead(queryGateway, pool),
         // COST-MANY-1: linked records' own figures beside this record's.
         linkedFigures: recordLinkedFiguresRead(
           queryGateway,
