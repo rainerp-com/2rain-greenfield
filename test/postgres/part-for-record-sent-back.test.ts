@@ -190,7 +190,11 @@ test(
               2,
               'more is held than is there',
             );
-            assert.deepEqual(await row(a.j.recordId), [['2', '4 of 5', '0']]);
+            assert.deepEqual(
+              await row(a.j.recordId),
+              [['2', '4 of 5', '0']],
+              'what went back still counts as received',
+            );
           });
 
           await t.test('who may not see the returns', async () => {
