@@ -141,7 +141,10 @@ export const reachabilityProducers = [
     'test/unit/stock-tracking-binding.test.ts',
     'test/unit/line-stock-part-returns.test.ts',
     'test/unit/rate-start.test.ts',
+    'test/unit/bill-at-cap.test.ts',
+    'test/unit/bill-at-cap-corrected.test.ts',
     'test/unit/rate-start-search.test.ts',
+    'test/unit/bill-at-cap-drafts.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -357,7 +360,10 @@ export const reachabilityProducers = [
     'test/unit/stock-dimensions.test.ts',
     'test/unit/stock-tracking-screen.test.ts',
     'test/unit/rate-start-lengths.test.ts',
+    'test/unit/ready-to-bill.test.ts',
+    'test/unit/bill-at-cap-late.test.ts',
     'test/unit/rate-other-form.test.ts',
+    'test/unit/bill-at-cap-over.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
@@ -501,6 +507,11 @@ export const reachabilityProducers = [
     'browser-operations',
     'test:browser:operations',
     'apps/web/playwright.operations.config.ts',
+  ),
+  playwrightProducer(
+    'browser-purchasing',
+    'test:browser:purchasing',
+    'apps/web/playwright.purchasing.config.ts',
   ),
   playwrightProducer(
     'browser-inventory',

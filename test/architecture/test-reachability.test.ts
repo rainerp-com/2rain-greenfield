@@ -1034,6 +1034,19 @@ test('the Playwright producers run every browser spec in exactly one job and rep
       `${relative(process.cwd(), spec)} would not run in the inventory job`,
     );
   }
+  // BATCH-258: these four take half of what the operations job took.
+  for (const name of [
+    'payables',
+    'price-list-pricing',
+    'purchase-approvals',
+    'purchase-pricing',
+  ]) {
+    assert.deepEqual(
+      selectedBy.get(resolve(`apps/web/test/browser/${name}.spec.ts`)),
+      ['browser-purchasing'],
+      `${name}.spec.ts would not run in the purchasing job`,
+    );
+  }
   // CI-SURFACES-BALANCE-1 keeps pricing in the default Sales job.
   assert.deepEqual(
     selectedBy.get(resolve('apps/web/test/browser/order-pricing.spec.ts')),

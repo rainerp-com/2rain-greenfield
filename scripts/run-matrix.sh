@@ -480,6 +480,7 @@ echo "PERFORMANCE_GATE_PASS_SHA=$SHA" | tee -a "$LOG"
   corepack pnpm test:locale &&
   corepack pnpm test:browser &&
   corepack pnpm test:browser:operations &&
+  corepack pnpm test:browser:purchasing &&
   corepack pnpm test:browser:inventory &&
   corepack pnpm test:browser:surfaces &&
   corepack pnpm test:browser:composed &&

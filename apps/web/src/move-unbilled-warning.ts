@@ -36,6 +36,7 @@ export async function moveUnbilledWarning(
               readonly revision: number;
             }[];
             readonly company: string | null;
+            readonly anyStage?: boolean;
           },
         ): Promise<ChargesSoFar>;
       }
@@ -90,7 +91,12 @@ export async function moveUnbilledWarning(
   if (!quoteQueryId || !recordId || !company || !Number.isInteger(revision))
     return lost ? said('') : undefined;
   const read = await chargesSoFar!
-    .read(view, { quoteQueryId, records: [{ recordId, revision }], company })
+    .read(view, {
+      quoteQueryId,
+      records: [{ recordId, revision }],
+      company,
+      anyStage: true,
+    })
     .catch(() => null);
   if (!read)
     return `Whether everything is billed could not be shown. Check the charges before you go on.${lost ? ' ' + NOTHING_MORE : ''}`;

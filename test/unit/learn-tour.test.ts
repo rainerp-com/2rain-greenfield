@@ -248,7 +248,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
     // RENTAL-FORMS-1: one price review per price rule of the record.
     // MARK-SENT-1 adds two: Mark as sent, and Review not sent after all.
-    '<button type="submit">': 5,
+    // BILL-AT-CAP-1: the press of Ready to bill and, on a held record, Bill
+    // this again; neither is a step of a declared Task, so no tour names it.
+    '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
+    '<button type="submit">': 6,
     '<button name="cardRecover" value="\' + escapeHtml(r.inbox) + \'">': 1,
     '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
     anchored: 1,
