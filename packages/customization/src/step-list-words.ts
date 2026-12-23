@@ -90,10 +90,10 @@ const MAKES: Readonly<Record<StepActionKind, (who: string) => string>> = {
   issueBill: () =>
     'It issues that invoice, as Issue on the invoice does: with its number, tax and accounts, and with the separate right to issue. Before they confirm, the person reads the customer, the document date and the due date as they stand on the invoice; a due date nobody gave stays blank, and the page says so. An issued invoice can only be voided or credited. Nothing is sent to the customer.',
   makeSlip: (who) =>
-    `It prepares a slip for everything still to be taken; nothing leaves stock until a person confirms the slip. When nothing is left to take, nothing of the action happens: a ${who} without parts, or whose parts were all taken by hand, cannot be moved by it.`,
+    `It prepares a slip for everything still to be taken; nothing leaves stock until a person confirms the slip. When nothing is left to take, nothing of the action happens: a ${who} without parts, or whose parts were all taken by hand, cannot be moved by it, and needs another action without this step.`,
   makeRecord: () => 'It makes the new record as that button does.',
   billLines: (who) =>
-    `It bills the lines onto a draft invoice; this step does not issue it. When there is nothing new to bill, nothing of the action happens: a ${who} that was already billed by hand cannot be moved by it.`,
+    `It bills the lines onto a draft invoice; this step does not issue it. When there is nothing new to bill, nothing of the action happens: a ${who} that was already billed by hand cannot be moved by it, and needs another action without this step.`,
   clockIn: () =>
     'It clocks in the person who confirms, and never anybody else.',
   clockOut: () =>

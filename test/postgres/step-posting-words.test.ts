@@ -145,7 +145,7 @@ test('for whom, dated when and due when; and each refusal says what to do', asyn
     'W4: nothing new to bill: taken off the draft, or voided when issued, the lines are billed by the press and the job is Done',
     async () => {
       const said =
-        /Nothing new to bill .*This action also bills, so it cannot be done as a whole\. To bill the lines again, take them off the draft they are on, or void the issued one; then press the button again\./u;
+        /Nothing new to bill .*“Finish” also bills, so nothing of it was done: a work order that was already billed by hand cannot be moved by it\. To have it billed here, take its lines off the draft they are on, or void the issued one, and press “Finish” again\. Or press “Write off”, which leads to the same stage without it\./u;
       const drafted = await newOrder('W4a', [['1', '20']], parts);
       const draft = await billByHand('W4a', drafted.id, {});
       assert.match((await s.page(drafted.id)).text, said);
@@ -171,6 +171,24 @@ test('for whom, dated when and due when; and each refusal says what to do', asyn
       await addLine('W4b', issued.id, '3');
       await (await s.page(issued.id)).confirm();
       assert.equal((await left('W4b', issued.id)).stage, 'done');
+    },
+  );
+
+  await t.test(
+    'W8: nothing to take: a job whose parts were taken by hand is Done once that slip is back, one without parts by the button the sentence names',
+    async () => {
+      const said =
+        /left to take from stock\. “Finish” also takes parts, so nothing of it was done: a work order without parts, or whose parts were all taken by hand, cannot be moved by it\. .*put that slip back and press “Finish” again\. Or press “Write off”, which leads to the same stage without it\./u;
+      const { id } = await partlyBilled('W8a');
+      await s.takeByHand(id);
+      assert.match((await s.page(id)).text, said);
+      await s.putBack(id);
+      await (await s.page(id)).confirm();
+      assert.equal((await left('W8a', id)).stage, 'done');
+      const none = await newOrder('W8b', [], parts);
+      assert.match((await s.page(none.id)).text, said);
+      await s.press('work_order', 'action_write_off', none.id);
+      assert.equal((await left('W8b', none.id)).stage, 'done');
     },
   );
 

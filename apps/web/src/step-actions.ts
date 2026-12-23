@@ -26,11 +26,16 @@ export interface StepActionNames {
   readonly typeLabel: string;
   /** STEPS-2: a later step of the list posts what this one makes. */
   readonly postedAfter?: true;
-  /** STEPS-2 (b), (c): of a step on what the list makes: the pressed action,
-   * the step that makes it, and whether a step of the list dates it. */
-  readonly inList?: {
+  /** STEPS-2: the pressed action, its record's type, and the actions that lead
+   * from the same stage to the same one without a step of this kind. */
+  readonly press?: {
     readonly action: string;
     readonly record: string;
+    readonly instead: readonly string[];
+  };
+  /** STEPS-2 (b), (c): of a step on what the list makes: the step that makes
+   * it, and whether a step of the list dates it. */
+  readonly inList?: {
     readonly maker: string;
     readonly dated: boolean;
   };
@@ -76,7 +81,7 @@ export function stepActionRefusal(
   refusal: unknown,
   names: Pick<
     StepActionNames,
-    'kind' | 'step' | 'typeLabel' | 'sets' | 'inList'
+    'kind' | 'step' | 'typeLabel' | 'sets' | 'inList' | 'press'
   >,
 ): string {
   if (refusal instanceof Error && refusal.name === 'StepNothingToPost')
@@ -102,17 +107,20 @@ export function stepActionRefusal(
   if (refusal instanceof Error && refusal.name === 'LineStockDraftRefusal')
     return message === 'Unavailable'
       ? `${names.step} is not available here.`
-      : message;
+      : names.press && NOTHING_TO_TAKE.test(message)
+        ? `${message} “${names.press.action}” also takes parts, so nothing of it was done: a ${names.press.record} without parts, or whose parts were all taken by hand, cannot be moved by it. If parts are missing here, add them; if they were taken by hand, put that slip back and press “${names.press.action}” again. ${withoutIt(names.press)}`
+        : message;
   const plain = plainRefusalSentence(refusal);
   // STEPS-2: what the list makes is undone with it: there is no record to
   // open, so each refusal says here what to do.
-  if (names.inList)
+  if (names.inList && names.press)
     return madeRefusal(message, plain ?? issueAccountGuidance(refusal), {
       ...names,
       inList: names.inList,
+      press: names.press,
     });
-  if (names.kind === 'billLines' && plain && NOTHING_TO_BILL.test(plain))
-    return `${plain} This action also bills, so it cannot be done as a whole. To bill the lines again, take them off the draft they are on, or void the issued one; then press the button again.`;
+  if (names.press && plain && NOTHING_TO_BILL.test(plain))
+    return `${plain} “${names.press.action}” also bills, so nothing of it was done: a ${names.press.record} that was already billed by hand cannot be moved by it. To have it billed here, take its lines off the draft they are on, or void the issued one, and press “${names.press.action}” again. ${withoutIt(names.press)}`;
   return (
     plain ??
     `${names.step} cannot be done now. Open the record and choose ${names.step} there to see why.`
@@ -120,6 +128,17 @@ export function stepActionRefusal(
 }
 
 const NOTHING_TO_BILL = /^Nothing new to bill/u;
+const NOTHING_TO_TAKE = /is left to take from stock\.$/u;
+
+/** The way on for a record that has nothing for the step to do: a button that
+ * is there, or that somebody has to add one. */
+const withoutIt = ({
+  action,
+  instead,
+}: NonNullable<StepActionNames['press']>): string =>
+  instead.length
+    ? `Or press ${instead.map((label) => `“${label}”`).join(' or ')}, which leads to the same stage without it.`
+    : `No other action leads to the stage of “${action}”: ask whoever may change the application to add one without that step.`;
 
 /**
  * STEPS-2 (c): Issue refused inside a list, by the engine's own key. The
@@ -130,10 +149,11 @@ function madeRefusal(
   message: string,
   plain: string | null,
   names: Pick<StepActionNames, 'step' | 'typeLabel'> &
-    Required<Pick<StepActionNames, 'inList'>>,
+    Required<Pick<StepActionNames, 'inList' | 'press'>>,
 ): string {
-  const { step, typeLabel, inList } = names;
-  const { action, maker, record, dated } = inList;
+  const { step, typeLabel, inList, press } = names;
+  const { maker, dated } = inList;
+  const { action, record } = press;
   const type = typeLabel.toLowerCase();
   const nothing = 'Nothing was done.';
   const again = `then press “${action}” again`;

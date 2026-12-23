@@ -50,6 +50,7 @@ import {
   EDIT_INVOICE,
   EDIT_ORDER,
   ISSUE,
+  MAKE_SLIP,
   ORDER,
   orderStep,
   postingBefore,
@@ -324,12 +325,8 @@ test('each refusal of Issue inside a list says what to do, and none opens a reco
     kind: 'issueBill',
     step: 'Issue',
     typeLabel: 'Invoice',
-    inList: {
-      action: 'Finish',
-      record: 'work order',
-      maker: 'Bill work order',
-      dated: false,
-    },
+    press: { action: 'Finish', record: 'work order', instead: [] },
+    inList: { maker: 'Bill work order', dated: false },
   } as const;
   const engine = (message: string) =>
     Object.assign(new Error(message), { code: 'P0001' });
@@ -363,6 +360,51 @@ test('each refusal of Issue inside a list says what to do, and none opens a reco
       'the person is sent to a record that is not there',
     );
   }
+});
+
+test('nothing to take, or nothing to bill: the form says it when the step is added, and the refusal names the button that leads on', () => {
+  const target = targetOf(before);
+  const move = target.moves.find(({ action }) => action === 'Finish')!;
+  const told = (operation: string) =>
+    linkedStepSentence(
+      target,
+      move,
+      target.steps.find((one) => one.operation === operation)!,
+    );
+  assert.match(
+    told(MAKE_SLIP),
+    /a Work order without parts, or whose parts were all taken by hand, cannot be moved by it, and needs another action/u,
+  );
+  assert.match(
+    told(BILL),
+    /a Work order that was already billed by hand cannot be moved by it, and needs another action/u,
+  );
+  const refused = (
+    kind: 'makeSlip' | 'billLines',
+    error: Error,
+    instead: readonly string[],
+  ) =>
+    stepActionRefusal(error, {
+      kind,
+      step: 'Take',
+      typeLabel: 'Work order',
+      press: { action: 'Finish', record: 'work order', instead },
+    });
+  const take = Object.assign(
+    new Error('Nothing on this record is left to take from stock.'),
+    { name: 'LineStockDraftRefusal' },
+  );
+  assert.match(
+    refused('makeSlip', take, ['Write off']),
+    /“Finish” also takes parts, so nothing of it was done: .* put that slip back and press “Finish” again\. Or press “Write off”, which leads to the same stage without it\./u,
+  );
+  const bill = Object.assign(new Error('Nothing new to bill on J-1.'), {
+    code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+  });
+  assert.match(
+    refused('billLines', bill, []),
+    /“Finish” also bills, .* No other action leads to the stage of “Finish”: ask whoever may change the application/u,
+  );
 });
 
 test('how to undo it names what was posted, the last one first, and is silent when nothing of it stands', () => {

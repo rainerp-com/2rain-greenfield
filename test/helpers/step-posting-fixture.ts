@@ -43,7 +43,7 @@ export const DUE_DATE = id('field', 'invoice_due_on');
 /**
  * Everything but the steps; `more` comes after the invoice is declared.
  * `due`: the invoice has a due date. `costed`: each slip is posted at its cost.
- * `ways`: Write off, another way to Done, which does nothing else; and Settle,
+ * `ways`: Take also works while the order is open; Write off, another way to Done, which does nothing else; and Settle,
  * which needs an approval, bills and issues (`settleSteps`).
  */
 export function postingBefore(
@@ -113,6 +113,8 @@ export function postingBefore(
       ],
     },
   };
+  // With `ways`, parts can be taken by hand while the order is open.
+  const early = ways ? [id('state', 'work_order_open')] : [];
   const target = bill.target as Row;
   const { role, taxCode, ...billed } = target.lines as Row;
   void role;
@@ -147,13 +149,17 @@ export function postingBefore(
       take: {
         when: 'button',
         inStates: [
+          ...early,
           id('state', 'work_order_taken'),
           id('state', 'work_order_done'),
         ],
       },
       costing: costed ? 'withCost' : 'quantityOnly',
       // Taken needs an approval; Done does not, and the owner says so.
-      beforeApproval: { take: [id('state', 'work_order_done')], hold: [] },
+      beforeApproval: {
+        take: [...early, id('state', 'work_order_done')],
+        hold: [],
+      },
     }),
     ...more,
     {

@@ -6951,13 +6951,24 @@ async function submitSurfaceRuntimeIntentInContext(
             )
               ? { postedAfter: true as const }
               : {}),
-            ...(line.madeBy && ownEntity?.kind === 'transitionStateEffect'
+            ...(ownEntity?.kind === 'transitionStateEffect'
               ? {
-                  inList: {
+                  press: {
                     action: operation.label,
                     record: targetLabel(
                       ownEntity.entity.targetId,
                     ).toLowerCase(),
+                    instead: actionsWithout(
+                      catalog,
+                      operation.operationId,
+                      line.operationId,
+                    ),
+                  },
+                }
+              : {}),
+            ...(line.madeBy
+              ? {
+                  inList: {
                     maker: stepNameOf(
                       actionLines.find(({ stepId }) => stepId === line.madeBy)
                         ?.operationId ?? '',
@@ -14033,6 +14044,31 @@ export function linkedMoveArguments(
 export function renderLinkedStepRuns(lines: readonly string[]): string {
   if (lines.length === 0) return '';
   return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked steps"><h2>Linked steps</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
+}
+
+/** STEPS-2: the other actions a person confirms from the same stage to the same
+ * one that do not do this step, by their labels. */
+function actionsWithout(
+  catalog: readonly RegisteredOperationDefinition[],
+  pressed: string,
+  step: string,
+): readonly string[] {
+  const own = catalog.find(({ operationId }) => operationId === pressed);
+  if (own?.effect.kind !== 'transitionStateEffect') return [];
+  const { entity, fromStateId, toStateId } = own.effect;
+  return catalog.flatMap((op) =>
+    op.operationId !== pressed &&
+    op.lifecycle === 'active' &&
+    op.confirmation === 'humanRequired' &&
+    op.effect.kind === 'transitionStateEffect' &&
+    op.effect.entity.targetId === entity.targetId &&
+    op.effect.fromStateId === fromStateId &&
+    op.effect.toStateId === toStateId &&
+    !op.effect.linkedSteps?.some(({ operationId }) => operationId === step) &&
+    op.label
+      ? [op.label]
+      : [],
+  );
 }
 
 /** The number of an issued record, through the reader's own right, or null. */
