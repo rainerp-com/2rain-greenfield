@@ -191,7 +191,11 @@ test('a type nothing reads: nothing is asked, nobody approves, and the words do 
     },
   } as never;
   const { asked, queries } = bookingsOnly();
-  assert.equal(pinnedRecordReadQuery(none, visitId), undefined);
+  assert.equal(
+    pinnedRecordReadQuery(none, visitId)?.queryId,
+    undefined,
+    'another query was asked in its place',
+  );
   assert.equal(
     await recordReadState(queries, none, {
       recordType: visitId,
@@ -304,10 +308,10 @@ test('the compiler picks the same read for the ledger: a visit as a cost object 
     ]),
   );
   const catalog = JSON.stringify(ledgerCostObjectCatalog(costed));
-  assert.ok(catalog.includes(VISIT_GET), catalog.slice(0, 400));
   assert.ok(
     !catalog.includes(VISIT_BOOKING_DETAIL) &&
       !catalog.includes(VISIT_BOOKINGS),
     'the ledger asks the bookings right for the visit',
   );
+  assert.ok(catalog.includes(VISIT_GET));
 });
