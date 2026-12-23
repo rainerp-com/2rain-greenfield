@@ -24,10 +24,12 @@ export function recordApprovalSteps(
   /** The record type's name on the application's own pages. */
   typeLabel: (entityId: string) => string,
 ): string {
-  return (request.linkedSteps ?? [])
+  const steps = request.linkedSteps ?? [];
+  // STEPS-1: the approver reads every step, in the order they run.
+  return steps
     .map(
-      (step) =>
-        `<p data-approval-linked-step="${step.access}">${h(
+      (step, at) =>
+        `<p data-approval-linked-step="${step.access}">${steps.length > 1 ? `Step ${String(at + 1)} of ${String(steps.length)}. ` : ''}${h(
           approvalStepSentence(step, operations, {
             target: typeLabel(step.targetEntityId),
             state: (stateId) => stateLabelFromId(stateId, step.targetEntityId),

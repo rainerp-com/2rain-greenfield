@@ -15,6 +15,8 @@ export interface ApprovalLinkedStep {
   readonly operationId: string;
   readonly targetEntityId: string;
   readonly access: 'read' | 'policy' | 'unavailable' | 'empty';
+  /** STEPS-1 (d): the action goes on when the linked record refuses this move. */
+  readonly whenRefused?: 'goOn';
   /** Only when `read`. */
   readonly targetRecordId?: string;
   /** Its display name under the reader's own read, when it has one. */
@@ -69,5 +71,5 @@ export function approvalStepSentence(
     effect?.kind === 'transitionStateEffect'
       ? `, from ${words.state(effect.fromStateId)} to ${words.state(effect.toStateId)}`
       : '';
-  return `This action also does ${does} on ${target} ${step.name ?? step.targetRecordId}${from}, in the same confirmation: both are done, or neither. Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
+  return `This action also does ${does} on ${target} ${step.name ?? step.targetRecordId}${from}, in the same confirmation: ${step.whenRefused ? `if the ${target}'s own rules refuse it then, the action goes on without it` : 'both are done, or neither'}. Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
 }

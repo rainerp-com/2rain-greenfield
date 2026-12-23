@@ -141,6 +141,10 @@ const SUBJECT_KEYS = [
 
 /** The discriminator a rule is told apart by within its kind. */
 const discriminator = (m: Member): string | undefined =>
+  // STEPS-1: an action does several steps; each is told apart by what it does.
+  (m.kind === 'addLinkedStep' && str(m, 'operation')
+    ? [str(m, 'action'), str(m, 'link'), str(m, 'operation')].join(' ')
+    : undefined) ??
   str(m, 'label') ??
   str(m, 'action') ??
   ((m as Json).changes === true ? 'changes' : undefined);

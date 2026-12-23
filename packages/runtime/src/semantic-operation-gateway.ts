@@ -713,6 +713,8 @@ export interface LinkedMoveReviewLine {
   readonly targetEntityId: string;
   readonly targetRecordId: string | null;
   readonly outcome: 'move' | 'alreadyMoved' | LinkedStepRefusal;
+  /** STEPS-1 (d): the action goes on when the linked record refuses it. */
+  readonly whenRefused?: 'goOn';
   readonly fromStateId?: string;
   readonly toStateId?: string;
   /** B's current state, when the viewer may read B. */
@@ -725,6 +727,8 @@ export interface LinkedStepPreview {
   readonly lines: readonly LinkedStepReviewLine[];
   /** LINKED-STEP-MOVE: one line per move step (beside the hand-over lines). */
   readonly moveLines?: readonly LinkedMoveReviewLine[];
+  /** STEPS-1: the step IDs in the order they run, when there is a list. */
+  readonly order?: readonly string[];
   /** Present only when every step can run: the reviewed `linkedSteps`. */
   readonly linkedSteps?: readonly (ReviewedLinkedStep | ReviewedLinkedMove)[];
   /**
@@ -1673,6 +1677,7 @@ export class SemanticOperationGateway {
       expectedRevision: review.expectedRevision,
       lines: review.lines,
       moveLines: lines,
+      ...(review.order ? { order: review.order } : {}),
       ...(review.needsApproval ? { needsApproval: true as const } : {}),
     };
   }

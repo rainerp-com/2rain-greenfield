@@ -49,6 +49,7 @@ export async function approvalLinkedSteps(
     const design = {
       operationId: step.operationId,
       targetEntityId: step.targetEntityId,
+      ...(step.whenRefused ? { whenRefused: step.whenRefused } : {}),
     };
     const source = await read((client, storage) =>
       readLinkedRecord(

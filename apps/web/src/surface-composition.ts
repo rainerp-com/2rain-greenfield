@@ -1159,8 +1159,9 @@ export async function loadSurfaceComposition(
           move && move.effect.kind === 'transitionStateEffect'
             ? resourceLabel(view, move.effect.entity.targetId)
             : 'record';
-        const step =
-          move && declaresLinkedStep(move) ? move.effect.linkedSteps[0] : null;
+        const steps =
+          move && declaresLinkedStep(move) ? move.effect.linkedSteps : [];
+        const step = steps[0] ?? null;
         const stepOp = step
           ? operationCatalog.find((op) => op.operationId === step.operationId)
           : undefined;
@@ -1180,7 +1181,11 @@ export async function loadSurfaceComposition(
           label: action.label,
           operationId: linked.operation.targetId,
           door: action.steps.length === 1 && bound,
-          sentence: `Open the ${source.toLowerCase()} to ${moveLabel}; it also hands over the ${unit} on the ${target}.`,
+          // STEPS-1: a list is not one hand-over; its review names each step.
+          sentence:
+            steps.length > 1
+              ? `Open the ${source.toLowerCase()} to ${moveLabel}; it also does ${String(steps.length)} steps, which you read there first.`
+              : `Open the ${source.toLowerCase()} to ${moveLabel}; it also hands over the ${unit} on the ${target}.`,
         });
       }
     } catch {

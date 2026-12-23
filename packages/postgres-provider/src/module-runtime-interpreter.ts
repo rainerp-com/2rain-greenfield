@@ -432,6 +432,7 @@ import {
   type LogicBlockDefinition,
 } from '@north-star/canonical-model';
 import {
+  LinkedStepRefusalError,
   prepareLinkedSteps,
   previewLinkedSteps,
   runLinkedMove,
@@ -445,6 +446,12 @@ import {
 import { documentSendOf } from '../../runtime/src/document-send-operations.js';
 import { carryFault } from '../../runtime/src/operation-fault.js';
 import { isReviewedLinkedMove } from '../../canonical-model/src/linked-step.js';
+import {
+  lockConflict,
+  lockStepRecords,
+  stepLockRecords,
+} from './step-locks.js';
+import { undoneStepNotes, undoneStepValue } from './step-notes.js';
 import type { LinkedMoveTarget } from '../../runtime/src/semantic-operation-gateway.js';
 
 const artifactMediaType = 'application/vnd.northstar.canonical+json';
@@ -3081,7 +3088,30 @@ export class PostgresModuleRuntimeInterpreter
                   ],
                 );
               }
-            : undefined),
+            : linkedPlan
+              ? async (client) => {
+                  // STEPS-1 (b): every record the list touches, in one order.
+                  const storage = await this.#loadPinnedStorageTarget(
+                    client,
+                    request,
+                  );
+                  const records = await stepLockRecords(
+                    client,
+                    request.view.release.releaseId,
+                    parsePinnedOperationCatalog(
+                      request.view.projections.operation.payload,
+                    ),
+                    {
+                      entityId: request.definition.effect.entity.targetId,
+                      recordId: parsedInput.recordId,
+                    },
+                    linkedPlan.steps,
+                  );
+                  await withModuleRuntimeRole(client, () =>
+                    lockStepRecords(client, storage, request.context, records),
+                  );
+                }
+              : undefined),
         async (client) => {
           if (
             creating &&
@@ -3249,12 +3279,23 @@ export class PostgresModuleRuntimeInterpreter
                   client,
                   storage,
                   request.view.projections.operation.payload,
-                  {
-                    operationId: request.definition.operationId,
-                    effectKind: request.definition.effect.kind,
-                    entityId: request.definition.effect.entity.targetId,
-                    recordId: parsedInput.recordId,
-                  },
+                  [
+                    {
+                      operationId: request.definition.operationId,
+                      effectKind: request.definition.effect.kind,
+                      entityId: request.definition.effect.entity.targetId,
+                      recordId: parsedInput.recordId,
+                    },
+                    // STEPS-1: and those the linked records' moves would hold.
+                    ...(linkedPlan?.steps ?? [])
+                      .filter(({ reviewed }) => isReviewedLinkedMove(reviewed))
+                      .map(({ compiled, reviewed }) => ({
+                        operationId: compiled.operationId,
+                        effectKind: 'transitionStateEffect' as const,
+                        entityId: compiled.targetEntityId,
+                        recordId: reviewed.targetRecordId,
+                      })),
+                  ],
                   request.context,
                 ),
               );
@@ -3262,6 +3303,13 @@ export class PostgresModuleRuntimeInterpreter
           : undefined,
       )
       .catch((error: unknown) => {
+        // STEPS-1 (b): another person's press won; a page never shows the
+        // database's own words for that.
+        if (linkedPlan && lockConflict(error))
+          throw new LinkedStepRefusalError(
+            'tryAgain',
+            linkedPlan.steps[0]!.compiled.stepId,
+          );
         // Workflow keeps its own refusal code for the same fence.
         throw error instanceof BusinessWriteFenceError
           ? request.channel === 'WORKFLOW'
@@ -3294,6 +3342,18 @@ export class PostgresModuleRuntimeInterpreter
           receipt.mutationResult,
         ),
       schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
+      // STEPS-1 (d): a step left undone is said on the page, and said again to
+      // a repeated request: it is read from what the action stored.
+      ...(linkedPlan?.steps.some(({ compiled }) => compiled.whenRefused)
+        ? await undoneStepNotes(
+            this.pool,
+            request.context,
+            receipt.changeDocumentId,
+            parsePinnedOperationCatalog(
+              request.view.projections.operation.payload,
+            ),
+          )
+        : {}),
       trust: Object.freeze({
         changeDocumentId: receipt.changeDocumentId,
         domainEventId: receipt.domainEventId,
@@ -8692,6 +8752,8 @@ function withLinkedMoveChanges(
               targetRecordId: run.targetRecordId,
               outcome: run.outcome,
               bChangeDocumentId: run.command?.change.changeDocumentId ?? null,
+              // STEPS-1 (d): what did not happen, and why.
+              ...undoneStepValue(run),
             }),
             oldState: Object.freeze({ state: 'ABSENT' }),
           }),

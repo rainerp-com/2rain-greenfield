@@ -731,40 +731,46 @@ export async function lineStockHoldIdentities(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   catalog: unknown,
-  write: Pick<
+  /** STEPS-1: every record's move the press makes, locked in one plan. */
+  writes: readonly Pick<
     HoldWrite,
     'operationId' | 'effectKind' | 'entityId' | 'recordId'
-  >,
+  >[],
   scope: Scope,
 ): Promise<void> {
-  if (write.effectKind !== 'transitionStateEffect') return;
-  const placing = holdingBindings(catalog).filter(
-    ({ binding, approvedMoves }) =>
-      binding.host.entity === write.entityId &&
-      (binding.host.hold.placeMoves.includes(write.operationId) ||
-        approvedMoves.includes(write.operationId)),
-  );
-  if (!placing.length || !holdColumns(target)) return;
-  const storage = new LineStockStorage(target);
-  for (const { binding } of placing) {
-    const host = storage.entity(binding.host.entity);
-    const companies = await client.query<{ company: string }>(
-      `SELECT ${storage.company(host)}::text AS company FROM ${storage.table(host)}
-        WHERE ${storage.id(host)} = $1`,
-      [write.recordId],
+  const held = new Map<string, HoldLine[]>();
+  for (const write of writes) {
+    if (write.effectKind !== 'transitionStateEffect') continue;
+    const placing = holdingBindings(catalog).filter(
+      ({ binding, approvedMoves }) =>
+        binding.host.entity === write.entityId &&
+        (binding.host.hold.placeMoves.includes(write.operationId) ||
+          approvedMoves.includes(write.operationId)),
     );
-    for (const { company } of companies.rows) {
-      const { lines } = await readLines(
-        client,
-        target,
-        storage,
-        binding,
-        write.recordId,
-        company,
+    if (!placing.length || !holdColumns(target)) continue;
+    const storage = new LineStockStorage(target);
+    for (const { binding } of placing) {
+      const host = storage.entity(binding.host.entity);
+      const companies = await client.query<{ company: string }>(
+        `SELECT ${storage.company(host)}::text AS company FROM ${storage.table(host)}
+        WHERE ${storage.id(host)} = $1`,
+        [write.recordId],
       );
-      await lockIdentities(client, scope, company, lines);
+      for (const { company } of companies.rows) {
+        const { lines } = await readLines(
+          client,
+          target,
+          storage,
+          binding,
+          write.recordId,
+          company,
+        );
+        held.set(company, [...(held.get(company) ?? []), ...lines]);
+      }
     }
   }
+  for (const [company, lines] of held)
+    await lockIdentities(client, scope, company, lines);
 }
 
 /**

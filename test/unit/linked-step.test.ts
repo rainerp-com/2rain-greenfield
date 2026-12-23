@@ -261,7 +261,7 @@ test('admission refuses each rule by its own sentence', () => {
         { ...(t.linkedSteps as Row[])[0], stepId: `${NS}:linkedstep.other` },
       ];
     }),
-    'A move does one linked step.',
+    'A list of steps does the same action on the same record only once.',
   );
   assert.equal(
     refusalOf((d) => {

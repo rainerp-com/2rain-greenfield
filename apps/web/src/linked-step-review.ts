@@ -38,6 +38,9 @@ const targetRef = (names: LinkedStepNames) =>
     ? `${names.target} ${names.targetName}`
     : `a ${names.target.toLowerCase()} you cannot see`;
 const unitRef = (names: LinkedStepNames) => names.unitName ?? 'the unit';
+/** STEPS-1: two links of the record name one record, for the same action. */
+const sameTwice = (target: string) =>
+  `Two links of this record name ${target}, and this action would do the same step on it twice. Change one of the links first.`;
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function linkedStepLine(
@@ -86,6 +89,8 @@ export function linkedStepLine(
       return `${cap(targetRef(names))} changed; check and confirm again.`;
     case 'unavailable':
       return `The linked ${names.target.toLowerCase()} can't be found.`;
+    case 'sameTwice':
+      return sameTwice(targetRef(names));
     case 'refused':
     case 'wrongState':
     case 'rule':
@@ -138,8 +143,19 @@ export function linkedMoveLine(
   const from = names.state(line.fromStateId);
   const to = names.state(line.toStateId);
   const step = names.step;
+  // STEPS-1 (d): the owner said that the action goes on without this step.
+  const optional = line.whenRefused === 'goOn';
+  if (
+    optional &&
+    (line.outcome === 'wrongState' || line.outcome === 'needsApproval')
+  )
+    return `${cap(b)} will not be moved to ${to} (${step}): ${line.outcome === 'wrongState' ? `it is ${names.state(line.currentStateId)}` : 'it needs an approval first, and none covers it as it is now'}. This action goes on without that step.`;
   switch (line.outcome) {
+    case 'sameTwice':
+      return sameTwice(b);
     case 'move':
+      if (optional)
+        return `This will also move ${b} from ${from} to ${to} (${step}) if its own checks allow it when you confirm. If they do not, this action goes on without that step and the page says why.`;
       return `This will also move ${b} from ${from} to ${to} (${step}), with the same checks as pressing ${step}. ${step}'s own checks run when you confirm.`;
     case 'alreadyMoved':
       return `${cap(b)} was already ${to}. Confirming records that; it is not moved again.`;
@@ -170,15 +186,33 @@ export function linkedStepSummary(
   label: (line: LinkedStepReviewLine) => LinkedStepNames,
   moveLabel?: (line: LinkedMoveReviewLine) => LinkedMoveNames,
 ): { readonly text: string; readonly confirmable: boolean } {
+  const said = [
+    ...review.lines.map((line) => ({
+      stepId: line.stepId,
+      text: linkedStepLine(line, label(line)),
+    })),
+    ...(moveLabel
+      ? (review.moveLines ?? []).map((line) => ({
+          stepId: line.stepId,
+          text: linkedMoveLine(line, moveLabel(line)),
+        }))
+      : []),
+  ];
+  const order = review.order ?? [];
+  // STEPS-1: a list reads as numbered steps in the order they run, and that
+  // it is all of them or none; one step reads as it did.
+  if (said.length > 1)
+    return {
+      text: [
+        ...said
+          .sort((a, b) => order.indexOf(a.stepId) - order.indexOf(b.stepId))
+          .map(({ text }, at) => `${String(at + 1)}. ${text}`),
+        'All of it is done together, or none of it.',
+      ].join(' '),
+      confirmable: review.linkedSteps !== undefined,
+    };
   return {
-    text: [
-      ...review.lines.map((line) => linkedStepLine(line, label(line))),
-      ...(moveLabel
-        ? (review.moveLines ?? []).map((line) =>
-            linkedMoveLine(line, moveLabel(line)),
-          )
-        : []),
-    ].join(' '),
+    text: said.map(({ text }) => text).join(' '),
     confirmable: review.linkedSteps !== undefined,
   };
 }

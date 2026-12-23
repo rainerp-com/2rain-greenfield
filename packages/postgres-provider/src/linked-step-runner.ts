@@ -11,6 +11,7 @@ import {
 } from '../../canonical-model/src/linked-step.js';
 import {
   outcomeActs,
+  STEP_CATALOG,
   stepFamily,
   type StepFamily,
 } from '../../canonical-model/src/step-catalog.js';
@@ -444,6 +445,10 @@ export function refusalForMoveCode(
   }
 }
 
+/** STEPS-1 (d): a refusal the acted record's own rules make, by the catalogue. */
+const passes = (reason: string): boolean =>
+  (STEP_CATALOG.move.mayPass ?? []).some((passed) => passed === reason);
+
 /** What a review of one step reads through (STEPS-1: one reader per family). */
 interface StepReviewRead {
   readonly client: PoolClient;
@@ -522,8 +527,24 @@ async function reviewMoveStep(
     !(await approvalStands(target, a.target, b.revision, b.company))
       ? ('needsApproval' as const)
       : reached;
+  // STEPS-1 (d): the linked record's own rules refuse it now, and the owner
+  // said that this action then goes on: the person is told before the yes.
+  const undone = step.whenRefused === 'goOn' && passes(outcome);
   return {
-    moveLine: moveLine(outcome, b.state),
+    moveLine: {
+      ...moveLine(outcome, b.state),
+      ...(step.whenRefused ? { whenRefused: step.whenRefused } : {}),
+    },
+    ...(undone
+      ? {
+          reviewed: {
+            stepId: step.stepId,
+            targetRecordId: a.target,
+            targetRevision: b.revision,
+            expect: 'notMoved' as const,
+          },
+        }
+      : {}),
     ...(outcome === 'move' || outcome === 'alreadyMoved'
       ? {
           reviewed: {
@@ -630,6 +651,7 @@ export async function previewLinkedSteps(
   const reviewed: (ReviewedLinkedStep | ReviewedLinkedMove)[] = [];
   const read = { client, storage, request, withModuleRole, approvalStands };
   let revision = 0;
+  const acts = new Set<string>();
   for (const step of steps) {
     const a = await withModuleRole(() =>
       readLinkedRecord(client, storage, entityId, step, request.recordId),
@@ -639,17 +661,32 @@ export async function previewLinkedSteps(
     revision = a.revision;
     const family = stepFamily(step);
     const { target, company } = a;
-    const told: StepReviewed = target
-      ? await REVIEW_STEP[family](read, step, { target, company })
-      : family === 'move'
+    // STEPS-1: two links may name one record; the same action on it twice is
+    // refused here, before a yes that could never be carried out.
+    const act = `${target ?? step.stepId}\u0000${step.operationId}`;
+    const twice = acts.has(act);
+    acts.add(act);
+    const told: StepReviewed = twice
+      ? family === 'move'
         ? {
             moveLine: {
               kind: 'move',
-              ...reviewBase(step, null),
-              outcome: 'linkEmpty',
+              ...reviewBase(step, target),
+              outcome: 'sameTwice',
             },
           }
-        : { line: { ...reviewBase(step, null), outcome: 'linkEmpty' } };
+        : { line: { ...reviewBase(step, target), outcome: 'sameTwice' } }
+      : target
+        ? await REVIEW_STEP[family](read, step, { target, company })
+        : family === 'move'
+          ? {
+              moveLine: {
+                kind: 'move',
+                ...reviewBase(step, null),
+                outcome: 'linkEmpty',
+              },
+            }
+          : { line: { ...reviewBase(step, null), outcome: 'linkEmpty' } };
     if (told.line) lines.push(told.line);
     if (told.moveLine) moveLines.push(told.moveLine);
     if (told.reviewed) reviewed.push(told.reviewed);
@@ -659,6 +696,7 @@ export async function previewLinkedSteps(
     expectedRevision: revision,
     lines,
     ...(moveLines.length ? { moveLines } : {}),
+    ...(steps.length > 1 ? { order: steps.map(({ stepId }) => stepId) } : {}),
     ...(reviewed.length === steps.length && steps.length > 0
       ? { linkedSteps: reviewed }
       : {}),
@@ -812,7 +850,14 @@ export interface LinkedStepRun {
 export interface LinkedMoveRun {
   readonly stepId: string;
   readonly targetRecordId: string;
-  readonly outcome: 'moved' | 'alreadyMoved';
+  readonly outcome: 'moved' | 'alreadyMoved' | 'notMoved';
+  /** STEPS-1 (d): why it was left undone, as the linked record refused it. */
+  readonly undone?: {
+    readonly operationId: string;
+    readonly targetEntityId: string;
+    readonly reason: LinkedStepRefusal;
+    readonly message?: string;
+  };
   /** B's accepted command (moved only): its child invocation's evidence. */
   readonly command: AcceptedMutationCommand | null;
 }
@@ -915,7 +960,24 @@ export async function runLinkedMove(
   // item 8), so a change after this read refuses there too.
   const expectedRevision = reviewed.targetRevision;
   if (b.revision !== expectedRevision) throw refuse('stale');
-  if (linkedMoveOutcome(target, b.state) !== reviewed.expect)
+  const reached = linkedMoveOutcome(target, b.state);
+  const undone = (reason: LinkedStepRefusal, message?: string) => ({
+    stepId: step.stepId,
+    targetRecordId: reviewed.targetRecordId,
+    outcome: 'notMoved' as const,
+    undone: {
+      operationId,
+      targetEntityId: step.targetEntityId,
+      reason,
+      ...(message ? { message } : {}),
+    },
+    command: null,
+  });
+  if (
+    reviewed.expect === 'notMoved'
+      ? step.whenRefused !== 'goOn' || reached === 'alreadyMoved'
+      : reached !== reviewed.expect
+  )
     throw refuse('stale');
   // Amendment 8a: the epoch is locked here and must be A's decision epoch.
   if ((await hooks.lockedEpoch()) !== policyVersion) throw refuse('tryAgain');
@@ -931,9 +993,15 @@ export async function runLinkedMove(
     : 'deny';
   if (decision === 'deny') throw refuse('permission');
   if (decision === 'epoch') throw refuse('tryAgain');
+  // STEPS-1 (d): the review said that it stays undone. The right was asked
+  // above all the same: a missing right refuses everything.
+  if (reviewed.expect === 'notMoved')
+    return undone(reached === 'wrongState' ? reached : 'needsApproval');
+  const mayPass = step.whenRefused === 'goOn';
   let command: AcceptedMutationCommand | null = null;
   if (reviewed.expect === 'move') {
     try {
+      if (mayPass) await client.query('SAVEPOINT linked_move_optional');
       command = await hooks.run(target, a.target, expectedRevision, b.company);
     } catch (error) {
       if (error instanceof LinkedStepRefusalError) throw error;
@@ -943,6 +1011,15 @@ export async function runLinkedMove(
       const code = moduleCode(error);
       const reason = refusalForMoveCode(code);
       if (reason === null) throw error;
+      if (mayPass && passes(reason)) {
+        await client.query('ROLLBACK TO SAVEPOINT linked_move_optional');
+        return undone(
+          reason,
+          reason === 'rule' && error instanceof Error
+            ? error.message
+            : undefined,
+        );
+      }
       throw refuse(
         reason,
         code,

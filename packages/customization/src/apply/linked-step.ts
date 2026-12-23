@@ -5,13 +5,14 @@
  * the action on a record of `entity`, the same confirmation also does the
  * linkable `operation` (S1 Hand over, S2 Return, on a unit or pool booking role) on the
  * record the single stored link `link` names. Time is the confirmation moment
- * and an empty link stops the action; S1 offers no other choice. `remove:
- * true` takes the step off (as `requireApproval` takes approval off with
+ * and an empty link stops the action; S1 offers no other choice. STEPS-1: up
+ * to four steps, in the order they are added. `remove: true` takes one off (as `requireApproval` takes approval off with
  * `required: false`). Every admission rule (single stored link, unit or pool
  * Hand over or Return on the linked type, one company, no shared ownership tree, no
- * mutual steps, no approval that asks for values, one step) is the compiler's, with
+ * mutual steps, no approval that asks for values, the rules of a list) is the compiler's, with
  * its own sentence; this member only places or removes the declaration.
  */
+import { LINKED_STEP_LIMIT } from '../../../canonical-model/src/linked-step.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
 import {
@@ -60,13 +61,43 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
         'CUSTOMIZE_TARGET_NOT_FOUND',
         'This action does not do a linked step.',
       );
-    delete transition.linkedSteps;
+    const steps = transition.linkedSteps as Json[];
+    if (steps.length > 1 && !patch.operation)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `This action does ${String(steps.length)} steps. Say which one to take off.`,
+      );
+    const left = patch.operation
+      ? steps.filter(
+          (step) =>
+            step.operationId !== patch.operation ||
+            step.relationId !== patch.link,
+        )
+      : [];
+    if (patch.operation && left.length === steps.length)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        'This action does not do that step.',
+      );
+    if (left.length) transition.linkedSteps = left;
+    else delete transition.linkedSteps;
     return null;
   }
-  if (transition.linkedSteps)
+  const already = (transition.linkedSteps ?? []) as Json[];
+  if (
+    already.some(
+      (step) =>
+        step.operationId === patch.operation && step.relationId === patch.link,
+    )
+  )
     return unsupported(
-      'a second linked step',
-      'This action already does a linked step; take it off first to change it.',
+      'the same linked step twice',
+      'This action already does this linked step; take it off first to change it.',
+    );
+  if (already.length >= LINKED_STEP_LIMIT)
+    return unsupported(
+      'a longer list of steps',
+      `This action already does ${String(LINKED_STEP_LIMIT)} steps; take one off first.`,
     );
   if (!patch.link || !patch.operation)
     return refusal(
@@ -82,12 +113,17 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
   );
   const move =
     (named?.effect as Json | undefined)?.kind === 'transitionStateEffect';
-  const stepId = linkedStepId(
-    namespaceOf(authored),
-    patch.entity,
-    patch.action,
+  const ownId = linkedStepId(namespaceOf(authored), patch.entity, patch.action);
+  // STEPS-1: the first step keeps the ID it always had; the next ones carry
+  // their place, or the first number that is free.
+  const taken = new Set(
+    already.map((step) => String(step.stepId).replace(/\.move$/u, '')),
   );
+  let stepId = ownId;
+  for (let at = 2; taken.has(stepId); at += 1)
+    stepId = `${ownId}.${String(at)}`;
   transition.linkedSteps = [
+    ...already,
     {
       kind: 'linkedStep',
       operationId: patch.operation,
@@ -97,6 +133,7 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       time: 'confirmation',
       whenLinkEmpty: 'stop',
       ...(move ? { operationKind: 'move' } : {}),
+      ...(patch.whenRefused ? { whenRefused: patch.whenRefused } : {}),
     },
   ];
   return null;

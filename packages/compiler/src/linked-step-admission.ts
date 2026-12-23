@@ -175,12 +175,12 @@ export function linkedStepProblem(
 ): LinkedStepProblem {
   const compiled = compiledLinkedSteps(revision);
   if (compiled.problem) return compiled.problem;
-  if (compiled.endpoints.size === 0) return null;
+  if (compiled.endpoints.length === 0) return null;
   const moveProblem = linkedMoveProblem(revision, compiled, moveContext);
   if (moveProblem) return moveProblem;
   if (!storage)
     return {
-      subject: [...compiled.endpoints.keys()][0]!,
+      subject: compiled.endpoints[0]![0],
       rule: 'A linked step needs stored record types.',
     };
   const entities = new Map(storage.entities.map((e) => [e.entityId, e]));

@@ -1,12 +1,14 @@
 import { z } from 'zod';
 
 import {
+  LINKED_STEP_LIMIT,
   linkableBooking,
   linkableMove,
 } from '../../canonical-model/src/linked-step.js';
 import { isTenantId } from './apply/shared.js';
 import { approvedStepSentence } from './approved-step-words.js';
 import { relationLabels } from './relation-labels.js';
+import { goesOnSentence, stepListSentence } from './step-list-words.js';
 
 /**
  * CUSTOMIZE-FORMS-1: the catalog the Customize screen form and the AI
@@ -50,6 +52,12 @@ export interface LinkedStepMove {
   readonly to: string;
   /** ONE-DOOR-1: the move needs an approval, which then covers the step too. */
   readonly needsApproval?: true;
+  /** STEPS-1: the steps the action does already, in order; a new one is last. */
+  readonly does?: readonly {
+    readonly link: string;
+    readonly operation: string;
+    readonly words: string;
+  }[];
 }
 
 export interface LinkedStepChoice {
@@ -63,6 +71,8 @@ export interface LinkedStepChoice {
   readonly operationLabel: string;
   /** The linked move runs only with its own approval (LINKED-STEP-MOVE-2). */
   readonly needsApproval?: true;
+  /** STEPS-1 (d): a move, so the owner may let the action go on without it. */
+  readonly mayStayUndone?: true;
 }
 
 /** A step a move already does, which the owner may take off. */
@@ -72,6 +82,9 @@ export interface LinkedStepRemoval {
   readonly action: string;
   readonly targetLabel: string;
   readonly operationLabel: string;
+  /** STEPS-1: named when the action does more than one step. */
+  readonly link?: string;
+  readonly operation?: string;
 }
 
 export interface LinkedStepTarget {
@@ -88,7 +101,9 @@ export const LinkedStepDraft = z.strictObject({
   action: z.string().trim().min(1).max(80),
   link: z.string().min(1).max(180).meta({ description: 'ID' }).optional(),
   operation: z.string().min(1).max(180).meta({ description: 'ID' }).optional(),
-  /** Takes the step the move already does off; link and operation left out. */
+  /** The action goes on when the linked record's own rules refuse this move. */
+  whenRefused: z.literal('goOn').optional(),
+  /** Takes a step the move already does off; named when it does several. */
   remove: z.literal(true).optional(),
 });
 
@@ -102,7 +117,7 @@ export function linkedStepRemovals(source: unknown): LinkedStepRemoval[] {
       const entityId = String(targetOf(machine.entity));
       if (!isTenantId(entityId)) return [];
       return rows(machine, 'transitions').flatMap((t) =>
-        rows(t, 'linkedSteps').map((step) => {
+        rows(t, 'linkedSteps').map((step, _at, all) => {
           const relation = rows(source, 'relations').find(
             (r) => r.relationId === step.relationId,
           );
@@ -120,6 +135,12 @@ export function linkedStepRemovals(source: unknown): LinkedStepRemoval[] {
               'operationId',
               step.operationId,
             ),
+            ...(all.length > 1
+              ? {
+                  link: String(step.relationId),
+                  operation: String(step.operationId),
+                }
+              : {}),
           };
         }),
       );
@@ -196,6 +217,14 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
             `${String(targetOf(machine.entity))}\u0000${String(targetOf(relation.targetEntity))}`,
           );
       }
+  /** `Send out on the Visit`: a step the action does already. */
+  const stepWords = (step: Row) => {
+    const operation = operations.find(
+      (op) => op.operationId === step.operationId,
+    );
+    const relation = relations.find((r) => r.relationId === step.relationId);
+    return `${String(operation?.label ?? step.operationId)} on the ${label(String(targetOf(relation?.targetEntity)))}`;
+  };
   const targets: LinkedStepTarget[] = [];
   for (const machine of machines) {
     const entityId = String(targetOf(machine.entity));
@@ -214,7 +243,8 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
       );
       // Rules 1 (no argument may rewrite the link), 6 and 7, and a move a
       // person confirms.
-      return t.linkedSteps === undefined &&
+      const already = rows(t, 'linkedSteps');
+      return already.length < LINKED_STEP_LIMIT &&
         !rows(t, 'argumentFields').length &&
         !rows(t.approval, 'argumentFields').length &&
         ops.length === 1 &&
@@ -228,6 +258,15 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
               ...(t.approval === undefined
                 ? {}
                 : { needsApproval: true as const }),
+              ...(already.length
+                ? {
+                    does: already.map((step) => ({
+                      link: String(step.relationId),
+                      operation: String(step.operationId),
+                      words: stepWords(step),
+                    })),
+                  }
+                : {}),
             },
           ]
         : [];
@@ -274,6 +313,7 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
               operation: String(op.operationId),
               operationLabel: String(op.label ?? op.operationId),
               ...(move.needsApproval ? { needsApproval: true as const } : {}),
+              mayStayUndone: true as const,
             },
           ];
         }
@@ -319,6 +359,7 @@ export function draftLinkedStep(
   readonly action: string;
   readonly link: string;
   readonly operation: string;
+  readonly whenRefused?: 'goOn';
 } {
   const choice = LinkedStepDraft.parse(input);
   if (choice.remove)
@@ -340,12 +381,25 @@ export function draftLinkedStep(
     throw new Error(
       `Choose one of the listed steps of ${target.label}: ${target.steps.map((s) => `${s.linkLabel}: ${s.operationLabel}`).join(', ')}.`,
     );
+  if (
+    move.does?.some(
+      (done) => done.link === step.link && done.operation === step.operation,
+    )
+  )
+    throw new Error(
+      `${move.action} already does ${step.operationLabel} on the ${step.targetLabel}. Choose another step, or take that one off first.`,
+    );
+  if (choice.whenRefused && !step.mayStayUndone)
+    throw new Error(
+      `${step.operationLabel} either happens or stops the action; only a move of a linked record may stay undone.`,
+    );
   return {
     kind: 'addLinkedStep',
     entity: target.entityId,
     action: move.action,
     link: step.link,
     operation: step.operation,
+    ...(choice.whenRefused ? { whenRefused: choice.whenRefused } : {}),
   };
 }
 
@@ -361,24 +415,36 @@ export function draftLinkedStepRemoval(
   readonly entity: string;
   readonly action: string;
   readonly remove: true;
+  readonly link?: string;
+  readonly operation?: string;
 } {
   const choice = LinkedStepDraft.parse(input);
-  const found = removals.find(
+  const does = removals.filter(
     (r) => r.entityId === choice.entity && sameLabel(r.action, choice.action),
   );
-  if (!found || choice.link !== undefined || choice.operation !== undefined)
+  const found = does.find(
+    (r) => r.link === choice.link && r.operation === choice.operation,
+  );
+  if (!found && does.length > 1)
+    throw new Error(
+      `${does[0]!.action} does ${String(does.length)} steps. Say which one to take off: ${does.map((r) => `${r.operationLabel} on the ${r.targetLabel}`).join(', ')}.`,
+    );
+  if (!found || choice.whenRefused !== undefined)
     throw new Error('Choose a listed move that does a linked step today.');
   return {
     kind: 'addLinkedStep',
     entity: found.entityId,
     action: found.action,
     remove: true,
+    ...(found.operation
+      ? { link: found.link!, operation: found.operation }
+      : {}),
   };
 }
 
 /** The sentence the form shows for taking a step off. */
 export function linkedStepRemovalSentence(removal: LinkedStepRemoval): string {
-  return `${removal.action} on a ${removal.label} no longer also does ${removal.operationLabel} on the ${removal.targetLabel} it links to. Records already moved stay as they are.`;
+  return `${removal.action} on a ${removal.label} no longer also does ${removal.operationLabel} on the ${removal.targetLabel} it links to. ${removal.operation ? 'Its other steps stay. ' : ''}Records already moved stay as they are.`;
 }
 
 /** The sentence the form and the drafter show for a choice. */
@@ -386,6 +452,13 @@ export function linkedStepSentence(
   target: LinkedStepTarget,
   move: LinkedStepMove,
   step: LinkedStepChoice,
+  whenRefused?: 'goOn',
 ): string {
-  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${step.needsApproval ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
+  const list = move.does?.length
+    ? ` ${stepListSentence(target.label, move.action, [
+        ...move.does.map(({ words }) => words),
+        `${step.operationLabel} on the ${step.targetLabel}`,
+      ])}`
+    : '';
+  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${list}${whenRefused ? ` ${goesOnSentence(target.label, step.targetLabel, step.operationLabel)}` : ''}${step.needsApproval && !whenRefused ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
 }

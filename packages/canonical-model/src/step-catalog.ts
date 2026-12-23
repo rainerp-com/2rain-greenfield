@@ -32,6 +32,10 @@ export interface StepCatalogEntry {
   /** The outcomes a review may promise and a confirmation then keeps. */
   readonly does: string;
   readonly already: string;
+  /** STEPS-1 (d): it may stay undone, if the owner says so; then it reads so. */
+  readonly undone?: string;
+  /** Which refusals the acted record's OWN rules make: only those are passed. */
+  readonly mayPass?: readonly LinkedStepRefusal[];
   readonly refusals: readonly LinkedStepRefusal[];
 }
 
@@ -42,6 +46,7 @@ const CHANGED = [
   'unavailable',
   'tryAgain',
   'refused',
+  'sameTwice',
 ] as const;
 
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
@@ -80,6 +85,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     right: 'operationInRecordCompany',
     does: 'move',
     already: 'alreadyMoved',
+    undone: 'notMoved',
+    mayPass: ['wrongState', 'rule', 'needsApproval'],
     refusals: [...CHANGED, 'wrongState', 'rule', 'needsApproval'],
   },
 };
@@ -95,7 +102,10 @@ export function stepFamily(step: {
 export function entryOfOutcome(outcome: string): StepCatalogEntry | null {
   return (
     Object.values(STEP_CATALOG).find(
-      (entry) => entry.does === outcome || entry.already === outcome,
+      (entry) =>
+        entry.does === outcome ||
+        entry.already === outcome ||
+        entry.undone === outcome,
     ) ?? null
   );
 }

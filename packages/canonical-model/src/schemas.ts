@@ -33,7 +33,7 @@ import {
   TimeClockRulesSchema,
 } from './time-clock.js';
 import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
-import { LinkedStepDefinition } from './linked-step.js';
+import { LINKED_STEP_LIMIT, LinkedStepDefinition } from './linked-step.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -783,12 +783,12 @@ const transitionDefinition = z.strictObject({
   fromState: CanonicalReferenceSchema,
   kind: z.literal('transitionDefinition'),
   label: LabelSchema,
-  // LINKED-STEP S1: the confirmed move also does one step on the linked
-  // record. Absent stays absent, so every existing transition keeps its bytes.
+  // LINKED-STEP S1, STEPS-1: the confirmed move also does a short list of
+  // steps on linked records. Absent stays absent, so every existing transition keeps its bytes.
   linkedSteps: z
     .array(LinkedStepDefinition.extend({ schemaVersion: nodeVersion }))
     .min(1)
-    .max(1)
+    .max(LINKED_STEP_LIMIT)
     .optional(),
   // MOVE-KIND-1: what the move means, declared by the owner, never read from
   // its label. `cancels`: the record's work will not go ahead. Absent stays

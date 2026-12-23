@@ -42,6 +42,17 @@ export const LINKED_STEP_RETURN_OPERATION_READER = 108;
  */
 export const LINKED_STEP_APPROVAL_OPERATION_READER = 173;
 
+/**
+ * STEPS-1: an action carries a short list of steps, all of them or none, or a
+ * step that may stay undone. A runtime below this rung reads one step only and
+ * would drop the rest, or stop the action, so a release declaring either is
+ * refused below it. Operation family; provisional, renumbered at merge.
+ */
+export const LINKED_STEP_LIST_OPERATION_READER = 186;
+
+/** STEPS-1: how many steps one action does at most. */
+export const LINKED_STEP_LIMIT = 4;
+
 /** The one refusal code family a step raises (`linkedStep.<reason>`). */
 export const LINKED_STEP_REFUSALS = [
   'linkEmpty',
@@ -67,6 +78,9 @@ export const LINKED_STEP_REFUSALS = [
   // LINKED-STEP-MOVE-2: B's move declares an approval, and no standing
   // decision covers B exactly as it is now.
   'needsApproval',
+  // STEPS-1: two links of the record name one record, and the list would do
+  // the same action on it twice.
+  'sameTwice',
 ] as const;
 export type LinkedStepRefusal = (typeof LINKED_STEP_REFUSALS)[number];
 
@@ -98,6 +112,12 @@ export const LinkedStepDefinition = z.strictObject({
    * type; absent = Hand over (every S1 step keeps its bytes).
    */
   operationKind: z.literal('move').optional(),
+  /**
+   * STEPS-1 (d): the action goes on when the linked record's own rules refuse
+   * this move. Only on a move step; absent = a refusal stops the action. A
+   * missing right always stops it.
+   */
+  whenRefused: z.literal('goOn').optional(),
 });
 export type LinkedStepDefinition = z.infer<typeof LinkedStepDefinition>;
 
@@ -111,9 +131,14 @@ export const CompiledLinkedStep = z.strictObject({
   whenLinkEmpty: z.literal('stop'),
   /** LINKED-STEP-MOVE: present only on a move step (rung 109). */
   operationKind: z.literal('move').optional(),
+  /** STEPS-1: present only on a move that may stay undone. */
+  whenRefused: z.literal('goOn').optional(),
 });
 export type CompiledLinkedStep = z.infer<typeof CompiledLinkedStep>;
-export const CompiledLinkedSteps = z.array(CompiledLinkedStep).min(1).max(1);
+export const CompiledLinkedSteps = z
+  .array(CompiledLinkedStep)
+  .min(1)
+  .max(LINKED_STEP_LIMIT);
 
 /** The reviewed step inside a reviewed grant (no labels, no sentences). */
 export const ReviewedLinkedStep = z.strictObject({
@@ -134,13 +159,14 @@ export const ReviewedLinkedMove = z.strictObject({
   stepId: id,
   targetRecordId: z.uuid(),
   targetRevision: z.int().min(1),
-  expect: z.enum(['move', 'alreadyMoved']),
+  /** `notMoved`: STEPS-1 (d), the person was told that it would not move. */
+  expect: z.enum(['move', 'alreadyMoved', 'notMoved']),
 });
 export type ReviewedLinkedMove = z.infer<typeof ReviewedLinkedMove>;
 export const ReviewedLinkedSteps = z
   .array(z.union([ReviewedLinkedStep, ReviewedLinkedMove]))
   .min(1)
-  .max(1);
+  .max(LINKED_STEP_LIMIT);
 
 /** Is this reviewed entry a move step's? */
 export function isReviewedLinkedMove(
@@ -198,6 +224,26 @@ export function declaresLinkedMove(definition: unknown): boolean {
               (step: { readonly operationKind?: 'move' }) =>
                 stepFamily(step) === 'move',
             ),
+        ),
+    )
+  );
+}
+
+/** STEPS-1: does any active move do a list, or a step that may stay undone? */
+export function declaresStepList(definition: unknown): boolean {
+  const machines = (definition as Partial<StepSource> | null)?.stateMachines;
+  return (
+    Array.isArray(machines) &&
+    machines.some(
+      (machine: StepSource['stateMachines'][number]) =>
+        machine.lifecycle !== 'retired' &&
+        machine.transitions?.some(
+          ({ linkedSteps }) =>
+            Array.isArray(linkedSteps) &&
+            (linkedSteps.length > 1 ||
+              linkedSteps.some(
+                (step: LinkedStepDefinition) => step.whenRefused !== undefined,
+              )),
         ),
     )
   );
@@ -365,6 +411,50 @@ export type LinkedStepProblem = {
   readonly rule: string;
 } | null;
 
+/** One step of one move: A's type, B's type and the booked resource's. */
+export interface LinkedStepEndpoint {
+  readonly sourceEntityId: string;
+  readonly targetEntityId: string;
+  readonly resourceEntityId: string;
+  readonly relationId: string;
+  /** The move's own argument fields (rule 1: none may write the link). */
+  readonly argumentFieldIds: readonly string[];
+  /** LINKED-STEP-MOVE: present on a move step. */
+  readonly operationKind?: 'move';
+  /** LINKED-STEP-MOVE: the step's operation on the linked type. */
+  readonly stepOperationId: string;
+  /** The move's own transition (A's edge). */
+  readonly transitionId: string;
+}
+
+/**
+ * STEPS-1: what a list says about itself, whatever each step is. The steps run
+ * in the owner's order, so an order that could never finish is refused here.
+ */
+function stepListRule(
+  steps: readonly LinkedStepDefinition[],
+): string | undefined {
+  if (steps.length < 1 || steps.length > LINKED_STEP_LIMIT)
+    return `A move does up to ${String(LINKED_STEP_LIMIT)} linked steps.`;
+  const said = new Set<string>();
+  const moved = new Set<string>();
+  for (const step of steps) {
+    const act = `${step.relationId}\u0000${step.operationId}`;
+    if (said.has(act))
+      return 'A list of steps does the same action on the same record only once.';
+    said.add(act);
+    if (stepFamily(step) === 'move') {
+      if (moved.has(step.relationId))
+        return 'A list of steps moves a linked record only once.';
+      moved.add(step.relationId);
+    } else if (step.whenRefused !== undefined)
+      return 'Only a move of a linked record may stay undone when it is refused.';
+    else if (moved.has(step.relationId))
+      return 'A list of steps hands over or takes back before it moves the same linked record.';
+  }
+  return undefined;
+}
+
 /**
  * Every active move's compiled steps, derived from the stored definition
  * (definition-level rules 1, 2, 4, 6, 7 of note §2). The storage-level rules
@@ -376,40 +466,12 @@ export type LinkedStepProblem = {
  */
 export function compiledLinkedSteps(revision: StepSource): {
   readonly moves: ReadonlyMap<string, readonly CompiledLinkedStep[]>;
-  /** Per move: A's record type and Y's resource type, for the storage rules. */
-  readonly endpoints: ReadonlyMap<
-    string,
-    {
-      readonly sourceEntityId: string;
-      readonly targetEntityId: string;
-      readonly resourceEntityId: string;
-      readonly relationId: string;
-      /** The move's own argument fields (rule 1: none may write the link). */
-      readonly argumentFieldIds: readonly string[];
-      /** LINKED-STEP-MOVE: present on a move step. */
-      readonly operationKind?: 'move';
-      /** LINKED-STEP-MOVE: the step's operation on the linked type. */
-      readonly stepOperationId: string;
-      /** The move's own transition (A's edge). */
-      readonly transitionId: string;
-    }
-  >;
+  /** Per step, by its move: the types it joins, for the storage rules. */
+  readonly endpoints: readonly (readonly [string, LinkedStepEndpoint])[];
   readonly problem: LinkedStepProblem;
 } {
   const moves = new Map<string, readonly CompiledLinkedStep[]>();
-  const endpoints = new Map<
-    string,
-    {
-      sourceEntityId: string;
-      targetEntityId: string;
-      resourceEntityId: string;
-      relationId: string;
-      argumentFieldIds: readonly string[];
-      operationKind?: 'move';
-      stepOperationId: string;
-      transitionId: string;
-    }
-  >();
+  const endpoints: (readonly [string, LinkedStepEndpoint])[] = [];
   let problem: LinkedStepProblem = null;
   const refuse = (subject: string, rule: string) => {
     problem ??= { subject, rule };
@@ -422,8 +484,9 @@ export function compiledLinkedSteps(revision: StepSource): {
       const declared = transition.linkedSteps;
       if (declared === undefined) continue;
       const subject = transition.transitionId;
-      if (declared.length !== 1) {
-        refuse(subject, 'A move does one linked step.');
+      const listRule = stepListRule(declared);
+      if (listRule) {
+        refuse(subject, listRule);
         continue;
       }
       // ONE-DOOR-1 (b): an approval covers the record and the step. Values the
@@ -456,85 +519,87 @@ export function compiledLinkedSteps(revision: StepSource): {
         );
         continue;
       }
-      const step = declared[0]!;
-      if (steps.has(step.stepId)) {
-        refuse(step.stepId, 'A linked step is declared once.');
-        continue;
-      }
-      steps.add(step.stepId);
-      const source = machine.entity.targetId;
-      const relation = revision.relations.find(
-        (r) => r.relationId === step.relationId && r.lifecycle !== 'retired',
-      );
-      if (
-        !relation ||
-        relation.sourceEntity.targetId !== source ||
-        relation.ownership !== 'reference'
-      ) {
-        refuse(
-          step.stepId,
-          'A linked step follows a single stored link on the moved record type.',
+      const operationId = moveOps[0]!.operationId;
+      const compiled: CompiledLinkedStep[] = [];
+      for (const step of declared) {
+        if (steps.has(step.stepId)) {
+          refuse(step.stepId, 'A linked step is declared once.');
+          continue;
+        }
+        steps.add(step.stepId);
+        const source = machine.entity.targetId;
+        const relation = revision.relations.find(
+          (r) => r.relationId === step.relationId && r.lifecycle !== 'retired',
         );
-        continue;
-      }
-      const target = relation.targetEntity.targetId;
-      const operation = revision.operations.find(
-        (op) => op.operationId === step.operationId,
-      );
-      const family = stepFamily(step);
-      if (family === 'move') {
-        // LINKED-STEP-MOVE M1-M4: a move a person confirms on the linked type.
-        const move = linkableMove(revision, step.operationId, target);
-        if (!move || move.problem) {
+        if (
+          !relation ||
+          relation.sourceEntity.targetId !== source ||
+          relation.ownership !== 'reference'
+        ) {
           refuse(
             step.stepId,
-            move?.problem ??
-              'A linked step does a move a person confirms on the linked record type.',
+            'A linked step follows a single stored link on the moved record type.',
           );
           continue;
         }
-      }
-      const booking =
-        family !== 'booking' || !operation ? null : linkableBooking(operation);
-      if (
-        family === 'booking' &&
-        (!booking || booking.ownerEntity !== target)
-      ) {
-        refuse(
-          step.stepId,
-          operation &&
-            record(operation.booking) &&
-            operation.booking.kind === 'class'
-            ? 'A linked step cannot hand over or return a class booking.'
-            : 'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
+        const target = relation.targetEntity.targetId;
+        const operation = revision.operations.find(
+          (op) => op.operationId === step.operationId,
         );
-        continue;
-      }
-      if (
-        booking &&
-        record(operation?.booking) &&
-        operation.booking.stock !== undefined
-      ) {
-        // UNIT-STOCK-1: the step runs inside A's own write and never enters
-        // the stock kernel, so the unit would leave with no stock moved.
-        refuse(
-          step.stepId,
-          'A linked step cannot hand over or return a unit whose stock moves with it. Use Hand over or Return on the booking.',
-        );
-        continue;
-      }
-      if (target === source) {
-        refuse(step.stepId, 'A linked step names another record type.');
-        continue;
-      }
-      if (pairs.has(`${target}\u0000${source}`)) {
-        refuse(step.stepId, 'Two record types cannot step into each other.');
-        continue;
-      }
-      pairs.add(`${source}\u0000${target}`);
-      const operationId = moveOps[0]!.operationId;
-      moves.set(operationId, [
-        {
+        const family = stepFamily(step);
+        if (family === 'move') {
+          // LINKED-STEP-MOVE M1-M4: a move a person confirms on the linked type.
+          const move = linkableMove(revision, step.operationId, target);
+          if (!move || move.problem) {
+            refuse(
+              step.stepId,
+              move?.problem ??
+                'A linked step does a move a person confirms on the linked record type.',
+            );
+            continue;
+          }
+        }
+        const booking =
+          family !== 'booking' || !operation
+            ? null
+            : linkableBooking(operation);
+        if (
+          family === 'booking' &&
+          (!booking || booking.ownerEntity !== target)
+        ) {
+          refuse(
+            step.stepId,
+            operation &&
+              record(operation.booking) &&
+              operation.booking.kind === 'class'
+              ? 'A linked step cannot hand over or return a class booking.'
+              : 'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
+          );
+          continue;
+        }
+        if (
+          booking &&
+          record(operation?.booking) &&
+          operation.booking.stock !== undefined
+        ) {
+          // UNIT-STOCK-1: the step runs inside A's own write and never enters
+          // the stock kernel, so the unit would leave with no stock moved.
+          refuse(
+            step.stepId,
+            'A linked step cannot hand over or return a unit whose stock moves with it. Use Hand over or Return on the booking.',
+          );
+          continue;
+        }
+        if (target === source) {
+          refuse(step.stepId, 'A linked step names another record type.');
+          continue;
+        }
+        if (pairs.has(`${target}\u0000${source}`)) {
+          refuse(step.stepId, 'Two record types cannot step into each other.');
+          continue;
+        }
+        pairs.add(`${source}\u0000${target}`);
+        compiled.push({
           operationId: step.operationId,
           relationId: step.relationId,
           stepId: step.stepId,
@@ -544,23 +609,28 @@ export function compiledLinkedSteps(revision: StepSource): {
           ...(step.operationKind === 'move'
             ? { operationKind: 'move' as const }
             : {}),
-        },
-      ]);
-      endpoints.set(operationId, {
-        sourceEntityId: source,
-        targetEntityId: target,
-        // A move step books nothing: its "resource" tree is B's own.
-        resourceEntityId: booking ? booking.resourceEntity : target,
-        relationId: step.relationId,
-        argumentFieldIds: (transition.argumentFields ?? []).map(
-          (field) => field.targetId,
-        ),
-        ...(step.operationKind === 'move'
-          ? { operationKind: 'move' as const }
-          : {}),
-        stepOperationId: step.operationId,
-        transitionId: transition.transitionId,
-      });
+          ...(step.whenRefused ? { whenRefused: step.whenRefused } : {}),
+        });
+        endpoints.push([
+          operationId,
+          {
+            sourceEntityId: source,
+            targetEntityId: target,
+            // A move step books nothing: its "resource" tree is B's own.
+            resourceEntityId: booking ? booking.resourceEntity : target,
+            relationId: step.relationId,
+            argumentFieldIds: (transition.argumentFields ?? []).map(
+              (field) => field.targetId,
+            ),
+            ...(step.operationKind === 'move'
+              ? { operationKind: 'move' as const }
+              : {}),
+            stepOperationId: step.operationId,
+            transitionId: transition.transitionId,
+          },
+        ]);
+      }
+      moves.set(operationId, compiled);
     }
   }
   return { moves, endpoints, problem };
