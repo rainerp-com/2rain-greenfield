@@ -1,53 +1,70 @@
-Verdict: REVISE
-62feba3b5900af8e9b386c4bfb4f2654e2012978
+Verdict: ACCEPT
+c691d39edc47db97600e4d80d5745865e6ebced5
 
-Round 3. Read: a785dec53, 6f74ea216, 3e9250688, b06e41783 and the three restated functions; the merges of MERGE-RECORDS-1 and BATCH-258 only where this migration restates them.
-Both defects of round 2 are closed at the cause. No silent defect: no wrong cent, no lost or repeated posting, no wider right. One defect blocks. It is the point the record lists as "found, not changed"; it is far more ordinary than the record says. The fix is one line of arithmetic in one function.
+# FREIGHT-COST-1, independent review, round 4
 
-## Blocking
+Read: the packet's own commits since 62feba3b5 (c624da7ce, fb2d6f3ce, e4d484cfd, da86b0556, 55db4bbaf), its four merges by meaning, and trial merges with BATCH-260 bbdf07244, BATCH-261 56218fa85, READ-RIGHT-1, RETURN-CREDIT-1 and INVOICE-WORDS-1. By reading and by pure functions; no database, no test of the repository was run.
 
-**1. Once freight has left with sold goods, wrong arrivals of that item can no longer be voided, and the refusal is untrue.**
-`stock_books_receive_whole` (body of 0164, renamed in 0248), its last look: `sum(k.minor_delta)<0 OR (sum(m.quantity_delta)=0 AND sum(k.minor_delta)<>0)`. It adds the goods' own cents only. A sale takes the freight out inside its own cents, but the freight that came in stands in `stock_cost_shares`, which this sum does not read. So the sum is short by ALL freight ever added to the item, and that shortage never goes away; it grows with every freight bill.
-- Smallest case: 10 arrive at 8.00, freight 12.00, all 10 are sold (92.00). A wrong arrival of 10 at 8.00 is entered and voided. True value after the void: 0 units, 0.00. The check sees 80.00 - 92.00 = -12.00 and refuses. Without the freight the same void goes through.
-- No sell-out is needed. 10 in and 10 out a month, 12.00 freight a month. With 2 always on the shelf no arrival can be voided from month 2 on, with 5 from month 4, with 10 (92.00 of stock) from month 7, and never again after that. The wrong arrival itself carries no freight.
-- What the person reads: "Enter the actual unit cost and one known currency for every line before receiving into the books." Every line has a cost, and nobody is receiving.
-- Way out: there is one, but nothing names it: send the same goods back with "Return to supplier" (`goods_receipt_return`, another right). `stock_books_send_back` does count the added cents, so it passes and settles the same clearing amount. Undoing the freight is refused (`stockLeftSince`).
-- In my random books about 1 void in 12 that the books could bear was refused this way (292 of 3,446).
-- Why it blocks: this packet makes it. Before it the two sums were always equal. It hits the ordinary use of the feature (freight on every delivery), not a corner, and it takes away the normal correction of a typing mistake. Round 2's second defect was of the same kind and rarer.
-- Fix: in that one check add the item's `stocked_minor`, as `stock_books_send_back` and `stock_book_merge` do now (restate the function whole from its last live body, nothing else). It is the ONLY function left that judges what stays by the goods' own cents: I went through the last body of every function that sums these cents. In my model with that one change, 7,135 more random books hold and no void is refused that the books could bear. `stock_cost_outcome_guard` still refuses a void that would leave freight on nothing.
-- When the void is refused rightly (the rest would be below nothing), give it the words of `stockAccounting.returnValue`, not those about a unit cost.
-- Tests: the smallest case, allowed, books by hand; and in `stock-cost-random` take out the `voidArrivalOwnCents` branch, so that a refusal the whole value does not deserve is red. One control: the added cents left out of that sum.
+No blocking defect. Round 3's defect is cured at its cause.
 
-## My own model
-Own code, apart from the packet's and from its test model: a port of the SQL (guards, relief, trace, day plan of the undo, sending back, taking in again, voids, merges with goods carried on, releases) beside an exact replay in fractions. 12,206 random books, 14,361 undos: receipts, takes, part returns, goods back billed and not billed, several freights over several items, costs dated ahead, closed months, postings that wait and are released later, days in any allowed order. After every step, for every item and EVERY day:
-- No item below zero on any day. The journal equals the sum of the items on each day. Every movement's cents, every stocked part and the item it stands on are equal.
-- An undo gives exactly the book that never had the cost, for stock, cost of sales and expense.
-- Each refusal of an undo or of goods going back was deserved; none that should be refused went through. The product's own `replayInventoryValue` states each item, to the cent, and `laterCostHeld` gives my figure in all 69,609 comparisons.
-- The model does see faults: with the old look at "now" 45 of 769 books break, without the wait 13 of 2,168, without the check on goods sent back 475 of 861. The release day it hardly meets (0 of 1,855); there the packet's own test and control stand.
-- Value on days with no goods: it can still happen, always above zero and only for a time. Listed in round 2: the cost is dated before goods that came back later. New: one freight over two items is undone on the later day of the two; if the other item's goods left meanwhile, its cents stand alone until that day (0.37 for one day in my case). Follows from one journal on one day; not blocking.
+## 1. The void of a wrong arrival: cured
+- `stock_books_receive_whole` now adds the item's added cents to the one check of what stays, as the return to the supplier does. By script against its last live body (0164): only the declaration of `carries`, that check and its two messages differ. `stock_ship_relief`, `stock_book_merge` (from 0258) and `stock_books_send_back` (from 0248) differ only by the added cents.
+- By hand: 10 at 8.00, 12.00 of freight, all sold for 92.00, a wrong arrival of 10 at 8.00: it is voided, stock 0 and cost of sales 92.00 as before. With the old check in the same model: refused. Four months of 10 in and 10 out with 2 always on the shelf: voided too.
+- My own random books, written apart from the packet's code and from its test, now with moves between places and three currencies with 2, 0 and 3 decimals: 11,924 books of 40 steps (arrivals, freight, sales, goods given back, sent back and taken in again, voids, merges, undos, closed months, postings that wait). After every step and on every day the journal equals the sum of the items in each currency, no item is below zero, no cent is lost or counted twice, and an undo equals a book that never had the cost: 0 failures. In one of the three runs 7,830 wrong arrivals were voided at once, 84 of them after freight had left with every unit; none was refused for its value.
+- The same books with the old check put back: 130 of 2,835 fail. So the books can see this defect.
+- The product's own words about later costs equal my own figures in 148,094 comparisons with two decimals.
+- A void that is still refused is refused rightly (25 in one run), and the words name used goods and an ordinary credit note. Two refusals by day remain, both in words: a void dated before the day of the cost, or before the day a waiting posting was released. A later day passes.
 
-## The questions
-1. **Undo on past days:** closed. All three conditions stand in `stock_cost_undo_plan`, each per item, each with a control. The case of round 2 is refused.
-   **Goods with a cost go back:** closed. 92.00 less 18.40 less 24.00 = 49.60 on 5. Void is told from sending back by the action, which `stock_books_send_back` already requires to be another one. The ways out are followed to their end on documents built in Customize.
-2. **A void refused with untrue words:** blocks, above.
-3. **Goods back to the supplier:** both return pages say, before the yes, how much freight stays on how many (only to who may read costs). The credit due is the goods' own 24.00, without freight, and the credit note uses exactly that.
-4. **SQL by script:** `stock_ship_relief` against 0256, `stock_book_merge` against 0256, `stock_books_send_back` against 0248: only the added-cents lines differ; every other clause stands. The wrapped reads add nothing when there is no cost. The new internal functions are revoked by the loop at the end; no new grant, no new table right, both acts still by name only.
-5. **Round 2's right things** still hold: the trace, the split, one rule for costs, the locks. **Controls:** 47, all `original` texts once; so are all 5,656 of the repository. The 8 new and 3 re-pointed ones remove what they name.
+## 2. Who may read a cost line: right
+- Every name goes through one gate, `stock_cost_reads`: the product and the arrival in the table, the record a charge was for, the bill named in "counts from". It asks the query that the type's create reads back; with no create, the only plain one; otherwise nothing is told.
+- It is the same rule as READ-RIGHT-1's `recordReadQuery`, clause by clause. Asked of the built-in design, every type has exactly one answer.
+- The assistant uses the same review. The packet adds no list, search, export or printed page of its own; history holds the id and the bill's own amount.
+- The control puts the old question back and the test sees the name told by another right.
+
+## 3. Freight on a job's own goods: once
+By hand, equal to the test's table:
+
+| Step | Stock | Cost on the job |
+|---|---|---|
+| 2 at 16.00 for the job, 12.00 of freight added | 44.00 | 0.00 |
+| the job takes 2 | 0.00 | 44.00 |
+| 6.00 more freight, billed and added afterwards | 0.00 | 50.00 |
+| the job gives 1 back | 22.00 | 28.00 |
+| that 1 back to the supplier | refused: 6.00 would stay on nothing | |
+| instead out as used goods | 0.00 | |
+
+- A bill line that names the job and the job's own order line is refused before the yes and again under the bill's lock. A line that names only the job costs it 12.00; adding that charge to stock takes the 12.00 off the job again, so it is never counted twice.
+- COST-HIDDEN-1's rule is asked for every figure; TOTALS-SHOWN-1 reads no stock cost, so nothing is added twice there. There is no packet UNIT-COST in this tree; the average cost per unit is read through the wrapped functions and holds the freight.
+
+## 4. The merges with 260: nothing lost
+- Every line of BATCH-260 d2f8f94f5 that is gone was read: all are replaced on purpose. `earlyNotice`, `billStops` and `reviewed.table` stand together. In the snapshot nothing of 260 is gone and the new bodies are in it.
+- The migration stands after 0260 and the reader 176 above 175, as asked for the tip it merged. Both numbers are taken by the pieces that join first: see the join notes.
+
+## 5. READ-RIGHT-1: no other harmful pick by position
+- `stock_cost_right` takes the first item query that states an average cost, exactly as COST-HIDDEN-1's `mayReadItemCosts` does. The product has one such query and Customize offers none, so both always agree.
+- `stock_cost_names` takes the first numbering field by its id: it decides which number is shown, never who sees it.
+- The act's own page, right and read-back are found by id.
+
+## 6. GENERAL RULE and controls
+- One compile check is new, `stockCostDeclarationProblem`. It speaks only when an operation carries the new block or its two new capabilities, so nothing that could be live before is refused. No older check became stricter.
+- 50 controls of the packet. All 5,842 original texts of the repository that I could check stand exactly once (two name files I did not extract). The three new controls break what they claim. Of the older controls that moved with the restated function, each text is once in 0261.
+
+## Join notes for 261
+1. **Migration number, silent.** `0261_supplied_quantity_claims` (RETURN-CREDIT-1) has the same number, and git reports nothing; BOOKING-EDGES-1 holds a third, `0261_record_holds`. This one goes after all that joined before it. None of them states again a function that this packet states again or wraps, so the order among them is free. The number stands in: the file name; the evidence files FREIGHT-COST-1 (44), INV-BOOKS-RECEIVE (11), ORDER-SHIPMENT-BOOKS-1 (5), SUPPLIER-CREDIT-1 (1); `test/unit/declare-stock-costs-customize.test.ts:344`; the record.
+2. **Reader 176, silent in git.** RETURN-CREDIT-1's `CREDIT_QUANTITY_OPERATION_READER` is 176 in the same family (the registry's unit test says so); 177 and 178 are taken; 179 is taken twice, by SERVICE-DUE-1 and by INVOICE-WORDS-1. The next free one is 180 or higher. It stands in `packages/canonical-model/src/stock-cost.ts:28`, the comment in `document-posting-engines.ts:307`, and the record.
+3. **Shards, silent.** 275 holds `owner-clicks-carriage` (630 s) here, `merge-running-time` on 260, two of SERVICE-DUE-1, READ-RIGHT-1's `recorded-approver` (570 s measured, its tag says 240) and two of RETURN-CREDIT-1. Pack again.
+4. **Counts:** tables 325 + 3 + 1 = 329. `CLASSIFIED` is counted anew (1773 and 1741 from 1729 give 1785). The snapshot merges without a conflict and must still be made anew.
+5. **Conflicts, keep both sides:** `surface-composition.ts` (this packet's `reviewed.table` and RETURN-CREDIT-1's change of the same line), `plain-refusals.ts`, the imports of `open-item-capability-executor.ts`; with SERVICE-DUE-1 the lists in `shared.ts`, `change-kinds/index.ts`, `change-member.ts`, `patch.ts`, `targets.ts` and two unit tests. With 260's tip only `ci.yml`.
+6. The rule of who may read a record stands twice, in SQL here and in TypeScript in READ-RIGHT-1. A test on the joined tree that asks both for every type would keep them equal.
 
 ## Not blocking
-- `returnLeavesCost` is also said when the freight left with goods long ago and nothing of it is here (139 refusals in 4,951 books): the reason is then the average, not a cost that "stands on goods". The way out in the sentence is right.
-- After dear goods went back the page can say "2, worth CAD 10.00 ... and CAD 50.00 of cost added later stays on the 2 still in stock": more than the whole worth. Say at most the worth, or add "the rest is worth less without it".
-- The record's `record-claim` names head 172c3c580 and lacks `stock-cost-ways-out.test.ts` and `supplier-return-review.ts` of round 2.
-
-## Join notes for BATCH-260 (read at ac019821d)
-1. **Migration.** A trial merge gives NO conflict and leaves `0257_merged_records` and `0257_stock_cost_additions` side by side, the second BEFORE `0258_merged_stock`. That order is wrong: 0258 creates `stock_book_merge` and replaces `stock_ship_relief` without the added cents (it should stop loudly, because `stock_book_merge` then exists already; do not cure that by hand in 0258). Put it after `0258` and after every other: RETURN-CREDIT-1 holds 0260, PART-FOR-JOB-1 brings one more, so 0261 or 0262. The number stands in 42 lines of this packet's control file, 4 of ORDER-SHIPMENT-BOOKS-1, 1 of SUPPLIER-CREDIT-1, `declare-stock-costs-customize.test.ts`, the kernel note and the record; the comments that name 0256 become 0258.
-2. **Reader 170 merges silently and is too low:** 260 reads 173, RETURN-CREDIT-1 176, SERVICE-DUE-1 179. A server that knows 173 but not this packet would take such a design for one it can read. Give it the highest free number at the join.
-3. **Restated functions:** `0258_merged_stock` in 260 is byte for byte this branch's 0256. 0255 to 0259 of 260, RETURN-CREDIT-1's 0260, PART-FOR-JOB-1's and INVOICE-WORDS-1's migrations, BOOKED-NUMBER-1 and UNIT-EXCHANGE-1 restate none of the seven functions and views this one restates or wraps. After the fix above there is one more: `stock_books_receive_whole`; nobody else touches it.
-4. **`capability-inserts.ts`** merges cleanly and rightly; the two rows keep their third value `'none'`.
-5. **`surface-composition.ts`**, one conflict in the prepared Task: keep 260's `earlyNotice` and `billStops` AND this packet's `reviewed.table` section. Taking 260's line alone drops the split table before the yes. The `itemCostFieldIds` rule for cells merges by itself.
-6. **PART-FOR-JOB-1:** a freight line that names the job and the job's own order line is refused at Issue; one that names only the job is not. Either way the cost lands once: "Add cost to stock" takes it off the job and the take brings it back. Its words should offer that: take the job off, then add the cost to stock. Its lowered holds when goods go back do not touch these functions.
-7. The other conflicts (`ci.yml`, `package.json`, `run-matrix.sh`, the live target test, the manifest, ORDER-SHIPMENT-BOOKS-1's controls, `reachability-producers.ts`) are lists. `db/schema.snapshot.json` merges without a conflict but must be made anew.
-8. The rule for who reads costs stands in SQL and in `item-costs.ts`: keep the test that compares them.
+- The new half sentence "Or take Job 1 off this line and, once the bill is issued, add the cost to stock" is also said for a line that bills the goods themselves on an expense bill. Whoever follows it there puts 32.00 of goods into stock a second time. Begin it with "For freight or another extra cost:".
+- That sentence is also said to a person who has no right to add a cost to stock.
+- With other stock of the same item the job gets only its average part: 8 free ones at 10.00 beside its 2 at 16.00, 12.00 of freight, and the job's take costs 24.80, of which 2.40 is freight. True to the one method; worth a line in the record.
+- Value without quantity for some days is listed in the record with its example, as ruled.
+- The record: "gates green in lane" stands while the last gates run; "47 controls" is 50; the record claim still names 62feba3b5; "COST-HIDDEN-1 is not in this branch" is no longer so.
 
 ## Not verified
-No PostgreSQL run: the red runs, races, timings and the clicked journey are the lane's word. That "Return to supplier" passes in the blocking case is by reading and in my model, not run. The lane's last gates. Two currencies or two units on one item are not in my model.
+- No test, control or migration was run by me on PostgreSQL. The lane's last gates and full CI were not seen.
+- My model knows a move between places only as a dated entry in the item's book; which place holds how many units is not in it.
+- No page was looked at in a browser. How long the page takes with many charge lines was not measured: each reads the release again to ask who may read.
