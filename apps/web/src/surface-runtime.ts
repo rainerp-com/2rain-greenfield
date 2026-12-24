@@ -13022,12 +13022,22 @@ const PRICE_KINDS = ['base', 'own', 'list', 'assign', ...PRICED_KINDS] as const;
 type PriceKind = (typeof PRICE_KINDS)[number];
 const isPricedKind = (kind: PriceKind | undefined): kind is PricedKind =>
   PRICED_KINDS.some((one) => one === kind);
+/** Which action stores it: a price for everybody is published, one for a
+ * customer, a list or one record is that customer's, list's or record's own. */
+const PRICE_ACTIONS = {
+  base: 'publishOperationId',
+  item: 'publishOperationId',
+  group: 'publishOperationId',
+  own: 'overrideOperationId',
+  list: 'overrideOperationId',
+  record: 'overrideOperationId',
+  customerItem: 'overrideOperationId',
+  customerGroup: 'overrideOperationId',
+  listGroup: 'overrideOperationId',
+  assign: 'assignmentOperationId',
+} as const satisfies Record<PriceKind, keyof RatePricePlan>;
 const priceOperation = (plan: RatePricePlan, kind: PriceKind) =>
-  kind === 'base' || kind === 'item' || kind === 'group'
-    ? plan.publishOperationId
-    : kind === 'assign'
-      ? plan.assignmentOperationId
-      : plan.overrideOperationId;
+  plan[PRICE_ACTIONS[kind]];
 
 /**
  * A person who has the price forms is not also offered the bare Publish,
