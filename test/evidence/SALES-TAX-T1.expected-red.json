@@ -213,8 +213,8 @@
       "name": "t1-void-frees",
       "claim": "A voided bill does not hold a name for ever.",
       "file": "db/migrations/0294_tax_settings.sql",
-      "original": "(c.component_id = named_tax OR c.registration_id = named_registration OR c.jurisdiction_id = named_place)\n      AND NOT EXISTS",
-      "replacement": "(c.component_id = named_tax OR c.registration_id = named_registration OR c.jurisdiction_id = named_place)\n      OR NOT EXISTS",
+      "original": "= (a.tenant_id, a.environment_id, a.assessment_id))\n$$;",
+      "replacement": "= (a.tenant_id, a.environment_id, a.record_id))\n$$;",
       "test": {
         "files": ["test/postgres/tax-settings.test.ts"]
       },
@@ -222,7 +222,7 @@
         {
           "file": "test/postgres/tax-settings.test.ts",
           "name": "a mistyped name, number or place is corrected until a live bill carries it",
-          "expected": ""
+          "expected": "a voided bill still blocks a correction"
         }
       ]
     },
