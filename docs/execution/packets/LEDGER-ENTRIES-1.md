@@ -1,7 +1,7 @@
 # LEDGER-ENTRIES-1 — more than one journal entry in one confirmed transaction
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 264; its full CI run is named there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51490789579
 Lane 2026-12-23, `packet/LEDGER-ENTRIES-1` from `packet/BATCH-263`, merged again at 044fefa81 (its code final). Tier: Critical. Migration 0272 (see Decisions), no reader. No permission, change kind or option. One EXECUTE for the runtime login, on `platform.ledger_plan_entries`: it takes locks and gives no right.
 
 ## What it does
