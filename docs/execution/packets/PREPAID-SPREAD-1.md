@@ -38,12 +38,18 @@ Income's engine (0198), not a second one: same tables, run, reversal, digest, ri
 - **Read, not run (income):** an invoice voided later, with a month before the void not recognized, seems to keep Close waiting while the page says nothing is due. Costs do not have this; income is unchanged.
 
 ## Controls
-`test/evidence/PREPAID-SPREAD-1.expected-red.json`: @@CONTROLS@@
-Re-pointed to 0294, because it restates their functions: six `revrec-*` of DEFERRED-REVENUE-1 and `batch-268-price-kind-open-in-sql`: @@REPOINT@@
+`test/evidence/PREPAID-SPREAD-1.expected-red.json`: nine, each red for its declared reason and restored: `prepaid-months-sum`, `-void-under-months`, `-voided-month-due`, `-month-before-its-day`, `-rest-twice`, `-closed-in-words`, `-open-in-sign-in`, `-open-in-sql`, `-older-reader`.
+Re-pointed to 0294, because it restates their functions: six `revrec-*` of DEFERRED-REVENUE-1 and `batch-268-price-kind-open-in-sql`: all seven red and restored.
 Without a control of its own: that another company cannot end this bill (tested; two checks hold it, so removing one alone shows nothing).
 
 ## Gates
-@@GATES@@
+In the sandbox, Node 22.22.2, PostgreSQL 16, the locked packages:
+- New: `prepaid-costs` 10 of 10, `owner-clicks-prepaid-costs` 1 of 1 (a real browser, the deployed sign-in; the design is installed, everything after it is clicked), unit `prepaid-costs` 6 of 6.
+- PostgreSQL around it, no failure: `ledger-recognition` 24, `ledger-close` 23, `open-item-posting` 9, `open-item-payable-posting` 8, `open-item-issue-apply` 37, `posted-freeze` 1, `mirror-undo-locks` 30, `stock-ledger-gates` 7, `migrations` 10, `application-grants` 4, `engine-grants-explicit` 6, `tenant-isolation` 2, `bill-clearing-history` 3, `standing-authority` 15, `staff-open-kinds` 1, `staff-finished-goods-closed` 1 (now also asks for this choice), `owner-clicks-part-purchase` 1.
+- 66 unit, integration and web files that use what changed: 1,097 tests. One was red, the page goldens: compared, they differ only in the address of the stylesheet, and were taken again.
+- Typecheck, production build, eslint, prettier, boundaries, `check:schema`, `check:app-release` (the shipped release is unchanged), `regen-shared --check`, shard check, static check of all controls: green.
+- Architecture (four files): 56 green, 4 red that need Docker or are red on the base in earlier records too.
+**Not verified:** full CI; the rest of the unit suite; `check:language-coverage` past the new shape and `check:reachability` (both need a full run); the choice clicked on the local demo's Customize page; a real company with both a customer invoice over time and a cost in one entry (tested with the invoice's row stored by hand); the size of the test databases.
 
 ## Test it yourself
 1. `node --import tsx --test test/postgres/prepaid-costs.test.ts`: every figure above, one minute.
@@ -51,3 +57,7 @@ Without a control of its own: that another company cannot end this bill (tested;
 3. Enter a bill dated last month: 1,200.00, cost from the first of last month, 12 months. Issue it.
 4. Open the company, "Review Book the months that are due": 100.00. Confirm. Press it again: choose the bill, read 1,100.00, confirm.
 5. Try to void the bill: it is refused and names both entries.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"PREPAID-SPREAD-1","base":"28e63b0b0d555bd7920ac75118ccfedba4f8bd1a","head":"fba275234a0b60fc1853c40cf11d818bed978637","changedPaths":[".github/workflows/ci.yml","apps/web/src/customize-screen.ts","apps/web/src/gateway-error-codes.ts","apps/web/src/ledger-styles.ts","apps/web/src/plain-refusals.ts","apps/web/src/surface-runtime.ts","db/migrations/0294_prepaid_costs.sql","db/schema.snapshot.json","docs/architecture/posting-kernel-guarantees.md","docs/execution/packets/PREPAID-SPREAD-1.md","package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/open-item-schema.ts","packages/canonical-model/src/open-item.ts","packages/canonical-model/src/posted-amounts.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/recognition.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/apply/open-item-posting.ts","packages/customization/src/open-item-posting.ts","packages/customization/src/render.ts","packages/customization/src/targets.ts","packages/postgres-provider/src/ledger-capability-executor.ts","packages/postgres-provider/src/open-item-capability-executor.ts","packages/postgres-provider/src/staff-review-kinds.ts","packages/runtime/src/semantic-operation-gateway.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BATCH-268.expected-red.json","test/evidence/DEFERRED-REVENUE-1.expected-red.json","test/evidence/PREPAID-SPREAD-1.expected-red.json","test/fixtures/company-rule-pins.json","test/fixtures/g2/language-conformance/decisions/PREPAID-SPREAD-1.json","test/fixtures/section-blocks-s1/golden-renders.json","test/helpers/open-item-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/owner-clicks-prepaid-costs.test.ts","test/postgres/prepaid-costs.test.ts","test/postgres/staff-finished-goods-closed.test.ts","test/unit/learn-tour.test.ts","test/unit/line-host.test.ts","test/unit/prepaid-costs.test.ts"],"symbols":[{"path":"packages/canonical-model/src/recognition.ts","name":"costSpreadSentence"},{"path":"packages/canonical-model/src/recognition.ts","name":"declaresCostSpread"},{"path":"packages/runtime/src/semantic-operation-gateway.ts","name":"SpreadEndChoiceNeeded"},{"path":"apps/web/src/surface-runtime.ts","name":"renderSpreadEndChoice"}]}
+```
