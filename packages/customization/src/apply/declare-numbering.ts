@@ -7,6 +7,7 @@ import {
   numberingFields,
   numberingProblem,
   ownNumbering,
+  sameNumbering,
   writerOf,
 } from '../own-numbering.js';
 import {
@@ -86,7 +87,7 @@ export function applyNumbering(
     const writer = writerOf(authored, String(found.fieldId));
     if (writer)
       return refuse(
-        `“${writer}” fills “${String(found.label)}”, so the number cannot stand there. Choose another field, name a new one, or change “${writer}” first.`,
+        `“${writer}” fills “${String(found.label)}” or asks for it, so the number cannot stand there. Choose another field, name a new one, or change “${writer}” first.`,
       );
     field = found;
   } else {
@@ -131,14 +132,19 @@ export function applyNumbering(
         ? 'legalEntity'
         : 'tenant',
     ...(patch.earlier === 'inOrder' && { earlier: 'inOrder' as const }),
+    ...(patch.notCounted !== undefined && { notCounted: patch.notCounted }),
   } as const;
   const named = nameKeys(authored, patch.entity)[0] === field.fieldId;
-  if (
-    JSON.stringify(ownNumbering(field)) === JSON.stringify(numbering) &&
-    (named || !patch.name)
-  )
+  if (sameNumbering(ownNumbering(field), numbering) && (named || !patch.name))
     return refuse(
       `${type} is already numbered by itself from ${firstNumber(numbering)}.`,
+    );
+  const only = imports(authored, patch.entity).find(
+    ({ fields }) => fields.length === 1 && fields[0]!.fieldId === field.fieldId,
+  );
+  if (only)
+    return refuse(
+      `“${only.label}” brings nothing but “${String(field.label)}” in from a file, so it could bring nothing any more. Add another field to it, or take it off first.`,
     );
   field.numbering = numbering;
   hideFromForms(authored, String(field.fieldId));
@@ -146,9 +152,29 @@ export function applyNumbering(
   return null;
 }
 
-/** Nobody types an assigned number, so no form asks for it. */
+/** The pages that bring records of a type in from a file. */
+const imports = (authored: Json, entityId: string) =>
+  list(authored, 'surfaces').flatMap((surface) => {
+    const declared = surface.recordImport as Json | undefined;
+    return declared?.entityId === entityId
+      ? [
+          {
+            label: String(surface.label),
+            declared,
+            fields: declared.fields as Json[],
+          },
+        ]
+      : [];
+  });
+
+/** Nobody types an assigned number, so no form asks for it, and no file. */
 function hideFromForms(authored: Json, fieldId: string): void {
   for (const surface of list(authored, 'surfaces')) {
+    const file = surface.recordImport as Json | undefined;
+    if (file)
+      file.fields = (file.fields as Json[]).filter(
+        (entry) => entry.fieldId !== fieldId,
+      );
     const editor = surface.documentEditor as Json | undefined;
     for (const key of ['headerFields', 'createValues'])
       if (Array.isArray(editor?.[key]))
@@ -168,8 +194,10 @@ function hideFromForms(authored: Json, fieldId: string): void {
   }
 }
 
-/** Once the numbering is off, a person fills the field again. */
+/** Once the numbering is off, a person fills the field again, or a file. */
 function showOnForms(authored: Json, entityId: string, field: Json): void {
+  for (const { declared, fields } of imports(authored, entityId))
+    declared.fields = [...fields, { fieldId: field.fieldId }];
   const form = list(authored, 'surfaces').find(
     (surface) =>
       surface.surfaceId ===
@@ -181,6 +209,14 @@ function showOnForms(authored: Json, entityId: string, field: Json): void {
   if (editor) (editor.headerFields as Json[]).push(entry);
   else if (Array.isArray((form.form as Json | undefined)?.fields))
     ((form.form as Json).fields as Json[]).push(entry);
+}
+
+/** The ID, or the first free one behind it: another field of the type was
+ * numbered before, and records are still found by it. */
+function free(id: string, taken: readonly unknown[]): string {
+  let next = id;
+  for (let at = 2; taken.includes(next); at += 1) next = `${id}_${String(at)}`;
+  return next;
 }
 
 /**
@@ -214,7 +250,10 @@ function callByNumber(authored: Json, entityId: string, field: Json): void {
       authority: 'advisory',
       field: reference(),
       kind: 'resolveMatchKey',
-      matchKeyId: `${namespace}:resolve-key.${localOf(entityId)}_${NUMBER_NAME_KEY}`,
+      matchKeyId: free(
+        `${namespace}:resolve-key.${localOf(entityId)}_${NUMBER_NAME_KEY}`,
+        keys.map((key) => key.matchKeyId),
+      ),
       schemaVersion: version,
     },
     ...keys,
@@ -226,7 +265,10 @@ function callByNumber(authored: Json, entityId: string, field: Json): void {
       kind: 'querySelection',
       orderKey: Math.max(0, ...selections.map((s) => Number(s.orderKey))) + 10,
       schemaVersion: version,
-      selectionId: `${namespace}:selection.${localOf(entityId)}_resolve_${slug(NUMBER_NAME_KEY)}`,
+      selectionId: free(
+        `${namespace}:selection.${localOf(entityId)}_resolve_${slug(NUMBER_NAME_KEY)}`,
+        selections.map((s) => s.selectionId),
+      ),
     });
   const reads = (queryId: unknown) =>
     queries.some(

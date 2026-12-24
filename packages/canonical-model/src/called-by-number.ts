@@ -7,8 +7,8 @@
 type Row = Record<string, unknown>;
 
 /**
- * The end of the name key a number got (`resolve-key.<type>_called_by_number`).
- * No key of the application itself may end so: a built-in type that is found
+ * The end of the name key a number got (`resolve-key.<type>_called_by_number`;
+ * a second field that is numbered later gets `_2` behind it, and so on). No key of the application itself may end so: a built-in type that is found
  * by a number of its own (a customer) goes on being called by its name.
  */
 export const NUMBER_NAME_KEY = 'called_by_number';
@@ -26,7 +26,7 @@ export function calledByNumber(
   const queries = (source as { queries?: unknown } | null | undefined)?.queries;
   if (!Array.isArray(queries) || !/:entity\.custom_/u.test(entityId))
     return undefined;
-  const suffix = `:resolve-key.${entityId.split(':entity.').at(-1)!}_${NUMBER_NAME_KEY}`;
+  const start = `:resolve-key.${entityId.split(':entity.').at(-1)!}_${NUMBER_NAME_KEY}`;
   const target = (value: unknown) =>
     String((value as { targetId?: unknown } | undefined)?.targetId);
   const resolve = (queries as readonly Row[]).find(
@@ -39,11 +39,17 @@ export function calledByNumber(
     (a, b) => Number(a.orderKey) - Number(b.orderKey),
   );
   const first = keys[0];
-  if (!first || !String(first.matchKeyId).endsWith(suffix)) return undefined;
+  const number = (key: Row) => {
+    const [, end] = String(key.matchKeyId).split(start);
+    return end !== undefined && /^(?:_\d+)?$/u.test(end);
+  };
+  if (!first || !number(first)) return undefined;
+  // Not a number the type was called by before this one.
+  const name = keys.find((key) => !number(key));
   const fieldOf = (key: Row) => String(key.fieldId ?? target(key.field));
   return {
     numberFieldId: fieldOf(first),
-    nameFieldId: keys[1] && fieldOf(keys[1]),
+    nameFieldId: name && fieldOf(name),
   };
 }
 

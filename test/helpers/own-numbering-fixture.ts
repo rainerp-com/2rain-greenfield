@@ -5,6 +5,7 @@
  * runtime code knows them.
  */
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { RECORD_IMPORT_COMPONENT } from '../../packages/canonical-model/src/schemas.js';
 import {
   draftOpenedRecord,
   openedRecordTargets,
@@ -188,3 +189,42 @@ export const WAYS_SETUP = [
 ];
 export const makeJob = onlyRaise;
 export const CLOSED = state(`${JOBS}_closed`);
+
+type Surface = Record<string, unknown> & {
+  surfaceId: string;
+  slots: { content: unknown }[];
+};
+/** The page that brings Agreements in from a file (no kind of change writes
+ * one yet), beside their list. */
+export const importsAgreements = (authored: unknown) => {
+  const surfaces = (authored as { surfaces: Surface[] }).surfaces;
+  const list = surfaces.find(
+    (s) => s.surfaceId === `${N}surface.${AGREEMENTS}_list`,
+  )!;
+  const { list: _columns, surfaceRole: _role, ...page } = list;
+  void [_columns, _role];
+  surfaces.push({
+    ...page,
+    archetype: 'task',
+    workspace: { membership: 'contextual' },
+    label: 'Import agreements',
+    surfaceId: `${N}surface.${AGREEMENTS}_import`,
+    slots: ['decision', 'scanInput', 'primaryAction'].map((slot, at) => ({
+      kind: 'surfaceSlot',
+      schemaVersion: 'v6',
+      orderKey: at + 1,
+      slot,
+      slotId: `${N}slot.${AGREEMENTS}_import_${String(at)}`,
+      content: list.slots[0]!.content,
+    })),
+    recordImport: {
+      component: RECORD_IMPORT_COMPONENT,
+      mode: 'create',
+      entityId: entity(AGREEMENTS),
+      operationId: `${N}operation.${AGREEMENTS}_create`,
+      fields: ['agreement_number', 'place'].map((name) => ({
+        fieldId: field(`${AGREEMENTS}_${name}`),
+      })),
+    },
+  });
+};

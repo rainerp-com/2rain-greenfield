@@ -40,7 +40,7 @@
       "name": "no1-customers-called-by-name",
       "claim": "Only a type whose owner asked for it is called by its number; every other one keeps its name on every page. The mutant takes the first name key of any type for one.",
       "file": "packages/canonical-model/src/called-by-number.ts",
-      "original": "  if (!first || !String(first.matchKeyId).endsWith(suffix)) return undefined;",
+      "original": "  if (!first || !number(first)) return undefined;",
       "replacement": "  if (!first) return undefined;",
       "test": {
         "files": ["test/unit/declare-numbering-customize.test.ts"]
@@ -156,6 +156,108 @@
         {
           "file": "test/postgres/own-numbering-ways.test.ts",
           "name": "a record its stage locks is left out and said so; the others get theirs",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "no1-white-space-counts",
+      "claim": "A number with white space around it, as a file brings it, is counted: the next record never gets the same number beside it. The mutant reads only the bare text.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  `^${BLANK}${[...prefix]",
+      "replacement": "  `^${[...prefix]",
+      "test": {
+        "files": ["test/postgres/own-numbering-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-edges.test.ts",
+          "name": "old numbers from a file count with white space and in small letters; other forms are said",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "no1-press-stays-in-its-company",
+      "claim": "A press lists and numbers the records of the company it was made for, also where one series counts over all companies. The mutant takes the series for the company.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "    const company = entity.legalEntity ? asked : null;",
+      "replacement": "    const company = field.scope === 'legalEntity' ? asked : null;",
+      "test": {
+        "files": ["test/postgres/own-numbering-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-edges.test.ts",
+          "name": "a number unique over all companies: the press numbers one company’s records, in the one series",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "no1-number-written-over",
+      "claim": "A number that is there is never written over, whoever asks. The mutant numbers any record it is asked for.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        AND (${quoted(column.physicalName)} IS NULL OR btrim(${quoted(column.physicalName)}) = '')\n        FOR NO KEY UPDATE`",
+      "replacement": "\n        FOR NO KEY UPDATE`",
+      "test": {
+        "files": ["test/postgres/own-numbering-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-guards.test.ts",
+          "name": "a number that is there is never written over, whoever asks",
+          "expected": "a number that was there is written over"
+        }
+      ]
+    },
+    {
+      "name": "no1-right-to-press",
+      "claim": "Only who may edit the records is offered the press, told how many there are, or can make it. The mutant asks nobody.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "    )) === 'eligible';",
+      "replacement": "    )) !== null;",
+      "test": {
+        "files": ["test/postgres/own-numbering-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-ways.test.ts",
+          "name": "who may not edit the records is not offered it, and is refused",
+          "expected": "The input was expected to not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "no1-many-records",
+      "claim": "A type with more records than an index or a search key may be built over is numbered too. The mutant puts the number into the search key.",
+      "file": "packages/compiler/src/storage.ts",
+      "original": ".filter((segment) => !besideKey(segment))",
+      "replacement": ".filter((segment) => !besideKey(segment) || true)",
+      "test": {
+        "files": ["test/postgres/own-numbering-large.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-large.test.ts",
+          "name": "in a new field, called by it",
+          "expected": "rows; a search-key rebuild needs the maintenance window"
+        }
+      ]
+    },
+    {
+      "name": "no1-other-company-told",
+      "claim": "A refused first number does not tell another company’s number. The mutant says it.",
+      "file": "packages/customization/src/own-numbering.ts",
+      "original": "  if (severalCompanies && numbering.scope === 'legalEntity')",
+      "replacement": "  if (severalCompanies && numbering.scope === 'legalEntity' && !highest.length)",
+      "test": {
+        "files": ["test/unit/declare-numbering-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-numbering-customize.test.ts",
+          "name": "a first number that is taken is refused, with the next free one",
           "expected": "The input did not match the regular expression"
         }
       ]

@@ -11207,18 +11207,22 @@ async function nextNumber(
 export const numberText = (field: AssignedField, value: bigint): string =>
   `${field.prefix}-${value.toString().padStart(field.minimumDigits, '0')}`;
 
+/** The white space a typed or imported text can begin or end with. */
+const BLANK = '[[:space:]\\u00a0\\u2007\\u202f\\u200b\\ufeff]*';
+
 /**
  * A number with these letters as somebody may have typed it: in either case,
- * and with the two signs that fold to a letter (the long s, the Kelvin sign).
+ * with the two signs that fold to a letter (the long s, the Kelvin sign), and
+ * with white space around it, which a file brings along and no page shows.
  */
 export const typedNumberPattern = (prefix: string): string =>
-  `^${[...prefix]
+  `^${BLANK}${[...prefix]
     .map((sign) => {
       const lower = sign.toLowerCase();
       const more = sign === 'S' ? '\u017f' : sign === 'K' ? '\u212a' : '';
       return lower === sign ? sign : `[${sign}${lower}${more}]`;
     })
-    .join('')}-([0-9]+)$`;
+    .join('')}-([0-9]+)${BLANK}$`;
 
 /**
  * What the next number of a series is at this moment: one above the highest
@@ -11235,9 +11239,9 @@ export async function nextNumberNow(
   const column = entity.columns.find(
     (candidate) => candidate.canonicalFieldId === field.fieldId,
   )!;
-  // An owner's own series has an index on the typed text, so that is read, by
-  // a pattern that takes what the fold takes; the first-party series read the
-  // stored fold, as they always did.
+  // An owner's own series reads the text people typed, by a pattern that takes
+  // what the fold takes and the white space around it; the first-party series
+  // read the stored fold, as they always did.
   const [text, pattern] = field.scope
     ? [quoted(column.physicalName), typedNumberPattern(field.prefix)]
     : [
@@ -11261,21 +11265,32 @@ export async function nextNumberNow(
     : BigInt(observed) + 1n;
 }
 
+/** What stands in a field before its type is numbered by itself. */
+export interface NumbersThere {
+  /** The highest number of each company (one entry for a shared type). */
+  readonly highest: readonly bigint[];
+  /** Whether there is more than one company, or numbers of a former one. */
+  readonly severalCompanies: boolean;
+  /** Live records whose value is no number with the prefix. */
+  readonly notCounted: number;
+}
+
 /**
- * NUMBER-OWN-1: the highest number with a prefix in a field, per company (one
- * entry for a shared type), archived records too. The field may be one no live
- * release has: without its column there is no number.
+ * NUMBER-OWN-1: the numbers with a prefix that stand in a field, archived
+ * records too. The field may be one no live release has: without its column
+ * there is no number.
  */
-export async function highestNumbers(
+export async function numbersThere(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   entityId: string,
   fieldId: string,
   prefix: string,
-): Promise<readonly bigint[]> {
+): Promise<NumbersThere> {
+  const none = { highest: [], severalCompanies: false, notCounted: 0 };
   const entity = storage.entities.find((one) => one.entityId === entityId);
   const column = entity?.columns.find((c) => c.canonicalFieldId === fieldId);
-  if (!entity || !column) return [];
+  if (!entity || !column) return none;
   const { rows: standing } = await client.query(
     `SELECT 1
        FROM pg_catalog.pg_attribute a
@@ -11285,19 +11300,45 @@ export async function highestNumbers(
         AND a.attname = $2 AND NOT a.attisdropped`,
     [entity.physicalTableName, column.physicalName],
   );
-  if (standing.length === 0) return [];
+  if (standing.length === 0) return none;
+  const mine = `tenant_id = north_star_internal.trusted_tenant_id()
+          AND environment_id = north_star_internal.trusted_environment_id()`;
+  const companies = storage.entities.find((one) => one.legalEntityMaster);
   return withModuleRuntimeRole(client, async () => {
-    const { rows } = await client.query<{ highest: string | null }>(
-      `SELECT max(((regexp_match(${quoted(column.physicalName)}, $1))[1])::numeric)::text AS highest
+    const { rows } = await client.query<{
+      company: string | null;
+      highest: string | null;
+      others: string;
+    }>(
+      `SELECT ${entity.legalEntity ? `${quoted(entity.legalEntity.column)}::text` : 'NULL::text'} AS company,
+              max(n.digits::numeric)::text AS highest,
+              count(*) FILTER (WHERE n.digits IS NULL AND archived_at IS NULL
+                AND btrim(${quoted(column.physicalName)}) <> '')::text AS others
          FROM north_star_module.${quoted(entity.physicalTableName)}
-        WHERE tenant_id = north_star_internal.trusted_tenant_id()
-          AND environment_id = north_star_internal.trusted_environment_id()
+        CROSS JOIN LATERAL (SELECT (regexp_match(${quoted(column.physicalName)}, $1))[1] AS digits) n
+        WHERE ${mine}
         ${entity.legalEntity ? `GROUP BY ${quoted(entity.legalEntity.column)}` : ''}`,
       [typedNumberPattern(prefix)],
     );
-    return rows.flatMap(({ highest }) =>
-      highest === null ? [] : [BigInt(highest)],
-    );
+    const { rows: live } =
+      entity.legalEntity && companies
+        ? await client.query<{ company: string }>(
+            `SELECT ${quoted(companies.recordIdentity.column)}::text AS company
+               FROM north_star_module.${quoted(companies.physicalTableName)}
+              WHERE ${mine} AND archived_at IS NULL LIMIT 2`,
+          )
+        : { rows: [] };
+    const known = new Set([
+      ...live.map(({ company }) => company),
+      ...rows.flatMap((row) => (row.highest === null ? [] : [row.company])),
+    ]);
+    return {
+      highest: rows.flatMap(({ highest }) =>
+        highest === null ? [] : [BigInt(highest)],
+      ),
+      severalCompanies: known.size > 1,
+      notCounted: rows.reduce((sum, { others }) => sum + Number(others), 0),
+    };
   });
 }
 

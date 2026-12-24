@@ -22,6 +22,7 @@ import {
   nameKeys,
   numberingChangeSentences,
   startProblem,
+  withNotCounted,
 } from '../../packages/customization/src/own-numbering.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { numberingKind } from '../../packages/customization/src/change-kinds/index.js';
@@ -282,7 +283,7 @@ test('lines and a field that a button fills are not numbered', () => {
       ...button,
       { ...member, label: undefined, name: undefined, numberField: OLD },
     ]),
-    /“Make example” fills “Old number”, so the number cannot stand there/u,
+    /“Make example” fills “Old number” or asks for it, so the number cannot stand there/u,
   );
 });
 
@@ -294,7 +295,7 @@ test('the approver reads which numbers come, what old records get, and what taki
   assert.match(added, /two companies may have the same one/u);
   assert.match(
     added,
-    /keep none until somebody who may edit them presses “Give numbers” on their list/u,
+    /keep none until somebody who may edit them presses “Give numbers” on their list, for one company at a time\./u,
   );
   assert.match(added, /an older record can get a higher number than a newer/u);
   assert.match(added, /Bring in old Example records with their numbers/u);
@@ -347,6 +348,118 @@ test('a first number that is taken is refused, with the next free one', () => {
   assert.match(
     startProblem('No', numbering, [12345678901234567890n])!,
     /no number can follow it\. Choose other letters than J/u,
+  );
+  // Whoever drafts it may know one company and not the other.
+  const several = startProblem('No', numbering, [3n, 150n], true)!;
+  assert.match(
+    several,
+    /A number from J-0101 on is already in “No” in one of your companies.*Choose a higher first number or other letters than J\./u,
+  );
+  assert.doesNotMatch(several, /15[01]/u, 'it tells another company’s number');
+  assert.match(
+    startProblem('No', { ...numbering, scope: 'tenant' }, [150n], true)!,
+    /J-0150 is already/u,
+  );
+});
+
+test('the approver reads what does not count and what only the digits change', () => {
+  const typed = {
+    kind: 'declareNumbering',
+    entity: EXAMPLE,
+    numberField: OLD,
+    prefix: 'J',
+    start: '0101',
+  };
+  // Written by the service, at the member it belongs to; never by its author.
+  const sent = { ...typed, notCounted: 99 };
+  assert.deepEqual(withNotCounted(sent, new Map()), typed);
+  const set = { kind: 'changeSet', patches: [recordType, sent] };
+  assert.deepEqual(withNotCounted(set, new Map([[EXAMPLE, 12]])).patches, [
+    recordType,
+    { ...typed, notCounted: 12 },
+  ]);
+  assert.equal(
+    withNotCounted(recordType, new Map([[EXAMPLE, 12]])),
+    recordType,
+  );
+  const words = (before: unknown[], after: unknown[]) =>
+    numberingChangeSentences(authoredOf(before), authoredOf(after)).join('\n');
+  assert.match(
+    words([recordType], [recordType, { ...typed, notCounted: 12 }]),
+    /12 records have something else in “Old number” than J-, then digits \(for example J0101 or J 0101\)\. They stay as they are and do not count/u,
+  );
+  assert.doesNotMatch(words([recordType], [recordType, typed]), /not count/u);
+  assert.match(
+    words([recordType, typed], [recordType, typed, { ...typed, start: '101' }]),
+    /written with at least 3 digits from now on, for example J-101 and not J-0101\. The numbers already given stay/u,
+  );
+  // Numbered alike with another count is not a change.
+  assert.match(
+    sentence([recordType, typed, { ...typed, notCounted: 3 }]),
+    /already numbered by itself from J-0101/u,
+  );
+});
+
+test('another field is numbered later, and the type is called by that one', () => {
+  const off = { kind: 'declareNumbering', entity: EXAMPLE, remove: 'yes' };
+  const again = {
+    ...member,
+    label: 'New number',
+    prefix: 'N',
+  };
+  const authored = authoredOf([recordType, member, off, again]);
+  const next = 'northstar.app:field.custom_example_new_number';
+  assert.deepEqual(nameKeys(authored, EXAMPLE), [
+    next,
+    FIELD,
+    'northstar.app:field.custom_example_name',
+  ]);
+  assert.deepEqual(calledByNumber(authored, EXAMPLE), {
+    numberFieldId: next,
+    nameFieldId: 'northstar.app:field.custom_example_name',
+  });
+  // The whole design is read as a release reads it.
+  normalizeApplicationPackage(authored);
+  assert.match(
+    numberingChangeSentences(
+      authoredOf([recordType, member, off]),
+      authored,
+    ).join('\n'),
+    /called by their number from now on.*“Name” stays on the page/u,
+  );
+});
+
+test('a field a move asks for is not numbered', () => {
+  const lifecycle = {
+    kind: 'declareLifecycle',
+    entity: EXAMPLE,
+    initial: 'New',
+    states: [{ label: 'New' }, { label: 'Accepted', role: 'success' }],
+    transitions: [{ label: 'Accept', from: 'New', to: 'Accepted' }],
+  };
+  const approval = {
+    kind: 'requireApproval',
+    entity: EXAMPLE,
+    action: 'Accept',
+    argumentFields: [OLD],
+  };
+  const typed = {
+    kind: 'declareNumbering',
+    entity: EXAMPLE,
+    numberField: OLD,
+    prefix: 'J',
+    start: '1',
+  };
+  assert.match(
+    sentence([recordType, lifecycle, approval, typed]),
+    /“Accept” fills “Old number” or asks for it, so the number cannot stand there/u,
+  );
+  // The other way round the move is refused.
+  const after = apply([recordType, lifecycle, typed, approval]);
+  assert.equal(after.status, 'refused');
+  assert.match(
+    (after as { message: string }).message,
+    /“Old number” is numbered by itself, so “Accept” cannot ask for it\./u,
   );
 });
 

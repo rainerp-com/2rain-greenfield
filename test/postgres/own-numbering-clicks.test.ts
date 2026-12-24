@@ -1,4 +1,4 @@
-// postgres-suite: postgres-357 (estimate 230 s)
+// postgres-suite: postgres-359 (estimate 230 s)
 /**
  * NUMBER-OWN-1 clicked in a real browser: the owner opens Customize, says that
  * Jobs number themselves, is told that a first number is taken, reads what the
@@ -172,9 +172,11 @@ test('jobs number themselves, by clicking', { timeout: 900_000 }, async (t) => {
           // Found by either name.
           for (const words of ['J-0101', 'Gate']) {
             await page.goto(
-              `${app.baseUrl}/?surface=${N}surface.${JOBS}_list&search=${words}`,
+              `${app.baseUrl}/?surface=${N}surface.${JOBS}_list&q=${words}`,
             );
-            assert.match(await said(), /J-0101.*Gate/u, words);
+            const found = await said();
+            assert.match(found, /J-0101.*Gate/u, words);
+            assert.doesNotMatch(found, /Fence/u, 'the search finds all');
           }
         });
       } finally {

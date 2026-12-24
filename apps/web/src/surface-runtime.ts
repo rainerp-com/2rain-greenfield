@@ -2603,7 +2603,8 @@ async function renderSurfaceRuntimeWithDataInContext(
           )
           // The list itself still shows.
           .catch(() => null);
-        if (unnumbered?.mayGive) data = { ...data, unnumbered };
+        if (unnumbered && unnumbered !== 'notAllowed')
+          data = { ...data, unnumbered };
       }
       if (
         gateways.bookedStock &&
@@ -15456,8 +15457,7 @@ export async function renderGiveNumbers(
       null,
       title,
     ),
-    statusCode:
-      done === 'notAllowed' || (!done && offer && !offer.mayGive) ? 403 : 200,
+    statusCode: offer === 'notAllowed' || done === 'notAllowed' ? 403 : 200,
   });
 }
 

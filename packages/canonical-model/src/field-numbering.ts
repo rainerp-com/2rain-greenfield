@@ -84,7 +84,7 @@ export function validateFieldNumbering(
     const own = numbering.scope !== undefined && !numbering.assignOn;
     if (typeof field.businessKey === 'object' && !own)
       fail(id, 'a document number cannot declare a scoped unique key');
-    if (numbering.earlier && !own)
+    if ((numbering.earlier || numbering.notCounted) && !own)
       fail(id, 'only an owner’s own number says what earlier records get');
     if (own) {
       const owned = model.entities.some(

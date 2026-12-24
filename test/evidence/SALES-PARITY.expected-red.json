@@ -182,7 +182,7 @@
         {
           "file": "test/postgres/document-numbering.test.ts",
           "name": "document numbers are assigned by the server: sequential, concurrent-safe, retry-stable, never typed, never reused",
-          "expected": "module uniqueness contract rejected the value"
+          "expected": "already has this value on another record"
         }
       ]
     },

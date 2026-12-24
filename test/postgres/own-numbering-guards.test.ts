@@ -13,6 +13,11 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { runNumbering } from '../../packages/postgres-provider/src/active-numbering.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import {
@@ -189,6 +194,63 @@ test(
               });
               assert.equal(done.outcome, 'succeeded');
               assert.equal((await job(of)).number, 'J-0103');
+            },
+          );
+
+          await t.test(
+            'a number that is there is never written over, whoever asks',
+            async () => {
+              const of = await company('G-6');
+              const { recordId, number } = await job(of);
+              const answer = await app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) => {
+                  const assigned = parsePinnedOperationCatalog(
+                    view.projections.operation.payload,
+                  ).find(
+                    ({ operationId }) =>
+                      operationId === `${N}operation.${JOBS}_create`,
+                  )!.inputContract!.assignedFields![0]!;
+                  const operationId = `${N}operation.${JOBS}_update`;
+                  const input = { recordId, expectedRevision: 1, patch: {} };
+                  // What the press does, for a record that needs none.
+                  return runNumbering(
+                    {
+                      entityId: `${N}entity.${JOBS}`,
+                      recordId,
+                      field: assigned,
+                    },
+                    () =>
+                      app.runtime.operationGateway.invoke(
+                        view,
+                        {
+                          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                          operationId,
+                          input,
+                          idempotencyKey: randomUUID(),
+                          confirmationGrant: null,
+                        },
+                        app.runtime.operationMediation.issueInvocation(
+                          view,
+                          'UI',
+                          of,
+                        ),
+                      ),
+                  ).then(
+                    (done) => `saved ${String(done.readBack?.values[NUMBER])}`,
+                    (error: unknown) => (error as { code?: string }).code,
+                  );
+                },
+              );
+              assert.doesNotMatch(
+                String(answer),
+                /saved/u,
+                'a number that was there is written over',
+              );
+              assert.equal(
+                (await world.read(JOBS, recordId)).values[NUMBER],
+                number,
+              );
             },
           );
 

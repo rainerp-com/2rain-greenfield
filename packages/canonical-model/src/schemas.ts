@@ -3314,11 +3314,16 @@ export const FieldNumberingSchema = z.strictObject({
    */
   scope: z.enum(['tenant', 'legalEntity']).optional(),
   /**
-   * NUMBER-OWN-1: records without a number get one, in the order they were
-   * made, before the next created record gets its own. Absent, they stay
-   * without. Only a create-time number that names its scope declares it.
+   * NUMBER-OWN-1: records without a number may get one by a press on their
+   * list, in the order they were made. Absent, they stay without. Only a
+   * create-time number that names its scope declares it.
    */
   earlier: z.literal('inOrder').optional(),
+  /**
+   * NUMBER-OWN-1: how many values stood in the field in another form when the
+   * change was drafted, for whoever approves it. Nothing else reads it.
+   */
+  notCounted: z.int().min(1).optional(),
 });
 export type FieldNumbering = z.infer<typeof FieldNumberingSchema>;
 /**

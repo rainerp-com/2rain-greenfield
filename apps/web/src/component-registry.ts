@@ -5611,7 +5611,7 @@ function unnumberedNote(context: SurfaceComponentContext): string {
 /** NUMBER-OWN-1: how many and which numbers, the press, and what it did. */
 export function giveNumbersBody(
   ask: GiveNumbersAsk,
-  offer: NumberingOfferNow | null,
+  offer: NumberingOfferNow | 'notAllowed' | null,
   done: NumberingDone | 'notAllowed' | null,
   listHref: string | null,
   requestKey: string,
@@ -5624,7 +5624,7 @@ export function giveNumbersBody(
     title,
     html: `<header><h1>${title}</h1></header>${html}${back}`,
   });
-  if (done === 'notAllowed' || (!done && offer && !offer.mayGive))
+  if (done === 'notAllowed' || offer === 'notAllowed')
     return page(
       '<p role="alert" data-numbers-refused="notAllowed">You may not edit these records, so you cannot give them numbers.</p>',
     );

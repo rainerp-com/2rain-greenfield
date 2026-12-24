@@ -1,3 +1,4 @@
+import { calledByNumber } from '../../canonical-model/src/called-by-number.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 
 /**
@@ -7,6 +8,34 @@ import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
  * called by.
  */
 type Row = Record<string, unknown>;
+
+/**
+ * A change with what stands in the numbered fields written into it, by record
+ * type; a count that came with the change is taken off. The same object when
+ * there is nothing to write.
+ */
+export function withNotCounted<P extends { readonly kind: string }>(
+  change: P,
+  counts: ReadonlyMap<string, number>,
+): P {
+  if (change.kind === 'changeSet') {
+    const { patches } = change as unknown as { patches: readonly P[] };
+    const next = patches.map((member) => withNotCounted(member, counts));
+    return next.every((member, at) => member === patches[at])
+      ? change
+      : { ...change, patches: next };
+  }
+  if (change.kind !== 'declareNumbering') return change;
+  const { notCounted, ...member } = change as unknown as {
+    readonly entity: string;
+    readonly remove?: string;
+    readonly notCounted?: number;
+  };
+  const count = member.remove ? undefined : counts.get(member.entity);
+  return count === notCounted
+    ? change
+    : ({ ...member, ...(count && { notCounted: count }) } as unknown as P);
+}
 export interface NumberingChoice {
   readonly value: string;
   readonly label: string;
@@ -28,6 +57,8 @@ export interface OwnNumbering {
   readonly start: number;
   readonly scope: 'tenant' | 'legalEntity';
   readonly earlier?: 'inOrder';
+  /** Values in another form when the change was drafted. */
+  readonly notCounted?: number;
 }
 
 const rows = (def: Row, key: string) =>
@@ -45,6 +76,11 @@ export function ownNumbering(field: Row): OwnNumbering | undefined {
     ? numbering
     : undefined;
 }
+
+/** Whether two declarations number alike; what was counted is not compared. */
+export const sameNumbering = (a?: OwnNumbering, b?: OwnNumbering): boolean =>
+  JSON.stringify({ ...a, notCounted: undefined }) ===
+  JSON.stringify({ ...b, notCounted: undefined });
 
 export const firstNumber = (n: OwnNumbering, at = 0): string =>
   `${n.prefix}-${String(n.start + at).padStart(n.minimumDigits, '0')}`;
@@ -122,7 +158,7 @@ export function numberingFields(def: Row, entityId: string): readonly Row[] {
   );
 }
 
-/** A button or a move that fills the field already, by its name. */
+/** A button or a move that fills the field, or asks for it, by its name. */
 export function writerOf(def: Row, fieldId: string): string | null {
   const writes = (value: unknown): boolean =>
     Array.isArray(value)
@@ -144,6 +180,14 @@ export function writerOf(def: Row, fieldId: string): string | null {
     for (const popup of (surface.popupActions ?? []) as readonly Row[])
       if (popup.status !== 'retired' && writes(popup.inputs))
         return String((popup.label as Row | undefined)?.text ?? popup.actionId);
+  for (const machine of rows(def, 'stateMachines'))
+    for (const move of rows(machine, 'transitions'))
+      if (
+        [move, (move.approval ?? {}) as Row].some((asks) =>
+          rows(asks, 'argumentFields').some((f) => ref(f) === fieldId),
+        )
+      )
+        return String(move.label);
   return null;
 }
 
@@ -202,20 +246,31 @@ export function changedNumberings(
   });
 }
 
-/** Why a first number is not the next one, in words; null when it is. */
+/**
+ * Why a first number is not the next one, in words; null when it is. Where
+ * several companies count apart it says only that a number is taken, not which
+ * one: whoever drafts this may know one company and not the other.
+ */
 export function startProblem(
   label: string,
   numbering: OwnNumbering,
   highest: readonly bigint[],
+  severalCompanies = false,
 ): string | null {
   const top = highest.reduce((a, b) => (b > a ? b : a), 0n);
   if (top < BigInt(numbering.start)) return null;
   const show = (n: bigint) =>
     `${numbering.prefix}-${n.toString().padStart(numbering.minimumDigits, '0')}`;
+  if (severalCompanies && numbering.scope === 'legalEntity')
+    return `A number from ${show(BigInt(numbering.start))} on is already in “${label}” in one of your companies (archived records count too), so the numbers cannot start there. Choose a higher first number or other letters than ${numbering.prefix}.`;
   return top + 1n > 999_999_999n
     ? `${show(top)} is already in “${label}”, and no number can follow it. Choose other letters than ${numbering.prefix}, or correct that number first.`
     : `${show(top)} is already in “${label}” (archived records count too), so the numbers cannot start at ${show(BigInt(numbering.start))}. Start at ${show(top + 1n).slice(numbering.prefix.length + 1)} or higher, choose other letters, or correct that number first if it is a mistake.`;
 }
+
+const companyOwned = (def: Row, entityId: string) =>
+  rows(def, 'entities').find((e) => e.entityId === entityId)
+    ?.companyOwnership === 'entityOwned';
 
 /** What a change does to the numbers, for whoever approves it. */
 export function numberingChangeSentences(from: Row, to: Row): string[] {
@@ -239,7 +294,7 @@ export function numberingChangeSentences(from: Row, to: Row): string[] {
       out.push(
         `${type} is no longer numbered by itself. Every number already given stays in “${label}”, which a person can type in again. If a number is typed over by hand and numbering is added again later, a number that no record carries any more can be given a second time.`,
       );
-    if (!now || JSON.stringify(was) === JSON.stringify(now)) continue;
+    if (!now || sameNumbering(was, now)) continue;
     if (fresh.has(id))
       out.push(
         `${type} is numbered by itself in “${label}”: the next record gets ${firstNumber(now)}, then ${firstNumber(now, 1)}. A record gets its number once, when it is first saved. Nobody can type or change it, not by hand, by a file or by the assistant, and no two records get the same one. ${
@@ -247,6 +302,14 @@ export function numberingChangeSentences(from: Row, to: Row): string[] {
             ? `Each company has its own numbers from ${firstNumber(now)}, so two companies may have the same one.`
             : 'All companies share one series.'
         } Should somebody type a higher ${now.prefix}- number before this goes live, the numbers go on after it.`,
+      );
+    if (was && !fresh.has(id) && was.minimumDigits !== now.minimumDigits)
+      out.push(
+        `Numbers in “${label}” are written with at least ${String(now.minimumDigits)} ${now.minimumDigits === 1 ? 'digit' : 'digits'} from now on, for example ${firstNumber(now)} and not ${firstNumber(was)}. The numbers already given stay as they are, and the next one still follows the highest.`,
+      );
+    if (now.notCounted && fresh.has(id))
+      out.push(
+        `${now.notCounted === 1 ? '1 record has' : `${String(now.notCounted)} records have`} something else in “${label}” than ${now.prefix}-, then digits (for example ${now.prefix}${firstNumber(now).split('-')[1]!} or ${now.prefix} ${firstNumber(now).split('-')[1]!}). ${now.notCounted === 1 ? 'It stays as it is and does' : 'They stay as they are and do'} not count: the first number does not follow ${now.notCounted === 1 ? 'it' : 'them'}.`,
       );
     if (!existed.has(entityId)) continue;
     if (old && fresh.has(id) && !was)
@@ -256,7 +319,7 @@ export function numberingChangeSentences(from: Row, to: Row): string[] {
     if (was && was.earlier === now.earlier) continue;
     out.push(
       now.earlier
-        ? `${type} records that are there already and have no number keep none until somebody who may edit them presses “Give numbers” on their list. It shows how many they are and which numbers they get, then gives them, the oldest record first. They go on after the highest number there is then, so an older record can get a higher number than a newer one. Archived records get none.`
+        ? `${type} records that are there already and have no number keep none until somebody who may edit them presses “Give numbers” on their list${now.scope === 'tenant' && !companyOwned(to, entityId) ? '' : ', for one company at a time'}. It shows how many they are and which numbers they get, then gives them, the oldest record first. They go on after the highest number there is then, so an older record can get a higher number than a newer one. Archived records get none.`
         : `${type} records that are there already and have no number stay without one.`,
       ...(was
         ? []
@@ -268,7 +331,8 @@ export function numberingChangeSentences(from: Row, to: Row): string[] {
   for (const entity of rows(to, 'entities')) {
     const entityId = String(entity.entityId);
     if (!own(entityId)) continue;
-    const [name, second] = nameKeys(to, entityId);
+    const [name] = nameKeys(to, entityId);
+    const second = calledByNumber(to, entityId)?.nameFieldId;
     const [earlier] = nameKeys(from, entityId);
     const field = rows(to, 'fields').find((f) => f.fieldId === name);
     if (!field || !ownNumbering(field) || !second || name === earlier) continue;

@@ -1,21 +1,30 @@
 /**
- * NUMBER-OWN-1 (D6): what the next number costs while its lock is held. In a
- * throwaway database, in no suite; two minutes:
+ * NUMBER-OWN-1 (D6, B1): numbering goes live on a type that has many records,
+ * and what the next number costs while its lock is held. In a throwaway
+ * database, in no suite; about four minutes:
  *
  *   ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx test/performance/own-number-next.ts
  *
- * One company has 50,000 numbered records, another one 200,000. It prints the
- * plan of the query that finds the highest number, how many rows of the other
- * company it read, and the time of a create and of what the list asks.
+ * One company has 50,000 records with a typed number, another one 200,000,
+ * before anybody asks for numbers. Then the change is drafted, approved and
+ * goes live; in a new field with KIND=new. It prints how long each step took,
+ * the plan of the query that finds the highest number, and the time of a
+ * create, of what the list asks, and of twenty people at once.
  */
 import console from 'node:console';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import process from 'node:process';
 
-import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
+import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import { typedNumberPattern } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
+import { manyRows, tableOf } from '../helpers/many-rows.js';
 import {
   JOBS,
   NUMBERED,
@@ -25,31 +34,49 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { field, N } from '../helpers/proof-names.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 
 const MINE = Number(process.env.MINE ?? 50_000);
 const THEIRS = Number(process.env.THEIRS ?? 200_000);
-const N = 'northstar.app:';
 const middle = (values: number[]) =>
   values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]!;
+
+const timed = async <T>(what: string, run: () => Promise<T>): Promise<T> => {
+  const start = performance.now();
+  const result = await run();
+  console.log(`${what}: ${(performance.now() - start).toFixed(0)} ms`);
+  return result;
+};
+const repeated = async (
+  what: string,
+  rounds: number,
+  run: () => Promise<unknown>,
+) => {
+  const times: number[] = [];
+  for (let round = 0; round < rounds; round += 1) {
+    const start = performance.now();
+    await run();
+    times.push(performance.now() - start);
+  }
+  console.log(`${what}, the middle one: ${middle(times).toFixed(0)} ms`);
+};
 
 withEphemeralPostgres(
   'own-number-next',
   async ({ connection: c, pool }) => {
-    const app = await startComposedApplication({
+    const options = {
       compiledApplication: installableRelease(
-        composeSteps([...NUMBER_SETUP, NUMBERED.jobs]).changes.map(
-          ({ patch }) => patch,
-        ),
+        composeSteps(NUMBER_SETUP).changes.map(({ patch }) => patch),
       ),
       databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
-      port: 0,
       tenantSlug: 'own-number-next',
-    });
+    };
+    const app = await startComposedApplication({ ...options, port: 0 });
+    const { service, close } = await openCustomizeService(options);
     try {
       const world = worldOver(app.runtime, String(c.database));
       const other = randomUUID();
-      const field = (local: string) => `${N}field.${local}`;
       await world.invoke('legal_entity_create', {
         recordId: other,
         values: {
@@ -60,85 +87,52 @@ withEphemeralPostgres(
             `${N}option.legal_entity_status_active`,
         },
       });
-      const { recordId } = await world.create(JOBS, { title: 'First' });
-      const { rows: tables } = await pool.query<{ name: string }>(
-        `SELECT DISTINCT table_name AS name FROM information_schema.columns
-          WHERE table_schema = 'north_star_module' AND column_name = 'legal_entity_id'`,
+      const { recordId } = await world.create(JOBS, {
+        title: 'First',
+        old_number: 'J-100',
+      });
+      const jobs = await tableOf(pool, recordId);
+      const number = jobs.columns.find((name) => jobs.row[name] === 'J-100')!;
+      await manyRows(pool, jobs, MINE - 1, { [number]: `'J-' || (100 + n)` });
+      await manyRows(pool, jobs, THEIRS, {
+        legal_entity_id: `'${other}'::uuid`,
+        [number]: `'J-' || (100 + n)`,
+      });
+      await repeated('a create before, without a number', 15, () =>
+        world.create(JOBS, { title: 'Before' }),
       );
-      let table = '';
-      for (const { name } of tables)
-        if (
-          !table &&
-          (
-            await pool.query(
-              `SELECT 1 FROM north_star_module."${name}" WHERE record_id = $1`,
-              [recordId],
-            )
-          ).rowCount
-        )
-          table = name;
-      const { rows: columns } = await pool.query<{
-        name: string;
-        generated: string;
-      }>(
-        `SELECT column_name AS name, is_generated AS generated
-           FROM information_schema.columns
-          WHERE table_schema = 'north_star_module' AND table_name = $1
-          ORDER BY ordinal_position`,
-        [table],
+      const member =
+        process.env.KIND === 'new'
+          ? NUMBERED.jobs.draft()
+          : {
+              kind: 'declareNumbering',
+              entity: `${N}entity.${JOBS}`,
+              numberField: field(`${JOBS}_old_number`),
+              prefix: 'J',
+              start: '300000',
+              earlier: 'inOrder',
+            };
+      const change = await timed('drafted', () =>
+        service.draft(member as unknown as CustomizationPatch, 'visualBuilder'),
       );
-      const [row] = (
-        await pool.query<Record<string, unknown>>(
-          `SELECT * FROM north_star_module."${table}" WHERE record_id = $1`,
-          [recordId],
-        )
-      ).rows;
-      const number = columns.find(
-        ({ name, generated }) =>
-          generated === 'NEVER' && row![name] === 'J-0101',
-      )!.name;
-      const stored = columns.filter(({ generated }) => generated === 'NEVER');
-      for (const [company, count] of [
-        [COMPANY, MINE - 1],
-        [other, THEIRS],
-      ] as const)
-        await pool.query(
-          `INSERT INTO north_star_module."${table}" (${stored.map(({ name }) => `"${name}"`).join(', ')})
-           SELECT ${stored
-             .map(({ name }) =>
-               name === 'record_id'
-                 ? 'gen_random_uuid()'
-                 : name === 'legal_entity_id'
-                   ? '$1::uuid'
-                   : name === number
-                     ? `'J-' || lpad((101 + n)::text, greatest(4, length((101 + n)::text)), '0')`
-                     : `one."${name}"`,
-             )
-             .join(', ')}
-             FROM north_star_module."${table}" one, generate_series(1, $2::int) n
-            WHERE one.record_id = $3`,
-          [company, count, recordId],
-        );
-      await pool.query(`VACUUM ANALYZE north_star_module."${table}"`);
+      if (change.status !== 'drafted') throw new Error(JSON.stringify(change));
+      await timed('approved', () => service.approve(change.patchId));
+      await timed('live', () => service.activate(change.patchId));
+      const pattern = typedNumberPattern('J').replaceAll("'", "''");
       const { rows: plan } = await pool.query<{ 'QUERY PLAN': string }>(
         `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)
-         SELECT max(((regexp_match("${number}", '^[Jj]-([0-9]+)$'))[1])::numeric)::text
-           FROM north_star_module."${table}"
-          WHERE tenant_id = '${String(row!.tenant_id)}' AND environment_id = '${String(row!.environment_id)}'
+         SELECT max(((regexp_match("${number}", '${pattern}'))[1])::numeric)::text
+           FROM north_star_module."${jobs.name}"
+          WHERE tenant_id = '${String(jobs.row.tenant_id)}'
+            AND environment_id = '${String(jobs.row.environment_id)}'
             AND legal_entity_id = '${COMPANY}'`,
       );
       console.log(plan.map((line) => line['QUERY PLAN']).join('\n'));
-      const times: number[] = [];
-      for (let round = 0; round < 15; round += 1) {
-        const start = performance.now();
-        await world.create(JOBS, { title: `Round ${String(round)}` });
-        times.push(performance.now() - start);
-      }
-      console.log(`a create: ${middle(times).toFixed(0)} ms`);
-      const offers: number[] = [];
-      for (let round = 0; round < 5; round += 1) {
-        const start = performance.now();
-        await app.runtime.entry.run(
+      await repeated('a create', 15, () =>
+        world.create(JOBS, { title: 'After' }),
+      );
+      await repeated('asked by the list', 5, () =>
+        app.runtime.entry.run(
           { headers: { cookie: 'northstar-demo-actor=manager' } },
           (view) =>
             app.runtime.recordNumbers.offer(
@@ -146,22 +140,17 @@ withEphemeralPostgres(
               `${N}entity.${JOBS}`,
               COMPANY,
             ),
-        );
-        offers.push(performance.now() - start);
-      }
-      console.log(
-        `asked by the list, none without a number: ${middle(offers).toFixed(0)} ms`,
-      );
-      const many = performance.now();
-      await Promise.all(
-        Array.from({ length: 20 }, (_, at) =>
-          world.create(JOBS, { title: `Together ${String(at)}` }),
         ),
       );
-      console.log(
-        `20 people at once: ${(performance.now() - many).toFixed(0)} ms`,
+      await timed('20 people at once, all of them', () =>
+        Promise.all(
+          Array.from({ length: 20 }, () =>
+            world.create(JOBS, { title: 'Together' }),
+          ),
+        ),
       );
     } finally {
+      await close();
       await app.close();
     }
   },

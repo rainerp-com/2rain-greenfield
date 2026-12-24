@@ -232,6 +232,8 @@
     "authoredLanguage:$.fields[].numbering.earlier",
     "authoredLanguage:$.fields[].numbering.earlier.$presence",
     "authoredLanguage:$.fields[].numbering.kind",
+    "authoredLanguage:$.fields[].numbering.notCounted",
+    "authoredLanguage:$.fields[].numbering.notCounted.$presence",
     "authoredLanguage:$.fields[].numbering.scope",
     "authoredLanguage:$.fields[].numbering.scope.$presence",
     "authoredLanguage:$.fields[].presence",

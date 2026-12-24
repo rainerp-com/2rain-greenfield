@@ -3944,19 +3944,21 @@ function operationInputContract(
   );
   // A number assigned at issue (OPEN-ITEM-1) is the core's, never a create's.
   const assignedFields = allFields.flatMap((field) => {
-    const numbering = numberingOf(field);
-    return numbering && !numbering.assignOn
-      ? [
-          {
-            classification:
-              field.classification === 'public'
-                ? ('PUBLIC' as const)
-                : ('INTERNAL' as const),
-            fieldId: field.fieldId,
-            ...numbering,
-          },
-        ]
-      : [];
+    const declared = numberingOf(field);
+    if (!declared || declared.assignOn) return [];
+    // NUMBER-OWN-1: a count for the approver, nothing the server works by.
+    const { notCounted: _notCounted, ...numbering } = declared;
+    void _notCounted;
+    return [
+      {
+        classification:
+          field.classification === 'public'
+            ? ('PUBLIC' as const)
+            : ('INTERNAL' as const),
+        fieldId: field.fieldId,
+        ...numbering,
+      },
+    ];
   });
   const writesFields =
     effectKind === 'createRecordEffect' ||

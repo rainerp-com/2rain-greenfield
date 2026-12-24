@@ -7,8 +7,8 @@ import { draftId, draftName } from './draft-ids.js';
 export type { NumberingOffer } from '../own-numbering.js';
 
 /**
- * NUMBER-OWN-1. The persisted member (and the drafter input: the model emits
- * it as is). The first number is written as it is shown: its zeros say how
+ * NUMBER-OWN-1. The persisted member; the drafter input is all of it but the
+ * count. The first number is written as it is shown: its zeros say how
  * many digits a number has.
  */
 export const NumberingPatch = z.strictObject({
@@ -31,7 +31,11 @@ export const NumberingPatch = z.strictObject({
   /** The number becomes what a record is called by. */
   name: z.literal('yes').optional(),
   remove: z.literal('yes').optional(),
+  /** Written when the change is drafted, never by its author: how many values
+   * stand in the field in another form, for whoever approves it. */
+  notCounted: z.int().min(1).optional(),
 });
+const NumberingDraft = NumberingPatch.omit({ notCounted: true });
 
 /** CHANGE-KIND-SCAFFOLD-1 descriptor: one schema for the form and the drafter. */
 export const numberingKind = defineChangeKind({
@@ -48,7 +52,7 @@ export const numberingKind = defineChangeKind({
   targets: { key: 'numberingOffers', offers: numberingOffers },
   apply: applyNumbering,
   drafter: {
-    input: NumberingPatch,
+    input: NumberingDraft,
     guidance:
       'Use declareNumbering when records of a type the owner built should number themselves ("jobs get J-0101, J-0102", "number the agreements"). prefix is the letters before the dash, start the first number as it is shown: "0101" gives J-0101. A record gets its number once, at its first save; nobody types or changes it. Each company counts on its own. numberField: a listed text field people typed the number in until now; its typed numbers stay. Otherwise leave numberField out and give label for a new field, for example "Job number". earlier says what records from before may get: "inOrder" adds a press “Give numbers” to their list, which gives those without a number one each, the oldest first, after the highest there is; "keep" leaves them without. The first number must be above every number with those letters that is there already. Ask the owner if they did not say and records may exist. name "yes" calls the records by the number on pages, in lists and in links. remove "yes" alone takes numbering off and keeps every number. It cannot number lines, invoices or payments, put a year or a place in the number, or give a number at a later stage. Publishing adds no permissions.',
     examples: [

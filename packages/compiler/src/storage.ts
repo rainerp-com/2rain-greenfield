@@ -933,6 +933,24 @@ export function lowerStorageTargetV1(
       );
       // LIST-SEARCH slice 1: the stored search key. Not on the posting kernel's
       // fact tables or confirmed facts, which are never searched as records.
+      // NUMBER-OWN-1: a field that gets an owner's own number never makes the key
+      // of a table with many records be built again. Not in the key before, it
+      // stays beside it, also once the numbering is off, and a search reads its
+      // own folded text; in the key before, its segment stays as it was.
+      const priorSegments = previousEntity?.searchKey?.segments ?? [];
+      const besideKey = (segment: { readonly canonicalFieldId: string }) =>
+        (fieldsByEntity.get(entity.entityId) ?? []).some(
+          (field) =>
+            field.fieldId === segment.canonicalFieldId &&
+            ownNumberingOf(field) !== undefined,
+        ) ||
+        (previousEntity?.searchKey !== undefined &&
+          (previousEntity.foldedColumns ?? []).some(
+            (column) => column.canonicalFieldId === segment.canonicalFieldId,
+          ) &&
+          !priorSegments.some(
+            (prior) => prior.canonicalFieldId === segment.canonicalFieldId,
+          ));
       const searchSegments =
         !searchKeys ||
         factRule ||
@@ -953,7 +971,7 @@ export function lowerStorageTargetV1(
         resolvePinnedInventoryPeriodLockStorage(entity.entityId) !== null
           ? []
           : growSearchSegments(
-              previousEntity?.searchKey?.segments ?? [],
+              priorSegments,
               deriveSearchSegments(
                 (fieldsByEntity.get(entity.entityId) ?? []).flatMap((field) =>
                   // A date-and-time field is a search gap (ADR-0087): neither
@@ -991,7 +1009,7 @@ export function lowerStorageTargetV1(
                       : [];
                   }),
                 ),
-              ),
+              ).filter((segment) => !besideKey(segment)),
               new Set(
                 (fieldsByEntity.get(entity.entityId) ?? [])
                   .filter(
@@ -1125,21 +1143,6 @@ export function lowerStorageTargetV1(
         reportKeys.set(columns.join('/'), columns);
       if ('companyAccessIndex' in entity && entity.companyAccessIndex)
         retainReportKey([...businessKeyScopeColumns, 'record_id']);
-      // NUMBER-OWN-1: the next number is found under a lock everybody who
-      // makes such a record waits for, so it reads its own series alone.
-      for (const field of fieldsByEntity.get(entity.entityId) ?? []) {
-        const numbering = ownNumberingOf(field);
-        const column = columns.find(
-          (c) => c.canonicalFieldId === field.fieldId,
-        );
-        if (numbering && column)
-          retainReportKey([
-            ...(numbering.scope === 'legalEntity'
-              ? businessKeyScopeColumns
-              : ['tenant_id', 'environment_id']),
-            column.physicalName,
-          ]);
-      }
       for (const rule of resolvedValues ?? []) {
         if (!rule.selectionPolicy) continue;
         const rows = rule.tiers.rows;

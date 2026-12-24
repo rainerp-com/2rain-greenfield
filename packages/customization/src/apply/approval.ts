@@ -17,6 +17,7 @@
  */
 import type { SingleCustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
+import { ownNumbering } from '../own-numbering.js';
 import {
   type Json,
   type Outcome,
@@ -186,6 +187,17 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
       return refusal(
         'CUSTOMIZE_DUPLICATE_LABEL',
         `The approval permission ${permissionId} is already used; choose another action.`,
+      );
+    // NUMBER-OWN-1: nobody fills a field the server numbers.
+    const numbered = list(authored, 'fields').find(
+      (field) =>
+        patch.argumentFields?.includes(String(field.fieldId)) &&
+        ownNumbering(field),
+    );
+    if (numbered)
+      return refusal(
+        'CUSTOMIZE_NUMBERING_INVALID',
+        `“${String(numbered.label)}” is numbered by itself, so “${String(transition.label)}” cannot ask for it.`,
       );
     if (transition.argumentFields && patch.argumentFields) {
       const declared = (transition.argumentFields as Json[])

@@ -15,7 +15,6 @@ export interface NumberingOfferNow {
   readonly count: number;
   readonly first: string;
   readonly last: string;
-  readonly mayGive: boolean;
 }
 export interface NumberingDone {
   readonly given: number;
@@ -29,7 +28,7 @@ export interface GiveNumbersPageGateway {
     view: never,
     entityId: string,
     company: string | null,
-  ): Promise<NumberingOfferNow | null>;
+  ): Promise<NumberingOfferNow | 'notAllowed' | null>;
   give(
     view: never,
     ask: {
