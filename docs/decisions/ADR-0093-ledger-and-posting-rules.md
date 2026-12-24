@@ -242,6 +242,13 @@ versions, shown as "waiting on held version n", until cleared. A re-post or free
   can deadlock. Until the fix, no caller makes two writer calls in one transaction. The fix lands before the first
   multi-entry write (slice 1b: one entry per currency; re-post's reversal and replacement): every lock that precedes
   the counter is taken for the whole transaction, in this order, before its first counter take.
+  **Amended 2026-12-23 (LEDGER-ENTRIES-1): the fix has landed.** `platform.ledger_plan_entries` takes, for all entries
+  of one transaction and before the first: number series keys; item rows ascending; the company's stock period row;
+  its closed-through row, now FOR NO KEY UPDATE. Every holder of an account, the map, a balance, a dimension set or
+  the counter takes that row first, so behind it they are free. Records and stock identity keys come before the plan.
+  In a transaction with a plan the writer accepts only entries whose rows are in it, read from stored rows: a slip at
+  cost and a customer's invoice, in one company. Everything else keeps one entry in a transaction. The intercompany
+  pair keeps its own rule. Another kind is added only together with every row it locks.
 - **Holds, never drops.** All 15 reasons, classified:
   - *Input-derived (superseded by a later version):* unbalanced, unsupported currency, unrepresentable amount, source
     unreadable, tax evidence missing, rule ended, date moves across books start, predates rule.

@@ -378,6 +378,45 @@ export async function draftWords(
   return `the draft ${kind} ${named ? `“${named}” ` : ''}of ${row?.currency ?? ''} ${row?.total ?? '0.00'}${named ? '' : ' (it has no number yet)'}`;
 }
 
+/** The supplied lines of one record that no Issue has taken yet, by any of its
+ * buttons, on whatever draft they stand. */
+export async function draftedRows(
+  client: PoolClient,
+  asked: {
+    readonly company: string;
+    readonly entityId: string;
+    readonly recordId: string;
+  },
+): Promise<
+  readonly {
+    readonly line_id: string;
+    readonly item_id: string;
+    readonly line_revision: string;
+  }[]
+> {
+  const { rows } = await client.query<{
+    line_id: string;
+    item_id: string;
+    line_revision: string;
+  }>(
+    `SELECT line_id::text, item_id::text, line_revision::text
+       FROM unnest($3::text[]) k(prefix)
+      CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1,$2,k.prefix)
+      WHERE NOT released AND NOT issued AND supply_key::jsonb->>3 = $4`,
+    [
+      DOCGEN_CAPABILITY,
+      asked.company,
+      [
+        [asked.entityId],
+        ['$taken', asked.entityId],
+        ['$time', asked.entityId],
+      ].map((start) => `${JSON.stringify(start).slice(0, -1)},`),
+      asked.recordId,
+    ],
+  );
+  return rows;
+}
+
 /**
  * HOURS-TO-BILL-1: the open draft invoice another button of the same record
  * already filled, so a record billed by two buttons gets one invoice. Same
@@ -401,26 +440,7 @@ export async function openDraftsOf(
     readonly currency: string;
   },
 ): Promise<string | undefined> {
-  const { rows } = await client.query<{
-    line_id: string;
-    item_id: string;
-    line_revision: string;
-  }>(
-    `SELECT line_id::text, item_id::text, line_revision::text
-       FROM unnest($3::text[]) k(prefix)
-      CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1,$2,k.prefix)
-      WHERE NOT released AND NOT issued AND supply_key::jsonb->>3 = $4`,
-    [
-      DOCGEN_CAPABILITY,
-      asked.company,
-      [
-        [asked.entityId],
-        ['$taken', asked.entityId],
-        ['$time', asked.entityId],
-      ].map((start) => `${JSON.stringify(start).slice(0, -1)},`),
-      asked.recordId,
-    ],
-  );
+  const rows = await draftedRows(client, asked);
   const states = await suppliedLineStates(
     client,
     asked.storage,

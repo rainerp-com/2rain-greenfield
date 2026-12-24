@@ -18,6 +18,7 @@ import {
   LINE_STOCK_HOLD_REFUSED,
   applyLineStockHold,
   holdsArrivalsFor,
+  itemsTaken,
   lineStockHoldIdentities,
   settleArrivedHolds,
 } from './line-stock-hold.js';
@@ -526,6 +527,12 @@ import { documentSendOf } from '../../runtime/src/document-send-operations.js';
 import { carryFault } from '../../runtime/src/operation-fault.js';
 import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
 import { readStepDraft, stepRevision } from './step-draft.js';
+import {
+  listEntries,
+  lockOpenDrafts,
+  namedRecords,
+  planJournalEntries,
+} from './entry-plan.js';
 import { lockIssueNumbers } from './issue-locks.js';
 import { readStepPostings } from './step-postings.js';
 import {
@@ -535,6 +542,7 @@ import {
   issuedSequences,
   lockStepKeys,
   lockStepRecords,
+  slipsTaken,
   stepLockRecords,
 } from './step-locks.js';
 import { undoneStepNotes, undoneStepValue } from './step-notes.js';
@@ -3920,16 +3928,7 @@ export class PostgresModuleRuntimeInterpreter
         ],
         request.context,
         // STEPS-2 (b): and those of the lines whose slip the list takes.
-        steps.flatMap(({ compiled, reviewed }) =>
-          steps.some((one) => one.compiled.madeBy === compiled.stepId)
-            ? [
-                {
-                  takeOperationId: compiled.operationId,
-                  hostId: reviewed.targetRecordId,
-                },
-              ]
-            : [],
-        ),
+        slipsTaken(steps),
       ),
     );
   }
@@ -3994,17 +3993,57 @@ export class PostgresModuleRuntimeInterpreter
       { entityId: own.targetEntityId, recordId },
       steps,
     );
+    const entries = listEntries(
+      request.view,
+      request.definition.effect as Parameters<typeof listEntries>[1],
+      all,
+    );
+    // LEDGER-ENTRIES-1: what the steps only name. Items are locked by the plan,
+    // as the stock engine takes them; the others here, with the rows.
+    const named = async () =>
+      entries
+        ? await namedRecords(
+            client,
+            storage,
+            request.view,
+            request.context,
+            steps,
+          )
+        : [];
+    const isItem = ({ entityId }: { readonly entityId: string }) =>
+      entityId.endsWith(':entity.item');
+    // The open draft a bill of the list goes onto comes first of all rows.
+    const drafted =
+      entries && company
+        ? await lockOpenDrafts(
+            client,
+            storage,
+            request.view,
+            request.context,
+            company,
+            steps,
+          )
+        : [];
+    const others = [...drafted, ...(await under(named))].filter(
+      (one) => !isItem(one),
+    );
     const revision = await under(async () => {
-      await lockStepRecords(client, storage, request.context, [
-        ...records,
-        ...(await billedLineRecords(
-          client,
-          storage,
-          request.view,
-          request.context,
-          steps,
-        )),
-      ]);
+      await lockStepRecords(
+        client,
+        storage,
+        request.context,
+        [
+          ...records,
+          ...(await billedLineRecords(
+            client,
+            storage,
+            request.view,
+            request.context,
+            steps,
+          )),
+        ],
+        others,
+      );
       if (compare)
         await checkReviewedRevisions(client, storage, steps, {
           view: request.view,
@@ -4017,14 +4056,46 @@ export class PostgresModuleRuntimeInterpreter
         null
       );
     });
-    // STEPS-2: after the rows and before anything is posted, as Issue does.
-    if (company)
+    // STEPS-2: after the rows and before anything is posted, as Issue does. A
+    // plan takes them itself.
+    if (company && !entries)
       await lockIssueNumbers(
         client,
         request.context,
         company,
         issuedSequences(request.view, all),
       );
+    // LEDGER-ENTRIES-1: two or more journal entries: all they lock is locked
+    // now, before the first of them. Read again under the row locks: a line or
+    // a link that changed in between may name a record nobody holds here.
+    if (company && entries) {
+      const names = await under(named);
+      const items = await under(() =>
+        itemsTaken(
+          client,
+          storage,
+          request.view.projections.operation.payload,
+          slipsTaken(all),
+          request.context,
+        ),
+      );
+      const held = new Set(others.map(({ recordId: id }) => id));
+      if (
+        !items ||
+        names.some((one) => !isItem(one) && !held.has(one.recordId))
+      )
+        throw new LinkedStepRefusalError('tryAgain', first);
+      await planJournalEntries(client, request.view.release.releaseId, {
+        ...entries,
+        companyId: company,
+        items: [
+          ...items,
+          ...[...drafted, ...names]
+            .filter(isItem)
+            .map(({ recordId: id }) => id),
+        ],
+      });
+    }
     return revision;
   }
 

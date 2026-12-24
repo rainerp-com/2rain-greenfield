@@ -6751,6 +6751,21 @@ async function submitSurfaceRuntimeIntentInContext(
           statusCode: 422,
           html: plainRefusalPage(`${operation.label}: not done`, plainSentence),
         };
+      // LEDGER-ENTRIES-1: this person had the review and said yes; in between
+      // somebody else issued it (an action that bills and issues, say).
+      if (
+        changed &&
+        error instanceof Error &&
+        error.message === 'openItem.unavailable'
+      )
+        return {
+          statusCode: 422,
+          html: plainRefusalPage(
+            `${operation.label}: not done`,
+            'This changed while you confirmed it, so nothing was done here. Somebody else may have issued it just now. Open it again to see how it stands; if it is still a draft, try again.',
+            backHere(requestUrl),
+          ),
+        };
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
   };

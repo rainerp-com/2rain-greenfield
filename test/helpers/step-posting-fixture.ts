@@ -198,6 +198,109 @@ export const settleSteps = (before: Row): CustomizationPatch[] => [
   orderStep('Settle', { operation: ISSUE, madeBy: billOp(before) }),
 ];
 
+/**
+ * LEDGER-ENTRIES-1: Write off takes the parts, bills, dates and issues as
+ * Finish does, and also makes a Follow up that names the client and, on its
+ * lines, each item of the job. The design with that button, and the steps.
+ */
+export function withFollowUp(before: Row): {
+  readonly before: Row;
+  readonly steps: readonly CustomizationPatch[];
+} {
+  const FOLLOW = id('entity', 'follow_up');
+  const result = applyCustomizationPatches(before, [
+    {
+      kind: 'addRecordType',
+      label: 'Follow up',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text' }],
+    },
+    { kind: 'addLink', entity: FOLLOW, label: 'Job', target: ORDER },
+    {
+      kind: 'addLink',
+      entity: FOLLOW,
+      label: 'Client',
+      target: DOCGEN_BILL.client,
+    },
+    ...[ORDER, FOLLOW].map((entity) => ({
+      kind: 'addLink',
+      entity,
+      label: 'Spare',
+      target: 'northstar.app:entity.item',
+    })),
+    {
+      kind: 'addLineTable',
+      entity: FOLLOW,
+      label: 'Lines',
+      fields: [{ label: 'Part', type: 'text' }],
+    },
+    {
+      kind: 'addLink',
+      entity: id('entity', 'follow_up_lines'),
+      label: 'Item',
+      target: 'northstar.app:entity.item',
+    },
+    {
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: 'Make follow up',
+      source: ORDER,
+      target: {
+        kind: 'create',
+        entity: FOLLOW,
+        backLink: id('relation', 'follow_up_job'),
+        header: [
+          {
+            from: id('field', 'work_order_name'),
+            to: id('field', 'follow_up_name'),
+          },
+          {
+            from: id('relation', 'work_order_client'),
+            to: id('relation', 'follow_up_client'),
+          },
+          {
+            from: id('relation', 'work_order_spare'),
+            to: id('relation', 'follow_up_spare'),
+          },
+        ],
+        lines: {
+          from: DOCGEN_BILL.orderLinesParent,
+          to: id('relation', 'follow_up_lines_parent'),
+          map: [
+            {
+              from: id('field', 'work_order_lines_part'),
+              to: id('field', 'follow_up_lines_part'),
+            },
+            {
+              from: id('relation', 'work_order_lines_item'),
+              to: id('relation', 'follow_up_lines_item'),
+            },
+          ],
+        },
+        repeat: 'eachPress',
+      },
+    },
+  ] as unknown as CustomizationPatch[]);
+  assert.equal(result.status, 'applied', JSON.stringify(result).slice(0, 900));
+  const authored = (result as { authored: Row }).authored;
+  authored.package = before.package;
+  return {
+    before: authored,
+    steps: [
+      { operation: MAKE_SLIP },
+      { operation: TAKE_SLIP, madeBy: MAKE_SLIP },
+      { operation: billOp(authored) },
+      { operation: ISSUE, madeBy: billOp(authored) },
+      { operation: buttonOf(authored, 'Make follow up') },
+      {
+        operation: EDIT_INVOICE,
+        madeBy: billOp(authored),
+        setField: { fieldId: DOCUMENT_DATE, value: { kind: 'today' } },
+      },
+    ].map((one) => orderStep('Write off', one)),
+  };
+}
+
 export const postingSteps = (before: Row): CustomizationPatch[] => [
   orderStep('Finish', { operation: MAKE_SLIP }),
   orderStep('Finish', { operation: TAKE_SLIP, madeBy: MAKE_SLIP }),

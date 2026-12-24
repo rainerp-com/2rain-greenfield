@@ -283,18 +283,18 @@
     },
     {
       "name": "step-number-series-first",
-      "claim": "A list takes the turn of the number series before it posts anything, as Issue by hand does. The mutant takes it late; opening a review and Issue by hand stop each other.",
+      "claim": "A list takes the turn of the number series before it touches anything it posts, as Issue by hand takes it before the books. The mutant takes it late, with the stock in hand. (A list with two journal entries takes it in its plan: LEDGER-ENTRIES-1.)",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "        issuedSequences(request.view, all),",
       "replacement": "        issuedSequences(request.view, []),",
       "test": {
-        "files": ["test/postgres/step-posting-locks.test.ts"]
+        "files": ["test/postgres/step-posting-books.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/step-posting-locks.test.ts",
-          "name": "L2: somebody opens the review of such a list while another person issues an invoice of the same customer: the invoice is issued, and the review answers",
-          "expected": "stopped each other"
+          "file": "test/postgres/step-posting-books.test.ts",
+          "name": "B8: a list with one journal entry takes the turn of the number series before it touches the stock, as Issue by hand takes it before the books",
+          "expected": "the list has the stock and waits"
         }
       ]
     },
