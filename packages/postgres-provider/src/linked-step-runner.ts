@@ -1117,8 +1117,9 @@ export async function previewLinkedSteps(
   let revision = 0;
   // COMPANY-RULES-1: without an answer no step of a rule is reviewed. The rules
   // read the record earlier, in a read of their own: it is that very record, or
-  // the person looks again. The release check reads every step as proposed.
-  const rules = verifying ? undefined : request.asked;
+  // the person looks again. The release check asks no rule (`askCompanyRules`)
+  // and reads every step as proposed.
+  const rules = request.asked;
   if (!verifying && ruledSteps(steps).length) {
     const now = await withModuleRole(() =>
       readActionTarget(
