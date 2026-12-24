@@ -63,6 +63,36 @@ test(
         );
 
         await t.test(
+          'stock that moved before the review: count again',
+          async () => {
+            const part = await p.newItem();
+            await p.receive(part, [['7', '3']]);
+            // One of the seven is missing; then one is taken, and the shelf
+            // and the books would both say six.
+            const count = await c.counting([{ item: part, physical: '6' }]);
+            await p.take(part, '1');
+            await assert.rejects(
+              c.review(count),
+              (error: unknown) => {
+                assert.match(
+                  String(
+                    (error as { details?: { sentence?: string } }).details
+                      ?.sentence,
+                  ),
+                  /^Stock moved here after it was counted: line 1\. Count again: /u,
+                );
+                return true;
+              },
+              'a review let a loss disappear behind a movement',
+            );
+            await c.enterAgain(count.lines[0]!, '5');
+            const shown = await c.post(await c.review(count));
+            assert.equal(shown.rows[0]![2], '-1 EA');
+            await p.agrees('after the second look');
+          },
+        );
+
+        await t.test(
           'a cost that changed is shown again, and asked again',
           async () => {
             const count = await c.reviewed([{ item, physical: '8' }], {

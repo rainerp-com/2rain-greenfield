@@ -48,11 +48,11 @@ export async function countBooks(
     assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
     return result.readBack!.revision;
   };
-  /** A count of these items alone, reviewed. */
-  const reviewed = async (
+  /** A count of these items alone, started and counted. */
+  const counting = async (
     lines: readonly Counted[],
     options: { kind?: string; supersedes?: string; location?: string } = {},
-  ): Promise<Step> => {
+  ) => {
     const id = randomUUID();
     await world.create(
       'stock_count',
@@ -70,8 +70,9 @@ export async function countBooks(
       options.supersedes ? { supersedes: options.supersedes } : {},
       id,
     );
-    for (const [index, line] of lines.entries())
-      await world.create(
+    const entered: string[] = [];
+    for (const [index, line] of lines.entries()) {
+      const made = await world.create(
         'stock_count_line',
         {
           line_number: String(index + 1),
@@ -87,13 +88,34 @@ export async function countBooks(
         },
         { session: id },
       );
+      entered.push(made.recordId);
+    }
     // A correction lists what the corrected count named by itself.
-    const counting = await command('start', id, 1);
     return {
-      operation: 'stock_count_post',
       recordId: id,
-      expectedRevision: await command('review', id, counting),
+      lines: entered,
+      revision: await command('start', id, 1),
     };
+  };
+  const review = async (count: {
+    readonly recordId: string;
+    readonly revision: number;
+  }): Promise<Step> => ({
+    operation: 'stock_count_post',
+    recordId: count.recordId,
+    expectedRevision: await command('review', count.recordId, count.revision),
+  });
+  /** The same, reviewed. */
+  const reviewed = async (...count: Parameters<typeof counting>) =>
+    review(await counting(...count));
+  /** The physical count of one line, entered again. */
+  const enterAgain = async (recordId: string, physical: string) => {
+    for (const value of [null, physical])
+      await world.invoke('stock_count_line_update', {
+        recordId,
+        expectedRevision: await revisionOf('stock_count_line', recordId),
+        patch: { [ns + 'field.stock_count_line_physical_quantity']: value },
+      });
   };
   /** Undo one posted count whole, up to its review. */
   const reversal = async (
@@ -346,6 +368,9 @@ export async function countBooks(
     account,
     revisionOf,
     command,
+    counting,
+    review,
+    enterAgain,
     reviewed,
     reversal,
     adjustment,

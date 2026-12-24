@@ -254,6 +254,23 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "count-books-review-moved",
+      "claim": "Stock that moved after a line was counted is not absorbed by the review: a loss would disappear behind the movement. The mutant does not look.",
+      "file": "packages/postgres-provider/src/stock-count-route.ts",
+      "original": "  if (rows.length === 0) return;\n  const moved = new Set(",
+      "replacement": "  if (rows.length >= 0) return;\n  const moved = new Set(",
+      "test": {
+        "files": ["test/postgres/count-books-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-books-together.test.ts",
+          "name": "stock that moved before the review: count again",
+          "expected": "a review let a loss disappear behind a movement"
+        }
+      ]
     }
   ]
 }
