@@ -27,3 +27,14 @@ B3. After a corrected hand-over and a return taken back, down time follows the r
 B4. A hand-over moved to before the record's start with an issued invoice: one true way out in one sentence, and it works when followed. Design change 6 for the issued case.
 One control for each, all four on PostgreSQL to the cent. The small points in the same round: a shorter time says a credit is needed; an old draft after a take-back is named and the page says to archive it; the stock check in the narrow case; the missing tests the review lists (old draft issued after a correction, part-paid invoice, available count, another company, refusal words).
 Push fix(HIRE-CORRECT-1): round 1, code final.
+
+## Ruling after code review round 2 (REVISE at cffeba834, 01:24Z)
+Full text: claude/review-HIRE-CORRECT-1. Two holes of one kind, both in `creditedForCorrections`: rent is skipped in silence.
+1. 210.00 issued, 210.00 credited, THEN "It never happened", and the booking goes out again for 5 days: it must say 150.00.
+2. 210.00 issued; return to 5 days, 60.00 credited; back to 7, 60.00 billed by hand; to 5 again, 60.00 credited on the first invoice; back to 7: 60.00 is still owed (150.00 stands for 210.00).
+**Do not patch the two orders. Make it one sum that does not know the order:** for one record and unit, what STANDS = every issued line for this rent (Generate, early, and by hand when it carries the mark) minus every issued credit on those lines, whenever each was made. What is OWED = the right amount for the hire as it now stands, minus what stands. More than 0: say it, with the amount. Less than 0: say the credit, with the amount and the invoice. Exactly 0: "Nothing more is owed", and only then. A line or credit whose cause can not be told is named with its number, never left out in silence. Where the sum can not be known in full (a unit swapped, several prices), the page says so in words and does not say nothing is owed.
+- The two examples to the cent, each with a control; B1 150.00, B2 30.00 and 150.00, B3 210.00, B4 240.00 stay.
+- One unit test that plays many short orders (correct longer, correct shorter, never happened, out again, credit, bill by hand; up to 6 steps, a fixed seed, some hundreds of orders) and compares the page's amount with a plain sum written separately in the test. This is the test that ends this kind of round.
+- Small: once the record is rebooked, the reminder to credit a by-hand bill of the old booking stays until it is credited.
+If the one sum turns out larger than about a day's work, stop, push what you have and write why.
+Push `fix(HIRE-CORRECT-1): round 2, code final`; only this is read again.
