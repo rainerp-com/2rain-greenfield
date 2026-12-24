@@ -60,6 +60,7 @@ New: BATCH-263 10, QUANTITY-1 12, HAS-NOW-1 19, HOLDS-HOME-1 7, LINE-HOST-1 12, 
 - Join review's small point 2: some 30 unit files hand Customize the design as written, not as compiled; not quick, open.
 
 ## Not verified
+- After the last join: of 18 changed controls run on GitHub (51468192674) 17 went red as declared and `hn-later-step-hides-the-way` survived. The test is widened (a rental without a job); on PostgreSQL it is green, and the control is red and restored (`7da136daf`). No product file changed.
 - The controls not named above. A real signed-in customer company; every browser walk but those named.
 - What each piece's own record lists.
 
