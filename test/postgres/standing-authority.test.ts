@@ -1032,6 +1032,10 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'north_star_internal.ledger_may($1,$2,$3)',
         [w.west, CREATE.permission, CREATE.resource],
       ],
+      'north_star_internal.tax_granted': [
+        "north_star_internal.tax_granted($1,$2,'any')",
+        [w.west, CREATE.permission],
+      ],
       'north_star_internal.labour_rates_readable': [
         'north_star_internal.labour_rates_readable($1,$2,$3,$4,$5,$6)',
         [

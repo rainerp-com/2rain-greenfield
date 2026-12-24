@@ -313,7 +313,8 @@ const SERVICE_JOBS: ClickedRecordDesign = {
     },
   },
 };
-const VISITS: FormDesign = {
+/** The visits of the appliance shop: a file of their own runs them. */
+export const VISITS: FormDesign = {
   ...BOOKED_RECORD_DESIGN,
   entry: 'Visits',
   name: 'Technicians',
@@ -330,7 +331,6 @@ const VISITS: FormDesign = {
 const ORDERED_FOR_JOBS = 'Order what a record is short of: added';
 export const APPLIANCE_SHOP = [
   { ...SERVICE_JOBS, kind: 'record', entry: 'Service jobs' } as const,
-  VISITS,
   ...SUPPLY,
   {
     kind: 'clicked',
