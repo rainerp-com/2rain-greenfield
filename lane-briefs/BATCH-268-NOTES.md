@@ -1,7 +1,7 @@
 # BATCH 268, notes for its joining lane (hiring, the rest). Base: BATCH-266 (264 + DELIVER-UNIT-1, EVERY-LINKED-1, PAUSE-RENT-1, CREDIT-AHEAD-1, FORM-GAPS-1)
 Order: PRICE-KIND-1, HIRE-CORRECT-1, REPEAT-BILL-1, HIRE-RIGHT-1. All WAIT until this says JOIN NOW.
 ## 4. PRICE-KIND-1: WAIT (one line, and its own lane merges BATCH-266; read once together)
-## 5. HIRE-CORRECT-1: WAIT (its own lane merges PAUSE-RENT-1 first; restates two functions of PAUSE-RENT-1's migration: join the bodies; its blocker 3 is proven again afterwards)
+## 5. HIRE-CORRECT-1: WAIT (one blocker; its own lane merges BATCH-266)
    Prove on the joined tree: with PAUSE-RENT-1, B3 (210.00) on the merged `booking_fulfil` and `booking_owner_live`, also for down time corrected or entered late after the return (it may stop following it), and the four new read keys kept. With CREDIT-AHEAD-1, the by-hand note and both reviews never ask for the same amount twice, hand-made credits are still said, B2 and both round-2 examples again. With both, B1 (150.00) where the booking taken back had an early bill or a bill ahead.
 ## 7. REPEAT-BILL-1: JOIN after PRICE-KIND-1 and PAUSE-RENT-1, when its branch says `record BUILT` (ACCEPTED at 98b2b60a8)
 - FEE-28-1 (in 264): billing-generate.ts conflicts. In `chargeReasons` keep BOTH sides (quantity words and percentage words). Test a percentage with fewer and with more units.
@@ -11,3 +11,6 @@ Order: PRICE-KIND-1, HIRE-CORRECT-1, REPEAT-BILL-1, HIRE-RIGHT-1. All WAIT until
 ## HIRE-RIGHT-1: ACCEPTED at a6844519c; its own lane merges BATCH-266, that merge is read once: WAIT. With HIRE-CORRECT-1 join BY HAND, git does not show it
 `booking_apply` and `booking_owner_live` with PAUSE-RENT-1 and HIRE-CORRECT-1; `booking_guard_fixed_unit` with HIRE-CORRECT-1; `booking_linked_state` with DELIVER-UNIT-1; `booking_fulfil` (restated by PAUSE-RENT-1 and HIRE-CORRECT-1) keeps its start from "no show". HIRE-CORRECT-1's "Change dates" changes the booking BEFORE the record, or the new date refusal stops it. Renumber 0272; reader 215 if free.
 
+
+## HIRE-CORRECT-1 next to PRICE-KIND-1 (review of a960900e0)
+The one sum's cost follows a price agreed half way: the difference is never called "too much" or "by hand". A hand-over made again freezes its price anew, a corrected time keeps the first. Keep both `whole` and `soFar`, and `agreed` in the fence. `comesTo` leaves out an earlier booking's lines and counts the button's credits. PRICE-KIND-1 restates none of HIRE-CORRECT-1's functions; its migration takes a number after it. One test to the cent: a price agreed from day 8, then the return corrected by two days.
