@@ -23,6 +23,12 @@ import { normalizeApplicationPackage } from '../../packages/canonical-model/src/
 import { sendsWhereLaterIsBooked } from '../../packages/canonical-model/src/record-hold.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import {
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  customizationTargets,
+  DRAFT_CUSTOMIZATION_TOOL,
+  draftPatchFromRequest,
+} from '../../packages/customization/src/index.js';
+import {
   bookingRuleTargets,
   draftResourceBlock,
   draftResourceStatusChange,
@@ -167,6 +173,53 @@ test('the approver reads what it allows, and the form offers it only where it ma
   });
   assert.match(loose.html, /has to be ticked as one that stops bookings too/u);
   assert.equal(drafts.length, 1);
+});
+
+test('the assistant drafts the same member from the listed choices, and is told which stages pass', async () => {
+  const answers = [
+    {
+      tool: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['declareResourceBlock'] },
+    },
+    {
+      tool: DRAFT_CUSTOMIZATION_TOOL,
+      input: {
+        kind: 'declareResourceBlock',
+        resourceBlock: {
+          action: 'declare',
+          resourceEntity: entity(PUMP),
+          fieldId: block().fields[0]!.fieldId,
+          values: STOPS,
+          later: [stage('in_repair')],
+        },
+      },
+    },
+  ];
+  const asked: string[] = [];
+  let turn = 0;
+  const proposal = await draftPatchFromRequest(
+    {
+      modelId: 'hire-right-scripted',
+      next(request: unknown) {
+        asked.push(JSON.stringify(request));
+        const answer = answers[turn++]!;
+        return Promise.resolve({
+          text: '',
+          toolCalls: [
+            { id: `c${String(turn)}`, input: answer.input, name: answer.tool },
+          ],
+        });
+      },
+    } as never,
+    'A pump in repair can be booked for next week',
+    customizationTargets(free.authored as never),
+  );
+  assert.equal(proposal.status, 'parsed', JSON.stringify(proposal));
+  assert.deepEqual(
+    (proposal as { patch: Row }).patch,
+    declare([stage('in_repair')]),
+  );
+  assert.ok(asked.join().includes('laterValues'));
 });
 
 test('the list of stages changes and keeps or drops the choice as said', () => {

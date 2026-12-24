@@ -648,8 +648,7 @@ export function bookingDeclarationProblem(
     }
     for (const [entity, memberRead, { fieldId, values, later }] of carriers) {
       // HIRE-RIGHT-1: a kind counts its members now, so it has no "later".
-      if (later && (memberRead !== undefined || b.kind !== 'unit'))
-        return operation.operationId;
+      if (later && b.kind !== 'unit') return operation.operationId;
       const signature = JSON.stringify([
         fieldId,
         [...values].sort(),
