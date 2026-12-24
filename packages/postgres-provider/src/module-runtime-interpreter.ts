@@ -372,6 +372,7 @@ import {
   figuresSeen,
   throughRefusal,
 } from './credit-limit-fact.js';
+import { creditLimitRules } from './credit-exposure.js';
 import { requireAgreedWithinLimit } from './credit-limit-kept.js';
 import {
   FIGURES_SEEN,
@@ -4950,7 +4951,11 @@ export class PostgresModuleRuntimeInterpreter
     // BOOKING-EDGES-1: a refusal names the record that still holds this one,
     // the linked record it waits for or the record that booked it, only to a
     // person who may read it, by the decision a guard's read takes.
-    for (const queryId of namingReads(view, request.definition).values()) {
+    for (const queryId of [
+      ...namingReads(view, request.definition).values(),
+      // CREDIT-LIMIT-2: an edit of agreed work may be asked for the limit.
+      ...creditReadsOfWrite(view, request.definition),
+    ]) {
       const get = registeredSemanticQueryFromPinnedView(view, queryId);
       if (get) reads.set(get.queryId, get.permissionId);
     }
@@ -8688,11 +8693,12 @@ async function prepareMutationOnClient(
             (read) => [read.of, read.queryId],
           ),
         );
-        const readable = new Set<string>();
-        for (const queryId of new Set(reads.values()))
-          if (company && (await grant(client, queryId, company)))
-            readable.add(queryId);
-        const names = recordNames(client, storage, reads, readable);
+        const names = recordNames(
+          client,
+          storage,
+          reads,
+          authorizedValidationReads,
+        );
         const answer = await creditLimitAnswer(
           {
             client,
@@ -12318,6 +12324,27 @@ function recordNames(
   };
 }
 
+/** CREDIT-LIMIT-2: the reads that decide whether whoever writes a record that
+ * may count as agreed work, or a line of one, may be told the figures. */
+const creditReadsOfWrite = (
+  view: SemanticOperationExecutionRequest['view'],
+  { effect }: MoveDefinition,
+): readonly string[] => {
+  const written =
+    'entity' in effect
+      ? (effect.entity as { readonly targetId?: string } | undefined)?.targetId
+      : undefined;
+  return creditLimitRules(view.projections.operation.payload).flatMap((rule) =>
+    rule.works.some(
+      (work) =>
+        work.entityId === written || work.amount.lineEntityId === written,
+    )
+      ? recordFactReads(rule, written!, factCatalogs(view)).map(
+          ({ queryId }) => queryId,
+        )
+      : [],
+  );
+};
 /** CREDIT-LIMIT-2: a move's credit limits, looked at without holding anything. */
 const creditLimitsOf = (definition: MoveDefinition) =>
   [

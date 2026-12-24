@@ -547,6 +547,22 @@ part(
   { needs: ['stages', 'raise.billTaken'] },
 );
 part(
+  'rule.creditLimit',
+  "An order is agreed only within its customer's credit limit",
+  'guardMove',
+  waits(ORDER, 'Agree', {
+    kind: 'creditLimit',
+    customer: relation(`${ORDER}_customer`),
+    limit: field('party_credit_limit'),
+    amount: {
+      field: field(`${LINES}_amount`),
+      lines: relation(`${LINES}_parent`),
+    },
+    agreed: ['Agreed'],
+  }),
+  { needs: ['stages'] },
+);
+part(
   'kept.while',
   'A started job stays as it is while its order is agreed',
   'declareKeptWhile',

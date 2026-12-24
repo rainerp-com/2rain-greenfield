@@ -781,11 +781,12 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     // The customer's name comes from the get of the customer type itself.
     reads: (c) => [
       { of: c.customerEntityId, queryId: c.customerReadQueryId },
+      ...c.works.flatMap(({ entityId, readQueryIds: [own, lines] }) => [
+        { of: entityId, queryId: own! },
+        ...(lines ? [{ of: lines, queryId: lines }] : []),
+      ]),
       ...[
-        ...c.works.flatMap((one) => one.readQueryIds),
-        ...c.charges.flatMap((one) =>
-          one.readQueryId ? [one.readQueryId] : [],
-        ),
+        ...c.charges.flatMap((one) => one.readQueryId ?? []),
         ...(c.builtIn?.readQueryIds ?? []),
       ].map((queryId) => ({ of: queryId, queryId })),
     ],

@@ -13,15 +13,13 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { COMPANY } from '../agent/agent-world.js';
-import {
-  CLIENT,
-  NS,
-  PARENT,
-  PROJECT,
-  shares,
-  types,
-} from '../helpers/billed-shares-fixture.js';
+import { NS, PARENT, PROJECT } from '../helpers/billed-shares-fixture.js';
 import { sharesWorld } from '../helpers/billed-shares-world.js';
+import {
+  creditProjects,
+  LINE,
+  projectRule,
+} from '../helpers/credit-limit-projects.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import { DOCGEN_BILL } from '../helpers/docgen-fixture.js';
 import {
@@ -30,21 +28,10 @@ import {
 } from '../helpers/postgres.js';
 
 const f = DOCGEN_BILL.field;
-const LINE = f('client_credit_line');
-const rule = {
-  kind: 'guardMove',
-  entity: PROJECT,
-  action: 'Agree',
-  requires: {
-    kind: 'creditLimit',
-    customer: CLIENT,
-    limit: LINE,
-    amount: { field: f('project_lines_agreed'), lines: PARENT },
-    agreed: ['Agreed'],
-    // What a request says itself is never kept.
-    atZero: 999,
-  },
-};
+const rule = projectRule({
+  // What a request says itself is never kept.
+  atZero: 999,
+});
 
 test('agreed work and the limit', { timeout: 900_000 }, async (t) => {
   await withEphemeralPostgres(
@@ -54,35 +41,7 @@ test('agreed work and the limit', { timeout: 900_000 }, async (t) => {
         databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
         tenantSlug: 'credit-agreed',
       };
-      const compiledApplication = installableRelease([
-        types(),
-        shares(),
-        {
-          kind: 'addField',
-          entity: `${NS}entity.custom_client`,
-          field: {
-            label: 'Credit line',
-            type: 'money',
-            currency: { kind: 'fixed', code: 'CAD' },
-          },
-        },
-        {
-          kind: 'extendLifecycle',
-          entity: PROJECT,
-          states: [{ label: 'Agreed' }, { label: 'Cancelled' }],
-          transitions: [
-            { label: 'Agree', from: 'Open', to: 'Agreed' },
-            { label: 'Back', from: 'Agreed', to: 'Open' },
-            {
-              label: 'Cancel',
-              from: 'Agreed',
-              to: 'Cancelled',
-              cancels: true,
-            },
-          ],
-          editableIn: ['Agreed'],
-        },
-      ] as never);
+      const compiledApplication = installableRelease(creditProjects as never);
       const app = await startComposedApplication({
         ...options,
         port: 0,
@@ -207,7 +166,8 @@ test('agreed work and the limit', { timeout: 900_000 }, async (t) => {
             const over =
               /Job 1 goes over the credit limit of Edits\. .* The limit is CAD 1,000\.00, so CAD (\S+) is over\. Nothing was changed\.$/u;
             assert.equal(
-              over.exec(await amount(line!, '10000'))?.[1],
+              over.exec(await amount(line!, '10000'))?.[1] ??
+                (await amount(line!, '10000')),
               '9,000.00',
             );
             assert.equal(
@@ -299,13 +259,22 @@ test('agreed work and the limit', { timeout: 900_000 }, async (t) => {
             const second = await w.project('Job 3', [['Frame', '1000']], of);
             assert.equal(await press(second.id, 'agree'), 'done');
             assert.equal(
+              await write('custom_project_lines', 'archive', second.lines[0]!),
+              'done',
+            );
+            assert.equal(await room(of, '1000'), 'done');
+            assert.equal(
               await write('custom_project', 'archive', second.id),
               'done',
             );
             const third = await w.project('Job 4', [['Frame', '600']], of);
             assert.equal(await press(third.id, 'agree'), 'done');
-            assert.match(
+            assert.equal(
               await write('custom_project', 'restore', second.id),
+              'done',
+            );
+            assert.match(
+              await write('custom_project_lines', 'restore', second.lines[0]!),
               /agreed and not billed CAD 600\.00, Job 3 CAD 1,000\.00: .* CAD 600\.00 is over/u,
             );
           },
@@ -330,10 +299,10 @@ test('agreed work and the limit', { timeout: 900_000 }, async (t) => {
             assert.deepEqual(await figures(), ['0.00', '10,000.00'], 'a draft');
             assert.equal(await w.issue(documentId!, '4000'), 'succeeded');
             assert.deepEqual(await figures(), ['4,000.00', '6,000.00']);
-            // Raised by what is billed already, it still counts once.
+            // What is billed cannot be raised at all.
             assert.match(
               await amount(job.lines[0]!, '10000.01'),
-              /CAD 0\.01 is over|billed/u,
+              /on issued invoice/u,
             );
             await w.cancel(documentId!);
             assert.deepEqual(await figures(), ['0.00', '10,000.00']);
