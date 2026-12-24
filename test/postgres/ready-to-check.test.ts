@@ -379,6 +379,41 @@ test(
           );
 
           await t.test(
+            'an earlier month that cannot be reviewed holds back the later one of its record',
+            async () => {
+              const on = await hire(UNITS, '2026-01-01T00:00', 181);
+              await on.elapsed(since('2026-03-01'));
+              await p.run(scheduleId);
+              const [january, february] = await p.standing(on.recordId);
+              const undated = await world.invoke(`${HIRE_INVOICE}_update`, {
+                recordId: january!.invoice,
+                expectedRevision: (
+                  await world.read(HIRE_INVOICE, january!.invoice)
+                ).revision,
+                patch: { [`${NS}field.${HIRE_INVOICE}_document_date`]: null },
+              });
+              assert.equal(undated.outcome, 'succeeded');
+              const shown = words(
+                (
+                  await post({
+                    checkPress: 'review',
+                    ...tick(february!, january!),
+                  })
+                ).html,
+              );
+              assert.doesNotMatch(
+                shown,
+                /Issue this invoice/u,
+                'a later month goes before one that was left out',
+              );
+              assert.match(
+                shown,
+                /cannot be issued now\. An earlier period of the same record was not issued/u,
+              );
+            },
+          );
+
+          await t.test(
             'a draft whose record changed since is said to be out of date and cannot be ticked; corrected words are no change',
             async () => {
               const on = await hire(UNITS, '2026-01-01T00:00', 181);
