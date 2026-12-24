@@ -240,7 +240,7 @@
       "name": "role-choices-approver-reads-it",
       "file": "packages/customization/src/render.ts",
       "claim": "The approver reads in words who will see and do what: a role changed without the sentence would be approved unread.",
-      "original": "            ? ` Access change: ${roleChoicesOpen(to, role.choices)}`",
+      "original": "            ? ` Access change: ${roleChoicesOpen(to, role.choices, nextList ?? [])}`",
       "replacement": "            ? ''",
       "test": {
         "files": ["test/unit/role-choices.test.ts"],

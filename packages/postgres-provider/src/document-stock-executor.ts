@@ -67,6 +67,22 @@ const uuid = (v: unknown): v is string =>
 /** ROLE-CHOICES-1: said in place of every figure. */
 const UNSEEN_COST =
   '. Its cost is recorded with it; the amount is not shown to you.';
+const costNotReady = () =>
+  new InventoryPostingError(
+    'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+    'The cost of these goods is missing or not final yet, so they cannot be taken or put back here. Ask somebody who may see costs to do it.',
+  );
+/** A refusal of the calculation, for who is not shown the cost: only what
+ * names no figure keeps its own words. */
+const withoutFigures = (error: unknown): unknown =>
+  error instanceof InventoryPostingError &&
+  ![
+    'INVENTORY_DOCUMENT_UNAVAILABLE',
+    'INVENTORY_DOCUMENT_COST_ORDER',
+    'INVENTORY_STOCK_ACTION_NOT_ENABLED',
+  ].includes(error.code)
+    ? costNotReady()
+    : error;
 /** Stands for the figures in the page of who is not shown them. It is made of
  * the review's own digest alone, so no amount can be tried against it. */
 const unseenFigures = (costDigest: string) =>
@@ -284,8 +300,14 @@ export class DocumentStockExecutor {
     }));
     const releaseId = request.view.release.releaseId;
     return withRecordWrite(this.service.pool, request.context, (client) =>
-      withModuleRuntimeRole(client, async () => ({
-        ...(await readStockCosts(
+      withModuleRuntimeRole(client, async () => {
+        const unseen = await stockCostUnseen(
+          client,
+          binding.dependencies.operationId,
+          company,
+          releaseId,
+        );
+        const cost = await readStockCosts(
           client,
           this.storage,
           request.context,
@@ -297,14 +319,20 @@ export class DocumentStockExecutor {
           image.part?.positions,
           image.original?.transaction,
           recordId,
-        )),
-        unseen: await stockCostUnseen(
-          client,
-          binding.dependencies.operationId,
-          company,
-          releaseId,
-        ),
-      })),
+        ).catch((error: unknown) => {
+          throw unseen ? withoutFigures(error) : error;
+        });
+        // Nobody books a cost that is missing or not final without being told,
+        // and to say what is missing would tell what is there.
+        if (
+          unseen &&
+          Object.values(cost.costs).some(
+            ({ disposition }) => disposition !== 'complete',
+          )
+        )
+          throw costNotReady();
+        return { ...cost, unseen };
+      }),
     );
   }
   async prepareIssueReview(

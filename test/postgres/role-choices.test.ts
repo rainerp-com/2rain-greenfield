@@ -5,8 +5,10 @@
  * person holds in one company, and asked through the real gateway and pages.
  */
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
+
+import pg from 'pg';
 
 import {
   ROLE_CHOICES,
@@ -317,6 +319,80 @@ test('a tick on a one-company role opens exactly its own list', async (t) => {
           );
         },
       );
+
+      await t.test('another tenant’s contact is never found', async () => {
+        // A copy of the customer and its address in another tenant's rows.
+        const foreign = randomUUID();
+        const NAME = 'Zyzzyva Foreign Traders';
+        const tables = await pool.query<{
+          entity: string;
+          name: string;
+          columns: { canonicalFieldId: string; physicalName: string }[];
+        }>(
+          `SELECT e->>'entityId' AS entity, e->>'physicalTableName' AS name, e->'columns' AS columns
+               FROM platform.active_release_pointers p
+               JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
+               JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
+               JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash AND blob.artifact_kind = 'projectionChunk'
+               CROSS JOIN LATERAL jsonb_array_elements(convert_from(blob.canonical_bytes, 'UTF8')::jsonb->'entities') e
+              WHERE (p.tenant_id, p.environment_id) = ($1, $2) AND e->>'entityId' = ANY($3)
+                AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
+          [
+            tenantId,
+            environmentId,
+            [`${ns}:entity.party`, `${ns}:entity.party_address`],
+          ],
+        );
+        assert.equal(tables.rows.length, 2);
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query("SET LOCAL session_replication_role = 'replica'");
+          for (const { entity, name: table, columns } of tables.rows) {
+            const text = columns.find(({ canonicalFieldId }) =>
+              /party_name$|address_street$/u.test(canonicalFieldId),
+            )!.physicalName;
+            const copied = await client.query(
+              `INSERT INTO north_star_module.${pg.escapeIdentifier(table)}
+                 SELECT (jsonb_populate_record(one, jsonb_build_object('tenant_id', $1::uuid, 'record_id', gen_random_uuid()) || jsonb_build_object($2::text, $3::text))).*
+                   FROM north_star_module.${pg.escapeIdentifier(table)} one WHERE tenant_id = $4 LIMIT 1`,
+              [foreign, text, NAME, tenantId],
+            );
+            if (entity.endsWith('.party')) assert.equal(copied.rowCount, 1);
+          }
+          await client.query('COMMIT');
+        } finally {
+          client.release();
+        }
+        const other = (
+          await pool.query<{ id: string }>(
+            `SELECT record_id AS id FROM north_star_module.${pg.escapeIdentifier(
+              tables.rows.find(({ entity }) => entity.endsWith('.party'))!.name,
+            )} WHERE tenant_id = $1`,
+            [foreign],
+          )
+        ).rows[0]!.id;
+        const nothing = (answer: { records: readonly unknown[] }) =>
+          assert.deepEqual(answer.records, []);
+        nothing(await list('party_list', { search: NAME }));
+        nothing(await list('party_address_list', { search: NAME }));
+        nothing(await invoke('party_search', { text: NAME }));
+        nothing(await invoke('party_resolve', { text: NAME }));
+        nothing(await invoke('party_get', { recordId: other }));
+        const whole = await list('party_list');
+        const { rows } = await pool.query<{ mine: number }>(
+          `SELECT count(*)::int AS mine FROM north_star_module.${pg.escapeIdentifier(
+            tables.rows.find(({ entity }) => entity.endsWith('.party'))!.name,
+          )} WHERE tenant_id = $1 AND archived_at IS NULL`,
+          [tenantId],
+        );
+        assert.equal(whole.listCoverage?.totalCount, rows[0]!.mine);
+        for (const shown of [
+          await page({ surface: `${ns}:surface.party_list`, q: NAME }),
+          await page({ surface: `${ns}:surface.party_detail`, record: other }),
+        ])
+          assert.equal(shown.html.split(NAME).length - 1 <= 1, true);
+      });
 
       await t.test('a tick taken away closes the list at once', async () => {
         await untick(clerk);

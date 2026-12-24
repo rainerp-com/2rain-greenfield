@@ -6,7 +6,7 @@
  * its holders at the go-live, one line for a box, and the others stay.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { csrf } from '../../apps/api/src/staff-protocol.js';
@@ -180,8 +180,26 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           [tenantId, environmentId, person, given.version, f.company],
         );
 
+        // One box more, live: the person does not have it, and the page says who
+        // and where to give it (reader's point D3).
+        await pool.query(
+          `INSERT INTO platform.staff_accounts
+             (tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+           VALUES ($1,$2,$3,$4,'Casey Counter','Attended','active')`,
+          [tenantId, environmentId, person, randomBytes(32)],
+        );
+        assert.doesNotMatch((await visit(builder)).html, /data-role-to-give/u);
+        const wider = await send([...ticks, 'items']);
+        await approve(wider.preparation, owner);
+        assert.equal((await review.activate(wider.patch)).status, 'activated');
+        assert.match(
+          (await visit(builder)).html,
+          /data-role-to-give>The role <strong>Counter<\/strong> has a newer version that allows more\..*<strong>Casey Counter<\/strong>\. <a data-staff-decisions href="[^"]*\/decisions">Give the role on Decisions<\/a>/u,
+          'nobody is told that the tick waits to be given',
+        );
+
         // One box off: one line for it, nothing about the boxes that stay.
-        const taken = await send(['customers', 'openFiles']);
+        const taken = await send(['customers', 'items', 'openFiles']);
         assert.match(
           taken.html,
           /1 person who holds this role loses:<\/p><ul><li>Reads figures in reports <code>[^<]*<\/code>: 1 person<\/li><\/ul>/u,
@@ -194,21 +212,31 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
         );
         await approve(taken.preparation, owner);
         assert.equal((await review.activate(taken.patch)).status, 'activated');
-        const fewer = (await catalog()).find((role) => role.label === LABEL)!;
-        assert.deepEqual(
-          (
-            await pool.query<{ role: string }>(
-              `SELECT role_id::text AS role FROM platform.current_policy_memberships
-                WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL`,
-              [tenantId, environmentId, person],
-            )
-          ).rows,
-          [{ role: fewer.version }],
-          'the holder kept the figures, or lost more than them',
+        // The holder has exactly what both versions allow: no figure, and not
+        // the items they were never given.
+        const now = (
+          await pool.query<{ permission: string }>(
+            `SELECT g.permission_id AS permission FROM platform.current_policy_memberships m
+               JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+              WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3)
+                AND m.revoked_at IS NULL AND g.revoked_at IS NULL`,
+            [tenantId, environmentId, person],
+          )
+        ).rows.map(({ permission }) => permission);
+        assert.ok(now.includes('northstar.roles:permission.sees_party'));
+        assert.ok(now.includes('northstar.documents:permission.view'));
+        assert.ok(
+          !now.some((id) => /custom_report_field_|sees_item/u.test(id)),
+          'the holder kept the figures, or got the items',
         );
         // Nobody loses anything when the boxes that stay are sent again with
         // one more; and it is not theirs before it is given.
-        const more = await send(['customers', 'items', 'openFiles']);
+        const more = await send([
+          'customers',
+          'items',
+          'locations',
+          'openFiles',
+        ]);
         assert.match(more.html, /Nobody who holds this role now loses/u);
         assert.equal(
           more.terms.roleHolders,

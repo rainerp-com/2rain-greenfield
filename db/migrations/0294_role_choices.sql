@@ -157,6 +157,29 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     'hex'),1,32)::uuid AS version, role_key, label, grants, release_id, fence FROM roles
 $$;
 
+-- Who still holds an older version of a role than the live one, which has more:
+-- nobody gains by a go-live alone, so the owner is told whom to give it to.
+-- Asked by a signed-in person who may change roles, as staff_role_holder_losses.
+CREATE FUNCTION platform.staff_role_waiting(t uuid,e uuid,handle bytea) RETURNS TABLE (role text,person text,company uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE s platform.staff_sessions; BEGIN
+  s := north_star_internal.staff_review_session(t,e,handle,false);
+  IF NOT north_star_internal.staff_holds_customize_author(t,e,s.principal_id) THEN
+    RAISE EXCEPTION 'STAFF_REVIEW_AUTHOR_REQUIRED'; END IF;
+  RETURN QUERY SELECT DISTINCT live.label,a.display_name,m.legal_entity_id
+    FROM north_star_internal.staff_role_catalog(t,e) live
+    JOIN platform.current_policy_roles r ON (r.tenant_id,r.environment_id)=(t,e) AND r.staff_role_version AND r.revoked_at IS NULL
+      AND r.role_key='staff-business:'||live.role_key||':'||r.role_id::text AND r.role_id<>live.version
+    JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+    JOIN platform.staff_accounts a USING (tenant_id,environment_id,principal_id)
+   WHERE m.staff_company_assignment AND m.revoked_at IS NULL AND a.status='active'
+     AND EXISTS (SELECT FROM jsonb_array_elements(live.grants) pair WHERE NOT EXISTS (
+       SELECT FROM platform.current_policy_permission_grants g WHERE (g.tenant_id,g.environment_id,g.role_id)=(t,e,r.role_id)
+         AND g.revoked_at IS NULL AND (g.permission_id,g.resource_id)=(pair->>0,pair->>1)))
+   ORDER BY 1,2,3 LIMIT 200; END $$;
+REVOKE ALL ON FUNCTION platform.staff_role_waiting(uuid,uuid,bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.staff_role_waiting(uuid,uuid,bytea) TO north_star_runtime;
+
 -- From 0233, with the figures.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_owner_seat_sync(t uuid,e uuid)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$

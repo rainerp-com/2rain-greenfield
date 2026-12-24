@@ -772,6 +772,25 @@ export class SemanticQueryGateway {
       : null;
   }
 
+  /**
+   * ROLE-CHOICES-1: the fields of this list or record that a tick shows to a
+   * person who may read it by the tick alone; null: not by a tick. Advisory.
+   */
+  async previewSharedRecord(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+  ): Promise<ReadonlySet<string> | null> {
+    assertRequestRuntimeView(view);
+    const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+    if (
+      !definition ||
+      definition.lifecycle !== 'active' ||
+      !(await this.#seesSharedRecord(view, definition))
+    )
+      return null;
+    return sharedRecordFieldIds(definition.sourceEntityId);
+  }
+
   async invoke(
     view: IssuedRequestRuntimeView,
     requestInput: unknown,

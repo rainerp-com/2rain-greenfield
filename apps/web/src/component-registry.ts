@@ -2663,7 +2663,7 @@ export function renderSharedNames(
         ? escapeHtml(values[index]!)
         : `<span class="muted" data-name-withheld>${NAME_NOT_SHOWN}</span>`,
     );
-  const heading = `<header class="surface-heading"><div><h1>${escapeHtml(label)}</h1></div></header><p role="note" data-shared-names-only>You see only the name, and the code or number, of these records. Everything else is not shown to you.</p>`;
+  const heading = `<header class="surface-heading"><div><h1>${escapeHtml(label)}</h1></div></header>${data.whole ? '<p role="note" data-shared-record>These records belong to every company. You see them here without the stock and figures of a company.</p>' : '<p role="note" data-shared-names-only>You see only the name, and the code or number, of these records. Everything else is not shown to you.</p>'}`;
   if (data.kind === 'record')
     return `${heading}<section class="panel"><dl>${cells(data.rows[0]!.values)
       .map(
@@ -3644,10 +3644,25 @@ function roleTicks(role: StaffRoleScreen): string {
       ? ROLE_CHOICE_ORDER.map(
           (tick) =>
             `<label><input type="checkbox" name="previewRoleChoice" value="${tick}"${ticked.includes(tick) ? ' checked' : ''}> ${escapeHtml(ROLE_CHOICE_LABELS[tick])}</label>`,
-        ).join('') + `<p>${escapeHtml(ROLE_CHOICES_BESIDE)}</p>`
+        ).join('') +
+        `<p>${escapeHtml(ROLE_CHOICES_BESIDE)}</p>` +
+        (role.ownFields ? `<p>${escapeHtml(role.ownFields)}</p>` : '')
       : `<p>${escapeHtml(ROLE_CHOICES_CLOSED)}</p>`) +
     '</fieldset>'
   );
+}
+
+/**
+ * ROLE-CHOICES-1: nobody gains by a go-live alone. Who holds a role without
+ * what its newer version adds is named, with the way to give it.
+ */
+export function rolesToGive(role: StaffRoleScreen | undefined): string {
+  return (role?.waiting ?? [])
+    .map(
+      ({ roleLabel, people }) =>
+        `<p role="note" data-role-to-give>The role <strong>${escapeHtml(roleLabel)}</strong> has a newer version that allows more. ${people.length === 1 ? 'This person holds the older one and does not have' : 'These people hold the older one and do not have'} what it adds until you give them the role again: ${people.map((name) => `<strong>${escapeHtml(name)}</strong>`).join(', ')}. <span data-staff-decisions>Give the role on Decisions</span></p>`,
+    )
+    .join('');
 }
 
 function roleForm(base: string, role: StaffRoleScreen): string {
@@ -3781,6 +3796,7 @@ function renderRoleSlot(
           ? '<p role="alert">Choose permissions you hold and a name no other role uses.</p>'
           : '') +
         '<h2>Staff role</h2>' +
+        rolesToGive(role) +
         roleForm(base, role) +
         (role.offer && role.terms
           ? `<form method="post">${chosen}` +
@@ -5079,6 +5095,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             (refund?.choices.length
               ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
               : '') +
+            rolesToGive(role) +
             (role?.choices.length
               ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${roleForm(base, role)}</details>`
               : '') +

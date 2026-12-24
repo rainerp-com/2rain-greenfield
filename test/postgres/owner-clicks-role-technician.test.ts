@@ -1,11 +1,12 @@
 // postgres-suite: postgres-264 (estimate 300 s)
 /**
  * ROLE-CHOICES-1, by clicking: a technician whose role reads no receipt, order
- * or bill is stopped at the parts. The owner ticks, on the role in Customize,
- * that it sees items and locations and takes stock without seeing its cost;
- * nothing changes until the role is given again. Then the technician takes the
- * parts onto the job and puts them back, and no page they were sent holds what
- * they cost. The box is taken off: the open page takes nothing more.
+ * or bill is stopped at the parts. The owner gives the same role with three
+ * boxes: it sees items and locations and takes stock without seeing its cost.
+ * Then the technician takes the parts onto the job and puts them back, and no
+ * page they were sent holds what they cost: not the review, the slip, its
+ * history or its print. The role is changed back: the open page takes nothing
+ * more. (Ticking the boxes by clicking: owner-clicks-role-boxes.)
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -13,11 +14,7 @@ import test from 'node:test';
 import type { Page } from '@playwright/test';
 import { netByRole } from '../helpers/from-blank-journey.js';
 import { giveRole } from '../helpers/owner-clicks-repair.js';
-import {
-  boxesOpenedByName,
-  everythingSent,
-  tickRole,
-} from '../helpers/role-choices-journey.js';
+import { everythingSent } from '../helpers/role-choices-journey.js';
 import { repairPeople } from '../helpers/three-in-one-repair.js';
 import {
   buy,
@@ -44,6 +41,11 @@ const PLAIN = {
       !COST_READS.test(label) && !/^(?:item|location) read$/u.test(label),
   ),
 };
+const TICKED = {
+  name: 'Parts technician',
+  permissions: PLAIN.permissions,
+  ticks: ['items', 'locations', 'takeStock'],
+} as const;
 /** Three at 21.37, and one of them. */
 const AMOUNTS = /21\.37|64\.11/u;
 
@@ -94,36 +96,23 @@ test('a technician takes parts and puts them back, and never sees what they cost
       };
       await before('without a tick');
 
-      const change = {
-        ...PLAIN,
-        ticks: ['items', 'locations', 'takeStock'] as const,
-        says: [
-          /Sees every item, which all companies share.*Never the standard cost/u,
-          /the person confirms the quantities and is told that a cost is recorded, never how much/u,
-        ],
-      };
-      await shop.unwatched(async () => {
-        await boxesOpenedByName(shop);
-        await tickRole(shop, change);
-      });
-      await before('the role is live and not given yet');
       const staffId = (
         await f.pool.query<{ id: string }>(
           "SELECT principal_id AS id FROM platform.staff_accounts WHERE display_name = 'Terry Tech'",
         )
       ).rows[0]!.id;
-      const give = () =>
+      const give = (name: string) =>
         shop.unwatched(async () => {
           await giveRole(page, f, {
             staffId,
             person: 'Terry Tech',
             company,
-            role: PLAIN.name,
+            role: name,
           });
           await o.home();
         });
-      await give();
-      mark('ticked and given');
+      await give(TICKED.name);
+      mark('role with the boxes given');
 
       await technician.visit(job.address);
       assert.match(await technician.text(), /Seal kit/u);
@@ -133,8 +122,8 @@ test('a technician takes parts and puts them back, and never sees what they cost
       await technician.press('Take from stock');
       const review = await technician.preview();
       assert.deepEqual(review.rows[0]?.slice(0, 3), [
-        'Seal kit',
-        'North depot',
+        'Seal kit (PART-AX19)',
+        'North depot (NORTH)',
         '3',
       ]);
       assert.equal(review.rows[0]?.at(-1), 'Recorded, not shown to you');
@@ -179,31 +168,31 @@ test('a technician takes parts and puts them back, and never sees what they cost
       assert.match(await technician.text(), /Standard cost.*not shown to you/u);
       await technician.visit(job.address);
       await technician.visit(slip);
+      for (const more of ['print=yes', 'history=open'])
+        await staffPage.goto(`${slip}&${more}`);
       nothingOfCost();
 
-      // The tick is taken off while the next slip lies open for the press.
+      // The boxes are gone while the next slip lies open for the press.
       await technician.visit(job.address);
       await task(technician, 'Take work lines from stock');
       await technician.press('Open work lines slip');
       await technician.press('Take from stock');
       await technician.preview();
-      await shop.unwatched(() =>
-        tickRole(shop, { ...change, ticks: ['items', 'locations'], says: [] }),
-      );
+      await give(PLAIN.name);
       await technician.pressRefused('Confirm Take from stock');
       assert.equal((await stockOf(o, 'Seal kit')).onHand, '10');
       nothingOfCost();
-      assert.ok(staffPage);
-      mark('taken off');
+      mark('taken away');
     },
     {
       worker: true,
       initial: () =>
-        threeInOneInitial(
-          STEPS.map((step) =>
+        threeInOneInitial([
+          ...STEPS.map((step) =>
             step.name === `Staff role ${PLAIN.name}` ? role(PLAIN) : step,
           ),
-        ),
+          role(TICKED),
+        ]),
     },
   );
 });

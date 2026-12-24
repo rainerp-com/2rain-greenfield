@@ -969,6 +969,12 @@ function roleNotDelegable(permissionId: string) {
   );
 }
 
+/** People who have not been given a role's newer, wider version yet. */
+export interface StaffRoleWaiting {
+  readonly roleLabel: string;
+  readonly people: readonly string[];
+}
+
 export type DraftOutcome =
   | {
       readonly canonicalDiffDigest: string;
@@ -4181,6 +4187,33 @@ export class PostgresCustomizationService {
    * The service verifies and stages storage. Only a separate decision can
    * create an approval. Neither the candidate nor the diff comes from the host.
    */
+  /** ROLE-CHOICES-1: who holds an older version of a role that has more now. */
+  async staffRoleWaiting(
+    actor: TrustedRequestContext,
+  ): Promise<readonly StaffRoleWaiting[]> {
+    if (!isStaffRequest(actor)) return [];
+    const rows = await withTrustedRequestRead(
+      this.connection.runtimePool,
+      actor,
+      (client) =>
+        callStaffReviewFunction<{ role: string; person: string }>(
+          client,
+          actor,
+          'staff_role_waiting',
+          [],
+        ),
+    ).catch((error: unknown) => {
+      throw staffReviewSqlRefusal(error);
+    });
+    const waiting = new Map<string, Set<string>>();
+    for (const { role, person } of rows ?? [])
+      waiting.set(role, (waiting.get(role) ?? new Set()).add(person));
+    return [...waiting].map(([roleLabel, people]) => ({
+      roleLabel,
+      people: [...people],
+    }));
+  }
+
   /**
    * ROLE-PUBLISH-SIGNED-1 (narrowing ruling): what the people who hold a
    * version of a role now would lose if `permissionIds` became its selection,

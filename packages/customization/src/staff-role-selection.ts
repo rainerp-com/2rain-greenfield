@@ -499,7 +499,10 @@ export function composeStaffRole(
         : without && { sharedNames: { on: false, sentence: without } }),
       ...(choices.length > 0 && {
         ticks: ROLE_CHOICE_ORDER.filter((tick) => choices.includes(tick)).map(
-          (tick) => ({ tick, sentence: roleChoiceOpens(definition, tick) }),
+          (tick) => ({
+            tick,
+            sentence: roleChoiceOpens(definition, tick, applicationPermissions),
+          }),
         ),
       }),
       ...(revises && { revises }),

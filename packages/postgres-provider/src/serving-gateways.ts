@@ -926,6 +926,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   }
 
   // SHARED-NAMES-1: asked of the release the view names, like the read itself.
+  /** ROLE-CHOICES-1: asked of the release the view pins, as the names are. */
+  override async previewSharedRecord(
+    ...args: Parameters<SemanticQueryGateway['previewSharedRecord']>
+  ): ReturnType<SemanticQueryGateway['previewSharedRecord']> {
+    return (await this.#gateway(args[0])).previewSharedRecord(...args);
+  }
+
   override async previewNamesOnly(
     ...args: Parameters<SemanticQueryGateway['previewNamesOnly']>
   ): ReturnType<SemanticQueryGateway['previewNamesOnly']> {

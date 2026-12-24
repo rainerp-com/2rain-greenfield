@@ -25,6 +25,7 @@ import { OPERATION_READER_MAXIMUM } from '../../packages/canonical-model/src/rea
 import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
 import {
   composeStaffRole,
+  ownFieldsNotShown,
   roleChoiceOpens,
 } from '../../packages/customization/src/index.js';
 import { CustomizationPatchSchema } from '../../packages/customization/src/patch.js';
@@ -211,10 +212,36 @@ test('the approver reads who will see and do what, and which own fields stay hid
     /stay hidden, because they could hold bank details: “IBAN”/u,
   );
   assert.match(text, /Never the standard cost/u);
-  assert.match(text, /is told that a cost is recorded, never how much/u);
+  // The box is not the button: a role that names none is told so.
+  assert.match(text, /names no permission to take stock.*gives it nothing/u);
+  const withButton = {
+    ...definition,
+    operations: [
+      {
+        documentPosting: { effect: 'issue' },
+        permission: { targetId: `${ns}permission.take` },
+      },
+    ],
+  };
+  assert.match(
+    roleChoiceOpens(withButton, 'takeStock', [`${ns}permission.take`]),
+    /is told that a cost is recorded, never how much/u,
+  );
+  assert.match(
+    roleChoiceOpens(withButton, 'takeStock', []),
+    /gives it nothing/u,
+  );
+  assert.equal(
+    ownFieldsNotShown(before),
+    'Own fields of customers are not shown: “IBAN”.',
+  );
+  assert.equal(ownFieldsNotShown(definition), null);
   assert.match(text, /Not the export to a file/u);
   for (const tick of ROLE_CHOICES)
-    assert.ok(text.includes(roleChoiceOpens(after, tick)), tick);
+    assert.ok(
+      text.includes(roleChoiceOpens(after, tick, [read('sales_order')])),
+      tick,
+    );
   // Taken away again: named, and nothing opened is claimed.
   const fewer = applyCustomizationPatches(added.authored, [
     changeOf(compose(['customers'])),

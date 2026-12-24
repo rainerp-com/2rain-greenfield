@@ -1,46 +1,64 @@
 # ROLE-CHOICES-1 — A company ticks, for each of its own roles, what that role may see and do with shared lists, stock, files and report figures
 
-Status: DESIGN, ready to read (building goes on)
+Status: DESIGN ACCEPTED, building (work in progress)
 CI tier: pending full
-Branch `packet/ROLE-CHOICES-1` from `origin/main` 28e63b0b0. Critical: rights. Migration 0302. The owner's yes of 24 December: each company decides for itself, off until chosen, read in words by the approver.
+Branch `packet/ROLE-CHOICES-1` from `origin/main` 28e63b0b0. Critical: rights. Migration 0294 here (the stream must have no gap; 0302 is reserved for it at the join), operation reader 219. Design read by `claude/review-ROLE-CHOICES-1`: ACCEPT, D1 to D7, each answered below. The owner's yes of 24 December: each company decides for itself, off until chosen, read in words by the approver.
 
 ## Exists, missing, slice
-- **Exists:** a role is a reviewed list of rights, sealed into a version, held in one company; the box "sees shared names" (0240, SHARED-NAMES-1); standard cost hidden by its own rule (COST-HIDDEN-1); the owner seat's file rights (0233); one policy check, asked live for every read and press.
-- **Missing:** a role cannot read a shared customer, item or location (only its name); a costed take needs seven reads of receipts, orders and bills; file rights and report field rights can be given to no role, and report field rights not even to the owner.
-- **Slice:** one closed list of ticks on the role, `choices`, in the existing role form, its reviewed change, its text for the approver and the drafter. No second screen, no switch.
+- **Existed:** a role is a reviewed list of rights, sealed into a version, held in one company; the box for shared names (0240); standard cost hidden by its own rule; the owner seat's file rights (0233).
+- **Missing:** a role could not read a shared customer, item or location; a costed take asks for seven reads of receipts, orders and bills; file and report field rights could be given to no role, report field rights not even to the owner.
+- **Slice:** one closed list of ticks on the role (`choices`), in the existing role form, its reviewed change, its text for the approver and the drafter.
 
 ## The ticks
-| Tick | What it opens | What it never opens |
+| Tick | Opens | Never opens |
 |---|---|---|
-| `customers` | contacts whole, with their roles and addresses: list, record, search, picker | a field the company added itself; files; totals of other records; any write |
-| `items` | items whole with their aliases | the three standard costs and anything calculated from them; the same as above |
-| `locations` | locations whole | the same |
-| `takeStock` | Take and Put back that the role already names work without the cost reads; the server works the cost out | the cost: on the review, the result, the refusal, the record. It reads "cost recorded, not shown to you" |
-| `openFiles` | view and download on records of its own company the role may read | files of shared records; voiding a signature; customer links |
-| `addFiles` | upload, and attach on each such record type (generating a PDF is an attach) | needs `openFiles` |
-| `reportFigures` | the report field right of each field of a type the role reads | export; a report over a list it may not read; costs |
+| Customers and suppliers (contacts) | contacts whole, with roles and addresses, credit limit and hold | fields the company added, files, what they owe, any change |
+| Items | items whole, with aliases | the standard costs, whatever else the person may read |
+| Locations | locations whole | the same |
+| Takes stock without seeing its cost | the Take and Put back that the role already names | the cost; without the button's own right it gives nothing, and says so |
+| Opens files | view and download on records of its company the role may read | files of shared records; a paper made here from records the role may not read; voiding a signature |
+| Adds files | upload and attach on those types (the PDF of a record too) | needs "opens files" |
+| Report figures | the field rights of every field the role may read, and each report over a list it may read | export; costs |
 
-"Bank details": no built-in field holds one. A field the company added to a shared type could, so those stay hidden and the approver's text says so.
+## Built
+1. **Rights in the version.** `staff_choice_grants` turns ticks into ordinary grants, `staff_role_catalog` adds them. A role without ticks keeps its version byte for byte. Each shared type has a right of its own, because the database keeps one resource for a right of a role.
+2. **Shared lists.** The policy still answers DENY and adds "this shared record may be seen". Only the query gateway knows it; what the tick does not show leaves the query before anything is read, so it cannot be searched, sorted, filtered or summed. Where an item's page asks for a company the person cannot name, the record is shown on a page of its own.
+3. **Stock.** `inventory_valued_route` (who may READ a cost) is unchanged: the slip, the value page, a merge and a finish ask it. A second function, who may PRESS, is asked by the calculation of a take or put back and by the kernel that books it. The page gets no amount, no "zero", no coverage, and a digest made of nothing an amount could be tried against.
+4. **Figures.** The owner seat gets the report rights at go-live, add-only. A report that groups by a linked customer shows the names to who has that tick.
+5. **Who may tick:** the owner, or a person who holds in ONE company all that the role names and its ticks bring: asked at draft, request, signing and go-live.
+6. **Closed in the real sign-in:** the form, the worker and the database wait for the row `roleChoices`, written only by `staff open-kinds` with a ruling.
 
-## How
-1. **Role:** `staffRoles[].choices`, sorted, closed list, refused with "all rights". Absent: today's bytes, today's version. A new operation reader, so an older runtime refuses such a release instead of dropping the tick.
-2. **Rights in the version:** one SQL function `staff_choice_grants(definition, role)` turns ticks into ordinary pairs; `staff_role_catalog` adds them. Files and figures are the existing pairs, worked out from the reads the SAME role names. The first four are new marks `northstar.roles:permission.*`, on the exact record type.
-3. **Shared lists:** the policy still answers DENY and adds "whole record without what is hidden" when one live role holds the mark of exactly that type and no company is named. Only the query gateway's own lists, records, search and link names know it; there the hidden fields leave the query before anything is read (COST-HIDDEN-1's place), so they cannot be searched, sorted, filtered or summed. Everything that does not know the answer keeps refusing.
-4. **Stock:** the mark stands in for the seven reads only inside the take's own cost calculation, in the company named, for a press the person may make. The review carries no amount to the page.
-5. **Report figures:** the owner seat gets the pairs at go-live, add-only (0233's sync).
-6. **Who may tick:** the author must be the owner, or hold every pair the ticks bring in one scope: at draft, request, signing and go-live. Giving a role: 0118's ceiling, unchanged.
-7. **At once:** a tick taken away leaves every holder in the go-live transaction (0217); the next request of an open page is refused. A tick given works from the moment the role's new version is assigned: nobody gains by a go-live alone (ruling of 0195, kept).
-8. **Closed in the real sign-in:** a role with ticks waits for its own row `roleChoices` (`staff open-kinds`), asked by the form, the worker and SQL.
+## The reader's points
+- **D1** the name everywhere; a contact of another tenant is not found by list, search, picker, address, count or page (`role-choices`).
+- **D2** no right that exists today carries one own field on a page (the report and the customer-link field rights mean something else), so own fields stay closed; the form names them. First follow-up.
+- **D3** Customize names who still holds the older version and links to Decisions.
+- **D4** a missing or not final cost refuses such a person in one fixed sentence; every other refusal of the calculation loses its words too, but for three that name no figure. Slip, history and print were read in the journey.
+- **D5** tested; the form and the approver's text say it. **D6** tested with the change of rights open while the press waits: the press fails, nothing moves. **D7** said in the tick's sentence.
 
 ## Roles that live today
-Nothing changes for any of them. "All rights" (Admin) cannot carry a tick: it keeps exactly what it has, and the form says that the ticks need a role of chosen rights. No role is converted.
+Nothing changes for any of them, tested byte for byte. "All rights" (Admin) cannot carry a tick and keeps what it has; the form says that who needs one gets a role of chosen rights. A tick given works from the moment the role is given again; a tick taken off is lost at the go-live, also on an open page.
 
-## Never wider: a control for each
-Another role's tick; another type's tick; another company; a tick without the read beside it (files, figures); an own field; a cost in the page of a take; "all rights"; an author who does not hold it; the wall of the real sign-in.
+## Gates (sandbox: Node 22.22.2, PostgreSQL 16, Chromium of the machine)
+@@GATES@@
 
-## Journeys by clicking
-A clerk writes a hire from beginning to end and must NOT see an item's standard cost. A technician takes parts onto a job and puts them back and must NOT see what they cost.
+## Controls (`test/evidence/ROLE-CHOICES-1.expected-red.json`)
+@@CONTROLS@@
+**Re-pointed to 0294, not run here, 39** (functions restated with their text): in APPROVAL-FORM-2, BATCH-268, BUILDER-ISSUE-BOOKS-1, BUILDER-PENDING-1, BUILDER-REVIEW-1, DOC-GRANTS-1, LABOUR-COST-1, OWNER-SEAT-1 and -2, RETURN-PART-1, ROLE-PUBLISH-SIGNED-1, SHARED-NAMES-1, SIGNIN-KINDS-1, STAFF-APPROVAL-MERGE-1, STAFF-DRAFTS-1, STOCK-ACCOUNT-SETUP-1, UNIT-STOCK-1 and -2, X9-RECEIVE-BOOKS-1, X9-S2-RETURN; and `not-enabled-tells-everyone` with its new words.
 
-## For the owner to know
-- `customers` shows the contacts of every company of the business, suppliers too, with credit limit and hold: the list is shared. The approver reads that.
-- Report export and files on shared records stay closed: nobody asked for them in words.
+## For the integrator
+- READ-SCOPE-1 is in the query gateway too. This packet's part there: `showsSharedRecord` and the few lines that ask it, `previewSharedRecord`, and `linkShown` in `authorizeReportBody`.
+- Part list: `role.ticks` goes with every part in both orders; no refusal, no answer taken away. Shards of the new files are provisional.
+
+## Listed, not built
+- First: one own field of a shared list, opened by name beside its tick (needs a right per field).
+- Files of shared records; report export; ticks on "all rights" roles.
+- The review of giving a role lists its rights by their IDs, as before; a role with report figures makes that list long.
+- A field a later release adds to a shared type starts hidden; a unit test asks about it.
+
+@@NOTVERIFIED@@
+
+## Test it yourself
+1. As the installer: `staff open-kinds --ruling "<whose yes, where, when>" roleChoices`. As the owner: Customize, "Staff role", type a role's name, tick its permissions and "Sees customers and suppliers (contacts), the whole record"; read the preview, save, send, approve on Decisions.
+2. Customize now says who holds the older version. Give the role again on Decisions. That person opens a customer whole, and an item without its standard cost.
+3. Tick "Takes stock … without seeing what it cost" for a technician: their Take says "Recorded, not shown to you"; yours shows the amount.
+4. Or run (about 5 min) `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/owner-clicks-role-technician.test.ts`.

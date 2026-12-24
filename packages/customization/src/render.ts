@@ -4983,7 +4983,7 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
             : ''
         }${
           role.choices
-            ? ` Access change: ${roleChoicesOpen(to, role.choices)}`
+            ? ` Access change: ${roleChoicesOpen(to, role.choices, nextList ?? [])}`
             : ''
         }`,
       );
@@ -5040,7 +5040,7 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
           : ''
       }${
         role.choices
-          ? ` Access change: ${roleChoicesOpen(to, role.choices)}`
+          ? ` Access change: ${roleChoicesOpen(to, role.choices, nextList ?? [])}`
           : ''
       }`,
     );

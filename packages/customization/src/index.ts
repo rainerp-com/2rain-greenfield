@@ -43,6 +43,7 @@ export {
   ROLE_CHOICES_CLOSED,
   ROLE_CHOICE_LABELS,
   ROLE_CHOICE_ORDER,
+  ownFieldsNotShown,
   roleChoiceOpens,
   roleChoicesOpen,
 } from './role-choice-words.js';

@@ -68,6 +68,8 @@ export type StaffRoleResult =
       readonly saved?: StaffRoleChoice;
       readonly unread?: readonly StaffRoleUnread[];
       readonly ticksOpen?: boolean;
+      readonly ownFields?: string | null;
+      readonly waiting?: readonly StaffRoleWaiting[];
     }
   | {
       readonly status: 'preview';
@@ -76,6 +78,8 @@ export type StaffRoleResult =
       readonly role: StaffRoleTerms;
       readonly unread?: readonly StaffRoleUnread[];
       readonly ticksOpen?: boolean;
+      readonly ownFields?: string | null;
+      readonly waiting?: readonly StaffRoleWaiting[];
       readonly draft?: {
         readonly token: string;
         save(token: string): Promise<
@@ -114,6 +118,15 @@ export interface StaffRoleScreen {
   readonly unread?: readonly StaffRoleUnread[];
   /** ROLE-CHOICES-1: whether the boxes were opened here. */
   readonly ticksOpen?: boolean;
+  /** The company's own fields that no box shows, in words. */
+  readonly ownFields?: string | null;
+  readonly waiting?: readonly StaffRoleWaiting[];
+}
+
+/** People who hold a role but were not given its newer version yet. */
+export interface StaffRoleWaiting {
+  readonly roleLabel: string;
+  readonly people: readonly string[];
 }
 
 /** An existing role that may add or change a record it cannot view. */

@@ -12,6 +12,7 @@ import {
 import {
   ROLE_CHOICE_LABELS,
   composeStaffRole,
+  ownFieldsNotShown,
   rolesMissingRead,
   staffRoleChoices,
   type StaffRolePermissionChoice,
@@ -26,6 +27,7 @@ import type {
   PostgresCustomizationService,
   StaffReviewSubmit,
   StaffReviewWithheld,
+  StaffRoleWaiting,
 } from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import {
@@ -69,6 +71,8 @@ export type StaffRoleDraftResult =
       readonly saved?: StaffRoleDraftRequest;
       readonly unread?: ReturnType<typeof rolesMissingRead>;
       readonly ticksOpen?: boolean;
+      readonly ownFields?: string | null;
+      readonly waiting?: readonly StaffRoleWaiting[];
     }
   | {
       readonly status: 'preview';
@@ -80,6 +84,8 @@ export type StaffRoleDraftResult =
       };
       readonly unread?: ReturnType<typeof rolesMissingRead>;
       readonly ticksOpen?: boolean;
+      readonly ownFields?: string | null;
+      readonly waiting?: readonly StaffRoleWaiting[];
       readonly draft: {
         readonly token: string;
         save(token: string): Promise<
@@ -193,7 +199,9 @@ function lossesOfTicks(
             ]
           : id.includes(':permission.document_attach_')
             ? ROLE_CHOICE_LABELS.addFiles
-            : /:permission\.custom_report_field_|:query\./u.test(id)
+            : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
+                  id,
+                )
               ? ROLE_CHOICE_LABELS.reportFigures
               : undefined;
   const shown = new Map<
@@ -223,6 +231,7 @@ export function staffRoleDraft(
     readonly losses: PostgresCustomizationService['staffRoleHolderLosses'];
     /** ROLE-CHOICES-1: what was opened for this customer; absent: nothing. */
     readonly openedKinds?: PostgresCustomizationService['staffOpenedKinds'];
+    readonly waiting?: PostgresCustomizationService['staffRoleWaiting'];
   },
 ) {
   return async (
@@ -334,13 +343,19 @@ export function staffRoleDraft(
     // drafted here with a tick while they are closed.
     const ticksOpen =
       (await drafts.openedKinds?.(context))?.has('roleChoices') === true;
+    const beside = {
+      ticksOpen,
+      ownFields: ownFieldsNotShown(definition),
+      // Who was not given a role's newer version yet.
+      waiting: (await drafts.waiting?.(context)) ?? [],
+    };
     if (request?.ticks?.length && !ticksOpen)
       return {
         status: 'invalid',
         entityLabel: paired.label,
         choices,
         unread,
-        ticksOpen,
+        ...beside,
       };
     if (request === undefined) {
       for (const patch of source.saved) {
@@ -385,7 +400,7 @@ export function staffRoleDraft(
           choices,
           saved: choice,
           unread,
-          ticksOpen,
+          ...beside,
         };
       }
       return {
@@ -393,7 +408,7 @@ export function staffRoleDraft(
         entityLabel: paired.label,
         choices,
         unread,
-        ticksOpen,
+        ...beside,
       };
     }
     const composed = composeStaffRole(
@@ -410,7 +425,7 @@ export function staffRoleDraft(
         entityLabel: paired.label,
         choices,
         unread,
-        ticksOpen,
+        ...beside,
       };
     // Narrowing ruling: the preview says how many people lose what when a
     // narrower version goes live. Nobody gains an added permission then.
@@ -485,7 +500,7 @@ export function staffRoleDraft(
       entityLabel: paired.label,
       choices,
       unread,
-      ticksOpen,
+      ...beside,
       role: {
         ...composed.terms,
         ...(losses !== undefined && { losses }),
