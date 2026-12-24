@@ -342,7 +342,7 @@
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "an owner snapshot stays at its committed cursor and a steward correction pages past a billing checkpoint",
-          "expected": "effectiveEnd"
+          "expected": "a report of an earlier cursor shows what was recorded after it"
         }
       ]
     },

@@ -1768,6 +1768,7 @@ test('booking commitment writer', async (t) => {
           assert.deepEqual(
             (await read(48, null, due.cursor)).bookings,
             due.bookings,
+            'a report of an earlier cursor shows what was recorded after it',
           );
           const late = await call(left, 'start', {
             ...terms(48, { ...confirmed, revision: 3 }),
