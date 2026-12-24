@@ -12,4 +12,10 @@ Reader 219. ADR-0093 paragraph 4 gets one sentence: costs paid ahead are split i
 4. The stock control that proves little is reworded or replaced, as the review says.
 5. The unused `customize` option of visitCompany goes.
 6. A control for the 1,000.00 taken off the last invoice; the signed-price gap stands in the record's Answer.
-## SALES-TAX-T1, T2, T3A: WAIT. They come in this order when this line says JOIN NOW.
+## JOIN REVIEW: ACCEPT at ba06c2b80 (claude/review-BATCH-269). PR 371 is open; its first full run goes on.
+Your record names: the red and restored run of the new 1,000.00 control and of the four closed-part controls on the joined tree; the measured time of the appliance journey (its tag says 1,000 s, the packer refuses above 1,068 s: if it is above 900 s, split the file, never raise the limit).
+## SALES-TAX-T1: WAIT for this line to say JOIN NOW (reread running, minutes). Head fecad92b8.
+Its 0294 becomes 0296. Git does not report the clash.
+## SALES-TAX-T2: WAIT for "BUILT SALES-TAX-T2, round 2" and for this line. After T1, whose round 2 wins over the older copy of its migration that T2 carries.
+## SALES-TAX-T3A: NOT in this batch. It goes into BATCH-270.
+Do not end while T1 and T2 can still come: look at these notes every 10 minutes, at most until 23:45Z. Meanwhile: the record docs/execution/packets/BATCH-269.md, the gates and the controls above.
