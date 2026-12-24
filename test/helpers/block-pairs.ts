@@ -219,10 +219,6 @@ const GUARD_KINDS = [
   CU + 'guard-move.ts',
   "GUARD_MOVE_REQUIREMENT_KINDS = ['linkedIn', 'signed']",
 ] as const;
-const STEP_ONLY = [
-  CM + 'linked-step.ts',
-  'does Hand over or Return on a unit or pool booking',
-] as const;
 const CREATE_ONLY = [
   PG + 'workflow-gateway.ts',
   "operation.effect.kind !== 'createRecordEffect'",

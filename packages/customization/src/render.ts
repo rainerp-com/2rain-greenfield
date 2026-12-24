@@ -4028,17 +4028,17 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
       );
     return (machine.transitions as Json[]).flatMap((t) => {
       const id = String(t.transitionId);
+      if (known.has(id) || t.approval) return [];
       const right = String((t.permission as Json | undefined)?.targetId);
       const shares = (to.operations ?? []).some(
         (op) =>
           op.lifecycle !== 'retired' &&
-          (op.effect as Json).kind === 'updateRecordEffect' &&
+          (op.effect as Json | undefined)?.kind === 'updateRecordEffect' &&
           ((op.effect as Json).entity as Json | undefined)?.targetId ===
             entity &&
-          (op.permission as Json).targetId === right,
+          (op.permission as Json | undefined)?.targetId === right,
       );
-      if (known.has(id) || t.approval || (!t.argumentFields && !shares))
-        return [];
+      if (!t.argumentFields && !shares) return [];
       return [
         lifecycleActionSentence(
           {

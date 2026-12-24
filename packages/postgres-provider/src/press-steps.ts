@@ -18,7 +18,6 @@ import type {
   StepLineValue,
 } from '../../canonical-model/src/linked-step.js';
 import { postsItsRecord } from '../../canonical-model/src/linked-step.js';
-import { BILLING_GENERATE_CAPABILITY } from '../../canonical-model/src/billing.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from '../../canonical-model/src/line-stock.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
