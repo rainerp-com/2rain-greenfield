@@ -1,7 +1,7 @@
 # SIGNIN-KINDS-1 — Which changes a signed-in person may send for review: one empty list, two walls
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 265; its first full CI had one red, cured there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51507990495
 Branch `packet/SIGNIN-KINDS-1` from `packet/BATCH-263` `088454c48`. Critical: permissions, one migration. No workflow dispatched, no PR, no model call.
 **Owner's limit:** "Build meanwhile; switch nothing on until I say yes." After this merge a signed-in company can do what it could do before: the table is empty, and nothing but the installer's command writes it.
 

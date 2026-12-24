@@ -94,7 +94,7 @@
     },
     {
       "name": "kinds-set-loosens-approval",
-      "claim": "Wider authority: inside a set, taking a live approval off or naming who approves needs an author who holds the owner seat.",
+      "claim": "Wider authority: a new stage beside an approval of edits, and inside a set taking a live approval off or naming who approves, need an author who holds the owner seat.",
       "file": "db/migrations/0277_staff_change_admissions.sql",
       "original": "    OR platform.staff_has_role(t,e,author,'staff-owner')\n",
       "replacement": "    OR true\n",
@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/staff-open-kinds.test.ts",
           "name": "which changes may be sent for review is one list that only the installer writes",
-          "expected": "a set loosens a live approval without the owner seat"
+          "expected": "a new stage gets round an approval of edits"
         }
       ]
     },
@@ -214,7 +214,7 @@
         {
           "file": "test/unit/staff-review-kinds.test.ts",
           "name": "only the installer command writes the list: no migration, starter, release or service does",
-          "expected": "0272_staff_change_admissions"
+          "expected": "0277_staff_change_admissions"
         }
       ]
     },

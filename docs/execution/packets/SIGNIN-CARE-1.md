@@ -1,7 +1,7 @@
 # SIGNIN-CARE-1 — housekeeping without a press, and a journal that must be reversed on its day
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 265; its first full CI had one red, cured there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51507990495
 Slice W1 of SIGNIN-BUILD-1. Base packet/BATCH-263 088454c48. Critical: `db/migrations/**`, permissions. Migration 0278 (numbered at the join, BATCH-265). Reader rung: none taken.
 
 ## What was true first (proved on PostgreSQL in the real sign-in, before any change)
