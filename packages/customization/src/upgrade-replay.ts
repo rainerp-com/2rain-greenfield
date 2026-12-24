@@ -635,7 +635,7 @@ function applyRefusal(
     const to =
       patch.target.kind === 'create'
         ? [patch.target.entity]
-        : patch.target.kind === 'credit'
+        : patch.target.kind === 'credit' || patch.target.kind === 'unusedTime'
           ? [patch.target.document]
           : patch.target.kind === 'bill'
             ? [

@@ -66,6 +66,17 @@ export interface OpenedRecordHost {
     view: RequestRuntimeView,
     run: (child: RequestRuntimeView) => Promise<T>,
   ): Promise<T>;
+  /** The keys of the follow-ups several steps of one press would open, sorted:
+   * two presses over the same ones never hold a part each. */
+  lockKeys(
+    requests: readonly {
+      readonly view: RequestRuntimeView;
+      readonly context: TrustedRequestContext;
+      readonly definition: RegisteredOperationDefinition;
+      readonly recordId: string;
+      readonly bookingId: string | null;
+    }[],
+  ): Promise<void>;
   before(request: {
     readonly view: RequestRuntimeView;
     readonly context: TrustedRequestContext;
@@ -232,6 +243,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   'MODULE_METER_READING_REFUSED',
   'MODULE_POSTING_RULE_REFUSED',
   'MODULE_POSTED_VALUE_FROZEN',
+  // BILLED-CHARGE-1: the record is on an invoice; says which, and the way out.
+  'DOCGEN_LINE_INVOICED',
   'MODULE_NAMED_RECORD_MERGED',
   'MODULE_MERGE_STOCK_MOVED',
   'ORDERED_FOR_EXTRA',

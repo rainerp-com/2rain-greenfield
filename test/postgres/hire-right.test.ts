@@ -554,7 +554,8 @@ test(
             await two.cancel();
             const actions = words(await page(two.id).actions());
             assert.ok(!actions.includes('Hand over Pump'), actions);
-            const again = await w.world.runtime.entry.run(
+            // The page's own review stops at it; the engine does too, by itself.
+            const reviewed = w.world.runtime.entry.run(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
               (view) =>
                 w.world.runtime.operationGateway.previewUnitStock(
@@ -565,6 +566,7 @@ test(
                   COMPANY,
                 ),
             );
+            await assert.rejects(reviewed, /booking\.endpointUnavailable/u);
             assert.match(
               await refusal(
                 w.press(
@@ -574,7 +576,6 @@ test(
                     bookingRevision: old.revision + 1,
                     effectiveAt: new Date(at(day(-4))).toISOString(),
                     reason: 'Written down later',
-                    ...again?.arguments,
                   }),
                 ),
               ),

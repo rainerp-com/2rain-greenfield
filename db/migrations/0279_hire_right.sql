@@ -247,7 +247,7 @@ DECLARE
     'window',jsonb_build_object('start',from_time,'end',until_time),'quantity',coalesce(wanted,1)::text,'resources',answers);
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
 
--- 0254's body.
+-- 0278's body.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_apply(r uuid, expected_fence bigint, action text, key uuid, input jsonb, actor jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -293,7 +293,9 @@ DECLARE
     THEN RAISE EXCEPTION 'booking.unsupportedBinding'; END IF;
   IF command IN ('swap','changeQuantity','correctActuals','recordExisting')
     AND north_star_internal.booking_stock_link(t,e,r,released_binding->>'slotId') IS NOT NULL
-    AND NOT (command='swap' AND released_binding ? 'stock') THEN RAISE EXCEPTION 'booking.stockLinkedRole'; END IF;
+    AND NOT (command='swap' AND released_binding ? 'stock')
+    -- PAUSE-RENT-1: taking a pause back changes neither who has the unit nor when.
+    AND NOT (command='correctActuals' AND released_binding->>'records' IS NOT DISTINCT FROM 'pauses') THEN RAISE EXCEPTION 'booking.stockLinkedRole'; END IF;
   storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
   -- Discovery reads identities only. Recheck the endpoints, including parents, under locks below.
   IF command NOT IN ('hold','setCapacity','recordExisting') THEN
@@ -483,6 +485,8 @@ DECLARE
           IF amount<places THEN RAISE EXCEPTION 'booking.classPlacesAssigned'; END IF; END IF; END IF;
       IF prior_fact.state IN ('cancelled','completed','noShow','returned') AND command<>'correctActuals'
         AND NOT (prior_fact.state='noShow' AND prior_fact.fulfilment_mode='tracked' AND command='start')
+        -- PAUSE-RENT-1: a pause that is over, entered after the return.
+        AND NOT (prior_fact.state='returned' AND command='pause' AND input->>'until' IS NOT NULL)
         THEN RAISE EXCEPTION 'booking.closed'; END IF;
       -- HIRE-RIGHT-1: the clock's own "no show" (settled above, in this press or since the page
       -- was read) is the one step a late hand-over may be behind.
@@ -496,7 +500,20 @@ DECLARE
         blocked_units:=north_star_internal.booking_blocked_members(t,e,r,classes);
         PERFORM north_star_internal.booking_check_class_confirm(prior_fact,decision,blocked_units); END IF;
       IF released_binding->>'bindingVersion'='booking.fulfilment/v1' THEN
-        effective:=north_star_internal.booking_effective_instant(input->>'effectiveAt',decision,prior_fact.calendar->>'zone',(prior_fact.binding->>'maxBackdateDays')::integer,input->>'reason');
+        -- PAUSE-RENT-1: down time is often heard of later than a hand-over. It may be
+        -- entered as late as this role's use may be corrected; later than its hand-overs,
+        -- only by who holds the role's right to correct them.
+        IF command IN ('pause','resume') AND released_binding ? 'records' THEN
+          effective:=CASE WHEN command='pause' AND released_binding->>'records'='chargeStops' THEN north_star_internal.booking_planned_instant(input->>'effectiveAt',decision,prior_fact.calendar->>'zone',
+            (released_binding->>'maxCorrectionAgeDays')::integer,input->>'reason')
+            ELSE north_star_internal.booking_effective_instant(input->>'effectiveAt',decision,prior_fact.calendar->>'zone',
+              (released_binding->>'maxCorrectionAgeDays')::integer,input->>'reason') END;
+          IF (decision AT TIME ZONE (prior_fact.calendar->>'zone'))::date-(effective AT TIME ZONE (prior_fact.calendar->>'zone'))::date
+              >coalesce((prior_fact.binding->>'maxBackdateDays')::integer,0) THEN BEGIN
+              PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,released_binding->>'stewardPermission',released_binding->>'ownerEntity');
+            EXCEPTION WHEN raise_exception THEN RAISE EXCEPTION 'booking.lateEntryNeedsCorrectionRight'; END; END IF;
+        ELSE
+          effective:=north_star_internal.booking_effective_instant(input->>'effectiveAt',decision,prior_fact.calendar->>'zone',(prior_fact.binding->>'maxBackdateDays')::integer,input->>'reason'); END IF;
         -- HIRE-RIGHT-1: never one the record has booked something else after.
         IF command='start' AND prior_fact.state='noShow' AND NOT north_star_internal.booking_may_go_out_late(prior_fact,decision)
           THEN RAISE EXCEPTION 'booking.closed'; END IF;
@@ -522,10 +539,10 @@ DECLARE
     WHEN raise_exception THEN IF SQLERRM LIKE 'booking.%' AND SQLERRM <> 'booking.evidenceMismatch' THEN RETURN jsonb_build_object('refused',SQLERRM); ELSE RAISE; END IF; END;
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $function$;
 
--- 0254's body.
+-- 0278's body.
 CREATE OR REPLACE FUNCTION platform.booking_owner_live(r uuid,fence_number bigint,qid text,id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
-DECLARE own platform.booking_owner_cursors; bookings jsonb; exchanged jsonb; lapsed jsonb; zone text; as_of timestamptz:=statement_timestamp(); BEGIN
+DECLARE own platform.booking_owner_cursors; bookings jsonb; exchanged jsonb; lapsed jsonb; down jsonb; zone text; as_of timestamptz:=statement_timestamp(); BEGIN
   own:=north_star_internal.booking_usage_owner(r,fence_number,qid,id);
   SELECT coalesce(jsonb_agg(north_star_internal.booking_usage_terms(to_jsonb(f))||jsonb_build_object(
       'resourceId',north_star_internal.booking_live_resource(to_jsonb(f)),'deadline',f.deadline) ORDER BY f.slot_id,f.booking_id),'[]'::jsonb)
@@ -543,14 +560,16 @@ DECLARE own platform.booking_owner_cursors; bookings jsonb; exchanged jsonb; lap
     FROM platform.booking_commitments f
     WHERE (f.tenant_id,f.environment_id)=(own.tenant_id,own.environment_id) AND f.owner_key=own.owner_key AND f.state='noShow'
       AND north_star_internal.booking_may_go_out_late(f,north_star_internal.booking_now());
+  down:=north_star_internal.booking_owner_pauses(own,r);
   RETURN jsonb_build_object('schemaVersion','booking.ownerLive/v1','asOf',as_of,
     'ownerRef',jsonb_build_object('entityId',own.entity_id,'recordId',own.record_id),
     'ownerScope',CASE WHEN own.company_id IS NULL THEN '{"kind":"shared"}'::jsonb ELSE jsonb_build_object('kind','company','companyId',own.company_id) END,
     'zone',zone,'bookings',bookings)
     ||CASE WHEN exchanged IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('exchanged',exchanged) END
-    ||CASE WHEN lapsed IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('lapsed',lapsed) END; END $$;
+    ||CASE WHEN lapsed IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('lapsed',lapsed) END
+    ||CASE WHEN down IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('pauses',down) END; END $$;
 
--- 0139's body.
+-- 0277's body.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_linked_state(r uuid,operation_id text,owner_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE
@@ -562,7 +581,7 @@ DECLARE
   live_resource uuid; latest text; latest_id uuid; latest_revision integer; latest_resource uuid;
   returned_at timestamptz; returned_by uuid; returned_name text;
   started_at timestamptz; started_by uuid; may boolean := true; answer jsonb;
-  started_name text; viewer_name text; BEGIN
+  started_name text; viewer_name text; lapsed jsonb; BEGIN
   IF principal IS NULL OR owner_id IS NULL THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
   SELECT value INTO STRICT op FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
     WHERE value->>'operationId'=operation_id AND value->>'lifecycle'='active' AND
@@ -621,8 +640,22 @@ DECLARE
         ORDER BY h.revision DESC LIMIT 1;
       SELECT a.display_name INTO returned_name FROM platform.staff_accounts a
         WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,returned_by); END IF; END IF;
+  -- DELIVER-UNIT-1: the hours are over, nobody was handed anything, and the engine
+  -- itself marked it (`booking_finalize_due`): its own Hand over still takes the
+  -- real time from there (`booking_fulfil`). One a person marked stays closed.
+  IF live_id IS NULL AND role_binding->>'operation'='start' THEN
+    -- HIRE-RIGHT-1: the one question of all doors, so none offers what the engine then refuses.
+    SELECT jsonb_build_object('bookingId',f.booking_id,'kind',f.kind,'revision',f.revision,'resourceId',d.record_id,
+          'agreed',jsonb_build_object('start',lower(f.agreed_interval::tstzrange),'end',upper(f.agreed_interval::tstzrange)))
+      INTO lapsed FROM platform.booking_commitments f
+      JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+      JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.resource_key)=(f.tenant_id,f.environment_id,f.resource_key)
+      WHERE (f.tenant_id,f.environment_id)=(t,e) AND o.entity_id=role_binding->>'ownerEntity' AND o.record_id=owner_id
+        AND f.slot_id=role_binding->>'slotId' AND f.state='noShow'
+        AND north_star_internal.booking_may_go_out_late(f,north_star_internal.booking_now())
+      ORDER BY lower(f.agreed_interval::tstzrange) DESC,f.booking_id DESC LIMIT 1; END IF;
   answer := jsonb_build_object('ownerCompany',owner_company,'ownerRevision',owner_revision,'mayHandOver',may,'viewerName',viewer_name,
-    'operation',role_binding->>'operation','now',north_star_internal.booking_now(),'latestState',latest,
+    'operation',role_binding->>'operation','lapsed',lapsed,'now',north_star_internal.booking_now(),'latestState',latest,
     'latest',CASE WHEN latest_id IS NULL OR role_binding->>'operation'<>'return' THEN NULL ELSE jsonb_build_object('bookingId',latest_id,
       'state',latest,'revision',latest_revision,'resourceId',latest_resource,
       'returnedAt',returned_at,'returnedBy',returned_by,'returnedByName',returned_name) END,
@@ -630,17 +663,6 @@ DECLARE
       'kind',live_kind,'revision',live_revision,'resourceId',live_resource,
       'agreed',jsonb_build_object('start',live_start,'end',live_end),
       'handedOverAt',started_at,'handedOverBy',started_by,'handedOverByName',started_name) END);
-  -- HIRE-RIGHT-1: for a hand-over, the bookings of this role that ended without one, so that its
-  -- unit and stock are read for one that is typed late.
-  IF role_binding->>'operation'='start' AND latest IS NOT NULL THEN
-    answer:=answer||coalesce((SELECT jsonb_build_object('lapsed',jsonb_agg(jsonb_build_object('bookingId',x.booking_id,'state',x.state,
-        'revision',x.revision,'resourceId',x.record_id))) FROM (
-      SELECT f.booking_id,f.state,f.revision,d.record_id FROM platform.booking_commitments f
-        JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
-        JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.resource_key)=(f.tenant_id,f.environment_id,f.resource_key)
-        WHERE (f.tenant_id,f.environment_id)=(t,e) AND o.entity_id=role_binding->>'ownerEntity' AND o.record_id=owner_id
-          AND f.slot_id=role_binding->>'slotId' AND f.parent_id IS NULL AND f.state='noShow'
-        ORDER BY lower(f.agreed_interval) DESC,f.booking_id LIMIT 20) x HAVING count(*)>0),'{}'::jsonb); END IF;
   RETURN answer;
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
 

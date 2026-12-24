@@ -426,7 +426,7 @@ const circle: readonly Step[] = [
     moves: ['Take from check'],
   }),
 ];
-/** S21, refused by the compiler for a pump that is stock. */
+/** S21: since DELIVER-UNIT-1 also for a pump that is stock. */
 export const deliveredHandsOver: Step = {
   name: 'Delivered hands the pump over',
   draft: () => ({

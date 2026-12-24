@@ -110,6 +110,33 @@ const billed = (
     : 'false') +
   ')';
 
+/** EVERY-LINKED-1: what the issued document lines made from a line add up to,
+ * by their own amounts, which stay as they were issued. */
+const billedAmount = (
+  release: MergeRelease,
+  bind: Bind,
+  entityId: string,
+  id: string,
+  direction: 'receivable' | 'payable',
+): string => {
+  const { storage } = release;
+  const sums = (definitionOf(release).openItems ?? []).flatMap((item) => {
+    if (item.direction !== direction || !item.lines) return [];
+    const { relationId, amountFieldId } = item.lines;
+    const relation = storage.relations.find((r) => r.relationId === relationId);
+    const line = storage.entities.find(
+      (e) => e.entityId === relation?.sourceEntityId,
+    );
+    const amount = line && columnOf(storage, line, amountFieldId);
+    return line && amount
+      ? [
+          `coalesce((SELECT sum(m.${quoted(amount)}) FROM north_star_internal.open_item_line_invoiced(${bind(entityId)}::text,${id}) v JOIN ${tableOf(line)} m ON ${idOf(line, 'm')}=v.line_id WHERE v.issued),0)`,
+        ]
+      : [];
+  });
+  return `(${sums.join('+') || '0'})`;
+};
+
 /** What Collect would still put on an invoice. */
 function uncollected(
   release: MergeRelease,
@@ -294,6 +321,24 @@ function unbilledLines(
     if (!relation || !line || !amount) return ['true'];
     const gate = gateOf(release, entity, alias, bind, generation);
     const direction = directionOf(release, target.documentEntityId);
+    const whole = billed(
+      bind,
+      line.entityId,
+      idOf(line, 'b'),
+      moneyLines(release, direction),
+    );
+    // EVERY-LINKED-1: a line of which bills charge a part is open for the rest,
+    // whether its button bills shares now or did before. A document that
+    // prices its lines itself may come to less on purpose.
+    const billedLess = lines.copy?.length
+      ? 'NOT ' + whole
+      : '(NOT ' +
+        whole +
+        ' OR b.' +
+        quoted(amount) +
+        '>' +
+        billedAmount(release, bind, line.entityId, idOf(line, 'b'), direction) +
+        ')';
     return [
       '(' +
         gate +
@@ -307,13 +352,8 @@ function unbilledLines(
         live(line, 'b') +
         ' AND b.' +
         quoted(amount) +
-        ' IS DISTINCT FROM 0 AND NOT ' +
-        billed(
-          bind,
-          line.entityId,
-          idOf(line, 'b'),
-          moneyLines(release, direction),
-        ) +
+        ' IS DISTINCT FROM 0 AND ' +
+        billedLess +
         '))',
     ];
   });

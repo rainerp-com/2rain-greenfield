@@ -6,6 +6,7 @@
  * the page's lines). The writer, the grant chokepoint and the engine are
  * pinned in test/postgres/linked-step.test.ts.
  */
+import { OPERATION_CATALOG_PAYLOAD_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -965,7 +966,20 @@ const runRequest = {
   input: { recordId: '76000000-0000-4000-8000-000000000041' },
   idempotencyKey: '76000000-0000-4000-8000-000000000060',
   channel: 'UI',
-  view: { release: { releaseId: 'r' }, pointer: { fence: 1 } },
+  view: {
+    release: { releaseId: 'r' },
+    pointer: { fence: 1 },
+    // DELIVER-UNIT-1: a release in which this role moves no stock.
+    projections: {
+      operation: {
+        payload: {
+          kind: 'operationCatalogPayload',
+          schemaVersion: OPERATION_CATALOG_PAYLOAD_VERSION,
+          operations: [],
+        },
+      },
+    },
+  },
 } as never;
 const run = (client: never) =>
   runLinkedSteps(

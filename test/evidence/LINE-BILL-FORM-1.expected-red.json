@@ -6,7 +6,7 @@
       "name": "owner-bill-picker",
       "claim": "An owner can see the invoice mapping in Customize.",
       "file": "apps/web/src/customize-screen.ts",
-      "original": "lineBillingForm(targets.lineBilling ?? []),",
+      "original": "lineBillingForm(billingOffers(targets)),",
       "replacement": "lineBillingForm([]),",
       "test": {
         "files": ["test/unit/rental-customize-discovery.test.ts"]

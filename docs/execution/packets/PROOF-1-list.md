@@ -27,8 +27,8 @@ Status: BUILT (first run of the three scenario files; what was not run is named 
 | S18 changing the end | passes since HIRE-RIGHT-1, without a button | the booking's own end passes. Where Hold takes its hours from the hire's dates, the hire's end is not typed past the next customer: refused, with the way out. The button that moves both is HIRE-CORRECT-1 |
 | S19 calling off | passes by hand | the unused delivery job stays planned until a person calls it off |
 | S20 hand-over and return | passes; typed late since HIRE-RIGHT-1 | 2/1, 90.00 for the time typed, once; refused where another customer had the pump since, and that one is named |
-| S21 delivery job puts it out | cannot be set up for a pump that is stock | "A linked step cannot hand over or return a unit whose stock moves with it. Use Hand over or Return on the booking." |
-| S22, S23, S24, S26 corrections, never left, down time | cannot be set up | no change of Customize makes such a button; the engine has it (`correctActuals`, `pause`) |
+| S21 delivery job puts it out | passes since DELIVER-UNIT-1 | also typed after the agreed end (HIRE-RIGHT-1), before and after the clock settled the booking |
+| S22, S23, S24, S26 corrections, never left, down time | cannot be set up | corrections: no change of Customize makes such a button; the engine has it (`correctActuals`). Down time: can be set up since PAUSE-RENT-1; out 3 days, 1 down, 180.00 |
 | S27 exchange | passes | 600.00 for one and for two exchanges, also with bills along the way; the exchange opens the check |
 | S28 check after the return | passes | with the owner's rules the damage note and the meter reading (or why there is none) are asked |
 | S29 closing | refused while out passes; **wrong today** | the hire of a lost pump cannot be closed: "Close cannot go ahead while this record has an open booking: Pump (in use). ..." |

@@ -151,6 +151,7 @@ import {
   shownInterval,
   slotBinding,
   statableMove,
+  type StatableMove,
   attentionState,
   cautionSentence,
   handOverCaution,
@@ -159,6 +160,7 @@ import {
   usesBookingValues,
   WHEN_AT,
   WHEN_OFFSET,
+  momentWords,
   whenWords,
 } from './booking-task.js';
 import {
@@ -166,6 +168,17 @@ import {
   unitExchangeNote,
   type ExchangeNote,
 } from './booking-exchanges.js';
+import {
+  END_PAUSE,
+  END_PAUSE_CHOICES,
+  openPause,
+  pauseMoveLines,
+  pauseProblem,
+  pauseReviewLines,
+  pauseTaskOf,
+  UNTIL_AT,
+  UNTIL_OFFSET,
+} from './booking-pauses.js';
 import {
   moveRefusalOf,
   validationRefusalForOperation,
@@ -208,6 +221,8 @@ import {
   type ReturnCreditGateway,
   type SlipStockPositionGateway,
 } from './line-position.js';
+import type { UnbilledLinesGateway } from './bill-stage-words.js';
+import { offerShareBoxes, shareProblems, typedShares } from './share-boxes.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   duration,
@@ -1076,7 +1091,11 @@ const returnCreditOperations = (
           }[];
         }
       ).documentGenerations ?? []
-    ).flatMap((g) => (g.target.kind === 'credit' ? [g.operationId] : [])),
+    ).flatMap((g) =>
+      g.target.kind === 'credit' || g.target.kind === 'unusedTime'
+        ? [g.operationId]
+        : [],
+    ),
   );
 
 export async function loadSurfaceComposition(
@@ -3928,7 +3947,16 @@ interface TaskSession {
     readonly exchange?: readonly string[];
     /** BOOKING-TIMES-1: the one instant the booking and its stock take, and
      * the words it was confirmed in. */
-    readonly when?: { readonly instant: string | null; readonly words: string };
+    readonly when?: {
+      readonly instant: string | null;
+      readonly words: string;
+      /** PAUSE-RENT-1: until when it did not work, when that was stated. */
+      readonly until?: string;
+    };
+    /** PAUSE-RENT-1: the exchange ends the down time of the one that leaves. */
+    readonly endPause?: true;
+    /** PAUSE-RENT-1: what an entry of down time does, as it was shown. */
+    readonly downTime?: readonly string[];
     /** The rows the plan includes, in order, with their canonical values. */
     readonly rows: readonly string[];
     readonly rowInputs: Readonly<
@@ -3943,6 +3971,10 @@ interface TaskSession {
   } | null;
   /** BOOKING-TIMES-1: when it happened, as typed. */
   when?: { readonly at: string; readonly offset: string };
+  /** PAUSE-RENT-1: the same for until when it did not work. */
+  until?: { readonly at: string; readonly offset: string };
+  /** PAUSE-RENT-1: whether an exchange leaves the down time open. */
+  keepsPause?: boolean;
   receipt: string | null;
   /** PRICED-SUPPLY-1: what the Task's presses returned as they committed. */
   presses?: ImmutableJsonValue[];
@@ -5221,26 +5253,34 @@ async function submitTaskStage(
     };
     await applyTaskDefaults(view, gateways, session);
     // TAKE-QUANTITY-1: one box per line that is still owed stock.
-    const boxes = await offerTakeQuantities(
-      view,
-      gateways,
-      action,
-      scope,
-      data.record,
-      // RETURN-PART-2: the places this person may read, for goods set aside.
-      (queryId, labelFieldId) =>
-        referenceChoices(
-          view,
-          gateways,
-          scope,
-          {
-            query: { targetId: queryId },
-            labelField: { targetId: labelFieldId },
-          } as Action['inputs'][number],
-          data.record.recordId,
-        ),
-      stockNumbers,
-    );
+    const boxes =
+      (await offerShareBoxes(
+        view,
+        gateways.unbilledLines,
+        action,
+        scope,
+        data.record,
+      )) ??
+      (await offerTakeQuantities(
+        view,
+        gateways,
+        action,
+        scope,
+        data.record,
+        // RETURN-PART-2: the places this person may read, for goods set aside.
+        (queryId, labelFieldId) =>
+          referenceChoices(
+            view,
+            gateways,
+            scope,
+            {
+              query: { targetId: queryId },
+              labelField: { targetId: labelFieldId },
+            } as Action['inputs'][number],
+            data.record.recordId,
+          ),
+        stockNumbers,
+      ));
     if (boxes) {
       session.action = boxes.action;
       session.inputs = boxes.inputs;
@@ -5552,7 +5592,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -5609,6 +5649,18 @@ async function submitTaskStage(
     actionBookingState(current.data.bookings, current.action),
   );
   let whenProblem = '';
+  let untilProblem = '';
+  const pauseTask = pauseTaskOf(
+    current.action,
+    firstStepBooking(view, current.action),
+  );
+  /** PAUSE-RENT-1: the pauses this Task is about, as the page read them. */
+  const pausesOf = () => {
+    const slot = actionBookingSlot(current.action);
+    return slot && current.data.bookings?.status === 'ready'
+      ? current.data.bookings.pauses?.get(slot)
+      : undefined;
+  };
   /** The unit a booking sentence names: the booking's, or the one chosen. */
   const bookingUnitWords = (slot: string) => {
     // An exchange is refused because of the other unit, so it is named.
@@ -5909,6 +5961,7 @@ async function submitTaskStage(
         collected[input.inputId] = read.entries[0]?.number ?? '';
     }
     let statedAt: string | null = null;
+    let statedUntil: string | null = null;
     if (move) {
       const typed = (name: string) => (submission[name] ?? '').trim();
       current.when = { at: typed(WHEN_AT), offset: typed(WHEN_OFFSET) };
@@ -5919,6 +5972,39 @@ async function submitTaskStage(
       );
       if (outcome.kind === 'value') statedAt = outcome.instant;
       else if (outcome.kind === 'problem') whenProblem = outcome.problem;
+      if (move.operation === 'swap' && openPause(pausesOf()))
+        current.keepsPause = typed(END_PAUSE) === 'no';
+      if (move.operation === 'stop' || move.operation === 'goOn') {
+        const problem =
+          whenProblem === '' &&
+          pauseProblem(
+            move.operation,
+            pausesOf(),
+            { from: statedAt, until: null },
+            bookingZone(current.data),
+          );
+        if (problem) whenProblem = problem.sentence;
+      }
+      if (move.operation === 'pause') {
+        current.until = { at: typed(UNTIL_AT), offset: typed(UNTIL_OFFSET) };
+        const until = resolveWhen(
+          current.until.at,
+          current.until.offset,
+          bookingZone(current.data),
+        );
+        if (until.kind === 'value') statedUntil = until.instant;
+        else if (until.kind === 'problem') untilProblem = until.problem;
+        if (!whenProblem && !untilProblem) {
+          const problem = pauseProblem(
+            move.operation,
+            pausesOf(),
+            { from: statedAt, until: statedUntil },
+            bookingZone(current.data),
+          );
+          if (problem?.at === 'from') whenProblem = problem.sentence;
+          else if (problem) untilProblem = problem.sentence;
+        }
+      }
       // Said before the engine does: a time already past needs its note.
       if (
         statedAt &&
@@ -6018,19 +6104,35 @@ async function submitTaskStage(
       else if (includedRows.length > MAXIMUM_TASK_ROWS)
         rowsError = `Enter at most ${String(MAXIMUM_TASK_ROWS)} lines at a time.`;
     }
-    for (const [inputId, problem] of await takeQuantityProblems(
-      view,
-      gateways,
-      current.action,
-      current.data.scope,
-      current.data.record,
-      collected,
-      stockNumbers,
-    ))
+    for (const [inputId, problem] of [
+      ...(await takeQuantityProblems(
+        view,
+        gateways,
+        current.action,
+        current.data.scope,
+        current.data.record,
+        collected,
+        stockNumbers,
+      )),
+      ...(await shareProblems(
+        view,
+        gateways.unbilledLines,
+        current.action,
+        current.data.scope,
+        current.data.record,
+        collected,
+      )),
+    ])
       if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
     const inputs = Object.freeze(collected);
     const referenceLabels: Record<string, string> = { ...inputs };
-    if (fieldErrors.size || rowErrors.size || rowsError || whenProblem)
+    if (
+      fieldErrors.size ||
+      rowErrors.size ||
+      rowsError ||
+      whenProblem ||
+      untilProblem
+    )
       error = 'Complete the required inputs.';
     try {
       for (const input of current.action.inputs.filter(
@@ -6414,14 +6516,36 @@ async function submitTaskStage(
           ? {
               when: {
                 instant: statedAt,
-                words: whenWords(
+                words: `${whenWords(
                   move.operation,
                   statedAt,
                   bookingZone(current.data),
-                ),
+                )}${statedUntil ? ` Works again ${momentWords(statedUntil, bookingZone(current.data) ?? 'UTC')}.` : ''}`,
+                ...(statedUntil && { until: statedUntil }),
               },
             }
           : {}),
+        ...(move?.operation === 'swap' &&
+          openPause(pausesOf()) &&
+          !current.keepsPause && { endPause: true as const }),
+        ...((move?.operation === 'swap' || move?.operation === 'return') &&
+          pausesOf() && {
+            downTime: pauseMoveLines(
+              move.operation,
+              pausesOf(),
+              statedAt,
+              !current.keepsPause,
+              bookingZone(current.data),
+            ),
+          }),
+        ...(pauseTask && {
+          downTime: pauseReviewLines(
+            pauseTask,
+            pausesOf(),
+            { from: statedAt, until: statedUntil },
+            bookingZone(current.data),
+          ),
+        }),
         presentation,
         rows: Object.freeze(includedRows),
         rowInputs: Object.freeze(
@@ -6612,9 +6736,21 @@ async function submitTaskStage(
           ...(object.arguments as Record<string, ImmutableJsonValue>),
           effectiveAt: statedAt,
         };
+      if (current.prepared?.endPause && move?.stepId === step.stepId)
+        object.arguments = {
+          ...(object.arguments as Record<string, ImmutableJsonValue>),
+          endPause: true,
+        };
+      const until = current.prepared?.when?.until;
+      if (until && move?.stepId === step.stepId)
+        object.arguments = {
+          ...(object.arguments as Record<string, ImmutableJsonValue>),
+          until,
+        };
       const quantities = takeQuantities(current.action, values);
       if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;
       Object.assign(object, putBackAnswers(current.action, values));
+      Object.assign(object, typedShares(current.action, values));
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,
@@ -7400,6 +7536,22 @@ async function submitTaskStage(
           whenProblem,
           focus(whenProblem),
         ),
+        ...(move.operation === 'swap' && openPause(pausesOf())
+          ? [
+              `<div class="composition-input"><label class="field">Marked as down<select name="${END_PAUSE}">${END_PAUSE_CHOICES.map(([value, label]) => `<option value="${value}"${(value === 'no') === Boolean(current.keepsPause) ? ' selected' : ''}>${h(label)}</option>`).join('')}</select></label></div>`,
+            ]
+          : []),
+        ...(move.operation === 'pause'
+          ? [
+              renderWhenInput(
+                'until',
+                current.until ?? { at: '', offset: '' },
+                bookingZone(current.data),
+                untilProblem,
+                focus(untilProblem),
+              ),
+            ]
+          : []),
       );
     // A multi-row Task's rows: one line each, its figures for context and an
     // input for each value asked per row, named with the line it belongs to.
@@ -7486,9 +7638,27 @@ function referenceOptions(
   return `${free.map(option).join('')}${rest.length ? `<optgroup label="Not available for these hours">${rest.map(option).join('')}</optgroup>` : ''}`;
 }
 
+export const isTextField = (
+  view: RequestRuntimeView,
+  fieldId: string,
+): boolean => presentedField(view, fieldId)?.kind === 'textFieldType';
+
+/** DELIVER-UNIT-1: the stage or state a unit is in, by the owner's label. */
+export function keptWords(
+  view: RequestRuntimeView,
+  { fieldId, value }: { readonly fieldId: string; readonly value: string },
+): string {
+  const field = presentedField(view, fieldId);
+  return (
+    (field?.kind === 'enumFieldType'
+      ? field.options.find(({ optionId }) => optionId === value)?.label
+      : undefined) ?? 'marked unavailable'
+  );
+}
+
 /** BOOKING-TIMES-1: one optional time, the zone named under it. */
-function renderWhenInput(
-  operation: 'start' | 'return' | 'swap',
+export function renderWhenInput(
+  operation: StatableMove['operation'] | 'until',
   typed: { readonly at: string; readonly offset: string },
   zone: string | null,
   problem: string,
@@ -7498,16 +7668,25 @@ function renderWhenInput(
     start: 'When it was handed over',
     return: 'When it came back',
     swap: 'When they were exchanged',
+    pause: 'Since when it did not work',
+    resume: 'When it worked again',
+    stop: 'When the charge stops',
+    goOn: 'When the charge goes on',
+    until: 'Until when it did not work',
   }[operation];
-  const errorId = `${WHEN_AT}-error`;
+  const until = operation === 'until';
+  const [atName, offsetName] = until
+    ? [UNTIL_AT, UNTIL_OFFSET]
+    : [WHEN_AT, WHEN_OFFSET];
+  const errorId = `${atName}-error`;
   const offsets = repeatedOffsets(typed.at, zone);
   const invalid = problem
     ? ` aria-invalid="true" aria-describedby="${errorId}"${focus ? ' data-task-initial-focus autofocus' : ''}`
     : '';
   const which = offsets.length
-    ? `<label class="field">Which ${h(typed.at.slice(11, 16))}?<select name="${WHEN_OFFSET}" required><option value="">Choose the offset</option>${offsets.map((o) => `<option value="${String(o)}"${typed.offset === String(o) ? ' selected' : ''}>${h(offsetLabel(o))}</option>`).join('')}</select></label>`
+    ? `<label class="field">Which ${h(typed.at.slice(11, 16))}?<select name="${offsetName}" required><option value="">Choose the offset</option>${offsets.map((o) => `<option value="${String(o)}"${typed.offset === String(o) ? ' selected' : ''}>${h(offsetLabel(o))}</option>`).join('')}</select></label>`
     : '';
-  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${WHEN_AT}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">Leave this empty if it happens now.${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''} An earlier time needs a note.</small></div>`;
+  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${atName}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">${until ? 'Leave this empty if it still does not work.' : `${operation === 'stop' ? 'Leave this empty if it stops now; it may be a day still to come.' : 'Leave this empty if it happens now.'}${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''} An earlier time needs a note.`}</small></div>`;
 }
 
 /** T1's control. */
@@ -8021,6 +8200,8 @@ interface NumbersOf {
 interface CompositionGateways {
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;
+  /** EVERY-LINKED-1: what is billed of a line so far, before the press. */
+  readonly unbilledLines?: UnbilledLinesGateway;
   /** LOT-SERIAL-2: how items are followed, and the numbers free at a place. */
   readonly stockNumbers?: StockNumbersGateway;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
@@ -9044,7 +9225,7 @@ export function stepUndoHtml(
     readonly action: string;
     /** In the order they were posted, each named as this person may see it. */
     readonly posted: readonly {
-      readonly kind: 'taken' | 'issued';
+      readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
       readonly type: string;
       readonly name: string | null;
     }[];
@@ -9056,6 +9237,11 @@ export function stepUndoHtml(
       const what = name
         ? `${type} ${name}`
         : `${type.toLowerCase()} you cannot see`;
+      // DELIVER-UNIT-1: a booking is undone on the booking, and its stock with it.
+      if (kind === 'handedOver')
+        return `Press Return on the ${what}: the unit comes back into stock where it left from, and its use ends there, which may be charged and may open a record. This record stays as it is.`;
+      if (kind === 'returned')
+        return `Book it again on the ${what}, or on a new one, and hand it over: a return is not taken back.`;
       return kind === 'issued'
         ? `Void the ${what}, on its own page, or credit it.`
         : `Put the parts back that are still out, from the ${what}.`;

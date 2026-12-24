@@ -1,4 +1,4 @@
-// postgres-suite: postgres-227 (estimate 150 s)
+// postgres-suite: postgres-277 (estimate 150 s)
 /**
  * BILL-AT-CAP-1, review B2, on PostgreSQL: what a press on "Ready to bill"
  * refuses. Generate itself asks under the record's lock whether the record is

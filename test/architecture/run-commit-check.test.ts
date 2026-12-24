@@ -88,6 +88,9 @@ const ALONE: Listed = {
     2,
     `${NEEDS_A_PERSON} The second is the sweeper’s own.`,
   ],
+  // DELIVER-UNIT-1: the stock approval of a booked unit, of its own button and
+  // of a linked step.
+  [`${PROVIDER}/unit-stock-transfer.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/linked-step-runner.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/record-merge.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/open-item-capability-executor.ts`]: [2, NEEDS_A_PERSON],

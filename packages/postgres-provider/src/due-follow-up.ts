@@ -6,6 +6,7 @@ import type { PoolClient } from 'pg';
 
 import { dueAgainOf } from '../../canonical-model/src/due-again.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { openFollowUp } from './due-again-read.js';
 
 /** The run goes on without it: a skip, not a failure. */
@@ -30,4 +31,21 @@ export async function openFollowUpOfNew(
     if (open) return open;
   }
   return null;
+}
+
+/** The keys `openFollowUpOfNew` would wait for, as the texts it hashes. */
+export function followUpKeys(
+  view: RequestRuntimeView,
+  entityId: string,
+  relations: Readonly<Record<string, unknown>>,
+  company: string,
+): readonly string[] {
+  return dueAgainOf(view.projections.surface.payload).rules.flatMap((rule) => {
+    const due = relations[rule.done.relationId];
+    return rule.followUp.entityId === entityId && typeof due === 'string'
+      ? [
+          `northstar.due:${[view.tenantId, view.environmentId, company, rule.done.relationId, due].join('|')}`,
+        ]
+      : [];
+  });
 }

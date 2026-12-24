@@ -378,6 +378,163 @@ export async function draftWords(
   return `the draft ${kind} ${named ? `“${named}” ` : ''}of ${row?.currency ?? ''} ${row?.total ?? '0.00'}${named ? '' : ' (it has no number yet)'}`;
 }
 
+/** The supplied lines of one record that no Issue has taken yet, by any of its
+ * buttons, on whatever draft they stand. */
+export async function draftedRows(
+  client: PoolClient,
+  asked: {
+    readonly company: string;
+    readonly entityId: string;
+    readonly recordId: string;
+  },
+): Promise<
+  readonly {
+    readonly line_id: string;
+    readonly item_id: string;
+    readonly line_revision: string;
+  }[]
+> {
+  const { rows } = await client.query<{
+    line_id: string;
+    item_id: string;
+    line_revision: string;
+  }>(
+    `SELECT line_id::text, item_id::text, line_revision::text
+       FROM unnest($3::text[]) k(prefix)
+      CROSS JOIN LATERAL platform.open_item_drafted_by_key_prefix($1,$2,k.prefix)
+      WHERE supply_key::jsonb->>3 = $4`,
+    [
+      DOCGEN_CAPABILITY,
+      asked.company,
+      [
+        [asked.entityId],
+        ['$taken', asked.entityId],
+        ['$time', asked.entityId],
+      ].map((start) => `${JSON.stringify(start).slice(0, -1)},`),
+      asked.recordId,
+    ],
+  );
+  return rows;
+}
+
+/**
+ * MANY-MAKERS-1: the bill buttons of one record have a key each, so two of
+ * them pressed together would each find no draft and make one. This key is
+ * taken after a button's own, before it looks; a list takes it with its others
+ * (step-locks.ts).
+ */
+export const recordDraftKey = (
+  scope: readonly string[],
+  company: string,
+  entityId: string,
+  documentEntityId: string,
+  recordId: string,
+): string =>
+  `northstar.docgen.draft:${JSON.stringify([...scope, company, entityId, documentEntityId, recordId])}`;
+export const lockRecordDraft = (
+  client: PoolClient,
+  ...key: Parameters<typeof recordDraftKey>
+) =>
+  client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    recordDraftKey(...key),
+  ]);
+
+/** A whole line of a record that a bill of another type holds. */
+export interface OtherTypeClaim {
+  readonly recordId: string;
+  readonly line_id: string;
+  readonly line_revision: string;
+  /** The type of that bill; undefined when this application has it no more. */
+  readonly binding: OpenItemIssueBinding | undefined;
+  /** EVERY-LINKED-1: it bills a share of the line, not all of it. */
+  readonly share: boolean;
+  /** It is issued, or on a draft that is still there. */
+  readonly live: boolean;
+  /** That bill as a person knows it, and what it takes to be told. */
+  readonly name: string;
+  readonly reads: readonly string[];
+}
+
+/**
+ * MANY-MAKERS-1: which of these lines a bill of another type holds, whole or
+ * (EVERY-LINKED-1) a share of it. The database refuses to bill them again
+ * (0275, 0276); this says where they are, and which of those drafts are gone.
+ * `mine` are the button's own bill lines.
+ */
+export async function heldByOtherTypes(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  others: readonly OpenItemIssueBinding[],
+  scope: Scope,
+  view: SuppliedClaims['view'],
+  company: string,
+  lineIds: readonly string[],
+  mine: readonly string[],
+): Promise<readonly OtherTypeClaim[]> {
+  const { rows } = await client.query<{
+    record: string;
+    line_id: string;
+    line_revision: string;
+    item_id: string;
+    issued: boolean;
+    share: boolean;
+  }>(
+    `SELECT s.record_id::text AS record, s.line_id::text, s.line_revision::text, s.item_id::text, s.issued, s.share
+       FROM (SELECT w.record_id, w.line_id, w.line_revision, w.item_id, w.issued, false AS share
+               FROM platform.open_item_billed_whole($1,$2::text[]) w
+             UNION ALL SELECT p.share_line_id, p.line_id, p.line_revision, p.item_id, p.issued, true
+               FROM platform.open_item_shares_of($1,$2::uuid[]) p) s
+      WHERE s.line_id <> ALL($3::uuid[]) ORDER BY s.issued DESC, s.line_id`,
+    [company, [...lineIds], [...mine]],
+  );
+  if (!rows.length) return [];
+  const places = new Map<
+    string,
+    { binding: OpenItemIssueBinding; draft: boolean }
+  >();
+  for (const binding of others)
+    for (const [id, now] of await suppliedLineStates(
+      client,
+      storage,
+      binding,
+      scope,
+      rows.map((row) => row.line_id),
+      suppliedClaims(view, rows),
+    ))
+      places.set(id, {
+        binding,
+        draft: now.documentDraft && !now.documentArchived && !now.archived,
+      });
+  const held: OtherTypeClaim[] = [];
+  for (const row of rows) {
+    const { binding, draft } = places.get(row.line_id) ?? {};
+    const number =
+      binding && row.issued
+        ? (
+            await recordNumbers(client, storage, [binding], scope, [
+              row.item_id,
+            ])
+          ).get(row.item_id)
+        : undefined;
+    held.push({
+      recordId: row.record,
+      line_id: row.line_id,
+      line_revision: row.line_revision,
+      binding,
+      share: row.share,
+      // Never taken for gone on a guess.
+      live: row.issued || draft !== false,
+      name: !binding
+        ? 'a kind of bill this application no longer has (bring that kind back in Customize to issue it or to remove the line)'
+        : row.issued
+          ? (number ?? 'another bill')
+          : await draftWords(client, storage, binding, scope, row.item_id),
+      reads: binding ? draftReads(binding) : [],
+    });
+  }
+  return held;
+}
+
 /**
  * HOURS-TO-BILL-1: the open draft invoice another button of the same record
  * already filled, so a record billed by two buttons gets one invoice. Same
@@ -401,26 +558,7 @@ export async function openDraftsOf(
     readonly currency: string;
   },
 ): Promise<string | undefined> {
-  const { rows } = await client.query<{
-    line_id: string;
-    item_id: string;
-    line_revision: string;
-  }>(
-    `SELECT line_id::text, item_id::text, line_revision::text
-       FROM unnest($3::text[]) k(prefix)
-      CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1,$2,k.prefix)
-      WHERE NOT released AND NOT issued AND supply_key::jsonb->>3 = $4`,
-    [
-      DOCGEN_CAPABILITY,
-      asked.company,
-      [
-        [asked.entityId],
-        ['$taken', asked.entityId],
-        ['$time', asked.entityId],
-      ].map((start) => `${JSON.stringify(start).slice(0, -1)},`),
-      asked.recordId,
-    ],
-  );
+  const rows = await draftedRows(client, asked);
   const states = await suppliedLineStates(
     client,
     asked.storage,

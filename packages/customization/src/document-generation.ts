@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   CanonicalIdSchema,
   CanonicalSignedDecimalStringSchema,
@@ -78,6 +80,12 @@ const lineSource = z.discriminatedUnion('kind', [
     taxCode: tax.optional(),
     copy: map.optional(),
     words: LineWordsSchema.optional(),
+    /**
+     * EVERY-LINKED-1: billed in shares of `amount`, up to the percent typed at
+     * each press; `deposit` is an amount agreed ahead, taken off in step;
+     * `describe` a text field of the invoice line that says the share.
+     */
+    share: z.strictObject({ deposit: id.optional(), describe: id }).optional(),
     /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
     lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
   }),
@@ -230,6 +238,14 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
        * the header map may then copy the line's fields and links.
        */
       perLine: z.strictObject({ relation: id }).optional(),
+      /**
+       * MANY-MAKERS-1: one record per record that names this one by `link`,
+       * is in one of `states` and has none yet; the header map may then copy
+       * the linked record's fields and links, and `backLink` names it.
+       */
+      perLinked: z
+        .strictObject({ link: id, states: z.array(id).min(1).max(12) })
+        .optional(),
       repeat: z.enum(['once', 'eachPress']).default('once'),
       /** SUPPLIER-CREDIT-1: a date and time of the new record that is the
        * moment the button is pressed. */
@@ -257,6 +273,13 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       document: id,
       take: id,
       quantity: id,
+      describe: id.optional(),
+    }),
+    // CREDIT-AHEAD-1: pressed on a record whose time is billed in advance by
+    // a rule that gives back what was not used; drafts that credit note.
+    z.strictObject({
+      kind: z.literal('unusedTime'),
+      document: id,
       describe: id.optional(),
     }),
     // BILLABLE-SOURCES-1: pressed on a draft invoice (`source`), collects
@@ -295,48 +318,91 @@ const local = (entityId: string) =>
     .join('.')
     .replace(/^custom_/u, '');
 
-/** The stem every derived ID carries: source and target, unprefixed. */
-export function generationStem(patch: DeclareDocumentGeneration): string {
+/** The line table, or the linked records, a button reads one by one, if any. */
+export function generationLineTable(
+  target: DeclareDocumentGeneration['target'],
+): string | undefined {
+  if (target.kind === 'create')
+    return (
+      target.lines?.from ?? target.perLine?.relation ?? target.perLinked?.link
+    );
+  return target.kind === 'bill' && target.lines.kind !== 'time'
+    ? target.lines.relation
+    : undefined;
+}
+
+/** A stem in its 64 characters; a longer one keeps its difference as a hash. */
+const fitted = (stem: string): string =>
+  stem.length <= 64
+    ? stem
+    : `${stem.slice(0, 55).replace(/_+$/u, '')}_${createHash('sha256').update(stem).digest('hex').slice(0, 8)}`;
+
+/**
+ * The stem every derived ID carries: source and target, unprefixed; and, for
+ * a second button between the same two types (MANY-MAKERS-1, `beside`), the
+ * line table it reads.
+ */
+export function generationStem(
+  patch: DeclareDocumentGeneration,
+  beside = false,
+): string {
   const to =
     patch.target.kind === 'create'
       ? patch.target.entity
-      : patch.target.kind === 'bill' || patch.target.kind === 'credit'
+      : patch.target.kind === 'bill' ||
+          patch.target.kind === 'credit' ||
+          patch.target.kind === 'unusedTime'
         ? patch.target.document
         : undefined;
-  const stem = (
+  const whole =
     to === undefined
       ? `${local(patch.source)}_collect`
-      : `${local(patch.source)}_${local(to)}`
-  )
-    .slice(0, 64)
-    .replace(/_+$/u, '');
+      : `${local(patch.source)}_${local(to)}`;
+  const table = beside ? generationLineTable(patch.target) : undefined;
+  if (table !== undefined)
+    return fitted(`${whole}_from_${local(table).replace(/_parent$/u, '')}`);
+  const stem = whole.slice(0, 64).replace(/_+$/u, '');
   // HOURS-TO-BILL-1: the same record may bill its lines and its time onto one
   // invoice type, by two buttons.
-  return patch.target.kind === 'bill' && patch.target.lines.kind === 'time'
-    ? `${stem.slice(0, 59).replace(/_+$/u, '')}_time`
+  if (patch.target.kind === 'bill' && patch.target.lines.kind === 'time')
+    return `${stem.slice(0, 59).replace(/_+$/u, '')}_time`;
+  // CREDIT-AHEAD-1: beside a credit for goods onto the same credit note.
+  return patch.target.kind === 'unusedTime'
+    ? `${stem.slice(0, 57).replace(/_+$/u, '')}_unused`
     : stem;
 }
 
+/**
+ * The IDs of a button, given `taken` operation IDs: the second one between
+ * two types is named after its own line table (MANY-MAKERS-1). Whether a
+ * second one is allowed is for apply to say, not for its name.
+ */
 export function deriveGenerationIds(
   patch: DeclareDocumentGeneration,
+  taken: (operationId: string) => boolean = () => false,
 ): RecordedGenerationIds {
   const namespace = patch.source.split(':')[0] ?? '';
-  const stem = generationStem(patch);
-  return RecordedGenerationIdsSchema.parse({
-    stem,
-    operationId: `${namespace}:operation.custom_${stem}_generate`,
-    permissionId: `${namespace}:permission.custom_${stem}_generate`,
-  });
+  const ids = (stem: string) =>
+    RecordedGenerationIdsSchema.parse({
+      stem,
+      operationId: `${namespace}:operation.custom_${stem}_generate`,
+      permissionId: `${namespace}:permission.custom_${stem}_generate`,
+    });
+  const first = ids(generationStem(patch));
+  return taken(first.operationId) && generationLineTable(patch.target)
+    ? ids(generationStem(patch, true))
+    : first;
 }
 
 /** Bind the IDs once, before persistence (replay parses them verbatim). */
 export function recordGenerationIds(
   patch: DeclareDocumentGeneration,
+  taken?: (operationId: string) => boolean,
 ): DeclareDocumentGeneration {
   // Words on a live button name that button and make nothing of their own.
   return patch.ids || patch.target.kind === 'words'
     ? patch
-    : { ...patch, ids: deriveGenerationIds(patch) };
+    : { ...patch, ids: deriveGenerationIds(patch, taken) };
 }
 
 /** An authored member (drafter, screen, HTTP) never carries `ids`. */

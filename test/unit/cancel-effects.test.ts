@@ -163,7 +163,11 @@ const PRINCIPAL = '00000000-0000-4000-8000-0000000000aa';
 const view = {
   release: { releaseId: '00000000-0000-4000-8000-0000000000bb' },
   principalId: PRINCIPAL,
-  projections: { operation: { payload }, query: { payload: { queries: [] } } },
+  projections: {
+    operation: { payload },
+    query: { payload: { queries: [] } },
+    surface: { payload: {} },
+  },
 } as unknown as RequestRuntimeView;
 const edge = (from: string, to: string) => ({
   entityId: VISIT,

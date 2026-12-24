@@ -87,6 +87,15 @@ export const BILLING_PRICE_REACHED_SURFACE_READER = 162;
  * reader strict-parses the source and would refuse the release unnamed.
  * Provisional: renumbered at merge. */
 export const BILLING_EARLY_START_SURFACE_READER = 165;
+/** FEE-28-1: such a plan also charges percentages of its time price. An older
+ * reader admits only the time price and would refuse the release unnamed.
+ * Provisional: renumbered at merge. */
+export const BILLING_REACHED_PERCENTAGE_SURFACE_READER = 196;
+/** CREDIT-AHEAD-1: time billed in advance whose unused part is given back
+ * after an early end (`earlyEnd: 'prorateAndRefund'`), and the button that
+ * drafts that credit. An older reader refuses the value unnamed. Provisional:
+ * renumbered at merge. */
+export const BILLING_UNUSED_TIME_SURFACE_READER = 200;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -137,7 +146,9 @@ const common = { id, taxClassification: id };
 // B2. Absent means arrears, so v2-v4 bytes replay unchanged; a plan that
 // states timing on any component states it on every time and recurring fixed
 // component. earlyEnd absent means keepPaidPeriod: no opened cycle is
-// refunded. prorateAndRefund waits for customer credit balances.
+// refunded. prorateAndRefund (CREDIT-AHEAD-1, time only): once the service has
+// ended, an opened cycle is no floor any more, and the part of it that is
+// billed and not used is given back by a credit note a person issues.
 const timing = z
   .strictObject({
     when: z.enum(['advance', 'arrears']),
@@ -261,13 +272,24 @@ const component = z.discriminatedUnion('kind', [
   // component's line, before tax. gross is that line after its minimum, cap,
   // proration and quantity; net is after its discount. No default stage, and
   // tax is never a base. It mirrors its base's occurrences and timing.
-  z.strictObject({
-    ...common,
-    kind: z.literal('percentage'),
-    stage: z.literal('afterCapBeforeTax'),
-    rate: id,
-    base: z.strictObject({ componentId: id, stage: z.enum(['gross', 'net']) }),
-  }),
+  z.strictObject(
+    {
+      ...common,
+      kind: z.literal('percentage'),
+      stage: z.literal('afterCapBeforeTax'),
+      rate: id,
+      base: z.strictObject({
+        componentId: id,
+        stage: z.enum(['gross', 'net']),
+      }),
+    },
+    {
+      error: (issue) =>
+        issue.code === 'unrecognized_keys'
+          ? `A percentage is charged on the whole of one component and holds no ${issue.keys.join(' or ')}: a minimum could bill it where nothing else is billed, a maximum does not say for which bill it counts, and a part of the lines has no amount of its own`
+          : undefined,
+    },
+  ),
 ]);
 export const BillingPlanSchema = z
   .strictObject({
@@ -589,8 +611,18 @@ export const BillingPlanSchema = z
           );
           continue;
         }
-        if (t.earlyEnd === 'prorateAndRefund')
-          issue('prorateAndRefund requires customer credit balances');
+        if (t.earlyEnd === 'prorateAndRefund' && c.kind !== 'time')
+          issue(
+            'Only a time price can give back what was not used: a fee names no cheaper price for fewer days',
+          );
+        if (
+          t.earlyEnd === 'prorateAndRefund' &&
+          arrears?.kind === 'evidenceQuery' &&
+          arrears.earlyReturn?.bill === 'agreedEnd'
+        )
+          issue(
+            'A rule that charges an early return to the agreed end has nothing to give back',
+          );
         if (t.when !== 'advance') {
           // keepPaidPeriod governs an opened advance cycle; arrears never
           // opens one, so the rule would be declared and never read.
@@ -693,10 +725,12 @@ function priceReachedRefusals(plan: {
     refuse(
       'does not go with a minimum: the bill could not say which price was reached',
     );
-  const [c, ...more] = plan.components;
+  // FEE-28-1: a percentage of a final amount is final too, and it is on the
+  // same bill as that amount. Another percentage as its base is refused above.
+  const [c, ...more] = plan.components.filter((c) => c.kind !== 'percentage');
   if (more.length || c?.kind !== 'time') {
     refuse(
-      'is for a rule of time prices only: metered use is not known before the period ends, and a fee or a percentage is a rule of its own',
+      'is for a rule of time prices, and percentages of them, only: metered use is not known before the period ends, and a fee of a fixed amount is a rule of its own',
     );
     return out;
   }
@@ -870,6 +904,18 @@ export function hasBillingAdvanceTime(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan gives back time billed in advance and not used (the
+ * unused-time reader). It reads the stored JSON shape. */
+export function hasBillingUnusedTimeCredit(plan: unknown): boolean {
+  if (!isRecord(plan) || !Array.isArray(plan.components)) return false;
+  return plan.components.some(
+    (c) =>
+      isRecord(c) &&
+      isRecord(c.timing) &&
+      c.timing.earlyEnd === 'prorateAndRefund',
+  );
+}
+
 /** Whether a plan declares an amount discount (the advance-time reader, which
  * s3a-ii-c's slice f shares). It reads the stored JSON shape. */
 export function hasBillingAmountDiscount(plan: unknown): boolean {
@@ -946,6 +992,21 @@ export function hasBillingPriceReached(plan: unknown): boolean {
   );
 }
 
+/** FEE-28-1: the percentages charged beside the time price of a plan that also
+ * bills a period as soon as its price is reached, by their component IDs in
+ * order; none for any other plan. It reads the stored JSON shape. */
+export function reachedPercentages(plan: unknown): readonly string[] {
+  return hasBillingPriceReached(plan) &&
+    isRecord(plan) &&
+    Array.isArray(plan.components)
+    ? plan.components
+        .flatMap((c) =>
+          isRecord(c) && c.kind === 'percentage' ? [String(c.id)] : [],
+        )
+        .sort()
+    : [];
+}
+
 /** Whether several plans share one Generate operation (the shared-generate
  * reader). It reads the stored JSON shape, as hasBillingDrafts does. */
 export function hasSharedBillingGenerate(plans: readonly unknown[]): boolean {
@@ -1003,6 +1064,9 @@ export function billingReleaseTerms(
       hasSharedBillingGenerate(list)
         ? BILLING_SHARED_GENERATE_SURFACE_READER
         : 0,
+      list.some((plan) => reachedPercentages(plan).length > 0)
+        ? BILLING_REACHED_PERCENTAGE_SURFACE_READER
+        : 0,
       list.some(hasBillingPriceReached)
         ? BILLING_PRICE_REACHED_SURFACE_READER
         : 0,
@@ -1013,6 +1077,9 @@ export function billingReleaseTerms(
         ? BILLING_EARLY_START_SURFACE_READER
         : 0,
       list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
+      list.some(hasBillingUnusedTimeCredit)
+        ? BILLING_UNUSED_TIME_SURFACE_READER
+        : 0,
       list.some(hasBillingDraftLines)
         ? BILLING_DRAFT_LINES_READER
         : list.some(hasBillingDrafts)
@@ -1108,6 +1175,8 @@ export function billingReleaseMismatch(
         BILLING_SERVICE_TERM_SURFACE_READER,
         BILLING_PRICE_REACHED_SURFACE_READER,
         BILLING_EARLY_START_SURFACE_READER,
+        BILLING_REACHED_PERCENTAGE_SURFACE_READER,
+        BILLING_UNUSED_TIME_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

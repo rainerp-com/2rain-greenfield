@@ -7,6 +7,7 @@ import {
   isPriceSchedule,
   usualPriceSchedule,
   isPriceUnit,
+  MOST_PERCENTAGES,
   TIME_PRICE_UNITS,
   type BookedRecordChoice,
   type PriceRuleChoice,
@@ -153,6 +154,12 @@ export const EACH_PERIOD_CONTROL = 'designEachPeriod';
 /** EARLY-OUT-1: a form drawn before the choice existed posts without it, and
  * then keeps what it said: the start is asked for. */
 export const EARLY_START_CONTROL = 'designEarlyStart';
+/** FEE-28-1: names of percentages of the time; a form drawn before them posts
+ * none, which means none is chosen. */
+export const PERCENTAGE_CONTROLS: readonly string[] = Array.from(
+  { length: MOST_PERCENTAGES },
+  (_, at) => `designPercentage${String(at + 1)}`,
+);
 const TICKS = [...TIME_PRICE_UNITS.map(alsoControl), EACH_PERIOD_CONTROL];
 /** UNIT-EXCHANGE-1: a tick, posted only when it is on. */
 const EXCHANGE = 'designExchange';
@@ -161,6 +168,7 @@ export const DESIGN_CONTROLS: readonly string[] = [
   EXCHANGE,
   ...TICKS,
   EARLY_START_CONTROL,
+  ...PERCENTAGE_CONTROLS,
   ...CONTROLS.bookedRecord,
   ...BOOKED_EXTRAS,
   ...CONTROLS.priceRule,
@@ -180,7 +188,7 @@ export function staffDesignChoice(
   if (kind !== 'bookedRecord' && kind !== 'priceRule') return null;
   const controls: readonly string[] = CONTROLS[kind];
   const extras: readonly string[] =
-    kind === 'bookedRecord' ? BOOKED_EXTRAS : [];
+    kind === 'bookedRecord' ? BOOKED_EXTRAS : PERCENTAGE_CONTROLS;
   const label = form.previewLabel?.trim();
   if (
     !label ||
@@ -257,6 +265,9 @@ export function staffDesignChoice(
     value('designSchedule') ||
     (isPriceUnit(unit) ? usualPriceSchedule({ unit, also, eachPeriod }) : '');
   const currency = value('designCurrency');
+  const percentages = PERCENTAGE_CONTROLS.map(value).filter(
+    (name) => name !== '',
+  );
   const slot = value('designSource');
   const early = value('designEarly');
   const earlyStart = form[EARLY_START_CONTROL] ?? 'ask';
@@ -282,6 +293,7 @@ export function staffDesignChoice(
     unit,
     ...(also.length && { also }),
     ...(eachPeriod && { eachPeriod }),
+    ...(percentages.length && { percentages }),
     schedule,
     currency,
     customer: value('designCustomer'),
@@ -347,6 +359,9 @@ export function staffDesignControls(
     ['designUnit', choice.unit],
     ...(choice.also ?? []).map((unit) => [alsoControl(unit), '1'] as const),
     ...(choice.eachPeriod ? [[EACH_PERIOD_CONTROL, '1'] as const] : []),
+    ...(choice.percentages ?? []).map(
+      (name, at) => [PERCENTAGE_CONTROLS[at]!, name] as const,
+    ),
     ['designSchedule', choice.schedule],
     ['designCurrency', choice.currency],
     ['designCustomer', choice.customer],

@@ -67,6 +67,7 @@ import {
 import { wordedButtons, type WordedButton } from './line-words-draft.js';
 import {
   lineBillingTargets,
+  shareBillingTargets,
   takenBillingTargets,
   type LineBillingTarget,
   documentGenerationTargets,
@@ -84,6 +85,11 @@ import {
   slotExchangeTargets,
   type SlotExchangeTarget,
 } from './booking-slot-exchange.js';
+import {
+  slotPauseTargets,
+  type SlotPauseTarget,
+} from './booking-slot-pause.js';
+import { slotStopTargets, type SlotStopTarget } from './booking-slot-stop.js';
 import {
   bookingSlotTasksTargets,
   type BookingSlotTasksTarget,
@@ -242,6 +248,8 @@ export interface CustomizationTargets {
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
   readonly lineBilling?: readonly LineBillingTarget[];
+  /** EVERY-LINKED-1: lines billed up to a percent typed at each press. */
+  readonly shareBilling?: readonly LineBillingTarget[];
   /** INVOICE-WORDS-1: live buttons whose lines can say what is billed. */
   readonly wordedButtons?: readonly WordedButton[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
@@ -256,6 +264,10 @@ export interface CustomizationTargets {
   readonly bookingSlotPeriods?: readonly SlotPeriodTarget[];
   /** UNIT-EXCHANGE-1: tracked booking roles, and whether each can exchange. */
   readonly bookingSlotExchange?: readonly SlotExchangeTarget[];
+  /** PAUSE-RENT-1: tracked booking roles, and whether each records down time. */
+  readonly bookingSlotDownTime?: readonly SlotPauseTarget[];
+  /** PAUSE-RENT-1: and whether the charge can stop before the return. */
+  readonly bookingSlotChargeStop?: readonly SlotStopTarget[];
   /**
    * CROSS-RECORD-RULES §2.4: record types whose moves can wait for a linked
    * record: their moves and their links to record types with stages.
@@ -2040,6 +2052,7 @@ function formOffers(definition: unknown): {
   lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
+  shareBilling?: readonly LineBillingTarget[];
   wordedButtons?: readonly WordedButton[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
@@ -2048,6 +2061,8 @@ function formOffers(definition: unknown): {
   bookingSlotStock?: readonly SlotStockTarget[];
   bookingSlotPeriods?: readonly SlotPeriodTarget[];
   bookingSlotExchange?: readonly SlotExchangeTarget[];
+  bookingSlotDownTime?: readonly SlotPauseTarget[];
+  bookingSlotChargeStop?: readonly SlotStopTarget[];
 } {
   // A catalog that cannot be read hides only its own forms, so the rest of
   // Customize still opens; the failure is logged, never silent, and the
@@ -2112,6 +2127,11 @@ function formOffers(definition: unknown): {
     ],
     [],
   );
+  const shareBilling = safe(
+    'billing in shares',
+    () => shareBillingTargets(definition),
+    [],
+  );
   const worded = safe(
     'words of billing buttons',
     () => wordedButtons(definition),
@@ -2148,8 +2168,19 @@ function formOffers(definition: unknown): {
     () => slotExchangeTargets(definition),
     [],
   );
+  const bookingSlotDownTime = safe(
+    'booking role down time',
+    () => slotPauseTargets(definition),
+    [],
+  );
+  const bookingSlotChargeStop = safe(
+    'booking role charge stop',
+    () => slotStopTargets(definition),
+    [],
+  );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
+    ...(shareBilling.length ? { shareBilling } : {}),
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
     ...(collect.length ? { collect } : {}),
@@ -2158,6 +2189,8 @@ function formOffers(definition: unknown): {
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
     ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),
     ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
+    ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),
+    ...(bookingSlotChargeStop.length ? { bookingSlotChargeStop } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(removals.length ? { linkedStepRemovals: removals } : {}),
     ...(openedRecords.length ? { openedRecords } : {}),

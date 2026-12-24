@@ -81,9 +81,16 @@ import {
   returnedQuantity,
 } from './return-credit-plan.js';
 import {
+  lockUnusedTimeRecord,
+  unusedTimeBindings,
+  unusedTimeProblem,
+  unusedTimeTells,
+} from './unused-time-plan.js';
+import {
   decimalUnits,
   unitsDecimal,
 } from '../../canonical-model/src/line-stock.js';
+import { invoiceTypesOf, recordNumbers } from './docgen-open-drafts.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import {
   addsCostsToStock,
@@ -1090,7 +1097,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               ]),
             ),
           )
-        : new Set<string>();
+        : isOpenItemIssueApply(binding)
+          ? await this.#unusedTold(
+              request.view,
+              binding.issue.item,
+              prepared.company,
+            )
+          : !isOpenItemTargetIssue(binding) && isOpenItemIssue(binding)
+            ? await this.#unusedTold(
+                request.view,
+                binding.item,
+                prepared.company,
+              )
+            : new Set<string>();
     const mutation = new PostgresTrustService(
       this.context.pool,
     ).executeIdempotentAcceptedMutation<{
@@ -1167,6 +1186,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               binding,
               grant,
               moves,
+              told,
             )
           : isOpenItemTargetIssue(binding)
             ? await this.#issueTarget(
@@ -1185,6 +1205,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   binding,
                   grant,
                   moves,
+                  told,
                 )
               : binding.bindingVersion === 'openItem.apply/v1'
                 ? await this.#apply(client, request, prepared, binding, moves)
@@ -2129,6 +2150,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         }
       | undefined;
     let goods: readonly PressSentence[] = [];
+    const told = await this.#unusedTold(view, binding.item, company);
     // SUPPLIER-CREDIT-1: said after the review's own transaction, as the reader.
     let creditedGoods:
       { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
@@ -2171,6 +2193,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           owner,
           recordId,
         );
+        for (const one of this.#unusedTime(
+          client,
+          request,
+          binding.item,
+          owner,
+          recordId,
+        )) {
+          const problem = await unusedTimeProblem({ ...one, told });
+          if (problem !== null) return refused(problem);
+        }
         const currency = String(
           draft.row[unquote(item.column(binding.item.currencyFieldId))],
         );
@@ -2607,6 +2639,50 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     return answers;
   }
 
+  /** What a refusal about time not used may name to this person. Asked before
+   * a transaction opens: one request never holds two connections. */
+  async #unusedTold(
+    view: Execution['view'],
+    item: OpenItemTypeBinding,
+    company: string,
+  ): Promise<ReadonlySet<string>> {
+    const buttons = item.credits
+      ? unusedTimeBindings(view).filter(
+          (binding) => binding.credit.entityId === item.entityId,
+        )
+      : [];
+    return readableRecordTypes(
+      view,
+      this.context.queryGateway,
+      company,
+      buttons.flatMap(unusedTimeTells),
+    );
+  }
+
+  /** CREDIT-AHEAD-1: the buttons for time not used that draft this type. */
+  #unusedTime(
+    client: PoolClient,
+    request: Pick<IssueReviewRequest, 'context' | 'view'>,
+    item: OpenItemTypeBinding,
+    company: string,
+    creditId: string,
+  ) {
+    if (!item.credits) return [];
+    return unusedTimeBindings(request.view)
+      .filter((binding) => binding.credit.entityId === item.entityId)
+      .map((binding) => ({
+        ctx: this.context,
+        client,
+        storage: this.context.projection(PROJECTION_FAMILY_IDS.storageTarget)
+          .payload as StorageTargetPayloadV1,
+        context: request.context,
+        view: request.view,
+        binding,
+        company,
+        creditId,
+      }));
+  }
+
   /** What a credit by quantity says about goods, at its review and again at
    * Issue, where the invoice is locked; refused when it no longer holds. */
   async #returnedQuantity(
@@ -2703,9 +2779,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     binding: Bound<'openItem.issueApply/v1'>,
     grant: string,
     moves: ItemMove[],
+    told: ReadonlySet<string>,
   ): Promise<Applied> {
     if (units(prepared.arguments.total, binding.issue.item.scale) === 0n)
       return refused('openItem.amountInvalid');
+    // CREDIT-AHEAD-1: its record comes before the credit and its invoice.
+    for (const one of this.#unusedTime(
+      client,
+      request,
+      binding.issue.item,
+      prepared.company,
+      prepared.recordId,
+    ))
+      await lockUnusedTimeRecord(one);
     const source = this.#storage.item(binding.issue.item);
     const ends = [
       { id: prepared.recordId, item: source },
@@ -2728,6 +2814,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       binding.issue,
       grant,
       moves,
+      told,
     );
     await this.#post(client, request, prepared, grant);
     const applied = await this.#apply(
@@ -2956,11 +3043,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     binding: OpenItemIssueBinding,
     grant: string,
     moves: ItemMove[],
+    /** The record types this person may read, for a refusal. */
+    told: ReadonlySet<string> = new Set(),
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
     const tax = binding.tax;
     const stateColumn = item.column(binding.item.stateFieldId);
+    const unused = this.#unusedTime(
+      client,
+      request,
+      binding.item,
+      prepared.company,
+      prepared.recordId,
+    );
+    for (const one of unused) await lockUnusedTimeRecord(one);
     await this.#lockCreditedInvoice(client, request, prepared, binding.item);
     // RETURN-CREDIT-1: never two credits for the same goods that came back.
     await this.#returnedQuantity(
@@ -3070,6 +3167,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       header.row,
       header.lineRows,
     );
+    // CREDIT-AHEAD-1: its dates stand; whether somebody else gave the same
+    // time back since is asked under the lock of the invoice.
+    for (const one of unused) {
+      const problem = await unusedTimeProblem({ ...one, told });
+      if (problem !== null) return refused(problem);
+    }
     await client
       .query('SELECT platform.open_item_mark_supplied($1,$2,$3)', [
         grant,
@@ -3338,6 +3441,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           });
       }
     }
+    for (const { row, bill } of await this.#billedOnAnother(
+      client,
+      request,
+      rows.rows.filter((row) => live.has(row.line_id)),
+      String(header[unquote(item.company)]),
+    ))
+      changed(row, { kind: 'twice', ...bill });
     refuseChanged();
     // Last, after every record: a refused fence may leave the transaction
     // unable to read anything more.
@@ -3365,6 +3475,72 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         }
       }
     return issued.sort();
+  }
+
+  /**
+   * MANY-MAKERS-1: the lines whose record another, issued bill holds whole:
+   * two drafts of one line from before the database refused the second (0275).
+   * The first is issued; the other is not.
+   */
+  async #billedOnAnother<
+    Supplied extends {
+      readonly line_id: string;
+      readonly sources: readonly { readonly recordId: string }[];
+    },
+  >(
+    client: PoolClient,
+    request: Execution,
+    rows: readonly Supplied[],
+    company: string,
+  ): Promise<
+    readonly {
+      readonly row: Supplied;
+      readonly bill: { readonly bill: string; readonly billType?: string };
+    }[]
+  > {
+    const records = rows.flatMap((row) => row.sources[0]?.recordId ?? []);
+    const others = async () =>
+      (
+        await client.query<{ record: string; item: string; issued: boolean }>(
+          `SELECT record_id::text AS record, item_id::text AS item, issued
+             FROM platform.open_item_billed_twice($1,$2::text[]) WHERE line_id <> ALL($3::uuid[])`,
+          [company, records, rows.map((row) => row.line_id)],
+        )
+      ).rows;
+    const drafted = await others();
+    if (!drafted.length) return [];
+    // Under the key a new bill of such a line takes: of two issued at once,
+    // the second reads the first.
+    const { tenantId, environmentId } = request.context;
+    for (const record of [...new Set(drafted.map((x) => x.record))].sort())
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('northstar.openitem.origin:' || $1, 0))",
+        [[tenantId, environmentId, record].join(':')],
+      );
+    const found = [];
+    for (const { record, item, issued } of await others()) {
+      if (!issued) continue;
+      const row = rows.find((one) => one.sources[0]?.recordId === record);
+      if (!row) continue;
+      let bill: { bill: string; billType?: string } = { bill: 'another bill' };
+      for (const type of invoiceTypesOf(
+        request.view.projections.operation.payload,
+        '',
+      )) {
+        const number = (
+          await recordNumbers(
+            client,
+            this.#storage.target,
+            [type],
+            request.context,
+            [item],
+          )
+        ).get(item);
+        if (number) bill = { bill: number, billType: type.item.entityId };
+      }
+      found.push({ row, bill });
+    }
+    return found;
   }
 
   /** One stored source header cell as text, held FOR SHARE to commit. */
@@ -4619,6 +4795,16 @@ export async function recordSuppliedLines(
         readonly quantity: string;
         readonly amountMinor: string;
       };
+      /** EVERY-LINKED-1: the share of one source line this line bills. */
+      readonly share?: {
+        readonly shareLineId: string;
+        readonly shareFrom: string;
+        readonly sharePercent: string;
+        readonly shareAgreedMinor: string;
+        readonly shareMinor: string;
+        readonly shareDepositAgreedMinor?: string;
+        readonly shareDepositMinor?: string;
+      };
       readonly headerFence?: readonly SuppliedHeaderCell[];
       readonly hold?: SuppliedHold;
       readonly declarationDigest?: string;
@@ -4635,13 +4821,14 @@ export async function recordSuppliedLines(
       supply.operationId,
       supply.requestKey,
       JSON.stringify(
-        supply.rows.map(({ claim, ...row }) => {
+        supply.rows.map(({ claim, share, ...row }) => {
           const said = supply.said.get(row.lineId);
           const [first, ...rest] = row.sources;
           return {
             ...row,
             ...(said && { sources: [{ ...first!, said }, ...rest] }),
             ...claim,
+            ...share,
           };
         }),
       ),

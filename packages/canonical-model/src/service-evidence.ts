@@ -16,6 +16,9 @@ export const SERVICE_USE_SNAPSHOT_VERSION = 'northstar.service-use/v1';
 
 const id = z.string().min(1).max(180);
 const instant = z.iso.datetime({ precision: 3 });
+/** Why use stopped for a while: it did not work, or somebody asked for it. */
+export const PauseReason = z.enum(['serviceInterrupted', 'operatorRequested']);
+export type PauseReason = z.infer<typeof PauseReason>;
 const span = { id, revision: id, start: instant, end: instant.nullable() };
 
 /** One owner's use, complete through `asOf` at `cursor`. Each engagement is
@@ -47,7 +50,20 @@ export const ServiceUseSnapshotSchema = z.strictObject({
           unit: id.nullable(),
         }),
       ),
-      pauses: z.array(z.strictObject(span)),
+      /** Time inside the legs that is not use. `recordedAt` and `reason` say
+       * when it was entered and why, for words; they take no part in a rate. */
+      pauses: z.array(
+        z.strictObject({
+          ...span,
+          recordedAt: instant.optional(),
+          reason: PauseReason.optional(),
+        }),
+      ),
+      /** PAUSE-RENT-1: pauses that were taken back, for words only. Never use,
+       * never a pause. Absent when there are none. */
+      pausesTakenBack: z
+        .array(z.strictObject({ ...span, recordedAt: instant }))
+        .optional(),
     }),
   ),
 });

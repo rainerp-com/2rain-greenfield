@@ -16,12 +16,16 @@ export const HIRE_INVOICE = 'custom_hire_invoice';
 const CREDIT = 'custom_hire_credit';
 
 /** Prices are published at the wall clock; these hires begin before it. */
-export async function publishedEarlier({ pool }: Pick<Hires, 'pool'>) {
+export async function publishedEarlier(
+  { pool }: Pick<Hires, 'pool'>,
+  day = '2026-01-02',
+) {
   const client = await pool.connect();
   try {
     await client.query('SET session_replication_role = replica');
     await client.query(
-      "UPDATE platform.billing_rate_tables SET published_at='2026-01-02'",
+      'UPDATE platform.billing_rate_tables SET published_at=$1::date',
+      [day],
     );
     await client.query('RESET session_replication_role');
   } finally {
@@ -71,6 +75,42 @@ export async function hireInvoices({
     invoke,
     revision,
     date,
+    /** An invoice with all its lines, dated and issued. */
+    issueAll: async (
+      invoice: string,
+      lines: readonly string[],
+      /** Null keeps the date it has. */
+      day: string | null,
+      total: string,
+      type = HIRE_INVOICE,
+    ) => {
+      if (day) await date(invoice, day);
+      const operation = type + '_action_issue';
+      const { postingDigest } = await previewPosting(
+        pool,
+        world,
+        operation,
+        invoice,
+      );
+      await invoke(operation, {
+        recordId: invoice,
+        expectedRevision: await revision(type, invoice),
+        arguments: {
+          total,
+          postingDigest,
+          ...(lines.length && {
+            lineSetDigest: openItemLineSetDigest(
+              await Promise.all(
+                lines.map(async (recordId) => ({
+                  recordId,
+                  revision: await revision(type + '_lines', recordId),
+                })),
+              ),
+            ),
+          }),
+        },
+      });
+    },
     /** One invoice with one line, dated and issued. */
     issue: async (
       { invoice, line }: { readonly invoice: string; readonly line: string },

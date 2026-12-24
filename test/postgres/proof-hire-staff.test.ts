@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 190 s)
+// postgres-suite: postgres-321 (estimate 190 s)
 /**
  * PROOF-1: SCENARIOS-HIRE.md S1, S14, S20, S28 and S29 on the signed-in pages,
  * done by ordinary staff: a clerk and a technician, each with the role the

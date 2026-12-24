@@ -6,8 +6,8 @@
       "name": "gt-opened-without-its-first-move",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "claim": "The unit leaves booking in the return's own confirmation: were the opened check left in its first stage, the unit would be bookable while its check is open.",
-      "original": "        if (opens.moves)\n",
-      "replacement": "        if (opens.moves && !result)\n",
+      "original": "    if (opens.moves)\n",
+      "replacement": "    if (opens.moves && !opened)\n",
       "test": {
         "files": ["test/postgres/returned-unit-rules.test.ts"],
         "namePattern": "a return opens one check with the questions of the kind and puts the unit out of booking, once"
@@ -60,8 +60,8 @@
       "name": "gt-refused-part-left-out",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "claim": "All or nothing: were the refusal of the opened record passed over, the unit would come back bookable with no check and nobody told.",
-      "original": "            throw partRefusal(step, plan.label, kind, error, move) ?? error;",
-      "replacement": "            if (!partRefusal(step, plan.label, kind, error, move)) throw error;",
+      "original": "        throw partRefusal(step, plan.label, kind, error, move) ?? error;",
+      "replacement": "        if (!partRefusal(step, plan.label, kind, error, move)) throw error;",
       "test": {
         "files": ["test/postgres/returned-unit-rules.test.ts"],
         "namePattern": "a return whose check cannot be opened is refused in words and changes nothing"
@@ -294,8 +294,8 @@
       "name": "gt-opened-has-nothing",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "claim": "The record a step opens has the unit from that moment: were the hold not passed on, a unit in the workshop could be freed by hand while its job is open.",
-      "original": "        await host.takeOver({ ...asked, opens, openedId, before });\n",
-      "replacement": "        void host.takeOver;\n",
+      "original": "    await host.takeOver({ ...of, opens, openedId, before });\n",
+      "replacement": "    void host.takeOver;\n",
       "test": {
         "files": ["test/postgres/returned-unit-holds.test.ts"],
         "namePattern": "a record opened without a step of its own has the unit from the same moment, and lets go when it is finished"

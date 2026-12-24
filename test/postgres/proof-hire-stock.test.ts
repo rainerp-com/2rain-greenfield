@@ -1,4 +1,4 @@
-// postgres-suite: postgres-304 (estimate 300 s)
+// postgres-suite: postgres-320 (estimate 300 s)
 /**
  * PROOF-1, SCENARIOS-HIRE.md S14 to S16, S18 to S24, S26 to S30 and S44, with
  * pumps that are stock: booking, hand-over, return, exchange, check, repair,
@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
 import {
   CHECK,
   CHECK_STEPS,
@@ -518,17 +519,15 @@ test('hires of pumps that are stock', { timeout: 900_000 }, async (t) => {
     });
 
     await t.test(
-      'CANNOT BE SET UP S21: a delivery job that hands over a pump that is stock',
-      async () => {
-        const change = await w.service.draft(
+      'S21 a delivery job may hand over a pump that is stock (run in hire-right-delivery)',
+      () => {
+        const made = applyCustomizationPatches(w.authored() as never, [
           deliveredHandsOver.draft({}) as never,
-          'visualBuilder',
-        );
-        assert.equal(change.status, 'rejected');
-        assert.ok(
-          JSON.stringify(change).includes(
-            'A linked step cannot hand over or return a unit whose stock moves with it. Use Hand over or Return on the booking.',
-          ),
+        ]);
+        assert.equal(
+          made.status,
+          'applied',
+          JSON.stringify(made).slice(0, 900),
         );
       },
     );

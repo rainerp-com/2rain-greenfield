@@ -219,6 +219,31 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: false,
       ofStatedTime: true,
     },
+    // PAUSE-RENT-1: down time that is no stretch of time, or one more beside
+    // one that still goes on; and an entry somebody took off in between.
+    'booking.invalidPause': {
+      sentence: () =>
+        'It is marked as down already, or that is no stretch of time: it has to work again after it stopped. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.lateEntryNeedsCorrectionRight': {
+      sentence: () =>
+        'That is longer ago than a hand-over may be entered late. Whoever may correct hand-overs and returns can enter it. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.stopInvoiced': {
+      sentence: () =>
+        'An issued invoice has settled time after that already, so the charge cannot start again from then. Choose the moment that invoice was issued, or the day it ends if that was earlier, and bill the time before by hand. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.staleEvidence': {
+      sentence: () =>
+        'That entry was changed or taken off since you opened this. Open the record again. Nothing was changed.',
+      returnsToEntry: false,
+    },
     'booking.historicalOverlap': {
       sentence: (w) =>
         `${w.unit} was out on, or kept for, another booking at that time. Nothing was changed.`,
@@ -500,6 +525,9 @@ export function bookingVerb(operation: string): string {
         start: 'hand over',
         return: 'return',
         swap: 'exchange',
+        pause: 'mark as down',
+        resume: 'mark as working again',
+        correctActuals: 'take off',
       } as Record<string, string>
     )[operation] ?? operation
   );
@@ -517,6 +545,14 @@ export const SUPPLY_REFUSALS: Readonly<Record<string, string>> = Object.freeze({
     'Goods already billed on this line came back, and their bill still charges for them. Press the button again: it says how that is corrected before more of the line is billed.',
   'openItem.supplyBilledOtherWay':
     'This line is already billed another way, in full or by what was taken. Void that bill first.',
+  'openItem.supplyShareMoved':
+    'Somebody else billed a share of this line at the same moment. Nothing was billed. Read the record again and type up to which percent to bill now.',
+  'openItem.supplyOtherParty':
+    'The rest of a line goes to the same customer, in the same currency, as what is billed of it already. Nothing was billed. Read the record again.',
+  'openItem.supplyOverAgreed':
+    'Together the bills of this line would charge more than is agreed for it. Somebody else billed it at the same moment, or another button did. Nothing was billed. Read the record again.',
+  'openItem.supplyBilledElsewhere':
+    'This line is already billed on another bill. Press the button again: it says which one.',
   'openItem.creditVoidBilledSince':
     'After this credit, more of the same order line was billed or drafted in its place. Void that bill first; while it is still a draft, issue it and then void it. If that draft was removed, press the billing button first. After that this credit can be voided.',
 });

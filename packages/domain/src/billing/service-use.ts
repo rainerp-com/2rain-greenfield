@@ -1,3 +1,4 @@
+import { committedIntervalId } from '../../../canonical-model/src/billing-evidence.js';
 import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
@@ -32,10 +33,7 @@ export interface ServiceUseInput {
 }
 type EarlyReturn = NonNullable<ServiceUseInput['earlyReturn']>;
 
-/** The identity of a band's committed interval: the time from the last
- * return to a service end held later by a declared early-return rule. */
-export const committedIntervalId = (bandId: string) =>
-  JSON.stringify(['committed', bandId]);
+export { committedIntervalId };
 
 /** The engagements in the subject that carry use: the protocol's one test
  * (`engagementsWithUse`), which Booking's second-hold refusal shares. A
