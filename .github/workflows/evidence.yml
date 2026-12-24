@@ -5,6 +5,7 @@ name: Evidence on demand
 # read-only, so committing anything stays with the pull request's author.
 #
 #   run-controls    reproduce expected-red controls, one control per job
+#                   (two matrices, up to 512 controls; a last job counts them)
 #   regen-snapshot  regenerate the fresh-tenant full-replay schema snapshot
 #
 # A `labeled` event runs only the job for the label just added. A push, an open
