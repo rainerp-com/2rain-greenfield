@@ -15,3 +15,8 @@ Read the whole review: origin/claude/review-FORM-GAPS-1.
 B1. The approver reads only what is true for THIS plan. Split the sentence: when bills are cut (always), and what a month costs (only where a started month is charged whole). Part months charged by the day, a month price in a four-week window and "bill as soon as the price is reached" each get their own true sentence, or the combination is refused in words where two of them contradict each other in fact. The same in the assistant's instructions. Tests for the three cases of the review with their amounts (2,483.87; 1,200.00; the early rule) and one control.
 Same round: a reason of invisible characters only is no reason; the form says that a reason can be emptied later when the stage reached is not locked. The record names the real head and says the required reason is new engine code.
 Push fix(FORM-GAPS-1): round 1, code final.
+
+## Round 2: ACCEPTED at c967b408d (01:20Z). Left, then you are done
+1. `combinationWords` (pricing-window-words.ts): under a ladder with a pro rata shortest price the approver reads "month charged whole". Day 100.00, month 1,000.00, 1 January to 3 February 12:00 bills 1,250.00 and reads as 2,000.00. Under a ladder list only the shortest price; one unit test with these amounts.
+2. The record: new head, the text per plan, all 10 controls with real results (`fg-reason-required` and `fg-reason-blank` again, their text changed), and that the required reason is new engine code. Run given-text, owner-clicks-calendar-month and rate-card.
+Push `docs(FORM-GAPS-1): record BUILT`.
