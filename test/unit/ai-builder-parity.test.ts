@@ -989,6 +989,8 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   },
   // TOTALS-SHOWN-1: the same member, with where the total is shown.
   'screen addLineTotal': { kind: 'addDerivedValue', status: { member: true } },
+  // LINE-HOST-1: the same member twice at most: the lines' hours, their sum.
+  'screen addLineHours': { kind: 'addDerivedValue', status: { member: true } },
   'screen showTotal': { kind: 'addDerivedValue', status: { member: true } },
   'screen addTimeTotal': { kind: 'addDerivedValue', status: { member: true } },
   // UNIVERSAL-CALCULATIONS-1: the formula editor drafts addDerivedValue,

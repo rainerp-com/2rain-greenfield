@@ -23,6 +23,10 @@
  * stale image, and no lock cycle. A staged change locks its own target row
  * (the prior read), then the header FOR UPDATE: line before header.
  */
+import {
+  postsItsRecord,
+  postsWhatItMakes,
+} from '../../canonical-model/src/linked-step.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -227,6 +231,25 @@ export type BoundStep = CompiledLinkedStep & {
   readonly about?: string | null;
 };
 
+/** STEPS-2: the digest of each posting step's figures, as the review that is
+ * approved, or confirmed, showed them. */
+function approvedFigures(
+  input: unknown,
+  steps: readonly CompiledLinkedStep[],
+): Readonly<Record<string, string | null>> {
+  const told = (input as { linkedSteps?: unknown } | null)?.linkedSteps;
+  const reviewed = (Array.isArray(told) ? told : []) as readonly {
+    readonly stepId?: unknown;
+    readonly shown?: unknown;
+  }[];
+  return Object.fromEntries(
+    steps.filter(postsItsRecord).map(({ stepId }) => {
+      const shown = reviewed.find((step) => step.stepId === stepId)?.shown;
+      return [stepId, typeof shown === 'string' ? shown : null] as const;
+    }),
+  );
+}
+
 /**
  * X2: what a decision is bound to besides the record: the operation and the
  * reviewed arguments. A move's arguments are its input without the record id
@@ -266,6 +289,10 @@ export function approvalArgumentsDigest(
         ? { resolvedDateTimes }
         : {}),
       ...(steps.length ? { linkedSteps: steps } : {}),
+      // STEPS-2: the figures of what a list posts are part of what is approved.
+      ...(postsWhatItMakes(steps)
+        ? { stepFigures: approvedFigures(input, steps) }
+        : {}),
       kind,
       version: ARGUMENTS_VERSION,
     } as never),

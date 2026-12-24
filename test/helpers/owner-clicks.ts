@@ -54,6 +54,8 @@ export interface ShownPreview {
 
 const escaped = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+/** LINE-HOST-1: "Open line" alone in its cell. */
+const ONLY_WAY_IN = 'a.line-open:only-child';
 const exactly = (value: string) =>
   new RegExp('^\\s*' + escaped(value) + '\\s*$', 'u');
 // A field label may carry the required asterisk after its text.
@@ -1020,7 +1022,15 @@ export function ownerClicks(
         const body = table.locator('tbody tr');
         for (let r = 0; r < (await body.count()); r++)
           rows.push(
-            (await body.nth(r).locator('td, th').allInnerTexts()).map(text),
+            // LINE-HOST-1: the cell that holds only the way to a line is a
+            // control, not a figure; `open('Open line')` presses it.
+            (
+              await body
+                .nth(r)
+                .locator('td, th')
+                .filter({ hasNot: page.locator(ONLY_WAY_IN) })
+                .allInnerTexts()
+            ).map(text),
           );
         all.push({
           caption: text(
@@ -1056,7 +1066,13 @@ export function ownerClicks(
       const body = table.locator('tbody tr');
       for (let r = 0; r < (await body.count()); r++)
         rows.push(
-          (await body.nth(r).locator('td, th').allInnerTexts()).map(text),
+          (
+            await body
+              .nth(r)
+              .locator('td, th')
+              .filter({ hasNot: page.locator(ONLY_WAY_IN) })
+              .allInnerTexts()
+          ).map(text),
         );
       return {
         columns: (await table.locator('thead th').allInnerTexts()).map(text),

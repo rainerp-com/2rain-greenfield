@@ -272,6 +272,37 @@ test('an action also makes drafts and runs the person’s own clock', async (t) 
         );
 
         await t.test(
+          'S10: the same buttons pressed by themselves work on a record that shows its hours, and read them back',
+          async () => {
+            const press = async (type: string, id: string, action: string) => {
+              const done = await w.world.invoke(`${type}_${action}`, {
+                recordId: id,
+                expectedRevision: (await w.world.read(type, id)).revision,
+              });
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+              const back = done.readBack as {
+                values: Record<string, unknown>;
+                withheldFieldIds?: readonly string[];
+              };
+              assert.deepEqual(
+                [
+                  back.values[`northstar.app:field.${type}_own_hours`],
+                  back.withheldFieldIds,
+                ],
+                ['0.00', undefined],
+                'a button pressed by itself hides the hours of its record',
+              );
+            };
+            const id = await job('S10');
+            await press('custom_repair_order', id, 'follow_up_generate');
+            assert.equal((await s.followUps(id)).length, 1);
+            const order = await s.workOrder('S10', ['10']);
+            await press('custom_work_order', order, 'invoice_generate');
+            assert.equal((await s.billed('S10')).length, 1);
+          },
+        );
+
+        await t.test(
           'S9: by clicking: the person presses Parts used, reads both drafts and confirms once',
           async () => {
             const id = await job('S9');

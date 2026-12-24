@@ -159,6 +159,7 @@ import {
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
+  LINE_TIME_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
@@ -2265,6 +2266,7 @@ function decorateV3ProjectionPlans(
         filteredAggregates,
         nestedAggregates,
         timeAggregates,
+        lineTimeAggregates,
       } = lineTotalsOf(packageRevision);
       const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
         const declared = readsRollups(query)
@@ -2321,6 +2323,7 @@ function decorateV3ProjectionPlans(
                   filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
                   nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
                   timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
+                  lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
                 ),
               },
             }
@@ -3036,6 +3039,9 @@ function verifyCompleteness(
       ? NESTED_AGGREGATE_QUERY_READER
       : 0,
     lineTotalsOf(packageRevision).timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
+    lineTotalsOf(packageRevision).lineTimeAggregates
+      ? LINE_TIME_TOTAL_QUERY_READER
+      : 0,
     lineTotalsOf(packageRevision).derivedTotals.size > 0
       ? DERIVED_TOTAL_QUERY_READER
       : 0,

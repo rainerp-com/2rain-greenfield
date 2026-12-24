@@ -466,7 +466,7 @@ test('a type not built in Customize, or shared by every company, is refused in p
   };
   assert.equal(
     refusalOf([...shared, member]),
-    'Time entries need a company-owned record type you built.',
+    'Time entries need a company-owned record type you built, or its lines.',
   );
   const item = at('entity.item');
   const itemIds = timeEntriesIds(item);
@@ -481,7 +481,7 @@ test('a type not built in Customize, or shared by every company, is refused in p
         choices: itemChoices,
       },
     ]),
-    'Time entries need a company-owned record type you built.',
+    'Time entries need a company-owned record type you built, or its lines.',
   );
 });
 function pick(ids: ReturnType<typeof timeEntriesIds>) {

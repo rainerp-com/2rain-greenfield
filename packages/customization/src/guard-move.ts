@@ -16,6 +16,11 @@
  * prefix and only then names the blocking record (note §2.5, A8).
  */
 import {
+  clockedLines,
+  LINE_HOURS_SENTENCES,
+  type LineHoursSource,
+} from './line-hours.js';
+import {
   doneByOwnStep,
   isBookedType,
   isClockedType,
@@ -863,7 +868,12 @@ export function moveConditionSentence(
   if (condition.kind === 'partsTaken')
     return `${moves} on ${type} ${ends} while its lines ask for parts not yet taken from stock, or hold parts to put back.`;
   if (condition.kind === 'clocksStopped')
-    return `${moves} on ${type} ${ends} while anybody is clocked in on it.`;
+    return [
+      `${moves} on ${type} ${ends} while anybody is clocked in on it.`,
+      ...clockedLines(source as LineHoursSource)
+        .filter((lines) => lines.parent.entityId === entityId)
+        .map((lines) => LINE_HOURS_SENTENCES.asked(lines.label, type)),
+    ].join(' ');
   if (condition.kind === 'linesIn') {
     const table = lineAnswersOf(source, entityId).find(
       (one) => one.relationId === condition.relationId,

@@ -24,8 +24,12 @@ const operationId = (local: string) =>
   `${NS}:operation.custom_${local}` as const;
 const headers = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
-export async function stepEdgesWorld(name: string) {
-  const time = await timeWorld(name, stepEdgesRelease());
+export async function stepEdgesWorld(
+  name: string,
+  /** STEPS-2: another installed release, for its own lists. */
+  release: ReturnType<typeof stepEdgesRelease> = stepEdgesRelease(),
+) {
+  const time = await timeWorld(name, release);
   await time.link(time.ana);
   const { world, admin, tenant } = time;
   await admin.query(

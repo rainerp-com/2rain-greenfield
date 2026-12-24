@@ -499,20 +499,68 @@ export interface TimeClockGateway {
  * The record's own words: a display value, else its first plain text value
  * (never an identifier such as a choice option).
  */
-function recordWords(record: {
-  readonly displayValues?: Readonly<Record<string, unknown>>;
-  readonly values: Readonly<Record<string, unknown>>;
-}): string | null {
+function recordWords(
+  record: {
+    readonly displayValues?: Readonly<Record<string, unknown>>;
+    readonly values: Readonly<Record<string, unknown>>;
+  },
+  /** The type's own name field: a line is not called by its number. */
+  nameField: string | null,
+): string | null {
   const words = (value: unknown): value is string =>
     typeof value === 'string' &&
     value.trim().length > 0 &&
     !/^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:/u.test(value) &&
     !UUID.test(value);
+  const named = nameField
+    ? (record.displayValues?.[nameField] ?? record.values[nameField])
+    : null;
+  if (words(named)) return named;
   return (
     Object.values(record.displayValues ?? {}).find(words) ??
     Object.values(record.values).find(words) ??
     null
   );
+}
+
+/**
+ * LINE-HOST-1: the field a type's records are found and called by, as its one
+ * active lookup declares it (the record page reads the same).
+ */
+function nameFieldOf(
+  view: RequestRuntimeView,
+  entityId: string,
+): string | null {
+  const lookups = (
+    (view.projections.query.payload as { queries?: readonly NameLookup[] })
+      .queries ?? []
+  ).filter(
+    (query) =>
+      query.lifecycle === 'active' &&
+      query.queryType === 'resolve' &&
+      query.tier === 'q0' &&
+      query.sourceEntityId === entityId,
+  );
+  const keys = lookups.length === 1 ? lookups[0]!.resolveMatchKeys : undefined;
+  return (
+    [...(keys ?? [])].sort(
+      (left, right) =>
+        Number(right.authority === 'advisory') -
+          Number(left.authority === 'advisory') ||
+        left.orderKey - right.orderKey,
+    )[0]?.fieldId ?? null
+  );
+}
+interface NameLookup {
+  readonly lifecycle?: string;
+  readonly queryType?: string;
+  readonly tier?: string;
+  readonly sourceEntityId?: string;
+  readonly resolveMatchKeys?: readonly {
+    readonly fieldId: string;
+    readonly authority: string;
+    readonly orderKey: number;
+  }[];
 }
 
 interface TimeListQuery {
@@ -585,7 +633,7 @@ export function createTimeClockGateway(options: {
       const record = read.records[0];
       if (read.outcome !== 'exact' || record?.recordId !== entry.recordId)
         return null;
-      return recordWords(record);
+      return recordWords(record, nameFieldOf(view, entry.entityId));
     } catch {
       return null;
     }
@@ -723,12 +771,15 @@ export function createTimeClockGateway(options: {
             return [];
           }
           const listed = record.values[metric] as unknown as TimeEntryRow[];
-          const title = recordWords({
-            ...(record.displayValues
-              ? { displayValues: record.displayValues }
-              : {}),
-            values: record.values,
-          });
+          const title = recordWords(
+            {
+              ...(record.displayValues
+                ? { displayValues: record.displayValues }
+                : {}),
+              values: record.values,
+            },
+            nameFieldOf(view, place.entityId),
+          );
           return listed
             .filter(
               (row) =>

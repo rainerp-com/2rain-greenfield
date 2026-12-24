@@ -65,8 +65,8 @@
       "name": "hold-release-own-record-once",
       "claim": "A release move frees only its own record's holds, never another record's in the same company.",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
-      "original": "        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL\n        AND ${cols.state} = $7 AND archived_at IS NULL",
-      "replacement": "        AND (true OR ${cols.record} = $4) AND ${cols.orderLine} IS NULL\n        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "original": "        AND ${cols.record} = $4 ${cols.own}\n        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "replacement": "        AND (true OR ${cols.record} = $4) ${cols.own}\n        AND ${cols.state} = $7 AND archived_at IS NULL",
       "test": {
         "files": ["test/postgres/line-stock-hold.test.ts"]
       },
@@ -180,8 +180,8 @@
       "name": "hold-release-company",
       "claim": "A release touches only holds in the record's own company, never another company's hold of a record with the same ID.",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
-      "original": "      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3\n        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL\n        AND ${cols.state} = $7 AND archived_at IS NULL",
-      "replacement": "      WHERE tenant_id = $1 AND environment_id = $2 AND (true OR ${cols.company} = $3)\n        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL\n        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "original": "      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3\n        AND ${cols.record} = $4 ${cols.own}\n        AND ${cols.state} = $7 AND archived_at IS NULL",
+      "replacement": "      WHERE tenant_id = $1 AND environment_id = $2 AND (true OR ${cols.company} = $3)\n        AND ${cols.record} = $4 ${cols.own}\n        AND ${cols.state} = $7 AND archived_at IS NULL",
       "test": {
         "files": ["test/postgres/line-stock-hold-window.test.ts"]
       },

@@ -491,10 +491,11 @@ function assertCommandMatchesIdempotencyBinding(
   }
 }
 
-async function lockIdempotencyBinding(
+/** The key one request of one action holds from its first lock to its commit. */
+export async function lockIdempotencyBinding(
   client: PoolClient,
   context: TrustedRequestContext,
-  binding: IdempotentMutationBinding,
+  binding: Pick<IdempotentMutationBinding, 'actionId' | 'idempotencyKey'>,
 ): Promise<void> {
   const lockIdentity = [
     context.tenantId.toLowerCase(),

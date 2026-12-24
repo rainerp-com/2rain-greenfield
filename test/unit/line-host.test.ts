@@ -1,0 +1,354 @@
+/**
+ * LINE-HOST-1: a line of a record is a host for the clock and the work log as
+ * its record is; the record can add the hours of its lines, and nothing else
+ * over them; what a line cannot do yet is refused in words, whichever block
+ * came first.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  blockHost,
+  lineParent,
+  LINE_TIME_TOTAL_NOTE,
+  LINE_TIME_TOTAL_QUERY_READER,
+  normalizeApplicationPackage,
+  timeClockEngineFacts,
+  TIME_TOTAL_OPEN_NOTE,
+} from '../../packages/canonical-model/src/index.js';
+import {
+  bindLineTotals,
+  parseCompiledRollups,
+} from '../../packages/canonical-model/src/line-totals.js';
+import { documentGenerationProblem } from '../../packages/canonical-model/src/document-generation.js';
+import {
+  OPERATION_READER_RUNGS,
+  QUERY_READER_MAXIMUM,
+  QUERY_READER_RUNGS,
+  SURFACE_READER_RUNGS,
+} from '../../packages/canonical-model/src/reader-rungs.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
+import {
+  applyCustomizationPatches,
+  clockedLines,
+  customizationTargets,
+  draftingSystemPrompt,
+  draftLineHours,
+  draftTimeEntries,
+  draftWorkLog,
+  LINE_HOURS_SENTENCES,
+  renderReleaseDiff,
+  timeEntriesTargets,
+  workLogTargets,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { unsupportedRuntimeCapability } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
+import { clockedTotalCells } from '../../apps/web/src/surface-composition.js';
+import {
+  applied,
+  JOB_ID,
+  JOB_LINES,
+  lineHostRelease,
+  lineTotals,
+  lineTypes,
+  patch,
+  TASK_HOURS,
+  TASK_ID,
+  TASK_PARENT,
+  withClocks,
+} from '../helpers/line-host-fixture.js';
+import { readApp } from '../helpers/time-totals-fixture.js';
+
+type Row = Record<string, unknown>;
+const base = readApp();
+const plain = applied(base, lineTypes);
+const clocks = (...on: string[]) => withClocks(base, lineTypes, on);
+const refusedBy = (definition: Row, change: unknown) => {
+  const result = applyCustomizationPatches(definition, [
+    change as CustomizationPatch,
+  ]);
+  assert.equal(result.status, 'refused', JSON.stringify(result));
+  return (result as { message: string }).message;
+};
+const bound = (definition: Row) =>
+  bindLineTotals(
+    normalizeApplicationPackage(structuredClone(definition) as never),
+  );
+
+test('a line is a host with its record as parent, read from the stored relation and never from a name', () => {
+  assert.equal(blockHost(plain as never, JOB_ID)?.parent, null);
+  assert.deepEqual(blockHost(plain as never, TASK_ID)?.parent, {
+    entityId: JOB_ID,
+    label: 'Job',
+    relationId: TASK_PARENT,
+  });
+  // The same relation under another ID still names the parent; without a
+  // stored relation the name of the type says nothing.
+  const renamed = structuredClone(plain) as { relations: Row[] };
+  const relation = renamed.relations.find((r) => r.relationId === TASK_PARENT)!;
+  relation.relationId = 'northstar.app:relation.custom_other';
+  assert.equal(
+    lineParent(renamed as never, TASK_ID)?.relationId,
+    'northstar.app:relation.custom_other',
+  );
+  renamed.relations = renamed.relations.filter((r) => r !== relation);
+  assert.equal(lineParent(renamed as never, TASK_ID), null);
+});
+
+test('Time entries and Work log are offered for a line, with its record named, and applied in either order', () => {
+  const offer = (targets: readonly { entityId: string; lineOf?: string }[]) =>
+    targets.find((t) => t.entityId === TASK_ID)?.lineOf;
+  assert.equal(offer(timeEntriesTargets(plain as never)), 'Job');
+  assert.equal(offer(workLogTargets(plain as never)), 'Job');
+  for (const order of [
+    [JOB_ID, TASK_ID],
+    [TASK_ID, JOB_ID],
+  ]) {
+    const chain = clocks(...order);
+    const authored = applied(base, chain);
+    draftWorkLog(
+      authored as never,
+      { entityId: TASK_ID, categories: null, writers: 'permitted' },
+      chain,
+    );
+    assert.throws(
+      () => draftTimeEntries(authored as never, { entityId: TASK_ID }, chain),
+      /Tasks already records time\./u,
+    );
+  }
+});
+
+test('only clocked time is added over the lines of a record', () => {
+  const authored = applied(base, [...clocks(TASK_ID, JOB_ID), ...lineTotals]);
+  const result = bound(authored);
+  assert.ok(result.status === 'bound', JSON.stringify(result));
+  const hours = result.binding.rollups
+    .get(JOB_ID)!
+    .find((entry) => entry.fieldId === JOB_LINES)!;
+  assert.equal(hours.source, undefined);
+  assert.equal(hours.aggregandTotal?.fieldId, TASK_HOURS);
+  assert.equal(result.binding.lineTimeAggregates, true);
+  const pinned = JSON.parse(JSON.stringify(hours)) as Row;
+  assert.deepEqual(parseCompiledRollups([pinned]), [hours]);
+  // Any other inner total over lines is no pinned shape.
+  const inner = { ...(pinned.aggregandTotal as Row) };
+  delete inner.source;
+  delete inner.timePermissionId;
+  inner.aggregandFieldId = TASK_HOURS;
+  assert.equal(
+    parseCompiledRollups([{ ...pinned, aggregandTotal: inner }]),
+    null,
+  );
+  // Largest and smallest would compare rounded hours.
+  const largest = structuredClone(authored) as { rollups: Row[] };
+  largest.rollups.find((r) => r.fieldId === JOB_LINES)!.operator = 'max';
+  const refused = bound(largest as never);
+  assert.equal(
+    refused.status === 'refused' && refused.message,
+    'A total of clocked-time totals adds them up: it cannot take the smallest or largest.',
+  );
+});
+
+test('an older runtime refuses a release that adds the hours of lines, by its number', () => {
+  const family = PROJECTION_FAMILY_IDS.queryCatalog;
+  const requirement = parseCompiledApplication(
+    lineHostRelease(),
+  ).application.compiled.bundle.releaseManifest.projections.find(
+    (entry) => entry.familyId === family,
+  )!.requiredRuntimeCapability;
+  assert.equal(
+    requirement.minimumVersion,
+    LINE_TIME_TOTAL_QUERY_READER,
+    'the hours of lines did not raise the query floor',
+  );
+  assert.equal(unsupportedRuntimeCapability(family, requirement), null);
+  assert.match(
+    unsupportedRuntimeCapability(family, requirement, {
+      [family]: {
+        capabilityId: requirement.capabilityId,
+        maximumSupportedVersion: LINE_TIME_TOTAL_QUERY_READER - 1,
+      },
+    }) ?? '',
+    new RegExp(`requires version ${String(LINE_TIME_TOTAL_QUERY_READER)}`, 'u'),
+  );
+  // Above every family's number of its day, so no older runtime knows it; what
+  // joined later (STEPS-2) stands above it, and no two share one.
+  assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
+  const joined = [191, LINE_TIME_TOTAL_QUERY_READER, 193];
+  const highest = [
+    SURFACE_READER_RUNGS,
+    OPERATION_READER_RUNGS,
+    QUERY_READER_RUNGS,
+  ]
+    .flatMap((rungs) => Object.values(rungs))
+    .filter((rung) => rung >= 191);
+  assert.deepEqual(
+    highest.sort((a, b) => a - b),
+    joined,
+  );
+});
+
+test('the hours of the lines are offered until the record shows them, and drafted as the two totals an owner can add by hand', () => {
+  const authored = applied(base, clocks(TASK_ID));
+  const [lines, ...more] = clockedLines(authored as never);
+  assert.ok(lines && !more.length);
+  assert.deepEqual([lines.shown, lines.hoursFieldId], [false, null]);
+  const change = draftLineHours(lines, ' Hours on tasks ', {
+    showOn: ['page'],
+  });
+  assert.equal(draftLineHours(lines, ' '), null);
+  const after = applied(authored, [patch(change as Row)]);
+  assert.equal(bound(after).status, 'bound');
+  const [now] = clockedLines(after as never);
+  assert.deepEqual([now!.shown, now!.hoursFieldId], [true, TASK_HOURS]);
+  assert.equal(draftLineHours(now!, 'Again'), null);
+  // With their own hours there already, only the sum is added; a total of
+  // some of the lines is not the hours of all of them.
+  const own = applied(authored, [lineTotals[0]!]);
+  assert.equal(
+    (draftLineHours(clockedLines(own as never)[0]!, 'Hours') as Row).kind,
+    'addDerivedValue',
+  );
+  const some = structuredClone(after) as { rollups: Row[] };
+  some.rollups.find((r) => r.entityId === JOB_ID)!.filter = {};
+  assert.equal(clockedLines(some as never)[0]!.shown, false);
+});
+
+test('Customize offers the total, and the approver reads that the hours are not shown yet', async () => {
+  const authored = applied(base, clocks(TASK_ID));
+  const drafted: unknown[] = [];
+  const service = (definition: Row) =>
+    ({
+      targets: () => Promise.resolve(customizationTargets(definition as never)),
+      draft: (input: unknown) => {
+        drafted.push(input);
+        return Promise.resolve({
+          status: 'refused',
+          code: 'STOPPED',
+          message: 'stopped here',
+        });
+      },
+      status: () =>
+        Promise.resolve({
+          activeChain: [],
+          patches: [],
+          upgrades: [],
+          activeReleaseId: 'r',
+          activeReleaseRoot: 'a'.repeat(64),
+          activeFence: 1,
+          rollbackAvailable: false,
+          upgradeRefusal: null,
+        }),
+    }) as unknown as CustomizeScreenService;
+  const url = '/?customize';
+  const page = await renderCustomizeScreen(service(authored), url, null);
+  assert.match(page.html, /Hours of its lines, Job: Tasks/u);
+  assert.match(page.html, /value="Hours on Tasks"/u);
+  assert.match(page.html, /data-line-time-not-billed/u);
+  await renderCustomizeScreen(service(authored), url, {
+    action: 'draft',
+    kind: 'addLineHours',
+    entityId: TASK_ID,
+    label: 'Hours on tasks',
+    showAsked: '1',
+    'show:page': 'on',
+  });
+  assert.deepEqual(drafted, [
+    draftLineHours(clockedLines(authored as never)[0]!, 'Hours on tasks', {
+      showOn: ['page'],
+    }),
+  ]);
+  const shown = await renderCustomizeScreen(
+    service(applied(authored, [lineTotals[0]!, lineTotals[2]!])),
+    url,
+    null,
+  );
+  assert.doesNotMatch(shown.html, /Hours of its lines, Job: Tasks/u);
+
+  const said = JSON.stringify(
+    renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: plain as never,
+      storage: [],
+      to: authored as never,
+    }),
+  );
+  assert.ok(said.includes(LINE_HOURS_SENTENCES.notShown('Tasks', 'Job')));
+  assert.ok(said.includes(LINE_HOURS_SENTENCES.heard('Tasks', 'Job')));
+  assert.deepEqual(
+    timeClockEngineFacts(authored).map((fact) => fact.ownerTypeId),
+    [TASK_ID],
+  );
+  assert.ok(said.includes(LINE_HOURS_SENTENCES.asked('Tasks', 'Job')));
+  // BATCH-263: the rule sees the clocks of the lines, so nobody reads that it
+  // does not.
+  assert.doesNotMatch(said, /does not see people clocked in/u);
+  assert.ok(said.includes(LINE_HOURS_SENTENCES.notBilled('Tasks', 'Job')));
+  // The assistant is told the same link and fields the form uses.
+  const prompt = draftingSystemPrompt(customizationTargets(authored as never));
+  assert.ok(prompt.includes('Lines people clock on.'));
+  assert.ok(prompt.includes(`"relationId":"${TASK_PARENT}"`));
+});
+
+test('pay rates and billing of time on a line are refused in words, whichever block came first', () => {
+  const words = LINE_HOURS_SENTENCES.notBilled('Tasks', 'Job');
+  const clocked = applied(base, clocks(TASK_ID, JOB_ID));
+  const rate = {
+    kind: 'declareLabourCost',
+    entity: TASK_ID,
+    worker: 'northstar.app:entity.party',
+  };
+  assert.equal(refusedBy(clocked, rate), words);
+  // Before the clock there is no time on the lines to value.
+  assert.match(refusedBy(plain, rate), /^Pay rates need a record type/u);
+  assert.equal(
+    refusedBy(clocked, { kind: 'declareJournalCostObject', entityId: TASK_ID }),
+    'A line belongs to its record, which collects the costs.',
+  );
+  for (const definition of [plain, clocked])
+    assert.match(
+      documentGenerationProblem(
+        normalizeApplicationPackage(structuredClone(definition) as never),
+        {
+          sourceEntityId: TASK_ID,
+          target: { kind: 'bill', lines: { kind: 'time' } },
+        } as never,
+      ) ?? '',
+      /^Time clocked on Tasks cannot be billed yet: they are lines of Job,/u,
+    );
+});
+
+test('the page says that open clocks and removed lines are out of the hours of lines', () => {
+  const cells = clockedTotalCells(
+    [
+      { fieldId: 'lines', aggregandTotal: { source: 'timeEntries' } },
+      {
+        fieldId: 'linked',
+        source: 'link',
+        aggregandTotal: { source: 'timeEntries' },
+      },
+    ],
+    [
+      { columnId: 'a', field: 'lines' },
+      { columnId: 'b', field: 'linked' },
+    ],
+    { a: '6.50', b: '1.00' },
+    [],
+  );
+  assert.equal(cells.a, `6.50 · ${LINE_TIME_TOTAL_NOTE}`);
+  assert.equal(cells.b, `1.00 · ${TIME_TOTAL_OPEN_NOTE}`);
+  assert.equal(
+    clockedTotalCells(
+      [{ fieldId: 'lines', aggregandTotal: { source: 'timeEntries' } }],
+      [{ columnId: 'a', field: 'lines' }],
+      { a: '—' },
+      ['lines'],
+    ).a,
+    'Hidden',
+  );
+});

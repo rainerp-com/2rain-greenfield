@@ -285,7 +285,7 @@ export function linksThatHold(
 
 /** Runs one statement as the runtime login, the only one that may ask; a
  * writer's module role is put back after it. */
-async function asRuntime<T>(
+export async function asRuntime<T>(
   client: PoolClient,
   run: () => Promise<T>,
 ): Promise<T> {

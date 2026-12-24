@@ -16,7 +16,7 @@ import {
 import { withTrustedRequestTransaction } from './request-context.js';
 import { receiptBinding } from './goods-receipt.js';
 import { reconcileReceivedQuantities } from './received-quantity-projection.js';
-import { fulfillmentBinding } from './fulfillment.js';
+import { shippingOf, stockHoldBinding } from './fulfillment.js';
 import { reconcileFulfillmentProjections } from './fulfillment-projections.js';
 
 export const INVENTORY_RECONCILIATION_REPORT_VERSION =
@@ -571,14 +571,20 @@ export class PostgresInventoryReconciliationService {
           }
           arms.push(arm.freeze());
         }
-        const fulfillment = fulfillmentBinding(this.registration.storageTarget);
+        // HOLDS-HOME-1: the holds are checked whatever orders there are; what
+        // was shipped is an arm of its own, where there are shipments.
+        const fulfillment = stockHoldBinding(this.registration.storageTarget);
         if (fulfillment) {
+          const shipped = shippingOf(fulfillment)?.shipped;
           const comparison = await reconcileFulfillmentProjections(
             client,
             fulfillment,
             { ...context, legalEntityIds },
           );
-          for (const family of ['reservation', 'shipped'] as const) {
+          for (const family of [
+            'reservation',
+            ...(shipped ? (['shipped'] as const) : []),
+          ] as const) {
             const arm = new ArmAccumulator(
               family === 'reservation'
                 ? 'reservationCoverage'
@@ -590,8 +596,7 @@ export class PostgresInventoryReconciliationService {
                   (row) =>
                     (family === 'reservation'
                       ? fulfillment.reservationBalance.entityId
-                      : fulfillment.shipped.entityId) ===
-                    row.projectionEntityId,
+                      : shipped?.entityId) === row.projectionEntityId,
                 )
                 .map((row) => JSON.stringify(row.subjectIdentity)),
             );
@@ -613,7 +618,7 @@ export class PostgresInventoryReconciliationService {
                 candidate.projectionEntityId ===
                 (family === 'reservation'
                   ? fulfillment.reservationBalance.entityId
-                  : fulfillment.shipped.entityId),
+                  : shipped?.entityId),
             )) {
               const subjectId = JSON.stringify(row.subjectIdentity);
               arm.examined(subjectId, 'balance');
