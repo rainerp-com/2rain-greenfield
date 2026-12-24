@@ -1327,6 +1327,12 @@
     },
     {
       "schema": "platform",
+      "table": "tax_places",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "tax_registrations",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
