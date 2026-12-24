@@ -67,9 +67,10 @@ import {
   chargeBalance,
   correctedUse,
   handMark,
+  notBilledAgain,
   standingOf,
 } from './billing-corrected.js';
-import type { CreditReads } from './billing-credited.js';
+import { creditsByLine, type CreditReads } from './billing-credited.js';
 import { billingPageFacts } from './billing-page-facts.js';
 import {
   billingPlannedPrice,
@@ -395,12 +396,15 @@ export function chargesSoFar(
   async function balancesOf(
     view: RequestRuntimeView,
     company: string,
+    billed: { readonly entityId: string; readonly recordId: string },
     rules: readonly {
       readonly planId: string;
       /** What a line made by hand names (`handMark`). */
       readonly id: string;
       /** What it asks about changes nothing of what this rule bills. */
       readonly unchanged: boolean;
+      readonly givesBack: boolean;
+      readonly again: string | undefined;
       readonly documentEntityId: string | undefined;
       readonly currency: string;
       readonly lines: PlannedLines;
@@ -424,7 +428,7 @@ export function chargesSoFar(
       },
     };
     const balances: ChargeBalance[] = [];
-    for (const { id, unchanged, ...rule } of rules) {
+    for (const { id, unchanged, givesBack, again, ...rule } of rules) {
       const { planId, documentEntityId: entity, lines } = rule;
       if (!entity || !lines.length) continue;
       const issue = receivableIssue(view, entity);
@@ -433,11 +437,11 @@ export function chargesSoFar(
       )
         return 'withheld';
       const mark = handMark(id, planId);
-      const standing = await withTrustedRequestRead(
+      const [standing, credits] = await withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
-        (client) =>
-          standingOf(
+        async (client) => [
+          await standingOf(
             client,
             reads,
             issue,
@@ -445,6 +449,18 @@ export function chargesSoFar(
             [mark],
             [...new Set(lines.map((line) => line.counterpartyId))],
           ),
+          await creditsByLine(
+            client,
+            reads,
+            {
+              invoiceEntityId: issue.item.entityId,
+              ...billed,
+              givesBack,
+              again,
+            },
+            lines,
+          ),
+        ],
       );
       if (!standing.invoices.length) continue;
       const balance = await chargeBalance(
@@ -452,14 +468,17 @@ export function chargesSoFar(
           currency: rule.currency,
           goesOn: rule.goesOn,
           exchanged: rule.exchanged,
+          givesBack,
           mark,
         },
         standing,
-        lines,
+        notBilledAgain(lines, credits),
         rule.price,
       );
-      if (!unchanged || balance.unknown || owedOf(balance).byHand < 0n)
-        balances.push(balance);
+      // Time paid ahead and not used yet is no matter of the dates.
+      const matters =
+        balance.unknown !== undefined || owedOf(balance).byHand < 0n;
+      if (!unchanged || (matters && !givesBack)) balances.push(balance);
     }
     return balances;
   }
@@ -879,12 +898,14 @@ export function chargesSoFar(
         }
         amounts.push(centsAmount(cents));
       }
+      const { use, ...last } = input.dates.at(-1)!;
       return {
         status: 'price',
         currency: currency!,
         amounts,
         byUse: rules.some((rule) => rule.byUse),
         ...(input.billed &&
+          use !== null &&
           asked.some(
             ({ planId, givesBack }) => givesBack && issued.get(planId)?.length,
           ) && { givesBack: true as const }),
@@ -892,36 +913,35 @@ export function chargesSoFar(
           balances: await balancesOf(
             view,
             company,
-            asked
-              .filter(({ givesBack }) => !givesBack)
-              .map(({ planId, quote, byUse, told, priceOf }) => {
-                const { use, ...last } = input.dates.at(-1)!;
-                const goesOn =
-                  byUse &&
-                  (use === undefined
-                    ? (told?.out ?? false)
-                    : use?.end === null);
-                return {
-                  planId,
-                  id: (byUse ? input.bookingId : undefined) ?? recordId,
-                  // Generate asks the same (`corrected`): a rule that bills
-                  // by the use is not changed by other agreed dates.
-                  unchanged: byUse && use === undefined && !told?.corrected,
-                  documentEntityId: generateOf(view, quote.queryId)?.drafts
-                    .documentEntityId,
-                  currency: currency!,
-                  lines: issued.get(planId) ?? [],
-                  goesOn,
-                  exchanged: byUse && (told?.exchanged ?? false),
-                  price: () =>
-                    priceOf({
-                      record: last.record,
-                      booked: byUse ? last.booked : null,
-                      ...(byUse && use !== undefined && { use }),
-                      byNow: goesOn,
-                    }),
-                };
-              }),
+            { entityId: input.entityId, recordId },
+            asked.map(({ planId, givesBack, quote, byUse, told, priceOf }) => {
+              const goesOn =
+                byUse &&
+                (use === undefined ? (told?.out ?? false) : use?.end === null);
+              return {
+                planId,
+                id: (byUse ? input.bookingId : undefined) ?? recordId,
+                // Generate asks the same (`corrected`): a rule that bills
+                // by the use is not changed by other agreed dates.
+                unchanged: byUse && use === undefined && !told?.corrected,
+                // A hand-over that never was is credited by a person.
+                givesBack: givesBack && use !== null,
+                again: told?.again,
+                documentEntityId: generateOf(view, quote.queryId)?.drafts
+                  .documentEntityId,
+                currency: currency!,
+                lines: issued.get(planId) ?? [],
+                goesOn,
+                exchanged: byUse && (told?.exchanged ?? false),
+                price: () =>
+                  priceOf({
+                    record: last.record,
+                    booked: byUse ? last.booked : null,
+                    ...(byUse && use !== undefined && { use }),
+                    byNow: goesOn,
+                  }),
+              };
+            }),
           ),
         }),
       };

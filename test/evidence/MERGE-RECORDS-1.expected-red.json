@@ -74,7 +74,7 @@
     {
       "name": "merge-stock-without-archive",
       "claim": "Stock leaves a duplicate only in the transaction that archives it into the same record; otherwise it could be moved and the part kept, and moved again. The mutant drops the database's check of the pair.",
-      "file": "db/migrations/0273_booking_corrections.sql",
+      "file": "db/migrations/0279_booking_corrections.sql",
       "original": "      WHEN NEW.reviewed ? 'merge' THEN EXISTS (",
       "replacement": "      WHEN NEW.reviewed ? 'merge' THEN true OR EXISTS (",
       "test": {
@@ -556,8 +556,8 @@
       "name": "merge-bill-button-lines",
       "claim": "A closed record whose lines a billing button would still bill keeps its customer. The mutant takes a line that no invoice names for billed.",
       "file": "packages/postgres-provider/src/record-merge-owed.ts",
-      "original": "        ' IS DISTINCT FROM 0 AND NOT ' +\n",
-      "replacement": "        ' IS DISTINCT FROM 0 AND false AND NOT ' +\n",
+      "original": "        ' IS DISTINCT FROM 0 AND ' +\n",
+      "replacement": "        ' IS DISTINCT FROM 0 AND false AND ' +\n",
       "test": {
         "files": ["test/postgres/merge-owed.test.ts"]
       },

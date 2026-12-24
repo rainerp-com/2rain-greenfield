@@ -7,6 +7,8 @@ import {
   madeTypes,
   settableFields,
   stepTargetOf,
+  actionWritesEntry,
+  stepEntryPlanned,
   stepWritesEntry,
   stepFieldProblem,
   StepFieldValue,
@@ -31,6 +33,7 @@ import {
   stepLabel,
   stepListSentence,
   stepPlace,
+  ownRuleEntryWarning,
   twoEntriesWarning,
   undatedIssueWarning,
 } from './step-list-words.js';
@@ -100,6 +103,8 @@ export interface LinkedStepMove {
     readonly madeBy?: string;
     /** STEPS-2: it writes a journal entry where the company keeps books. */
     readonly writesEntry?: true;
+    /** LEDGER-ENTRIES-1: an entry that never stands beside another one. */
+    readonly entryAlone?: true;
     /** The owner said that the action goes on without it. */
     readonly mayStayUndone?: true;
     readonly facts: ListedStepFacts;
@@ -108,6 +113,8 @@ export interface LinkedStepMove {
   readonly opens?: true;
   /** The stage it leads to, for the rules of a list. */
   readonly leadsTo?: string;
+  /** LEDGER-ENTRIES-1: its own posting rule posts the record. */
+  readonly writesEntry?: true;
 }
 
 export interface LinkedStepChoice {
@@ -126,6 +133,9 @@ export interface LinkedStepChoice {
    * the owner says whether the record still has the linked one after it.
    */
   readonly asksKeeps?: true;
+  /** DELIVER-UNIT-1: what is handed over or taken back is stock: the engine
+   * moves its item from place to place with it. */
+  readonly movesStock?: true;
   /** STEPS-1 (d): a move, so the owner may let the action go on without it. */
   readonly mayStayUndone?: true;
   /** STEPS-1 (c): an engine action of the catalogue. */
@@ -136,6 +146,8 @@ export interface LinkedStepChoice {
   readonly makerLabel?: string;
   /** STEPS-2: it writes a journal entry where the company keeps books. */
   readonly writesEntry?: true;
+  /** LEDGER-ENTRIES-1: an entry that never stands beside another one. */
+  readonly entryAlone?: true;
   /** STEPS-2 (a): the fields the step may set, one for each step. */
   readonly fields?: readonly SettableField[];
   /** STEPS-2, B2: the date the books need on what it issues, and the Edit that
@@ -443,6 +455,9 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
               from: stateLabel(t.fromState),
               to: stateLabel(t.toState),
               ...(targetOf(t.toState) ? { leadsTo: targetOf(t.toState)! } : {}),
+              ...(actionWritesEntry(source, String(t.transitionId))
+                ? { writesEntry: true as const }
+                : {}),
               ...(t.approval === undefined
                 ? {}
                 : { needsApproval: true as const }),
@@ -483,7 +498,10 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
                       ...(step.madeBy &&
                       !step.setField &&
                       stepWritesEntry(source, String(step.operationId))
-                        ? { writesEntry: true as const }
+                        ? {
+                            writesEntry: true as const,
+                            ...entryAlone(source, String(step.operationId)),
+                          }
                         : {}),
                       ...(step.setField
                         ? { field: (step.setField as StepFieldValue).fieldId }
@@ -624,6 +642,9 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
                 targetLabel: label(target),
                 operation: String(op.operationId),
                 operationLabel: String(op.label ?? op.operationId),
+                ...(booking.stockOperationId
+                  ? { movesStock: true as const }
+                  : {}),
                 facts: factsOf(
                   String(op.operationId),
                   target,
@@ -672,7 +693,10 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
             ...(edits.includes(op) ? {} : datesOf(String(op.operationId))),
             ...(!edits.includes(op) &&
             stepWritesEntry(source, String(op.operationId))
-              ? { writesEntry: true as const }
+              ? {
+                  writesEntry: true as const,
+                  ...entryAlone(source, String(op.operationId)),
+                }
               : {}),
             ...(maker.link ? { link: maker.link } : {}),
             linkLabel: maker.link ? linkLabel(maker.link) : '',
@@ -1132,6 +1156,16 @@ export function linkedStepRemovalSentence(removal: LinkedStepRemoval): string {
   return `${removal.action} on a ${removal.label} no longer also does ${removal.operationLabel} on ${stepOnWords(removal)}. ${removal.operation ? 'Its other steps stay. ' : ''}Records already moved stay as they are.${removal.leavesUndated ? ` ${removal.action} still issues the ${removal.targetLabel}, and the books need its date: without this step it can issue only onto a draft that somebody dated by hand before.` : ''}`;
 }
 
+const entryAlone = (
+  source: unknown,
+  operationId: string,
+): { readonly entryAlone?: true } =>
+  stepEntryPlanned(source, operationId) ? {} : { entryAlone: true };
+
+/** DELIVER-UNIT-1: what the owner and the approver read of its stock. */
+export const stepStockSentence = (operationLabel: string): string =>
+  `What ${operationLabel} covers is kept in stock, so its stock moves with it: one unit of its item, from the place it is at to the place it goes to, in the same confirmation. The person reads the item and both places first, and needs the same right as for ${operationLabel} itself. If its stock cannot move, nothing is done.`;
+
 /** The sentence the form and the drafter show for a choice. */
 export function linkedStepSentence(
   target: LinkedStepTarget,
@@ -1173,6 +1207,6 @@ export function linkedStepSentence(
           ),
       step.acts,
       step.madeBy !== undefined,
-    )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${step.writesEntry && does.some(({ writesEntry }) => writesEntry) ? ` ${twoEntriesWarning(move.action)}` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
-  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${list}${whenRefused ? ` ${goesOnSentence(target.label, step.targetLabel, step.operationLabel)}` : ''}${step.needsApproval && !whenRefused ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
+    )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${step.writesEntry && does.some(({ writesEntry }) => writesEntry) && [step, ...does].some((one) => one.entryAlone) ? ` ${twoEntriesWarning(move.action)}` : ''}${step.writesEntry && move.writesEntry ? ` ${ownRuleEntryWarning(move.action)}` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
+  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${step.movesStock ? ` ${stepStockSentence(step.operationLabel)}` : ''}${list}${whenRefused ? ` ${goesOnSentence(target.label, step.targetLabel, step.operationLabel)}` : ''}${step.needsApproval && !whenRefused ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
 }

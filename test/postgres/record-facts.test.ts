@@ -1,4 +1,4 @@
-// postgres-suite: postgres-296 (estimate 160 s)
+// postgres-suite: postgres-140 (estimate 160 s)
 /**
  * FACTS-1 on the configured company, without a browser: what an action waits
  * for is decided for everybody, and told in figures, counts and names only to

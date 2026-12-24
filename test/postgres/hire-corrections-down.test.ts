@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { done, put } from '../helpers/hire-corrections.js';
+import { done, put, says } from '../helpers/hire-corrections.js';
 import { publishedEarlier } from '../helpers/hire-invoices.js';
 import { pauseSteps } from '../helpers/pause-steps.js';
 import {
@@ -121,9 +121,16 @@ test(
               ['12', '24000'],
               ['18', '30000'],
             ] as const) {
-              await done(
-                (await put(on, 'back', `2026-05-${day}T10:00`)).press(),
+              const review = await put(on, 'back', `2026-05-${day}T10:00`);
+              // The price before the yes is the price that is billed.
+              says(
+                review.shown,
+                `: CAD ${cents.slice(0, -2)}.00 before tax`,
+                ...(cents === '30000'
+                  ? ['The charge was to stop on 2026-05-14 10:00']
+                  : []),
               );
+              await done(review.press());
               await on.generate();
               assert.deepEqual(
                 (await ready.standing(on)).map((l) => l.cents),
@@ -143,7 +150,9 @@ test(
             await steps.stop(on, '2026-05-14T16:00:00.000Z');
             await on.elapsed(5 * DAY);
             await on.move('return');
-            await done((await put(on, 'never')).press());
+            const undone = await put(on, 'never');
+            says(undone.shown, ': CAD 300.00 before tax', 'It counts again');
+            await done(undone.press());
             await on.elapsed(14 * DAY);
             await on.move('return');
             await on.generate();

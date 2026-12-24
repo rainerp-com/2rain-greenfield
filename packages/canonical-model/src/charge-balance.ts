@@ -8,7 +8,8 @@
  *   what is owed = what the use costs as it is recorded now, less what stands.
  *
  * The charges bill by themselves what of the cost they have no line for; they
- * count no credit and no line made by hand. The rest is a person's to do.
+ * count no line made by hand, and of the credits those of their own button and
+ * those on a line of a hand-over that was taken back. The rest is a person's.
  */
 export interface ChargeBalance {
   readonly currency: string;
@@ -35,6 +36,9 @@ export interface ChargeBalance {
   }[];
   /** What the charges still bill by themselves. */
   readonly next: string;
+  /** Under a rule that gives time back itself: what of a sum that is too much the
+   * record drafts a credit for once the time is over. */
+  readonly drafts?: string | undefined;
   readonly goesOn: boolean;
   /** What a line made by hand carries so that it is counted here. */
   readonly mark: string;
@@ -55,6 +59,12 @@ export function owedOf(
   const owed = BigInt(b.cost) - stands;
   return { stands, owed, byHand: owed - BigInt(b.next) };
 }
+
+/** Whether the record drafts the whole credit for what is too much itself. */
+export const draftsAll = (b: ChargeBalance): boolean =>
+  b.unknown === undefined &&
+  b.drafts !== undefined &&
+  owedOf(b).byHand + BigInt(b.drafts) >= 0n;
 
 const LISTED = 6;
 const amount = (cents: bigint) => {
@@ -119,20 +129,34 @@ export function balanceWords(b: ChargeBalance, then = false): BalanceWords {
   const { byHand, stands } = owedOf(b);
   const next = BigInt(b.next);
   const costs = `It costs ${money(BigInt(b.cost))}${b.goesOn ? ' by now' : ''}, and ${money(stands)} stands billed.`;
+  // Time paid ahead: the next charge asks more than what it costs by now.
+  const ahead = b.goesOn && b.drafts !== undefined;
   const later =
-    next > 0n ? ` The next charge bills ${money(next)} by itself.` : '';
+    next > 0n
+      ? ` The next charge bills ${ahead ? 'the rest' : money(next)} by itself.`
+      : '';
   if (byHand > 0n)
     return {
       kind: 'owed',
       words: `${invoiced} ${costs}${later} No charge bills what was credited again: bill ${money(byHand)} by hand${then ? '' : `, and write “${b.mark}” in the text of that invoice line, so that it is counted here`}.${credited > 0n ? ' If a credit was given for another reason, leave that much out.' : ''}${loose}`,
     };
-  if (byHand < 0n)
+  if (byHand < 0n) {
+    const drafts = BigInt(b.drafts ?? '0');
+    const rest = -byHand - drafts;
+    const draft = 'this record drafts the credit for it';
     return {
       kind: 'tooMuch',
-      words: `${invoiced} ${costs}${later} That is ${money(-byHand)} too much: ${b.goesOn ? 'time still to come may use it up; once it is back, for what is left ' : ''}${creditWords(-byHand, b, b.currency)}`,
+      words: `${invoiced} ${costs}${later} That is ${money(-byHand)} too much: ${b.goesOn ? 'time still to come may use it up; once it is back, for what is left ' : ''}${
+        !drafts
+          ? creditWords(-byHand, b, b.currency)
+          : rest <= 0n
+            ? `${draft}.${loose}`
+            : `for ${money(drafts)} of it ${draft}; for the other ${money(rest)}, ${creditWords(rest, b, b.currency)}`
+      }`,
     };
+  }
   return {
     kind: 'even',
-    words: `${invoiced} ${next > 0n ? `The next charge bills the other ${money(next)}.` : 'Nothing more is owed.'}${loose}`,
+    words: `${invoiced} ${next > 0n ? `The next charge bills the ${ahead ? 'rest' : `other ${money(next)}`}.` : 'Nothing more is owed.'}${loose}`,
   };
 }

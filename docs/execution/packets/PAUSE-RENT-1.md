@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/PAUSE-RENT-1` from `packet/BATCH-263` 088454c48, with `packet/FEE-28-1` f9c42edcf merged. Code final, round 1: 1cb8d4074. Critical: money, bookings. Released from the hold by the owner on 2026-12-23 for exactly this gap.
+Branch `packet/PAUSE-RENT-1` from `packet/BATCH-263` 088454c48, with `packet/FEE-28-1` f9c42edcf merged. Code final: 6cc1a1d93 (round 1 accepted at cf70dc058, round 2 is the small fix that review asked for). Critical: money, bookings. Released from the hold by the owner on 2026-12-23 for exactly this gap.
 Used by at least two trades: equipment hire (a machine that stopped, one that is fetched later) and vehicle or trailer leasing (off the road, handed in at a yard); serviced rooms the same way. No trade word is in the code.
 
 ## The cause, measured before any code
@@ -24,7 +24,7 @@ A rule that bills hand-over to return already left out the pauses of a booking: 
 
 ## Code review round 1 (REVISE at 64ac96ee4): what changed
 - **B1.** An invoice settles the time that had passed when it was issued, not the days to come that it names. Billed on day 17, stopped day 18, kept from day 20, back day 40: 1,700.00 and 12 %, nothing by hand. Red before the fix (`booking.stopInvoiced`).
-- Found with it: a period whose time costs nothing more read "Nothing new to charge" although later days were due; it is passed now, only where a pause stands. The invoice after an early one says "2 days not charged", so the gap between the two is explained.
+- Found with it: a period whose time costs nothing more read "Nothing new to charge" although later days were due; it is passed now, only where a pause stands; round 2: also when the next one is still running and its price is reached (day 46, one press). The invoice after an early one says "2 days not charged", so the gap between the two is explained.
 - **B2.** The missing readings are asked for before the unmatched charge ("change its start back") is raised.
 - Too much for use in a period that is over is named as a credit, also while the hire goes on; that credit no longer brings "bill by hand". A planned stop taken back says which minutes stay uncharged if it begins before the yes.
 
@@ -51,11 +51,19 @@ None made or widened (the reader agreed). Entries run under the role's Hand over
 | the same: on again at once / from day 30 / also stopped 22 to 25 | 40 / 28 / 35 days | 1,800 / 1,000 / 1,400 |
 | 40 hours a week free, 10.00 each over: week 1 at 80 h, then 2 days down in it | 75 h less 40 | 350 of 400: credit 50 |
 
-Gates: runs still going, results follow in the next commit. GATES_HERE
+## Gates (sandbox PostgreSQL 16 in en_US.UTF-8, Node 22.22.2, the machine's Chromium)
+- On the final code: `charge-stop-early` 9/0, `pause-rent-percentages` 3/0, `pause-rent-clicks` 5/0 (by clicking; it timed out once beside four other runs and passed alone). Unit files of this packet and of the billing rules: 145/0. Clean: typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (6,294), the schema snapshot written again, `check:app-release` (the shipped app is byte for byte the same).
+- On 1cb8d4074, before round 2 (which only touches a paused use under the early rule): `charge-stop` 8/0, `pause-rent` 1/0, `pause-rent-safe` 6/0, `pause-rent-credit` 4/0, `pause-rent-exchange` 3/0, `pause-rent-page` 6/0, `pause-rent-readings` 3/0.
+- On round 1's code, the neighbours: `bill-at-cap` 8/0, `-credited` 6/0, `-late` 6/0, `-over` 4/0, `early-out-earlier` 5/0, `invoice-words-rates` 1/0, `reached-percentages` 11/0, `-remade` 7/0, `ready-to-bill` 13/0, `-refusals` 8/0, `billing-terms-cycle-journeys` 6/0, `charge-so-far-possession` 6/0, `billing-exchange` 1/0, `merge-running-time` 13/0.
+- Architecture files `expected-red-live-target` and `repository-hygiene`, `line-host` and `billing-rules` (integration): 100 passed, 1 red only here: "matrix lock and legacy-process waits" needs a real `docker ps`.
+- Not run here: the full CI, the other architecture files, the older controls of other packets.
+
+## Controls: all 20 run red for their named reason and restored
+`pr1-advance-time-not-seen`, `-dated-rule-not-seen`, `-stop-beside-agreed-end`, `-older-runtime-reads-it`, `-correction-lost-between-bills`, `-meter-hours-dropped`, `-settled-named-twice`, `-pause-still-charged`, `-late-entry-without-right`, `-exchange-leaves-it-open`, `-credit-counted-nowhere`, `-wait-refused`, `-return-refused-by-plan`, `-go-on-inside-a-bill`, `-undo-reaches-a-stop`; new: `-early-bill-blocks`, `-costless-period-hides-the-next`, `-second-early-bill-hidden`, `-late-readings-asked-last`, `-ended-hours-left-to-the-next-bill`.
 
 ## For the join
-- Migration 0272 is the next free number here (the brief said 0278): renumber it with the 18 older controls that name it. It restates `booking_fulfil` (0088), `booking_apply` and `booking_owner_live` (0254) whole, and swaps one check constraint so that only a stop may start later than it is recorded.
-- Reader rung 195. `test/unit/line-host.test.ts` lists it. CREDIT-AHEAD-1 merges next: three small conflicts; its `!hasBillingUnusedTimeCredit(plan)` belongs in the new `while (cycle && isPaused(use) && …)` of `arrears.ts`, and its settled answer takes `endedStillTooMuch` beside `stillTooMuch`.
+- Migration 0278 (0272 in its lane, renumbered by BATCH-266 with the 18 older controls that name it). It restates `booking_fulfil` (0088), `booking_apply` and `booking_owner_live` (0254) whole, and swaps one check constraint so that only a stop may start later than it is recorded.
+- Reader rung 195. `test/unit/line-host.test.ts` lists it. CREDIT-AHEAD-1 merges next: three small conflicts; how is in the review of round 2, as for HIRE-CORRECT-1 and REPEAT-BILL-1.
 
 ## Not built, and what the owner may change
 - The signed-in design page (Builder) has no box for either choice yet; Customize and the assistant have.

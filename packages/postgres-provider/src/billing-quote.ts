@@ -1116,7 +1116,7 @@ async function plannedPrice(
   ) => BillingQuoteEvidence,
   row: SemanticRecordDto,
   source: BillingEvidenceQuery | null,
-  { booked, use: corrected }: Pick<PlannedDates, 'booked' | 'use'>,
+  { booked, use: planned }: Pick<PlannedDates, 'booked' | 'use'>,
   billed: ReturnType<typeof pricesOfBilled>,
   issuedFrom: string | undefined,
 ): Promise<{
@@ -1124,7 +1124,8 @@ async function plannedPrice(
   readonly parts: Readonly<Record<string, string>>;
 }> {
   // It never was out: nothing of a rule that bills by use is owed.
-  if (source && corrected === null) return { cents: '0', parts: {} };
+  if (source && planned === null) return { cents: '0', parts: {} };
+  const corrected = planned && { start: planned.start, end: planned.end };
   const first = evidenceAt(billed ?? undefined, SERVICE_USE_EARLIEST);
   const until = !source
     ? first.serviceEnd
@@ -1157,7 +1158,7 @@ async function plannedPrice(
       corrected && last && one.end === last.end && last.end !== null
         ? { ...one, end: corrected.end }
         : one;
-    const planned = begun
+    const engagements = begun
       ? snapshot.engagements.map((e) =>
           e.id === begun.id
             ? {
@@ -1168,7 +1169,21 @@ async function plannedPrice(
                     corrected && leg === last ? { ...leg, ...corrected } : leg,
                   )
                   .map((leg) => ({ ...leg, end: ends(leg) })),
-                pauses: e.pauses
+                pauses: [
+                  ...e.pauses,
+                  // The stop that the corrected return had taken off.
+                  ...(planned?.stop
+                    ? [
+                        {
+                          id: 'planned.stop',
+                          revision: '1',
+                          start: planned.stop,
+                          end: null,
+                          reason: 'operatorRequested' as const,
+                        },
+                      ]
+                    : []),
+                ]
                   .map(moved)
                   .map((p) => ({ ...p, end: ends(p) }))
                   .flatMap((p) => {
@@ -1206,7 +1221,7 @@ async function plannedPrice(
           },
         ];
     use = {
-      snapshot: { ...snapshot, asOf: evidence.asOf, engagements: planned },
+      snapshot: { ...snapshot, asOf: evidence.asOf, engagements },
       subjectId: source.subjectId,
       ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
       ...(source.earlyHandOver && { earlyHandOver: source.earlyHandOver }),

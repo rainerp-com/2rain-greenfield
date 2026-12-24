@@ -1,4 +1,4 @@
-// postgres-suite: postgres-154 (estimate 150 s)
+// postgres-suite: postgres-276 (estimate 150 s)
 /**
  * POSTING-RULES-2 on PostgreSQL (batch-246 integration review H1 and H2):
  * an owner's posting rules beside a linked step, a bank deposit and a fixed

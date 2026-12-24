@@ -323,7 +323,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       AND u.evidence_kind='use' AND NOT u.voided AND u.effective_end<=p.effective_start)
 $$;
 
--- 0272 whole. `correctActuals` also takes back the last hand-over or return of a unit, a return is
+-- 0278 whole. `correctActuals` also takes back the last hand-over or return of a unit, a return is
 -- measured from when it came back, and down time that a return ended moves with it.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_fulfil(previous platform.booking_commitments,d platform.booking_resources,
   dest platform.booking_resources,command text,input jsonb,binding jsonb,decision timestamptz,effective timestamptz)
@@ -541,7 +541,7 @@ DECLARE
   IF NOT EXISTS (SELECT FROM platform.booking_commitments saved WHERE saved IS NOT DISTINCT FROM f)
     THEN RAISE EXCEPTION 'booking.evidenceMismatch'; END IF;
   RETURN f; END $$;
--- 0272 whole: a role that moves stock may correct its use when its correction moves stock too.
+-- 0278 whole: a role that moves stock may correct its use when its correction moves stock too.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_apply(r uuid, expected_fence bigint, action text, key uuid, input jsonb, actor jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -864,6 +864,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
           AND north_star_internal.booking_is_return(h) ORDER BY h.revision DESC LIMIT 1),
       -- Down time recorded in it, which goes with it or moves with its return.
       'paused',(SELECT count(*) FROM north_star_internal.booking_current_evidence(b) p WHERE p.evidence_kind='pause' AND NOT p.voided),
+      -- A planned stop of the charge that its return took off, which counts again once it was back later.
+      'stop',(SELECT min(p.effective_start) FROM north_star_internal.booking_current_evidence(b) p WHERE north_star_internal.booking_stop_passed(p)),
       -- Who else had the same one while a correction can still reach, each named only to a person who may read it.
       'others',(SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('start',x.effective_start,'end',x.effective_end,
           'by',CASE WHEN EXISTS (SELECT FROM platform.current_policy_memberships m
@@ -890,10 +892,12 @@ $$;
 
 -- What the charges of a role ask of its corrections. `booking`: the one whose use stands, and
 -- `changed` whether something of it was put right; `earlier`: those whose every hand-over was taken
--- back; `since`: the change of this record from which on its use belongs to the one that stands.
+-- back; `since`: the change of this record from which on its use belongs to the one that stands;
+-- `again`: the change that took its hand-over back last, when no other booking of the role stood. What
+-- was billed before that was for a hand-over that never was.
 CREATE FUNCTION north_star_internal.booking_owner_corrected(own platform.booking_owner_cursors,r uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('slotId',slot.id,'since',told.since,'booking',told.booking)) ||
+  SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('slotId',slot.id,'since',told.since,'again',told.again,'booking',told.booking)) ||
       jsonb_build_object('earlier',coalesce(told.earlier,'[]'),'changed',coalesce(told.changed,false)) ORDER BY slot.id)
     FROM (SELECT DISTINCT op#>>'{booking,slotId}' AS id
       FROM jsonb_array_elements(north_star_internal.booking_projection(own.tenant_id,own.environment_id,r,'operationCatalogPayload')->'operations') op
@@ -902,6 +906,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
           -- Taken back, or the same use of the same unit said anew.
           (h.before_fact->>'state',h.after_fact->>'state') IN (('returned','inUse'),('inUse','confirmed')) OR v.supersedes IS NOT NULL
             AND (h.before_fact->>'state',h.before_fact->>'resource_key')=(h.after_fact->>'state',h.after_fact->>'resource_key') AS corrects,
+          (h.before_fact->>'state',h.after_fact->>'state')=('inUse','confirmed') AS undone,
           EXISTS (SELECT FROM north_star_internal.booking_current_evidence(f) u WHERE u.evidence_kind='use' AND NOT u.voided) AS stands
         FROM platform.booking_commitments f
         JOIN platform.booking_use_revisions v USING (tenant_id,environment_id,booking_id)
@@ -909,6 +914,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
         WHERE (f.tenant_id,f.environment_id,f.owner_key,f.slot_id)=(own.tenant_id,own.environment_id,own.owner_key,slot.id) AND v.evidence_kind='use'),
       begun AS (SELECT min(cursor_value) AS at FROM uses WHERE stands)
       SELECT (SELECT b.at::text FROM begun b WHERE EXISTS (SELECT FROM uses e WHERE e.cursor_value<b.at)) AS since,
+        (SELECT max(u.cursor_value)::text FROM uses u WHERE u.stands AND u.undone AND NOT EXISTS (SELECT FROM uses e
+          WHERE e.stands AND e.booking_id<>u.booking_id AND e.cursor_value<u.cursor_value)) AS again,
         (SELECT u.booking_id FROM uses u WHERE u.stands ORDER BY u.cursor_value DESC LIMIT 1) AS booking,
         (SELECT jsonb_agg(DISTINCT u.booking_id) FROM uses u WHERE NOT u.stands) AS earlier,
         (SELECT bool_or(u.corrects) FROM uses u WHERE u.stands) AS changed) told
@@ -947,7 +954,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
           AND op#>>'{booking,slotId}'=f.slot_id AND op#>>'{booking,ownerEntity}'=own.entity_id)
 $$;
 
--- 0272 whole, plus these.
+-- 0278 whole, plus these.
 CREATE OR REPLACE FUNCTION platform.booking_owner_live(r uuid,fence_number bigint,qid text,id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE own platform.booking_owner_cursors; bookings jsonb; exchanged jsonb; down jsonb; corrections jsonb; stock jsonb; undone jsonb; corrected jsonb; zone text; as_of timestamptz:=statement_timestamp(); BEGIN

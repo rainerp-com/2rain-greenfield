@@ -1,4 +1,4 @@
-// postgres-suite: postgres-129 (estimate 268 s)
+// postgres-suite: postgres-187 (estimate 268 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

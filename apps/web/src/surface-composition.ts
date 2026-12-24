@@ -190,6 +190,7 @@ import {
   pauseProblem,
   pauseReviewLines,
   pauseTaskOf,
+  returnProblem,
   UNTIL_AT,
   UNTIL_OFFSET,
 } from './booking-pauses.js';
@@ -235,6 +236,8 @@ import {
   type ReturnCreditGateway,
   type SlipStockPositionGateway,
 } from './line-position.js';
+import type { UnbilledLinesGateway } from './bill-stage-words.js';
+import { offerShareBoxes, shareProblems, typedShares } from './share-boxes.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   duration,
@@ -5243,26 +5246,34 @@ async function submitTaskStage(
     };
     await applyTaskDefaults(view, gateways, session);
     // TAKE-QUANTITY-1: one box per line that is still owed stock.
-    const boxes = await offerTakeQuantities(
-      view,
-      gateways,
-      action,
-      scope,
-      data.record,
-      // RETURN-PART-2: the places this person may read, for goods set aside.
-      (queryId, labelFieldId) =>
-        referenceChoices(
-          view,
-          gateways,
-          scope,
-          {
-            query: { targetId: queryId },
-            labelField: { targetId: labelFieldId },
-          } as Action['inputs'][number],
-          data.record.recordId,
-        ),
-      stockNumbers,
-    );
+    const boxes =
+      (await offerShareBoxes(
+        view,
+        gateways.unbilledLines,
+        action,
+        scope,
+        data.record,
+      )) ??
+      (await offerTakeQuantities(
+        view,
+        gateways,
+        action,
+        scope,
+        data.record,
+        // RETURN-PART-2: the places this person may read, for goods set aside.
+        (queryId, labelFieldId) =>
+          referenceChoices(
+            view,
+            gateways,
+            scope,
+            {
+              query: { targetId: queryId },
+              labelField: { targetId: labelFieldId },
+            } as Action['inputs'][number],
+            data.record.recordId,
+          ),
+        stockNumbers,
+      ));
     if (boxes) {
       session.action = boxes.action;
       session.inputs = boxes.inputs;
@@ -5984,6 +5995,9 @@ async function submitTaskStage(
           );
         if (problem) whenProblem = problem.sentence;
       }
+      if (move.operation === 'return' && whenProblem === '')
+        whenProblem =
+          returnProblem(pausesOf(), statedAt, bookingZone(current.data)) ?? '';
       if (move.operation === 'pause') {
         current.until = { at: typed(UNTIL_AT), offset: typed(UNTIL_OFFSET) };
         const until = resolveWhen(
@@ -6104,15 +6118,25 @@ async function submitTaskStage(
       else if (includedRows.length > MAXIMUM_TASK_ROWS)
         rowsError = `Enter at most ${String(MAXIMUM_TASK_ROWS)} lines at a time.`;
     }
-    for (const [inputId, problem] of await takeQuantityProblems(
-      view,
-      gateways,
-      current.action,
-      current.data.scope,
-      current.data.record,
-      collected,
-      stockNumbers,
-    ))
+    for (const [inputId, problem] of [
+      ...(await takeQuantityProblems(
+        view,
+        gateways,
+        current.action,
+        current.data.scope,
+        current.data.record,
+        collected,
+        stockNumbers,
+      )),
+      ...(await shareProblems(
+        view,
+        gateways.unbilledLines,
+        current.action,
+        current.data.scope,
+        current.data.record,
+        collected,
+      )),
+    ])
       if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
     const inputs = Object.freeze(collected);
     const referenceLabels: Record<string, string> = { ...inputs };
@@ -6819,6 +6843,7 @@ async function submitTaskStage(
       const quantities = takeQuantities(current.action, values);
       if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;
       Object.assign(object, putBackAnswers(current.action, values));
+      Object.assign(object, typedShares(current.action, values));
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,
@@ -7683,8 +7708,26 @@ function referenceOptions(
   return `${free.map(option).join('')}${rest.length ? `<optgroup label="Not available for these hours">${rest.map(option).join('')}</optgroup>` : ''}`;
 }
 
+export const isTextField = (
+  view: RequestRuntimeView,
+  fieldId: string,
+): boolean => presentedField(view, fieldId)?.kind === 'textFieldType';
+
+/** DELIVER-UNIT-1: the stage or state a unit is in, by the owner's label. */
+export function keptWords(
+  view: RequestRuntimeView,
+  { fieldId, value }: { readonly fieldId: string; readonly value: string },
+): string {
+  const field = presentedField(view, fieldId);
+  return (
+    (field?.kind === 'enumFieldType'
+      ? field.options.find(({ optionId }) => optionId === value)?.label
+      : undefined) ?? 'marked unavailable'
+  );
+}
+
 /** BOOKING-TIMES-1: one optional time, the zone named under it. */
-function renderWhenInput(
+export function renderWhenInput(
   operation: StatableMove['operation'] | 'until',
   typed: { readonly at: string; readonly offset: string },
   zone: string | null,
@@ -8230,6 +8273,8 @@ interface NumbersOf {
 interface CompositionGateways {
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;
+  /** EVERY-LINKED-1: what is billed of a line so far, before the press. */
+  readonly unbilledLines?: UnbilledLinesGateway;
   /** LOT-SERIAL-2: how items are followed, and the numbers free at a place. */
   readonly stockNumbers?: StockNumbersGateway;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
@@ -9262,7 +9307,7 @@ export function stepUndoHtml(
     readonly action: string;
     /** In the order they were posted, each named as this person may see it. */
     readonly posted: readonly {
-      readonly kind: 'taken' | 'issued';
+      readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
       readonly type: string;
       readonly name: string | null;
     }[];
@@ -9274,6 +9319,11 @@ export function stepUndoHtml(
       const what = name
         ? `${type} ${name}`
         : `${type.toLowerCase()} you cannot see`;
+      // DELIVER-UNIT-1: a booking is undone on the booking, and its stock with it.
+      if (kind === 'handedOver')
+        return `Press Return on the ${what}: the unit comes back into stock where it left from, and its use ends there, which may be charged and may open a record. This record stays as it is.`;
+      if (kind === 'returned')
+        return `Book it again on the ${what}, or on a new one, and hand it over: a return is not taken back.`;
       return kind === 'issued'
         ? `Void the ${what}, on its own page, or credit it.`
         : `Put the parts back that are still out, from the ${what}.`;

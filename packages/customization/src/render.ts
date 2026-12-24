@@ -69,6 +69,7 @@ import {
   keepsSentence,
   liveMoveSteps,
   stepEdge,
+  stepStockSentence,
 } from './linked-step.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import { stepDoes } from '../../canonical-model/src/record-hold.js';
@@ -100,6 +101,7 @@ import {
   canonicalize,
   CONTEXT_OPERAND_IDS,
   DOCGEN_PER_LINE_CAP,
+  DOCGEN_PER_LINKED_CAP,
   itemFlowsOf,
 } from '@north-star/canonical-model';
 import {
@@ -175,6 +177,8 @@ import type {
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
+  calendarMonthWords,
+  combinationWords,
   PERCENTAGES_REMADE_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
@@ -626,11 +630,15 @@ export function renderReleaseDiff(input: {
         const offers = Object.entries(c.rates)
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
+        const added = combinationWords(c);
         terms =
           (hasBillingPriceReached(plan)
             ? `${PRICE_REACHED_WORDS} ${PERCENTAGES_REMADE_WORDS} `
             : '') +
-          `Best price across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. Tail policy ${c.partialTime}.` +
+          calendarMonthWords(plan, c)
+            .map((sentence) => `${sentence} `)
+            .join('') +
+          `${added.lead} across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. ${added.tail}` +
           (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
             (plan.pricingWindow === 'month' ||
@@ -3487,6 +3495,12 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       } This counts from the next time somebody does it.`,
     ];
   };
+  const operationOfStep = (definition: DiffDefinition, step: Step) =>
+    definition.operations?.find((op) => op.operationId === step.operationId);
+  const bookingOfStep = (definition: DiffDefinition, step: Step) =>
+    operationOfStep(definition, step)?.booking as Json | undefined;
+  const labelOfStep = (definition: DiffDefinition, step: Step) =>
+    String(operationOfStep(definition, step)?.label ?? 'this step');
   for (const [stepId, { step, machine, transition }] of after) {
     const was = before.get(stepId);
     if (was && same(was.step, step)) {
@@ -3501,6 +3515,16 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
             : `${actionOf(to, { machine, transition })} also does ${does(to, step, machine.entity)}, and no longer waits for an approval of it.`,
         );
       lines.push(...holdChange(stepId));
+      // DELIVER-UNIT-1: the step stands; what it hands over is stock now, or
+      // no longer.
+      const [stocked, stocks] = [
+        bookingOfStep(from, was.step),
+        bookingOfStep(to, step),
+      ].map((one) => one?.stock !== undefined);
+      if (stocked !== stocks)
+        lines.push(
+          `${actionOf(to, { machine, transition })} also does ${does(to, step, machine.entity)}. ${stocks ? stepStockSentence(labelOfStep(to, step)) : 'It no longer moves stock.'}`,
+        );
       continue;
     }
     if (was)
@@ -3584,16 +3608,19 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       ? entityLabel(to, String(booking.resourceEntity))
       : 'unit';
     const lower = (text: string) => text.toLowerCase();
+    const stock = booking?.stock
+      ? ` ${stepStockSentence(labelOfStep(to, step))}`
+      : '';
     // LINKED-STEP S2: Return, the second linkable operation.
     if (booking?.operation === 'return') {
       lines.push(
-        `When a person moves a ${a} to ${toState}, that same confirmation also returns the ${resource} on the ${target} it links to (Return), all of it that is out, recorded when they confirm. If the person's review showed it already returned on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who returned it and when. If it cannot be returned — it is not out, or there is no booking — the ${lower(a)} does not move.`,
+        `When a person moves a ${a} to ${toState}, that same confirmation also returns the ${resource} on the ${target} it links to (Return), all of it that is out, recorded when they confirm. If the person's review showed it already returned on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who returned it and when. If it cannot be returned — it is not out, or there is no booking — the ${lower(a)} does not move.${stock}`,
         'A person confirms; no workflow or assistant can do this step on its own.',
       );
       continue;
     }
     lines.push(
-      `When a person moves a ${a} to ${toState}, that same confirmation also marks the ${resource} on the ${target} it links to as Out (Hand over), recorded when they confirm. If the person's review showed the unit already handed over on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who handed it over and when. If the unit cannot be handed over — the booking is not confirmed, there is no open booking, or its hours have not started or have already ended — the ${lower(a)} does not move. A ${lower(a)} completed before the booked hours start cannot be completed until they do.`,
+      `When a person moves a ${a} to ${toState}, that same confirmation also marks the ${resource} on the ${target} it links to as Out (Hand over), recorded when they confirm. If the person's review showed the unit already handed over on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who handed it over and when. If the unit cannot be handed over — the booking is not confirmed, there is no open booking, or its hours have not started or have already ended — the ${lower(a)} does not move. A ${lower(a)} completed before the booked hours start cannot be completed until they do.${stock}`,
       'A person confirms; no workflow or assistant can do this step on its own.',
     );
   }
@@ -4066,6 +4093,18 @@ function pricedBillWords(
   );
 }
 
+/** EVERY-LINKED-1: a button that bills its lines in shares, for the approver. */
+const shareWords = (
+  share: NonNullable<DocumentGenerationRelationLines['share']>,
+  document: string,
+  amountFieldId: string,
+  named: (id: string) => string,
+): string =>
+  `A line is billed in shares: at each press a person types up to which percent of its ${named(amountFieldId)} is billed, and the ${document} takes that much, less what the bills of the line charge already, to the cent, half a cent up. So the same press twice bills nothing more, and at 100 % the bills are exactly the ${named(amountFieldId)}. More than 100 % over all buttons and kinds of bill is refused. Each ${document} line keeps the percent and the amounts it was made from, and says them in ${named(share.describeFieldId)}. To bill a share again, void its ${document}; a credit note gives no share back.` +
+  (share.depositFieldId
+    ? ` The same part of the line's ${named(share.depositFieldId)} is kept with each bill as the deposit to take off it. It does not lower the ${document}, its tax or what it posts, and nothing is taken off by itself: a person applies that much of the customer's payment to the ${document} after it is issued, as a second step.`
+    : '');
+
 /** INVOICE-WORDS-1: what each drafted line says, for the approver. */
 function lineSays(
   words: DocumentGenerationLineWords | undefined,
@@ -4520,16 +4559,19 @@ function documentGenerationSentence(
       (lines.words ? `${draftNameWords(to, generation)} ` : '') +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
       pricedBillWords(to, lines, document, named) +
-      'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +
+      'A zero amount is skipped and named; a negative amount is refused. ' +
+      (lines.share
+        ? shareWords(lines.share, document, lines.amountFieldId, named)
+        : 'A line is billed once; to bill it again, void the invoice.') +
       (lines.lock === 'notIssued'
         ? ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be changed or archived.`
         : lines.lock === 'notOnInvoice'
           ? ` A ${lineTable(lines.relationId)} line on an invoice cannot be changed or archived.`
-          : '') +
+          : ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be archived, or changed in what was billed, until that invoice is void.`) +
       twins
         .map(
           (g) =>
-            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”.`,
+            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”; ${lines.share && g.target.kind === 'bill' && g.target.lines.kind === 'relation' && g.target.lines.share ? 'both bill shares, and together never more than 100 % of a line' : 'a line stands on one of the two, never on both'}.`,
         )
         .join('') +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record. A person confirms each press, also when the assistant proposes it.'
@@ -4551,6 +4593,24 @@ function documentGenerationSentence(
       ? ` through “${linkLabel(target.backLinkRelationId)}”`
       : '';
   // X5-DOCGEN-3a (design note §Stored shape, §Cap): one record per line.
+  // MANY-MAKERS-1: one record per record that names this one.
+  if (target.perLinked) {
+    const { relationId, stateIds } = target.perLinked;
+    const linked = entity(
+      String(
+        (
+          to.relations?.find((r) => r.relationId === relationId)
+            ?.sourceEntity as Json | undefined
+        )?.targetId,
+      ),
+    );
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each ${linked} that names it through “${linkLabel(relationId)}”, is ${stateIds.map((one) => stateNames([one])).join(' or ')} and has none yet, linked back to that ${linked}` +
+      (copies.length ? `, copying ${and(copies)}` : '') +
+      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand. A ${linked} the person may not see is counted, never named, and gets none.` +
+      ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
+    );
+  }
   if (target.perLine)
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each line of ${lineTable(target.perLine.relationId)}, linked back to it` +

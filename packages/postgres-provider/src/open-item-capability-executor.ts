@@ -90,6 +90,7 @@ import {
   decimalUnits,
   unitsDecimal,
 } from '../../canonical-model/src/line-stock.js';
+import { invoiceTypesOf, recordNumbers } from './docgen-open-drafts.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import {
   addsCostsToStock,
@@ -3389,6 +3390,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           });
       }
     }
+    for (const { row, bill } of await this.#billedOnAnother(
+      client,
+      request,
+      rows.rows.filter((row) => live.has(row.line_id)),
+      String(header[unquote(item.company)]),
+    ))
+      changed(row, { kind: 'twice', ...bill });
     refuseChanged();
     // Last, after every record: a refused fence may leave the transaction
     // unable to read anything more.
@@ -3416,6 +3424,72 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         }
       }
     return issued.sort();
+  }
+
+  /**
+   * MANY-MAKERS-1: the lines whose record another, issued bill holds whole:
+   * two drafts of one line from before the database refused the second (0275).
+   * The first is issued; the other is not.
+   */
+  async #billedOnAnother<
+    Supplied extends {
+      readonly line_id: string;
+      readonly sources: readonly { readonly recordId: string }[];
+    },
+  >(
+    client: PoolClient,
+    request: Execution,
+    rows: readonly Supplied[],
+    company: string,
+  ): Promise<
+    readonly {
+      readonly row: Supplied;
+      readonly bill: { readonly bill: string; readonly billType?: string };
+    }[]
+  > {
+    const records = rows.flatMap((row) => row.sources[0]?.recordId ?? []);
+    const others = async () =>
+      (
+        await client.query<{ record: string; item: string; issued: boolean }>(
+          `SELECT record_id::text AS record, item_id::text AS item, issued
+             FROM platform.open_item_billed_twice($1,$2::text[]) WHERE line_id <> ALL($3::uuid[])`,
+          [company, records, rows.map((row) => row.line_id)],
+        )
+      ).rows;
+    const drafted = await others();
+    if (!drafted.length) return [];
+    // Under the key a new bill of such a line takes: of two issued at once,
+    // the second reads the first.
+    const { tenantId, environmentId } = request.context;
+    for (const record of [...new Set(drafted.map((x) => x.record))].sort())
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('northstar.openitem.origin:' || $1, 0))",
+        [[tenantId, environmentId, record].join(':')],
+      );
+    const found = [];
+    for (const { record, item, issued } of await others()) {
+      if (!issued) continue;
+      const row = rows.find((one) => one.sources[0]?.recordId === record);
+      if (!row) continue;
+      let bill: { bill: string; billType?: string } = { bill: 'another bill' };
+      for (const type of invoiceTypesOf(
+        request.view.projections.operation.payload,
+        '',
+      )) {
+        const number = (
+          await recordNumbers(
+            client,
+            this.#storage.target,
+            [type],
+            request.context,
+            [item],
+          )
+        ).get(item);
+        if (number) bill = { bill: number, billType: type.item.entityId };
+      }
+      found.push({ row, bill });
+    }
+    return found;
   }
 
   /** One stored source header cell as text, held FOR SHARE to commit. */
@@ -4659,6 +4733,16 @@ export async function recordSuppliedLines(
         readonly quantity: string;
         readonly amountMinor: string;
       };
+      /** EVERY-LINKED-1: the share of one source line this line bills. */
+      readonly share?: {
+        readonly shareLineId: string;
+        readonly shareFrom: string;
+        readonly sharePercent: string;
+        readonly shareAgreedMinor: string;
+        readonly shareMinor: string;
+        readonly shareDepositAgreedMinor?: string;
+        readonly shareDepositMinor?: string;
+      };
       readonly headerFence?: readonly SuppliedHeaderCell[];
       readonly hold?: SuppliedHold;
       readonly declarationDigest?: string;
@@ -4675,13 +4759,14 @@ export async function recordSuppliedLines(
       supply.operationId,
       supply.requestKey,
       JSON.stringify(
-        supply.rows.map(({ claim, ...row }) => {
+        supply.rows.map(({ claim, share, ...row }) => {
           const said = supply.said.get(row.lineId);
           const [first, ...rest] = row.sources;
           return {
             ...row,
             ...(said && { sources: [{ ...first!, said }, ...rest] }),
             ...claim,
+            ...share,
           };
         }),
       ),

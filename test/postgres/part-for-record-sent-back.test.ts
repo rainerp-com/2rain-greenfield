@@ -1,4 +1,4 @@
-// postgres-suite: postgres-285 (estimate 250 s)
+// postgres-suite: postgres-218 (estimate 250 s)
 /**
  * PART-FOR-JOB-1 with SUPPLIER-CREDIT-1 on PostgreSQL: goods that came for a
  * record's line go back to the supplier, and come in again. By hand, for a line

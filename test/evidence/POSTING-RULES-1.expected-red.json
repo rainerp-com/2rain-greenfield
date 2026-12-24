@@ -59,7 +59,7 @@
     {
       "name": "posting-rule-reversal-not-mirror",
       "claim": "The reverse step writes the exact mirror of the posted entry: same accounts and amounts, every side flipped.",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "             'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||",
       "replacement": "             'side',l.side,'amount',l.amount) ||",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "posting-rule-closed-period-posted",
       "claim": "A post step dated in a closed period is refused and rolled back.",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;",
       "replacement": "  IF false AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;",
       "test": {
@@ -226,7 +226,7 @@
     {
       "name": "posting-rule-post-written-as-mirror",
       "claim": "The journal writer refuses a rule's post that mirrors another entry (and a rule's reverse that mirrors none).",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "  IF provenance->>'reasonCode' LIKE 'postingRule.%' AND (kind IS DISTINCT FROM 'posting'",
       "replacement": "  IF false AND (kind IS DISTINCT FROM 'posting'",
       "test": {

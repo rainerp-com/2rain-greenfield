@@ -1,4 +1,4 @@
-// postgres-suite: postgres-185 (estimate 350 s)
+// postgres-suite: postgres-115 (estimate 350 s)
 /**
  * BILLING-MANY-1 fix round 2 (B1), on PostgreSQL, through the Customize
  * service a person uses: one release adds a rate plan, the next binds it, a

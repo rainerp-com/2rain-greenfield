@@ -1,7 +1,7 @@
 # HOLDS-HOME-1 — Goods are held for any record without the built-in shipment and sales order being there
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 263; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51454478342
 Branch `packet/HOLDS-HOME-1` from `packet/BATCH-261` (merged again at `1d16fd43a`); `packet/BATCH-262` merged at `06f7fbf35` (all four pieces, before its review's repairs). Critical: stock figures, one read-only migration, **0270** (0269 on its own branch). No reader, permission, grant, role, change kind or AI exception.
 
 ## What exists, what was missing, the slice

@@ -269,7 +269,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'A rule checks fields on save, or an action.',
+      'A rule checks fields on save, or an action. One action can ask for a text of its record, such as a reason, and the others into the same stage do not.',
       APPLY + 'validation.ts',
       'Use a tenant rule ID in the application namespace.',
     ],
@@ -674,7 +674,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'A rule holds an action until it is true. Limit: the form offers the stage of a linked record or of all that link here, the record’s own lines, parts, clocks and count, or a signature; the record’s own fields only in a typed change.',
+      'A rule holds an action until it is true. Limit: the form offers the stage of a linked record or of all that link here, the record’s own lines, parts, clocks and count, a text of the record for that one action, or a signature; the record’s other fields only in a typed change.',
       CU + 'guard-move.ts',
       'export function applyGuardMove(',
     ],
@@ -2154,6 +2154,7 @@ export const CHOICES = {
     clocksStopped: ['rule+time'],
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
+    textGiven: ['record+rule', 'stage+rule'],
   },
   /** What the owner can say about one action of a lifecycle. */
   'action carries': {
@@ -2171,6 +2172,7 @@ export const CHOICES = {
     clocksStopped: ['rule+time'],
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
+    textGiven: ['record+rule', 'stage+rule'],
   },
   /** What a linked step does to the linked record or its booking. */
   'linked step does': {

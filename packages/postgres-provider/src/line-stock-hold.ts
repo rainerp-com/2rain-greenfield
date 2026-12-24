@@ -74,6 +74,7 @@ import {
 } from './record-creation-occurrences.js';
 import {
   acquireStockIdentityLocks,
+  holdsStockIdentities,
   type ScopedStockIdentityV1,
 } from './stock-serializer.js';
 
@@ -869,12 +870,11 @@ export async function lineStockHoldIdentities(
   >[],
   scope: Scope,
   /** STEPS-2 (b): the records whose slip this very press makes and takes. */
-  takes: readonly {
-    readonly takeOperationId: string;
-    readonly hostId: string;
-  }[] = [],
+  takes: readonly TakenSlip[] = [],
+  /** DELIVER-UNIT-1: the stock of the units its steps move, in the same plan. */
+  units: readonly ScopedStockIdentityV1[] = [],
 ): Promise<void> {
-  const identities: ScopedStockIdentityV1[] = [];
+  const identities: ScopedStockIdentityV1[] = [...units];
   for (const write of writes) {
     // PART-FOR-JOB-1: a line that can hold less after its write.
     if (
@@ -935,6 +935,29 @@ export async function lineStockHoldIdentities(
       }
     }
   }
+  for (const { company, lines } of await linesTaken(
+    client,
+    target,
+    catalog,
+    takes,
+  ))
+    identities.push(...identitiesOf(scope, company, lines));
+  await takeIdentities(client, identities);
+}
+
+interface TakenSlip {
+  readonly takeOperationId: string;
+  readonly hostId: string;
+}
+
+/** The lines of each record whose slip a list makes and takes. */
+async function linesTaken(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  takes: readonly TakenSlip[],
+): Promise<{ readonly company: string; readonly lines: HoldLine[] }[]> {
+  const taken: { company: string; lines: HoldLine[] }[] = [];
   for (const { takeOperationId, hostId } of takes) {
     const binding = lineStockBindings(catalog).find(
       ({ operationId }) => operationId === takeOperationId,
@@ -948,16 +971,35 @@ export async function lineStockHoldIdentities(
       [hostId],
     );
     for (const { company } of companies.rows)
-      identities.push(
-        ...identitiesOf(
-          scope,
-          company,
-          (await readLines(client, target, storage, binding, hostId, company))
-            .lines,
-        ),
-      );
+      taken.push({
+        company,
+        lines: (
+          await readLines(client, target, storage, binding, hostId, company)
+        ).lines,
+      });
   }
-  await takeIdentities(client, identities);
+  return taken;
+}
+
+/**
+ * LEDGER-ENTRIES-1: the items those slips can take, for the plan of locks. Read
+ * again under the locks of their records, so no line changes any more. Null
+ * when a line got another item or place since its stock was locked, and
+ * somebody else has that stock: the list may not wait for it now.
+ */
+export async function itemsTaken(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  takes: readonly TakenSlip[],
+  scope: Scope,
+): Promise<readonly string[] | null> {
+  const identities = (await linesTaken(client, target, catalog, takes)).flatMap(
+    ({ company, lines }) => identitiesOf(scope, company, lines),
+  );
+  return (await holdsStockIdentities(client, identities))
+    ? identities.map(({ itemId }) => itemId)
+    : null;
 }
 
 /**

@@ -82,12 +82,14 @@ export interface DesignOptions {
   readonly credits?: boolean;
   /** CREDIT-AHEAD-1: also a payment, and a credit note with typed lines. */
   readonly payments?: boolean;
+  /** BATCH-264: more changes, live with the rules above. */
+  readonly more?: readonly CustomizationPatch[];
 }
 /** The two forms' own drafts, for two record types, in one change. */
 export function composeHires(
   types: readonly HireRule[],
   eachPeriod: boolean,
-  { unitRates, credits, payments }: DesignOptions = {},
+  { unitRates, credits, payments, more = [] }: DesignOptions = {},
 ) {
   let authored = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -281,6 +283,7 @@ export function composeHires(
       }) as CustomizationPatch,
     );
   }
+  for (const change of more) add(change);
   const bindAhead = (type: HireRule) => {
     if (!type.ahead) return;
     add({

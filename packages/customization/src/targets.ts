@@ -67,6 +67,7 @@ import {
 import { wordedButtons, type WordedButton } from './line-words-draft.js';
 import {
   lineBillingTargets,
+  shareBillingTargets,
   takenBillingTargets,
   type LineBillingTarget,
   documentGenerationTargets,
@@ -255,6 +256,8 @@ export interface CustomizationTargets {
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
   readonly lineBilling?: readonly LineBillingTarget[];
+  /** EVERY-LINKED-1: lines billed up to a percent typed at each press. */
+  readonly shareBilling?: readonly LineBillingTarget[];
   /** INVOICE-WORDS-1: live buttons whose lines can say what is billed. */
   readonly wordedButtons?: readonly WordedButton[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
@@ -2062,6 +2065,7 @@ function formOffers(definition: unknown): {
   lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
+  shareBilling?: readonly LineBillingTarget[];
   wordedButtons?: readonly WordedButton[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
@@ -2138,6 +2142,11 @@ function formOffers(definition: unknown): {
     ],
     [],
   );
+  const shareBilling = safe(
+    'billing in shares',
+    () => shareBillingTargets(definition),
+    [],
+  );
   const worded = safe(
     'words of billing buttons',
     () => wordedButtons(definition),
@@ -2196,6 +2205,7 @@ function formOffers(definition: unknown): {
   );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
+    ...(shareBilling.length ? { shareBilling } : {}),
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
     ...(collect.length ? { collect } : {}),

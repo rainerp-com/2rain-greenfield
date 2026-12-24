@@ -2,6 +2,10 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { PoolClient } from 'pg';
 
 import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
+import {
+  ofEarlierBooking,
+  type BillingCoverageLine,
+} from '../../canonical-model/src/billing-charge-set.js';
 import type { OpenItemTypeBinding } from '../../canonical-model/src/open-item.js';
 import {
   fulfillmentTable,
@@ -122,34 +126,6 @@ export async function creditedOnLines(
   return notes.reduce((sum, { cents }) => sum + cents, 0n);
 }
 
-/** CREDIT-AHEAD-1: the same, credit line by credit line. */
-export async function creditsOfLines(
-  client: PoolClient,
-  storage: StorageTargetPayloadV1,
-  operations: unknown,
-  scope: CreditReads['scope'],
-  invoiceEntityId: string,
-  lineIds: readonly string[],
-): Promise<
-  readonly {
-    readonly creditLineId: string;
-    readonly invoiceLineId: string;
-    readonly cents: bigint;
-  }[]
-> {
-  const lines = await creditLinesOn(
-    client,
-    { storage, operations, scope },
-    invoiceEntityId,
-    lineIds,
-  );
-  return lines.map(({ creditLineId, lineId, cents }) => ({
-    creditLineId,
-    invoiceLineId: lineId,
-    cents,
-  }));
-}
-
 /** HIRE-CORRECT-1: what of other credit notes was used on some invoices. They
  * name no line, so nobody can tell what of an invoice they were for. */
 export async function looseCreditsOn(
@@ -262,6 +238,72 @@ export async function unusedTimeCreditLines(
     count: row.count,
     issued: row.issued,
   }));
+}
+
+/** What issued credits took back of each issued line. `own` counts as not billed,
+ * so the charges bill it again where it is owed; of `other` nobody can tell what
+ * it was for. */
+export type LineCredits = ReadonlyMap<
+  string,
+  { readonly own: bigint; readonly other: bigint }
+>;
+/**
+ * CREDIT-AHEAD-1 and HIRE-CORRECT-1: which credits the charges bill again. Under a
+ * rule that gives time back (`givesBack`) those of its own button; and under every
+ * rule all of them on a line that billed a hand-over which was taken back
+ * (`again`): such a line was too much as a whole, whoever credited it.
+ */
+export async function creditsByLine(
+  client: PoolClient,
+  reads: CreditReads,
+  of: {
+    readonly invoiceEntityId: string;
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly givesBack: boolean;
+    readonly again: string | undefined;
+  },
+  lines: readonly Pick<
+    BillingCoverageLine,
+    'lineId' | 'issued' | 'released' | 'fence'
+  >[],
+): Promise<LineCredits> {
+  const { scope } = reads;
+  const undone = new Set(
+    lines.flatMap((line) =>
+      ofEarlierBooking(line, of.again) ? [line.lineId] : [],
+    ),
+  );
+  const own = new Set(
+    of.givesBack
+      ? (
+          await unusedTimeCreditLines(
+            client,
+            scope.company,
+            of.entityId,
+            of.recordId,
+          )
+        ).map((line) => line.creditLineId)
+      : [],
+  );
+  const found = new Map<string, { own: bigint; other: bigint }>();
+  for (const credit of await creditLinesOn(
+    client,
+    reads,
+    of.invoiceEntityId,
+    lines.flatMap((line) =>
+      line.issued && !line.released ? [line.lineId] : [],
+    ),
+  )) {
+    const had = found.get(credit.lineId) ?? { own: 0n, other: 0n };
+    had[
+      undone.has(credit.lineId) || own.has(credit.creditLineId)
+        ? 'own'
+        : 'other'
+    ] += credit.cents;
+    found.set(credit.lineId, had);
+  }
+  return found;
 }
 
 /** PAUSE-RENT-1: the same while time goes on. Later bills take off the running

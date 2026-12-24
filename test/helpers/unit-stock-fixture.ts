@@ -103,6 +103,8 @@ export function unitStockDefinition(
   linked = true,
   itemRole = false,
   takesStock = false,
+  /** BATCH-266: more choices on the unit's role, made with it. */
+  more: readonly CustomizationPatch[] = [],
 ): Authored {
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -159,6 +161,7 @@ export function unitStockDefinition(
   const result = applyCustomizationPatches(base, [
     ...chain,
     slot,
+    ...more,
     ...(itemRole ? items() : []),
     ...(takesStock ? visitTakesStock() : []),
   ] as CustomizationPatch[]);

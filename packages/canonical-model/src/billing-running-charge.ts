@@ -103,6 +103,9 @@ export type ChargesSoFar =
 export interface PlannedUse {
   readonly start: string;
   readonly end: string | null;
+  /** From when the charge was to stop, where the return that is corrected had
+   * taken that stop off: it counts again in this use. */
+  readonly stop?: string | null;
 }
 /** HIRE-CORRECT-1: a question before the dates of a booking are changed: the
  * whole price of the record for each of these dates, before tax. */
@@ -138,7 +141,7 @@ export type DatesPrice =
        * invoice; `withheld` from a person who may not read the invoices. */
       readonly balances?: readonly ChargeBalance[] | 'withheld';
       /** An invoice stands by a rule that credits time not used itself, and bills
-       * a longer time itself (CREDIT-AHEAD-1): nothing of it is by hand. */
+       * a longer time itself (CREDIT-AHEAD-1), and some use is left. */
       readonly givesBack?: true;
     }
   | { readonly status: 'none' | 'withheld' }

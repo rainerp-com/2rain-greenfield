@@ -22,6 +22,7 @@ import {
   dueAgainOf,
   dueRulesBehind,
 } from '../../canonical-model/src/due-again.js';
+import { recordDraftKey } from './docgen-open-drafts.js';
 import { linkableBooking } from '../../canonical-model/src/linked-step.js';
 import { stepFamily } from '../../canonical-model/src/step-catalog.js';
 import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
@@ -47,19 +48,19 @@ export interface StepLockRecord {
   readonly recordId: string;
 }
 
-interface Scope {
+export interface Scope {
   readonly tenantId: string;
   readonly environmentId: string;
 }
 
-interface ListedStep {
+export interface ListedStep {
   readonly compiled: CompiledLinkedStep;
   readonly reviewed: { readonly targetRecordId: string };
 }
 type Generations = NonNullable<
   z.infer<ReturnType<typeof documentGenerationSchemas>['documentGenerations']>
 >;
-const generationsOf = (view: RequestRuntimeView) =>
+export const generationsOf = (view: RequestRuntimeView) =>
   documentGenerationSchemas(CanonicalIdSchema).documentGenerations.parse(
     (view.projections.surface.payload as { documentGenerations?: unknown })
       .documentGenerations,
@@ -112,6 +113,17 @@ export function stepKeyTexts(
           target.documentEntityId,
           recordId,
         ])}`,
+      );
+    // MANY-MAKERS-1: the draft its buttons share (`lockRecordDraft`).
+    if (target.kind === 'bill')
+      engines.add(
+        recordDraftKey(
+          at,
+          company,
+          sourceEntityId,
+          target.documentEntityId,
+          recordId,
+        ),
       );
     if (target.kind !== 'create') continue;
     creates = true;
@@ -173,6 +185,24 @@ export const issuedSequences = (
   steps: readonly ListedStep[],
 ): readonly string[] =>
   issuesOf(view, steps).map(({ item }) => item.number.sequenceId);
+
+/**
+ * STEPS-2 (b): the records whose slip this very list makes and takes, for the
+ * stock locks and (LEDGER-ENTRIES-1) the items of the plan.
+ */
+export const slipsTaken = (
+  steps: readonly ListedStep[],
+): readonly { readonly takeOperationId: string; readonly hostId: string }[] =>
+  steps.flatMap(({ compiled, reviewed }) =>
+    steps.some((one) => one.compiled.madeBy === compiled.stepId)
+      ? [
+          {
+            takeOperationId: compiled.operationId,
+            hostId: reviewed.targetRecordId,
+          },
+        ]
+      : [],
+  );
 
 /**
  * STEPS-2: the customers whose turn Issue takes, before any row: only for a
@@ -293,6 +323,10 @@ export async function lockStepRecords(
   storage: StorageTargetPayloadV1,
   scope: Scope,
   records: readonly StepLockRecord[],
+  /** LEDGER-ENTRIES-1: records the list only names (`namedRecords`): in the
+   * same one order, and no more than the engines take, so two lists for one
+   * customer still go on beside each other. */
+  named: readonly StepLockRecord[] = [],
 ): Promise<void> {
   const at = [scope.tenantId, scope.environmentId] as const;
   const wanted = new Map<string, StepLockRecord>();
@@ -321,6 +355,13 @@ export async function lockStepRecords(
     }
   };
   for (const record of records) await add(record);
+  const shared = new Set<string>();
+  for (const record of named) {
+    const key = `${record.entityId}\u0000${record.recordId}`;
+    if (wanted.has(key)) continue;
+    wanted.set(key, record);
+    shared.add(key);
+  }
   const ordered = await client.query<StepLockRecord>(
     `SELECT n.entity AS "entityId", n.record::text AS "recordId"
        FROM unnest($1::int[],$2::text[],$3::uuid[]) AS n(height,entity,record)
@@ -334,7 +375,7 @@ export async function lockStepRecords(
   for (const { entityId, recordId } of ordered.rows)
     await client.query(
       `SELECT 1 FROM ${fulfillmentTable(storage.entities.find((e) => e.entityId === entityId)!)}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR UPDATE`,
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR ${shared.has(`${entityId}\u0000${recordId}`) ? 'SHARE' : 'UPDATE'}`,
       [...at, recordId],
     );
 }
@@ -403,7 +444,10 @@ export async function stepLockRecords(
       compiled,
       reviewed.targetRecordId,
     );
-    const unit = state.live?.resourceId ?? state.latest?.resourceId;
+    const unit =
+      state.live?.resourceId ??
+      state.lapsed?.resourceId ??
+      state.latest?.resourceId;
     if (unit)
       records.push({ entityId: booking.resourceEntity, recordId: unit });
   }

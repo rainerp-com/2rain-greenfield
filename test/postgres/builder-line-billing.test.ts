@@ -1,4 +1,4 @@
-// postgres-suite: postgres-45 (estimate 355 s)
+// postgres-suite: postgres-109 (estimate 355 s)
 /**
  * Use the signed-in Builder's document constructor and the Customize billing
  * chooser. Install their output as a test release with explicit permissions

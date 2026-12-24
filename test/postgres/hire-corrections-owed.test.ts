@@ -1,4 +1,4 @@
-// postgres-suite: postgres-310 (estimate 200 s)
+// postgres-suite: postgres-319 (estimate 200 s)
 /**
  * HIRE-CORRECT-1, review round 1: whose charge an invoice was, and what of a
  * credit is owed again. Worked out by hand at 30.00 for each started day: 7 days
@@ -202,50 +202,45 @@ test(
         );
 
         await t.test(
-          'credited, and out again: one day in 30.00 is to be billed by hand, 150.00 at its end, and what was billed counts down',
+          'credited before or after it is taken back, and out again on the same booking for 5 days: the next charge bills 150.00, once, and nothing is by hand',
           async () => {
-            const { on, party, line } = await issued('By hand');
-            await takeBack(on);
-            await credit(party, line, '210');
-            await on.elapsed(9 * DAY);
-            await on.move('start');
-            assert.doesNotMatch(words(await on.get()), /by hand/u);
-            await on.elapsed(10 * DAY);
-            const oneDay = words(await on.get());
-            says(oneDay, 'bill CAD 30.00 by hand');
-            assert.doesNotMatch(oneDay, /bill CAD 210\.00/u);
-            await on.elapsed(14 * DAY);
-            await on.move('return');
-            const { shown } = await on.prepare();
-            says(shown, 'bill CAD 150.00 by hand');
-            assert.doesNotMatch(shown, /Nothing new to charge/u);
-            const mark = markIn(shown);
-            await byHand(party, '80', 'A broken window');
-            says(words(await on.get()), 'bill CAD 150.00 by hand');
-            await byHand(party, '100', `Five days (${mark.toLowerCase()})`);
-            says(words(await on.get()), 'bill CAD 50.00 by hand');
-            await byHand(party, '50', `The rest ${mark}`);
-            const settled = (await on.prepare()).shown;
-            says(settled, 'Nothing new to charge.');
-            assert.doesNotMatch(settled, /by hand/u);
+            for (const first of ['credit', 'takeBack']) {
+              const { on, party, line } = await issued(`Again, ${first} first`);
+              if (first === 'credit') await credit(party, line, '210');
+              await takeBack(on);
+              if (first !== 'credit') await credit(party, line, '210');
+              says(await on.refused(), 'What was billed was credited.');
+              await on.elapsed(9 * DAY);
+              await on.move('start');
+              await on.elapsed(10 * DAY);
+              assert.doesNotMatch(
+                words(await on.get()),
+                /by hand|CAD 210\.00 more/u,
+              );
+              await on.elapsed(14 * DAY);
+              await on.move('return');
+              const shown = await on.generate();
+              says(shown, 'CAD 150.00');
+              assert.doesNotMatch(shown, /by hand|Nothing new to charge/u);
+              assert.deepEqual(await cents(on), ['15000', '21000'], first);
+              const again = (await on.prepare()).shown;
+              says(again, 'Nothing new to charge.');
+              assert.doesNotMatch(again, /by hand|give a credit/u);
+            }
           },
         );
 
         await t.test(
-          'credited first and taken back after it: the same booking goes out again for 5 days, and 150.00 is to be billed by hand',
+          'out again while a credit stands: only what it costs by now is to be billed by hand, 30.00, and a day later 60.00',
           async () => {
-            const { on, party, line } = await issued('Credited first');
-            await credit(party, line, '210');
-            await takeBack(on);
-            says(await on.refused(), 'What was billed was credited.');
+            const { on, party, line } = await issued('Out by now');
+            // Out from day 3: 4 days are 120.00.
+            await done((await put(on, 'handOver', '2026-05-07T10:00')).press());
+            await credit(party, line, '90');
+            await done((await put(on, 'never')).press());
+            says(words(await on.get()), 'bill CAD 30.00 by hand');
             await on.elapsed(9 * DAY);
-            await on.move('start');
-            await on.elapsed(14 * DAY);
-            await on.move('return');
-            const { shown } = await on.prepare();
-            says(shown, 'bill CAD 150.00 by hand');
-            assert.doesNotMatch(shown, /Nothing new to charge|is owed\./u);
-            says(words(await on.get()), 'bill CAD 150.00 by hand');
+            says(words(await on.get()), 'bill CAD 60.00 by hand');
           },
         );
 
@@ -264,7 +259,11 @@ test(
             await credit(party, line, '60');
             await move(sevenDays, 'bill CAD 60.00 by hand');
             const mark = markIn((await on.prepare()).shown);
-            await byHand(party, '60', `Two days ${mark}`);
+            await byHand(party, '80', 'A broken window');
+            says(words(await on.get()), 'bill CAD 60.00 by hand');
+            await byHand(party, '40', `Two days (${mark.toLowerCase()})`);
+            says(words(await on.get()), 'bill CAD 20.00 by hand');
+            await byHand(party, '20', `The rest ${mark}`);
             says((await on.prepare()).shown, 'Nothing new to charge.');
             await move(fiveDays, 'give a credit for CAD 60.00 on ');
             await credit(party, line, '60');
@@ -297,26 +296,23 @@ test(
           'billed by hand for a booking that was taken back and booked again: that it is to be credited is said until it is',
           async () => {
             const { on, party, line } = await issued('By hand, then again');
-            await takeBack(on);
-            await credit(party, line, '210');
-            await on.elapsed(9 * DAY);
-            await on.move('start');
-            await on.elapsed(14 * DAY);
-            await on.move('return');
+            await done((await put(on, 'back', '2026-05-09T10:00')).press());
+            await credit(party, line, '60');
+            await done((await put(on, 'back', '2026-05-11T10:00')).press());
             const mark = markIn((await on.prepare()).shown);
-            const own = await byHand(party, '150', `Five days ${mark}`);
+            const own = await byHand(party, '60', `Two days ${mark}`);
             await takeBack(on);
             says(
               await on.refused(),
-              'CAD 150.00 is billed: give a credit for CAD 150.00 on ',
+              'CAD 210.00 is billed: give a credit for CAD 210.00 on ',
             );
+            await credit(party, line, '150');
             await bookedAgain(on, 15);
-            const { shown } = await on.prepare();
             says(
-              shown,
-              'CAD 150.00 is billed for an earlier booking of this record whose hand-over was taken back: give a credit for CAD 150.00 on ',
+              await on.generate(),
+              'CAD 60.00 is billed for an earlier booking of this record whose hand-over was taken back: give a credit for CAD 60.00 on ',
             );
-            await credit(party, own, '150', '2026-05-18');
+            await credit(party, own, '60', '2026-05-18');
             assert.doesNotMatch(
               (await on.prepare()).shown,
               /earlier booking of this record/u,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-73 (estimate 238 s)
+// postgres-suite: postgres-224 (estimate 238 s)
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';
 import {

@@ -27,6 +27,7 @@ import {
   creditLinesOn,
   looseCreditsOn,
   type CreditReads,
+  type LineCredits,
 } from './billing-credited.js';
 import {
   auditFieldId,
@@ -46,6 +47,9 @@ export interface CorrectedUse {
   readonly earlier: readonly string[];
   /** What was billed before this change of the record was for one of those. */
   readonly since: string | undefined;
+  /** What was billed before this change was for a hand-over of the booking that
+   * stands which was taken back. */
+  readonly again: string | undefined;
   /** The booking whose use stands, when something of it was put right. */
   readonly corrected: string | undefined;
   /** Its agreed time, whether its unit is still out, and whether that came by
@@ -117,6 +121,7 @@ export async function correctedUse(
     undone: answer.undone?.includes(source.subjectId) ?? false,
     earlier: told?.earlier ?? [],
     since: told?.since,
+    again: told?.again,
     corrected: told?.changed ? told.booking : undefined,
     booked: last && {
       start: iso(last.agreed.start),
@@ -223,8 +228,11 @@ export function addedUp(
     issued: total(lines.filter((row) => own.has(row.line))),
     byHand: total(lines.filter((row) => !own.has(row.line))),
     credits: byNumber(credited.map((one) => [one.number, one.cents])),
+    // Those a person made first: a credit there changes nothing the charges bill.
     invoices: byNumber([
-      ...lines.map((row) => [row.number, BigInt(row.cents)] as const),
+      ...[...lines]
+        .sort((a, b) => Number(own.has(a.line)) - Number(own.has(b.line)))
+        .map((row) => [row.number, BigInt(row.cents)] as const),
       ...credited.map(
         (one) => [invoiceOf.get(one.lineId)!, -one.cents] as const,
       ),
@@ -300,20 +308,43 @@ export async function standingOf(
   };
 }
 
+interface NetLine {
+  readonly componentId: string;
+  /** Without what the charges bill again (`own`). */
+  readonly cents: string;
+  readonly other: bigint;
+}
+/** The issued lines as the charges count them. */
+export const notBilledAgain = (
+  lines: readonly {
+    readonly lineId: string;
+    readonly componentId: string;
+    readonly cents: string;
+  }[],
+  credits: LineCredits,
+): readonly NetLine[] =>
+  lines.map(({ lineId, componentId, cents }) => {
+    const { own, other } = credits.get(lineId) ?? { own: 0n, other: 0n };
+    return { componentId, cents: String(BigInt(cents) - own), other };
+  });
+
 /** What one rule is owed for the booking that stands, from what stands of it
  * and what its use costs. */
 export async function chargeBalance(
   told: Pick<ChargeBalance, 'currency' | 'mark' | 'goesOn'> & {
     readonly exchanged: boolean;
+    /** The rule drafts a credit for time not used itself (CREDIT-AHEAD-1). */
+    readonly givesBack: boolean;
   },
   standing: Standing,
-  lines: readonly { readonly componentId: string; readonly cents: string }[],
+  /** What of the issued lines counts as billed (`notBilledAgain`). */
+  lines: readonly NetLine[],
   price: () => Promise<{
     readonly cents: string;
     readonly parts: Readonly<Record<string, string>>;
   }>,
 ): Promise<ChargeBalance> {
-  const { exchanged, ...rest } = told;
+  const { exchanged, givesBack, ...rest } = told;
   const known = { ...rest, ...standing };
   const unknown = (why: string) => ({
     ...known,
@@ -335,11 +366,19 @@ export async function chargeBalance(
       );
     // A charge bills what a part of its rule costs above its own lines.
     let next = 0n;
-    for (const [part, cost] of Object.entries(parts)) {
-      const more = BigInt(cost) - (issued.get(part) ?? 0n);
+    // Its own draft gives back what is above, less what other credits gave.
+    let above = -lines.reduce((sum, { other }) => sum + other, 0n);
+    for (const part of new Set([...Object.keys(parts), ...issued.keys()])) {
+      const more = BigInt(parts[part] ?? '0') - (issued.get(part) ?? 0n);
       if (more > 0n) next += more;
+      else above -= more;
     }
-    return { ...known, cost: cents, next: String(next) };
+    return {
+      ...known,
+      cost: cents,
+      next: String(next),
+      ...(givesBack && { drafts: String(above > 0n ? above : 0n) }),
+    };
   } catch (error) {
     return unknown(
       error instanceof BillingReviewRefusal

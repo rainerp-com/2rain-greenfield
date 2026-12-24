@@ -12,6 +12,14 @@ preview, review and release process. A different person approves publication.
 No tenant scripts with posting or approval authority. Keep industry names in
 examples. Freeze the six existing AI authoring exceptions.
 
+**December 23 · Owner direction: the core first, then everyday work.** A new company starts blank and, using only Customize, the assistant and small company rules, runs a full month of rental, repair or fabrication and closes its books. Everything is a shared part or that company's own customization; each new shared part must fit at least two trades.
+
+- **Finish first:** batches 261 to 263, STEPS-2, BILLED-CHARGE-1, COMPANY-RULES-1. The LOST-UNIT-1 trial stays as it is.
+- **Side by side, wherever files do not overlap:** A, the real sign-in: Customize, the assistant and scheduled work for a real owner; it ships closed, and each kind of change opens only when it is built, tested and reviewed. B, missing parts of rental, billing and jobs: pausing rent, percentage fees with early 28-day billing, a delivery that hands over a stocked unit, closing only when every linked task is done, and the others released from the hold. C, a check of 163 core rules, each marked works, needs setup, needs a small rule or needs a missing part, and "works" only when it ran on a database. D, sending and repeating invoices, with a person's approval and a fake sender. E, making products into stock at full cost. F, everyday selling, buying, stock, books and control.
+- **Last, only when the owner asks:** payroll, tax services, card processing, live bank feeds, web stores, several currencies, combined company books, advanced warehouse, drawings and cutting plans, phone calls, cameras.
+- **Done means** all 163 core rules pass or are listed with the reason, 40 everyday tasks pass from a blank company in the real sign-in with exact amounts and undo, and changing company A leaves company B's screens, stock and invoices the same.
+- **The owner is asked first** about any new or wider permission, credentials, paid or outside services, new ledger accounts, tax, and anything that posts or sends without a person's yes.
+
 **December 23 · Owner direction: customizations, not settings.** No shared setting for one customer's wish: each customer's differences are its own customizations, and a part a customer has not added does not exist in its app. Each customer may also have its own small AI-written rules, run only through the safe shared actions; this relaxes the 26 November "last resort" rule for this use only. No tenant scripts with posting or approval authority: a rule proposes, a person reads the figures and says yes.
 
 - **Now:** the design note of COMPANY-RULES-1 ([charter](packets/COMPANY-RULES-1-charter.md)), then one independent design read. Built only after batch 263 is joined, as Critical work with full reviews. The LOST-UNIT-1 trial is unchanged, and neither lane may use company rules.

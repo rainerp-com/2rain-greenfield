@@ -1,11 +1,12 @@
 # STEPS-2 — a list of steps may also set a field, take a slip and issue an invoice
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 263; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51454478342
 Lane 2026-12-23, `packet/STEPS-2` from `packet/STEPS-1` f3ceabec9 with `packet/BATCH-260` 22f2e7c9f merged. Tier: Critical (money, stock, books). No permission, grant, change kind, AI exception, dependency or migration. Operation reader 193 after the join (191 in the lane).
 Round 1 (REVISE at d48884b07, `reviews/STEPS-2.md` on `origin/claude/review-STEPS-2`): B1, B2, S1 to S5 closed below; S6 to S8 listed. Round 2: ACCEPT at 8e3663f05; its small points 1 to 3 (words) done.
 
 ## OPEN, for the owner and the orchestrator: STEPS-TWO-ENTRIES-1
+_Closed by LEDGER-ENTRIES-1 (2026-12-23): a list does both. What follows was true until then._
 **Where a company keeps its stock in the books, one press cannot take the parts at cost AND issue the invoice.** The journal takes one entry in a transaction (`ledger.oneEntryPerTransaction`; ADR-0093, the order of locks, "Corrected 2026-11-26"), and a list is one transaction. Found in round 1 by the first test with costed stock; the review's reading did not meet it. Nothing wrong is posted: the review of the action refuses each time. Customize warns the owner and the approver of the change, and the page says why and what to do (L1). It works for parts counted by quantity only, and for a company without stock in its books. The cure is in the posting kernel (every lock before the counter for the whole transaction, then the one-entry check), which this packet may not touch.
 
 ## Start (what exists, what is missing, the slice)

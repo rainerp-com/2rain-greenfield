@@ -1,4 +1,4 @@
-// postgres-suite: postgres-97 (estimate 107 s)
+// postgres-suite: postgres-100 (estimate 107 s)
 /**
  * BOOKING-SLOT-UI slice 3 (docs/design-notes/BOOKING-SLOT-UI.md §3.6.3, S8):
  * an exact set cannot bypass a member role's state limit; booking_apply_kit

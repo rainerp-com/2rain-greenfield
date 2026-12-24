@@ -380,6 +380,17 @@ export async function correctionReview(
       Object.assign(args, moved.arguments);
     }
   }
+  // A stop of the charge that the return had taken off counts again.
+  const stop =
+    last.stop &&
+    use &&
+    (!use.end || Date.parse(last.stop) < Date.parse(use.end))
+      ? last.stop
+      : null;
+  if (stop)
+    lines.push(
+      `The charge was to stop on ${at(stop)}, and that return took the stop off. It counts again: nothing is charged from then on.`,
+    );
   // The billing engine reads one spelling of an instant.
   const iso = (instant: string) => new Date(instant).toISOString();
   const agreed = { start: iso(last.agreed.start), end: iso(last.agreed.end) };
@@ -402,6 +413,7 @@ export async function correctionReview(
                 use: use && {
                   start: iso(use.start),
                   end: use.end && iso(use.end),
+                  ...(stop && { stop: iso(stop) }),
                 },
               },
             ],

@@ -26,7 +26,7 @@ import {
   type RegisteredTransitionOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { inputValue } from './docgen-capability-executor.js';
-import { openFollowUpOfNew } from './due-follow-up.js';
+import { followUpKeys, openFollowUpOfNew } from './due-follow-up.js';
 import type { LinkedStepState } from './linked-step-runner.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
@@ -427,8 +427,65 @@ async function openBefore(
   opens: OpenedRecordDefinition,
   catalog: Catalog,
 ): Promise<string | null> {
+  const links = await linksOfOpened(client, storage, request, opens, catalog);
+  if (!links) return null;
+  const open = await withModuleRuntimeRole(client, () =>
+    alreadyOpen({
+      client,
+      storage,
+      view: request.view,
+      entityId: opens.entityId,
+      ...links,
+    }),
+  );
+  return open?.id ?? null;
+}
+
+/** DELIVER-UNIT-1: every follow-up key those steps ask for, taken in one
+ * order. */
+export async function lockOpeningKeys(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  requests: readonly Step[],
+): Promise<void> {
+  const keys = new Set<string>();
+  for (const request of requests) {
+    const { opens } = request.definition;
+    const links =
+      opens &&
+      (await linksOfOpened(
+        client,
+        storage,
+        request,
+        opens,
+        catalogOf(request),
+      ));
+    if (links)
+      for (const key of followUpKeys(
+        request.view,
+        opens.entityId,
+        links.relations,
+        links.company,
+      ))
+        keys.add(key);
+  }
+  for (const key of [...keys].sort())
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      key,
+    ]);
+}
+
+/** What the opened record would link to, and its company; null where the
+ * record of the step cannot be read. */
+async function linksOfOpened(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: Step,
+  opens: OpenedRecordDefinition,
+  catalog: Catalog,
+) {
   const tables = new Tables(storage);
-  const { definition, recordId, view } = request;
+  const { definition, recordId } = request;
   const booking = bookingOf(definition);
   const own =
     definition.effect.kind === 'transitionStateEffect'
@@ -463,17 +520,7 @@ async function openBefore(
     const id = to === 'booked' ? booked : recordId;
     if (id) relations[relationId] = id;
   }
-  const open = await withModuleRuntimeRole(client, () =>
-    alreadyOpen({
-      client,
-      storage,
-      view,
-      entityId: opens.entityId,
-      relations,
-      company: row.company,
-    }),
-  );
-  return open?.id ?? null;
+  return { relations, company: row.company };
 }
 
 /** What a person reads of the other records before a step opens one. */

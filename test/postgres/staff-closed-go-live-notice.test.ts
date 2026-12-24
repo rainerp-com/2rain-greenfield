@@ -1,4 +1,4 @@
-// postgres-suite: postgres-196 (estimate 420 s)
+// postgres-suite: postgres-71 (estimate 420 s)
 // BATCH-250C fix round 2 (review D2, D3, D4), through the staff worker, with
 // the owner's words read from the served Customize page:
 //  D2.1 an approved change closed because another went live first is shown,

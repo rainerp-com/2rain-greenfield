@@ -349,6 +349,9 @@ const bookingRecorded = z.object({
   exchanged: z.boolean(),
   /** The request that recorded its return: what that opened is found by it. */
   pressed: z.string().nullable(),
+  /** From when the charge was to stop, where its return came before that and
+   * took the stop off: it counts again for a later one. */
+  stop: z.string().nullable(),
   /** How often it was down in that use; such time goes or moves with it. */
   paused: z.number(),
   /** Who else had the same one while a correction can still reach; `by` only
@@ -373,6 +376,9 @@ const bookingCorrected = z.object({
   /** The change of the record from which on its use belongs to `booking`; what
    * was billed before was for an earlier one. */
   since: z.string().optional(),
+  /** The change that took back the last hand-over of `booking`: what was billed
+   * before it was for a hand-over that never was. */
+  again: z.string().optional(),
   /** Something of what stands was put right. */
   changed: z.boolean(),
 });

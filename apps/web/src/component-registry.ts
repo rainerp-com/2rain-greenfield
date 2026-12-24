@@ -330,6 +330,7 @@ import {
   type PriceRuleTarget,
 } from '../../../packages/customization/src/booked-record-draft.js';
 import {
+  CALENDAR_MONTH_WORDS,
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PERCENTAGES_WORDS,
@@ -2756,7 +2757,7 @@ function priceRuleForm(
         ),
       ],
       values.designSchedule,
-    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p>` +
+    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p><p>${escapeHtml([CALENDAR_MONTH_WORDS.cut, CALENDAR_MONTH_WORDS.whole, CALENDAR_MONTH_WORDS.together].join(' '))}</p>` +
     `<fieldset><legend>Percentages of the time charged (optional)</legend><p>This form takes them only for prices that are billed at least every 28 days and as soon as the 28-day price is reached. ${escapeHtml(PERCENTAGES_WORDS)}</p>${PERCENTAGE_CONTROLS.map(
       (control, at) =>
         `<label>Percentage ${String(at + 1)} name<input name="${control}" maxlength="40" value="${escapeHtml(values[control] ?? '')}"></label>`,

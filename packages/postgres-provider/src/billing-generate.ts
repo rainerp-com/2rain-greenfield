@@ -86,22 +86,24 @@ import type {
 import {
   balanceWords,
   creditWords,
+  draftsAll,
 } from '../../canonical-model/src/charge-balance.js';
 import {
   chargeBalance,
   correctedUse,
   datesCorrected,
   handMark,
+  notBilledAgain,
   standingOf,
   type Standing,
 } from './billing-corrected.js';
 import {
   creditedOnLines,
-  creditsOfLines,
+  creditsByLine,
   endedStillTooMuch,
   stillTooMuch,
   type CreditReads,
-  unusedTimeCreditLines,
+  type LineCredits,
 } from './billing-credited.js';
 import {
   unusedTimeCredits,
@@ -134,7 +136,7 @@ import {
   readsOnHeldConnection,
   withTrustedRequestTransaction,
 } from './request-context.js';
-import { unreadPauseEdges } from '../../domain/src/billing/meter-readings.js';
+import { unreadPauseEdges } from '../../canonical-model/src/billing-pauses.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
 import {
   creditedBesidePauseWords,
@@ -1020,9 +1022,27 @@ export async function reviewChargeBinding(
   // CREDIT-AHEAD-1: what the button's issued credits took back of a line counts
   // as not billed, so time that turns out longer is billed again. A credit by
   // hand lowers only what is given back: nobody said what it was for.
-  const ahead = hasBillingUnusedTimeCredit(plan)
-    ? await o.onClient((client) => aheadCredits(client, o, stored.lines))
-    : undefined;
+  // HIRE-CORRECT-1: under every rule, but for a line of a hand-over that was
+  // taken back: all of it was too much, whoever credited it.
+  const givesBack = hasBillingUnusedTimeCredit(plan);
+  const credits: LineCredits =
+    givesBack || told?.again !== undefined
+      ? await o.onClient((client) =>
+          creditsByLine(
+            client,
+            reads,
+            {
+              invoiceEntityId: item.entityId,
+              entityId: entity.entityId,
+              recordId,
+              givesBack,
+              again: told?.again,
+            },
+            stored.lines,
+          ),
+        )
+      : new Map();
+  const ahead = givesBack ? credits : undefined;
   const kept: BillingCoverage = {
     revision: Number(held.revision),
     termPins: held.term_pins,
@@ -1043,7 +1063,7 @@ export async function reviewChargeBinding(
         periodEnd: iso(line.periodEnd)!,
         covers: line.covers,
         cents: String(
-          BigInt(line.cents) - (ahead?.get(line.lineId)?.own ?? 0n),
+          BigInt(line.cents) - (credits.get(line.lineId)?.own ?? 0n),
         ),
         issued: line.issued,
         released: line.released,
@@ -1084,11 +1104,8 @@ export async function reviewChargeBinding(
       set.planDigest === digest ? [set.pressId] : [],
     ),
   );
-  // CREDIT-AHEAD-1: under a rule that gives time back the charges bill a credit
-  // again by themselves, so nothing of it is ever a person's to bill.
   const corrected =
-    !hasBillingUnusedTimeCredit(plan) &&
-    (told?.corrected && told.booked
+    told?.corrected && told.booked
       ? { ...told, id: told.corrected, booked: told.booked }
       : (await o.onClient((client) =>
             datesCorrected(
@@ -1100,7 +1117,7 @@ export async function reviewChargeBinding(
             ),
           ))
         ? { id: recordId, booked: null, out: false, exchanged: false }
-        : null);
+        : null;
   const correction = await afterCorrections();
   /** HIRE-CORRECT-1: what is left for a person to do after the corrections of
    * this record's use or of the dates it is billed by. */
@@ -1120,9 +1137,13 @@ export async function reviewChargeBinding(
         mark: handMark(corrected.id, plan.id),
         exchanged: corrected.exchanged,
         goesOn: corrected.out,
+        givesBack,
       },
       standing,
-      stored.lines.filter((l) => l.issued && !l.released),
+      notBilledAgain(
+        stored.lines.filter((l) => l.issued && !l.released),
+        credits,
+      ),
       () =>
         billingPlannedPrice(o.pool, reviewRequest, {
           record: {},
@@ -1138,8 +1159,11 @@ export async function reviewChargeBinding(
       (kind === 'even' && balance.loose.length)
     )
       said.push(words);
+    // CREDIT-AHEAD-1: time paid ahead is no more than the rule asks while it
+    // goes on, and what it gives back afterwards it says itself.
+    const own = givesBack && (corrected.out || draftsAll(balance));
     return {
-      tooMuch: kind === 'tooMuch' ? words : undefined,
+      tooMuch: kind === 'tooMuch' && !own ? words : undefined,
       said,
     };
   }
@@ -1285,10 +1309,10 @@ export async function reviewChargeBinding(
       reviewStatus: outcome.status,
       next: 'next' in outcome ? outcome.next : undefined,
       // After a correction one sum says what is too much, and what is owed; a
-      // rule that gives time back itself says it (CREDIT-AHEAD-1).
-      overBilled: corrected
-        ? correction.tooMuch
-        : tooMuch
+      // rule that gives time back says what it gives (CREDIT-AHEAD-1).
+      overBilled:
+        correction.tooMuch ??
+        (tooMuch && !corrected
           ? (paused ? overBilledByPauseWords : overBilledWords)(
               tooMuch,
               reachedPercentages(plan).length > 0,
@@ -1298,7 +1322,7 @@ export async function reviewChargeBinding(
                 cents: String(back.credits.reduce((n, c) => n + c.cents, 0n)),
                 ...unused!,
               })
-            : undefined,
+            : undefined),
       unused: unused && { ...unused, ...back! },
       byHand: correction.said.join(' ') || undefined,
       /** There is something to do that is no charge. */
@@ -1314,51 +1338,11 @@ export async function reviewChargeBinding(
   await o.admit?.();
   return { ...(await against(coverage)), against };
 }
-type AheadCredits = ReadonlyMap<
-  string,
-  { readonly own: bigint; readonly other: bigint }
->;
-/** CREDIT-AHEAD-1: what issued credits took back of each issued line: the
- * button's own, and every other one. */
-async function aheadCredits(
-  client: PoolClient,
-  o: ChargeReviewReads,
-  stored: StoredCoverage['lines'],
-): Promise<AheadCredits> {
-  const scope = { ...o.tenantScope, company: o.company };
-  const own = new Set(
-    (
-      await unusedTimeCreditLines(
-        client,
-        o.company,
-        o.entity.entityId,
-        o.recordId,
-      )
-    ).map((line) => line.creditLineId),
-  );
-  const found = new Map<string, { own: bigint; other: bigint }>();
-  for (const credit of await creditsOfLines(
-    client,
-    o.storage,
-    (o.view.projections.operation.payload as { readonly operations: unknown })
-      .operations,
-    scope,
-    o.issued.item.entityId,
-    stored.flatMap((line) =>
-      line.issued && !line.released ? [line.lineId] : [],
-    ),
-  )) {
-    const had = found.get(credit.invoiceLineId) ?? { own: 0n, other: 0n };
-    had[own.has(credit.creditLineId) ? 'own' : 'other'] += credit.cents;
-    found.set(credit.invoiceLineId, had);
-  }
-  return found;
-}
 /** The issued lines as the credit is laid onto them. */
 const aheadLines = (
   live: readonly BillingCoverageLine[],
   stored: StoredCoverage['lines'],
-  credits: AheadCredits,
+  credits: LineCredits,
 ): readonly AheadLine[] =>
   live.flatMap((line) =>
     line.issued

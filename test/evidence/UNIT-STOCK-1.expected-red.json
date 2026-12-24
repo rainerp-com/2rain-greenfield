@@ -5,7 +5,7 @@
     {
       "name": "unit-stock-pairing",
       "claim": "(a) A hand-over that moves no stock cannot commit from any door. Without the deferred check, the booking engine called alone (what a linked step does) commits the unit as out while it is still counted on the shelf.",
-      "file": "db/migrations/0273_booking_corrections.sql",
+      "file": "db/migrations/0279_booking_corrections.sql",
       "original": "north_star_internal.booking_stock_matches(a,NEW,'out')) THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF;",
       "replacement": "north_star_internal.booking_stock_matches(a,NEW,'out')) THEN NULL; END IF;",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "unit-stock-company",
       "claim": "(e) The transfer that satisfies a booking is in the unit's own company. Without this equality a transfer is accepted while the unit belongs to another company.",
-      "file": "db/migrations/0273_booking_corrections.sql",
+      "file": "db/migrations/0279_booking_corrections.sql",
       "original": "WHERE d.resource_key=(CASE WHEN phase='back' THEN h.before_fact ELSE h.after_fact END->>'resource_key')::uuid\n      AND (d.entity_id,d.record_id,d.company_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id,a.company_id))",
       "replacement": "WHERE d.resource_key=(CASE WHEN phase='back' THEN h.before_fact ELSE h.after_fact END->>'resource_key')::uuid\n      AND (d.entity_id,d.record_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id))",
       "test": {
@@ -114,7 +114,7 @@
       "name": "unit-stock-one-connection",
       "claim": "(g) The booking is applied on the posting's own connection, so a stock refusal takes the hand-over back. The mutant applies it in a transaction of its own; the deferred pairing check is then the only thing left to stop a unit that is out with its stock on the shelf, and the stock refusal the person needs is never reached.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "        booking = joined?.after?.booking ?? (await applyUnitBooking(client, u));\n",
+      "original": "        booking = joined?.booking ?? (await applyUnitBooking(client, u));\n",
       "replacement": "        const second = await this.pool.connect();\n        try {\n          await second.query('BEGIN');\n          await setTrustedIdentity(second, context);\n          booking = await applyUnitBooking(second, u);\n          await second.query('COMMIT');\n        } finally {\n          await second.query('ROLLBACK');\n          second.release();\n        }\n",
       "test": {
         "files": ["test/postgres/unit-stock-custody.test.ts"],
@@ -131,7 +131,7 @@
     {
       "name": "unit-stock-owner-company",
       "claim": "(e) The transfer that satisfies a booking is in the booking record's own company. Without this equality a transfer is accepted while the record that booked the unit belongs to another company.",
-      "file": "db/migrations/0273_booking_corrections.sql",
+      "file": "db/migrations/0279_booking_corrections.sql",
       "original": "WHERE d.resource_key=(CASE WHEN phase='back' THEN h.before_fact ELSE h.after_fact END->>'resource_key')::uuid\n      AND (d.entity_id,d.record_id,d.company_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id,a.company_id))",
       "replacement": "WHERE d.resource_key=(CASE WHEN phase='back' THEN h.before_fact ELSE h.after_fact END->>'resource_key')::uuid\n      AND (d.entity_id,d.record_id,d.company_id)=(a.source_entity_id,a.source_record_id,a.company_id))",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "unit-stock-transfer-alone",
       "claim": "A stock transfer whose booking event is missing cannot commit, even with a genuine receipt, audit document and movements. Without the booking branch of the receipt check it is accepted.",
-      "file": "db/migrations/0273_booking_corrections.sql",
+      "file": "db/migrations/0279_booking_corrections.sql",
       "original": "AND north_star_internal.booking_stock_matches(NEW,h,NEW.reviewed#>>'{custody,phase}') END)\n      ELSE EXISTS",
       "replacement": "AND north_star_internal.booking_stock_matches(NEW,h,NEW.reviewed#>>'{custody,phase}') END) OR true\n      ELSE EXISTS",
       "test": {

@@ -92,7 +92,7 @@ export const BOOKING_EXCHANGE_OPERATION_READER = 163;
 export const BOOKING_CORRECTION_OPERATION_READER = 205;
 /** PAUSE-RENT-1: a role that records when its unit did not work. The key that
  * bounds its operations, the end of a pause and the pauses of the live read
- * need migration 0272; an older runtime would refuse the key unnamed. */
+ * need migration 0278; an older runtime would refuse the key unnamed. */
 export const BOOKING_PAUSE_OPERATION_READER = 195;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([

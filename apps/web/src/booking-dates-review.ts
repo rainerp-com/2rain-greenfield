@@ -127,11 +127,14 @@ function issuedWords({
 }: Extract<DatesPrice, { status: 'price' }>): string {
   if (balances === 'withheld')
     return 'An invoice that was issued does not change; ask somebody who may see it whether a credit is needed.';
-  if (givesBack) return GIVES_BACK;
   // The sum's own answer, whatever it is: Generate and the record say the same.
-  return balances?.length
-    ? `An invoice that was issued does not change. ${balances.map((balance) => balanceWords(balance, true).words).join(' ')}`
-    : 'An invoice that was issued does not change; the next charge settles the difference.';
+  const said = [
+    ...(givesBack ? [GIVES_BACK] : []),
+    ...(balances ?? []).map((balance) => balanceWords(balance, true).words),
+  ];
+  if (!said.length)
+    return 'An invoice that was issued does not change; the next charge settles the difference.';
+  return `${givesBack ? '' : 'An invoice that was issued does not change. '}${said.join(' ')}`;
 }
 
 /** The price before and after, in words; the amounts are the engine's. */

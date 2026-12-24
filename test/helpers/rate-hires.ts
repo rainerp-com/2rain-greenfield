@@ -101,7 +101,7 @@ async function openHires(
   name: string,
   types: readonly HireRule[],
   eachPeriod: boolean,
-  { unitRates, onTestClock, credits, payments }: HiresOptions = {},
+  { unitRates, onTestClock, credits, payments, more }: HiresOptions = {},
 ) {
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
@@ -120,6 +120,7 @@ async function openHires(
         ...(unitRates && { unitRates }),
         ...(credits && { credits }),
         ...(payments && { payments }),
+        ...(more && { more }),
       });
     const ship = async (patches: readonly CustomizationPatch[]) => {
       if (!patches.length) return;

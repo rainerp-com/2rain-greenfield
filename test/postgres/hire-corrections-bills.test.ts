@@ -138,7 +138,7 @@ test(
         );
 
         await t.test(
-          'issued, taken back, credited, and out again later: what is owed again is said to the cent, never billed nothing in silence',
+          'issued, taken back, credited, and out again later: the next charge bills all of it, to the cent',
           async () => {
             const party = await customer('Out later');
             const on = await hire(HIRES, AGREED, 90, party);
@@ -171,9 +171,9 @@ test(
             await on.elapsed(14 * DAY);
             await on.move('return');
             const again = await on.generate();
-            says(again, 'bill CAD 150.00 by hand');
-            says(words(await on.get()), 'bill CAD 150.00 by hand');
-            assert.deepEqual(await billed(on), ['21000']);
+            says(again, 'CAD 150.00');
+            assert.doesNotMatch(again, /by hand/u);
+            assert.deepEqual((await billed(on)).sort(), ['15000', '21000']);
           },
         );
 

@@ -77,6 +77,15 @@ export const LINKED_STEP_LIST_OPERATION_READER = 191;
  */
 export const LINKED_STEP_FIELD_OPERATION_READER = 193;
 
+/**
+ * DELIVER-UNIT-1: a step hands over or takes back a unit whose stock moves with
+ * it, or a Return that opens a record. A runtime below this rung would press
+ * the booking alone: the database then refuses every press (0221), or the
+ * record would not be opened. So a release declaring either is refused below
+ * it. Operation family; provisional, renumbered at merge.
+ */
+export const LINKED_STEP_STOCK_OPERATION_READER = 197;
+
 /** How many steps one action does at most: STEPS-1 allowed four. STEPS-2: a
  * whole job is set, taken, billed, issued and told to a linked record. */
 export const LINKED_STEP_LIMIT = 6;
@@ -241,6 +250,28 @@ export const ReviewedLinkedStep = z.strictObject({
   bookingId: z.uuid(),
   bookingRevision: z.int().min(1),
   expect: z.enum(['handOver', 'alreadyOut', 'return', 'alreadyReturned']),
+  /**
+   * DELIVER-UNIT-1: what leaves or comes back in stock with it, as the person
+   * read it: the unit, its item, both places, and its own number when the item
+   * is followed by one. Absent: this step moves no stock.
+   */
+  stock: z
+    .strictObject({
+      unitId: z.uuid(),
+      itemId: z.uuid(),
+      fromLocationId: z.uuid(),
+      toLocationId: z.uuid(),
+      number: z.string().min(1).max(240).optional(),
+    })
+    .optional(),
+  /** DELIVER-UNIT-1: when it really happened, as the person stated it and read
+   * it back, and why it is recorded late. Absent: the moment of the yes. */
+  stated: z
+    .strictObject({
+      at: z.iso.datetime({ precision: 3 }),
+      reason: z.string().min(1).max(1000).nullable(),
+    })
+    .optional(),
 });
 export type ReviewedLinkedStep = z.infer<typeof ReviewedLinkedStep>;
 
@@ -488,6 +519,35 @@ export function declaresKeptLink(definition: unknown): boolean {
   );
 }
 
+/** DELIVER-UNIT-1: does any active move hand over or take back a unit that is
+ * stock, or make a booking step that opens a record? */
+export function declaresStockStep(definition: unknown): boolean {
+  const source = definition as Partial<StepSource> | null;
+  const more = new Set(
+    (Array.isArray(source?.operations) ? source.operations : [])
+      .filter(
+        (op) =>
+          (record(op.booking) && op.booking.stock !== undefined) ||
+          (op as { readonly opens?: unknown }).opens !== undefined,
+      )
+      .map(({ operationId }) => operationId),
+  );
+  return (
+    more.size > 0 &&
+    Array.isArray(source?.stateMachines) &&
+    source.stateMachines.some(
+      (machine: StepSource['stateMachines'][number]) =>
+        machine.lifecycle !== 'retired' &&
+        machine.transitions?.some(({ linkedSteps }) =>
+          linkedSteps?.some(
+            (step) =>
+              stepFamily(step) === 'booking' && more.has(step.operationId),
+          ),
+        ),
+    )
+  );
+}
+
 /** Presence is decided from the declaration, never from a floor. */
 export function declaresLinkedSteps(definition: unknown): boolean {
   const machines = (definition as Partial<StepSource> | null)?.stateMachines;
@@ -523,6 +583,8 @@ export function linkableBooking(operation: {
   readonly slotId: string;
   readonly kind: 'unit' | 'pool';
   readonly operation: 'start' | 'return';
+  /** DELIVER-UNIT-1: the stock operation the unit moves with, if it is stock. */
+  readonly stockOperationId?: string;
 } | null {
   const b = operation.booking;
   if (
@@ -544,6 +606,9 @@ export function linkableBooking(operation: {
     slotId: b.slotId,
     kind: b.kind,
     operation: b.operation,
+    ...(record(b.stock) && typeof b.stock.operationId === 'string'
+      ? { stockOperationId: b.stock.operationId }
+      : {}),
   };
 }
 
@@ -871,6 +936,7 @@ export function linkableAction(
               readonly target: {
                 readonly kind: string;
                 readonly lines?: { readonly kind?: string };
+                readonly perLinked?: unknown;
               };
             }[];
           }
@@ -878,7 +944,13 @@ export function linkableAction(
       ).find((one) => one.operationId === operationId);
       if (!generation || generation.sourceEntityId !== targetEntityId)
         return null;
-      const { kind, lines } = generation.target;
+      const { kind, lines, perLinked } = generation.target;
+      if (kind === 'create' && perLinked)
+        return {
+          kind: null,
+          problem:
+            'Making one record for each linked record cannot be a step: a person reads which ones first. Use its own button.',
+        };
       if (kind === 'create')
         return {
           kind: 'makeRecord',
@@ -1053,8 +1125,8 @@ export function issuedFacts(
 
 /**
  * STEPS-2: whether a posting step writes a journal entry where the company
- * keeps books: a slip at its cost, an invoice of a type that posts. The journal
- * takes one entry in a transaction (ADR-0093), and a list is one transaction.
+ * keeps books: a slip at its cost, an invoice of a type that posts. A list is
+ * one transaction; `stepEntryPlanned` says which entries go together in one.
  */
 export function stepWritesEntry(
   revision: unknown,
@@ -1083,6 +1155,56 @@ export function stepWritesEntry(
     : source?.operations?.find((one) => one.operationId === operationId)
         ?.documentPosting?.costing === 'movingAverage';
 }
+
+/**
+ * LEDGER-ENTRIES-1: the invoices whose journal entry may stand beside another
+ * one in a confirmation: what a customer owes, and no credit. Issue of any
+ * other type locks more rows than the plan of locks names (migration
+ * `ledger_entry_plans`, which decides it again from what is stored).
+ */
+export const issuePlanned = (item: {
+  readonly direction?: string | undefined;
+  readonly side?: string | undefined;
+  readonly credits?: unknown;
+}): boolean =>
+  item.direction === 'receivable' &&
+  item.side === 'debit' &&
+  item.credits === undefined;
+
+/** Whether the entry of this posting step may stand beside another one. */
+export function stepEntryPlanned(
+  revision: unknown,
+  operationId: string,
+): boolean {
+  const issued = (
+    revision as {
+      readonly openItems?: readonly (Parameters<typeof issuePlanned>[0] & {
+        readonly issue?: { readonly operationId?: string };
+      })[];
+    } | null
+  )?.openItems?.find(({ issue }) => issue?.operationId === operationId);
+  return issued === undefined || issuePlanned(issued);
+}
+
+/** Whether the action itself posts its record, by the type's posting rule: an
+ * entry before those of its steps, and one that stands alone. */
+export const actionWritesEntry = (
+  revision: unknown,
+  transitionId: string,
+): boolean =>
+  !!(
+    revision as {
+      readonly postingRules?: readonly {
+        readonly postStepId: string;
+        readonly reverseStepId?: string;
+        readonly retired?: boolean;
+      }[];
+    } | null
+  )?.postingRules?.some(
+    ({ postStepId, reverseStepId, retired }) =>
+      (postStepId === transitionId && !retired) ||
+      reverseStepId === transitionId,
+  );
 
 /** S2: does any active move step into a Return (rung 108)? */
 export function declaresLinkedReturn(revision: unknown): boolean {
@@ -1555,19 +1677,6 @@ export function compiledLinkedSteps(revision: StepSource): {
               operation.booking.kind === 'class'
               ? 'A linked step cannot hand over or return a class booking.'
               : 'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
-          );
-          continue;
-        }
-        if (
-          booking &&
-          record(operation?.booking) &&
-          operation.booking.stock !== undefined
-        ) {
-          // UNIT-STOCK-1: the step runs inside A's own write and never enters
-          // the stock kernel, so the unit would leave with no stock moved.
-          refuse(
-            step.stepId,
-            'A linked step cannot hand over or return a unit whose stock moves with it. Use Hand over or Return on the booking.',
           );
           continue;
         }
