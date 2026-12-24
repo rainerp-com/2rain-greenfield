@@ -199,12 +199,13 @@ export function logicBlockTargetProblem(
     return 'is calculated by the platform from other fields';
   if (
     any(
+      (op) => !!op.inputContract?.resolvedValues?.some((f) => f.fieldId === id),
+    ) ||
+    // LOOKUP-KEEP-1: nor what was looked up for it, or where.
+    any(
       (op) =>
         !!op.inputContract?.resolvedValues?.some(
-          (f) =>
-            f.fieldId === id ||
-            f.basisFieldId === id ||
-            f.referenceValueFieldId === id,
+          (f) => f.basisFieldId === id || f.referenceValueFieldId === id,
         ),
     )
   )

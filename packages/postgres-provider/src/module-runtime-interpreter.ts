@@ -3329,45 +3329,33 @@ export class PostgresModuleRuntimeInterpreter
                 if (refilled) mutationResult = await readBackNow();
                 const { withChanges } = await after.totals({
                   lines: () =>
-                    refilled
+                    effectKind === 'updateRecordEffect' ||
+                    effectKind === 'transitionStateEffect'
                       ? rederiveHeaderLines(
                           client,
                           currentStorage,
-                          refilled.request,
+                          request,
                           prepareMutation,
                           currentEntity,
                           input.recordId,
-                          refilled.patch,
+                          // SANDBOXED-LOGIC-2: a header field a block set is
+                          // re-read by the lines like a typed one.
+                          preparation.input.patch,
                           verifier,
                           this.#boundWriteInvariants(currentStorage),
                         )
-                      : effectKind === 'updateRecordEffect' ||
-                          effectKind === 'transitionStateEffect'
-                        ? rederiveHeaderLines(
+                      : effectKind === 'restoreRecordEffect'
+                        ? rederiveRestoredLine(
                             client,
                             currentStorage,
                             request,
                             prepareMutation,
                             currentEntity,
-                            input.recordId,
-                            // SANDBOXED-LOGIC-2: a header field a block set is
-                            // re-read by the lines like a typed one.
-                            preparation.input.patch,
+                            input,
                             verifier,
                             this.#boundWriteInvariants(currentStorage),
                           )
-                        : effectKind === 'restoreRecordEffect'
-                          ? rederiveRestoredLine(
-                              client,
-                              currentStorage,
-                              request,
-                              prepareMutation,
-                              currentEntity,
-                              input,
-                              verifier,
-                              this.#boundWriteInvariants(currentStorage),
-                            )
-                          : Promise.resolve([]),
+                        : Promise.resolve([]),
                   own: () =>
                     refreshOwnTotals(
                       client,
@@ -6487,8 +6475,9 @@ async function evidenceOfMoved(
  * LOOKUP-KEEP-1: after the one UPDATE of a link, in the same transaction and
  * under the record's row lock: the values that start from it follow, as an
  * edit of the record would write them, with that edit's rules, formulas and
- * locks. A refusal there undoes the change of the link too. Null: nothing
- * follows.
+ * locks. The lines that read such a value, and the record's own totals over
+ * them, follow as after any edit. A refusal there undoes the change of the
+ * link too. Null: nothing follows.
  */
 async function refillAfterLinkSet(
   client: PoolClient,
@@ -6502,8 +6491,6 @@ async function refillAfterLinkSet(
   fill: StartingFill | undefined,
 ): Promise<{
   readonly changes: readonly BusinessFieldChangeInput[];
-  readonly patch: Readonly<Record<string, ImmutableJsonValue>>;
-  readonly request: SemanticOperationExecutionRequest;
 } | null> {
   const update = startingUpdateOf(request, entity.entityId);
   if (!update) return null;
@@ -6565,11 +6552,30 @@ async function refillAfterLinkSet(
     entity,
     expandDateTimeInputs(entity, prepared.input),
   );
-  return {
-    changes: prepared.changes,
-    patch: prepared.input.patch,
-    request: asEdit,
-  };
+  const lines = await rederiveHeaderLines(
+    client,
+    storage,
+    asEdit,
+    prepare,
+    entity,
+    recordId,
+    prepared.input.patch,
+    verifying,
+    writeInvariants,
+  );
+  const own = lines.length
+    ? await refreshOwnTotals(
+        client,
+        storage,
+        asEdit,
+        prepare,
+        entity,
+        written,
+        verifying,
+        writeInvariants,
+      )
+    : [];
+  return { changes: [...mergeFieldChanges(prepared.changes, own), ...lines] };
 }
 
 /** What the field starts as, from the linked records of the writer's company. */
@@ -6702,8 +6708,10 @@ async function resolveStoredValues(
     input,
     { fill },
   );
-  const rules = pricedValues(definition.inputContract?.resolvedValues);
-  if (!rules.length) return input;
+  const rules: readonly CompiledPricedValue[] | undefined = pricedValues(
+    definition.inputContract?.resolvedValues,
+  );
+  if (!rules?.length) return input;
   const update = definition.effect.kind === 'updateRecordEffect';
   const prior = update
     ? await loadRawRecord(
