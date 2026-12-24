@@ -1156,6 +1156,9 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'ai_employee_decisions.principal_id',
   'ai_employee_issuances.principal_id',
   'ai_settings.principal_id',
+  // Whose question a call to the AI provider was; it needs a live staff
+  // sign-in, which no robot has.
+  'assistant_spending_calls.principal_id',
   'bank_deposits.principal_id',
   'bank_deposits.void_principal_id',
   'bank_reconciliation_events.principal_id',
