@@ -19,7 +19,7 @@ Status: BUILT (first run of the three scenario files; what was not run is named 
 | S10 part of a period | 350.00, 450.00, 1,080.00 pass; **wrong today** | 8 days and 12 hours: expected 450.00, got 425.00 |
 | S11 month by calendar days | passes as a monthly amount | set up as a price per month for the time used, July is 940.00, expected 930.00, without a word |
 | S12 percentages | passes | 666.00 on three lines; 30.00; none; void and again |
-| S13 at the reached price | rent alone passes (840.00 on day 16, then 180.00) | with percentages cannot be set up: "Billing as soon as the price is reached is for a rule of time prices only: ... a fee or a percentage is a rule of its own" |
+| S13 at the reached price | rent alone passes (840.00 on day 16, then 180.00) | with percentages it can be set up since FEE-28-1, whose own tests hold the amounts |
 | S14 no two hires at once | passes | the page names who has it. A hire that ends before it starts is saved and agreed; only its booking is refused. With a rule of the owner it is refused in his words |
 | S15 which pumps cannot be booked | passes | repair, lost, written off, on its way; also a late one |
 | S16 ready in time | **wrong today** | booking it for next week: expected accepted, got `booking.resourceBlocked` |
@@ -34,7 +34,7 @@ Status: BUILT (first run of the three scenario files; what was not run is named 
 | S29 closing | refused while out passes; **wrong today** | the hire of a lost pump cannot be closed: "Close cannot go ahead while this record has an open booking: Pump (in use). ..." |
 | S30 lost at the customer | passes, without the 4,500.00 charge | 270.00 to the return |
 | S35 deposit | paying from it passes | see SCENARIOS-MAKE 1; paying the rest back and the refusals were not run |
-| S37 billed ahead, back early | cannot be set up | "prorateAndRefund requires customer credit balances": a bill made ahead gives nothing back by itself |
+| S37 billed ahead, back early | can be set up since CREDIT-AHEAD-1 | its own tests hold the amounts; the plan alone only asks for its source |
 | S43 customer on hold | passes; **wrong today** | a customer whose "On hold" box was never answered is refused as on hold too, expected agreed |
 | S44 deleting | refused each time | but never with the reason: "record has active dependent records", and for a booked one a bare provider failure |
 

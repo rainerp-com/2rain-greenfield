@@ -91,6 +91,24 @@
           "expected": "a rule stands on an action that moves stock"
         }
       ]
+    },
+    {
+      "name": "b267-release-without-a-design-is-read",
+      "claim": "A stored release that holds no design is still read: it declares no step, and nothing stops on it.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "export function declaresLinkedSteps(design: MergedDesign): boolean {\n  const machines = (design as Partial<StepSource> | null)?.stateMachines;\n",
+      "replacement": "export function declaresLinkedSteps(design: MergedDesign): boolean {\n  const machines = (design as unknown as StepSource).stateMachines;\n",
+      "test": {
+        "files": ["test/unit/linked-step.test.ts"],
+        "namePattern": "a release that holds no design declares no step and is still read"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step.test.ts",
+          "name": "a release that holds no design declares no step and is still read",
+          "expected": "Cannot read properties of null (reading 'stateMachines')"
+        }
+      ]
     }
   ]
 }

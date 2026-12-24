@@ -52,7 +52,7 @@ test('S5, S7: a hire takes one time price, so no second rhythm and no price for 
   );
 });
 
-test('S37: rent billed ahead is never given back by the bill itself', () => {
+test('S37: rent billed ahead may be given back since CREDIT-AHEAD-1, whose own tests hold the amounts; the plan alone only asks for its source', () => {
   const [rent] = PLANS.shares.components;
   const steps = hireSteps([
     planned('Ahead hires', {
@@ -65,7 +65,7 @@ test('S37: rent billed ahead is never given back by the bill itself', () => {
   const at = steps.findIndex(({ name }) => name === 'Ahead hires: plan');
   assert.match(
     refusal(steps.slice(0, at), steps[at]!),
-    /prorateAndRefund requires customer credit balances/u,
+    /\{"issues":\["ratePlan: Advance billing requires an interval or service-use source"\],"status":"invalid"\}/u,
   );
 });
 
