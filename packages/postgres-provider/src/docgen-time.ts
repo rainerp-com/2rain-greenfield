@@ -21,12 +21,26 @@ import {
   billedSeconds,
   dayWords,
   durationWords,
+  rateWords,
   timeDeclarationDigest,
   TIME_ENTRIES_PER_LINE,
   timeLineText,
   timeSupplyKey,
   timeSupplyKeyPrefix,
 } from '../../canonical-model/src/time-billing.js';
+import {
+  correctedTimeKey,
+  timeCents,
+  timeDifference,
+  type BilledTimeTerms,
+} from '../../canonical-model/src/time-corrected.js';
+import {
+  nowOf,
+  timeBackButton,
+  timeBackLines,
+  type TimeSource,
+} from './corrected-time-plan.js';
+import { centsText } from './return-credit-plan.js';
 import { TIME_ENTRIES_READ_BINDING } from '../../canonical-model/src/time-clock.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
@@ -157,6 +171,8 @@ interface TimeEntry {
   readonly workDay: string;
   readonly endedAt: string | null;
   readonly seconds: number | null;
+  /** CLOCK-FIX-1: when somebody last corrected or added it. */
+  readonly statedAt?: string;
 }
 /** What a drafted line keeps of each entry it billed. */
 interface BilledEntry {
@@ -169,9 +185,7 @@ interface SuppliedRow {
   readonly item_id: string;
   readonly line_revision: string;
   readonly supply_key: string;
-  readonly sources: readonly {
-    readonly entries?: Readonly<Record<string, BilledEntry>>;
-  }[];
+  readonly sources: readonly TimeSource[];
   readonly declaration_digest: string | null;
   readonly header_fence: readonly SuppliedHeaderCell[];
   readonly issued: boolean;
@@ -258,6 +272,22 @@ export async function executeBillTime(
     .find((clock) => clock.entityId === source.entityId)?.blockId;
   /** One binding per invoice type with lines; the button's own type first. */
   const invoiceTypes = invoiceTypesOf(operations, bill.documentEntityId);
+  /** The invoice type each credit note type takes back. */
+  const invoiceOfCredit = new Map(
+    catalog.flatMap((o) =>
+      'openItem' in o &&
+      o.openItem &&
+      isOpenItemIssue(o.openItem) &&
+      o.openItem.item.credits
+        ? [
+            [
+              o.openItem.item.entityId,
+              o.openItem.item.credits.invoice.entityId,
+            ] as const,
+          ]
+        : [],
+    ),
+  );
   const timeQuery = (
     r.view.projections.query.payload as {
       readonly queries?: readonly {
@@ -483,7 +513,31 @@ export async function executeBillTime(
       );
 
       const notes: PressSentence[] = [];
+      /** The way out for time billed too much on one invoice. */
+      const backWay = (itemId: string) => {
+        const label = timeBackButton(
+          r.view,
+          source.entityId,
+          (credit) => invoiceOfCredit.get(credit),
+          bill.documentEntityId,
+        );
+        return label && itemId
+          ? `Press “${label}” to draft the credit.`
+          : 'Credit it by hand on that invoice.';
+      };
       const covered = new Set<string>();
+      // CLOCK-FIX-1: what a correction left to settle on issued lines.
+      const corrected = supplied.some(
+        (row) =>
+          row.issued &&
+          row.sources[0]?.cents !== undefined &&
+          billedBy(row).some(
+            ([id, billed]) => current.get(id)?.revision !== billed.revision,
+          ),
+      )
+        ? await timeBackLines(client, company, source.entityId, sourceId)
+        : [];
+      const more: { row: SuppliedRow; cents: bigint }[] = [];
       /** Lines of a removed draft of another invoice type: free again. */
       const strandedRows: SuppliedRow[] = [];
       /** Seconds that wait on a live draft of another type, by draft. */
@@ -515,8 +569,46 @@ export async function executeBillTime(
           else unfound += seconds;
           continue;
         }
+        for (const [entryId] of billedBy(row)) covered.add(entryId);
+        const terms = row.sources[0];
+        // A line that settled a difference is counted with the one it corrects.
+        if (terms?.corrects !== undefined) continue;
+        const now = nowOf(terms?.entries ?? {}, current);
+        const owed = timeCents(
+          now.map((one) => one.seconds),
+          terms ?? {},
+        );
+        if (owed !== undefined && terms?.cents !== undefined) {
+          const { toBill, toBack } = timeDifference({
+            billed: BigInt(terms.cents),
+            owed,
+            more: supplied.reduce(
+              (sum, one) =>
+                one.issued && one.sources[0]?.corrects === row.line_id
+                  ? sum + BigInt(one.sources[0].cents ?? '0')
+                  : sum,
+              0n,
+            ),
+            back: corrected.reduce(
+              (sum, one) =>
+                one.issued && one.invoiceLineId === row.line_id
+                  ? sum + one.cents
+                  : sum,
+              0n,
+            ),
+            other: 0n,
+          });
+          if (toBill > 0n) more.push({ row, cents: toBill });
+          if (toBack > 0n)
+            notes.push(
+              ofTime(
+                `Time of ${dayWords(now[0]!.billed.day)} was corrected after it was invoiced: ${durationWords(now.reduce((sum, one) => sum + one.billed.seconds, 0))} was billed, it is now ${durationWords(now.reduce((sum, one) => sum + one.seconds, 0))}. The invoice stays as it is; ${currency} ${centsText(toBack)} was billed too much. ${backWay(row.item_id)}`,
+                'Time of this record was corrected to less after it was invoiced.',
+              ),
+            );
+          continue;
+        }
         for (const [entryId, billed] of billedBy(row)) {
-          covered.add(entryId);
           const now = current.get(entryId);
           if (!now || now.seconds === null)
             notes.push(
@@ -570,6 +662,9 @@ export async function executeBillTime(
       const isApproved = (entry: TimeEntry) =>
         !approved ||
         (approvedAt !== undefined &&
+          // CLOCK-FIX-1: approved as it was then, not as it was made since.
+          (entry.statedAt === undefined ||
+            Math.floor(Date.parse(entry.statedAt) / 1000) < approvedAt) &&
           Math.floor(Date.parse(entry.endedAt!) / 1000) < approvedAt);
       const ended = entries.filter(
         (entry) => entry.seconds !== null && !covered.has(entry.entryId),
@@ -585,14 +680,32 @@ export async function executeBillTime(
           ),
         );
       const open = ready ? ended.filter(isApproved) : [];
-      const waiting = ready ? ended.length - open.length : 0;
+      const late = ended.filter(
+        (entry) => entry.statedAt !== undefined && !isApproved(entry),
+      ).length;
+      // A difference is billed once the corrected time is approved like any.
+      const moreNow = ready
+        ? more.filter(({ row }) =>
+            billedBy(row).every(([id, billed]) => {
+              const now = current.get(id);
+              return (
+                !now || now.revision === billed.revision || isApproved(now)
+              );
+            }),
+          )
+        : [];
+      const waiting = ready
+        ? ended.length - open.length + (more.length - moreNow.length)
+        : 0;
       if (waiting)
         notes.push(
           ofTime(
             `${String(waiting)} time ${waiting === 1 ? 'entry is' : 'entries are'} not approved: ${
               approvedAt === undefined
                 ? `the history of ${recordName} does not show when it was approved. Approve it again, then press again.`
-                : `${waiting === 1 ? 'it' : 'they'} did not end before ${recordName} was approved.`
+                : late || more.length > moreNow.length
+                  ? `it ended, or was corrected, after ${recordName} was approved. Approve it again, then press again.`
+                  : `${waiting === 1 ? 'it' : 'they'} did not end before ${recordName} was approved.`
             }`,
             'Some time of this record is not approved and was not billed.',
           ),
@@ -701,7 +814,7 @@ export async function executeBillTime(
             ? code.code
             : blank(head.cells[`fence:${code.fieldId}`]);
       if (
-        open.length &&
+        (open.length || moreNow.length) &&
         (taxCode === null ||
           (taxCode !== undefined && !TAX_CODE_PATTERN.test(taxCode)))
       )
@@ -745,6 +858,7 @@ export async function executeBillTime(
         readonly text: string;
         readonly earned: string;
         readonly entries: Readonly<Record<string, BilledEntry>>;
+        readonly terms: BilledTimeTerms;
       }[] = [];
       for (const { rate: price, of } of groups.values())
         for (let at = 0; at < of.length; at += TIME_ENTRIES_PER_LINE) {
@@ -805,8 +919,63 @@ export async function executeBillTime(
             text,
             earned: days.at(-1)!,
             entries: billed,
+            terms: {
+              rate: price,
+              rounding: time.rounding,
+              cents: cents.toString(),
+            },
           });
         }
+      // CLOCK-FIX-1: what a correction added to an issued line, at its rate.
+      for (const { row, cents } of moreNow) {
+        const terms = row.sources[0]!;
+        const now = nowOf(terms.entries ?? {}, current).flatMap((one) =>
+          one.now ? [{ ...one, now: one.now }] : [],
+        );
+        const days = now.map((one) => one.now.workDay).sort();
+        const text =
+          `Corrected time of ${dayWords(days[0]!)}: ${durationWords(now.reduce((sum, one) => sum + billedSeconds(one.seconds, terms.rounding!), 0))} at ${currency} ${rateWords(terms.rate!)} an hour, less what was invoiced`.slice(
+            0,
+            describeLength,
+          );
+        wanted.push({
+          supplyKey: correctedTimeKey(
+            source.entityId,
+            blockId,
+            sourceId,
+            now.map((one) => one.entryId).sort(),
+            row.line_id,
+            supplied.filter(
+              (one) => one.issued && one.sources[0]?.corrects === row.line_id,
+            ).length,
+          ),
+          digest: createHash('sha256')
+            .update(
+              JSON.stringify([
+                declared,
+                cents.toString(),
+                text,
+                taxCode ?? null,
+                now.map((one) => [one.entryId, one.now.revision]),
+              ]),
+            )
+            .digest('hex'),
+          cents,
+          text,
+          earned: days.at(-1)!,
+          entries: Object.fromEntries(
+            now.map((one) => [
+              one.entryId,
+              {
+                revision: one.now.revision,
+                seconds: one.seconds,
+                day: one.now.workDay,
+              },
+            ]),
+          ),
+          terms: { corrects: row.line_id, cents: cents.toString() },
+        });
+      }
       if (nothing)
         notes.push(
           ofTime(
@@ -814,7 +983,7 @@ export async function executeBillTime(
             'Some time of this record comes to nothing and was not billed.',
           ),
         );
-      if (stop && (ended.length || stop.ended))
+      if (stop && (ended.length || more.length || stop.ended))
         refusals.push(
           both(
             stop.sentence(recordName),
@@ -1048,6 +1217,7 @@ export async function executeBillTime(
                 entityId: source.entityId,
                 recordId: sourceId,
                 entries: line.entries,
+                ...line.terms,
               },
             ],
             useFences: [],

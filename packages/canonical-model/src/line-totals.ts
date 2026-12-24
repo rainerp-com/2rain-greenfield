@@ -1,3 +1,4 @@
+import { givesTimeBack } from './document-generation-schema.js';
 import {
   displayArithmeticType,
   type DisplayArithmetic,
@@ -2336,14 +2337,14 @@ export function bindLineTotals(
           (generation.target.kind === 'bill' &&
             generation.target.documentEntityId === entityId) ||
           ((generation.target.kind === 'credit' ||
-            generation.target.kind === 'unusedTime') &&
+            givesTimeBack(generation.target)) &&
             generation.target.documentEntityId === entityId) ||
           (generation.target.kind === 'collect' &&
             generation.sourceEntityId === entityId) ||
           (generation.target.kind !== 'bill' &&
             generation.target.kind !== 'collect' &&
             generation.target.kind !== 'credit' &&
-            generation.target.kind !== 'unusedTime' &&
+            !givesTimeBack(generation.target) &&
             generation.target.lines?.toRelationId === total.relationId),
       ) ||
       v6.surfaces.some(

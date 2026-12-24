@@ -20,6 +20,8 @@ import {
  * and would offer and explain a clock the database refuses.
  */
 export const CLOCK_STAGE_OPERATION_READER = 209;
+/** The same rung in the surface family: the credit for corrected time. */
+export const CORRECTED_TIME_SURFACE_READER = 209;
 
 type Json = Record<string, unknown>;
 const rows = (source: unknown, key: string): Json[] => {
@@ -134,10 +136,12 @@ export function clockInRules(definition: unknown): readonly {
 /** Whether any operation carries the rule, retired ones too: a strict reader
  * parses those as well. */
 export const hasClockStages = (definition: unknown): boolean =>
-  rows(definition, 'operations').some(
-    (operation) =>
-      (operation.timeClock as Json | undefined)?.stages !== undefined,
-  );
+  rows(definition, 'operations').some((operation) => {
+    const clock = operation.timeClock as Json | undefined;
+    // Corrected time is told by the same reader: an older one would parse
+    // neither the operation nor a page that names it.
+    return clock?.stages !== undefined || clock?.operation === 'correct';
+  });
 
 const either = (names: readonly string[]) =>
   names.length > 1

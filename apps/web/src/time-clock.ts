@@ -7,6 +7,8 @@
  * promise a correction by a lead (corrections are slice 2; A5).
  */
 
+import type { CorrectedEntryView } from './time-correction.js';
+
 export interface TimeClockOpenEntryView {
   readonly entryId: string;
   readonly revision: number;
@@ -47,6 +49,15 @@ export interface TimeClockPageGateway {
     view: never,
     input: { readonly entityId: string; readonly recordId: string },
   ): Promise<readonly PayRateRowView[] | null>;
+  /** CLOCK-FIX-1: what was put right on one record; null when not to be seen. */
+  corrections?(
+    view: never,
+    input: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly companyId: string | null;
+    },
+  ): Promise<readonly CorrectedEntryView[] | null>;
   ownClockOut(
     view: never,
     input: { readonly entryId: string; readonly entryRevision: number },
@@ -65,6 +76,7 @@ export function entityWords(entityId: string): string {
 
 export interface TimeEntryRowView {
   readonly entryId: string;
+  readonly revision?: number;
   readonly state: 'open' | 'closed';
   readonly personName: string;
   readonly workDay: string;
@@ -182,6 +194,29 @@ export function timeClockSentence(
       return 'That entry is someone else’s. Only they can clock out of it.';
     case 'timeClock.recordArchived':
       return `This ${type} is archived. Time cannot be added.`;
+    // CLOCK-FIX-1: recorded time put right.
+    case 'worker.notLinkedAt':
+      return 'That person had no sign-in linked to them at that time, so no time can be added for then. The link is made on the Staff page.';
+    case 'timeClock.reasonRequired':
+      return 'Say why, in at most 200 characters.';
+    case 'timeClock.statedTimeInvalid':
+      return 'Fill in a day and a time that exist, From and To.';
+    case 'timeClock.statedTimeTwice':
+      return 'That hour comes twice that night, because the clocks change. Choose a time before or after it.';
+    case 'timeClock.statedTimeBackwards':
+      return 'To has to be later than From.';
+    case 'timeClock.statedTimeAhead':
+      return 'That time is still to come. Only time that has passed can be recorded.';
+    case 'timeClock.overlapsOtherEntry':
+      return 'That would overlap other time of the same person, clocked here or on another record. Look at their time of that day first.';
+    case 'timeClock.booksClosed':
+      return 'The books of that month are closed, so its time and its cost stay as they are.';
+    case 'timeClock.nothingChanged':
+      return 'Nothing would change: the entry has these times already.';
+    case 'timeClock.entryRemoved':
+      return 'That entry was removed already.';
+    case 'timeClock.stillRunning':
+      return 'That clock is still running. Correct its times, or let its person clock out.';
     case 'timeClock.stageNotAllowed':
       return (
         context.stageStop ??

@@ -1,3 +1,16 @@
+import { compiledStateField } from '../../../packages/canonical-model/src/cancel-effects.js';
+import { entityWords, timeClockSentence } from './time-clock.js';
+import { presentedField } from './field-value-format.js';
+import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
+import {
+  readTimeCorrection,
+  renderCorrectionForm,
+  renderCorrectionReview,
+} from './time-correction.js';
+import {
+  correctTimeOperation,
+  loadTimeEntries,
+} from './surface-composition.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
@@ -15709,6 +15722,183 @@ async function raisedWords(
       };
     }),
   );
+}
+
+/**
+ * CLOCK-FIX-1: a person named for it corrects or removes one time entry:
+ * `?correctTime=<entry>&type&record&company`. The entry is read again as this
+ * person's own Time list shows it; nothing is written before the confirmation,
+ * and the writer decides again under its locks.
+ */
+export async function timeCorrectionPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'queryGateway' | 'operationGateway' | 'operationMediation' | 'timeClock'
+  >,
+  url: URL,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const page = (html: string, statusCode = 200): SurfaceRuntimeResponse => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<h1>Correct time</h1>${html}`,
+      null,
+      false,
+      null,
+      'Correct time',
+    ),
+  });
+  const asked = (name: string) => url.searchParams.get(name) ?? '';
+  const entityId = asked('type');
+  const recordId = asked('record');
+  const company = asked('company') || null;
+  const operation = correctTimeOperation(view, entityId);
+  const gone = () =>
+    page(
+      '<div class="panel" role="alert"><p>This time is not here for you to correct.</p></div>',
+      404,
+    );
+  if (
+    !operation ||
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      [operation.operationId],
+      company,
+    )) !== 'eligible'
+  )
+    return gone();
+  const time = await loadTimeEntries(
+    view,
+    { entityId, recordId },
+    company,
+    gateways,
+  );
+  const row = time?.rows?.find((one) => one.entryId === asked('correctTime'));
+  const back = recordPageHref(
+    view,
+    selection.surfaces,
+    { entityId, recordId },
+    company,
+  );
+  if (!row || !back) return gone();
+  const action = `${url.pathname}${url.search}`;
+  if (!submission)
+    return page(renderCorrectionForm(action, back, row, null, null));
+  const { form, problem } = readTimeCorrection(row, submission);
+  // Read again just now: somebody else may have corrected it meanwhile.
+  const moved =
+    submission.revision !== String(row.revision)
+      ? timeClockSentence('timeClock.entryChanged', { name: null })
+      : null;
+  if (moved) return page(renderCorrectionForm(action, back, row, null, moved));
+  if (problem || submission.stage === 'edit')
+    return page(renderCorrectionForm(action, back, row, form, problem));
+  if (submission.stage !== 'confirm') {
+    const catalog = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    const field = compiledStateField(
+      view.projections.operation.payload,
+      entityId,
+    );
+    const stage = field ? time?.values?.[field] : undefined;
+    const presented = field ? presentedField(view, field) : undefined;
+    const label =
+      presented?.kind === 'enumFieldType'
+        ? presented.options.find((option) => option.optionId === stage)?.label
+        : undefined;
+    const ended = endedAs(catalog, entityId, time?.values ?? {});
+    const generations =
+      (
+        view.projections.surface.payload as {
+          readonly documentGenerations?: readonly {
+            readonly sourceEntityId: string;
+            readonly target: {
+              readonly lines?: {
+                readonly kind?: string;
+                readonly approvedStateIds?: readonly string[];
+              };
+            };
+          }[];
+        }
+      ).documentGenerations ?? [];
+    return page(
+      renderCorrectionReview(
+        action,
+        row,
+        form,
+        {
+          typeLabel: entityWords(entityId),
+          stage: label ? `${label}${ended ? `, so it is ${ended}` : ''}` : null,
+          approved: generations.some(
+            ({ sourceEntityId, target }) =>
+              sourceEntityId === entityId &&
+              target.lines?.kind === 'time' &&
+              !!target.lines.approvedStateIds?.length,
+          ),
+        },
+        randomUUID(),
+      ),
+    );
+  }
+  try {
+    const done = await gateways.operationGateway.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId: operation.operationId,
+        input: {
+          recordId,
+          arguments: {
+            act: form.act,
+            entryId: row.entryId,
+            entryRevision: row.revision,
+            reason: form.reason,
+            ...(form.act === 'correct' && {
+              startedAt: form.startedAt,
+              endedAt: form.endedAt,
+            }),
+          },
+        },
+        idempotencyKey: submission.key ?? '',
+        confirmationGrant: null,
+      },
+      gateways.operationMediation.issueInvocation(
+        view,
+        'UI',
+        company ?? undefined,
+      ),
+    );
+    if (done.outcome === 'succeeded')
+      return { statusCode: 303, location: back, html: '' };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      /^(?:timeClock|worker)\.[A-Za-z]+$/u.test(error.message)
+    )
+      return page(
+        renderCorrectionForm(
+          action,
+          back,
+          row,
+          form,
+          timeClockSentence(error.message, {
+            name: null,
+            typeLabel: entityWords(entityId),
+          }),
+        ),
+        422,
+      );
+    throw error;
+  }
+  return gone();
 }
 
 export function renderMyTime(

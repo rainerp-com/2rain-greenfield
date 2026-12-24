@@ -18,6 +18,7 @@ import {
 } from './resource-rows-revision.js';
 import { openedRecordLines } from './opened-record.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
+import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
 import {
@@ -162,6 +163,11 @@ import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
+import {
+  CORRECTED_TIME_SENTENCE,
+  correctingOperations,
+  timeCorrectionSentences,
+} from './time-correction-words.js';
 import { clockStageChangeSentences } from './clock-stage-words.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
@@ -791,6 +797,8 @@ export function renderReleaseDiff(input: {
   // time rules (setTimeClockRules), each on its own line.
   for (const sentence of timeClockChangeSentences(from, to))
     lines.push(sentence);
+  // CLOCK-FIX-1: who may put recorded time right, and what follows.
+  lines.push(...timeCorrectionSentences(from, to));
   // CLOCK-FIX-1: at which stages a clock may start.
   for (const sentence of clockStageChangeSentences(from, to))
     lines.push(sentence);
@@ -2069,7 +2077,13 @@ export function renderReleaseDiff(input: {
   }
   // SIGNED-MOVE-1 (review B1): where records stop or start being editable.
   lines.push(...editLimitChanges(from as never, to as never));
+  // Correct time says for itself that the owner's seat does not give it.
+  const correcting = new Set(
+    [from, to].flatMap(correctingOperations).map((one) => one.operationId),
+  );
   for (const entry of to.operationRoleNarrowings ?? []) {
+    if (correcting.has(entry.operationId) && entry.roleKey === 'staff-owner')
+      continue;
     if (
       from.operationRoleNarrowings?.some(
         (before) =>
@@ -4539,9 +4553,9 @@ function documentGenerationSentence(
       'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
     );
   // CREDIT-AHEAD-1: the same, for time billed ahead.
-  if (target.kind === 'unusedTime')
+  if (givesTimeBack(target))
     return (
-      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate} makes a draft ${entity(target.documentEntityId)}. ${UNUSED_TIME_SENTENCE} ` +
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate} makes a draft ${entity(target.documentEntityId)}. ${target.kind === 'correctedTime' ? CORRECTED_TIME_SENTENCE : UNUSED_TIME_SENTENCE} ` +
       'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
     );
   // BILLABLE-SOURCES-1: the collect button, one sentence per record type.
@@ -5083,10 +5097,13 @@ function byNameLines(from: DiffDefinition, to: DiffDefinition): string[] {
   const marked: string[] = [];
   const added: string[] = [];
   const opened: string[] = [];
+  const correcting = new Set(
+    correctingOperations(to).map((one) => one.permissionId),
+  );
   for (const [id, now] of after) {
     const was = before.get(id);
     if (!was) {
-      if (now.byName) added.push(id);
+      if (now.byName && !correcting.has(id)) added.push(id);
     } else if (now.byName && !was.byName) marked.push(id);
     else if (!now.byName && was.byName) opened.push(id);
   }

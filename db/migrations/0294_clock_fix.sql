@@ -1,10 +1,38 @@
--- CLOCK-FIX-1 (docs/execution/packets/CLOCK-FIX-1.md): at which stages a clock may start.
+-- CLOCK-FIX-1 (docs/execution/packets/CLOCK-FIX-1.md): recorded time put right by a person named for
+-- it; at which stages a clock may start; a day clock beside the job clock.
 --
--- Customize (declareClockStages) writes the stages into the binding of Clock in alone, for the
--- record people clock on and, for a line, for the record whose line it is. A binding without them
--- is answered as before. Clock out never comes here: it is possible wherever the record is.
+-- 1. Corrections. A correction, an added entry and a removal are each a new revision with a reason;
+--    no earlier revision is changed or erased. A removed entry keeps its start and no length, so a
+--    sum that forgets to look at its state still adds nothing for it. Only the holder of the block's
+--    own "Correct ... time" may write one: it is given by name, and the owner's seat is not a name.
+-- 2. Stages. Customize writes them into the binding of Clock in alone. A binding without them is
+--    answered as before. Clock out never comes here.
+-- 3. The day. An entry of a block marked `day` is a day: a person has one open day and one open job
+--    at most, and only entries of the same sort meet each other.
 --
--- No table, permission or grant is added.
+-- No table is added. Two functions the application's own login may call are: the corrections of one
+-- record, to whoever may see its time, and whether the time a draft bill billed still stands.
+
+ALTER TABLE platform.time_entry_revisions
+  DROP CONSTRAINT time_entry_revisions_state_check, DROP CONSTRAINT time_entry_revisions_cause_check,
+  DROP CONSTRAINT time_entry_revisions_start_source_check, DROP CONSTRAINT time_entry_revisions_end_source_check,
+  ADD COLUMN is_day boolean NOT NULL DEFAULT false,
+  ADD COLUMN reason text;
+ALTER TABLE platform.time_entry_revisions
+  ADD CONSTRAINT time_entry_revisions_state_check CHECK (state IN ('open','closed','void')),
+  ADD CONSTRAINT time_entry_revisions_cause_check CHECK (cause IN ('clockIn','clockOut','correct','add','void')),
+  ADD CONSTRAINT time_entry_revisions_start_source_check CHECK (start_source IN ('clock','stated')),
+  ADD CONSTRAINT time_entry_revisions_end_source_check CHECK (end_source IS NULL OR end_source IN ('clock','stated')),
+  -- Who puts time right says why; a clock says nothing.
+  ADD CONSTRAINT time_entry_revisions_reason_check CHECK (
+    (cause IN ('correct','add','void')) = (reason IS NOT NULL) AND (reason IS NULL OR char_length(reason) BETWEEN 1 AND 200)),
+  ADD CONSTRAINT time_entry_revisions_void_check CHECK (
+    (state='void') = (cause='void') AND (state<>'void' OR seconds=0)),
+  -- A person's word is marked as one wherever it is an instant.
+  ADD CONSTRAINT time_entry_revisions_stated_check CHECK (
+    cause IN ('correct','add','void') OR (start_source='clock' AND coalesce(end_source,'clock')='clock'));
+ALTER TABLE platform.time_entry_heads ADD COLUMN is_day boolean NOT NULL DEFAULT false;
+
 CREATE FUNCTION north_star_internal.time_stage_allows(
   t uuid,e uuid,storage jsonb,binding jsonb,link jsonb,record_key uuid,owner uuid
 ) RETURNS boolean LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
@@ -27,7 +55,237 @@ DECLARE rule jsonb; spec jsonb; col text; at_record uuid; stage text; BEGIN
   RETURN true; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.time_stage_allows(uuid,uuid,jsonb,jsonb,jsonb,uuid,uuid) FROM PUBLIC;
 
--- 0271's body whole, with the one block marked CLOCK-FIX-1. CREATE OR REPLACE keeps the grants:
+-- A wall-clock minute a person typed, as an instant of the company's zone. `was`: the instant recorded
+-- until now; the same minute keeps it to the second. An hour that does not exist that night is
+-- refused, and one that comes twice: nobody can tell which was meant.
+CREATE FUNCTION north_star_internal.time_stated(typed text,zone text,was timestamptz) RETURNS timestamptz
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE wall timestamp; found timestamptz; BEGIN
+  IF coalesce(typed,'') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$' OR NOT pg_input_is_valid(typed,'timestamp')
+    THEN RAISE EXCEPTION 'timeClock.statedTimeInvalid'; END IF;
+  wall := date_trunc('minute',typed::timestamp);
+  IF was IS NOT NULL AND date_trunc('minute',was AT TIME ZONE zone)=wall THEN RETURN was; END IF;
+  found := wall AT TIME ZONE zone;
+  IF found AT TIME ZONE zone<>wall THEN RAISE EXCEPTION 'timeClock.statedTimeInvalid'; END IF;
+  IF EXISTS (SELECT FROM unnest(ARRAY[interval '30 minutes',interval '1 hour',interval '2 hours']) step
+      WHERE (found+step) AT TIME ZONE zone=wall OR (found-step) AT TIME ZONE zone=wall)
+    THEN RAISE EXCEPTION 'timeClock.statedTimeTwice'; END IF;
+  RETURN found; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.time_stated(text,text,timestamptz) FROM PUBLIC;
+
+-- The one writer of corrections, called by time_apply after it pinned the release and the operation.
+-- Its order is time_apply's: the closed input, the request key, the record, the policy epoch and the
+-- rights in the record's company, the receipt, the person, then the decision.
+CREATE FUNCTION north_star_internal.time_correct(
+  t uuid,e uuid,r uuid,principal uuid,op jsonb,action text,key uuid,input jsonb,actor jsonb
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  binding jsonb := op->'timeClock'; act text := input->>'act'; allowed text[]; storage jsonb; spec jsonb;
+  record_key uuid; company uuid; archived timestamptz; present boolean; prior platform.time_receipts;
+  head platform.time_entry_heads; was platform.time_entry_revisions; fact platform.time_entry_revisions;
+  subject uuid; worker_entity text; worker_record uuid; cal record; zone text; at_now timestamptz; begins timestamptz; ends timestamptz;
+  day date; closed_day date; person_name text; receipt uuid := gen_random_uuid(); other platform.time_entry_heads; result jsonb; BEGIN
+  -- A person's own yes on the page: an assistant may point out an entry, never write one.
+  IF actor->>'channel'='AGENT' THEN RAISE EXCEPTION 'timeClock.humanOnly'; END IF;
+  allowed := CASE act WHEN 'correct' THEN ARRAY['recordId','act','reason','entryId','entryRevision','startedAt','endedAt']
+    WHEN 'add' THEN ARRAY['recordId','act','reason','workerRecordId','startedAt','endedAt']
+    WHEN 'remove' THEN ARRAY['recordId','act','reason','entryId','entryRevision'] END;
+  IF allowed IS NULL OR EXISTS (SELECT FROM jsonb_object_keys(input) k WHERE NOT k = ANY(allowed))
+    OR jsonb_typeof(input->'recordId') IS DISTINCT FROM 'string'
+    OR (act<>'add' AND (jsonb_typeof(input->'entryId') IS DISTINCT FROM 'string'
+      OR coalesce(input->>'entryRevision','') !~ '^[1-9][0-9]{0,8}$'))
+    OR (act='add' AND jsonb_typeof(input->'workerRecordId') IS DISTINCT FROM 'string')
+    THEN RAISE EXCEPTION 'timeClock.inputRefused'; END IF;
+  IF jsonb_typeof(input->'reason') IS DISTINCT FROM 'string' OR char_length(btrim(input->>'reason')) NOT BETWEEN 1 AND 200
+    THEN RAISE EXCEPTION 'timeClock.reasonRequired'; END IF;
+  record_key := (input->>'recordId')::uuid;
+  PERFORM pg_advisory_xact_lock(hashtextextended('time:'||t::text||e::text||key::text,0));
+  storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
+  SELECT value INTO spec FROM jsonb_array_elements(storage->'entities')
+    WHERE value->>'entityId'=binding->>'entityId' AND value->>'lifecycle'='active';
+  IF spec IS NULL OR NOT spec ? 'legalEntity' OR spec->>'physicalTableName' !~ '^[a-z_][a-z0-9_]{0,62}$'
+    THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF;
+  EXECUTE format('SELECT legal_entity_id,archived_at,true FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR SHARE',
+    spec->>'physicalTableName') INTO company,archived,present USING t,e,record_key;
+  IF present IS DISTINCT FROM true OR company IS NULL THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF;
+  IF actor->>'policyVersion' IS DISTINCT FROM 'northstar.current-policy/'||platform.lock_current_policy_epoch(t,e)::text
+    THEN RAISE EXCEPTION 'timeClock.stalePolicy'; END IF;
+  IF NOT north_star_internal.time_holds(t,e,principal,company,op->>'permissionId',binding->>'entityId',coalesce(op->'excludedRoleKeys','[]'))
+    OR NOT north_star_internal.time_holds(t,e,principal,company,binding->>'timeReadPermission',binding->>'entityId')
+    OR NOT north_star_internal.time_holds(t,e,principal,company,binding->>'recordReadPermission',binding->>'entityId')
+    THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF;
+  SELECT * INTO prior FROM platform.time_receipts WHERE (tenant_id,environment_id,request_key)=(t,e,key);
+  IF FOUND THEN
+    IF (prior.actor_id,prior.operation_id,prior.input,prior.release_id) IS DISTINCT FROM (principal,action,input,r)
+      THEN RAISE EXCEPTION 'timeClock.requestKeyConflict'; END IF;
+    RETURN prior.result; END IF;
+  IF act='add' AND archived IS NOT NULL THEN RAISE EXCEPTION 'timeClock.recordArchived'; END IF;
+  at_now := date_trunc('second',north_star_internal.time_now());
+  SELECT * INTO cal FROM north_star_internal.business_calendar_at(t,e,company,at_now);
+  IF NOT FOUND THEN RAISE EXCEPTION 'timeClock.calendarUndeclared'; END IF;
+  zone := cal.time_zone;
+  IF act='add' THEN
+    begins := north_star_internal.time_stated(input->>'startedAt',zone,NULL);
+    -- The person is whose sign-in was linked to that worker when the time began.
+    SELECT l.principal_id,l.entity_id,l.record_id INTO subject,worker_entity,worker_record FROM platform.staff_record_links l
+      WHERE (l.tenant_id,l.environment_id,l.record_id)=(t,e,(input->>'workerRecordId')::uuid)
+        AND l.linked_at<=begins AND (l.unlinked_at IS NULL OR l.unlinked_at>begins) ORDER BY l.link_id DESC LIMIT 1 FOR SHARE;
+    IF NOT FOUND OR north_star_internal.staff_record_target(t,e,worker_record,false) IS DISTINCT FROM worker_entity
+      THEN RAISE EXCEPTION 'worker.notLinkedAt'; END IF;
+  ELSE
+    -- Discovery only; read again under the person's lock.
+    SELECT principal_id INTO subject FROM platform.time_entry_heads WHERE (tenant_id,environment_id,entry_id)=(t,e,(input->>'entryId')::uuid)
+      AND (block_id,entity_id,record_id)=(binding->>'blockId',binding->>'entityId',record_key) AND company_id=company;
+    IF NOT FOUND THEN RAISE EXCEPTION 'timeClock.notThisRecord'; END IF; END IF;
+  INSERT INTO platform.time_clock_people VALUES (t,e,subject) ON CONFLICT DO NOTHING;
+  PERFORM 1 FROM platform.time_clock_people WHERE (tenant_id,environment_id,principal_id)=(t,e,subject) FOR UPDATE;
+  IF act<>'add' THEN
+    SELECT * INTO STRICT head FROM platform.time_entry_heads WHERE (tenant_id,environment_id,entry_id)=(t,e,(input->>'entryId')::uuid);
+    IF head.state='void' THEN RAISE EXCEPTION 'timeClock.entryRemoved'; END IF;
+    IF head.revision<>(input->>'entryRevision')::integer THEN RAISE EXCEPTION 'timeClock.entryChanged'; END IF;
+    SELECT * INTO STRICT was FROM platform.time_entry_revisions WHERE (tenant_id,environment_id,entry_id,revision)=(t,e,head.entry_id,head.revision);
+    worker_entity := was.worker_entity_id; worker_record := was.worker_record_id; END IF;
+  IF act='remove' THEN
+    IF head.state='open' THEN RAISE EXCEPTION 'timeClock.stillRunning'; END IF;
+    begins := was.started_at; ends := was.started_at; day := was.work_day;
+  ELSE
+    begins := coalesce(begins,north_star_internal.time_stated(input->>'startedAt',zone,was.started_at));
+    ends := north_star_internal.time_stated(input->>'endedAt',zone,was.ended_at);
+    IF ends<=begins THEN RAISE EXCEPTION 'timeClock.statedTimeBackwards'; END IF;
+    IF ends>north_star_internal.time_now() THEN RAISE EXCEPTION 'timeClock.statedTimeAhead'; END IF;
+    IF act='correct' AND (begins,ends) IS NOT DISTINCT FROM (was.started_at,was.ended_at) THEN RAISE EXCEPTION 'timeClock.nothingChanged'; END IF;
+    -- Another entry of the same person, a running clock too; a day meets only a day.
+    IF EXISTS (SELECT FROM platform.time_entry_heads o WHERE (o.tenant_id,o.environment_id,o.principal_id)=(t,e,subject)
+        AND o.state<>'void' AND o.is_day=coalesce((binding->>'day')::boolean,false) AND o.entry_id IS DISTINCT FROM head.entry_id
+        AND o.started_at<ends AND coalesce(o.ended_at,'infinity')>begins)
+      THEN RAISE EXCEPTION 'timeClock.overlapsOtherEntry'; END IF;
+    IF begins IS DISTINCT FROM was.started_at THEN
+      SELECT * INTO cal FROM north_star_internal.business_calendar_at(t,e,company,begins);
+      IF NOT FOUND THEN RAISE EXCEPTION 'timeClock.calendarUndeclared'; END IF;
+      day := north_star_internal.business_day_of(cal.time_zone,cal.business_day_boundary,begins);
+      -- The worker the person was at the new start, when that was another one.
+      IF act='correct' THEN
+        SELECT l.entity_id,l.record_id INTO worker_entity,worker_record FROM platform.staff_record_links l
+          WHERE (l.tenant_id,l.environment_id,l.principal_id)=(t,e,subject) AND l.linked_at<=begins
+            AND (l.unlinked_at IS NULL OR l.unlinked_at>begins) ORDER BY l.link_id DESC LIMIT 1 FOR SHARE;
+        IF NOT FOUND THEN worker_entity := was.worker_entity_id; worker_record := was.worker_record_id; END IF; END IF;
+    ELSE day := was.work_day; cal.calendar_id := was.calendar_id; cal.version := was.calendar_version; END IF; END IF;
+  -- The cost of a closed month stays: neither the day it leaves nor the day it comes to.
+  SELECT closed_through INTO closed_day FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,company) FOR SHARE;
+  IF day<=closed_day OR was.work_day<=closed_day THEN RAISE EXCEPTION 'timeClock.booksClosed'; END IF;
+  INSERT INTO platform.time_entry_revisions (tenant_id,environment_id,entry_id,revision,block_id,company_id,entity_id,record_id,principal_id,
+      worker_entity_id,worker_record_id,started_at,ended_at,seconds,work_day,calendar_id,calendar_version,state,cause,start_source,end_source,
+      actor_principal_id,recorded_at,note,release_id,request_key,invocation_id,is_day,reason)
+    VALUES (t,e,coalesce(head.entry_id,gen_random_uuid()),coalesce(head.revision,0)+1,binding->>'blockId',company,binding->>'entityId',record_key,subject,
+      worker_entity,worker_record,begins,ends,extract(epoch FROM ends-begins)::bigint,day,
+      CASE act WHEN 'remove' THEN was.calendar_id ELSE cal.calendar_id END,CASE act WHEN 'remove' THEN was.calendar_version ELSE cal.version END,
+      CASE act WHEN 'remove' THEN 'void' ELSE 'closed' END,CASE act WHEN 'remove' THEN 'void' ELSE act END,
+      CASE WHEN begins=was.started_at THEN was.start_source ELSE 'stated' END,CASE WHEN ends=was.ended_at THEN was.end_source ELSE 'stated' END,
+      principal,at_now,was.note,r,key,receipt,coalesce((binding->>'day')::boolean,false),btrim(input->>'reason'))
+    RETURNING * INTO STRICT fact;
+  IF act='add' THEN
+    INSERT INTO platform.time_entry_heads VALUES (t,e,fact.entry_id,1,'closed',subject,fact.block_id,fact.entity_id,record_key,company,begins,ends,fact.is_day);
+  ELSE
+    UPDATE platform.time_entry_heads SET revision=fact.revision,state=fact.state,started_at=begins,ended_at=ends
+      WHERE (tenant_id,environment_id,entry_id)=(t,e,fact.entry_id); END IF;
+  -- HAPPENED-1: a running clock that this ends has been clocked out, once.
+  IF head.state='open' THEN PERFORM north_star_internal.time_emit_clock_fact(fact,storage); END IF;
+  SELECT display_name INTO person_name FROM platform.staff_accounts WHERE (tenant_id,environment_id,principal_id)=(t,e,subject);
+  result := jsonb_build_object('entryId',fact.entry_id,'revision',fact.revision,'state',fact.state,'startedAt',fact.started_at,
+    'endedAt',fact.ended_at,'seconds',fact.seconds,'workDay',fact.work_day,'personName',person_name);
+  RETURN north_star_internal.time_evidence(t,e,r,actor,action,key,input,receipt,fact.entry_id,fact.revision,at_now,
+    jsonb_build_object('operation',act,'entryId',fact.entry_id,'revision',fact.revision,'state',fact.state),result); END $$;
+REVOKE ALL ON FUNCTION north_star_internal.time_correct(uuid,uuid,uuid,uuid,jsonb,text,uuid,jsonb,jsonb) FROM PUBLIC;
+
+-- What was put right on one record, every revision of each such entry, to whoever may see its time:
+-- the gate of time_entries_for_record and its record and company, nothing else.
+CREATE FUNCTION platform.time_corrections_for_record(r uuid,permission text,entity text,record uuid,company uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; BEGIN
+  IF p IS NULL OR r IS NULL OR NOT north_star_internal.time_holds(t,e,p,company,permission,entity) THEN RAISE EXCEPTION 'timeClock.readRefused'; END IF;
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('entryId',h.entry_id,'removed',h.state='void','personName',a.display_name,
+      'revisions',(SELECT jsonb_agg(jsonb_build_object('revision',v.revision,'cause',v.cause,'startedAt',v.started_at,'endedAt',v.ended_at,
+            'seconds',v.seconds,'reason',v.reason,'by',w.display_name,'at',v.recorded_at,'zone',c.time_zone) ORDER BY v.revision)
+          FROM platform.time_entry_revisions v
+          JOIN platform.staff_accounts w ON (w.tenant_id,w.environment_id,w.principal_id)=(v.tenant_id,v.environment_id,v.actor_principal_id)
+          LEFT JOIN platform.business_calendar_versions c ON (c.calendar_id,c.version)=(v.calendar_id,v.calendar_version)
+         WHERE (v.tenant_id,v.environment_id,v.entry_id)=(t,e,h.entry_id))) ORDER BY h.started_at,h.entry_id)
+    FROM platform.time_entry_heads h
+    JOIN platform.staff_accounts a ON (a.tenant_id,a.environment_id,a.principal_id)=(h.tenant_id,h.environment_id,h.principal_id)
+    WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(t,e,entity,record) AND h.company_id IS NOT DISTINCT FROM company
+      AND EXISTS (SELECT FROM platform.time_entry_revisions x WHERE (x.tenant_id,x.environment_id,x.entry_id)=(t,e,h.entry_id)
+        AND x.cause IN ('correct','add','void'))),'[]'::jsonb); END $$;
+REVOKE ALL ON FUNCTION platform.time_corrections_for_record(uuid,text,text,uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.time_corrections_for_record(uuid,text,text,uuid,uuid) TO north_star_runtime;
+
+-- Which of these billed entries are no longer what was billed: {entry: revision} in, entry IDs out.
+-- The rows stay locked to the end of the transaction, so an Issue that asked comes before a
+-- correction or after it. It tells no time and no person.
+CREATE FUNCTION platform.time_entries_moved(billed jsonb) RETURNS text[]
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF t IS NULL OR e IS NULL OR jsonb_typeof(billed) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF;
+  PERFORM 1 FROM platform.time_entry_heads h WHERE (h.tenant_id,h.environment_id)=(t,e)
+    AND h.entry_id IN (SELECT k::uuid FROM jsonb_object_keys(billed) k) ORDER BY h.entry_id FOR SHARE;
+  RETURN coalesce((SELECT array_agg(b.key ORDER BY b.key) FROM jsonb_each_text(billed) b
+    WHERE NOT EXISTS (SELECT FROM platform.time_entry_heads h WHERE (h.tenant_id,h.environment_id,h.entry_id)=(t,e,b.key::uuid)
+      AND h.revision::text=b.value)),'{}'); END $$;
+REVOKE ALL ON FUNCTION platform.time_entries_moved(jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.time_entries_moved(jsonb) TO north_star_runtime;
+
+-- 0228's body whole: a removed entry is in no list; a corrected or added one says so, and since when.
+CREATE OR REPLACE FUNCTION platform.time_entries_for_record(r uuid,permission text,entity text,record uuid,company uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; rules jsonb; at_now timestamptz; limit_s bigint; BEGIN
+  IF p IS NULL OR NOT north_star_internal.time_holds(t,e,p,company,permission,entity) THEN RAISE EXCEPTION 'timeClock.readRefused'; END IF;
+  rules := north_star_internal.booking_projection(t,e,r,'storageTargetPayload')->'timeClockRules';
+  IF rules IS NULL THEN RAISE EXCEPTION 'timeClock.rulesUndeclared'; END IF;
+  limit_s := (rules->>'flagOpenAfterHours')::bigint*3600; at_now := north_star_internal.time_now();
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('entryId',v.entry_id,'revision',v.revision,'state',v.state,
+      'principalId',v.principal_id,'personName',a.display_name,'workerEntityId',v.worker_entity_id,'workerRecordId',v.worker_record_id,
+      'workDay',v.work_day,'zone',c.time_zone,'startedAt',v.started_at,'endedAt',v.ended_at,'seconds',v.seconds,
+      'startSource',v.start_source,'endSource',v.end_source,'note',v.note,
+      'marks',CASE WHEN v.state='open' AND extract(epoch FROM at_now-v.started_at)>limit_s THEN jsonb_build_array('Open too long')
+        WHEN v.state='closed' AND v.end_source='clock' AND v.seconds>limit_s THEN
+          jsonb_build_array(format('Closed after %s h %s min',v.seconds/3600,(v.seconds%3600)/60))
+        ELSE '[]'::jsonb END || CASE v.cause WHEN 'correct' THEN '["Corrected"]'::jsonb WHEN 'add' THEN '["Added"]'::jsonb ELSE '[]'::jsonb END)
+        || CASE WHEN v.cause IN ('correct','add') THEN jsonb_build_object('statedAt',v.recorded_at) ELSE '{}'::jsonb END
+      ORDER BY v.started_at,v.entry_id)
+    FROM platform.time_entry_heads h
+    JOIN platform.time_entry_revisions v USING (tenant_id,environment_id,entry_id,revision)
+    JOIN platform.staff_accounts a ON (a.tenant_id,a.environment_id,a.principal_id)=(v.tenant_id,v.environment_id,v.principal_id)
+    LEFT JOIN platform.business_calendar_versions c ON (c.calendar_id,c.version)=(v.calendar_id,v.calendar_version)
+    WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(t,e,entity,record)
+      AND h.company_id IS NOT DISTINCT FROM company AND h.state<>'void'),'[]'::jsonb); END $$;
+
+-- 0228's body whole: a removed entry is none of the latest; an open one says whether it is a day.
+CREATE OR REPLACE FUNCTION platform.time_my_open_entries(r uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; rules jsonb; at_now timestamptz; BEGIN
+  IF p IS NULL THEN RETURN NULL; END IF;
+  rules := north_star_internal.booking_projection(t,e,r,'storageTargetPayload')->'timeClockRules';
+  at_now := north_star_internal.time_now();
+  RETURN jsonb_build_object(
+    'name',(SELECT display_name FROM platform.staff_accounts WHERE (tenant_id,environment_id,principal_id)=(t,e,p)),
+    'flagOpenAfterHours',(rules->>'flagOpenAfterHours')::integer,
+    'entries',coalesce((SELECT jsonb_agg(jsonb_build_object('entryId',h.entry_id,'revision',h.revision,'entityId',h.entity_id,
+        'recordId',h.record_id,'blockId',h.block_id,'companyId',h.company_id,'day',h.is_day,'startedAt',h.started_at,'zone',c.time_zone,
+        'stale',rules IS NOT NULL AND at_now-h.started_at > make_interval(hours=>(rules->>'flagOpenAfterHours')::integer))
+        ORDER BY h.started_at,h.entry_id)
+      FROM platform.time_entry_heads h
+      JOIN platform.time_entry_revisions v ON (v.tenant_id,v.environment_id,v.entry_id,v.revision)=(h.tenant_id,h.environment_id,h.entry_id,h.revision)
+      LEFT JOIN platform.business_calendar_versions c ON (c.calendar_id,c.version)=(v.calendar_id,v.calendar_version)
+      WHERE (h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')),'[]'::jsonb),
+    'recent',coalesce((SELECT jsonb_agg(jsonb_build_object('entryId',m.entry_id,'entityId',m.entity_id,
+        'recordId',m.record_id,'companyId',m.company_id) ORDER BY m.started_at DESC,m.entry_id)
+      FROM (SELECT o.entry_id,o.entity_id,o.record_id,o.company_id,o.started_at FROM platform.time_entry_heads o
+        WHERE (o.tenant_id,o.environment_id,o.principal_id)=(t,e,p) AND o.state<>'void'
+        ORDER BY o.started_at DESC,o.entry_id LIMIT 41) m),'[]'::jsonb)); END $$;
+
+-- 0271's body whole, with the blocks marked CLOCK-FIX-1. CREATE OR REPLACE keeps the grants:
 -- nobody may call it directly.
 CREATE OR REPLACE FUNCTION north_star_internal.time_apply(
   r uuid,expected_fence bigint,action text,key uuid,input jsonb,actor jsonb,own boolean
@@ -41,7 +299,7 @@ DECLARE
   prior platform.time_receipts; head platform.time_entry_heads; other platform.time_entry_heads;
   worker_entity text; worker_record uuid; at_now timestamptz; latest_end timestamptz;
   cal record; day date; entry uuid; next_rev integer; person_name text; receipt uuid := gen_random_uuid();
-  fact platform.time_entry_revisions; result jsonb; link jsonb; owner uuid; BEGIN
+  fact platform.time_entry_revisions; result jsonb; link jsonb; owner uuid; day_clock boolean; BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'timeClock.requiresReadCommitted'; END IF;
   IF principal IS NULL OR (actor->'executionPrincipal'->>'principalId')::uuid IS DISTINCT FROM principal
     OR (actor->>'requestId')::uuid IS DISTINCT FROM nullif(current_setting('north_star.request_id',true),'')::uuid
@@ -68,6 +326,9 @@ DECLARE
           AND value->'timeClock'->>'bindingVersion'='time.entry/v1';
       IF op IS NULL THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF; END IF;
     binding := op->'timeClock'; command := binding->>'operation';
+    -- CLOCK-FIX-1: a person named for it puts recorded time right.
+    IF command='correct' AND NOT own AND op->>'confirmation'='none' THEN
+      RETURN north_star_internal.time_correct(t,e,r,principal,op,action,key,input,actor); END IF;
     IF command IS NULL OR command NOT IN ('clockIn','clockOut') OR op->>'confirmation' IS DISTINCT FROM 'none'
       THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF;
     storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
@@ -139,28 +400,33 @@ DECLARE
     -- One lock per person, across every record and company (C2).
     INSERT INTO platform.time_clock_people VALUES (t,e,principal) ON CONFLICT DO NOTHING;
     PERFORM 1 FROM platform.time_clock_people WHERE (tenant_id,environment_id,principal_id)=(t,e,principal) FOR UPDATE;
+    day_clock := coalesce((binding->>'day')::boolean,false);
     IF command='clockIn' THEN
       SELECT * INTO other FROM platform.time_entry_heads
         WHERE (tenant_id,environment_id,principal_id,state)=(t,e,principal,'open') AND entity_id=binding->>'entityId' AND record_id=record_key LIMIT 1;
       IF FOUND THEN RETURN jsonb_build_object('refused','timeClock.alreadyHere','entryId',other.entry_id,'startedAt',other.started_at); END IF;
       SELECT * INTO other FROM platform.time_entry_heads
-        WHERE (tenant_id,environment_id,principal_id,state)=(t,e,principal,'open') ORDER BY started_at LIMIT 1;
+        -- CLOCK-FIX-1: a day and a job run side by side; two days or two jobs never.
+        WHERE (tenant_id,environment_id,principal_id,state)=(t,e,principal,'open') AND is_day=day_clock ORDER BY started_at LIMIT 1;
       IF FOUND THEN RETURN jsonb_build_object('refused','timeClock.alreadyClockedIn','entryId',other.entry_id,
         'entityId',other.entity_id,'recordId',other.record_id,'startedAt',other.started_at); END IF;
       -- The host clock may step back: never start before the person's last end (C11).
       -- The clock is read once, under the person's lock, after the checks.
       SELECT max(ended_at) INTO latest_end FROM platform.time_entry_heads
-        WHERE (tenant_id,environment_id,principal_id)=(t,e,principal);
+        WHERE (tenant_id,environment_id,principal_id)=(t,e,principal) AND is_day=day_clock AND state<>'void';
       at_now := greatest(date_trunc('second',north_star_internal.time_now()),latest_end);
       SELECT * INTO cal FROM north_star_internal.business_calendar_at(t,e,company,at_now);
       IF NOT FOUND THEN RAISE EXCEPTION 'timeClock.calendarUndeclared'; END IF;
       day := north_star_internal.business_day_of(cal.time_zone,cal.business_day_boundary,at_now);
       entry := gen_random_uuid(); next_rev := 1;
-      INSERT INTO platform.time_entry_revisions VALUES (t,e,entry,1,binding->>'blockId',company,binding->>'entityId',record_key,
+      INSERT INTO platform.time_entry_revisions (tenant_id,environment_id,entry_id,revision,block_id,company_id,entity_id,record_id,principal_id,worker_entity_id,worker_record_id,
+        started_at,ended_at,seconds,work_day,calendar_id,calendar_version,state,cause,start_source,end_source,actor_principal_id,recorded_at,
+        note,release_id,request_key,invocation_id,is_day)
+        VALUES (t,e,entry,1,binding->>'blockId',company,binding->>'entityId',record_key,
         principal,worker_entity,worker_record,at_now,NULL,NULL,day,cal.calendar_id,cal.version,'open','clockIn','clock',NULL,
-        principal,at_now,NULL,r,key,receipt) RETURNING * INTO STRICT fact;
+        principal,at_now,NULL,r,key,receipt,day_clock) RETURNING * INTO STRICT fact;
       INSERT INTO platform.time_entry_heads VALUES (t,e,entry,1,'open',principal,binding->>'blockId',binding->>'entityId',
-        record_key,company,at_now,NULL);
+        record_key,company,at_now,NULL,day_clock);
     ELSE
       SELECT * INTO head FROM platform.time_entry_heads WHERE (tenant_id,environment_id,entry_id)=(t,e,(input->>'entryId')::uuid);
       -- Only the entry's own person closes it (C3), only on its record and block (C18).
@@ -174,10 +440,13 @@ DECLARE
       -- A duration is never negative, whatever the host clock did (C11).
       at_now := greatest(date_trunc('second',north_star_internal.time_now()),fact.started_at);
       entry := head.entry_id; next_rev := head.revision+1;
-      INSERT INTO platform.time_entry_revisions VALUES (t,e,entry,next_rev,fact.block_id,fact.company_id,fact.entity_id,fact.record_id,
+      INSERT INTO platform.time_entry_revisions (tenant_id,environment_id,entry_id,revision,block_id,company_id,entity_id,record_id,principal_id,worker_entity_id,worker_record_id,
+        started_at,ended_at,seconds,work_day,calendar_id,calendar_version,state,cause,start_source,end_source,actor_principal_id,recorded_at,
+        note,release_id,request_key,invocation_id,is_day)
+        VALUES (t,e,entry,next_rev,fact.block_id,fact.company_id,fact.entity_id,fact.record_id,
         fact.principal_id,fact.worker_entity_id,fact.worker_record_id,fact.started_at,at_now,extract(epoch FROM at_now-fact.started_at)::bigint,
         fact.work_day,fact.calendar_id,fact.calendar_version,'closed','clockOut','clock','clock',principal,at_now,
-        nullif(input->>'note',''),r,key,receipt) RETURNING * INTO STRICT fact;
+        nullif(input->>'note',''),r,key,receipt,fact.is_day) RETURNING * INTO STRICT fact;
       UPDATE platform.time_entry_heads SET revision=next_rev,state='closed',ended_at=at_now
         WHERE (tenant_id,environment_id,entry_id)=(t,e,entry); END IF;
     -- HAPPENED-1: said here, once per written revision, under this write's own receipt.
@@ -190,7 +459,7 @@ DECLARE
       jsonb_build_object('operation',command,'entryId',fact.entry_id,'revision',fact.revision,'state',fact.state),result);
   EXCEPTION
     WHEN unique_violation THEN IF SQLERRM LIKE '%time_entry_open_here%' THEN RETURN jsonb_build_object('refused','timeClock.alreadyHere'); END IF; RAISE;
-    WHEN raise_exception THEN IF SQLERRM LIKE 'timeClock.%' OR SQLERRM='worker.notLinked' THEN
+    WHEN raise_exception THEN IF SQLERRM LIKE 'timeClock.%' OR SQLERRM IN ('worker.notLinked','worker.notLinkedAt') THEN
       IF SQLERRM IN ('timeClock.evidenceMismatch','timeClock.historyImmutable') THEN RAISE; END IF;
       RETURN jsonb_build_object('refused',SQLERRM); END IF; RAISE; END;
 EXCEPTION WHEN no_data_found OR too_many_rows OR invalid_text_representation THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END $$;

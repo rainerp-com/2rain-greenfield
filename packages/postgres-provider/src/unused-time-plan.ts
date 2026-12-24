@@ -11,12 +11,18 @@ import type { PoolClient } from 'pg';
 import {
   DOCGEN_CAPABILITY,
   documentGenerationSchemas,
+  timeInvoices,
   unusedTimeCreditOf,
   unusedTimeInvoices,
   type DocumentGenerationDeclaration,
   type DocumentGenerationUnusedTimeTarget,
   type ReturnCreditTerms,
 } from '../../canonical-model/src/document-generation.js';
+import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
+import {
+  timeBackKey,
+  type BilledTimeTerms,
+} from '../../canonical-model/src/time-corrected.js';
 import { countsAsCredit } from '../../canonical-model/src/open-item.js';
 import { hasBillingUnusedTimeCredit } from '../../canonical-model/src/billing.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
@@ -31,6 +37,7 @@ import {
   SemanticQueryPolicyDeniedError,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
+import { planCorrectedTime } from './corrected-time-plan.js';
 import { unusedTimeCreditLines, unusedTimeKey } from './billing-credited.js';
 import {
   bindingRefusal,
@@ -85,7 +92,10 @@ export function unusedTimeBindings(
     }[];
   } | null;
   if (
-    !payload?.documentGenerations?.some((g) => g.target?.kind === 'unusedTime')
+    !payload?.documentGenerations?.some(
+      (g) =>
+        g.target?.kind !== undefined && givesTimeBack({ kind: g.target.kind }),
+    )
   )
     return [];
   const known = bound.get(payload);
@@ -105,23 +115,33 @@ export function unusedTimeBindings(
       q.sourceEntityId ?? q.sourceEntity?.targetId,
     ]) ?? [],
   );
-  const read = GenerationsSchema.parse(payload.documentGenerations)
-    .filter((g): g is UnusedTimeGeneration => g.target.kind === 'unusedTime')
+  const all = GenerationsSchema.parse(payload.documentGenerations);
+  const read = all
+    .filter((g): g is UnusedTimeGeneration => givesTimeBack(g.target))
     .map((generation) => {
       const credit = unusedTimeCreditOf(
         books.items.values(),
         generation.target,
-        unusedTimeInvoices(
-          billingPlansIn(payload),
-          (queryId) => sources.get(queryId),
-          generation.sourceEntityId,
-        ),
+        generation.target.kind === 'correctedTime'
+          ? timeInvoices(all, generation.sourceEntityId)
+          : unusedTimeInvoices(
+              billingPlansIn(payload),
+              (queryId) => sources.get(queryId),
+              generation.sourceEntityId,
+            ),
       );
       if (typeof credit === 'string') throw new Error(credit);
       return { ...books, credit, generation };
     });
   bound.set(payload, read);
   return read;
+}
+
+/** CLOCK-FIX-1: what a credit for corrected time was worked out from. */
+export interface CreditedTime extends BilledTimeTerms {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly entries: Readonly<Record<string, object>>;
 }
 
 /** A plan of this button, and what its drafts are fenced on. */
@@ -151,12 +171,17 @@ export interface UnusedTimePlan extends ReturnCreditPlan {
   readonly typed: ReadonlyMap<string, PressSentence>;
   /** This person may not read what the time costs, so nothing was worked out. */
   readonly unread: boolean;
+  /** CLOCK-FIX-1: per invoice line, the clocked entries its credit rests on. */
+  readonly sourcesOf?: ReadonlyMap<string, readonly CreditedTime[]>;
   /** Credit lines of the button on drafts that were removed since. */
   readonly withdrawn: readonly string[];
 }
 
-const NO_FENCE = { sources: [], useFences: [] };
-const said = (about: readonly string[], text: string): PressSentence => ({
+export const NO_FENCE = { sources: [], useFences: [] };
+export const said = (
+  about: readonly string[],
+  text: string,
+): PressSentence => ({
   text,
   plain:
     'Something is said here about an invoice or a credit note that you may not read. Ask someone who may read it.',
@@ -186,6 +211,8 @@ export async function planUnusedTime(
   const { ctx, client, storage, context, view, binding, company, recordId } =
     request;
   const { credit, generation } = binding;
+  if (generation.target.kind === 'correctedTime')
+    return planCorrectedTime(request);
   const { invoice } = credit.credits;
   const source = generation.sourceEntityId;
   const plans = billingPlansIn(view.projections.surface.payload);
@@ -527,7 +554,7 @@ export async function planUnusedTime(
 
 /** Credit notes with typed lines that were used on these invoices: they name
  * no line, so nobody can say whether they gave this time back already. */
-async function usedOnInvoices(
+export async function usedOnInvoices(
   r: ReturnType<typeof creditReading>,
   invoiceIds: readonly string[],
 ) {
@@ -614,13 +641,15 @@ export async function unusedTimeRows(
       earnedThrough,
       counterpartyId: draft.partyId,
       currency: draft.currency,
-      supplyKey: unusedTimeKey(
+      supplyKey: (generation.target.kind === 'correctedTime'
+        ? timeBackKey
+        : unusedTimeKey)(
         generation.sourceEntityId,
         recordId,
         line.invoice_line!,
         plan.counts.get(line.invoice_line!) ?? 0,
       ),
-      sources: plan.fence.sources,
+      sources: plan.sourcesOf?.get(line.invoice_line!) ?? plan.fence.sources,
       useFences: plan.fence.useFences,
       // One live credit per key: the database refuses a second beside it.
       consumeOnce: true,
@@ -672,11 +701,13 @@ async function buttonLines({
     `SELECT s.line_id::text AS line, x->>'recordId' AS record
        FROM platform.open_item_supplied_state($1::uuid[]) s
       CROSS JOIN LATERAL jsonb_array_elements(s.sources) x
-      WHERE s.supplier = $2 AND NOT s.released AND x->>'entityId' = $3`,
+      WHERE s.supplier = $2 AND NOT s.released AND x->>'entityId' = $3
+        AND (x ? 'entries') = $4`,
     [
       lines.map((line) => line.id),
       DOCGEN_CAPABILITY,
       generation.sourceEntityId,
+      generation.target.kind === 'correctedTime',
     ],
   );
   const recordOf = new Map(rows.map((row) => [row.line, row.record]));
@@ -752,10 +783,11 @@ export async function unusedTimeProblem(
   if (lines.every((line, k) => line.cents <= due[k]!)) return null;
   const sum = (all: readonly bigint[]) =>
     `${now.currency ?? ''} ${centsText(all.reduce((total, one) => total + one, 0n))}`.trim();
+  const corrected = request.binding.generation.target.kind === 'correctedTime';
   const again = `Remove this draft and press “${request.binding.generation.label}” again.`;
   return words({
     text: [
-      `This draft gives back ${sum(lines.map((line) => line.cents))} for time not used.`,
+      `This draft gives back ${sum(lines.map((line) => line.cents))} for ${corrected ? 'corrected time' : 'time not used'}.`,
       now.given > 0n
         ? `${sum([now.given])} was credited on these invoice lines by hand by now, so`
         : 'By now',

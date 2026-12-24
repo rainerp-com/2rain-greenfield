@@ -319,8 +319,11 @@ export interface TimeEntryRow {
   readonly startedAt: string;
   readonly endedAt: string | null;
   readonly seconds: number | null;
-  readonly startSource: 'clock';
-  readonly endSource: 'clock' | null;
+  /** `stated`: a person's word, not the clock's (CLOCK-FIX-1). */
+  readonly startSource: 'clock' | 'stated';
+  readonly endSource: 'clock' | 'stated' | null;
+  /** When somebody last corrected or added it; absent on clocked time. */
+  readonly statedAt?: string;
   /** TIME-NOTES-1: what the person typed at clock out; null when nothing. */
   readonly note: string | null;
   readonly marks: readonly string[];
@@ -464,7 +467,38 @@ export interface PayRateRow {
   readonly state: 'inForce' | 'later' | 'earlier' | 'corrected';
 }
 
+/** CLOCK-FIX-1: one entry that was put right, every version of it. */
+export interface CorrectedEntry {
+  readonly entryId: string;
+  readonly removed: boolean;
+  readonly personName: string;
+  readonly revisions: readonly {
+    readonly revision: number;
+    readonly cause: 'clockIn' | 'clockOut' | 'correct' | 'add' | 'void';
+    readonly startedAt: string;
+    readonly endedAt: string | null;
+    readonly seconds: number | null;
+    readonly reason: string | null;
+    readonly by: string;
+    readonly at: string;
+    readonly zone: string | null;
+  }[];
+}
+
 export interface TimeClockGateway {
+  /**
+   * CLOCK-FIX-1: what was corrected, added or removed on one record, to
+   * whoever may see its time; null when the viewer may not. The permission is
+   * the release's own Time list permission, never one a request names.
+   */
+  corrections(
+    view: RequestRuntimeView,
+    input: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly companyId: string | null;
+    },
+  ): Promise<readonly CorrectedEntry[] | null>;
   /**
    * LABOUR-COST-2: the pay rates of the record's company, or null when the
    * viewer may not read them. SQL decides (labour's own gate) and reads the
@@ -639,6 +673,42 @@ export function createTimeClockGateway(options: {
     }
   };
   return {
+    async corrections(view, input) {
+      const permissionId = (
+        view.projections.query.payload as {
+          queries?: readonly (TimeListQuery & {
+            readonly permissionId?: string;
+          })[];
+        }
+      ).queries?.find(
+        (query) =>
+          query.lifecycle !== 'retired' &&
+          query.sourceEntityId === input.entityId &&
+          query.readModel?.binding === TIME_ENTRIES_READ_BINDING,
+      )?.permissionId;
+      if (!permissionId) return null;
+      return withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ corrected: CorrectedEntry[] }>(
+              'SELECT platform.time_corrections_for_record($1,$2,$3,$4,$5) AS corrected',
+              [
+                view.release.releaseId,
+                permissionId,
+                input.entityId,
+                input.recordId,
+                input.companyId,
+              ],
+            )
+          ).rows[0]!.corrected,
+      ).catch((error: unknown) => {
+        if (error instanceof Error && error.message === 'timeClock.readRefused')
+          return null;
+        throw error;
+      });
+    },
     async payRates(view, input) {
       return withTrustedRequestRead(
         pool,

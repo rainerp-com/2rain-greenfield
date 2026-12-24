@@ -1,7 +1,12 @@
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
+import { givesTimeBack } from '../../../packages/canonical-model/src/document-generation-schema.js';
 import { billStopSentences } from './bill-stage-words.js';
+import {
+  renderCorrections,
+  type CorrectedEntryView,
+} from './time-correction.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
@@ -444,6 +449,11 @@ export interface CompositionData {
   timeEntries?: {
     readonly label: string;
     readonly rows: readonly TimeEntryRowView[] | null;
+    /** What the same read answered of the record itself. */
+    readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
+    /** CLOCK-FIX-1: the page that corrects an entry, for who may. */
+    readonly correct?: string;
+    readonly corrected?: readonly CorrectedEntryView[];
   };
   /**
    * LABOUR-COST-2: the pay rates of the record's company. Present only for a
@@ -1183,7 +1193,7 @@ const returnCreditOperations = (
         }
       ).documentGenerations ?? []
     ).flatMap((g) =>
-      g.target.kind === 'credit' || g.target.kind === 'unusedTime'
+      g.target.kind === 'credit' || givesTimeBack(g.target)
         ? [g.operationId]
         : [],
     ),
@@ -1294,7 +1304,11 @@ export async function loadSurfaceComposition(
           .catch(() => 'failed' as const)
       : 'failed';
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
-  if (timeEntries) data.timeEntries = timeEntries;
+  if (timeEntries)
+    data.timeEntries = {
+      ...timeEntries,
+      ...(await loadCorrections(view, record, scope, gateways)),
+    };
   const payRates = await loadPayRates(
     view,
     record,
@@ -1897,11 +1911,11 @@ function timeEntriesQuery(view: RequestRuntimeView, entityId: string) {
       query.readModel?.binding === TIME_ENTRIES_READ_BINDING,
   );
 }
-async function loadTimeEntries(
+export async function loadTimeEntries(
   view: RequestRuntimeView,
-  record: SemanticRecordDto,
+  record: Pick<SemanticRecordDto, 'entityId' | 'recordId'>,
   scope: string | null,
-  gateways: CompositionGateways,
+  gateways: Pick<CompositionGateways, 'queryGateway'>,
 ): Promise<CompositionData['timeEntries']> {
   const query = timeEntriesQuery(view, record.entityId);
   if (!query) return undefined;
@@ -1929,12 +1943,57 @@ async function loadTimeEntries(
       rows: Array.isArray(rows)
         ? (rows as unknown as TimeEntryRowView[])
         : null,
+      values: read.records[0]?.values ?? {},
     };
   } catch (error) {
     // A viewer without the Time read sees no list (§6.3).
     if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
     return { label, rows: null };
   }
+}
+/** CLOCK-FIX-1: the Correct time operation of a record type, or undefined. */
+export const correctTimeOperation = (
+  view: RequestRuntimeView,
+  entityId: string,
+) =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).find(
+    (op) =>
+      op.lifecycle === 'active' &&
+      'timeClock' in op &&
+      op.timeClock?.operation === 'correct' &&
+      op.timeClock.entityId === entityId,
+  );
+/** Whether this person may correct time here, and what was put right. Nothing
+ * is asked of a release without the block. */
+async function loadCorrections(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<
+  Pick<NonNullable<CompositionData['timeEntries']>, 'correct' | 'corrected'>
+> {
+  const operation = correctTimeOperation(view, record.entityId);
+  if (!operation) return {};
+  const corrected = await gateways.timeClock
+    ?.corrections?.(view as never, {
+      entityId: record.entityId,
+      recordId: record.recordId,
+      companyId: scope,
+    })
+    .catch(() => null);
+  const eligible = await gateways.operationGateway
+    .previewTaskEligibility(view, [operation.operationId], scope)
+    .catch(() => 'denied');
+  const query = new URLSearchParams({
+    type: record.entityId,
+    record: record.recordId,
+    ...(scope && { company: scope }),
+  }).toString();
+  return {
+    ...(corrected?.length && { corrected }),
+    ...(eligible === 'eligible' && { correct: `/?${query}` }),
+  };
 }
 /** The active Add a pay rate operation of a record type, or undefined. */
 function payRateOperation(view: RequestRuntimeView, entityId: string) {
@@ -2079,7 +2138,11 @@ export function renderCompositionWorkLog(data: CompositionData): string {
 /** The Time list section of a record page (empty when the type records no time). */
 export function renderCompositionTimeEntries(data: CompositionData): string {
   return data.timeEntries
-    ? renderTimeEntries(data.timeEntries.label, data.timeEntries.rows)
+    ? renderTimeEntries(
+        data.timeEntries.label,
+        data.timeEntries.rows,
+        data.timeEntries,
+      )
     : '';
 }
 /** The Pay rates list of a record page (empty for everyone but a holder). */
@@ -8815,20 +8878,25 @@ export function renderStockNumberTrace(
 export function renderTimeEntries(
   label: string,
   rows: readonly TimeEntryRowView[] | null,
+  /** CLOCK-FIX-1: the way to correct an entry, and what was put right. */
+  put: {
+    readonly correct?: string;
+    readonly corrected?: readonly CorrectedEntryView[];
+  } = {},
 ): string {
   if (rows === null)
     return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2><p>Time could not be read. Try again.</p></section>`;
   const body = rows
     .map(
       (row) =>
-        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}</tr>`,
+        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}${put.correct ? `<td><a href="${h(`${put.correct}&correctTime=${row.entryId}`)}" aria-label="${h(`Correct the time of ${row.personName}, ${row.workDay}`)}">Correct</a></td>` : ''}</tr>`,
     )
     .join('');
   return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2>${
     rows.length === 0
       ? '<p>No time recorded yet.</p>'
-      : `<table><thead><tr><th scope="col">Who</th>${TIME_ENTRY_HEADS}</tr></thead><tbody>${body}</tbody></table>`
-  }</section>`;
+      : `<table><thead><tr><th scope="col">Who</th>${TIME_ENTRY_HEADS}${put.correct ? '<th scope="col">Correct</th>' : ''}</tr></thead><tbody>${body}</tbody></table>`
+  }${renderCorrections(put.corrected ?? [])}</section>`;
 }
 
 /**

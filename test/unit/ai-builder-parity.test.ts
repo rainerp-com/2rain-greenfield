@@ -1603,6 +1603,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // CLOCK-FIX-1: the same form, linked from the Customize page; parity is
   // asserted in declare-clock-stages-customize.test.ts.
   'declareClockStages',
+  // And in time-corrections.test.ts.
+  'declareTimeCorrections',
   // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
   // asserted in declare-document-email-customize.test.ts and case EM01.
   'declareDocumentEmail',

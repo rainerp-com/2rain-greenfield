@@ -1759,6 +1759,16 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
+  declareTimeCorrections: {
+    source: clockedRepairOrders,
+    conflict: retiredClockedRepairOrders,
+    change: {
+      kind: 'declareTimeCorrections',
+      entity: id('entity.custom_repair_order'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

@@ -126,6 +126,7 @@ export const BLOCKS = {
       'addTimeEntries',
       'setTimeClockRules',
       'declareClockStages',
+      'declareTimeCorrections',
       'addWorkLog',
     ],
     engines: [],

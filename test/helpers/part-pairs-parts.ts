@@ -1103,6 +1103,13 @@ part(
   },
   { needs: ['clock', 'stages'] },
 );
+part(
+  'time.jobCorrect',
+  'Named people correct the time of a job',
+  'declareTimeCorrections',
+  { kind: 'declareTimeCorrections', entity: entity(JOB) },
+  { needs: ['clock'] },
+);
 part('time.order', 'People clock in on orders', TIME, clock(ORDER));
 part('time.task', 'People clock in on a task', TIME, clock(TASKS));
 part(

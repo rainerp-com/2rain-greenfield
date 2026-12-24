@@ -48,6 +48,7 @@ import {
   DOCGEN_TAKEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
+import { CORRECTED_TIME_SURFACE_READER } from '../../canonical-model/src/clock-stages.js';
 import { BILLING_UNUSED_TIME_SURFACE_READER } from '../../canonical-model/src/billing.js';
 import { declaresLineWords } from '../../canonical-model/src/line-words.js';
 import {
@@ -1305,6 +1306,10 @@ export function lowerBaseProjectionPayloads(
         // CREDIT-AHEAD-1: a credit for time not used needs its reader.
         generations.some((g) => g.target.kind === 'unusedTime')
           ? BILLING_UNUSED_TIME_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // CLOCK-FIX-1: a credit for corrected time needs its reader.
+        generations.some((g) => g.target.kind === 'correctedTime')
+          ? CORRECTED_TIME_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
         // amount before its discount.

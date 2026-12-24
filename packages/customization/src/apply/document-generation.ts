@@ -24,6 +24,7 @@ import {
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import {
+  DeclareDocumentGenerationSchema,
   deriveGenerationIds,
   generationLineTable,
   type DeclareDocumentGeneration,
@@ -74,10 +75,51 @@ export function generationChoiceProblem(
   return buildGeneration(definition as unknown as Json, patch, true);
 }
 
+/**
+ * CLOCK-FIX-1: the button that gives back clocked time corrected after it was
+ * invoiced. It comes only with "Correct time" (declareTimeCorrections), never
+ * by itself, and is otherwise the button for time not used.
+ */
+export function declareCorrectedTimeCredit(
+  authored: Json,
+  button: {
+    readonly source: string;
+    readonly document: string;
+    readonly describe?: string | undefined;
+  },
+): Outcome | null {
+  const { source, document, describe } = button;
+  const stem = `${localOf(source).replace(/^custom_/u, '')}_time_back`;
+  const namespace = source.split(':')[0]!;
+  return buildGeneration(
+    authored,
+    DeclareDocumentGenerationSchema.parse({
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: CORRECTED_TIME_LABEL,
+      source,
+      target: {
+        kind: 'unusedTime',
+        document,
+        ...(describe && { describe }),
+      },
+      ids: {
+        stem,
+        operationId: `${namespace}:operation.custom_${stem}_generate`,
+        permissionId: `${namespace}:permission.custom_${stem}_generate`,
+      },
+    }),
+    false,
+    true,
+  );
+}
+export const CORRECTED_TIME_LABEL = 'Draft a credit for corrected time';
+
 function buildGeneration(
   authored: Json,
   patch: DeclareDocumentGeneration,
   probe: boolean,
+  corrected = false,
 ): Outcome | null {
   const target = patch.target;
   if (target.kind === 'words') return setLineWords(authored, patch, target);
@@ -311,7 +353,7 @@ function buildGeneration(
       sourceEntityId: patch.source,
       ...(patch.gate && { gateStateIds: patch.gate.states }),
       target: {
-        kind: 'unusedTime',
+        kind: corrected ? 'correctedTime' : 'unusedTime',
         documentEntityId: target.document,
         ...(target.describe && { describeFieldId: target.describe }),
       },
@@ -388,7 +430,9 @@ function buildGeneration(
           : target.kind === 'credit'
             ? `Draft a ${String(created.label)} for billed goods of this ${sourceLabel} that came back. A person reads it and issues it.`
             : target.kind === 'unusedTime'
-              ? `Draft a ${String(created.label)} for time of this ${sourceLabel} that was billed ahead and not used. A person reads it and issues it.`
+              ? corrected
+                ? `Draft a ${String(created.label)} for clocked time of this ${sourceLabel} that was corrected after it was invoiced. A person reads it and issues it.`
+                : `Draft a ${String(created.label)} for time of this ${sourceLabel} that was billed ahead and not used. A person reads it and issues it.`
               : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
