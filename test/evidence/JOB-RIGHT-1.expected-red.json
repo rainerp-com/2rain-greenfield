@@ -244,7 +244,7 @@
         {
           "file": "test/unit/kept-records.test.ts",
           "name": "an action beside the one that posts is refused, whichever comes last",
-          "expected": "worked"
+          "expected": "stage\\.plain,books\\.order,stage\\.second"
         }
       ]
     },

@@ -11,6 +11,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { CompiledMoveCondition } from '../../packages/canonical-model/src/move-condition.js';
+import { recordFactReads } from '../../packages/canonical-model/src/record-fact.js';
+import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
+import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import { partsOutFact } from '../../packages/postgres-provider/src/parts-out.js';
+import { factCatalogs } from '../../packages/postgres-provider/src/record-facts.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { BILL, NS, ORDER } from '../helpers/taken-billing-fixture.js';
 import {
@@ -35,6 +43,7 @@ test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
       const {
         runtime,
         pool,
+        reader,
         scope,
         table,
         world,
@@ -142,6 +151,73 @@ test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
           assert.equal(await move('close', sold.id), 'accepted');
           // The two bills stand as they were: a rule only looks.
           assert.equal((await billLines(sold.bill)).length, 1);
+        },
+      );
+
+      await t.test(
+        'who may not read one of them is told that something is out, and not what',
+        async () => {
+          const sold = await order('Order 6', [
+            { quantity: '3', price: '18', total: '54', perSlip: '3' },
+          ]);
+          await ship(sold.id);
+          await runtime.entry.run(MANAGER, async (view) => {
+            const storage = await storageOf(pool, view);
+            const catalogs = factCatalogs(view);
+            const { effect } = (
+              catalogs.operations as {
+                operationId: string;
+                effect: { conditions: CompiledMoveCondition[] };
+              }[]
+            ).find(
+              (o) => o.operationId === `${NS}operation.${ORDER}_action_close`,
+            )!;
+            const condition = effect.conditions[0]!;
+            assert.equal(condition.kind, 'partsBilled');
+            const entityId = `${NS}entity.${ORDER}`;
+            const said = (denied: string | null) =>
+              withTrustedRequestTransaction(
+                reader,
+                trustedContextForRequestRuntimeView(view),
+                (client) =>
+                  withModuleRuntimeRole(client, () =>
+                    partsOutFact({
+                      client,
+                      storage: storage as never,
+                      given: {
+                        view,
+                        releaseId: view.release.releaseId,
+                        principalId: view.principalId,
+                        entityId,
+                        recordId: sold.id,
+                        company: COMPANY,
+                        subject: 'Order 6',
+                      },
+                      condition: condition as never,
+                      names: {
+                        mayRead: (queryId: string) => queryId !== denied,
+                      } as never,
+                    }),
+                  ),
+              );
+            assert.match((await said(null))!.sentence, /3 EA, CAD 54\.00/u);
+            const reads = recordFactReads(condition, entityId, catalogs);
+            const item = `${NS}entity.item`;
+            assert.ok(reads.length >= 5, JSON.stringify(reads));
+            for (const { of, queryId } of reads) {
+              const { sentence, value } = (await said(queryId))!;
+              if (of === item) {
+                assert.doesNotMatch(sentence, /UNIT-1/u);
+                continue;
+              }
+              assert.equal(
+                sentence,
+                'Order 6 has something from stock that is not billed yet. You cannot see what.',
+                queryId,
+              );
+              assert.equal(value, null);
+            }
+          });
         },
       );
 
