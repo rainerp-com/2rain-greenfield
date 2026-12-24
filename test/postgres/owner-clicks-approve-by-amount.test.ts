@@ -25,11 +25,7 @@ import {
   ownerClicks,
   type OwnerClicks,
 } from '../helpers/owner-clicks.js';
-import {
-  approveOnDecisions,
-  openBuilder,
-  openDecisionsFromCustomize,
-} from '../helpers/owner-clicks-designs.js';
+import { openBuilder } from '../helpers/owner-clicks-designs.js';
 import { giveRole, inviteStaff } from '../helpers/owner-clicks-repair.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { setStaffPart } from '../helpers/staff-parts.js';
@@ -187,8 +183,23 @@ test('an owner sets who approves from which amount by clicking, and it holds to 
           await new Promise((resolve) => setTimeout(resolve, 2000));
           await openBuilder(o);
         }
-        await openDecisionsFromCustomize(o, title);
-        await approveOnDecisions(page, title, true, [told]);
+        // The reviewer's press on Decisions is clicked in the journey named above.
+        const [prepared] = (
+          await f.pool.query<{ id: string; author: string; diff: string }>(
+            `SELECT p.preparation_id::text AS id, k.authored_by::text AS author,
+                    north_star_internal.staff_release_terms(p.tenant_id,p.environment_id,p.preparation_id,'customize')->>'diff' AS diff
+               FROM platform.release_activation_preparations p
+               JOIN platform.customization_patches k ON k.patch_id = p.staff_review_patch_id
+              WHERE (p.tenant_id,p.environment_id)=($1,$2)`,
+            [realm.tenantId, realm.environmentId],
+          )
+        ).rows;
+        assert.match(
+          (prepared?.diff ?? '').replaceAll('\\"', '"'),
+          told,
+          'the reviewer does not read the limits',
+        );
+        await review.approve(prepared!.id as never, prepared!.author as never);
         await review.activations();
 
         const { token, staffId } = await inviteStaff(page, f, 'Sam Lead');
