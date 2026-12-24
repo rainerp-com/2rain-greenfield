@@ -87,7 +87,10 @@ test('only a design with the rule asks for the new reader', () => {
     postingOperationReaderFloors(
       normalizeApplicationPackage(structuredClone(design) as never),
     );
-  assert.ok(floors(authored(ONLY_OPEN)).includes(CLOCK_STAGE_OPERATION_READER));
+  assert.ok(
+    floors(authored(ONLY_OPEN)).includes(CLOCK_STAGE_OPERATION_READER),
+    'an older program would open this release and drop the rule',
+  );
   assert.ok(!floors(authored()).includes(CLOCK_STAGE_OPERATION_READER));
 });
 

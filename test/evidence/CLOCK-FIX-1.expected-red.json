@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/clock-stages.test.ts",
           "name": "a line is asked for its own stage and for the stage of its record",
-          "expected": "AssertionError"
+          "expected": "a clock started on a line of a paused job"
         }
       ]
     },
@@ -52,7 +52,7 @@
         {
           "file": "test/unit/declare-clock-stages-customize.test.ts",
           "name": "only a design with the rule asks for the new reader",
-          "expected": "AssertionError"
+          "expected": "an older program would open this release"
         }
       ]
     },
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/clock-corrections.test.ts",
           "name": "nobody corrects time without being named for it: not a role with everything, not the owner",
-          "expected": "timeClock\\.endpointUnavailable"
+          "expected": "the database wrote a correction by the owner"
         }
       ]
     },
@@ -160,7 +160,7 @@
         {
           "file": "test/postgres/clock-corrections.test.ts",
           "name": "the page: who may correct sees the way, reads old and new before the yes, and everybody who sees the time sees what was changed",
-          "expected": "AssertionError"
+          "expected": "whoever clocks in reads the page that corrects"
         }
       ]
     },
@@ -214,7 +214,7 @@
         {
           "file": "test/postgres/clock-corrections.test.ts",
           "name": "an issued invoice stays: 32.00 is given back once, and what comes back later is billed once",
-          "expected": "AssertionError"
+          "expected": "the press drafted something"
         }
       ]
     },
@@ -232,7 +232,7 @@
         {
           "file": "test/postgres/clock-corrections.test.ts",
           "name": "a credit somebody gave by hand lessens what is given back and is never billed again",
-          "expected": "\\+ '32\\.00'"
+          "expected": "what was credited by hand is given back again"
         }
       ]
     },
@@ -250,7 +250,7 @@
         {
           "file": "test/postgres/clock-corrections.test.ts",
           "name": "an issued invoice stays: 32.00 is given back once, and what comes back later is billed once",
-          "expected": "AssertionError"
+          "expected": "a removed entry still counts"
         }
       ]
     },
@@ -304,7 +304,7 @@
         {
           "file": "test/postgres/clock-corrections.test.ts",
           "name": "the same press twice is one correction; of two people at once one wins; an assistant writes none",
-          "expected": "timeClock\\.entryChanged"
+          "expected": "two people corrected one entry at once"
         }
       ]
     },
@@ -322,7 +322,7 @@
         {
           "file": "test/postgres/clock-corrections.test.ts",
           "name": "the same press twice is one correction; of two people at once one wins; an assistant writes none",
-          "expected": "AssertionError"
+          "expected": "timeClock\\.overlapsOtherEntry"
         }
       ]
     },
@@ -394,7 +394,7 @@
         {
           "file": "test/unit/day-clock.test.ts",
           "name": "a day is no job’s hours: nothing bills it, costs it or totals it",
-          "expected": "AssertionError"
+          "expected": "the time of a day is offered on a bill"
         }
       ]
     },

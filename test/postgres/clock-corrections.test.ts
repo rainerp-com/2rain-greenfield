@@ -399,7 +399,11 @@ test('an issued invoice stays: 32.00 is given back once, and what comes back lat
     entryId,
     entryRevision: 6,
   });
-  assert.deepEqual(await seconds(w, VISIT, visit), []);
+  assert.deepEqual(
+    await seconds(w, VISIT, visit),
+    [],
+    'a removed entry still counts',
+  );
   assert.equal((await credited(s, visit)).lines[0]![1], '112.00');
   await drop();
 });
@@ -437,7 +441,11 @@ test('a credit somebody gave by hand lessens what is given back and is never bil
     startedAt: local('2025-03-10', '09:00'),
     endedAt: local('2025-03-10', '10:30'),
   });
-  assert.equal((await credited(s, visit)).lines[0]![1], '12.00');
+  assert.equal(
+    (await credited(s, visit)).lines[0]![1],
+    '12.00',
+    'what was credited by hand is given back again',
+  );
   await drop();
 });
 
@@ -648,7 +656,11 @@ test('the same press twice is one correction; of two people at once one wins; an
     outcome(to(w.ana, '10:00')),
     outcome(to(w.ben, '10:15')),
   ]);
-  assert.deepEqual(both.sort(), ['succeeded', 'timeClock.entryChanged']);
+  assert.deepEqual(
+    both.sort(),
+    ['succeeded', 'timeClock.entryChanged'],
+    'two people corrected one entry at once',
+  );
   const key = randomUUID();
   const add = () =>
     correct(
@@ -806,7 +818,11 @@ test('the page: who may correct sees the way, reads old and new before the yes, 
     const path = link.replaceAll('&amp;', '&');
     // Ben may clock and read; the way is not shown, and its address answers no.
     assert.doesNotMatch((await ask(w.ben, record)).html, /correctTime=/u);
-    assert.equal((await ask(w.ben, path)).status, 404);
+    assert.equal(
+      (await ask(w.ben, path)).status,
+      404,
+      'whoever clocks in reads the page that corrects',
+    );
     const form = await ask(w.ana, path);
     assert.match(form.html, /name="startedAt" value="2027-04-05T09:00"/u);
     const typed = {
