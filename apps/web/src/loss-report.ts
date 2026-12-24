@@ -113,6 +113,8 @@ export interface LossNoticesPage {
 interface Ask {
   readonly entityId: string;
   readonly recordId: string;
+  /** The company its links are opened in, as the record's own page had it. */
+  readonly company?: string | undefined;
 }
 type DatedAsk = Ask & {
   readonly slotId: string;
@@ -152,15 +154,21 @@ export function readLossReportAsk(url: URL): LossPageAsk | null {
   const [recordId, entityId] = [get(LOSS_REPORT_PARAMETER), get('type')];
   const [slotId, lossId, lostOn] = [get('slot'), get('loss'), get('lostOn')];
   if (!UUID.test(recordId) || !ID.test(entityId)) return null;
-  if (lossId) return UUID.test(lossId) ? { entityId, recordId, lossId } : null;
+  const at = {
+    entityId,
+    recordId,
+    ...(UUID.test(get('company')) && { company: get('company') }),
+  };
+  if (lossId) return UUID.test(lossId) ? { ...at, lossId } : null;
   return ID.test(slotId)
-    ? { entityId, recordId, slotId, lostOn: lostOn.trim() || null }
+    ? { ...at, slotId, lostOn: lostOn.trim() || null }
     : null;
 }
 export function lossReportHref(ask: LossPageAsk): string {
   const query = new URLSearchParams({
     [LOSS_REPORT_PARAMETER]: ask.recordId,
     type: ask.entityId,
+    ...(ask.company && { company: ask.company }),
     ...('lossId' in ask
       ? { loss: ask.lossId }
       : { slot: ask.slotId, ...(ask.lostOn && { lostOn: ask.lostOn }) }),
@@ -200,8 +208,29 @@ export function lossRefusalWords({ message, error }: Refused): string {
 
 const list = (rows: readonly string[]) =>
   `<ul>${rows.map((row) => `<li>${row}</li>`).join('')}</ul>`;
+/** A stock entry as a person reads it: which goods, from where, at what cost.
+ * What the engine adds for costs that are not whole is shown when they are not. */
+const goods = ({ columns, rows }: Review): Review => {
+  const whole = rows.every(
+    (row) => row[columns.indexOf('Coverage')] === 'complete',
+  );
+  const left = whole ? ['Coverage', 'Uncovered quantity', 'Cost object'] : [];
+  const kept = columns.flatMap((name, at) => (left.includes(name) ? [] : [at]));
+  return {
+    columns: kept.map((at) =>
+      columns[at] === 'Frozen value' ? 'Cost' : columns[at]!,
+    ),
+    rows: rows.map((row) =>
+      kept.map((at) =>
+        columns[at] === 'Frozen value'
+          ? (row[at] ?? '').replace(/ -(?=\d)/gu, ' ')
+          : (row[at] ?? ''),
+      ),
+    ),
+  };
+};
 const table = (caption: string, review: Review) =>
-  `<table><caption>${escapeHtml(caption)}</caption><thead><tr>${review.columns.map((c) => `<th scope="col">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${review.rows
+  `<table class="customize-table"><caption>${escapeHtml(caption)}</caption><thead><tr>${review.columns.map((c) => `<th scope="col">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${review.rows
     .map(
       (row) =>
         `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`,
@@ -236,7 +265,7 @@ const confirmForm = (
   `<form method="post" action="${escapeHtml(lossReportHref(ask))}"><input type="hidden" name="lossToken" value="${escapeHtml(confirmation.token)}"><input type="hidden" name="lossDigest" value="${escapeHtml(confirmation.digest)}"><input type="hidden" name="lossKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">${button}</button></form>`;
 
 const dateForm = (ask: DatedAsk) =>
-  `<form method="get" action="/"><input type="hidden" name="${LOSS_REPORT_PARAMETER}" value="${escapeHtml(ask.recordId)}"><input type="hidden" name="type" value="${escapeHtml(ask.entityId)}"><input type="hidden" name="slot" value="${escapeHtml(ask.slotId)}"><label for="lost-on">The day it was lost</label> <input id="lost-on" type="date" name="lostOn" required value="${escapeHtml(ask.lostOn ?? '')}"> <button type="submit" class="${ask.lostOn ? 'secondary-action' : 'primary-action'}">Show every figure</button></form>`;
+  `<form method="get" action="/"><input type="hidden" name="${LOSS_REPORT_PARAMETER}" value="${escapeHtml(ask.recordId)}"><input type="hidden" name="type" value="${escapeHtml(ask.entityId)}"><input type="hidden" name="slot" value="${escapeHtml(ask.slotId)}">${ask.company ? `<input type="hidden" name="company" value="${escapeHtml(ask.company)}">` : ''}<label for="lost-on">The day it was lost</label> <input id="lost-on" type="date" name="lostOn" required value="${escapeHtml(ask.lostOn ?? '')}"> <button type="submit" class="${ask.lostOn ? 'secondary-action' : 'primary-action'}">Show every figure</button></form>`;
 
 function reportBody(
   ask: DatedAsk,
@@ -258,7 +287,7 @@ function reportBody(
     dateForm(ask),
     `<h2>${escapeHtml(f.unit)} was lost on ${escapeHtml(f.lostOn)}</h2>`,
     `<section data-loss-booking><h3>The booking</h3><p>${escapeHtml(f.record)} ends on ${escapeHtml(f.lostOn)}, and its rent with it; that day is charged. ${escapeHtml(f.unit)} then shows as Lost and cannot be booked or handed out.</p></section>`,
-    `<section data-loss-invoice><h3>The invoice</h3><p>Issued to ${escapeHtml(f.customer)}, dated ${escapeHtml(f.day)}.</p><table><thead><tr><th scope="col">Line</th><th scope="col">Amount</th></tr></thead><tbody>${f.lines
+    `<section data-loss-invoice><h3>The invoice</h3><p>Issued to ${escapeHtml(f.customer)}, dated ${escapeHtml(f.day)}.</p><table class="customize-table"><thead><tr><th scope="col">Line</th><th scope="col">Amount</th></tr></thead><tbody>${f.lines
       .map(
         (line) =>
           `<tr data-loss-line="${line.kind}"><td>${escapeHtml(line.words || (line.kind === 'charge' ? 'Rent' : 'A line without words'))}</td><td>${escapeHtml(money(line.amount))}</td></tr>`,
@@ -267,7 +296,7 @@ function reportBody(
         '',
       )}</tbody><tfoot><tr><th scope="row">Total</th><td data-loss-total>${escapeHtml(money(f.total))}</td></tr></tfoot></table>${charges.length ? '' : '<p>No rent is left to bill until that day.</p>'}${other.length ? '<p><strong>This draft already had lines of its own.</strong> They are issued with it: read them above.</p>' : ''}${table('What it posts', f.issue)}</section>`,
     f.stock
-      ? `<section data-loss-stock><h3>Stock</h3><p>One ${escapeHtml(f.stock.item)} leaves stock from ${escapeHtml(f.stock.place)} on ${escapeHtml(f.day)}, at its cost in the books. Where the books keep stock, that cost goes from inventory to cost of sales.</p>${table('What it posts', f.stock)}</section>`
+      ? `<section data-loss-stock><h3>Stock</h3><p>One ${escapeHtml(f.stock.item)} leaves stock from ${escapeHtml(f.stock.place)} on ${escapeHtml(f.day)}, at its cost in the books. Where the books keep stock, that cost goes from inventory to cost of sales.</p>${table('What leaves stock', goods(f.stock))}</section>`
       : `<section data-loss-stock><h3>Stock</h3><p>${escapeHtml(f.unit)} is not in stock, so nothing leaves stock.</p></section>`,
     f.tooMuch
       ? `<section data-loss-too-much role="note"><h3>Rent already billed past that day</h3><p>${escapeHtml(f.tooMuch.invoices.join(', '))} ${f.tooMuch.invoices.length === 1 ? 'bills' : 'bill'} time after ${escapeHtml(f.lostOn)}. ${escapeHtml(f.tooMuch.words.join(' '))} This press does not take it off: give the customer a credit note afterwards.</p></section>`
@@ -305,7 +334,7 @@ function undoBody(
       `${escapeHtml(f.record)} is open again with this unit, and its rent goes on. Bill it as before.`,
       'Bookings that waited for another unit keep what somebody gave them meanwhile; the others have this one again.',
     ]),
-    f.stock ? `${table('What the stock posts', f.stock)}` : '',
+    f.stock ? `${table('What comes back into stock', goods(f.stock))}` : '',
     `<p>The opposite entries are dated ${escapeHtml(f.day)}. All of it happens, or none of it.</p>`,
     confirmForm(ask, answer.confirmation, requestKey, 'Undo loss report'),
   ].join('');

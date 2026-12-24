@@ -15436,7 +15436,9 @@ export async function withLandingNotice(
     shown.recordId,
   );
   if (!parts?.length) return page;
-  const start = page.html.indexOf('>', at) + 1;
+  // Below the record's name, where its page has one.
+  const named = page.html.indexOf('</header>', at);
+  const start = named < 0 ? page.html.indexOf('>', at) + 1 : named + 9;
   return {
     ...page,
     html: `${page.html.slice(0, start)}<p class="panel" role="status" data-lands-as>${escapeHtml(landingWords(parts))}</p>${page.html.slice(start)}`,
@@ -15486,7 +15488,7 @@ export async function renderLossReport(
   const reports = gateways.lossReports;
   if (!ask || !reports)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const company = url.searchParams.get('company');
+  const company = ask.company ?? null;
   const given = {
     digest: submission?.lossDigest ?? '',
     token: submission?.lossToken ?? '',
@@ -15594,7 +15596,7 @@ export async function withLossNotices(
   const start = page.html.indexOf('>', at) + 1;
   return {
     ...page,
-    html: `${page.html.slice(0, start)}${lossNoticesHtml({ entityId, recordId }, told, mergeRecordLink(view, selection.surfaces, company))}${page.html.slice(start)}`,
+    html: `${page.html.slice(0, start)}${lossNoticesHtml({ entityId, recordId, ...(company && { company }) }, told, mergeRecordLink(view, selection.surfaces, company))}${page.html.slice(start)}`,
   };
 }
 /** A type that books, or is booked as, a single unit: no other page asks. */

@@ -48,7 +48,7 @@ import {
   stepRequestKey,
 } from '../../runtime/src/step-actions.js';
 import { withLossLine } from './loss-report-line.js';
-import { creditLinesOn, looseCreditsOn } from './billing-credited.js';
+import { creditLinesOn } from './billing-credited.js';
 import {
   billingRefusalWords,
   pressedOnList,
@@ -1847,6 +1847,15 @@ export function createLossReportGateway(options: Options) {
     report: StoredReport,
     number: string,
   ): Promise<void> {
+    /** Its number, for a person who may read that record. */
+    const nameOf = async (
+      entityId: string,
+      recordId: string,
+      own: string | null,
+    ): Promise<string> =>
+      (await labelOf(view, entityId, recordId, report.company_id)) === null
+        ? 'a payment or credit you may not see'
+        : (own ?? 'a payment or credit');
     const charges = (
       await chargesOf(
         r,
@@ -1898,7 +1907,13 @@ export function createLossReportGateway(options: Options) {
       : [];
     const given = credits.filter((one) => since.includes(one.recordId));
     if (given.length) {
-      const named = [...new Set(given.map((one) => one.number))].join(', ');
+      const named = [
+        ...new Set(
+          await inOrder(given, (one) =>
+            nameOf(one.entityId, one.recordId, one.number),
+          ),
+        ),
+      ].join(', ');
       const ownLines = new Set(own.rows.map(({ id }) => id));
       const sum = decimal(given.reduce((all, one) => all + one.cents, 0n));
       if (given.every((one) => ownLines.has(one.lineId)))
@@ -1909,17 +1924,38 @@ export function createLossReportGateway(options: Options) {
         `This cannot be undone: ${named} credits ${binding.currency} ${sum} of this record since the loss was reported. After an undo that time would be owed again and nobody would bill it. Void ${named} first, then undo the report.`,
       );
     }
-    const loose = await r.onClient((client) =>
-      looseCreditsOn(client, reads, binding.invoice.entityId, [
-        report.invoice_id,
-      ]),
+    // Every payment, or credit that names no line, that is used on it.
+    const used = new Map(
+      r.catalog.flatMap((op) => {
+        const part = 'openItem' in op ? op.openItem : undefined;
+        return part?.bindingVersion === 'openItem.apply/v1' &&
+          part.target.entityId === binding.invoice.entityId
+          ? [[part.application.entityId, part] as const]
+          : [];
+      }),
     );
-    if (loose.length) {
-      const named = loose.map((one) => one.number).join(', ');
-      return refuse(
-        `This cannot be undone: ${named} is used on ${number}. Take it off that invoice first, then undo the report.`,
+    const names: string[] = [];
+    for (const { source, application } of used.values()) {
+      const { rows } = await r.module((client) =>
+        client.query<{ id: string; number: string | null; amount: string }>(
+          `SELECT s.record_id::text AS id, s.${r.column(source.entityId, source.numberFieldId)}::text AS number,
+                  round(sum(a.${r.column(application.entityId, application.amountFieldId)}),2)::text AS amount
+             FROM ${fulfillmentTable(r.entity(application.entityId))} a JOIN ${fulfillmentTable(r.entity(source.entityId))} s
+               ON (s.tenant_id,s.environment_id,s.record_id)=(a.tenant_id,a.environment_id,a.${r.link(application.sourceRelationId)})
+            WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.${r.link(application.targetRelationId)}=$3 AND a.archived_at IS NULL
+            GROUP BY 1,2 ORDER BY 2,1`,
+          [r.scope.tenantId, r.scope.environmentId, report.invoice_id],
+        ),
       );
+      for (const { id, number: own, amount } of rows)
+        names.push(
+          `${await nameOf(source.entityId, id, own)} (${binding.currency} ${amount})`,
+        );
     }
+    if (names.length)
+      return refuse(
+        `This cannot be undone: ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} used on ${number}. Take ${names.length === 1 ? 'it' : 'them'} off that invoice first: open it, “Show applied amounts”, Release. Then undo the report.`,
+      );
   }
 
   /** The figures only: the engine's sentence beside them names the moment. */
