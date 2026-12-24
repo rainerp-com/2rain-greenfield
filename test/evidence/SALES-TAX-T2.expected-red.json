@@ -242,6 +242,28 @@
           "file": "test/postgres/sales-tax-clicks.test.ts",
           "name": "two people at once: the second yes says so",
           "expected": "Somebody else chose the account"
+        },
+        {
+          "file": "test/postgres/sales-tax-clicks.test.ts",
+          "name": "another site changes nothing, and a second press of a yes is the same change",
+          "expected": "press 2"
+        }
+      ]
+    },
+    {
+      "name": "t2-missing-ended-elsewhere",
+      "claim": "A tax number that has ended is named although another code can be used.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "!settings.numbers.some((one) => one.placeId === tax.placeId)",
+      "replacement": "!settings.numbers.some(\n            (one) => one.placeId === tax.placeId && one.effectiveTo === null,\n          )",
+      "test": {
+        "files": ["test/unit/sales-tax-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "a code of a place where the company does not work is not asked for",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },

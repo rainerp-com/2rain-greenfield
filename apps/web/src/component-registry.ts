@@ -5820,7 +5820,7 @@ function taxMissing(page: TaxMain): string {
     : `<p>The company’s own day could not be read, so this is worked out for ${escapeHtml(page.today)}, the day in UTC.</p>`;
   return missing.length
     ? `<section class="panel" data-tax-missing><h2>Still missing:</h2><p>Until this is entered, ${escapeHtml(page.company.label)} cannot use these codes on every bill.</p>${day}<ul>${missing.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul></section>`
-    : '';
+    : day && `<section class="panel">${day}</section>`;
 }
 
 const taxOptions = (

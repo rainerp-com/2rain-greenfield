@@ -213,7 +213,7 @@ interface CodeGaps {
   readonly gaps: readonly { readonly what: string; readonly today: boolean }[];
   /** Its rates start later, on this day; null when they count today. */
   readonly starts: string | null;
-  /** The company has no tax number for a place of its first rates. */
+  /** The company never had a tax number for a place of its first rates. */
   readonly elsewhere: boolean;
   /** Some tax of its first rates is above zero. */
   readonly taxes: boolean;
@@ -255,7 +255,12 @@ function codeGaps(
             (one.effectiveTo === null || one.effectiveTo > day),
         )
       ) {
-        if (at === 0) elsewhere = true;
+        // A number that has ended or starts later is still this company's.
+        if (
+          at === 0 &&
+          !settings.numbers.some((one) => one.placeId === tax.placeId)
+        )
+          elsewhere = true;
         add(
           `this company’s tax number for ${placeName(settings, tax.placeId)} on ${day}`,
         );
@@ -293,8 +298,8 @@ function codeGaps(
 /**
  * What stops a taxed bill of this company, said for each code, today and at
  * the start of every rate that is planned. Once one code can be used, a code
- * of a place where the company has no tax number is not asked for: it may
- * simply not work there. Empty when nothing is missing.
+ * of a place where the company never had a tax number is not asked for: it
+ * may simply not work there. A number that has ended or starts later is named. Empty when nothing is missing.
  */
 export function stillMissing(settings: TaxSettings, today: string): string[] {
   const codes = settings.codes.flatMap(
@@ -432,7 +437,7 @@ function typedTaxes(settings: TaxSettings, values: Values) {
       ),
       recoverablePercent: share(
         back,
-        `${row}: enter how much of this tax you claim back on your own bills, in percent, from 0 to 100. with a point and 6 decimals at most. Enter 0 for nothing and 100 for all of it.`,
+        `${row}: enter how much of this tax you claim back on your own bills, in percent, from 0 to 100, with a point and 6 decimals at most. Enter 0 for nothing and 100 for all of it.`,
       ),
     };
   });

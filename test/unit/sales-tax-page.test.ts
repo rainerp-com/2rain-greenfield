@@ -203,6 +203,15 @@ test('a code of a place where the company does not work is not asked for', () =>
   assert.deepEqual(two([...here, there], onlyA), [
     'for tax code Y: an account for Tax B (Place 2), tax you collect',
   ]);
+  // A number that ended yesterday, or starts later, was not given up unseen.
+  for (const days of [{ effectiveTo: TODAY }, { effectiveFrom: '2026-04-01' }])
+    assert.deepEqual(
+      two(
+        [...here, { ...there, ...days }],
+        [...onlyA, account('tax-b', 'collected')],
+      ),
+      ['for tax code Y: this company’s tax number for Place 2 on 2026-03-10'],
+    );
   // No code can be used yet: each says what it needs.
   assert.deepEqual(two([], onlyA), [
     'for tax code X: this company’s tax number for Place 1 on 2026-03-10',
@@ -271,7 +280,10 @@ test('a form that is not whole is refused in a sentence', () => {
     [{ ...base, ...line(0, { ...tax, rate: '-1' }) }, /from 0 to 100/u],
     [{ ...base, ...line(0, { ...tax, rate: '10,5' }) }, /with a point/u],
     [{ ...base, ...line(0, { ...tax, rate: '0.1234567' }) }, /6 decimals/u],
-    [{ ...base, ...line(0, { ...tax, back: '99,5' }) }, /with a point/u],
+    [
+      { ...base, ...line(0, { ...tax, back: '99,5' }) },
+      /from 0 to 100, with a point and 6 decimals at most\. Enter 0/u,
+    ],
     [{ ...base, ...line(0, { ...tax, back: '' }) }, /claim back/u],
     [{ ...base, from: '2026-02-30', ...line(0, tax) }, /full date/u],
     [{ ...base, code: 'X', ...line(0, tax) }, /already a tax code X/u],
