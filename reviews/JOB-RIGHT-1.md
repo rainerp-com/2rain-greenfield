@@ -1,34 +1,27 @@
-Verdict: REVISE
-a5ae6cb30dfd80dfa97350ee5d654747e5a60fe0
+Verdict: ACCEPT
+d1f075b1547032c9dea2ac38ca6795792e2ce1e8
 
-Round 2. Read only, nothing was run; only the packet's own changes since b89fcc1b5 (983ce8dee, a5ae6cb30, its record).
+Round 3, after the ruling on round 2. Read only, nothing was run; only 88ebc5ec3 and d1f075b15. The lane's own merge of BATCH-265 is not in this verdict.
 
-## The blocker of round 1 is cured
-Weld 6,000.00 and Paint 4,000.00, Job agreed at 10,000.00. "Drop" on Paint: the figures are read before the write (10,000.00 and the ids that count) and after the totals follow (6,000.00), they differ, the whole press is refused, 10,000.00 stands. "Finish": same sum, same ids, it goes. An action that writes 500.00 more on a line, "Set aside" between two kept stages, a linked step and the assistant all pass the same comparison, because both callers of `after.totals` hand `kept` on. "Approve" with a rate its lines read goes through (`rederived`), and "Withdraw" and "Back to quote" work.
+## 1. The company: cured
+- `requireNotKept` takes the company of the write once (`editCompany`, the writer's company on a create, else the locked owner row) and refuses to go on without one. Its single `read` carries it, so the line, the record and the linked record are read and locked in that company only. `keptFigures` carries it in both total reads and in `loadRawRecord`; the lines under a total were already held to their record's company.
+- Test: a second company, once with an id that sorts before and once after, has a quote and a new section under the same ids, and both of its rows are held by somebody. Drop on Weld, Drop on Paint and the archive of a task are refused without waiting; 10,000.00 stands and the other row is unchanged. Two controls, one for each reader.
 
-## Blockers
-**1. The agreed price still changes through records that LINK to the section.** `requireNotKept` (`packages/postgres-provider/src/kept-records.ts`, the filter on `rule.lines`) asks nothing when a record of any other type is written, and `keptFigures` (`module-runtime-interpreter.ts`, `lines.has(total.relationId)`) knows only line tables. A total may add records that link to the section, and the Job may add that total: a total of totals. The compiler allows an inner total over linked records as well as over lines (`packages/canonical-model/src/line-totals.ts`, ROLLUPS-S1: "a total of plain lines or records, one level deep"), and `test/postgres/rollups-nested.test.ts` runs an inner total over a link (a phase under a phase).
-Example: the type "Outside work" links to Section; the Section shows the total 4,000.00 of it; the Job's Price adds that total over its Included sections. The Job is Agreed at 4,000.00. Archive the outside work, or edit it to 1,000.00: accepted, the agreed price is 0.00 or 1,000.00, and nobody is told. A new one raises it. A second rule on "Outside work" by its Section does not close it: it is offered only for a type with stages and never for the first stage.
-Cure: for a type that a total of the kept record, or a total the linked record takes from it, counts by a link, ask the same question at the result for every write (make, edit, archive, restore, link away and to, move), under the section's lock. If that is too much for this packet: refuse the rule in words when such a total exists, or have the owner and the approver read plainly that these records are not kept. Silence is not possible.
+## 2. Totals over linked records: the smaller cure, and no silent way found
+- A held total over records that only link to the kept type is refused in words that name the total, those records and what to do. `applyCustomizationPatches` asks this of the design after every saved change, so rule first or total first makes no difference, and an hours total is refused once the Job takes it. The compiler asks the same (`keptRecordsProblem`), so no design gets round it. Making, editing, archiving, restoring, linking or moving such a record can therefore not reach a held figure.
+- By hand: "Outside cost" 4,000.00 over linked Outside work, then the rule: refused. Rule, then the total: refused. "Outside hours" with the rule: allowed; then the Job adds "Hours to come" from it: refused, and the Job's total is named.
+- The reason for the smaller cure is in the record and holds: such records have writers that do not pass the one place where totals follow.
 
-**2. The rule may read another company's record of the same id.** A record id is unique only within a company (primary key: tenant, environment, company, record; `packages/compiler/src/storage.ts`). `read` in `requireNotKept` selects and locks by record id alone and takes the first row; `keptFigures` does the same (`read`, and `loadRawRecord` without a company).
-Example: company A's agreed Section and company B's new Section have the same id (the same file imported in both, or a create that names the id). Archive A's Section: if B's row comes first, its stage is New, so nothing is kept, and A's 10,000.00 falls to 0.00. "Drop" passes the same way, because B's figures do not change. B's row is locked meanwhile. This stood in round 0 too; I missed it then.
-Cure: pass the company of the write (`editCompany`, or the writer's company on a create) and put it in every one of these reads, for the line, the record and the linked record. Test with one id in two companies, in both orders, and one control.
+## 3. What is held: as ruled
+- Held: each total the Job takes from the section with the totals it is made of, the section's own totals in money, and stored money made of them. All else is free. One function (`heldFigures`) feeds the compiled rule and the sentence, and a held figure the release does not carry stops the press instead of being passed over.
+- By hand: Finish on Paint (40 hours): "Hours done" 0.00 to 40.00, Price 10,000.00, goes. The same with 8 hours. Drop on Paint beside it: Price and "Tasks to do and done" would be 6,000.00, refused, both named, 10,000.00 stands. Drop on a task worth 0.00: one line fewer counts there, refused.
+- The approver reads the held figures by name and the free ones ("Hours done" ... "can still change"), and reads them anew when a later total changes the list.
 
-## For the orchestrator to decide, before the join
-- **Work can be stopped by a figure that only shows progress.** A section that shows "Hours done" (a total of its tasks in stage Done, a common design) can not have one task finished while the Job is agreed: 0 becomes 8 hours, refused. An action of a line can not be named, so the only ways out are taking off the total or the rule. The lane built the ruling to the letter and says so in its record. My advice: compare what the linked record takes from the section, and the section's figures except totals the owner marks, or let the owner name line actions as well.
-- An edit that leaves every figure alone (a note on a task) is still refused early, as the owner's sentence says ("nobody can edit"). Only actions are judged by their result.
+## Small points, none blocks
+- The section's own totals in money include progress in money: with "Cost of finished tasks" on the section, Finish is refused while the Job is agreed. That is the ruling to the letter; add it to the limits in the record.
+- An amount in a plain number field is held only if the Job takes it. The record and the approver's sentence say so.
+- All 22 controls stand exactly once and each kill follows from its change.
 
-## Checked and right
-- New line, edit, archive, restore, fill, import, link away and link to, for the section and its lines: refused before the write. Undo: back to a quote, everything can be changed, 6,000.00 and again 10,000.00.
-- A formula whose input sits on another record: a stored value stays as it was saved until the line is written again, and that write is refused.
-- Two at once: the line first, then its section FOR NO KEY UPDATE (so the second of two drops reads what the first left), then the Job with NOWAIT, only if a figure changed. Drop before Agree: the Job is agreed at 6,000.00; Agree before Drop: refused.
-- Small points of round 1: a refusal names only an action possible from where the record stands, or says there is none; "does not write to the books" is no longer said of moves only posted records make; record in order; readers 217 and 218.
-- An app without the rule: no comparison, the same SQL. All 19 controls stand exactly once; `kept-figures-not-compared` takes the net away and `kept-named-action-refused` covers Approve.
-
-## For the join on packet/BATCH-267
-- By hand: `refusalForMoveCode` (keep MODULE_RECORD_KEPT and DOCGEN_LINE_INVOICED); the first imports of `semantic-operation-gateway.ts` (keep `CompiledKeptRecords`, take BATCH-265's `readBackWithoutGuardedFields`, drop the old `readBackWithoutItemCosts` if nothing uses it); the lists in `apply/shared.ts`, `change-kinds/index.ts`, `patch.ts`, `targets.ts` (keep both sides); `ci.yml`, `package.json`, `run-matrix.sh`, `AI-COVERAGE.md`, and `part-pairs.json` made anew.
-- `declareKeptWhile` and `declareKeptLinks` go into `STAFF_KINDS_AFTER_OWN_REVIEW` (`staff-review-kinds.ts`).
-- `MoveTotals.kept` is required: both calls of `after.totals` must hand on `preparation.kept`. No migration here; pack the shards again.
-- Read although it merges: `prepareMutationOnClient`, where `requireCollectedUnchanged` and `requireNotKept` stand together, and the two callers of `rederiveLine`.
-- If HIRE-RIGHT-1 is in by then: `loadPinnedStorageTarget` and `plainRefusalSentence` need both sides; its reader 215 no longer collides.
+## For the join
+- As in the ruling: `STAFF_KINDS_AFTER_OWN_REVIEW`, `refusalForMoveCode`, the first imports of `semantic-operation-gateway.ts`, both calls of `after.totals`, `prepareMutationOnClient`.
+- New here: `GuardMoveLabels` also carries `rollups` and `fields` (keep them, or a refusal names no figure), `rederived` is set in the input of `rederiveLine`, and the compiled rule has the key `held`.
