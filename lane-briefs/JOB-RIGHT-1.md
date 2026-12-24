@@ -16,3 +16,11 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(JOB-RIGHT-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration the next free number without a gap only if needed; a reader from 215 on only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(JOB-RIGHT-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## RULING on your design (39a9a2319), 24 December: GO, with these answers
+1. Kept records: first look whether the setting that LOCKS a stage (BOOKED-STAGES-1) can carry it: an owner who locks "Agreed" expects its sections to be locked too, and is asked there which linked records stay with it. If that member can carry both rules, widen it and add no kind. If not, `keepRecords` is allowed as a new kind (it cures wrong money, so the hold does not stop it): say why in one paragraph, and give it an answer in the table of SIGNIN-KINDS-1 (closed until its own review). Linking a NEW section to an agreed job, and moving a section away from one, are refused by the same rule. "Somebody is working on this job, try again" when the lock is taken, never a technical word.
+2. The second way into the posting stage is refused when it is made: agreed. An app that already has such an action keeps it, but not in silence: the review before the yes says "this does not write to the books", the approver of the next change to that record type reads it, and a small read lists such actions for a company.
+3. Agreed. A line whose type ended keeps its price; a NEW line can not choose it, also not by import, the assistant or a copy.
+4. Agreed; "Close anyway" is not offered by you.
+5. Only written down unless it is a few lines.
+Line 3 of the record says Status: IN PROGRESS, not STOP. Go on building; push fix(JOB-RIGHT-1): code final when done.
