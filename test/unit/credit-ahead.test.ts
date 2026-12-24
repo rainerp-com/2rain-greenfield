@@ -499,3 +499,20 @@ test('a charge that stopped on day 18 and went on from day 20 is billed once, ba
     [0, 0],
   );
 });
+
+test('a period that costs nothing more is passed, and nothing is due or given back', () => {
+  const seen = review({
+    back: 40,
+    now: 41,
+    paused: [18, 20],
+    billed: { time: 170_000, fee: 20_400 },
+    pins: first(),
+  });
+  assert.deepEqual(seen.rest, [0, 0]);
+  // The first 28 days are passed: the review stands at the time until day 40.
+  assert.deepEqual(
+    seen.result.status === 'due' && seen.result.cycle,
+    { start: at(28), end: at(40) },
+    'the review stayed at a period that costs nothing',
+  );
+});
