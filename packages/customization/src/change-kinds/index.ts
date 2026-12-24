@@ -57,8 +57,8 @@ export const CHANGE_KINDS = Object.freeze([
   documentEmailKind,
   workPlanKind,
   stockCostsKind,
-  preparedBillsKind,
   changeHistoryKind,
+  preparedBillsKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

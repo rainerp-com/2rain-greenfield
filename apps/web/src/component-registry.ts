@@ -5542,7 +5542,11 @@ function renderRecordChanges(context: SurfaceComponentContext): string {
   if (!data?.recordChanges) return '';
   if (data.recordChanges === 'withheld')
     return '<section class="panel" data-record-changes="withheld"><h2>Changes</h2><p>Not shown: you may not read all this rests on, or it could not be read just now.</p></section>';
-  const { rows, notes } = changeWords(context.view, data.recordChanges);
+  const { rows, notes } = changeWords(
+    context.view,
+    data.recordChanges,
+    displayFieldValue,
+  );
   const record = data.composition?.record ?? data.records[0];
   const heads = ['When', 'Who', 'What', 'From', 'To'];
   const table = rows.length

@@ -4,10 +4,12 @@ import type {
   RecordChange,
   RecordChanges,
 } from '../../../packages/canonical-model/src/change-history.js';
-import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../../packages/runtime/src/request-runtime-view.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { displayInstant } from './date-time-field.js';
-import { displayFieldValue } from './field-value-format.js';
 
 /** HISTORY-1: `?changes=all` on a record's page lists more than the newest. */
 export const CHANGES_PARAMETER = 'changes';
@@ -36,9 +38,19 @@ function whoWords(who: ChangeAuthor): string {
   }
 }
 
+/** How a page shows a stored value (`displayFieldValue`), handed in by it. */
+export type ShowValue = (
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  fieldId: string,
+  value: ImmutableJsonValue,
+  header?: SemanticRecordDto,
+) => string;
+
 const NOTHING = 'empty';
 /** A value by the display its own page uses, with what it was read with then. */
 function valueWords(
+  show: ShowValue,
   view: RequestRuntimeView,
   change: RecordChange,
   fieldId: string,
@@ -56,11 +68,11 @@ function valueWords(
       archived: false,
       values: then,
     }) as unknown as SemanticRecordDto;
-  const shown = displayFieldValue(
+  const shown = show(
     view,
     as(values),
     fieldId,
-    value.value as never,
+    value.value as ImmutableJsonValue,
     header && as(header),
   );
   // A stored shape no page has words for is never printed as code.
@@ -86,6 +98,7 @@ export interface ChangeWords {
 export function changeWords(
   view: RequestRuntimeView,
   found: RecordChanges,
+  show: ShowValue,
 ): ChangeWords {
   const when = (at: string) =>
     displayInstant(at, found.zone) + (found.zone === 'UTC' ? ' UTC' : '');
@@ -105,6 +118,7 @@ export function changeWords(
         values: Readonly<Record<string, unknown>>,
       ) =>
         valueWords(
+          show,
           view,
           change,
           what.fieldId,

@@ -16,6 +16,7 @@ import {
   BOOKING_LATER_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
 } from '../../packages/canonical-model/src/booking.js';
+import { CHANGE_HISTORY_OPERATION_READER } from '../../packages/canonical-model/src/change-history.js';
 import { GIVEN_TEXT_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import {
   blockHost,
@@ -226,6 +227,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BOOKING_LATER_OPERATION_READER,
     217,
     218,
+    CHANGE_HISTORY_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

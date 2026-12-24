@@ -1746,7 +1746,7 @@ const cases = {
       code: 'INCOMPATIBLE_TYPE',
     };
   })(),
-  // HISTORY-1: scaffolded; a retired record type identifies it.
+  // HISTORY-1: a retired record type identifies it.
   declareChangeHistory: {
     source: repairOrders,
     conflict: retiredRepairOrders,

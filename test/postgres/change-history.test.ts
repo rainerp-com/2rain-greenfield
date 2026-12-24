@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 90 s)
+// postgres-suite: postgres-356 (estimate 90 s)
 /**
  * HISTORY-1 on PostgreSQL: who changed what on a record and its lines, from
  * the change documents the platform stores, as each person may read it.

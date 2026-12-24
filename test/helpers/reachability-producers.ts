@@ -394,6 +394,7 @@ export const reachabilityProducers = [
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/declare-change-history-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',
@@ -481,6 +482,7 @@ export const reachabilityProducers = [
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/withheld-list-names.test.ts',
     'test/unit/workflow-happened.test.ts',
+    'test/unit/record-changes.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

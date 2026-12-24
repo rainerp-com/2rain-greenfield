@@ -3,21 +3,128 @@
   "packet": "HISTORY-1",
   "entries": [
     {
-      "name": "declare-change-history-first-party-refused",
-      "claim": "declareChangeHistory never writes onto a record type the owner did not build.",
-      "file": "packages/customization/src/apply/declare-change-history.ts",
-      "original": "    !isTenantId(String(entity.entityId))\n  )",
-      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "name": "history-unreadable-field-left-out",
+      "claim": "The old and new value of a field a person may not read never reach them.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "        !subject.readable.has(fieldId) ||\n        oldState",
+      "replacement": "        (!subject.readable.has(fieldId) && !subject) ||\n        oldState",
       "test": {
-        "files": ["test/unit/declare-change-history-customize.test.ts"]
+        "files": ["test/unit/record-changes.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/declare-change-history-customize.test.ts",
-          "name": "declareChangeHistory refuses a record type the owner did not build",
-          "expected": "\\+ 'applied'"
+          "file": "test/unit/record-changes.test.ts",
+          "name": "a field the person may not read is left out and said to be, wherever it stands",
+          "expected": "41\\.17|Expected values"
         }
       ]
+    },
+    {
+      "name": "history-item-cost-withheld",
+      "claim": "An item's cost stays hidden in its changes from a person without the cost right.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "      ...Object.keys(row.values).filter((field) => !withheld.has(field)),",
+      "replacement": "      ...type.fields.map(({ id }) => id),",
+      "test": {
+        "files": ["test/postgres/change-history.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history.test.ts",
+          "name": "an item cost is shown to who may read it, and to nobody else",
+          "expected": "7.*31|expected to not match"
+        }
+      ]
+    },
+    {
+      "name": "history-lines-need-their-right",
+      "claim": "The changes of lines are shown only to a person who may read the lines.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "      if (first) kinds.push({ type, ids, readable: readableOf(type, first) });",
+      "replacement": "      if (first || type)\n        kinds.push({\n          type,\n          ids,\n          readable: first\n            ? readableOf(type, first)\n            : new Set(type.fields.map(({ id }) => id)),\n        });",
+      "test": {
+        "files": ["test/postgres/change-history.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history.test.ts",
+          "name": "without the right to its lines, they are left out and said to be",
+          "expected": "false == true|falsy|Expected"
+        }
+      ]
+    },
+    {
+      "name": "history-names-ask-the-right",
+      "claim": "The database gives a colleague's name only to a person who holds the record type's read right in that company.",
+      "file": "db/migrations/0294_record_change_people.sql",
+      "original": "  IF p IS NULL OR permission IS NULL OR NOT EXISTS (SELECT FROM",
+      "replacement": "  IF p IS NULL OR permission IS NULL AND NOT EXISTS (SELECT FROM",
+      "test": {
+        "files": ["test/postgres/change-history.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history.test.ts",
+          "name": "who may not read the record, or not in its company, reads nothing, not even a name",
+          "expected": "Anna Example|deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "history-unrecorded-change-said",
+      "claim": "An amount that changed without a change document is said to have changed, never passed over.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "        same(now[fieldId], to) === false",
+      "replacement": "        same(now[fieldId], to) === null",
+      "test": {
+        "files": ["test/unit/record-changes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "a value that changed without a document is said to have, with no name",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "history-amount-in-its-currency",
+      "claim": "An old amount is read with the currency it had then.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "      current.get(subject.recordId)![fieldId] = from;",
+      "replacement": "      if (subject !== record) current.get(subject.recordId)![fieldId] = from;",
+      "test": {
+        "files": ["test/unit/record-changes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "an amount carries the currency it had then",
+          "expected": "'CAD'|CAD"
+        }
+      ]
+    },
+    {
+      "name": "history-only-where-asked",
+      "claim": "A record type that did not ask for the list shows none.",
+      "file": "packages/canonical-model/src/change-history.ts",
+      "original": "?.changeHistories?.find((one) => one.entityId === entityId)",
+      "replacement": "?.changeHistories?.find((one) => one.entityId.length > 0)",
+      "test": {
+        "files": ["test/postgres/change-history.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "history-lines-have-no-list",
+      "claim": "The list cannot be put on lines, whose changes stand on their record.",
+      "file": "packages/canonical-model/src/change-history.ts",
+      "original": "    !isLine(def, entityId) &&",
+      "replacement": "    (!isLine(def, entityId) || entityId.length > 0) &&",
+      "test": {
+        "files": ["test/unit/declare-change-history-customize.test.ts"]
+      },
+      "kills": []
     }
   ]
 }

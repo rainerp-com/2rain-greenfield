@@ -2151,6 +2151,12 @@ part('view.metric', 'A figure above the list', 'addMetricCard', {
   surface: listOf(ORDER),
   label: 'Orders',
 });
+part(
+  'view.changes',
+  'An order’s page lists its changes',
+  'declareChangeHistory',
+  { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
+);
 part('view.arrange', 'The order list is arranged', 'arrangeLayout', {
   kind: 'arrangeLayout',
   surface: listOf(ORDER),

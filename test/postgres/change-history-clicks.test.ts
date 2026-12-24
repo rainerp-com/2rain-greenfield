@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 90 s)
+// postgres-suite: postgres-356 (estimate 90 s)
 /**
  * HISTORY-1, clicked in a real browser: a person corrects a price on its own
  * form, a second person puts it back, and the record's page says who, when,
@@ -84,13 +84,12 @@ test(
         await expect(ben.locator('[data-older-changes]')).toHaveCount(0);
 
         // More than one page of changes: the older ones are one click away.
-        let at = (
-          await w.f.invoke('custom_order_update', {
-            recordId: order.recordId,
-            expectedRevision: 3,
-            patch: { [`${NS}:field.custom_order_name`]: 'Rope order 0' },
-          })
-        ).readBack!;
+        let at = await w.edit(
+          'custom_order',
+          { recordId: order.recordId, revision: 3 },
+          { name: 'Rope order 0' },
+          'buyer',
+        );
         for (let n = 1; n <= 25; n++)
           at = await w.edit(
             'custom_order',

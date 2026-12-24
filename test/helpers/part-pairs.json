@@ -163,7 +163,15 @@
     ["books.bill","price.day","price.prepared","booking.tracked","step.handOver","booking.stock","booking.exchange","step.return"],
     ["books.bill","price.day","price.prepared","time.job","step.clock","calc.totalTime"],
     ["booking.tracked","booking.hours","books.bill","price.day","price.prepared","view.plan"],
-    ["record.address","books.bill","price.day","price.prepared","view.map"]
+    ["record.address","books.bill","price.day","price.prepared","view.map"],
+    ["view.changes","stage.plain","stock.hold","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.partsTaken","rule.partsBack","kept.while","kept.links","rule.linkedHere","approval.unit","booking.tracked"],
+    ["view.changes","stock.partBack","stage.locked","approval.job","booking.scheduled","rule.notBooked","booking.line","booking.job","booking.stages","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.planned","count.delivered","rule.counted","time.job","rule.clocksStopped","time.order","time.task","time.log","raise.once","books.bill","raise.bill","raise.billTime","price.day","price.once","price.prepared","books.order","books.orderEnds"],
+    ["books.bill","books.tax","view.changes","stock.lines","raise.lines","owed.carryIn","owed.payment","owed.held","cost.order","cost.job","cost.unit","cost.freight","paper.files","paper.template","paper.signature","paper.signatureEnds","paper.view","auto.created","calc.totalPlain","calc.amount","calc.total","calc.jobCount","calc.display","calc.block","due.reading","due.time","role.byName","role.narrow","view.calendar","view.timeline","view.report","view.measure"],
+    ["time.job","cost.job","cost.labour","view.changes","raise.perLine","books.lineAccount","raise.collect","calc.totalTime","view.list","view.metric","view.arrange","step.unit","step.field","step.clock"],
+    ["stage.plain","paper.template","paper.signature","rule.signed","view.changes","approval.order","stock.stage","books.overTime","paper.email","paper.consent","paper.sign","auto.moved","role.new","approval.role","view.board","step.unitIfItCan","step.opens"],
+    ["stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","view.changes","rule.partsBilled","approval.edits","stock.plannedLeft","step.order","step.agree"],
+    ["view.changes","booking.tracked","booking.stock","booking.exchange","view.rows","step.handOver","step.return"],
+    ["view.changes","stage.plain","books.bill","raise.bill","step.bills","approval.values"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -701,7 +709,22 @@
     ["booking.blocked","price.prepared"],
     ["time.log","price.prepared"],
     ["stage.locked","price.prepared"],
-    ["rule.partsTaken","price.prepared"]
+    ["rule.partsTaken","price.prepared"],
+    ["view.changes","step.ownField"],
+    ["approval.lines","view.changes"],
+    ["view.changes","paper.decide"],
+    ["paper.retired","view.changes"],
+    ["view.changes","view.map"],
+    ["view.charge","view.changes"],
+    ["view.changes","calc.totalLinked"],
+    ["view.changes","step.takes"],
+    ["due.use","view.changes"],
+    ["view.plan","view.changes"],
+    ["booking.set","view.changes"],
+    ["view.changes","price.booked"],
+    ["view.changes","step.makes"],
+    ["books.lineJob","view.changes"],
+    ["stock.cost","view.changes"]
   ],
   "differs": [
     ["stage.plain","record.field"],

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import type { RecordChanges } from '../../packages/canonical-model/src/change-history.js';
+import { displayFieldValue } from '../../apps/web/src/field-value-format.js';
 import { changeWords } from '../../apps/web/src/record-changes.js';
 import { historyRelease, NS } from './change-history-fixture.js';
 import { rolesOf } from './item-cost-people.js';
@@ -89,7 +90,7 @@ async function worldOf(f: Fixture) {
         words:
           found === null || found === 'withheld'
             ? null
-            : changeWords(view as never, found),
+            : changeWords(view as never, found, displayFieldValue),
       };
     });
   return {
