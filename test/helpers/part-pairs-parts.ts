@@ -36,6 +36,7 @@ import {
   draftMapRevision,
   draftOpenedRecord,
   draftPriceRule,
+  priceRuleTargets,
   draftResourceEligibility,
   draftResourceRowsRevision,
   draftResourceStatusChange,
@@ -49,6 +50,7 @@ import {
   editStageTargets,
   lineBillingKey,
   lineBillingTargets,
+  type LineBillingTarget,
   linkedStepTargets,
   mapTargets,
   openedRecordTargets,
@@ -1110,6 +1112,9 @@ part(
   makesJob({ perLine: { relation: relation(`${LINES}_parent`) } }),
   { slot: 'makesJob' },
 );
+/** The form asks for the account only where the lines of a bill choose it. */
+const accountOf = (offer: LineBillingTarget) =>
+  offer.roles?.find((r) => r.id.endsWith('revenue'))?.id;
 part(
   'raise.bill',
   'An order bills its lines',
@@ -1125,6 +1130,11 @@ part(
       offers,
       lineBillingKey(only(offers, 'billing the lines of an order')),
       'Bill lines',
+      {},
+      undefined,
+      undefined,
+      undefined,
+      accountOf(offers[0]!),
     ).member;
   },
   { needs: ['posting'], slot: 'billsLines' },
@@ -1143,6 +1153,9 @@ part(
       'Bill what was taken',
       {},
       field(`${LINES}_amount`),
+      undefined,
+      undefined,
+      accountOf(offers[0]!),
     ).member;
   },
   { needs: ['posting', 'stock'], slot: 'billsLines' },
@@ -1164,6 +1177,9 @@ part(
       ).id,
       rounding: 'exact',
       detail: 'entry',
+      ...(offer.roles && {
+        roleId: offer.roles.find((r) => r.id.endsWith('revenue'))!.id,
+      }),
     });
   },
   { needs: ['posting', 'clock'] },
@@ -1188,6 +1204,8 @@ part(
           earned: field(`${JOB}_day`),
           quantity: { fieldId: field(`${JOB}_count`) },
           price: { fieldId: field(`${JOB}_rate`) },
+          ...(collectTargets(authored).find((t) => t.invoice === entity(BILL))
+            ?.roles && { roleId: role('revenue') }),
         },
       ],
     }),
@@ -1215,6 +1233,18 @@ part(
 );
 
 // ---- Price rules ----------------------------------------------------------------
+/** As the form does: one entry for each account a bill line may choose. */
+const accountAsked = (authored: Row) => {
+  const roleId = priceRuleTargets(
+    authored,
+    new Set(rowsOf(authored, 'entities').map((e) => String(e.entityId))),
+  )
+    .find((t) => t.record === entity(ORDER))
+    ?.invoices.find(
+      (i) => i.target === entity(BILL) && i.roleId?.endsWith('revenue'),
+    )?.roleId;
+  return roleId === undefined ? {} : { roleId };
+};
 const priced =
   (name: string, unit: string, more: Row = {}, slot = false) =>
   (authored: Row) =>
@@ -1230,7 +1260,10 @@ const priced =
       end: field(`${ORDER}_ends_at`),
       zone: 'America/Edmonton',
       ...(slot && { slot: slotOf(slotStockTargets(authored)).slotId }),
-      invoice: { target: entity(BILL) },
+      invoice: {
+        target: entity(BILL),
+        ...accountAsked(authored),
+      },
       ...more,
     } as never);
 const PRICE = ['addRatePlanVersion', 'bindRatePlan'];

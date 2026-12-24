@@ -1404,26 +1404,42 @@ export async function renderCustomizeScreen(
                   ) + backLink(),
                 );
             }
-            const { member, description, discounts, total, stages, words } =
-              draftLineBilling(
-                lineBilling,
-                String(submission.billMapping),
-                String(submission.label ?? ''),
-                discountAnswers(chosen, submission),
-                typeof submission.billTotal === 'string'
-                  ? submission.billTotal
-                  : undefined,
-                billStageAnswers(submission),
-                lineWordsAnswer(
-                  submission,
-                  'billWords',
-                  'billWords',
-                  chosen?.words,
-                ),
+            // PAIRS-FIX-1: a bill whose lines choose their account asks which.
+            if (chosen?.roles && submission.billRole === undefined)
+              return page(
+                'Choose the account',
+                lineBillingAccount(chosen, submission) + backLink(),
               );
+            const {
+              member,
+              description,
+              discounts,
+              total,
+              stages,
+              words,
+              account,
+            } = draftLineBilling(
+              lineBilling,
+              String(submission.billMapping),
+              String(submission.label ?? ''),
+              discountAnswers(chosen, submission),
+              typeof submission.billTotal === 'string'
+                ? submission.billTotal
+                : undefined,
+              billStageAnswers(submission),
+              lineWordsAnswer(
+                submission,
+                'billWords',
+                'billWords',
+                chosen?.words,
+              ),
+              typeof submission.billRole === 'string'
+                ? submission.billRole
+                : undefined,
+            );
             return drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
-              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${total ? `<p>${escapeHtml(total)}</p>` : ''}${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>${escapeHtml(words)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
+              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${total ? `<p>${escapeHtml(total)}</p>` : ''}${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}${account ? `<p>${escapeHtml(account)}</p>` : ''}${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>${escapeHtml(words)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
             );
           }
           const targets = (await loadTargets()).documentGenerations ?? [];
@@ -6274,6 +6290,28 @@ export function lineBillingTotal(
   stages: readonly string[] | undefined,
 ): string {
   return `${pageHeading('Choose the line total', 'Nothing is drafted yet')}<form method="post"><fieldset class="panel"><legend>The total of a line</legend><p>${escapeHtml(target.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billMapping" value="${escapeHtml(lineBillingKey(target))}"><input type="hidden" name="label" value="${escapeHtml(label)}">${stageAnswers(stages)}<label>What was agreed for the whole line <select name="billTotal" required><option value="">Choose one</option>${options(openTotals(target).map((t) => [t.id, t.label] as const))}</select></label><p>It is compared, not billed: before and after each press, a line whose total is not its quantity times its price is named with both amounts.</p><button type="submit">Preview change</button></fieldset></form>`;
+}
+
+/**
+ * PAIRS-FIX-1: which account the billed lines are posted to, when the lines of
+ * the bill choose one. Every answer given before is carried along.
+ */
+export function lineBillingAccount(
+  target: LineBillingTarget,
+  answers: Readonly<Record<string, unknown>>,
+): string {
+  const carried = Object.entries(answers)
+    .flatMap(([name, value]) =>
+      (name === 'label' || name.startsWith('bill')) &&
+      name !== 'billRole' &&
+      typeof value === 'string'
+        ? [
+            `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+          ]
+        : [],
+    )
+    .join('');
+  return `${pageHeading('Choose the account', 'Nothing is drafted yet')}<form method="post"><fieldset class="panel"><legend>The account of the billed lines</legend><p>${escapeHtml(target.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration">${carried}<label>Posts to <select name="billRole" required><option value="">Choose an account role</option>${options((target.roles ?? []).map((r) => [r.id, r.label] as const))}</select></label><p>Every line this button drafts is posted there when the bill is issued.</p><button type="submit">Preview change</button></fieldset></form>`;
 }
 
 /** The answers of that form, by the invoice's discount field. */

@@ -5,11 +5,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { lineBillingAccount } from '../../apps/web/src/customize-screen.js';
 import { approvalForm } from '../../apps/web/src/component-registry.js';
 import {
   previewApproval,
   type StaffApprovalScreen,
 } from '../../apps/web/src/staff-approval-screen.js';
+import {
+  bindProgress,
+  PROGRESS_HOST_SENTENCES,
+} from '../../packages/canonical-model/src/index.js';
+import {
+  draftLineBilling,
+  lineBillingKey,
+  lineBillingTargets,
+  takenBillingTargets,
+} from '../../packages/customization/src/document-generation-draft.js';
 import {
   composeMoveApproval,
   matchesMoveApproval,
@@ -188,4 +199,111 @@ test('an order whose stock setting already fits the approval is not asked', () =
   const alone = compose(at);
   assert.ok(alone.status === 'proposed');
   assert.equal(alone.change.kind, 'requireApproval');
+});
+
+// ---- bill lines that choose their account ----
+const ORDERS = 'northstar.app:entity.custom_orders';
+for (const [second, of] of [
+  ['raise.bill', lineBillingTargets],
+  ['raise.billTaken', takenBillingTargets],
+] as const)
+  test(`bill lines that choose their account, then ${second}: the form asks which, and the approver reads it`, () => {
+    assert.equal(pairSays('books.lineAccount', second), null);
+    const before = tryParts([
+      ...(orderOf(partOf('books.lineAccount'), partOf('stock.lines')) as []),
+    ]).authored!;
+    const [offer] = of(before).filter(
+      (t) =>
+        t.source === ORDERS &&
+        t.amount === 'northstar.app:field.custom_orders_lines_amount',
+    );
+    assert.ok(offer ?? second === 'raise.billTaken');
+    const target = offer ?? of(before).find((t) => t.source === ORDERS)!;
+    assert.deepEqual(
+      target.roles?.map(({ id }) => id.split('.').at(-1)),
+      ['other_income', 'revenue'].sort(),
+    );
+    const total = target.taken?.totals[0]?.id;
+    const draft = (roleId?: string) =>
+      draftLineBilling(
+        [target],
+        lineBillingKey(target),
+        'Bill lines',
+        {},
+        total,
+        undefined,
+        undefined,
+        roleId,
+      );
+    // Nothing is chosen for the person.
+    assert.throws(
+      () => draft(),
+      /The lines of this bill choose their account/u,
+    );
+    assert.throws(() => draft('northstar.app:role.elsewhere'), /choose/iu);
+    const chosen = target.roles!.find(({ id }) => id.endsWith('other_income'))!;
+    const { member, account } = draft(chosen.id);
+    assert.deepEqual((member.target as unknown as { lines: Row }).lines.role, {
+      roleId: chosen.id,
+    });
+    assert.equal(account, `Each line is posted to ${chosen.label}.`);
+    const html = lineBillingAccount(target, {
+      billMapping: 'kept',
+      label: 'Bill lines',
+      action: 'draft',
+    });
+    assert.match(html, /<option value="">Choose an account role<\/option>/u);
+    assert.match(html, /name="billMapping" value="kept"/u);
+    assert.doesNotMatch(html, /selected/u);
+  });
+
+test('a bill with one account for every line is asked nothing and stores nothing new', () => {
+  const before = tryParts(orderOf(partOf('books.bill')) as never).authored!;
+  const target = lineBillingTargets(before).find((t) => t.source === ORDERS)!;
+  assert.ok(!('roles' in target));
+  const { member, account } = draftLineBilling(
+    [target],
+    lineBillingKey(target),
+    'Bill lines',
+  );
+  assert.equal(account, null);
+  assert.ok(!('role' in (member.target as unknown as { lines: Row }).lines));
+});
+
+// ---- deliveries counted per line, beside everything else ----
+test('counting stands beside the named writers on the order side only', () => {
+  for (const second of [
+    'booking.tracked',
+    'price.day',
+    'raise.bill',
+    'time.order',
+    'time.log',
+  ])
+    assert.equal(pairSays('count.delivered', second), null, second);
+  const design = normalized(made('count.delivered', 'time.log')) as never;
+  assert.equal(bindProgress(design).status, 'bound');
+  const log = (revision: unknown) =>
+    ((revision as Row).operations as Row[]).find((o) => o.workLog)!;
+
+  // A capability nobody named stays refused on the order.
+  const invented = structuredClone(design) as Row;
+  const op = log(invented);
+  (op.effect as { capability: Row }).capability.targetId =
+    'northstar.invented:capability.writer';
+  delete op.workLog;
+  const refused = bindProgress(invented as never);
+  assert.ok(refused.status === 'refused');
+  assert.match(refused.message, /cannot stand on Orders, because quantities/u);
+
+  // On the delivery every one of them is refused, as before.
+  const moved = structuredClone(design) as Row;
+  const delivery = 'northstar.app:entity.custom_deliveries';
+  const read = (moved.queries as Row[]).find(
+    (q) =>
+      (q.sourceEntity as Row).targetId === delivery && q.queryType === 'get',
+  )!;
+  (log(moved).readBack as Row).targetId = read.queryId;
+  const there = bindProgress(moved as never);
+  assert.ok(there.status === 'refused');
+  assert.equal(there.message, PROGRESS_HOST_SENTENCES.log('Deliveries'));
 });
