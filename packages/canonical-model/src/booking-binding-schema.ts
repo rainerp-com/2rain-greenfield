@@ -363,25 +363,19 @@ const bookingRecorded = z.object({
   agreed: z.object({ start: z.string(), end: z.string() }),
 });
 export type BookingRecorded = z.infer<typeof bookingRecorded>;
-/** HIRE-CORRECT-1: `since` is the change of the record from which on the use of
- * a role belongs to the booking that stands; what was billed before was for a
- * booking whose every hand-over was taken back. */
+/** HIRE-CORRECT-1: what the charges of a role ask of its corrections. */
 const bookingCorrected = z.object({
   slotId: z.string(),
+  /** The booking whose use stands; absent when none does. */
+  booking: z.string().optional(),
+  /** Those whose every hand-over was taken back. */
+  earlier: z.array(z.string()),
+  /** The change of the record from which on its use belongs to `booking`; what
+   * was billed before was for an earlier one. */
   since: z.string().optional(),
-  /** What each correction left, in the order they were made. */
-  states: z.array(
-    z.object({
-      /** The change of the record that made it, and when. */
-      cursor: z.string(),
-      at: z.string(),
-      start: z.string(),
-      end: z.string().nullable(),
-      never: z.boolean(),
-    }),
-  ),
+  /** Something of what stands was put right. */
+  changed: z.boolean(),
 });
-export type BookingCorrected = z.infer<typeof bookingCorrected>;
 /** HIRE-CORRECT-1: what stock says of a booking's unit, in the order it counts,
  * and what the booking says of its use. */
 const bookingUnitStock = z.object({

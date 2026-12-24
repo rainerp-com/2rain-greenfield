@@ -134,63 +134,61 @@ test('any order of hand-overs, returns, other times and take-backs ends with sto
 });
 
 test('the bill, to the cent: what is too much is credited, what was credited and is owed again is billed by hand', () => {
+  // The sum itself is hire-correct-one-sum.test.ts; here, what the page says.
   const say = (
-    now: string,
     then: string,
     issued: string,
-    credited = '0.00',
-    [asked, byHand] = [credited, '0.00'],
+    credited: string,
+    next = '0',
+    balances?: 'withheld',
   ) =>
     correctionPriceWords(
       {
         status: 'price',
         currency: 'CAD',
-        amounts: [now, then],
+        amounts: ['210.00', then],
         byUse: true,
-        billed: { issued, credited, asked: asked!, byHand: byHand! },
+        balances: balances ?? [
+          {
+            currency: 'CAD',
+            cost: then.replace('.', ''),
+            issued,
+            byHand: '0',
+            credits:
+              credited === '0' ? [] : [{ number: 'CR-1', cents: credited }],
+            invoices: [{ number: 'INV-1', cents: String(+issued - +credited) }],
+            loose: [],
+            next,
+            goesOn: false,
+            mark: 'ABCD1234',
+          },
+        ],
       },
       null,
     ).join(' ');
   // 7 days issued, 5 days now: 60.00 too much; 20.00 of it credited before.
   assert.match(
-    say('210.00', '150.00', '210.00'),
-    /That is CAD 60\.00 too much: give a credit for CAD 60\.00\./u,
+    say('150.00', '21000', '0'),
+    /That is CAD 60\.00 too much: give a credit for CAD 60\.00 on INV-1\./u,
   );
   assert.match(
-    say('210.00', '150.00', '210.00', '20.00'),
-    /That is CAD 40\.00 too much: give a credit for CAD 40\.00\./u,
+    say('150.00', '21000', '2000'),
+    /That is CAD 40\.00 too much: give a credit for CAD 40\.00 on INV-1\./u,
   );
   // It never was, all of it credited; then 5 days of a real hire.
-  assert.match(
-    say('210.00', '0.00', '210.00', '210.00'),
-    /Nothing more is owed/u,
-  );
-  assert.match(
-    say('0.00', '150.00', '210.00', '210.00'),
-    /bill CAD 150\.00 by hand\.$/u,
-  );
+  assert.match(say('0.00', '21000', '21000'), /Nothing more is owed/u);
+  assert.match(say('150.00', '21000', '21000'), /bill CAD 150\.00 by hand\./u);
   // 10 days after 7 were issued and credited: 90.00 comes by itself.
   assert.match(
-    say('210.00', '300.00', '210.00', '210.00'),
-    /bill CAD 210\.00 by hand\. The next charge bills the other CAD 90\.00\./u,
+    say('300.00', '21000', '21000', '9000'),
+    /The next charge bills CAD 90\.00 by itself\. .*bill CAD 210\.00 by hand/u,
   );
   assert.match(
-    say('210.00', '300.00', '210.00'),
-    /The next charge bills the difference\./u,
-  );
-  assert.doesNotMatch(say('210.00', '300.00', '0.00'), /invoiced/u);
-  // 50.00 given for another reason is never asked back, alone or beside 60.00
-  // that a correction asked for; what was billed by hand is not billed again.
-  assert.match(
-    say('210.00', '210.00', '210.00', '50.00', ['0.00', '0.00']),
-    /Nothing more is owed/u,
+    say('300.00', '21000', '0', '9000'),
+    /The next charge bills the other CAD 90\.00\./u,
   );
   assert.match(
-    say('150.00', '210.00', '210.00', '110.00', ['60.00', '0.00']),
-    /bill CAD 60\.00 by hand\.$/u,
-  );
-  assert.match(
-    say('0.00', '150.00', '210.00', '210.00', ['210.00', '150.00']),
-    /Nothing more is owed/u,
+    say('150.00', '21000', '0', '0', 'withheld'),
+    /You may not see what is invoiced already\./u,
   );
 });

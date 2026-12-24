@@ -5,10 +5,10 @@
  * the old and for the new dates, worked out by the calculation that bills.
  * The booking engine decides again, under its locks, when it is confirmed.
  */
-import {
-  centsAmount,
-  type DatesPrice,
-  type DatesPriceRequest,
+import { balanceWords } from '../../../packages/canonical-model/src/charge-balance.js';
+import type {
+  DatesPrice,
+  DatesPriceRequest,
 } from '../../../packages/canonical-model/src/billing-running-charge.js';
 import {
   BookingFreeAnswer,
@@ -119,22 +119,20 @@ export interface DatesReview {
   readonly record: Readonly<Record<string, string>>;
 }
 
-const cents = (amount: string) => BigInt(amount.replace('.', ''));
-/** What happens to what is invoiced already when it costs `then`. */
-function issuedWords(
-  { currency, billed }: Extract<DatesPrice, { status: 'price' }>,
-  then: string,
-): string {
-  if (billed === 'withheld')
+/** What happens to what is invoiced already when these dates are taken. */
+function issuedWords({
+  balances,
+}: Extract<DatesPrice, { status: 'price' }>): string {
+  if (balances === 'withheld')
     return 'An invoice that was issued does not change; ask somebody who may see it whether a credit is needed.';
-  const over = billed
-    ? cents(billed.issued) +
-      cents(billed.byHand) -
-      cents(billed.credited) -
-      cents(then)
-    : 0n;
-  return over > 0n
-    ? `An invoice that was issued does not change. ${currency} ${centsAmount(over)} more is invoiced than that: a credit for ${currency} ${centsAmount(over)} is needed.`
+  const said = (balances ?? [])
+    .map((balance) => balanceWords(balance, true))
+    // A credit is owed again only where a hand-over or return was corrected.
+    .filter(({ kind }) => kind === 'tooMuch' || kind === 'unknown')
+    .map(({ words }) => ` ${words}`)
+    .join('');
+  return said
+    ? `An invoice that was issued does not change.${said}`
     : 'An invoice that was issued does not change; the next charge settles the difference.';
 }
 
@@ -150,7 +148,7 @@ export function datesPriceWords(price: DatesPrice, back: string): string {
     case 'price': {
       const [now, then] = price.amounts as [string, string];
       const amount = (cents: string) => `${price.currency} ${cents}`;
-      return `${price.byUse ? `Price if it comes back on ${back}` : 'Price for the new dates'}: ${amount(then)} before tax. ${now === then ? 'That is the same as for the dates now.' : `For the dates now: ${amount(now)}.`}${price.byUse ? ' It is billed by when it really goes out and comes back.' : ''} ${issuedWords(price, then)}`;
+      return `${price.byUse ? `Price if it comes back on ${back}` : 'Price for the new dates'}: ${amount(then)} before tax. ${now === then ? 'That is the same as for the dates now.' : `For the dates now: ${amount(now)}.`}${price.byUse ? ' It is billed by when it really goes out and comes back.' : ''} ${issuedWords(price)}`;
     }
   }
 }
@@ -253,6 +251,7 @@ export async function datesReview(
           { record: written, booked: isoPeriod(next) },
         ],
         billed: true,
+        bookingId: live.bookingId,
       })
       .catch((): DatesPrice => ({
         status: 'refused',

@@ -81,16 +81,17 @@ import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
+import { balanceWords } from '../../canonical-model/src/charge-balance.js';
 import {
-  billedByHand,
+  chargeBalance,
   correctedUse,
-  creditsAskedFor,
   handMark,
+  standingOf,
   type CorrectedUse,
+  type Standing,
 } from './billing-corrected.js';
 import {
   creditedOnLines,
-  creditNotesOnLines,
   endedStillTooMuch,
   stillTooMuch,
   type CreditReads,
@@ -101,7 +102,6 @@ import {
   billingPlannedPrice,
   billingPlansIn,
   billingServiceReview,
-  type PlannedDates,
 } from './billing-quote.js';
 import {
   fulfillmentTable,
@@ -834,20 +834,34 @@ export async function reviewChargeBinding(
         lines.map((l) => l.lineId),
       ),
     );
-  /** What a person billed by hand for this record since, as its note says. */
-  const byHandOf = (lines: StoredCoverage['lines']) =>
+  /** What of some bookings stands on issued invoices, whoever billed it. */
+  const standingOn = (
+    lines: StoredCoverage['lines'],
+    bookings: readonly string[],
+  ) =>
     o.onClient((client) =>
-      billedByHand(client, reads, issued, handMark(recordId, plan.id), [
-        ...new Set(lines.map((l) => l.counterpartyId)),
-      ]),
+      standingOf(
+        client,
+        reads,
+        issued,
+        lines.filter((l) => l.issued && !l.released),
+        bookings.map((id) => handMark(id, plan.id)),
+        [...new Set(all.lines.map((l) => l.counterpartyId))],
+      ),
     );
+  const leftOf = (one: Standing) =>
+    BigInt(one.issued) + BigInt(one.byHand) - sumOf(one.credits);
+  const onInvoices = (one: Standing) =>
+    one.invoices
+      .filter(({ cents }) => BigInt(cents) > 0n)
+      .map(({ number }) => number)
+      .join(' or ');
   const sumOf = (lines: readonly { readonly cents: string }[]) =>
     lines.reduce((sum, line) => sum + BigInt(line.cents), 0n);
   const money = (cents: bigint) => `${plan.currency} ${centsText(cents)}`;
   if (told?.undone) {
-    const standing = all.lines.filter((l) => l.issued && !l.released);
-    const back = await creditedOf(standing);
-    const left = sumOf(standing) + (await byHandOf(standing)) - back;
+    const standing = await standingOn(all.lines, told.earlier);
+    const left = leftOf(standing);
     const drafted = all.lines.filter((l) => !l.issued && !l.released);
     const now = await o.onClient((client) =>
       suppliedLineStates(
@@ -867,8 +881,8 @@ export async function reviewChargeBinding(
       'billing.neverHandedOver',
       'Billing found only a hand-over that was taken back',
       (left > 0n
-        ? `It was never handed over. ${money(left)} is billed: credit it.`
-        : `It was never handed over, so there is nothing to charge.${back > 0n ? ' What was billed was credited.' : ''}`) +
+        ? `It was never handed over. ${money(left)} is billed: credit it (${onInvoices(standing)}).`
+        : `It was never handed over, so there is nothing to charge.${standing.credits.length ? ' What was billed was credited.' : ''}`) +
         (onDraft.length
           ? ` A draft invoice made on ${wallTime(onDraft[0]!.suppliedAt, b.agreedInterval!.zone)} still asks ${money(sumOf(onDraft))} for it and can no longer be issued: archive that draft, its lines first.`
           : ''),
@@ -886,9 +900,10 @@ export async function reviewChargeBinding(
         ),
       }
     : all;
-  const uncredited = earlier.length
-    ? sumOf(earlier) - (await creditedOf(earlier))
-    : 0n;
+  const reminder =
+    told?.earlier.length && all.lines.length
+      ? await standingOn(earlier, told.earlier)
+      : null;
   // RATE-START-1 B3: before any price is looked up, so the refusal is this one
   // and not a price that is missing under the earlier form.
   // EARLY-OUT-1: nor time counted from the other kind of start.
@@ -1054,52 +1069,45 @@ export async function reviewChargeBinding(
       set.planDigest === digest ? [set.pressId] : [],
     ),
   );
-  // HIRE-CORRECT-1: a credit is not billed again by itself (that is for
-  // CREDIT-AHEAD-1 to decide); what of it is owed by now is said, never left out.
-  const asOf = iso(first.evidence.asOf)!;
-  const correction = told && (await owedAgain(told));
-  async function owedAgain(told: CorrectedUse) {
-    const standing = stored.lines.filter((l) => l.issued && !l.released);
+  const correction = told && (await afterCorrections(told));
+  /** HIRE-CORRECT-1: what is left for a person to do after the corrections of
+   * this record's use, and how much of the credits a line made by hand took up. */
+  async function afterCorrections(told: CorrectedUse) {
     const said: string[] = [];
-    if (uncredited > 0n)
+    if (reminder && leftOf(reminder) > 0n)
       said.push(
-        `${money(uncredited)} is billed for an earlier booking of this record whose hand-over was taken back: credit it.`,
+        `${money(leftOf(reminder))} is billed for an earlier booking of this record whose hand-over was taken back: credit it (${onInvoices(reminder)}).`,
       );
-    // The price of the whole service, by the review and calculation that bill.
-    const priceOf = async (dates: Omit<PlannedDates, 'record'>) =>
-      BigInt(
-        (
-          await billingPlannedPrice(o.pool, reviewRequest, {
-            record: {},
-            since: told.since,
-            ...dates,
-          })
-        ).cents,
-      );
-    const given = await creditsAskedFor(
-      told,
+    const { corrected, booked } = told;
+    const standing =
+      corrected && booked && (await standingOn(stored.lines, [corrected]));
+    if (!standing || !standing.invoices.length)
+      return { hand: 0n, tooMuch: undefined, said };
+    const balance = await chargeBalance(
+      {
+        currency: plan.currency,
+        mark: handMark(corrected, plan.id),
+        exchanged: told.exchanged,
+        goesOn: told.out,
+      },
       standing,
-      (lineIds) =>
-        o.onClient((client) =>
-          creditNotesOnLines(client, reads, item.entityId, lineIds),
-        ),
-      priceOf,
+      stored.lines.filter((l) => l.issued && !l.released),
+      () =>
+        billingPlannedPrice(o.pool, reviewRequest, {
+          record: {},
+          since: told.since,
+          booked,
+          byNow: told.out,
+        }),
     );
-    const hand = given > 0n ? await byHandOf(standing) : 0n;
-    const { booked } = told;
-    if (given <= hand || !booked)
-      return { given, hand, said: said.join(' ') || undefined };
-    // Only what is due by now: a use that goes on costs what it ran so far.
-    const owed = await priceOf({
-      booked: told.out ? { start: booked.start, end: asOf } : booked,
-    });
-    const billed = sumOf(standing);
-    const again = given - hand - (billed > owed ? billed - owed : 0n);
-    if (again > 0n)
-      said.push(
-        `${money(given)} of what was billed was credited because its hand-over or return was corrected${hand > 0n ? `, and ${money(hand)} was billed by hand since` : ''}. ${money(again)} of that is owed by now and no charge bills it by itself: bill ${money(again)} by hand, and write “${handMark(recordId, plan.id)}” in the text of that invoice line, so that this note counts it.`,
-      );
-    return { given, hand, said: said.join(' ') || undefined };
+    const { kind, words } = balanceWords(balance);
+    if (kind === 'owed' || kind === 'unknown' || balance.loose.length)
+      said.push(words);
+    return {
+      hand: BigInt(standing.byHand),
+      tooMuch: kind === 'tooMuch' ? words : undefined,
+      said,
+    };
   }
   /** The charge set of the next Generate, against the coverage it finds.
    * `together`: the periods before it are drafted with it, on one invoice. */
@@ -1141,10 +1149,7 @@ export async function reviewChargeBinding(
     // changes nothing there; once it has ended, a credit is what settles it.
     const tooMuch =
       overBilled && !overBilled.goesOn
-        ? stillTooMuch(
-            overBilled,
-            (await credited(() => true)) - (correction?.hand ?? 0n),
-          )
+        ? stillTooMuch(overBilled, await credited(() => true))
         : overBilled?.ended
           ? endedStillTooMuch(
               overBilled,
@@ -1162,11 +1167,13 @@ export async function reviewChargeBinding(
           ({ componentId, occurrence }) =>
             componentId === line.componentId && occurrence === line.occurrence,
         ));
-    // What was billed by hand again takes that much of the credits up.
-    if (correction?.hand)
-      settled &&=
-        over.reduce((sum, line) => sum - BigInt(line.differenceCents), 0n) <=
-        (await credited(() => true)) - correction.hand;
+    // HIRE-CORRECT-1: what a correction made too much is said with its amount
+    // (`tooMuch`), and stops nothing that is still to bill.
+    if (
+      told?.corrected &&
+      due?.quote.lines.some((line) => BigInt(line.differenceCents) < 0n)
+    )
+      settled = true;
     // A re-reviewed cycle is already checkpointed (fix 1).
     const closed =
       !overBilled &&
@@ -1179,10 +1186,7 @@ export async function reviewChargeBinding(
     // One place says what a credit beside down time means: the bills give the
     // time back, or charge it again, by themselves, and count no credit. Only
     // what no later bill takes off is the credit's to give.
-    // HIRE-CORRECT-1: a credit a correction asked for is said on its own.
-    const standing = reviewed.notCharged
-      ? (await credited(() => true)) - (correction?.given ?? 0n)
-      : 0n;
+    const standing = reviewed.notCharged ? await credited(() => true) : 0n;
     const twice =
       standing -
       BigInt(
@@ -1235,15 +1239,24 @@ export async function reviewChargeBinding(
       presses,
       reviewStatus: outcome.status,
       next: 'next' in outcome ? outcome.next : undefined,
-      byHand: correction?.said,
-      overBilled: tooMuch
-        ? (paused ? overBilledByPauseWords : overBilledWords)(
-            tooMuch,
-            reachedPercentages(plan).length > 0,
-          )
-        : undefined,
-      /** PAUSE-RENT-1: a credit beside down time, which no bill counts. */
-      creditedBeside: twice > 0n ? creditedBesidePauseWords(twice) : undefined,
+      // After a correction one sum says what is too much, and what is owed.
+      overBilled: told?.corrected
+        ? correction?.tooMuch
+        : tooMuch
+          ? (paused ? overBilledByPauseWords : overBilledWords)(
+              tooMuch,
+              reachedPercentages(plan).length > 0,
+            )
+          : undefined,
+      byHand: correction?.said.join(' ') || undefined,
+      /** There is something to do that is no charge. */
+      toDo: !!told && !!(correction?.tooMuch ?? correction?.said.length),
+      /** PAUSE-RENT-1: a credit beside down time, which no bill counts; after a
+       * correction the one sum counts it. */
+      creditedBeside:
+        twice > 0n && !told?.corrected
+          ? creditedBesidePauseWords(twice)
+          : undefined,
     };
   };
   await o.admit?.();
@@ -2543,6 +2556,7 @@ class ChargesPreviewed extends Error {
       readonly overBilled: string | undefined;
       readonly byHand: string | undefined;
       readonly creditedBeside: string | undefined;
+      readonly toDo: boolean;
       readonly storedLines: StoredCoverage['lines'];
       readonly states: Awaited<ReturnType<typeof suppliedLineStates>>;
     }[],
@@ -2612,8 +2626,8 @@ class ChargesPreviewed extends Error {
         (rows.length
           ? `These charges are drafted onto one invoice. Total ${currency} ${centsText(total)}.${withdrawn.length ? ` They replace ${off}.` : ''}`
           : withdrawn.length
-            ? `${charges.some((c) => c.byHand) ? '' : 'Nothing new to charge. '}${off} is taken off it, because it is not due now.`
-            : charges.some((c) => c.byHand)
+            ? `${charges.some((c) => c.toDo) ? '' : 'Nothing new to charge. '}${off} is taken off it, because it is not due now.`
+            : charges.some((c) => c.toDo)
               ? 'There is something to do by hand, and nothing to draft.'
               : 'Nothing new to charge. Everything due so far is already on an invoice, or nothing is due yet.') +
         (byHand

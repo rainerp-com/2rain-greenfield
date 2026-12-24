@@ -10,6 +10,7 @@ import type {
   DatesPriceRequest,
   PlannedUse,
 } from '../../../packages/canonical-model/src/billing-running-charge.js';
+import { balanceWords } from '../../../packages/canonical-model/src/charge-balance.js';
 import type { BookingRecorded } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { compiledStateField } from '../../../packages/canonical-model/src/cancel-effects.js';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/schemas.js';
@@ -90,12 +91,6 @@ export function recordStage(
     : null;
 }
 
-const cents = (amount: string) => BigInt(amount.replace('.', ''));
-const amountOf = (value: bigint) => {
-  const digits = value.toString().padStart(3, '0');
-  return `${digits.slice(0, -2)}.${digits.slice(-2)}`;
-};
-
 /** What the correction does to the bill, in words; the amounts are the
  * engine's. An issued invoice never changes: what a person has to do is said. */
 export function correctionPriceWords(
@@ -117,51 +112,15 @@ export function correctionPriceWords(
       const lines = [
         `${back ? `Price if it comes back on ${back}` : 'Price'}: ${money(then)} before tax. ${now === then ? 'That is the same as for what is recorded now.' : `For what is recorded now: ${money(now)}.`}`,
       ];
-      if (price.billed === 'withheld')
+      if (price.balances === 'withheld')
         lines.push(
           'You may not see what is invoiced already. An invoice that was issued does not change; ask somebody who may see it whether a credit is needed.',
         );
-      else if (price.billed && cents(price.billed.issued) > 0n) {
-        const { issued, credited } = price.billed;
-        const byHand = cents(price.billed.byHand);
-        const stands = cents(issued) + byHand - cents(credited);
-        const over = stands - cents(then);
-        const next = cents(then) - cents(issued);
-        // Whether a credit counts as billed is not decided yet, so the charges
-        // take no part of one that a correction asked for: a person does.
-        const again =
-          cents(price.billed.asked) - byHand + (next < 0n ? next : 0n);
-        const credit =
-          cents(credited) > 0n
-            ? `, of which ${money(credited)} was credited`
-            : '';
+      else if (price.balances?.length)
         lines.push(
-          `${money(amountOf(cents(issued) + byHand))} is invoiced already${credit}, and that invoice does not change. ${
-            over > 0n
-              ? `That is ${money(amountOf(over))} too much${back ? ' if it comes back then' : ''}: give a credit for ${money(amountOf(over))}.`
-              : over === 0n || (again <= 0n && next <= 0n)
-                ? 'Nothing more is owed.'
-                : [
-                    ...(again <= 0n
-                      ? []
-                      : back
-                        ? [
-                            'A credit is not billed again by itself: what of it is owed is said on this record as time passes, and a person bills it by hand.',
-                          ]
-                        : [
-                            `A credit is not billed again by itself: bill ${money(amountOf(again))} by hand.`,
-                          ]),
-                    ...(next <= 0n
-                      ? []
-                      : [
-                          again > 0n
-                            ? `The next charge bills the other ${money(amountOf(next))}.`
-                            : 'The next charge bills the difference.',
-                        ]),
-                  ].join(' ')
-          }`,
+          'An invoice that was issued does not change.',
+          ...price.balances.map((balance) => balanceWords(balance, true).words),
         );
-      }
       return lines;
     }
   }
@@ -430,6 +389,7 @@ export async function correctionReview(
             company: scope,
             slotId: what.slotId,
             billed: true,
+            bookingId: last.bookingId,
             dates: [
               { record: {}, booked: agreed },
               {

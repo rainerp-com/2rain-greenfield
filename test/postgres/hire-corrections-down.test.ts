@@ -17,6 +17,7 @@ import {
   withHires,
   words,
 } from '../helpers/rate-hires.js';
+import { readyPages } from '../helpers/ready-to-bill.js';
 
 const HIRES = {
   local: 'custom_hires',
@@ -43,6 +44,7 @@ test(
       async (hires) => {
         const { pool, hire } = hires;
         const steps = pauseSteps(hires, HIRES);
+        const ready = readyPages(hires, HIRES.local);
         const first = await hire(HIRES, AGREED, 2);
         const priced = await first.post({
           ...controls(
@@ -78,6 +80,57 @@ test(
               (await on.lines()).map((l) => l.cents),
               ['21000'],
             );
+          },
+        );
+
+        await t.test(
+          'the same, and the down time entered only after the return, until that very moment: 210.00',
+          async () => {
+            const on = await hire(HIRES, AGREED, 90);
+            await on.out(null);
+            await on.elapsed(9 * DAY);
+            await on.move('return');
+            await steps.down(
+              on,
+              '2026-05-11T16:00:00.000Z',
+              '2026-05-13T16:00:00.000Z',
+            );
+            await done((await put(on, 'never')).press());
+            await on.elapsed(12 * DAY);
+            await on.move('return');
+            await on.generate();
+            assert.deepEqual(
+              (await on.lines()).map((l) => l.cents),
+              ['21000'],
+            );
+          },
+        );
+
+        await t.test(
+          'the charge is to stop on day 10; the return is corrected from day 5 to day 14, to day 8, and to day 14 again: 300.00, 240.00, 300.00',
+          async () => {
+            const on = await hire(HIRES, AGREED, 90);
+            await on.out(null);
+            await on.elapsed(4 * DAY);
+            await steps.stop(on, '2026-05-14T16:00:00.000Z');
+            await on.elapsed(5 * DAY);
+            await on.move('return');
+            await on.elapsed(15 * DAY);
+            for (const [day, cents] of [
+              ['18', '30000'],
+              ['12', '24000'],
+              ['18', '30000'],
+            ] as const) {
+              await done(
+                (await put(on, 'back', `2026-05-${day}T10:00`)).press(),
+              );
+              await on.generate();
+              assert.deepEqual(
+                (await ready.standing(on)).map((l) => l.cents),
+                [cents],
+                day,
+              );
+            }
           },
         );
 

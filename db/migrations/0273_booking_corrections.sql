@@ -307,12 +307,20 @@ DECLARE a platform.inventory_document_grants; BEGIN
       CROSS JOIN LATERAL jsonb_to_recordset(a.book_plan::jsonb->x.source_line_id::text->'components')
         c(currency text,"minorScale" smallint,"minorDelta" numeric,"coveredQuantityDelta" jsonb,"unitCost" jsonb,"valueDelta" jsonb);
   PERFORM north_star_internal.stock_book_document(a); END $function$;
--- Down time that ended because its use did: one event wrote both ends, the return itself or a later
--- time of it. Down time somebody ended by hand is not, even in the same minute.
+-- Down time that ended because its use did: by the return itself, by a later time of it, or entered
+-- after it until that very moment. Down time somebody ended before the return is not.
 CREATE FUNCTION north_star_internal.booking_ended_with_use(p platform.booking_use_revisions) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT EXISTS (SELECT FROM platform.booking_use_revisions u WHERE (u.tenant_id,u.environment_id,u.booking_id,u.booking_revision)=
-      (p.tenant_id,p.environment_id,p.booking_id,p.booking_revision) AND u.evidence_kind='use' AND u.effective_end=p.effective_end)
+  SELECT EXISTS (SELECT FROM platform.booking_use_revisions u WHERE (u.tenant_id,u.environment_id,u.booking_id)=
+      (p.tenant_id,p.environment_id,p.booking_id) AND u.booking_revision<=p.booking_revision AND u.evidence_kind='use'
+      AND NOT u.voided AND u.effective_end=p.effective_end)
+$$;
+-- A stop of the charge that a return, or an earlier time of it, took off: it was back before it began.
+CREATE FUNCTION north_star_internal.booking_stop_passed(p platform.booking_use_revisions) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT p.voided AND p.evidence_kind='pause' AND p.reason='operatorRequested' AND EXISTS (SELECT FROM platform.booking_use_revisions u
+    WHERE (u.tenant_id,u.environment_id,u.booking_id,u.booking_revision)=(p.tenant_id,p.environment_id,p.booking_id,p.booking_revision)
+      AND u.evidence_kind='use' AND NOT u.voided AND u.effective_end<=p.effective_start)
 $$;
 
 -- 0272 whole. `correctActuals` also takes back the last hand-over or return of a unit, a return is
@@ -467,9 +475,8 @@ DECLARE
           AND effective_end=ev.effective_end AND north_star_internal.booking_ended_with_use(p) LOOP
           prev_ev.effective_end:=NULL; PERFORM north_star_internal.booking_write_evidence(f,prev_ev,decision); END LOOP;
         -- A stop planned for later, which that return took off, is planned again.
-        FOR prev_ev IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE p.evidence_kind='pause' AND p.voided
-          AND p.reason='operatorRequested' AND p.booking_revision=closing.revision LOOP
-          prev_ev.voided:=false; PERFORM north_star_internal.booking_write_evidence(f,prev_ev,decision); END LOOP;
+        FOR prev_ev IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE north_star_internal.booking_stop_passed(p) LOOP
+          prev_ev.voided:=false; prev_ev.effective_end:=NULL; PERFORM north_star_internal.booking_write_evidence(f,prev_ev,decision); END LOOP;
         ev.effective_end:=NULL; matched.effective_end:=NULL;
       ELSE RAISE EXCEPTION 'booking.correctionNotLast'; END IF;
       PERFORM north_star_internal.booking_write_evidence(f,matched,decision);
@@ -498,8 +505,14 @@ DECLARE
     IF ev.evidence_kind='use' AND ev.effective_end<>prev_ev.effective_end THEN
       FOR matched IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE evidence_kind='pause' AND NOT voided
         AND effective_end=prev_ev.effective_end AND north_star_internal.booking_ended_with_use(p) LOOP
-        IF ev.effective_end<matched.effective_start THEN RAISE EXCEPTION 'booking.inconsistentTimeline'; END IF;
-        matched.effective_end:=ev.effective_end; PERFORM north_star_internal.booking_write_evidence(f,matched,decision); END LOOP; END IF;
+        IF ev.effective_end<=matched.effective_start AND matched.reason='operatorRequested' THEN matched.voided:=true;
+        ELSIF ev.effective_end<matched.effective_start THEN RAISE EXCEPTION 'booking.inconsistentTimeline';
+        ELSE matched.effective_end:=ev.effective_end; END IF;
+        PERFORM north_star_internal.booking_write_evidence(f,matched,decision); END LOOP;
+      -- And one that the earlier time had taken off counts again, until it came back.
+      FOR matched IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE north_star_internal.booking_stop_passed(p)
+        AND p.booking_revision<f.revision AND p.effective_start<ev.effective_end LOOP
+        matched.voided:=false; matched.effective_end:=ev.effective_end; PERFORM north_star_internal.booking_write_evidence(f,matched,decision); END LOOP; END IF;
     IF ev.evidence_kind IN ('assignment','use') THEN
       IF dest.resource_key IS DISTINCT FROM ev.resource_key THEN RAISE EXCEPTION 'booking.staleEvidence'; END IF;
       IF f.kind='unit' THEN
@@ -875,17 +888,17 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
     WHERE op->>'lifecycle'='active' AND op#>>'{booking,operation}'='correctActuals' AND NOT op->'booking' ? 'records' AND op#>>'{booking,kind}'='unit' AND op#>>'{booking,ownerEntity}'=own.entity_id
 $$;
 
--- What the charges of a role ask of its corrections. `since`: the change of this record from which on
--- its use belongs to the booking that stands; what was billed before was for one whose every
--- hand-over was taken back. `states`: what each correction of the standing booking left.
+-- What the charges of a role ask of its corrections. `booking`: the one whose use stands, and
+-- `changed` whether something of it was put right; `earlier`: those whose every hand-over was taken
+-- back; `since`: the change of this record from which on its use belongs to the one that stands.
 CREATE FUNCTION north_star_internal.booking_owner_corrected(own platform.booking_owner_cursors,r uuid) RETURNS jsonb
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
-  SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('slotId',slot.id,'since',told.since)) ||
-      jsonb_build_object('states',coalesce(told.states,'[]')) ORDER BY slot.id)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('slotId',slot.id,'since',told.since,'booking',told.booking)) ||
+      jsonb_build_object('earlier',coalesce(told.earlier,'[]'),'changed',coalesce(told.changed,false)) ORDER BY slot.id)
     FROM (SELECT DISTINCT op#>>'{booking,slotId}' AS id
       FROM jsonb_array_elements(north_star_internal.booking_projection(own.tenant_id,own.environment_id,r,'operationCatalogPayload')->'operations') op
       WHERE op->>'lifecycle'='active' AND op#>>'{booking,operation}'='correctActuals' AND NOT op->'booking' ? 'records' AND op#>>'{booking,ownerEntity}'=own.entity_id) slot
-    CROSS JOIN LATERAL (WITH uses AS MATERIALIZED (SELECT v.effective_start,v.effective_end,v.voided,v.recorded_at,h.cursor_value,
+    CROSS JOIN LATERAL (WITH uses AS MATERIALIZED (SELECT f.booking_id,h.cursor_value,
           -- Taken back, or the same use of the same unit said anew.
           (h.before_fact->>'state',h.after_fact->>'state') IN (('returned','inUse'),('inUse','confirmed')) OR v.supersedes IS NOT NULL
             AND (h.before_fact->>'state',h.before_fact->>'resource_key')=(h.after_fact->>'state',h.after_fact->>'resource_key') AS corrects,
@@ -896,9 +909,10 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
         WHERE (f.tenant_id,f.environment_id,f.owner_key,f.slot_id)=(own.tenant_id,own.environment_id,own.owner_key,slot.id) AND v.evidence_kind='use'),
       begun AS (SELECT min(cursor_value) AS at FROM uses WHERE stands)
       SELECT (SELECT b.at::text FROM begun b WHERE EXISTS (SELECT FROM uses e WHERE e.cursor_value<b.at)) AS since,
-        (SELECT jsonb_agg(jsonb_build_object('cursor',s.cursor_value::text,'at',s.recorded_at,'start',s.effective_start,'end',s.effective_end,'never',s.voided) ORDER BY s.cursor_value)
-          FROM uses s WHERE s.stands AND s.corrects) AS states) told
-    WHERE told.since IS NOT NULL OR told.states IS NOT NULL
+        (SELECT u.booking_id FROM uses u WHERE u.stands ORDER BY u.cursor_value DESC LIMIT 1) AS booking,
+        (SELECT jsonb_agg(DISTINCT u.booking_id) FROM uses u WHERE NOT u.stands) AS earlier,
+        (SELECT bool_or(u.corrects) FROM uses u WHERE u.stands) AS changed) told
+    WHERE told.changed OR told.earlier IS NOT NULL
 $$;
 
 -- The roles whose every hand-over was taken back: nothing of them is billed by use.
@@ -1051,4 +1065,5 @@ REVOKE ALL ON FUNCTION north_star_internal.linked_step_taken_back(platform.linke
   north_star_internal.booking_owner_undone(platform.booking_owner_cursors,uuid),
   north_star_internal.booking_owner_corrected(platform.booking_owner_cursors,uuid),
   north_star_internal.booking_ended_with_use(platform.booking_use_revisions),
+  north_star_internal.booking_stop_passed(platform.booking_use_revisions),
   north_star_internal.booking_owner_stock(platform.booking_owner_cursors,uuid) FROM PUBLIC;

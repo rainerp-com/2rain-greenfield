@@ -303,6 +303,8 @@ export interface PlannedDates {
   /** What was billed before this change of the record was for a booking whose
    * every hand-over was taken back (`ofEarlierBooking`). */
   readonly since?: string | undefined;
+  /** What it costs by now, for a use that goes on. */
+  readonly byNow?: boolean;
 }
 export async function billingPlannedPrice(
   pool: Pool,
@@ -311,6 +313,8 @@ export async function billingPlannedPrice(
 ): Promise<{
   readonly currency: string;
   readonly cents: string;
+  /** The same by part of the rule. */
+  readonly parts: Readonly<Record<string, string>>;
   /** Its lines that stand on issued invoices. */
   readonly issued: readonly PlannedLine[];
 }> {
@@ -324,6 +328,7 @@ export async function billingPlannedPrice(
   return {
     cents: answer.cents,
     currency: answer.currency,
+    parts: answer.parts ?? {},
     issued: answer.issued,
   };
 }
@@ -332,6 +337,7 @@ type PlannedLine = BillingCoverage['lines'][number] & {
 };
 interface PlannedAnswer {
   cents?: string;
+  parts?: Readonly<Record<string, string>>;
   currency?: string;
   issued: readonly PlannedLine[];
 }
@@ -599,7 +605,7 @@ async function reviewService(
         ...stored,
         lines: stored.lines.filter((l) => !ofEarlierBooking(l, planned.since)),
       };
-      const { cents } = await plannedPrice(
+      const { cents, parts } = await plannedPrice(
         { view, gateway },
         plan,
         // What is billed keeps its prices.
@@ -611,7 +617,15 @@ async function reviewService(
         }),
         row,
         billingEvidenceQuery(b.arrearsSource) ?? null,
-        planned,
+        planned.byNow && planned.booked
+          ? {
+              ...planned,
+              booked: {
+                ...planned.booked,
+                end: snapshot.as_of.toISOString(),
+              },
+            }
+          : planned,
         pricesOfBilled(billed, customerId),
         startOfIssued(billed.lines),
       );
@@ -620,6 +634,7 @@ async function reviewService(
       );
       planned.answer.currency = p.currency;
       planned.answer.cents = cents;
+      planned.answer.parts = parts;
       return { kind: 'quote' as const, result };
     }
     let evidence = evidenceAt(prior);
@@ -1104,9 +1119,12 @@ async function plannedPrice(
   { booked, use: corrected }: Pick<PlannedDates, 'booked' | 'use'>,
   billed: ReturnType<typeof pricesOfBilled>,
   issuedFrom: string | undefined,
-): Promise<{ readonly cents: string }> {
+): Promise<{
+  readonly cents: string;
+  readonly parts: Readonly<Record<string, string>>;
+}> {
   // It never was out: nothing of a rule that bills by use is owed.
-  if (source && corrected === null) return { cents: '0' };
+  if (source && corrected === null) return { cents: '0', parts: {} };
   const first = evidenceAt(billed ?? undefined, SERVICE_USE_EARLIEST);
   const until = !source
     ? first.serviceEnd
@@ -1203,13 +1221,17 @@ async function plannedPrice(
   }
   // The review itself: where the service starts and ends under this rule, and
   // the calculation that bills it.
-  const whole: { readonly until: string; cents?: string } = { until };
+  const whole: {
+    readonly until: string;
+    cents?: string;
+    parts?: Readonly<Record<string, string>>;
+  } = { until };
   reviewArrearsCharges(plan, evidence, use, {
     whole,
     ...(billed?.billedFrom && { billedFrom: billed.billedFrom }),
   });
   if (whole.cents === undefined) throw new Error('Unbound billing quote');
-  return { cents: whole.cents };
+  return { cents: whole.cents, parts: whole.parts ?? {} };
 }
 
 async function readServiceUseArrearsCycle(

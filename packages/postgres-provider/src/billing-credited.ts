@@ -6,10 +6,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as quoted,
 } from './fulfillment.js';
-import {
-  auditFieldId,
-  withModuleRuntimeRole,
-} from './module-runtime-interpreter.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 type Creditor = NonNullable<
   OpenItemTypeBinding['credits']
@@ -25,14 +22,15 @@ export interface CreditReads {
     readonly company: string;
   };
 }
-/** The issued credit notes that take some invoice lines back. */
-async function notesOn(
+/** The issued credit lines that take some invoice lines back, each with the
+ * number of its note. */
+export async function creditLinesOn(
   client: PoolClient,
   { storage, operations, scope }: CreditReads,
   invoiceEntityId: string,
   lineIds: readonly string[],
 ) {
-  const notes: { noteId: string; cents: bigint; creditor: Creditor }[] = [];
+  const notes: { number: string; lineId: string; cents: bigint }[] = [];
   if (!lineIds.length) return notes;
   const creditors = new Map<string, Creditor>();
   for (const operation of operations as readonly {
@@ -62,14 +60,14 @@ async function notesOn(
   };
   for (const one of creditors.values()) {
     const { rows } = await withModuleRuntimeRole(client, () =>
-      client.query<{ note: string; cents: string }>(
-        `SELECT h.record_id::text AS note, round(sum(l.${column(one.lines.entityId, one.lines.amountFieldId)})*100)::text AS cents
+      client.query<{ number: string | null; line: string; cents: string }>(
+        `SELECT h.${column(one.entityId, one.numberFieldId)}::text AS number, l.${link(one.lineRelationId)}::text AS line,
+                coalesce(round(l.${column(one.lines.entityId, one.lines.amountFieldId)}*100),0)::text AS cents
            FROM ${fulfillmentTable(entity(one.entityId))} h JOIN ${fulfillmentTable(entity(one.lines.entityId))} l
              ON (l.tenant_id,l.environment_id,l.${link(one.lines.relationId)})=(h.tenant_id,h.environment_id,h.record_id)
           WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${quoted(entity(one.entityId).legalEntity!.column)}=$3
             AND l.${link(one.lineRelationId)}=ANY($4::uuid[]) AND h.${column(one.entityId, one.stateFieldId)}=ANY($5)
-            AND h.archived_at IS NULL AND l.archived_at IS NULL
-          GROUP BY h.record_id`,
+            AND h.archived_at IS NULL AND l.archived_at IS NULL ORDER BY 1,2`,
         [
           scope.tenantId,
           scope.environmentId,
@@ -81,9 +79,9 @@ async function notesOn(
     );
     for (const row of rows)
       notes.push({
-        noteId: row.note,
-        cents: BigInt(row.cents ?? 0),
-        creditor: one,
+        number: row.number ?? 'A credit note',
+        lineId: row.line,
+        cents: BigInt(row.cents),
       });
   }
   return notes;
@@ -103,7 +101,7 @@ export async function creditedOnLines(
   invoiceEntityId: string,
   lineIds: readonly string[],
 ): Promise<bigint> {
-  const notes = await notesOn(
+  const notes = await creditLinesOn(
     client,
     { storage, operations, scope },
     invoiceEntityId,
@@ -112,46 +110,70 @@ export async function creditedOnLines(
   return notes.reduce((sum, { cents }) => sum + cents, 0n);
 }
 
-export interface DatedCredit {
-  readonly cents: bigint;
-  /** When it was issued. */
-  readonly at: string;
-}
-/** HIRE-CORRECT-1: the same, each with when it was issued, by its own change
- * documents. One that does not say it counts from the beginning. */
-export async function creditNotesOnLines(
+/** HIRE-CORRECT-1: what of other credit notes was used on some invoices. They
+ * name no line, so nobody can tell what of an invoice they were for. */
+export async function looseCreditsOn(
   client: PoolClient,
-  reads: CreditReads,
+  { storage, operations, scope }: CreditReads,
   invoiceEntityId: string,
-  lineIds: readonly string[],
-): Promise<readonly DatedCredit[]> {
-  const notes = await notesOn(client, reads, invoiceEntityId, lineIds);
-  const at = new Map<string, string>();
-  for (const { entityId, stateFieldId, live } of new Set(
-    notes.map(({ creditor }) => creditor),
-  )) {
-    const { rows } = await client.query<{ id: string; at: Date }>(
-      `SELECT d.record_id AS id, min(d.recorded_at) AS at
-         FROM platform.trust_business_change_documents d
-        WHERE (d.tenant_id,d.environment_id)=($1,$2) AND d.record_type=$3 AND d.record_id=ANY($4::text[])
-          AND d.invocation_outcome='SUCCEEDED' AND EXISTS (SELECT FROM jsonb_array_elements(d.changes) c
-            WHERE c->>'fieldId'=$5 AND c#>>'{newState,value}'=ANY($6::text[]))
-        GROUP BY d.record_id`,
-      [
-        reads.scope.tenantId,
-        reads.scope.environmentId,
-        entityId,
-        notes.map(({ noteId }) => noteId),
-        auditFieldId(stateFieldId),
-        live,
-      ],
+  invoiceIds: readonly string[],
+): Promise<readonly { readonly number: string; readonly cents: string }[]> {
+  const bindings = (
+    operations as readonly {
+      readonly openItem?: {
+        readonly item?: { readonly credits?: OpenItemTypeBinding['credits'] };
+      };
+    }[]
+  ).flatMap(({ openItem }) =>
+    openItem?.item?.credits?.invoice.entityId === invoiceEntityId
+      ? [openItem.item.credits]
+      : [],
+  );
+  const byLine = new Set(
+    bindings.flatMap(({ creditors }) => creditors.map((one) => one.entityId)),
+  );
+  const uses = new Map(
+    bindings.flatMap((one) =>
+      one.uses
+        .filter(({ credit }) => !byLine.has(credit.entityId))
+        .map((use) => [use.application.entityId, use] as const),
+    ),
+  );
+  const missing = () => new Error('A credit note has no storage');
+  const entity = (id: string) =>
+    storage.entities.find((e) => e.entityId === id) ?? missingEntity();
+  const missingEntity = (): never => {
+    throw missing();
+  };
+  const column = (id: string, field: string) =>
+    quoted(
+      (
+        entity(id).columns.find((c) => c.canonicalFieldId === field) ??
+        missingEntity()
+      ).physicalName,
     );
-    for (const row of rows) at.set(row.id, row.at.toISOString());
+  const link = (id: string) =>
+    quoted(
+      (storage.relations.find((r) => r.relationId === id) ?? missingEntity())
+        .relationColumn.physicalName,
+    );
+  const found: { number: string; cents: string }[] = [];
+  for (const { application, credit } of uses.values()) {
+    const { rows } = await withModuleRuntimeRole(client, () =>
+      client.query<{ number: string | null; cents: string }>(
+        `SELECT c.${column(credit.entityId, credit.numberFieldId)}::text AS number, round(sum(a.${column(application.entityId, application.amountFieldId)})*100)::text AS cents
+           FROM ${fulfillmentTable(entity(application.entityId))} a JOIN ${fulfillmentTable(entity(credit.entityId))} c
+             ON (c.tenant_id,c.environment_id,c.record_id)=(a.tenant_id,a.environment_id,a.${link(application.sourceRelationId)})
+          WHERE a.tenant_id=$1 AND a.environment_id=$2 AND c.${quoted((entity(credit.entityId).legalEntity ?? missingEntity()).column)}=$3
+            AND a.${link(application.targetRelationId)}=ANY($4::uuid[]) AND a.archived_at IS NULL
+          GROUP BY 1 ORDER BY 1`,
+        [scope.tenantId, scope.environmentId, scope.company, [...invoiceIds]],
+      ),
+    );
+    for (const row of rows)
+      found.push({ number: row.number ?? 'A credit note', cents: row.cents });
   }
-  return notes.map(({ noteId, cents }) => ({
-    cents,
-    at: at.get(noteId) ?? new Date(0).toISOString(),
-  }));
+  return found;
 }
 
 /** PAUSE-RENT-1: the same while time goes on. Later bills take off the running
