@@ -478,6 +478,9 @@ const elsewhereWords = (all: readonly CreditElsewhere[]) =>
 /** CREDIT-LIMIT-2: what the yes to let a record through was given to: one name
  * for the figures as they were shown. It travels with the confirmed input. */
 export const FIGURES_SEEN = 'figuresSeen';
+/** Held, beside the reads, by who may be told every amount that counts: one that
+ * is worked out from an agreed rate is withheld from others (EXT-FIELDS-1). */
+export const CREDIT_AMOUNTS = 'creditLimit:amounts';
 /** Whether a compiled move lets a record through although the limit is reached. */
 export const letsThroughCredit = (effect: unknown): boolean =>
   rows(effect, 'conditions').some(

@@ -41,6 +41,7 @@ import {
 } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
 
+import { beginCreditLimits } from './credit-limit-zero.js';
 import { assertNoLiveRowsUnderSwap } from './derived-value-admission.js';
 import {
   atIsolation,
@@ -1012,6 +1013,13 @@ export class PostgresReleaseActivationService {
         }
 
         await insertCommittedSwapFacts(client, context, record, ids, newFence);
+        // CREDIT-LIMIT-2: only now, with the switch made and in its transaction.
+        await beginCreditLimits(
+          client,
+          context,
+          record.expected_release_id,
+          record.target_release_id,
+        );
         return {
           result: Object.freeze({
             activationAttemptId: record.activation_attempt_id,

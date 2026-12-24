@@ -53,6 +53,8 @@ export const CreditLimitRequirement = z.strictObject({
   /** Counted when the change is drafted, never sent with it: the customers at
    * 0, whose 0 becomes empty when this goes live. */
   atZero: z.number().int().min(0).optional(),
+  /** Counted too: the rule was in force before, so a 0 is kept. */
+  zeroStands: z.literal(true).optional(),
 });
 export type CreditLimitRequirement = z.infer<typeof CreditLimitRequirement>;
 
@@ -294,7 +296,7 @@ export function creditLimitSentence(
     `It is asked again while the record counts as agreed: a change that makes it worth more, or gives it to another customer, is refused in the same way, whoever or whatever makes it. One that makes it worth less is never asked.`,
     ...(isBuiltInLimit(condition.limitFieldId)
       ? [
-          `The built-in sales orders keep to the same rule: they count here, ${type} records count for them, and a 0.00 entered from then on is nothing on credit for them too.`,
+          `The built-in sales orders keep to the same rule when they are confirmed: they count here, ${type} records count for them, and a 0.00 entered from then on is nothing on credit for them too. A closed built-in order that is opened again counts, and is not asked.`,
         ]
       : []),
   ].join(' ');

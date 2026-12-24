@@ -71,8 +71,11 @@ export const creditProjects = [
         kind: 'declareLifecycle',
         entity: OFFER,
         initial: 'Open',
-        states: [{ label: 'Open' }, { label: 'Accepted' }],
-        transitions: [{ label: 'Accept', from: 'Open', to: 'Accepted' }],
+        states: [{ label: 'Open' }, { label: 'Accepted' }, { label: 'Waved' }],
+        transitions: [
+          { label: 'Accept', from: 'Open', to: 'Accepted' },
+          { label: 'Wave', from: 'Open', to: 'Waved' },
+        ],
       },
     ],
   },
@@ -82,6 +85,13 @@ export const creditProjects = [
     action: 'Accept',
     link: `${NS}relation.custom_offer_project`,
     operation: `${NS}operation.custom_project_action_agree`,
+  },
+  {
+    kind: 'addLinkedStep',
+    entity: OFFER,
+    action: 'Wave',
+    link: `${NS}relation.custom_offer_project`,
+    operation: `${NS}operation.custom_project_action_agree_over_the_limit`,
   },
   // A second type with an amount of its own, for the same customers.
   {
@@ -144,3 +154,77 @@ export const projectRule = (more: object = {}) => ({
     ...more,
   },
 });
+
+export const VISIT = `${NS}entity.custom_visit`;
+/** A rate agreed with a customer (EXT-FIELDS-1): it, and what is worked out
+ * from it, is told only to who may read the price lists. */
+export const VISIT_RATE = `${NS}field.custom_party_visit_rate`;
+export const creditVisits = [
+  {
+    kind: 'addField',
+    entity: `${NS}entity.party`,
+    field: {
+      label: 'Visit rate',
+      type: 'money',
+      currency: { kind: 'fixed', code: 'CAD' },
+    },
+  },
+  {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Visit',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          {
+            label: 'Price',
+            type: 'money',
+            currency: { kind: 'fixed', code: 'CAD' },
+          },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: VISIT,
+        label: 'Account',
+        target: `${NS}entity.party`,
+        required: true,
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: VISIT,
+        initial: 'Asked',
+        states: [{ label: 'Asked' }, { label: 'Booked' }],
+        transitions: [{ label: 'Book', from: 'Asked', to: 'Booked' }],
+      },
+    ],
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: VISIT,
+    value: {
+      kind: 'derived',
+      fieldId: `${NS}field.custom_visit_price`,
+      expression: {
+        kind: 'path',
+        relationIds: [`${NS}relation.custom_visit_account`],
+        fieldId: VISIT_RATE,
+      },
+    },
+  },
+  {
+    kind: 'guardMove',
+    entity: VISIT,
+    action: 'Book',
+    requires: {
+      kind: 'creditLimit',
+      customer: `${NS}relation.custom_visit_account`,
+      limit: `${NS}field.party_credit_limit`,
+      amount: { field: `${NS}field.custom_visit_price` },
+      agreed: ['Booked'],
+    },
+  },
+];

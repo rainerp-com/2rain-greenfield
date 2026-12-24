@@ -534,6 +534,7 @@ interface ApprovalOutcome {
   readonly renderedDiff: string;
 }
 interface ActivationOutcome {
+  readonly notes?: readonly string[];
   readonly releaseRoot: string;
 }
 
@@ -2582,8 +2583,9 @@ export async function renderCustomizeScreen(
       case 'activate': {
         if (!service.activate) return failure(NOT_AN_ACTION);
         activating.set(service, (activating.get(service) ?? 0) + 1);
+        let live: ActivationOutcome;
         try {
-          await service.activate(String(submission.patchId));
+          live = await service.activate(String(submission.patchId));
         } finally {
           const remaining = activating.get(service)! - 1;
           if (remaining) activating.set(service, remaining);
@@ -2591,7 +2593,7 @@ export async function renderCustomizeScreen(
         }
         return page(
           'Live',
-          `${pageHeading('The change is live', 'Live')}<p>Every page shows it from now on. No restart was needed.</p>${await liveLinks(loadTargets)}${backLink()}`,
+          `${pageHeading('The change is live', 'Live')}<p>Every page shows it from now on. No restart was needed.</p>${(live.notes ?? []).map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${await liveLinks(loadTargets)}${backLink()}`,
           'data-customize-result="activated"',
         );
       }

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-357 (estimate 170 s)
+// postgres-suite: postgres-356 (estimate 170 s)
 /**
  * CREDIT-LIMIT-2 clicked in a real browser: the owner opens Customize, says
  * where a project stops, reads what the approver reads and puts it live. On the
@@ -155,13 +155,19 @@ test('the credit limit, by clicking', { timeout: 900_000 }, async (t) => {
           );
           assert.match(await confirm(), /“Why” on Pier 2 is empty\./u);
           assert.equal(await stage(second.id), 'open');
-          const written = await w.world.invoke('custom_project_update', {
-            recordId: second.id,
-            expectedRevision: (await w.world.read('custom_project', second.id))
-              .revision,
-            patch: { [f('project_why')]: 'One cent, agreed by phone' },
-          });
-          assert.equal(written.outcome, 'succeeded');
+          // The reason is typed on the project itself.
+          await open(second.id);
+          await page
+            .getByRole('link', { name: 'Edit', exact: true })
+            .first()
+            .click();
+          await page
+            .getByLabel('Why', { exact: false })
+            .first()
+            .fill('One cent, agreed by phone');
+          await page.getByRole('button', { name: /^Save/u }).first().click();
+          await page.waitForLoadState('load');
+          assert.match(await said(), /One cent, agreed by phone/u);
           await open(second.id);
           assert.match(
             await press('Agree over the limit'),

@@ -28,6 +28,8 @@ export interface CreditWrite {
   readonly patch: Readonly<Record<string, unknown>>;
   /** What a new record links to. */
   readonly relations: Readonly<Record<string, string | null>>;
+  /** The company it is written in. */
+  readonly company: () => Promise<string | null>;
   readonly linkSet?:
     { readonly relationId: string; readonly target: string | null } | undefined;
   readonly move?:
@@ -67,11 +69,21 @@ export async function requireAgreedWithinLimit(
             : null;
       if (!change) continue;
       const { recordId, after, entering } = change;
+      const company = await write.company();
       const read = (as: RecordAfter) =>
-        ownAmount(client, storage, rule, work.entityId, recordId, as);
+        ownAmount(
+          client,
+          storage,
+          rule,
+          work.entityId,
+          { id: recordId, company },
+          as,
+        );
       const now = await read({});
-      if (!entering && !now.agreed) continue;
-      if (entering || raises(now, await read(after)))
+      // One that is brought back begins to count only where its stage does.
+      const begins = entering === 'move' || (entering === 'back' && now.counts);
+      if (!begins && !now.agreed) continue;
+      if (begins || raises(now, await read(after)))
         await asks(rule, work.entityId, recordId, after);
     }
 }
@@ -93,8 +105,8 @@ function raises(now: OwnAmount, next: OwnAmount): boolean {
 interface Change {
   readonly recordId: string;
   readonly after: RecordAfter;
-  /** It begins to count with this write. */
-  readonly entering: boolean;
+  /** It may begin to count with this write: moved in, or brought back. */
+  readonly entering: 'move' | 'back' | null;
 }
 
 /** A write of the record itself. */
@@ -126,7 +138,11 @@ function recordChange(work: Work, write: CreditWrite): Change | null {
     recordId,
     after: { ...customer, ...currency, ...parts },
     entering:
-      effectKind === 'restoreRecordEffect' || (!!move && !counts(move.from)),
+      effectKind === 'restoreRecordEffect'
+        ? 'back'
+        : move && !counts(move.from)
+          ? 'move'
+          : null,
   };
 }
 
@@ -139,6 +155,7 @@ async function lineChange(
 ): Promise<Change | null> {
   const { fieldId, relationId } = work.amount;
   const { effectKind, patch, recordId: lineId } = write;
+  const company = await write.company();
   const creating = effectKind === 'createRecordEffect';
   const written = Object.hasOwn(patch, fieldId);
   const back = effectKind === 'restoreRecordEffect';
@@ -149,8 +166,13 @@ async function lineChange(
         parent: write.relations[relationId!] ?? null,
         amount: null,
       }
-    : await storedLine(client, storage, work, lineId);
+    : await storedLine(client, storage, work, lineId, company);
   if (!line?.parent) return null;
+  // The record is held still before its stage is read, as a kept record is: an
+  // action that is agreeing it at this moment is waited for, and then the line
+  // is asked by the stage that action left. The line's own row is held already
+  // and the record comes next, as in every write of a line.
+  await holdRecord(client, storage, work, line.parent, company);
   return {
     recordId: line.parent,
     after: {
@@ -161,7 +183,7 @@ async function lineChange(
         ],
       ]),
     },
-    entering: false,
+    entering: null,
   };
 }
 
@@ -170,6 +192,7 @@ async function storedLine(
   storage: StorageTargetPayloadV1,
   work: Work,
   lineId: string,
+  company: string | null,
 ): Promise<{ parent: string | null; amount: string | null } | undefined> {
   const { lineEntityId, relationId, fieldId } = work.amount;
   const entity = storage.entities.find((e) => e.entityId === lineEntityId)!;
@@ -185,8 +208,28 @@ async function storedLine(
          FROM north_star_module."${entity.physicalTableName}"
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
-          AND "${entity.recordIdentity.column}" = $1::uuid`,
-      [lineId],
+          AND "${entity.recordIdentity.column}" = $1::uuid
+          AND "${entity.legalEntity!.column}" = $2::uuid`,
+      [lineId, company],
     )
   ).rows[0];
+}
+
+async function holdRecord(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  work: Work,
+  recordId: string,
+  company: string | null,
+): Promise<void> {
+  const entity = storage.entities.find((e) => e.entityId === work.entityId)!;
+  await client.query(
+    `SELECT 1 FROM north_star_module."${entity.physicalTableName}"
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND "${entity.recordIdentity.column}" = $1::uuid
+        AND "${entity.legalEntity!.column}" = $2::uuid
+      FOR SHARE`,
+    [recordId, company],
+  );
 }

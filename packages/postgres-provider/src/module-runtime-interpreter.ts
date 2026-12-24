@@ -372,9 +372,11 @@ import {
   figuresSeen,
   throughRefusal,
 } from './credit-limit-fact.js';
+import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
 import { creditLimitRules } from './credit-exposure.js';
 import { requireAgreedWithinLimit } from './credit-limit-kept.js';
 import {
+  CREDIT_AMOUNTS,
   FIGURES_SEEN,
   letsThroughCredit,
 } from '../../canonical-model/src/credit-limit.js';
@@ -4986,7 +4988,7 @@ export class PostgresModuleRuntimeInterpreter
   ) {
     if (!reads.size) return authorized;
     if (this.#documentNumbers === 'verificationSentinel')
-      return new Set(reads.keys());
+      return new Set([...reads.keys(), CREDIT_AMOUNTS]);
     if (!this.#validationReadPolicy) return authorized;
     const current = (decided: string) =>
       policyVersion === null || decided === policyVersion;
@@ -5048,6 +5050,20 @@ export class PostgresModuleRuntimeInterpreter
         if (decision.decision === 'ALLOW' && current(decision.policyVersion))
           authorized.add(queryId);
       }
+      // An amount that is worked out from an agreed rate is not told in a
+      // limit's figures either (EXT-FIELDS-1).
+      const counted = creditLimitRules(
+        view.projections.operation.payload,
+      ).flatMap((rule) => [
+        rule.limitFieldId,
+        ...rule.works.map((work) => work.amount.fieldId),
+      ]);
+      if (
+        authorized.size &&
+        counted.length &&
+        !(await fieldsWithheldFrom(policy, view, counted)).size
+      )
+        authorized.add(CREDIT_AMOUNTS);
     } catch (error) {
       // The session's own refusal is never read as a missing permission.
       if (isStaffSessionRefusal(error)) throw error;
@@ -8660,6 +8676,12 @@ async function prepareMutationOnClient(
     );
     // CREDIT-LIMIT-2: agreed work that begins to count for more, or for another
     // customer, is asked for the credit limit again, whoever writes it.
+    const writtenIn = async () =>
+      prepared.input.editCompany ??
+      writerCompany(entity, prepared.input) ??
+      (effect.kind === 'createRecordEffect'
+        ? null
+        : await readRecordCompany(client, entity, prepared.input.recordId));
     await requireAgreedWithinLimit(
       client,
       storage,
@@ -8671,6 +8693,7 @@ async function prepareMutationOnClient(
         patch: prepared.input.patch,
         relations: prepared.input.relations,
         linkSet: prepared.input.linkSet,
+        company: writtenIn,
         ...(effect.kind === 'transitionStateEffect'
           ? {
               move: {
@@ -8684,10 +8707,7 @@ async function prepareMutationOnClient(
           : {}),
       },
       async (rule, entityId, recordId, after) => {
-        const company =
-          prepared.input.editCompany ??
-          writerCompany(entity, prepared.input) ??
-          (await readRecordCompany(client, entity, prepared.input.recordId));
+        const company = await writtenIn();
         const reads = new Map(
           recordFactReads(rule, entityId, factCatalogs(request.view)).map(
             (read) => [read.of, read.queryId],

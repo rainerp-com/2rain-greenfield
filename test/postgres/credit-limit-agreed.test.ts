@@ -127,7 +127,7 @@ test('agreed work and the limit', { timeout: 900_000 }, async (t) => {
             const drafted = await opened.service.draft(rule, 'visualBuilder');
             assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
             const says =
-              /Customers with 0 as their credit limit: 10 when this was drafted\. .* every 0 that stands there becomes empty, which goes on meaning no limit\./u;
+              /Customers with 0 as their credit limit: 10 now\. .* every 0 that stands there then becomes empty, which goes on meaning no limit\./u;
             assert.match(drafted.renderedDiff, says);
             assert.match(
               (await opened.service.reviewChange(drafted.patchId)).renderedDiff,

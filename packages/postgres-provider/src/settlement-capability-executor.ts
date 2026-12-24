@@ -533,15 +533,23 @@ export async function settlementElsewhere(
   scope: readonly string[],
   customer: string,
   currency: string,
-): Promise<{ readonly name: string; readonly amount: string }[]> {
+): Promise<
+  {
+    readonly name: string;
+    readonly amount: string;
+    readonly company: string;
+  }[]
+> {
   const field = (name: string) =>
     column(b.document, `${spec.entities.document}_${name}`);
   const { rows } = await client.query<{
     number: string | null;
     currency: string | null;
     balance: string | null;
+    company: string;
   }>(
-    `SELECT ${field('number')}::text AS number, ${field('currency')}::text AS currency,
+    `SELECT ${field('number')}::text AS number,
+            ${quote(b.document.legalEntity!.column)}::text AS company, ${field('currency')}::text AS currency,
             ${field('balance')}::text AS balance
        FROM ${table(b.document)}
       WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
@@ -558,6 +566,7 @@ export async function settlementElsewhere(
     ],
   );
   return rows.map((row) => ({
+    company: row.company,
     name: `Invoice ${row.number ?? 'without a number'}`,
     amount: `${row.currency ?? 'no currency'} ${creditAmountText(formatCents(cents(row.balance) ?? 0n))}`,
   }));
@@ -1570,6 +1579,7 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
     customer: string,
     currency: string,
     exceptOrderId: string,
+    company: string,
     own: CompiledCreditLimit | null,
   ): Promise<bigint | null> {
     const scope = this.#scope(request);
@@ -1588,6 +1598,7 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
       const added = await ownCredit(client, this.#binding.target, own, {
         customer,
         currency,
+        company,
         record: null,
       });
       return added.unknown || added.tooMany
@@ -1728,6 +1739,7 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
           customer,
           currency,
           prepared.recordId,
+          prepared.legalEntityId,
           own,
         );
         if (total === null || total === undefined || exposure === null)

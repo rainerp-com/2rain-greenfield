@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import type { CompiledMoveCondition } from '../../packages/canonical-model/src/move-condition.js';
+import { CREDIT_AMOUNTS } from '../../packages/canonical-model/src/credit-limit.js';
 import { recordFactReads } from '../../packages/canonical-model/src/record-fact.js';
 import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
 import { customerCreditKey } from '../../packages/postgres-provider/src/credit-exposure.js';
@@ -17,6 +18,7 @@ import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/modu
 import { RECEIVABLES_CAPABILITY_ID } from '../../packages/postgres-provider/src/receivables-capability-executor.js';
 import { factCatalogs } from '../../packages/postgres-provider/src/record-facts.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -223,7 +225,7 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
               )!
               .effect.conditions.find((one) => one.kind === 'creditLimit')!;
             const entityId = `${NS}entity.${ORDER}`;
-            const said = (denied: string | null, legal: string = COMPANY) =>
+            const said = (denied: string | null) =>
               withTrustedRequestTransaction(
                 company.reader,
                 trustedContextForRequestRuntimeView(view),
@@ -238,7 +240,7 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
                         principalId: view.principalId,
                         entityId,
                         recordId: over.id,
-                        company: legal,
+                        company: COMPANY,
                         subject: 'Hidden 2',
                       },
                       condition: condition as never,
@@ -253,19 +255,169 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
             assert.match((await said(null))!.sentence, /CAD 90\.00/u);
             const reads = recordFactReads(condition, entityId, catalogs);
             assert.ok(reads.length >= 6, JSON.stringify(reads));
+            // EXT-FIELDS-1: nor who may not read an agreed rate that counts.
+            const asked = [...reads, { queryId: CREDIT_AMOUNTS }];
             const hidden =
               'Hidden 2 goes over the credit limit of its customer. You cannot see the figures. Ask somebody who may.';
-            for (const { queryId } of reads) {
+            for (const { queryId } of asked) {
               const answer = (await said(queryId))!;
               assert.equal(answer.sentence, hidden, queryId);
               assert.equal(answer.value, null);
             }
-            assert.equal(
-              (await said(null, '00000000-0000-4000-8000-00000000abcd'))!
-                .sentence,
-              hidden,
-            );
+            // Nor whose figures would count another company's work.
+            const writer = await company.pool.connect();
+            try {
+              await writer.query('BEGIN');
+              await writer.query(
+                "SET LOCAL session_replication_role='replica'",
+              );
+              for (const [name, key] of [
+                [ORDER, 'record_id'],
+                [`${ORDER}_lines`, company.link(`${ORDER}_lines_parent`)],
+              ] as const)
+                await writer.query(
+                  `UPDATE ${company.table(name)} SET legal_entity_id=$2 WHERE ${key}=$1`,
+                  [agreed.id, '00000000-0000-4000-8000-00000000abcd'],
+                );
+              await writer.query('COMMIT');
+            } finally {
+              await writer.query('ROLLBACK');
+              writer.release();
+            }
+            assert.equal((await said(null))!.sentence, hidden);
           });
+        },
+      );
+
+      await t.test(
+        'an invoice in another currency is named, and only to who may read its company',
+        async () => {
+          const customer = await buyer('100');
+          const billed = await sale(customer, '1');
+          assert.equal(await release(billed), 'accepted');
+          const { recordId: invoice } = await world.create(
+            'customer_invoice',
+            {
+              state: `${NS}option.customer_invoice_state_draft`,
+              invoice_date: new Date().toISOString(),
+            },
+            { order: billed },
+          );
+          const { table, col, pool } = company;
+          /** Issued in dollars, 77.00 still open, by `legal`. */
+          const standsIn = async (legal: string) => {
+            const writer = await pool.connect();
+            try {
+              await writer.query('BEGIN');
+              await writer.query(
+                "SET LOCAL session_replication_role='replica'",
+              );
+              const { rowCount } = await writer.query(
+                `UPDATE ${table('customer_invoice')}
+                    SET ${col('customer_invoice_state')}=$2, ${col('customer_invoice_currency')}='USD',
+                        ${col('customer_invoice_balance')}=77, ${col('customer_invoice_number')}='INV-USD-1',
+                        ${col('customer_invoice_customer_party_id')}=$4,
+                        legal_entity_id=$3
+                  WHERE record_id=$1`,
+                [
+                  invoice,
+                  `${NS}option.customer_invoice_state_open`,
+                  legal,
+                  customer,
+                ],
+              );
+              assert.equal(rowCount, 1);
+              await writer.query('COMMIT');
+            } finally {
+              await writer.query('ROLLBACK');
+              writer.release();
+            }
+          };
+          await standsIn(COMPANY);
+          const over = await draft('Abroad 1', customer, ['500']);
+          const within = await draft('Abroad 2', customer, ['1']);
+          const named = /Invoice INV-USD-1, USD 77\.00\./u;
+          assert.match(await move(over.id), named);
+          assert.match((await company.shown(within.id)).join(' '), named);
+          await standsIn(randomUUID());
+          const said = await move(over.id);
+          assert.match(
+            said,
+            /Abroad 1 goes over the credit limit of its customer\. You cannot see the figures\. Ask somebody who may\./u,
+          );
+          assert.doesNotMatch(said, /INV|USD|77|CAD/u);
+          assert.deepEqual(await company.shown(within.id), []);
+          assert.equal(await move(within.id), 'accepted');
+        },
+      );
+
+      await t.test(
+        'a record of another company with the same id is another record',
+        async () => {
+          const customer = await buyer('100');
+          const twin = await draft('Twin', customer, ['50']);
+          const { table, col, pool, link } = company;
+          const writer = await pool.connect();
+          try {
+            await writer.query('BEGIN');
+            await writer.query("SET LOCAL session_replication_role='replica'");
+            const legal = randomUUID();
+            for (const name of [ORDER, `${ORDER}_lines`]) {
+              const { rows } = await writer.query<{ names: string }>(
+                `SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) AS names
+                   FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0
+                    AND NOT attisdropped AND attgenerated='' AND attname<>'legal_entity_id'`,
+                [table(name)],
+              );
+              const { names } = rows[0]!;
+              const key =
+                name === ORDER ? 'record_id' : link(`${ORDER}_lines_parent`);
+              await writer.query(
+                `INSERT INTO ${table(name)}(legal_entity_id, ${names})
+                 SELECT $2::uuid, ${names} FROM ${table(name)} WHERE ${key}=$1`,
+                [twin.id, legal],
+              );
+            }
+            const { rowCount } = await writer.query(
+              `UPDATE ${table(`${ORDER}_lines`)} SET ${col(`${ORDER}_lines_charge`)}=9000
+                WHERE legal_entity_id=$1`,
+              [legal],
+            );
+            assert.equal(rowCount, 1);
+            await writer.query('COMMIT');
+          } finally {
+            await writer.query('ROLLBACK');
+            writer.release();
+          }
+          assert.match(
+            (await company.shown(twin.id)).join(' '),
+            /Twin CAD 50\.00: together CAD 50\.00\./u,
+          );
+        },
+      );
+
+      await t.test(
+        'the page of a customer states the limit and no figure that leaves work out',
+        async () => {
+          const customer = await buyer('100');
+          const agreed = await draft('Page 1', customer, ['90']);
+          assert.equal(await move(agreed.id), 'accepted');
+          const values = await company.runtime.entry.run(
+            MANAGER,
+            async (view) =>
+              (
+                await company.runtime.queryGateway.invoke(view, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: `${NS}query.party_credit_get`,
+                  arguments: { recordId: customer, includeArchived: false },
+                })
+              ).records[0]!.values,
+          );
+          const told = (name: string) =>
+            values[`${NS}metric.customer_${name}`] ?? null;
+          assert.equal(told('credit_limit'), '100.00');
+          for (const name of ['open_balance', 'on_order', 'available_credit'])
+            assert.equal(told(name), null, name);
         },
       );
 

@@ -1,6 +1,11 @@
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
-import { atZeroSentence, countedAtZero } from './credit-limit-zero.js';
+import {
+  atZeroSentence,
+  countedAtZero,
+  emptiedBy,
+  emptiedNote,
+} from './credit-limit-zero.js';
 import {
   leadWithVerificationSentence,
   ownLeftoverRecordIds,
@@ -790,6 +795,8 @@ export interface ActivationOutcome {
   readonly releaseId: MintedUuid;
   readonly releaseRoot: string;
   readonly status: 'activated' | 'rolledBack';
+  /** What going live did beside the change itself, in words. */
+  readonly notes?: readonly string[];
 }
 
 /**
@@ -4102,6 +4109,7 @@ export class PostgresCustomizationService {
     const reuse = patch?.kind === 'changeSet' ? patch.reuseReport : undefined;
     const binding = withStoredSharingReport(
       releaseDiffBinding(parent, candidate),
+      patch && (await this.#countedAtZero(context, active, patch)),
       patch,
     );
     return {
@@ -4995,7 +5003,11 @@ export class PostgresCustomizationService {
       await assertExactSwapTriggerEnabled(admin);
       // The reviewers' text, bound exactly as an approval binds it.
       const binding = withAssistantNote(
-        withStoredSharingReport(releaseDiffBinding(parent, candidate), stored),
+        withStoredSharingReport(
+          releaseDiffBinding(parent, candidate),
+          stored && (await this.#countedAtZero(context, active, stored)),
+          stored,
+        ),
         record.assistantHelped === true,
       );
       const rows: Record<string, Readonly<Record<string, unknown>>> = {};
@@ -5653,7 +5665,12 @@ export class PostgresCustomizationService {
         (record.kind === 'changeSet' || record.kind === 'guardMove')
       ) {
         const [patch] = await this.#readPatches(context, [record]);
-        binding = withStoredSharingReport(binding, patch);
+        // CREDIT-LIMIT-2: counted again, so what is approved is what is true.
+        binding = withStoredSharingReport(
+          binding,
+          patch && (await this.#countedAtZero(context, active, patch)),
+          patch,
+        );
       }
       if ('kind' in record && record.kind === 'saveWorkflow') {
         const [patch] = await this.#readPatches(context, [record]);
@@ -5930,7 +5947,23 @@ export class PostgresCustomizationService {
    * and verification. A running server serves it from its next request.
    */
   async activate(patchId: string): Promise<ActivationOutcome> {
-    return this.#activate(patchId, null);
+    // CREDIT-LIMIT-2: how many customers this going live touched in the end;
+    // a later one, of the same release too, touches none.
+    const context = await this.#context();
+    const record = (await this.#patches(context)).find(
+      (one) => one.patchId === patchId && one.kind === 'guardMove',
+    );
+    const [patch] = record ? await this.#readPatches(context, [record]) : [];
+    const emptied = () =>
+      withTrustedRequestTransaction(
+        this.connection.runtimePool,
+        context,
+        (client) => emptiedBy(client, patch),
+      );
+    const before = patch ? await emptied() : null;
+    const outcome = await this.#activate(patchId, null);
+    const many = patch && before === null ? await emptied() : null;
+    return many === null ? outcome : { ...outcome, notes: [emptiedNote(many)] };
   }
 
   /**
@@ -7899,12 +7932,17 @@ export function staffReviewNotReproducible(
  */
 export function withStoredSharingReport<
   B extends { readonly renderedText: string; readonly renderedDigest: string },
->(binding: B, patch: CustomizationPatch | undefined): B {
+>(
+  binding: B,
+  patch: CustomizationPatch | undefined,
+  drafted: CustomizationPatch | undefined = patch,
+): B {
   // CREDIT-LIMIT-2: the customers at 0 are part of the reviewed text too.
-  if (atZeroSentence(patch) !== null)
+  const atZero = atZeroSentence(patch, drafted);
+  if (atZero !== null)
     return {
       ...binding,
-      ...withReuseReport(withZeroLimits(binding.renderedText, patch)),
+      ...withReuseReport([binding.renderedText, atZero].join('\n\n')),
     };
   return patch?.kind === 'changeSet' && patch.reuseReport?.length
     ? {

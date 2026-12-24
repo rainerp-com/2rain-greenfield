@@ -44,7 +44,7 @@ import {
 } from '../../packages/postgres-provider/src/credit-exposure.js';
 import {
   atZeroSentence,
-  limitsThatBegin,
+  limitsAtSwitch,
 } from '../../packages/postgres-provider/src/credit-limit-zero.js';
 import { STAFF_PARTS_CLOSED } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import {
@@ -283,19 +283,29 @@ test('a customer does not decide an action into an agreed stage, whichever comes
   assert.equal(creditLimitProblem(decide('Close'), type, rule!), null);
 });
 
-test('only a limit that begins empties what stands at 0, and a request cannot say how many', () => {
-  assert.deepEqual(limitsThatBegin(before, withRule), [
-    { entityId: `${NS}entity.party`, fieldId: LIMIT },
-  ]);
-  assert.deepEqual(limitsThatBegin(withRule, withRule), []);
-  assert.deepEqual(limitsThatBegin(withRule, before), []);
+test('a limit empties what stands at 0 only where it was not in force, and a request cannot say how many', () => {
+  const field = { entityId: `${NS}entity.party`, fieldId: LIMIT };
+  const begins = [{ ...field, empties: true }];
+  const inForce = [{ ...field, empties: false }];
+  assert.deepEqual(limitsAtSwitch(before, withRule), begins);
+  assert.deepEqual(limitsAtSwitch(withRule, withRule), inForce);
+  assert.deepEqual(limitsAtSwitch(withRule, before), inForce);
+  assert.deepEqual(limitsAtSwitch(before, before), []);
   const rule = creditRule();
+  const counted = (atZero: number, more: Row = {}) =>
+    member({ ...rule, requires: { ...rule.requires, atZero, ...more } });
   assert.equal(atZeroSentence(member(rule)), null);
   assert.match(
-    atZeroSentence(
-      member({ ...rule, requires: { ...rule.requires, atZero: 10 } }),
-    )!,
-    /^Customers with 0 as their credit limit: 10 /u,
+    atZeroSentence(counted(10))!,
+    /^Customers with 0 as their credit limit: 10 now\. .*becomes empty/u,
+  );
+  assert.match(
+    atZeroSentence(counted(4), counted(3))!,
+    /^Customers with 0 as their credit limit: 4 now, and 3 when this was drafted\. /u,
+  );
+  assert.match(
+    atZeroSentence(counted(4, { zeroStands: true }))!,
+    /4 now\. .*a 0 is kept as it is: it means nothing on credit/u,
   );
 });
 

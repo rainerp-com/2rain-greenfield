@@ -11,9 +11,9 @@ import { createHash } from 'node:crypto';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
+  CREDIT_AMOUNTS,
   CREDIT_LIMIT_SENTENCES as SAYS,
   type CompiledCreditLimit,
-  type CreditElsewhere,
 } from '../../canonical-model/src/credit-limit.js';
 import {
   amountText,
@@ -63,8 +63,9 @@ export async function creditLimitAnswer(
   const target = storage as unknown as StorageTargetPayloadV1;
   const scope = [given.view.tenantId, given.view.environmentId];
   const stop = (sentence: string) => ({ over: true, fact: hidden(sentence) });
+  const asking = { id: given.recordId, company: given.company };
   const record = () =>
-    ownAmount(client, target, rule, given.entityId, given.recordId, after);
+    ownAmount(client, target, rule, given.entityId, asking, after);
   const { customer } = await record();
   if (customer === null)
     return stop(SAYS.noCustomer(subject, names.type(rule.customerEntityId)));
@@ -84,6 +85,7 @@ export async function creditLimitAnswer(
     target,
     rule,
     customer,
+    given.company,
   );
   // Empty is no limit: nothing is added up and nothing is said.
   if (limit === null) return null;
@@ -97,7 +99,8 @@ export async function creditLimitAnswer(
     const all = await ownCredit(client, target, rule, {
       customer,
       currency,
-      record: given.recordId,
+      company: given.company,
+      record: asking,
     });
     const sold = builtIn
       ? await settlementExposure(
@@ -110,7 +113,7 @@ export async function creditLimitAnswer(
           null,
         )
       : { open: 0n, onOrder: 0n, companies: [] };
-    const abroad: CreditElsewhere[] = builtIn
+    const abroad = builtIn
       ? await settlementElsewhere(
           client,
           RECEIVABLES_SETTLEMENT_SPEC,
@@ -153,9 +156,13 @@ export async function creditLimitAnswer(
     rule.charges.every(
       (one) => one.readQueryId !== undefined && names.mayRead(one.readQueryId),
     ) &&
-    [...all.companies, ...(sold?.companies ?? [])].every(
-      (one) => one === given.company,
-    );
+    // What is named in another currency tells of its company as well.
+    [
+      ...all.companies,
+      ...(sold?.companies ?? []),
+      ...abroad.map(({ company }) => company),
+    ].every((one) => one === given.company) &&
+    names.mayRead(CREDIT_AMOUNTS);
   if (all.unknown) {
     const { entityId, recordId, field } = all.unknown;
     const title = mayRead ? await names.title(entityId, recordId) : null;
@@ -192,7 +199,10 @@ export async function creditLimitAnswer(
         together: amountText(together),
         limit: amountText(limit),
         over: over ? amountText(together - limit) : null,
-        elsewhere: [...all.elsewhere, ...abroad],
+        elsewhere: [
+          ...all.elsewhere,
+          ...abroad.map(({ name, amount }) => ({ name, amount })),
+        ],
       }),
       rule.customerEntityId,
       1,

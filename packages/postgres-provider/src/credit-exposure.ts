@@ -124,6 +124,7 @@ function at(storage: StorageTargetPayloadV1, entityId: string) {
     return `t.${q(name)}`;
   };
   return {
+    owned: entity.legalEntity !== undefined,
     table: `north_star_module.${q(entity.physicalTableName)}`,
     column,
     id: `t.${q(entity.recordIdentity.column)}`,
@@ -151,17 +152,20 @@ export async function readCustomerLimit(
   storage: StorageTargetPayloadV1,
   rule: CompiledCreditLimit,
   customer: string,
+  company: string | null,
 ): Promise<{
   readonly limit: bigint | null;
   readonly currency: string | null;
   readonly name: string | null;
 }> {
   const of = at(storage, rule.customerEntityId);
-  const values: string[] = [customer];
-  const currency = currencySql(of, rule.limitCurrency, (value) => {
+  const values: (string | null)[] = [customer];
+  const next = (value: string | null) => {
     values.push(value);
     return `$${String(values.length)}`;
-  });
+  };
+  const currency = currencySql(of, rule.limitCurrency, next);
+  const mine = of.owned ? `AND ${of.company} = ${next(company)}` : '';
   const { rows } = await client.query<{
     limit: string | null;
     currency: string | null;
@@ -169,7 +173,7 @@ export async function readCustomerLimit(
   }>(
     `SELECT ${of.column(rule.limitFieldId)}::text AS limit, ${currency} AS currency,
             ${rule.customerNameFieldId ? of.column(rule.customerNameFieldId) : 'NULL'}::text AS name
-       FROM ${of.table} t WHERE ${of.here} AND ${of.id} = $1::uuid`,
+       FROM ${of.table} t WHERE ${of.here} AND ${of.id} = $1::uuid ${mine}`,
     values,
   );
   const row = rows[0];
@@ -181,6 +185,13 @@ export async function readCustomerLimit(
     name: row?.name?.trim() || null,
   };
 }
+
+/** A record by its id, which is unique only in the company it belongs to. */
+export interface RecordOf {
+  readonly id: string;
+  readonly company: string | null;
+}
+const keyOf = ({ id, company }: RecordOf) => `${company ?? ''}/${id}`;
 
 interface AgreedRecord {
   readonly id: string;
@@ -198,8 +209,13 @@ async function readRecords(
   storage: StorageTargetPayloadV1,
   work: Work,
   which:
-    | { readonly record: string }
-    | { readonly customer: string; readonly except: string | null },
+    | { readonly record: RecordOf }
+    | {
+        readonly customer: string;
+        /** Where a customer belongs to one company, only that one's. */
+        readonly company: string | null;
+        readonly except: RecordOf | null;
+      },
 ): Promise<AgreedRecord[] | null> {
   const of = at(storage, work.entityId);
   const values: unknown[] = [];
@@ -210,10 +226,12 @@ async function readRecords(
   const customer = of.column(work.customerRelationId);
   const wanted =
     'record' in which
-      ? `${of.id} = ${next(which.record)}::uuid`
+      ? `${of.id} = ${next(which.record.id)}::uuid AND ${of.company} IS NOT DISTINCT FROM ${next(which.record.company)}`
       : `${customer} = ${next(which.customer)}::uuid AND ${of.live}
           AND ${of.column(work.stateFieldId)}::text = ANY(${next(work.stateIds)}::text[])
-          AND ${of.id} IS DISTINCT FROM ${next(which.except)}::uuid`;
+          AND (${of.id} IS DISTINCT FROM ${next(which.except?.id ?? null)}::uuid
+            OR ${of.company} IS DISTINCT FROM ${next(which.except?.company ?? null)})
+          ${which.company === null ? '' : `AND ${of.company} = ${next(which.company)}`}`;
   const { relationId, lineEntityId, fieldId } = work.amount;
   const lines =
     relationId && lineEntityId ? at(storage, lineEntityId) : undefined;
@@ -237,20 +255,21 @@ async function readRecords(
        ${
          lines
            ? `LEFT JOIN ${lines.table} l ON l.tenant_id = t.tenant_id AND l.environment_id = t.environment_id
-            AND ${line(lines.column(relationId!))} = ${of.id} AND ${line(lines.live)}`
+            AND ${line(lines.column(relationId!))} = ${of.id} AND ${line(lines.live)}
+            AND ${line(lines.company)} IS NOT DISTINCT FROM ${of.company}`
            : ''
        }
       WHERE ${of.here} AND ${wanted}
-      ORDER BY id, part
+      ORDER BY id, company, part
       LIMIT ${String(MAX_AGREED_LINES + 1)}`,
     values,
   );
   if (rows.length > MAX_AGREED_LINES) return null;
   const records = new Map<string, AgreedRecord>();
   for (const { part, amount, ...row } of rows) {
-    const record = records.get(row.id) ?? { ...row, parts: [] };
+    const record = records.get(keyOf(row)) ?? { ...row, parts: [] };
     if (part !== null) record.parts.push({ id: part, amount });
-    records.set(row.id, record);
+    records.set(keyOf(row), record);
   }
   return [...records.values()];
 }
@@ -277,21 +296,34 @@ async function billedOf(
   if (lineEntityId)
     for (const record of records)
       for (const { id } of record.parts)
-        wanted.push({ part: id, entityId: lineEntityId, id });
+        wanted.push({
+          part: keyOf({ id, company: record.company }),
+          entityId: lineEntityId,
+          id,
+        });
   else {
-    for (const { id } of records)
-      wanted.push({ part: id, entityId: work.entityId, id });
+    for (const record of records)
+      wanted.push({
+        part: keyOf(record),
+        entityId: work.entityId,
+        id: record.id,
+      });
     // An amount of the whole record is billed through any of its lines.
     for (const { relationId, entityId } of work.lines) {
       if (!records.length) break;
       const lines = at(storage, entityId);
-      const { rows } = await client.query<{ id: string; part: string }>(
-        `SELECT ${lines.id}::text AS id, ${lines.column(relationId)}::text AS part
+      const { rows } = await client.query<RecordOf & { parent: string }>(
+        `SELECT ${lines.id}::text AS id, ${lines.column(relationId)}::text AS parent,
+                ${lines.company} AS company
            FROM ${lines.table} t
           WHERE ${lines.here} AND ${lines.column(relationId)} = ANY($1::uuid[])`,
         [records.map(({ id }) => id)],
       );
-      for (const row of rows) wanted.push({ ...row, entityId });
+      const known = new Set(records.map(keyOf));
+      for (const { id, parent, company } of rows) {
+        const part = keyOf({ id: parent, company });
+        if (known.has(part)) wanted.push({ part, entityId, id });
+      }
     }
   }
   const parts = new Map<string, bigint>();
@@ -319,7 +351,7 @@ async function billedOf(
   // agreed lines names the record too, by another key, and takes nothing off.
   const { rows: collected } = lineEntityId
     ? await client.query<{ part: string; line: string }>(
-        `SELECT DISTINCT w.id::text AS part, s.line_id::text AS line
+        `SELECT DISTINCT w.company::text || '/' || w.id::text AS part, s.line_id::text AS line
            FROM unnest($2::uuid[], $3::uuid[], $4::text[]) w(id, company, prefix)
           CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1, w.company, w.prefix) s
           WHERE s.issued AND NOT s.released`,
@@ -339,21 +371,29 @@ async function billedOf(
   for (const { lines: billed, side } of rule.charges) {
     if (!billed || side !== 'debit') continue;
     const of = at(storage, billed.entityId);
-    const { rows } = await client.query<{ id: string; amount: string | null }>(
-      `SELECT ${of.id}::text AS id, ${of.column(billed.amountFieldId)}::text AS amount
+    const { rows } = await client.query<
+      RecordOf & { readonly amount: string | null }
+    >(
+      `SELECT ${of.id}::text AS id, ${of.company} AS company,
+              ${of.column(billed.amountFieldId)}::text AS amount
          FROM ${of.table} t
         WHERE ${of.here} AND ${of.live} AND ${of.id} = ANY($1::uuid[])`,
       [lines],
     );
     for (const row of rows)
-      if (row.amount !== null) amounts.set(row.id, amountUnits(row.amount));
+      if (row.amount !== null) amounts.set(keyOf(row), amountUnits(row.amount));
   }
   for (const [found, sums] of [
     [made, parts],
     [collected, whole],
   ] as const)
     for (const { part, line } of found)
-      sums.set(part, (sums.get(part) ?? 0n) + (amounts.get(line) ?? 0n));
+      // An invoice stands in the company of the record it was made from.
+      sums.set(
+        part,
+        (sums.get(part) ?? 0n) +
+          (amounts.get(`${part.slice(0, part.indexOf('/'))}/${line}`) ?? 0n),
+      );
   return { parts, whole };
 }
 
@@ -393,6 +433,8 @@ export interface OwnAmount {
   readonly amount: bigint | null;
   readonly field: string;
   readonly tooMany: boolean;
+  /** It stands in a stage that counts, archived or not. */
+  readonly counts: boolean;
   /** It counts as agreed work as it stands. */
   readonly agreed: boolean;
   /** What each part still brings, null where it is not filled in. */
@@ -404,19 +446,20 @@ export async function ownAmount(
   storage: StorageTargetPayloadV1,
   rule: CompiledCreditLimit,
   entityId: string,
-  recordId: string,
+  recordOf: RecordOf,
   after: RecordAfter = {},
 ): Promise<OwnAmount> {
   const work = rule.works.find((one) => one.entityId === entityId);
   if (!work) throw new Error('credit limit asked of another record type');
   const records = await readRecords(client, storage, work, {
-    record: recordId,
+    record: recordOf,
   });
   const stored = records?.[0];
   const parts = new Map(stored?.parts.map(({ id, amount }) => [id, amount]));
   for (const [id, amount] of after.parts ?? [])
     if (amount === undefined) parts.delete(id);
     else parts.set(id, amount);
+  const partKey = (id: string) => keyOf({ id, company: recordOf.company });
   const rests = new Map<string, bigint | null>();
   let amount: bigint | null = null;
   if (stored) {
@@ -436,11 +479,12 @@ export async function ownAmount(
       const rest =
         part.amount === null
           ? null
-          : left(amountUnits(part.amount), billed.get(part.id) ?? 0n);
+          : left(amountUnits(part.amount), billed.get(partKey(part.id)) ?? 0n);
       rests.set(part.id, rest);
       amount = amount === null || rest === null ? null : amount + rest;
     }
-    if (amount !== null) amount = left(amount, whole.get(recordId) ?? 0n);
+    if (amount !== null)
+      amount = left(amount, whole.get(keyOf(recordOf)) ?? 0n);
   }
   const customer =
     after.customer === undefined ? (stored?.customer ?? null) : after.customer;
@@ -452,6 +496,7 @@ export async function ownAmount(
     amount,
     field: work.amount.label,
     tooMany: records === null,
+    counts: work.stateIds.includes(stored?.state ?? ''),
     agreed: !!stored?.live && work.stateIds.includes(stored.state ?? ''),
     rests,
   };
@@ -465,8 +510,10 @@ export async function ownCredit(
   of: {
     readonly customer: string;
     readonly currency: string;
+    /** The company that asks. */
+    readonly company: string | null;
     /** The record that asks: it is not among its own agreed work. */
-    readonly record: string | null;
+    readonly record: RecordOf | null;
   },
 ): Promise<OwnCredit> {
   let open = 0n;
@@ -479,6 +526,8 @@ export async function ownCredit(
       name,
       amount: `${currency ?? 'no currency'} ${amountText(units)}`,
     });
+  // A customer that belongs to one company has nothing in another.
+  const only = at(storage, rule.customerEntityId).owned ? of.company : null;
   for (const charge of rule.charges) {
     const item = at(storage, charge.entityId);
     const { rows } = await client.query<{
@@ -495,8 +544,9 @@ export async function ownCredit(
           AND ${item.column(charge.customerRelationId)} = $1::uuid
           AND ${item.column(charge.stateFieldId)}::text <> ALL($2::text[])
           AND ${item.column(charge.balanceFieldId)} <> 0
+          AND ($3::text IS NULL OR ${item.company} = $3)
         ORDER BY 2`,
-      [of.customer, [charge.draft, charge.void]],
+      [of.customer, [charge.draft, charge.void], only],
     );
     for (const row of rows) {
       const units =
@@ -514,6 +564,7 @@ export async function ownCredit(
   for (const work of rule.works) {
     const records = await readRecords(client, storage, work, {
       customer: of.customer,
+      company: only,
       except: of.record,
     });
     if (!records)
@@ -540,7 +591,11 @@ export async function ownCredit(
         rest =
           amount === null || rest === null
             ? null
-            : rest + left(amountUnits(amount), billed.get(id) ?? 0n);
+            : rest +
+              left(
+                amountUnits(amount),
+                billed.get(keyOf({ id, company: record.company })) ?? 0n,
+              );
       if (rest === null) {
         unknown ??= {
           entityId: work.entityId,
@@ -549,7 +604,7 @@ export async function ownCredit(
         };
         continue;
       }
-      rest = left(rest, whole.get(record.id) ?? 0n);
+      rest = left(rest, whole.get(keyOf(record)) ?? 0n);
       if (record.currency === of.currency) agreed += rest;
       else if (rest !== 0n)
         foreign.set(
