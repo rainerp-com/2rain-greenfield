@@ -12,8 +12,13 @@ export interface DocumentTaxDeclaration {
   readonly schemaVersion: 'v6';
   /** The document type; it carries an issuing role with lines. */
   readonly entityId: string;
-  /** A required text field of the line type holding the catalog CODE. */
-  readonly lineTaxCodeFieldId: string;
+  /**
+   * A text field of the line type holding the catalog CODE. A line may be
+   * without one until Issue, which refuses it by name (SALES-TAX-T3A). Absent
+   * on a credit whose lines each name the invoice line they take back: its tax
+   * is worked out from what that invoice was issued with, never from a code.
+   */
+  readonly lineTaxCodeFieldId?: string | undefined;
   /**
    * A line exemption: the reason (text) and the component IDs it exempts
    * (text, separated by spaces or commas). Declared together or not at all.
@@ -30,7 +35,7 @@ export function documentTaxSchemas(canonicalId: z.ZodType<string>) {
   const declaration: z.ZodType<DocumentTaxDeclaration> = z.strictObject({
     schemaVersion: z.literal('v6'),
     entityId: canonicalId,
-    lineTaxCodeFieldId: canonicalId,
+    lineTaxCodeFieldId: canonicalId.optional(),
     lineExemptionReasonFieldId: canonicalId.optional(),
     lineExemptComponentsFieldId: canonicalId.optional(),
     taxPointFieldId: canonicalId.optional(),

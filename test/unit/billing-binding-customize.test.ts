@@ -562,12 +562,6 @@ const REFUSALS: readonly {
     message: 'a tax code needs a taxed document type',
   },
   {
-    row: 'R10 no tax code on a taxed invoice',
-    base: taxedBase,
-    members: [member()],
-    message: 'every component on a taxed document names a tax code',
-  },
-  {
     row: 'R12 an owner-required field Generate cannot fill',
     base: () =>
       withField(unboundBase(), NOTE, {

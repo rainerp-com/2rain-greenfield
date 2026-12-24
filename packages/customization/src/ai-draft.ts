@@ -580,7 +580,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Taxable document types (declareDocumentTax):',
           ...targets.documentTaxTargets.map(
             (target) =>
-              `- ${target.entityId} — ${target.label} (${target.side === 'credit' ? 'a credit: set taxPoint true' : 'a charge'}; ${target.direction === 'payable' ? 'input tax' : 'output tax'})`,
+              `- ${target.entityId} — ${target.label} (${target.takesLinesOf ? `a credit that takes back lines of ${target.takesLinesOf}: only in one changeSet with it, never set taxPoint` : target.side === 'credit' ? 'a credit: set taxPoint true' : 'a charge'}; ${target.direction === 'payable' ? 'input tax' : 'output tax'})${target.makers?.length ? `; draft its lines and name no tax code yet (lineCodes maker): ${target.makers.map((m) => `${m.maker} is ${m.label}`).join('; ')}` : ''}`,
           ),
         ]
       : []),

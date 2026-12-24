@@ -1,0 +1,365 @@
+// postgres-suite: postgres-356 (estimate 340 s)
+/**
+ * SALES-TAX-T3A, the money: an invoice with two taxes, its entry, its void and
+ * its paper; a rate that changes afterwards; and credits that take it back in
+ * parts, to exactly its tax and never a cent more, whatever is voided between.
+ * Rates are invented: tax A 10 %, tax B 4 %.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { hireInvoices } from '../helpers/hire-invoices.js';
+import { withHires } from '../helpers/rate-hires.js';
+import {
+  CREDIT,
+  INVOICE,
+  paper,
+  salesTax,
+  TAX_A,
+  TAX_B,
+  TAX_ON,
+} from '../helpers/sales-tax-world.js';
+
+const HIRES = {
+  local: 'custom_hires',
+  label: 'Hires',
+  tools: 'Tools',
+  schedule: 'end',
+  rule: 'Time rates',
+  units: ['day'],
+  prices: ['100'],
+} as const;
+const JANUARY = '2026-01-15';
+const MARCH = '2026-03-10';
+const three = (amount: string, code: string) =>
+  [1, 2, 3].map((n) => ({ amount, code, item: `Work ${String(n)}` }));
+
+test(
+  'SALES-TAX-T3A: the entry, the void, the paper and the credits of a taxed invoice',
+  { timeout: 900_000 },
+  async (t) => {
+    await withHires(
+      'sales-tax-amounts',
+      [HIRES],
+      false,
+      async (hires) => {
+        const { app, pool, world, customer } = hires;
+        const books = await hireInvoices({ app, pool, world });
+        const tax = await salesTax(hires, books);
+        const party = await customer('Harbour Works');
+        const issued = async (type: string, id: string) => {
+          const { confirm, said } = await tax.press(type, id);
+          const { status, html } = await confirm();
+          assert.ok(status < 400, `${said}\n${html.slice(0, 500)}`);
+          return said;
+        };
+        const billed = async (
+          lines = three('33.33', 'BOTH'),
+          day = JANUARY,
+        ) => {
+          const bill = await tax.byHand(party, day, lines);
+          await issued(INVOICE, bill.invoice);
+          return bill;
+        };
+        const credited = async (
+          bill: Awaited<ReturnType<typeof billed>>,
+          line: number,
+          amount: string,
+          day = MARCH,
+        ) => {
+          const credit = await tax.creditOf(bill, day, [
+            [bill.lines[line]!, amount],
+          ]);
+          await issued(CREDIT, credit);
+          const [, taxed, total] = await tax.figure(CREDIT, credit);
+          return { credit, taxed: taxed!, total: total! };
+        };
+
+        await t.test(
+          'three lines of 33.33: A 10.00, B 4.00, 113.99; the entry and its void',
+          async () => {
+            const bill = await tax.byHand(
+              party,
+              JANUARY,
+              three('33.33', 'BOTH'),
+            );
+            const { said, confirm } = await tax.press(INVOICE, bill.invoice);
+            assert.match(said, /Total CAD 113\.99/u);
+            assert.match(said, /2100 2100 tax payable Tax A 10\.00/u);
+            assert.match(said, /2110 2110 tax payable Tax B 4\.00/u);
+            await confirm();
+            assert.deepEqual(await tax.figure(INVOICE, bill.invoice), [
+              '99.99',
+              '14.00',
+              '113.99',
+              '113.99',
+            ]);
+            const issue = [
+              'openItem.issue',
+              '1100 D 11399',
+              '2100 C 1000',
+              '2110 C 400',
+              '4000 C 9999',
+            ];
+            assert.deepEqual(await tax.entries(bill.invoice), [issue]);
+            await tax.voided(INVOICE, bill.invoice);
+            assert.deepEqual(await tax.entries(bill.invoice), [
+              issue,
+              [
+                'openItem.void',
+                '1100 C 11399',
+                '2100 D 1000',
+                '2110 D 400',
+                '4000 D 9999',
+              ],
+            ]);
+            assert.ok(
+              Object.values(await tax.balances()).every((net) => net === 0),
+              'a voided invoice left a balance',
+            );
+          },
+        );
+
+        const january = await billed();
+        const kept = await billed();
+        const parts = await billed();
+        const between = await billed();
+        const booked = await billed();
+
+        await t.test(
+          'the paper names each tax, its rate, what it was taken on and the tax number',
+          async () => {
+            const text = await tax.printed(INVOICE, january.invoice);
+            assert.match(text, /Tax A\n10 %\n99\.99\n10\.00/u);
+            assert.match(text, /Tax B\n4 %\n99\.99\n4\.00/u);
+            assert.match(text, /Place 1, tax number: NO-31/u);
+          },
+        );
+
+        await tax.code('BOTH', { [TAX_A]: '12', [TAX_B]: '4' }, '2026-02-01');
+        await t.test(
+          'A is 12 % from 1 February: the January bill prints and gives back 10.00; a February bill bears 12.00',
+          async () => {
+            assert.match(
+              await tax.printed(INVOICE, january.invoice),
+              /Tax A\n10 %\n99\.99\n10\.00/u,
+            );
+            await tax.voided(INVOICE, january.invoice);
+            const [, back] = await tax.entries(january.invoice);
+            assert.deepEqual(back, [
+              'openItem.void',
+              '1100 C 11399',
+              '2100 D 1000',
+              '2110 D 400',
+              '4000 D 9999',
+            ]);
+            assert.match(
+              await tax.printed(INVOICE, january.invoice),
+              /Tax A\n10 %\n99\.99\n10\.00/u,
+              'a voided bill prints another tax than it was issued with',
+            );
+            const later = await billed(three('33.33', 'BOTH'), '2026-02-01');
+            assert.equal(
+              (await tax.figure(INVOICE, later.invoice))[1],
+              '16.00',
+            );
+            await tax.voided(INVOICE, later.invoice);
+          },
+        );
+
+        await t.test(
+          'credited in three parts at the rates of the invoice: 37.99, 38.01, 37.99, and nothing is left',
+          async () => {
+            const before = await tax.balances();
+            const totals = [];
+            for (const line of [0, 1, 2])
+              totals.push((await credited(parts, line, '33.33')).total);
+            assert.deepEqual(totals, ['37.99', '38.01', '37.99']);
+            const after = await tax.balances();
+            assert.deepEqual(
+              ['1100', '2100', '2110', '4000'].map(
+                (account) => after[account]! - before[account]!,
+              ),
+              [-11399, 1000, 400, 9999],
+              'the credits do not give back exactly what the invoice booked',
+            );
+            const more = await tax.creditOf(parts, MARCH, [
+              [parts.lines[0]!, '0.01'],
+            ]);
+            const { said } = await tax.press(CREDIT, more);
+            assert.match(
+              said,
+              /Only CAD 0(?:\.00)? of an invoice line is left/u,
+            );
+          },
+        );
+
+        await t.test(
+          'one of three parts voided in between and given again: still exactly 14.00',
+          async () => {
+            const first = await credited(between, 0, '33.33');
+            const second = await credited(between, 1, '33.33');
+            await tax.voided(CREDIT, first.credit);
+            const third = await credited(between, 2, '33.33');
+            const again = await credited(between, 0, '33.33');
+            assert.deepEqual(
+              [first, second, third, again].map((one) => one.taxed),
+              ['4.66', '4.68', '4.66', '4.66'],
+            );
+          },
+        );
+
+        await t.test(
+          'cents: a tax already given back is never taken back again, and the last part closes it',
+          async () => {
+            // 0.15 at 10 % is 0.02. The parts give 0.01, 0.00 and 0.01.
+            const small = await billed(three('0.05', 'ONLY-A'));
+            const given = [];
+            for (const line of [0, 1, 2])
+              given.push(await credited(small, line, '0.05'));
+            assert.deepEqual(
+              given.map((one) => one.taxed),
+              ['0.01', '0.00', '0.01'],
+            );
+            // 0.02 given back on 0.10: more than its 0.01, so 0.01 more gives none.
+            await tax.voided(CREDIT, given[1]!.credit);
+            assert.equal((await credited(small, 1, '0.01')).taxed, '0.00');
+            assert.equal((await credited(small, 1, '0.04')).taxed, '0.00');
+          },
+        );
+
+        await t.test(
+          'any order of parts and voids ends at the tax of the invoice and never passes it',
+          async () => {
+            let seed = 7;
+            const next = (below: number) => {
+              seed = (seed * 48271) % 2147483647;
+              return seed % below;
+            };
+            for (let round = 0; round < 4; round += 1) {
+              const amounts = [0, 1, 2].map(() => 1 + next(400));
+              const bill = await billed(
+                amounts.map((cents, n) => ({
+                  amount: (cents / 100).toFixed(2),
+                  code: n === 1 ? 'ONLY-A' : 'BOTH',
+                  item: `Part ${String(n)}`,
+                })),
+              );
+              const whole = Number(
+                (await tax.figure(INVOICE, bill.invoice))[1],
+              );
+              const left = [...amounts];
+              const live: {
+                credit: string;
+                line: number;
+                cents: number;
+                taxed: number;
+              }[] = [];
+              const sum = () =>
+                Math.round(live.reduce((all, one) => all + one.taxed, 0) * 100);
+              for (let step = 0; step < 6; step += 1) {
+                const line = next(3);
+                if (live.length && next(3) === 0) {
+                  const [gone] = live.splice(next(live.length), 1);
+                  await tax.voided(CREDIT, gone!.credit);
+                  left[gone!.line]! += gone!.cents;
+                } else if (left[line]!) {
+                  const cents = 1 + next(left[line]!);
+                  const one = await credited(
+                    bill,
+                    line,
+                    (cents / 100).toFixed(2),
+                  );
+                  left[line]! -= cents;
+                  live.push({ ...one, line, cents, taxed: Number(one.taxed) });
+                }
+                assert.ok(
+                  sum() <= Math.round(whole * 100),
+                  `round ${String(round)}: ${String(sum())} given back of ${String(whole)}`,
+                );
+              }
+              for (const line of [0, 1, 2])
+                if (left[line]!)
+                  live.push({
+                    ...(await credited(
+                      bill,
+                      line,
+                      (left[line]! / 100).toFixed(2),
+                    ).then((one) => ({ ...one, taxed: Number(one.taxed) }))),
+                    line,
+                    cents: left[line]!,
+                  });
+              assert.equal(
+                sum(),
+                Math.round(whole * 100),
+                `round ${String(round)}: the whole invoice credited is not its tax`,
+              );
+            }
+          },
+        );
+
+        await t.test(
+          'two people credit two parts at once: the second counts the first',
+          async () => {
+            const drafts = await Promise.all(
+              [0, 1].map((line) =>
+                tax.creditOf(kept, MARCH, [[kept.lines[line]!, '33.33']]),
+              ),
+            );
+            const pressed = await Promise.all(
+              drafts.map((id) => tax.press(CREDIT, id)),
+            );
+            await Promise.all(pressed.map((one) => one.confirm()));
+            const figures = await Promise.all(
+              drafts.map((id) => tax.figure(CREDIT, id)),
+            );
+            const done = figures.filter((one) => one[2] !== null);
+            // The one that came second was reviewed at 37.99 and is asked again.
+            assert.equal(
+              done.length,
+              1,
+              'both were issued as they were reviewed',
+            );
+            const waiting =
+              drafts[figures.findIndex((one) => one[2] === null)]!;
+            await issued(CREDIT, waiting);
+            assert.equal((await tax.figure(CREDIT, waiting))[2], '38.01');
+          },
+        );
+
+        await t.test(
+          'the account of a tax changes: the credit goes back to the one the invoice was booked on',
+          async () => {
+            await tax.account('2199', TAX_A);
+            const { credit } = await credited(booked, 0, '33.33');
+            assert.deepEqual(await tax.entries(credit), [
+              [
+                'openItem.issue',
+                '1100 C 3799',
+                '2100 D 333',
+                '2110 D 133',
+                '4000 D 3333',
+              ],
+            ]);
+            const text = await tax.printed(CREDIT, credit);
+            assert.match(text, /Tax A\n10 %\n33\.33\n3\.33/u);
+            const evidence = await pool.query(
+              'SELECT 1 FROM platform.document_tax_assessments WHERE record_id=$1 AND credited_assessment_id IS NOT NULL',
+              [credit],
+            );
+            assert.equal(evidence.rowCount, 1);
+          },
+        );
+      },
+      {
+        onTestClock: true,
+        credits: true,
+        more: [
+          paper(INVOICE, 'Hire invoice'),
+          paper(CREDIT, 'Hire credit'),
+          ...TAX_ON,
+        ],
+      },
+    );
+  },
+);

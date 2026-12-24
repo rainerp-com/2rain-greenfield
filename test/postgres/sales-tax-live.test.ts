@@ -1,0 +1,189 @@
+// postgres-suite: postgres-357 (estimate 340 s)
+/**
+ * SALES-TAX-T3A, asked before anything else: tax turned on for an invoice type
+ * and its credits while the type is in use. It has an issued bill, a voided
+ * bill, a draft made by "Generate charges" and one typed by hand. The first two
+ * stand to the cent; the drafts ask for a tax code, by the name of the line.
+ * Rates are invented: tax A 10 %, tax B 4 %.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
+import { controls, HOUR, UNITS, withHires } from '../helpers/rate-hires.js';
+import {
+  CREDIT,
+  INVOICE,
+  paper,
+  salesTax,
+  TAX_ON,
+} from '../helpers/sales-tax-world.js';
+
+const HIRES = {
+  local: 'custom_hires',
+  label: 'Hires',
+  tools: 'Tools',
+  schedule: 'month',
+  rule: 'Time rates',
+  units: ['month'],
+  prices: ['250'],
+} as const;
+const since = (day: string) =>
+  Date.parse(day) - Date.parse('2026-01-01') + 10 * HOUR;
+
+test(
+  'SALES-TAX-T3A: tax turned on for a type with an issued bill, a voided one and two drafts',
+  { timeout: 900_000 },
+  async (t) => {
+    await withHires(
+      'sales-tax-live',
+      [HIRES],
+      false,
+      async (hires) => {
+        const { app, pool, world, hire, review, change, customer } = hires;
+        const books = await hireInvoices({ app, pool, world });
+        const party = await customer('Harbour Works');
+        const priced = await hire(UNITS, '2026-01-01T00:00', 2);
+        const shown = await review(priced, ['250']);
+        await priced.post(controls(shown.html, 'confirmationGrant'));
+        await publishedEarlier({ pool });
+        const tax = await salesTax(hires, books);
+
+        const generated = async () => {
+          const on = await hire(UNITS, '2026-01-01T00:00', 180, party);
+          await on.elapsed(since('2026-02-01'));
+          await on.generate();
+          const [line] = await on.lines();
+          return { ...on, ...line! };
+        };
+        const issued = await generated();
+        await books.issue(issued, '2026-02-01', '500');
+        const gone = await generated();
+        await books.issue(gone, '2026-02-01', '500');
+        await books.voidInvoice(gone.invoice);
+        const draft = await generated();
+        const typed = await tax.byHand(party, '2026-02-01', [
+          { amount: '33.33', item: 'Cleaning' },
+          { amount: '33.33' },
+        ]);
+        const facts = async (id: string) => ({
+          values: await tax.stored(INVOICE, id),
+          entries: await tax.entries(id),
+          printed: await tax.printed(INVOICE, id),
+        });
+        const before = [await facts(issued.invoice), await facts(gone.invoice)];
+        assert.deepEqual(before[0]!.entries, [
+          ['openItem.issue', '1100 D 50000', '4000 C 50000'],
+        ]);
+        const balances = await tax.balances();
+
+        await change(TAX_ON);
+
+        await t.test(
+          'the issued and the voided bill read, print and add up as before',
+          async () => {
+            for (const [k, id] of [issued.invoice, gone.invoice].entries()) {
+              const now = await facts(id);
+              const { values, ...rest } = before[k]!;
+              for (const [fieldId, value] of Object.entries(values))
+                assert.deepEqual(now.values[fieldId], value, fieldId);
+              assert.deepEqual(
+                { entries: now.entries, printed: now.printed },
+                rest,
+                'turning tax on changed a bill that was issued before',
+              );
+            }
+            assert.deepEqual(await tax.figure(INVOICE, issued.invoice), [
+              '500.00',
+              null,
+              '500.00',
+              '500.00',
+            ]);
+          },
+        );
+
+        await t.test(
+          'the draft typed by hand asks for a code and names its lines',
+          async () => {
+            const { said } = await tax.press(INVOICE, typed.invoice);
+            assert.match(
+              said,
+              /“Cleaning”, line 2 have no tax code\. Type a tax code on each of them, then issue it again\. Nothing was issued\./u,
+            );
+            assert.equal((await tax.entries(typed.invoice)).length, 0);
+          },
+        );
+
+        await t.test(
+          'the generated draft asks too; a code typed on its line is taken, and Generate charges leaves it',
+          async () => {
+            const { said } = await tax.press(INVOICE, draft.invoice);
+            assert.match(
+              said,
+              /has no tax code\. Type a tax code on that line/u,
+            );
+            await books.invoke(`${INVOICE}_lines_update`, {
+              recordId: draft.line,
+              expectedRevision: await books.revision(
+                `${INVOICE}_lines`,
+                draft.line,
+              ),
+              patch: {
+                [`northstar.app:field.${INVOICE}_lines_tax_code`]: 'BOTH',
+              },
+            });
+            await books.date(draft.invoice, '2026-02-01');
+            assert.match(await draft.refused(), /Nothing new to charge/u);
+            assert.deepEqual(await tax.generatedOn(draft.invoice), [
+              draft.line,
+            ]);
+            const { said: total, confirm } = await tax.press(
+              INVOICE,
+              draft.invoice,
+            );
+            assert.match(total, /Total CAD 570\.00/u);
+            await confirm();
+            assert.deepEqual(await tax.figure(INVOICE, draft.invoice), [
+              '500.00',
+              '70.00',
+              '570.00',
+              '570.00',
+            ]);
+          },
+        );
+
+        await t.test(
+          'an invoice issued before tax is credited without tax',
+          async () => {
+            const credit = await tax.creditOf(
+              { invoice: issued.invoice, party },
+              '2026-02-02',
+              [[issued.line, '100']],
+            );
+            const { said, confirm } = await tax.press(CREDIT, credit);
+            assert.match(said, /Total CAD 100\.00/u);
+            await confirm();
+            assert.deepEqual((await tax.figure(CREDIT, credit)).slice(0, 3), [
+              '100.00',
+              '0.00',
+              '100.00',
+            ]);
+            assert.deepEqual(await tax.entries(credit), [
+              ['openItem.issue', '1100 C 10000', '4000 D 10000'],
+            ]);
+          },
+        );
+        assert.equal(
+          (await tax.balances())['4000'],
+          balances['4000']! - 50000 + 10000,
+        );
+      },
+      {
+        onTestClock: true,
+        credits: true,
+        unitRates: { unit: 'month', also: [], schedule: 'month' },
+        more: [paper(INVOICE, 'Hire invoice'), paper(CREDIT, 'Hire credit')],
+      },
+    );
+  },
+);

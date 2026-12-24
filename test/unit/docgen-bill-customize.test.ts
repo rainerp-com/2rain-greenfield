@@ -199,11 +199,6 @@ test('D11: each bill refusal in its plain sentence', () => {
       `${code}: Invoice lines choose their account; choose a posting role for each billed line.`,
     ],
     [
-      'no tax code on a taxed invoice',
-      lines({ taxCode: undefined }),
-      `${code}: Invoice is taxed; choose a tax code.`,
-    ],
-    [
       'an earned day that is not a date',
       bill({ earned: { kind: 'field', fieldId: f('work_order_po_number') } }),
       `${code}: Choose a date of Work order or its lines for the day a line is earned.`,
@@ -243,6 +238,8 @@ test('D11: each bill refusal in its plain sentence', () => {
   ];
   for (const [name, member, expected] of cases)
     assert.equal(refusal(member), expected, name);
+  // SALES-TAX-T3A: no tax code is no refusal; Issue asks for it, by the line.
+  assert.equal(apply(lines({ taxCode: undefined }), types).status, 'applied');
   // A2: one bill generation per (line table, invoice type).
   const once = apply(billWorkOrder(), types);
   assert.ok(once.status === 'applied');

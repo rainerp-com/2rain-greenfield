@@ -324,7 +324,7 @@ export interface DiffDefinition extends LayoutDefinition {
   }[];
   readonly documentTaxes?: readonly {
     readonly entityId: string;
-    readonly lineTaxCodeFieldId: string;
+    readonly lineTaxCodeFieldId?: string | undefined;
     readonly lineExemptionReasonFieldId?: string | undefined;
     readonly lineExemptComponentsFieldId?: string | undefined;
     readonly taxPointFieldId?: string | undefined;
@@ -1179,8 +1179,15 @@ export function renderReleaseDiff(input: {
   for (const tax of to.documentTaxes ?? []) {
     if (from.documentTaxes?.some((t) => t.entityId === tax.entityId)) continue;
     const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
+    // SALES-TAX-T3A: a credit of invoice lines gives back what they bore.
+    if (tax.lineTaxCodeFieldId === undefined) {
+      lines.push(
+        `Adds tax to “${entityLabel(to, tax.entityId)}”: a credit gives back the tax the invoice it names was issued with, at the rates stored with that invoice, and all credits together never more than the invoice's tax. The platform writes ${name(tax.taxTotalFieldId)} at issue; nobody enters it. An invoice issued before this change has no tax, so its credit gives none back.`,
+      );
+      continue;
+    }
     lines.push(
-      `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
+      `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters. A line without a tax code stops the issue, by name. What is issued already stays as it is; open drafts ask for a code.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
     );
   }
   for (const match of to.documentMatches ?? []) {

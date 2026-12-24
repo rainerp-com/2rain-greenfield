@@ -2,6 +2,7 @@ import { stockCostSentence } from '../../../packages/canonical-model/src/stock-c
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
 import { supplyRefusalSentence } from '../../../packages/runtime/src/refusal-sentences.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
+import { documentTaxRefusal } from './document-tax-refusals.js';
 
 /**
  * UI-GAPS-1: the one place the page turns a provider refusal that already
@@ -95,6 +96,8 @@ const MAXIMUM_SENTENCE = 600;
 export function plainRefusalSentence(error: unknown): string | null {
   const ledger = ledgerRefusalSentence(error);
   if (ledger) return ledger;
+  const tax = documentTaxRefusal(error);
+  if (tax) return tax;
   // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
   const supply = supplyRefusalSentence(error);
   if (supply) return supply;
@@ -123,9 +126,12 @@ export function plainRefusalSentence(error: unknown): string | null {
   // HIRE-RIGHT-1: `openItem.notOpen` too, where a void is refused for what is
   // applied: this record's own amount and the way out, no other record.
   if (
-    ['openItem.lineSourceChanged', 'openItem.notOpen'].includes(
-      error.message,
-    ) &&
+    [
+      'openItem.lineSourceChanged',
+      'openItem.notOpen',
+      // SALES-TAX-T3A: the lines of this very document that have no tax code.
+      'openItem.lineTaxCodeMissing',
+    ].includes(error.message) &&
     error.code === 'SEMANTIC_OPERATION_INPUT_INVALID' &&
     'sentence' in error &&
     typeof error.sentence === 'string'

@@ -1,3 +1,9 @@
+import {
+  documentTaxTies,
+  salesTaxTargets,
+  type SalesTaxLineMaker,
+  type SalesTaxTarget,
+} from './document-tax-draft.js';
 import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
 import {
@@ -269,6 +275,8 @@ export interface CustomizationTargets {
   readonly wordedButtons?: readonly WordedButton[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
   readonly timeBilling?: readonly TimeBillingTarget[];
+  /** SALES-TAX-T3A: invoices the sales tax form can turn on, with their credits. */
+  readonly salesTax?: readonly SalesTaxTarget[];
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
   readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
@@ -644,6 +652,10 @@ export interface DocumentTaxTarget {
   readonly label: string;
   readonly side: 'debit' | 'credit';
   readonly direction: 'receivable' | 'payable';
+  /** SALES-TAX-T3A: a credit that takes back lines of this invoice type. */
+  readonly takesLinesOf?: string;
+  /** Charges and buttons that draft its lines and name no tax code. */
+  readonly makers?: readonly SalesTaxLineMaker[];
 }
 
 export interface MetricListTarget {
@@ -1847,6 +1859,7 @@ export function customizationTargets(definition: {
         item.direction === 'payable'
           ? ('payable' as const)
           : ('receivable' as const),
+      ...documentTaxTies(definition, item),
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   const matchTargets = documentMatchTargets(definition);
@@ -2101,6 +2114,7 @@ function formOffers(definition: unknown): {
   wordedButtons?: readonly WordedButton[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
+  salesTax?: readonly SalesTaxTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
@@ -2190,6 +2204,7 @@ function formOffers(definition: unknown): {
     [],
   );
   const collect = safe('collect', () => collectTargets(definition), []);
+  const salesTax = safe('sales tax', () => salesTaxTargets(definition), []);
   const documentGenerations = safe(
     'document generation',
     () => documentGenerationTargets(definition),
@@ -2241,6 +2256,7 @@ function formOffers(definition: unknown): {
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
     ...(collect.length ? { collect } : {}),
+    ...(salesTax.length ? { salesTax } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),

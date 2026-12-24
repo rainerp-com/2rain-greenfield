@@ -3,7 +3,11 @@
  * apply.ts; apply.ts dispatches each member here).
  */
 import type { CURRENCY_MINOR_UNITS_V0 } from '@north-star/canonical-model';
-import type { CustomField, SingleCustomizationPatch } from '../patch.js';
+import type {
+  CustomField,
+  DocumentTaxLineCode,
+  SingleCustomizationPatch,
+} from '../patch.js';
 import { unsupported } from '../patch.js';
 import { addField } from './field.js';
 import { type Json, type Outcome, list, refusal, version } from './shared.js';
@@ -14,12 +18,18 @@ export const DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY =
 
 /**
  * TAX-2: declare tax on a document type that carries an issuing role with
- * lines (an open item with lines and a document date). Adds a required "Tax
- * code" text field on the line type, an optional "Tax" total on the document
+ * lines (an open item with lines and a document date). Adds a "Tax code" text
+ * field on the line type, optional so that a live type with bills and drafts
+ * takes it (SALES-TAX-T3A: Issue stops at a line without one, by name), an optional "Tax" total on the document
  * at the item's money scale and currency (the core writes it at issue, so no
  * editor offers it), optionally a "Tax point" date and the line exemption
  * pair, then appends the `documentTaxes` entry naming them. Field IDs are
  * generated from the entity and these fixed labels, as every added field's.
+ *
+ * SALES-TAX-T3A: on a credit whose lines each name the invoice line they take
+ * back only the total is added; what it gives back is read from the invoice.
+ * `lineCodes` names the tax code of charges and buttons that draft lines of
+ * this type already, each by itself.
  */
 export function declareDocumentTax(
   authored: Json,
@@ -59,7 +69,13 @@ export function declareDocumentTax(
       'document tax without a document date',
       `${label} declares no document date, which the tax point falls back to.`,
     );
-  if (item.side === 'credit' && patch.taxPoint !== true)
+  const fromInvoice = item.credits !== undefined;
+  if (fromInvoice && (patch.taxPoint === true || patch.lineExemptions === true))
+    return unsupported(
+      'a tax point or exemption on a credit of invoice lines',
+      `${label} takes back lines of an invoice, so its tax is the invoice's own; it has no tax point or exemption of its own.`,
+    );
+  if (item.side === 'credit' && !fromInvoice && patch.taxPoint !== true)
     return unsupported(
       DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY,
       `${label} is a credit: set taxPoint so it carries the original document's date and reverses at the rate the original bore.`,
@@ -104,7 +120,7 @@ export function declareDocumentTax(
       : []),
   ];
   const lineFields: CustomField[] = [
-    { label: 'Tax code', type: 'text', required: true },
+    ...(fromInvoice ? [] : [{ label: 'Tax code', type: 'text' } as const]),
     ...(patch.lineExemptions === true
       ? [
           { label: 'Exemption reason', type: 'text' } as const,
@@ -167,7 +183,7 @@ export function declareDocumentTax(
     {
       schemaVersion: version,
       entityId,
-      lineTaxCodeFieldId: taxCode!,
+      ...(taxCode !== undefined ? { lineTaxCodeFieldId: taxCode } : {}),
       ...(reason !== undefined && exempt !== undefined
         ? {
             lineExemptionReasonFieldId: reason,
@@ -178,5 +194,102 @@ export function declareDocumentTax(
       taxTotalFieldId,
     },
   ];
+  return nameLineCodes(authored, label, entityId, patch.lineCodes ?? []);
+}
+
+/**
+ * The tax code of each charge or button that already drafts lines of this
+ * type. One that names a code of its own is left as it is: this change never
+ * replaces an answer somebody gave.
+ */
+function nameLineCodes(
+  authored: Json,
+  label: string,
+  entityId: string,
+  codes: readonly DocumentTaxLineCode[],
+): Outcome | null {
+  const makers = documentTaxLineMakers(authored, entityId);
+  const seen = new Set<string>();
+  for (const { maker, code } of codes) {
+    const found = makers.find((one) => one.maker === maker);
+    if (!found || seen.has(maker))
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        found
+          ? `${found.label} is named twice; name its tax code once.`
+          : `${label} has no such charge or button to give a tax code.`,
+      );
+    if (found.named)
+      return refusal(
+        'CUSTOMIZE_DUPLICATE_LABEL',
+        `${found.label} already names a tax code.`,
+      );
+    seen.add(maker);
+    found.name({ code });
+  }
   return null;
+}
+
+export interface DocumentTaxLineMaker {
+  /** What a change calls it: the charge or the button, never its label. */
+  readonly maker: string;
+  readonly label: string;
+  /** It already says which tax code its lines take. */
+  readonly named: boolean;
+  readonly name: (taxCode: { readonly code: string }) => void;
+}
+
+/** Every charge of a price rule and every button that drafts lines of a type. */
+export function documentTaxLineMakers(
+  authored: Json,
+  entityId: string,
+): readonly DocumentTaxLineMaker[] {
+  const makers: DocumentTaxLineMaker[] = [];
+  for (const plan of (authored.billingPlans ?? []) as Json[]) {
+    const drafts = (plan.bindings as Json | undefined)?.drafts as
+      Json | undefined;
+    if (drafts?.documentEntityId !== entityId) continue;
+    for (const component of plan.components as Json[]) {
+      const entry = ((drafts.lines ?? []) as Json[]).find(
+        (line) => line.componentId === component.id,
+      );
+      makers.push({
+        maker: JSON.stringify([plan.id, plan.version, component.id]),
+        label: `The charge “${String(component.id)}” of ${String(plan.id)}`,
+        named: entry?.taxCode !== undefined,
+        name: (taxCode) => {
+          if (entry) entry.taxCode = taxCode;
+          else
+            drafts.lines = [
+              ...((drafts.lines ?? []) as Json[]),
+              { componentId: component.id, taxCode },
+            ];
+        },
+      });
+    }
+  }
+  for (const generation of (authored.documentGenerations ?? []) as Json[]) {
+    const target = generation.target as Json;
+    const sources =
+      target.kind === 'collect' && generation.sourceEntityId === entityId
+        ? (target.sources as Json[]).map((source) => ({
+            of: String(source.entityId),
+            holder: source,
+          }))
+        : target.kind === 'bill' && target.documentEntityId === entityId
+          ? [{ of: '', holder: target.lines as Json }]
+          : [];
+    for (const { of, holder } of sources) {
+      const type = list(authored, 'entities').find((e) => e.entityId === of);
+      makers.push({
+        maker: JSON.stringify([generation.operationId, ...(of ? [of] : [])]),
+        label: `The button “${String(generation.label)}”${type ? ` for ${String(type.label)}` : ''}`,
+        named: holder.taxCode !== undefined,
+        name: (taxCode) => {
+          holder.taxCode = taxCode;
+        },
+      });
+    }
+  }
+  return makers;
 }
