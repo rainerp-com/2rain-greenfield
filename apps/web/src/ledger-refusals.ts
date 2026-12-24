@@ -20,6 +20,15 @@ export const LEDGER_REFUSAL_SENTENCES: Readonly<Record<string, string>> =
     // SUPPLIER-CREDIT-1: stock, received-not-billed and Price difference.
     'ledger.originClaimRequired':
       'One of these accounts is booked only by the documents that move stock: Inventory, goods received and not yet billed, or Price difference. No journal, opening entry or posting rule can use it. Choose another account.',
+    // SALES-TAX-T1: the account of one tax, chosen with Put account (0294).
+    'ledger.taxAccountChanged':
+      'Somebody else chose the account for this tax after you looked at it. Look at it again, then confirm.',
+    'ledger.taxAccountKind':
+      'Tax you collect needs an account of the kind tax_payable, and tax you claim back one of the kind tax_recoverable. Choose such an account.',
+    'ledger.taxAccountInactive':
+      'The account for a tax must be active. Switch it on, or choose another.',
+    'ledger.taxUnknown':
+      'This tax is not in the list. Enter it with its rate first.',
   });
 
 /** The sentence for the ledger refusal an operation failed with, if listed. */

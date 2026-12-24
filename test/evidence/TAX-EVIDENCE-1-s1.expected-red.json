@@ -259,7 +259,7 @@
     },
     {
       "name": "tax-function-execute",
-      "claim": "Only north_star_runtime executes the five platform functions; no one executes the setters.",
+      "claim": "Only north_star_runtime executes the platform functions; no one executes the setters.",
       "file": "db/migrations/0072_tax_catalog.sql",
       "original": "EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine);",
       "replacement": "EXECUTE format('COMMENT ON FUNCTION %s IS NULL', routine);",
@@ -269,7 +269,7 @@
       "kills": [
         {
           "file": "test/postgres/tax-catalog.test.ts",
-          "name": "only north_star_runtime executes the five platform functions and no one the rest",
+          "name": "only north_star_runtime executes the platform functions and no one the rest",
           "expected": "a tax function is executable beyond its grant"
         }
       ]

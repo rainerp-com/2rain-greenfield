@@ -1,9 +1,10 @@
-// postgres-suite: postgres-264 (estimate 110 s)
+// postgres-suite: postgres-355 (estimate 110 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
+import { ledgerRefusalSentence } from '../../apps/web/src/ledger-refusals.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
 import {
@@ -187,7 +188,9 @@ test(
                   result.outcome === 'succeeded'
                     ? 'succeeded'
                     : JSON.stringify(result),
-                (error: unknown) => String((error as Error).message),
+                (error: unknown) =>
+                  ledgerRefusalSentence(error) ??
+                  String((error as Error).message),
               );
           const one = await company('TAXONE');
           const two = await company('TAXTWO');
@@ -470,6 +473,7 @@ test(
                   ),
                 ),
                 'This tax is already named "Tax A". Use that name, or correct it first.',
+                'a second name was accepted',
               );
               assert.equal(
                 await said(
@@ -496,6 +500,17 @@ test(
               assert.equal(
                 await said(enter('putPlace', { label: ' place 1' })),
                 'There is already a place with this name. Use that one.',
+                'a second place of one name was entered',
+              );
+            },
+          );
+
+          await t.test(
+            'a number for days that already have one is refused in words',
+            async () => {
+              assert.equal(
+                await said(number(two, 'TWO-9')),
+                'This company already has a tax number for this place on some of these days. End that one first.',
               );
             },
           );
@@ -573,11 +588,15 @@ test(
                 day: '2026-01-31',
                 record,
               });
-              assert.deepEqual(await all('x'), [
-                'A bill dated 2026-01-31 carries this tax name, so it can no longer be corrected. Enter a new tax instead.',
-                'A bill dated 2026-01-31 carries this tax number, so it can no longer be corrected. End it on a day, and enter the right number from that day.',
-                'A bill dated 2026-01-31 carries this place, so its name can no longer be corrected. Enter a new place instead.',
-              ]);
+              assert.deepEqual(
+                await all('x'),
+                [
+                  'A bill dated 2026-01-31 carries this tax name, so it can no longer be corrected. Enter a new tax instead.',
+                  'A bill dated 2026-01-31 carries this tax number, so it can no longer be corrected. End it on a day, and enter the right number from that day.',
+                  'A bill dated 2026-01-31 carries this place, so its name can no longer be corrected. Enter a new place instead.',
+                ],
+                'a fact on a live bill was changed',
+              );
               await voidBill(record);
               assert.deepEqual(
                 await all('y'),
@@ -623,10 +642,18 @@ test(
                   answers,
                   new Promise((resolve) => setTimeout(resolve, 500, 'waiting')),
                 ]);
-                assert.equal(early, 'waiting');
+                assert.equal(
+                  early,
+                  'waiting',
+                  'a correction slipped past a bill being issued',
+                );
                 await client.query('COMMIT');
                 for (const answer of await answers)
-                  assert.match(answer, /^A bill dated 2026-01-31 carries/u);
+                  assert.match(
+                    answer,
+                    /^A bill dated 2026-01-31 carries/u,
+                    'a correction slipped past a bill being issued',
+                  );
               } finally {
                 await client.query('ROLLBACK');
                 client.release();
@@ -695,7 +722,11 @@ test(
               );
               const read = await settings(one, 'buyer');
               assert.ok(read.codes.length > 0);
-              assert.equal(read.accounts, null);
+              assert.equal(
+                read.accounts,
+                null,
+                'the accounts show to a person without the right',
+              );
               assert.deepEqual(await refusedWrites('buyer'), mayNot);
               await end();
             },
@@ -758,6 +789,34 @@ test(
                 'done',
                 "another company's settings were read",
               );
+              // The database itself, without the gateway in front of it.
+              const client = await runtimePool.connect();
+              try {
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
+                  [tenant, environment, buyer],
+                );
+                await assert.rejects(
+                  client.query('SELECT platform.tax_settings_read($1)', [two]),
+                  /tax\.readUnavailable/u,
+                  "another company's settings were read",
+                );
+                const accounts = async (id: string) =>
+                  (
+                    await client.query<{ a: unknown }>(
+                      'SELECT platform.ledger_tax_accounts($1) AS a',
+                      [id],
+                    )
+                  ).rows[0]!.a;
+                assert.deepEqual(await accounts(one), []);
+                assert.equal(
+                  await accounts(two),
+                  null,
+                  "another company's accounts were read",
+                );
+              } finally {
+                client.release(true);
+              }
               await end();
             },
           );
@@ -787,7 +846,11 @@ test(
                   said(confirm('manager', reviewed[0], id)),
                   said(confirm('buyer', reviewed[1], id)),
                 ]);
-                assert.deepEqual(answers.sort(), [changed, 'done'], action);
+                assert.deepEqual(
+                  answers.sort(),
+                  [changed, 'done'],
+                  `the second person was not told (${action})`,
+                );
               };
               await race('putCode', [
                 code('X-B', '2026-05-01', [taxA('11')]),
@@ -873,7 +936,11 @@ test(
                   active: true,
                 },
               ]);
-              assert.deepEqual((await settings(two)).accounts, []);
+              assert.deepEqual(
+                (await settings(two)).accounts,
+                [],
+                "another company's tax account shows",
+              );
               const bound = await pool.query(
                 `SELECT b.company_id AS company, b.role_id AS role, b.qualifier FROM platform.ledger_account_bindings b
                   WHERE b.tenant_id = $1 AND b.qualifier IS NOT NULL ORDER BY role_id`,
@@ -894,7 +961,8 @@ test(
               // A second person who still sees "none chosen" is told.
               assert.match(
                 await put(one, { ...collected, code: '2201', label: 'Other' }),
-                /ledger\.taxAccountChanged/u,
+                /^Somebody else chose the account for this tax/u,
+                'a changed account was replaced unseen',
               );
               assert.equal(
                 await put(one, {
@@ -919,19 +987,22 @@ test(
               };
               assert.match(
                 await put(one, { ...args, kind: 'revenue' }),
-                /ledger\.roleMisfit/u,
+                /^Tax you collect needs an account of the kind/u,
+                'an account of another kind was chosen for a tax',
               );
               assert.match(
                 await put(one, { ...args, taxUse: 'paid' }),
-                /ledger\.roleMisfit/u,
+                /^Tax you collect needs an account of the kind/u,
               );
               assert.match(
                 await put(one, { ...args, taxId: 'tax-none' }),
-                /ledger\.invalidQualifier/u,
+                /^This tax is not in the list/u,
+                'an unknown tax was given an account',
               );
               assert.match(
                 await put(one, { ...args, active: 'no' }),
-                /ledger\.accountInactive/u,
+                /^The account for a tax must be active/u,
+                'a switched-off account was chosen for a tax',
               );
               assert.match(
                 await put(one, { ...args, taxUse: 'revenue' }),
@@ -958,6 +1029,7 @@ test(
               assert.deepEqual(
                 second.numbers.map((row) => row.registrationId),
                 [numberTwo],
+                "another company's number shows",
               );
               assert.ok(
                 first.numbers.every((r) => r.registrationId !== numberTwo),

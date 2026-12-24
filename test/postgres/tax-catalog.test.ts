@@ -8,6 +8,7 @@ import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
+import type { TaxAction } from '../../packages/postgres-provider/src/tax-catalog.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 // TAX-EVIDENCE-1 slice 1: the tax catalog (Fable amendments T1-T7). Two
@@ -35,6 +36,7 @@ const TENANT_TABLES = [
   'tax_catalog_version_components',
   'tax_registrations',
   'tax_catalog_reviews',
+  'tax_places',
 ];
 const RUNTIME_FUNCTIONS = [
   'platform.tax_review(uuid,bigint,text,jsonb)',
@@ -42,6 +44,8 @@ const RUNTIME_FUNCTIONS = [
   'platform.tax_read_codes(date)',
   'platform.tax_read_code(uuid,date)',
   'platform.tax_read_registrations(uuid)',
+  'platform.tax_settings_read(uuid)',
+  'platform.ledger_tax_accounts(uuid)',
 ];
 const OWNER_FUNCTIONS = [
   'north_star_internal.tax_append_only()',
@@ -52,6 +56,14 @@ const OWNER_FUNCTIONS = [
   'north_star_internal.tax_put_code(uuid,uuid,jsonb,uuid)',
   'north_star_internal.tax_put_registration(uuid,uuid,jsonb,uuid)',
   'platform.tax_provision_starter(uuid,uuid,text[])',
+  'north_star_internal.tax_place_known()',
+  'north_star_internal.tax_live_bill(uuid,uuid,text,uuid,text)',
+  'north_star_internal.tax_printed_guard()',
+  'north_star_internal.tax_put_place(uuid,uuid,jsonb)',
+  'north_star_internal.tax_name_tax(uuid,uuid,jsonb)',
+  'north_star_internal.tax_correct_number(uuid,uuid,jsonb)',
+  'north_star_internal.tax_subject_state(uuid,uuid,text,jsonb)',
+  'north_star_internal.tax_replaced_versions(uuid,uuid,text,jsonb)',
 ];
 const PROVINCES = ['ca', 'ca-bc', 'ca-sk', 'ca-mb'];
 // A storage plan whose one legalEntityMaster entity is the test company table.
@@ -325,7 +337,7 @@ async function world(t: TestContext) {
         ).rows[0]!;
       const review = async (
         client: PoolClient,
-        action: 'putCode' | 'putRegistration',
+        action: TaxAction,
         proposal: object,
       ): Promise<Reviewed> => {
         const { release_id, fence } = await pointer();
@@ -347,11 +359,7 @@ async function world(t: TestContext) {
             [reviewed.reviewId, digest],
           )
         ).rows[0]!.r;
-      const change = (
-        principal: string,
-        action: 'putCode' | 'putRegistration',
-        proposal: object,
-      ) =>
+      const change = (principal: string, action: TaxAction, proposal: object) =>
         as(principal, async (client) =>
           confirm(client, await review(client, action, proposal)),
         );
@@ -707,6 +715,21 @@ async function world(t: TestContext) {
             '4.000000',
             'the version entered first counted',
           );
+          const id = await codeId('ORDERED');
+          assert.equal(
+            await as(
+              writer,
+              async (client) =>
+                (
+                  await client.query<{ version: number }>(
+                    "SELECT version FROM platform.tax_read_code($1,'2026-03-01')",
+                    [id],
+                  )
+                ).rows[0]?.version,
+            ),
+            2,
+            'one code read as the version entered first',
+          );
           await change(
             writer,
             'putCode',
@@ -850,7 +873,7 @@ async function world(t: TestContext) {
         },
       );
       await t.test(
-        'only north_star_runtime executes the five platform functions and no one the rest',
+        'only north_star_runtime executes the platform functions and no one the rest',
         async () => {
           const { rows } = await admin.query<{ entry: string }>(
             `SELECT r.rolname || ' ' || f AS entry FROM pg_roles r CROSS JOIN unnest($1::text[]) f
@@ -936,6 +959,15 @@ async function world(t: TestContext) {
           /tax\.writeDenied/u,
           'a read grant changed a code',
         );
+        for (const [action, proposal] of [
+          ['putPlace', { label: 'Place 1' }],
+          ['nameTax', { componentId: 'ca.gst', label: 'Tax A' }],
+        ] as const)
+          await assert.rejects(
+            change(reader, action, proposal),
+            /tax\.writeDenied/u,
+            `a read grant confirmed ${action}`,
+          );
       });
       await t.test('a read grant cannot confirm a registration', async () => {
         await assert.rejects(
@@ -1053,6 +1085,14 @@ async function world(t: TestContext) {
             }),
             /tax\.writeDenied/u,
             "a principal scoped to company A ended company C's registration",
+          );
+          await assert.rejects(
+            change(scopedA, 'correctNumber', {
+              registrationId: created.registrationId,
+              registrationNumber: 'R-1',
+            }),
+            /tax\.writeDenied/u,
+            "a principal scoped to company A corrected company C's number",
           );
         },
       );

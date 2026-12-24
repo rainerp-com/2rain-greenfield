@@ -643,11 +643,11 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   IF component IS NOT NULL THEN
     tax_role := CASE args->>'taxUse' WHEN 'collected' THEN 'northstar.ledger:role.tax_payable'
       ELSE 'northstar.ledger:role.tax_recoverable' END;
-    IF kind_id <> tax_role THEN RAISE EXCEPTION 'ledger.roleMisfit'; END IF;
-    IF args->>'active' <> 'yes' THEN RAISE EXCEPTION 'ledger.accountInactive'; END IF;
+    IF kind_id <> tax_role THEN RAISE EXCEPTION 'ledger.taxAccountKind'; END IF;
+    IF args->>'active' <> 'yes' THEN RAISE EXCEPTION 'ledger.taxAccountInactive'; END IF;
     IF NOT EXISTS (SELECT FROM platform.tax_components c
         WHERE (c.tenant_id, c.environment_id, c.component_id) = (tenant, environment, component)) THEN
-      RAISE EXCEPTION 'ledger.invalidQualifier'; END IF;
+      RAISE EXCEPTION 'ledger.taxUnknown'; END IF;
     SELECT m.version INTO map_version FROM platform.ledger_account_maps m
       WHERE (m.tenant_id, m.environment_id, m.company_id) = (tenant, environment, company) FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
