@@ -46,7 +46,7 @@ test(
         type Hire = Awaited<ReturnType<typeof hire>>;
         const task = async (
           on: Hire,
-          verb: 'down' | 'works_again' | 'down_undo',
+          verb: 'down' | 'works_again' | 'down_undo' | 'return',
           inputs: Record<string, string>,
         ) => {
           const name = `${TYPE.local}_machines_${verb}`;
@@ -209,6 +209,16 @@ test(
             /It is marked as down since 2026-05-09 09:00, until/u,
           );
           assert.match(now, /works again/u);
+          // BATCH-266: a return before that says what stands in its way.
+          const before = await task(open, 'return', {
+            bookingWhen: '2026-05-08T09:00',
+            reason: 'Fetched earlier',
+          });
+          assert.equal(before.prepared, false);
+          assert.match(
+            before.shown,
+            /It is recorded as down since 2026-05-09 09:00, so it cannot have come back before that\. Correct the down time first, or enter a later time\./u,
+          );
           await open.elapsed(6 * DAY + 12 * HOUR);
           const works = await task(open, 'works_again', {});
           assert.match(await works.press(), /done/u);

@@ -210,6 +210,42 @@ export function bookingCode(error: unknown): string | null {
 }
 
 type Invoke = SemanticQueryGateway['invoke'];
+/** The live bookings of one record, under this person's own read of them;
+ * null where the release has no such read, or it finds no such record. */
+export async function ownerLive(
+  view: RequestRuntimeView,
+  ownerEntity: string,
+  recordId: string,
+  scope: string | null,
+  invoke: Invoke,
+) {
+  const queryId = ownerBookingsQuery(view, ownerEntity);
+  const query = queryId
+    ? registeredSemanticQueryFromPinnedView(view, queryId)
+    : undefined;
+  const usageField =
+    query && 'readModel' in query
+      ? query.readModel?.resultFields.usage
+      : undefined;
+  if (!query || !usageField) return null;
+  const scopeArgument = query.legalEntityScope
+    ? {
+        [query.legalEntityScope.operand.parameterId]:
+          query.legalEntityScope.cardinality === 'exactlyOne' ? scope : [scope],
+      }
+    : {};
+  if (query.legalEntityScope && !scope) return null;
+  const result = await invoke(view, {
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    queryId: query.queryId,
+    arguments: { recordId, ...scopeArgument, usage: { live: true } },
+  });
+  const row = result.records[0];
+  if (result.outcome !== 'exact' || !row || row.archived) return null;
+  const answer = BookingOwnerLiveSchema.parse(row.values[usageField]);
+  return answer.ownerRef.recordId === recordId ? answer : null;
+}
+
 /**
  * Reads the owner's live bookings once for the record. A permission refusal,
  * a usage limit and any other failure each keep their own cause (§3.2.4).
@@ -237,37 +273,14 @@ export async function loadLiveBookings(
     const owners = new Set([...bindings.values()].map((b) => b?.ownerEntity));
     if (owners.size !== 1 || owners.has(undefined))
       return { status: 'unavailable', cause: 'failed' };
-    const queryId = ownerBookingsQuery(view, [...owners][0]!);
-    const query = queryId
-      ? registeredSemanticQueryFromPinnedView(view, queryId)
-      : undefined;
-    const usageField =
-      query && 'readModel' in query
-        ? query.readModel?.resultFields.usage
-        : undefined;
-    if (!query || !usageField)
-      return { status: 'unavailable', cause: 'failed' };
-    const scopeArgument = query.legalEntityScope
-      ? {
-          [query.legalEntityScope.operand.parameterId]:
-            query.legalEntityScope.cardinality === 'exactlyOne'
-              ? scope
-              : [scope],
-        }
-      : {};
-    if (query.legalEntityScope && !scope)
-      return { status: 'unavailable', cause: 'failed' };
-    const result = await invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: query.queryId,
-      arguments: { recordId, ...scopeArgument, usage: { live: true } },
-    });
-    const row = result.records[0];
-    if (result.outcome !== 'exact' || !row || row.archived)
-      return { status: 'unavailable', cause: 'failed' };
-    const answer = BookingOwnerLiveSchema.parse(row.values[usageField]);
-    if (answer.ownerRef.recordId !== recordId)
-      return { status: 'unavailable', cause: 'failed' };
+    const answer = await ownerLive(
+      view,
+      [...owners][0]!,
+      recordId,
+      scope,
+      invoke,
+    );
+    if (!answer) return { status: 'unavailable', cause: 'failed' };
     const live = new Map<string, LiveBooking>();
     for (const booking of answer.bookings) {
       if (live.has(booking.slotId))

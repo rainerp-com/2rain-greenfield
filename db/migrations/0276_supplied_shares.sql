@@ -5,7 +5,7 @@
 -- starts from and bills, the agreed amount it was worked out from, its amount, and its part of
 -- a deposit agreed for the line. A released row (withdrawn, or its item void)
 -- counts no more, so its share is free again.
--- The five functions are the text of 0262 and 0273 with the marked additions; their one
+-- The five functions are the text of 0262 and 0275 with the marked additions; their one
 -- grant (EXECUTE of the reader, to the same role) is stated again. Of the two new
 -- functions open_item_shares_of reads the same rows for the same role, and
 -- open_item_party_now is granted to nobody.
@@ -67,7 +67,7 @@ DECLARE here uuid := party; leads uuid; seen uuid[] := ARRAY[party]; BEGIN
 REVOKE ALL ON FUNCTION north_star_internal.open_item_party_now(uuid)
   FROM PUBLIC, north_star_runtime, north_star_module_runtime;
 
--- 0273's two reads of lines billed whole: shares of one line stand on several bills.
+-- 0275's two reads of lines billed whole: shares of one line stand on several bills.
 -- BATCH-266: a credit line for time not used (CREDIT-AHEAD-1; its key starts with
 -- "$unused") names the record whose time it takes back. It bills nothing, and one credit
 -- has a line for the time and one for each percentage, so it is no bill of that record.

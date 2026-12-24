@@ -191,6 +191,23 @@ export function pauseProblem(
     : null;
 }
 
+/** Down time that is later than the time stated for a return, in words; the
+ * engine refuses such a return and cannot say why (BATCH-266). */
+export function returnProblem(
+  of: Pauses,
+  back: string | null,
+  zone: string | null,
+): string | null {
+  if (!back) return null;
+  const at = Date.parse(back);
+  const later = downs(of).find((time) =>
+    time.end === null ? Date.parse(time.start) > at : Date.parse(time.end) > at,
+  );
+  return later
+    ? `It is recorded as down ${later.end === null ? `since ${zoned(later.start, zone)}` : `from ${zoned(later.start, zone)} to ${zoned(later.end, zone)}`}, so it cannot have come back before that. Correct the down time first, or enter a later time.`
+    : null;
+}
+
 const BILLED =
   'An invoice that is issued already does not change; the next one is smaller, or a credit is owed.';
 /** What the person confirms, in words: the length and what it does. */
