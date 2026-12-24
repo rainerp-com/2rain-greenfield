@@ -1,4 +1,4 @@
-// postgres-suite: postgres-256 (estimate 190 s)
+// postgres-suite: postgres-263 (estimate 190 s)
 /**
  * SUPPLIER-CREDIT-1, clicked by the owner alone. 10 are bought at 5.00 and
  * billed; 4 go back; the supplier credits 18.00. After every step the stock, its

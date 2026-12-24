@@ -7,7 +7,7 @@
 --      its work is leased. An entry that names an operation answers only for that
 --      operation, so publishing a price is never answered here.
 --      The read of a record's own bookings asks the same rule. Entering a price refuses
---      a run by name (`billing_publish` is 0279's, with that one refusal more).
+--      a run by name (`billing_publish` is 0284's, with that one refusal more).
 --   2. `prepared` is left out of the plan a price is published for: the same prices
 --      stand whoever presses Generate charges.
 --   3. Three reads: the day a prepared draft is dated, the drafts a run made, and what a
@@ -254,3 +254,39 @@ REVOKE ALL ON FUNCTION north_star_internal.prepared_bills_readable(uuid,uuid,tex
 GRANT EXECUTE ON FUNCTION platform.billing_draft_day(uuid,timestamptz),
   platform.billing_prepared_lines(uuid,uuid,text,uuid,integer,integer),
   platform.billing_prepare_runs(uuid,uuid,text) TO north_star_runtime;
+
+-- BATCH-268: a new part in two changes, closed for a signed-in owner until a full review of its own:
+-- invoices prepared by themselves (STAFF_PARTS_CLOSED holds the same). 0283's body, its
+-- last text, with these two rows. CREATE OR REPLACE keeps the grants.
+CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (VALUES
+      ('addDocumentTemplateRevision','$.**.retireCustomerLinks'),
+      ('retireDocumentTemplate','$.**.retireCustomerLinks'),
+      ('addDocumentField','$.**.type ? (@ == "signature")'),
+      ('guardMove','$.**.kind ? (@ == "signed")'),
+      ('addUploadCategory','$.**.visibility ? (@ == "customer")'),
+      ('addLink','$.**.recipientScope'),
+      ('addPopupActionRevision','$.**.kind ? (@ == "workflowStart")'),
+      ('declareDocumentGeneration','$.**.taxCode'),
+      ('declareDocumentGeneration','$.**.perLinked'),
+      ('declareDocumentGeneration','$.**.share'),
+      ('declareDocumentGeneration','$.**.kind ? (@ == "unusedTime")'),
+      ('bindRatePlan','$.**.taxCode'),
+      ('addRatePlanVersion','$.**.taxCode'),
+      ('requireApproval','$.**.argumentFields'),
+      ('requireApproval','$.**.changes'),
+      ('requireApproval','$.**.whileIn'),
+      -- Q3, until its own review.
+      ('addRecordType','$.**.pricedLines'),
+      ('declareLifecycle','$.**.receiveStock'),
+      ('declareLifecycle','$.**.sendStockBack'),
+      ('declareLifecycle','$.**.progress'),
+      ('extendLifecycle','$.**.stock'),
+      ('extendLifecycle','$.**.cancels'),
+      ('addLinkedStep','$.**.madeBy'),
+      ('declareLineStock','$.**.beforeApproval'),
+      ('declarePreparedBills','$.**.prepare'),
+      ('addRatePlanVersion','$.**.prepared')
+    ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
+$$;

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-118 (estimate 130 s)
+// postgres-suite: postgres-120 (estimate 130 s)
 /**
  * MERGE-RECORDS-1, review round 3, on PostgreSQL in a company whose stock is
  * in the books: goods that went out as a part that was merged away since come

@@ -177,6 +177,8 @@ export const reachabilityProducers = [
     'test/unit/given-text.test.ts',
     'test/unit/billed-quantity.test.ts',
     'test/unit/ready-to-check.test.ts',
+    'test/unit/ext-fields.test.ts',
+    'test/unit/staff-provider-key.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -313,6 +315,8 @@ export const reachabilityProducers = [
     'test/unit/price-kind.test.ts',
     'test/unit/declare-prepared-bills-customize.test.ts',
     'test/unit/batch-268-join.test.ts',
+    'test/unit/staff-customize.test.ts',
+    'test/unit/staff-review-kinds.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -448,6 +452,9 @@ export const reachabilityProducers = [
     'test/unit/delivered-unit-customize.test.ts',
     'test/unit/record-stays.test.ts',
     'test/unit/calendar-month-bills.test.ts',
+    'test/unit/agreed-prices.test.ts',
+    'test/unit/staff-housekeeping.test.ts',
+    'test/unit/stored-set-replay.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

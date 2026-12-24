@@ -53,7 +53,7 @@ export function billingPricingPlan(plan: BillingPlan): BillingPlan {
   if (!plan.bindings?.drafts || (!lines && !prepared)) return plan;
   const drafts = { ...plan.bindings.drafts };
   delete drafts.lines;
-  // REPEAT-BILL-1: who presses changes no price (0272 leaves it out too).
+  // REPEAT-BILL-1: who presses changes no price (0285 leaves it out too).
   delete drafts.prepared;
   return { ...plan, bindings: { ...plan.bindings, drafts } };
 }

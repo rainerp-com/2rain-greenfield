@@ -208,7 +208,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // came back from; it opens that record's own Task.
     // SUPPLIER-CREDIT-1: + Preview goods back, on Add to a record type.
     '<button type="submit">': 34,
-    '<button class="secondary-action" type="submit">': 1,
+    // SIGNIN-CARE-1: Review the reversal, on a posted journal; it opens the
+    // review and saves nothing.
+    '<button class="secondary-action" type="submit">': 2,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
     // MERGE-RECORDS-1: + Search for the record that stays, and the one Merge.

@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "BATCH-265",
+  "entries": [
+    {
+      "name": "batch-265-describe-says-the-limit",
+      "claim": "\"Describe a change\" beyond the company's limit is not sent and says why.",
+      "file": "apps/api/src/staff-customize.ts",
+      "original": "if (error instanceof AssistantSpendingStop)",
+      "replacement": "if (false as boolean)",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "\"Describe a change\" sends names only, keeps to the open kinds, and only the person sends its draft",
+          "expected": "the page does not say why the assistant is closed"
+        }
+      ]
+    },
+    {
+      "name": "batch-265-described-change-is-marked",
+      "claim": "The reviewer of a change the assistant wrote on the Customize page reads that it helped.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "(channel === 'conversationalAi' && isStaffRequest(context))",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "\"Describe a change\" sends names only, keeps to the open kinds, and only the person sends its draft",
+          "expected": "the reviewer is not told that the assistant wrote it"
+        }
+      ]
+    },
+    {
+      "name": "batch-265-hours-come-back-as-money",
+      "claim": "Wrong amount: a quantity taken away never comes back as money, nor as a quantity in another unit.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "if (field.fieldType.kind === 'quantityFieldType')",
+      "replacement": "if (field.fieldType.kind === ('none' as never))",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "EXT-FIELDS-1: an amount never comes back as another currency, wherever the owner added it",
+          "expected": "hours come back as money"
+        }
+      ]
+    },
+    {
+      "name": "batch-265-old-currency-prepared",
+      "claim": "The staff worker asks which currency the field held before it prepares a review.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      if (await this.#returnedAmounts(context, parent, candidate))\n        return 'STALE';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/returned-amounts-review.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-amounts-review.test.ts",
+          "name": "a review of a field whose amounts were typed in another currency is not prepared",
+          "expected": "a review was prepared that brings CAD amounts back as USD"
+        }
+      ]
+    }
+  ]
+}

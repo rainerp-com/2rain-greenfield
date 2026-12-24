@@ -42,7 +42,7 @@
         {
           "file": "test/unit/batch-268-join.test.ts",
           "name": "a unit taken away after it: what was invoiced is rated at the prices it was invoiced at",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "51.00 a unit wrong"
         },
         {
           "file": "test/unit/batch-268-join.test.ts",
@@ -116,6 +116,24 @@
           "file": "test/postgres/batch-268-prepared-price.test.ts",
           "name": "ten per cent off agreed after the first invoice: the run goes on by itself, 330.00, 297.00, 162.00 and nothing",
           "expected": "a price agreed on the record stops the run"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-prepared-closed-for-staff",
+      "claim": "A signed-in owner cannot open invoices that prepare themselves before their own review (silent harm: a new right to something that runs with nobody watching).",
+      "file": "db/migrations/0285_prepared_bills.sql",
+      "original": "      ('declarePreparedBills','$.**.prepare'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^the worker and SQL close the same parts, at any depth and for every one of them$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "declareDocumentGeneration"
         }
       ]
     }

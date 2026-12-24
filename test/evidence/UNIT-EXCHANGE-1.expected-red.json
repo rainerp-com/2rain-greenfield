@@ -203,7 +203,7 @@
     {
       "name": "ue1-other-item-unlocked",
       "claim": "The item of the unit that goes out is locked with the records, in their one order. Left out, a change of that item runs beside the exchange, and two writers can wait for each other.",
-      "file": "db/migrations/0278_booking_down_time.sql",
+      "file": "db/migrations/0282_booking_down_time.sql",
       "original": "ARRAY[target,CASE WHEN command='swap' THEN (input->>'replacementResourceId')::uuid END]",
       "replacement": "ARRAY[target]",
       "test": {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-313 (estimate 60 s)
+// postgres-suite: postgres-310 (estimate 60 s)
 /**
  * UNIVERSAL-CALCULATIONS-1 on PostgreSQL: three owner formulas, typed in the
  * Customize formula editor's syntax and placed through `addDerivedValue`,

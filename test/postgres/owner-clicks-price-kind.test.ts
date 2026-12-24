@@ -1,4 +1,4 @@
-// postgres-suite: postgres-318 (estimate 330 s)
+// postgres-suite: postgres-323 (estimate 330 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reading } from '../../packages/canonical-model/src/billing-refusals.js';

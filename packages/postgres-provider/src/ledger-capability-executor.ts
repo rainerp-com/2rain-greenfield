@@ -40,6 +40,14 @@ import type {
 import type { CurrentPolicyPermissionBinding } from './current-policy.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type { PoolClient } from 'pg';
+import {
+  APPLY_REVERSAL,
+  REVERSAL_DIGEST,
+  reversalPressRefused,
+  reversalReview,
+  reversesByItself,
+  reviewedReversal,
+} from './journal-reversals.js';
 import { authorisedStockBooksSource } from './published-stock-books-choices.js';
 import {
   parseConfirmedAccount,
@@ -685,17 +693,25 @@ const INTERCOMPANY_REVERSE: LedgerAction = Object.freeze({
 });
 
 /**
- * REVERSE-1: the person confirms the automatic reversal with the original, so
- * the review names its date (D9 has no second confirm).
+ * REVERSE-1: the person confirms the reversal with the original, so the review
+ * names its date (D9 has no second confirm). SIGNIN-CARE-1: it says
+ * "automatically" only while the staff worker is seen to do so.
  */
-export function manualJournalSummary(plan: {
-  readonly date: string;
-  readonly reverseOn?: string | null;
-}): string {
+export function manualJournalSummary(
+  plan: {
+    readonly date: string;
+    readonly reverseOn?: string | null;
+  },
+  byItself = false,
+): string {
   return (
     'Post manual journal dated ' +
     plan.date +
-    (plan.reverseOn ? ', reversing automatically on ' + plan.reverseOn : '')
+    (plan.reverseOn
+      ? (byItself
+          ? ', reversing automatically on '
+          : ', to be reversed by hand on ') + plan.reverseOn
+      : '')
   );
 }
 
@@ -717,10 +733,23 @@ function dimensionColumns(definition: object): string[] {
   )
     return ['Cost object'];
   return binding.dimensions.map((d: { dimensionId: string }) =>
-    d.dimensionId === 'costObject'
-      ? 'Cost object'
-      : d.dimensionId.charAt(0).toUpperCase() +
-        d.dimensionId.slice(1).replace(/[A-Z]/gu, (c) => ' ' + c.toLowerCase()),
+    dimensionColumn(d.dimensionId),
+  );
+}
+
+function dimensionColumn(id: string): string {
+  return id === 'costObject'
+    ? 'Cost object'
+    : id.charAt(0).toUpperCase() +
+        id.slice(1).replace(/[A-Z]/gu, (c) => ' ' + c.toLowerCase());
+}
+
+/** SIGNIN-CARE-1: a confirmed review of the reversal, not of the journal. */
+function confirmsReversal(definition: object, args: unknown): boolean {
+  return (
+    declaresJournalCostObject(definition as never) &&
+    object(args) &&
+    REVERSAL_DIGEST in args
   );
 }
 
@@ -747,6 +776,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       !UUID.test(request.company)
     )
       return refused();
+    let notReady: unknown;
     const plan = await withTrustedRequestTransaction(
       this.service.pool,
       request.context,
@@ -768,14 +798,44 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
             request.recordId,
           ])
         ).rows[0]!.plan,
-    );
+    ).catch((error: unknown) => {
+      if ((error as Error).message !== 'ledger.notReady') throw error;
+      notReady = error;
+      return null;
+    });
+    // SIGNIN-CARE-1: a journal that is posted already has one thing left that
+    // its Post can do: put the reversal it named in the books, by hand.
+    if (!plan) {
+      const mirror = await reversalReview(this.service.pool, request.context, {
+        releaseId: request.view.release.releaseId,
+        operationId: request.definition.operationId,
+        company: request.company,
+        recordId: request.recordId,
+      });
+      if (!mirror) throw notReady;
+      if (mirror.state === 'posted') return refused('ledger.reversalPosted');
+      if (!mirror.due) return refused('ledger.reversalNotDue');
+      return reviewedReversal(
+        request.recordId,
+        mirror,
+        mirror.kinds.map(dimensionColumn),
+      );
+    }
     return {
       input: {
         recordId: request.recordId,
         expectedRevision: plan.revision,
         arguments: { postingDigest: plan.postingDigest },
       },
-      summary: manualJournalSummary(plan),
+      summary: manualJournalSummary(
+        plan,
+        plan.reverseOn !== undefined &&
+          (await withTrustedRequestTransaction(
+            this.service.pool,
+            request.context,
+            reversesByItself,
+          )),
+      ),
       columns: [
         'Account',
         'Debit ' + plan.currency,
@@ -896,7 +956,11 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     const input = request.input;
     const args = object(input) ? input.arguments : undefined;
     const argumentKeys = declaresJournalCostObject(request.definition)
-      ? ['postingDigest']
+      ? [
+          confirmsReversal(request.definition, args)
+            ? REVERSAL_DIGEST
+            : 'postingDigest',
+        ]
       : this.action.argumentKeys;
     if (
       request.definition.effect.capability.targetId !== this.capabilityId ||
@@ -1026,6 +1090,9 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         arguments: page.arguments as unknown as typeof ledgerInput,
       };
     }
+    const apply = confirmsReversal(request.definition, request.input.arguments)
+      ? APPLY_REVERSAL
+      : this.action.apply;
     await this.service.approvalPool.query(
       'SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
       [
@@ -1066,7 +1133,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
           (
             await client
               .query<{ result: unknown }>(
-                `SELECT ${this.action.apply}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
+                `SELECT ${apply}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
                 [
                   grant,
                   request.view.release.releaseId,
@@ -1078,7 +1145,11 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
                   JSON.stringify(ledgerInput),
                 ],
               )
-              .catch(bankedTwice)
+              .catch((error: unknown) =>
+                apply === APPLY_REVERSAL
+                  ? reversalPressRefused(error)
+                  : bankedTwice(error),
+              )
               .catch(stockCostRefused)
           ).rows[0]?.result,
         );

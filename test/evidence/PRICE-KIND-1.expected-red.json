@@ -260,7 +260,7 @@
     {
       "name": "pk1-kind-of-today",
       "claim": "A unit moved to another kind in mid-hire is charged as the kind it was handed over as (silent harm: 330.00 instead of 600.00 a week).",
-      "file": "db/migrations/0279_priced_by.sql",
+      "file": "db/migrations/0284_priced_by.sql",
       "original": "  IF at IS NULL THEN RETURN found; END IF;",
       "replacement": "  RETURN found;",
       "test": {
@@ -294,7 +294,7 @@
     {
       "name": "pk1-price-for-billed-time",
       "claim": "A price agreed while somebody else bills is never published for time that is billed (silent harm: a price that is shown and never used).",
-      "file": "db/migrations/0280_prepared_bills.sql",
+      "file": "db/migrations/0285_prepared_bills.sql",
       "original": "(l->>'periodEnd')::timestamptz>(body->>'effectiveFrom')::timestamptz)",
       "replacement": "false)",
       "test": {
@@ -311,7 +311,7 @@
     {
       "name": "pk1-foreign-kind-priced",
       "claim": "The database takes a price only for a record of this company that the rule prices by.",
-      "file": "db/migrations/0280_prepared_bills.sql",
+      "file": "db/migrations/0285_prepared_bills.sql",
       "original": "  IF body ? 'selector' AND NOT north_star_internal.billing_selector_fits(",
       "replacement": "  IF body ? 'never' AND NOT north_star_internal.billing_selector_fits(",
       "test": {
@@ -522,7 +522,7 @@
     {
       "name": "pk1-old-draft-issued",
       "claim": "A draft made before the last agreement is never issued (silent harm: it goes out at the price before).",
-      "file": "db/migrations/0279_priced_by.sql",
+      "file": "db/migrations/0284_priced_by.sql",
       "original": "  RETURN coalesce(newest,'')=version; END $$;",
       "replacement": "  RETURN true; END $$;",
       "test": {

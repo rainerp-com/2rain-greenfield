@@ -1,4 +1,4 @@
-// postgres-suite: postgres-152 (estimate 300 s)
+// postgres-suite: postgres-324 (estimate 300 s)
 /**
  * BOOKING-EDGES-1, round 5 (6): "Roll back the latest change" to a design in
  * which no action moves the unit leaves the holds unread, and coming back

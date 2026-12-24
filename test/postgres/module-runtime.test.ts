@@ -1,4 +1,4 @@
-// postgres-suite: postgres-295 (estimate 106 s)
+// postgres-suite: postgres-303 (estimate 106 s)
 import { emptyApplicationDefinition as emptyDefinition } from '../../apps/web/scripts/empty-application-definition.js';
 import { activateFixtureRelease } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';

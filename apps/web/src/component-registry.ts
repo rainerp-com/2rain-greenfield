@@ -1,4 +1,10 @@
 import {
+  journalReversalWords,
+  reversalsWaitingWords,
+  type JournalReversalPanel,
+  type ReversalsWaiting,
+} from './journal-reversal.js';
+import {
   hasWords,
   waitingWords,
   whoHasWords,
@@ -565,6 +571,10 @@ export type SurfaceDataRenderState =
       /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
       readonly supply?: RecordSupply;
       readonly purposes?: OrderPurposes;
+      /** SIGNIN-CARE-1: the reversal of this journal, still to post. */
+      readonly journalReversal?: JournalReversalPanel;
+      /** SIGNIN-CARE-1: on a company's page, its journals still to reverse. */
+      readonly reversalsWaiting?: ReversalsWaiting;
       /** HAS-NOW-1: who has this record now, and what it still has. */
       readonly hasNow?: HasNowPanel;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
@@ -586,12 +596,21 @@ export type SurfaceDataRenderState =
       readonly creditsWaiting?: CreditsWaiting | 'unread';
       readonly customizeHref?: string;
       readonly fieldPreview?: {
+        /** SIGNIN-PAGE-1: the whole Customize page is served here. */
+        readonly page?: true;
+        /** SIGNIN-KEY-1: these choices began as the assistant's. */
+        readonly assisted?: true;
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
         readonly assistant?: {
           readonly request?: string;
           /** The form below holds its choices; nobody has previewed them. */
           readonly proposed?: true;
-          readonly refusal?: 'unsupported' | 'invalid' | 'unavailable';
+          readonly refusal?:
+            | 'unsupported'
+            | 'invalid'
+            | 'unavailable'
+            | 'noLimit'
+            | 'limitReached';
         };
         readonly stockAvailable?: true;
         readonly stockCostAvailable?: true;
@@ -1724,12 +1743,13 @@ function renderTaskDecision(context: SurfaceComponentContext): string {
     return slotPanel(
       context,
       data.status === 'LAUNCHER_READY'
-        ? renderLauncherTiles(
-            context.surface,
-            data.launcher,
-            (record, fieldId, value) =>
-              displayFieldValue(context.view, record, fieldId, value),
-          )
+        ? renderReversalsWaiting(context, data.launcher.reversals) +
+            renderLauncherTiles(
+              context.surface,
+              data.launcher,
+              (record, fieldId, value) =>
+                displayFieldValue(context.view, record, fieldId, value),
+            )
         : '',
       'task-decision-slot',
     );
@@ -3666,6 +3686,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     approval,
     design,
     assistant,
+    assisted,
     starter,
     starterRequest,
     starterRefusal,
@@ -4195,7 +4216,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '</section>'
         : '';
       const settings =
-        '<p class="panel"><a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a></p>';
+        '<p class="panel">' +
+        (data.fieldPreview.page
+          ? '<a href="/?customize">All your changes</a> · '
+          : '') +
+        '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a></p>';
       const givenUp = stopped.length
         ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
           stopped
@@ -4259,6 +4284,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         return `${notices}<section class="panel" role="status" data-assistant-proposal><h2>The assistant filled in the form</h2><p>Nothing is saved. Check each choice, change what you want, then press Preview record. You can save only what you have previewed yourself.</p></section>`;
       return (
         notices +
+        (assisted
+          ? '<p class="panel" role="note" data-assistant-helped>The assistant helped to write this. If you save it, the people who review it are told so.</p>'
+          : '') +
         '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>'
       );
     }
@@ -4527,9 +4555,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         `<label>Field name<input name="previewLabel" maxlength="80" required value="${name}"></label>` +
         `<label>Field type<select name="previewType">${options(STAFF_FIELD_TYPES)}</select></label>` +
         '<button type="submit">Preview</button></form>';
+      const helped = assisted
+        ? '<input type="hidden" name="previewAssisted" value="yes">'
+        : '';
       const documentForm =
         `<p>Create a record type for your company. Each record needs a name and a link to ${target}. Each line needs a description.</p>` +
-        `<form method="post">${previewBase}` +
+        `<form method="post">${previewBase}${helped}` +
         `<label>Record type name<input name="previewLabel" maxlength="80" required value="${document ? name : ''}"></label>` +
         referenceControls('header', referenceChoices, headerReference) +
         `<label>Line table name<input name="previewLines" maxlength="80" required value="${lines}"></label>` +
@@ -4652,6 +4683,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                     'The assistant did not find choices this form accepts. Nothing was saved. Say it another way, or fill in the form yourself.',
                   unavailable:
                     'The assistant is not available right now. Nothing was saved. You can fill in the form yourself.',
+                  noLimit:
+                    'The assistant is not open for this company: no monthly spending limit is set. Nothing was saved. You can fill in the form yourself.',
+                  limitReached:
+                    'This company has reached its monthly spending limit for the assistant, or what is left is too little for this request. Nothing was saved. You can fill in the form yourself.',
                 }[assistant.refusal]
               }</p>`
             : '') +
@@ -4892,12 +4927,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Save draft</button></form>`
+          ? `<form method="post">${previewBase}${helped}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Save draft</button></form>`
           : '') +
         (reviewOffer &&
         (!standalone || standaloneTerms) &&
         (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Send for review</button></form>`
+          ? `<form method="post">${previewBase}${helped}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
         (document || standalone
@@ -5502,6 +5537,37 @@ export function renderSupply(context: SurfaceComponentContext): string {
       ? `<p>${link(undefined, 'Order for this')}</p>${drafts.length ? `<p>Or add it to an order that is still a draft: ${drafts.map((draft) => link(draft.recordId, draft.name)).join(' ')}</p>` : ''}`
       : ''
   }</section>`;
+}
+
+/** SIGNIN-CARE-1: the reversal this journal named, still to be posted, and
+ * from its day the press that reviews it. */
+function renderJournalReversal(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  const reversal = data?.journalReversal;
+  const record = data?.records[0];
+  if (!reversal || !record) return '';
+  const { state, sentences, press } = journalReversalWords(reversal);
+  return `<section class="panel" data-journal-reversal="${state}"><h2>Reversal of this journal</h2>${sentences.map((sentence) => `<p>${escapeHtml(sentence)}</p>`).join('')}${
+    press && reversal.state === 'open'
+      ? `<form method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(reversal.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><button class="secondary-action" type="submit">${escapeHtml(press)}</button></form>`
+      : ''
+  }</section>`;
+}
+
+/** SIGNIN-CARE-1: the reversals that wait for a person, on Today and on the
+ * company's page, until each is in the books. */
+function renderReversalsWaiting(
+  context: SurfaceComponentContext,
+  waiting: ReversalsWaiting | undefined,
+): string {
+  const words = waiting && reversalsWaitingWords(waiting);
+  if (!words) return '';
+  const items = words.journals.map((journal) => {
+    const page = recordPageOf(context, journal.entityId);
+    const name = escapeHtml(journal.name);
+    return `<li>${page ? `<a href="${escapeHtml(surfaceHref(page, journal.recordId, false, { view: context.view, legalEntitySelection: [journal.companyId] }))}">${name}</a>` : name}${escapeHtml(journal.when)}</li>`;
+  });
+  return `<section class="panel" role="status" data-reversals-waiting="${String(waiting.total)}"><h2>${escapeHtml(words.title)}</h2><p>${escapeHtml(words.total)}</p><ul>${items.join('')}</ul>${words.more ? `<p>${escapeHtml(words.more)}</p>` : ''}<p>${escapeHtml(words.wayOut)}</p></section>`;
 }
 
 /** HAS-NOW-1: who has this record now, and what this record still has. */
@@ -6122,6 +6188,8 @@ function renderSections(context: SurfaceComponentContext): string {
       ? (context.data.recordNote
           ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}</p>`
           : '') +
+        renderJournalReversal(context) +
+        renderReversalsWaiting(context, context.data.reversalsWaiting) +
         renderDueBooked(context) +
         renderDuePanel(context) +
         renderRaisedFrom(context) +

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-307 (estimate 240 s)
+// postgres-suite: postgres-319 (estimate 240 s)
 /**
  * CREDIT-AHEAD-1 on PostgreSQL, code review round 1: the same time is never
  * given back twice, once by the button and once by hand, whichever comes

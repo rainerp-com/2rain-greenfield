@@ -1,4 +1,4 @@
-// postgres-suite: postgres-208 (estimate 15 s)
+// postgres-suite: postgres-246 (estimate 15 s)
 /**
  * SCHED-3A (migration 0245; ADR-0073 "Standing authority"): the robot, the
  * standing authority and the guard on the audit row, on real logins and, for each
@@ -1067,6 +1067,10 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'platform.workflow_lock_runnable_effect($1,$1,$1,1,$1)',
         [some],
       ],
+      'north_star_internal.staff_workflow_deciders': [
+        "nullif(EXISTS (SELECT FROM north_star_internal.staff_workflow_deciders($1,$2,$4,'none','{}',$3)),false)",
+        [tenantId, environmentId, p, some],
+      ],
       // Asked by name of an account, a role or a seat alone.
       'platform.staff_has_role': [
         'platform.staff_has_role($1,$2,$3,NULL)',
@@ -1152,6 +1156,9 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'ai_employee_decisions.principal_id',
   'ai_employee_issuances.principal_id',
   'ai_settings.principal_id',
+  // Whose question a call to the AI provider was; it needs a live staff
+  // sign-in, which no robot has.
+  'assistant_spending_calls.principal_id',
   'bank_deposits.principal_id',
   'bank_deposits.void_principal_id',
   'bank_reconciliation_events.principal_id',

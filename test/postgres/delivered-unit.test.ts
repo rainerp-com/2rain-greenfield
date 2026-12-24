@@ -1,4 +1,4 @@
-// postgres-suite: postgres-309 (estimate 300 s)
+// postgres-suite: postgres-325 (estimate 300 s)
 /**
  * DELIVER-UNIT-1: completing a delivery also hands over the unit its booking
  * has, and that unit is stock: the job, the hire and the stock move in one
@@ -515,7 +515,7 @@ test('a job that is another company’s by then moves nothing of this one', asyn
   }
 });
 
-test('0277: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept', async () => {
+test('0281: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept', async () => {
   const s = await u.stockedUnit();
   const url = new URL(world.databaseUrl);
   const login = new pg.Pool({

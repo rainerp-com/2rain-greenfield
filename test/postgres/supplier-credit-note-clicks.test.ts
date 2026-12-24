@@ -1,4 +1,4 @@
-// postgres-suite: postgres-293 (estimate 110 s)
+// postgres-suite: postgres-301 (estimate 110 s)
 /**
  * SUPPLIER-CREDIT-1: once goods can go back, the owner clicks "New credit note"
  * against "The goods sent back" on Customize, reads what a credit books and
