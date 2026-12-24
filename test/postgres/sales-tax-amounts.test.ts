@@ -430,6 +430,50 @@ test(
             assert.equal(evidence.rowCount, 1);
           },
         );
+
+        await t.test(
+          'an invoice in another currency is taxed and credited in it',
+          async () => {
+            const bill = await tax.byHand(
+              party,
+              JANUARY,
+              three('33.33', 'BOTH'),
+              'USD',
+            );
+            await issued(INVOICE, bill.invoice);
+            const { rows } = await pool.query<{ of: string }>(
+              `SELECT currency_code||' '||grand_total AS of FROM platform.document_tax_assessments WHERE record_id=$1`,
+              [bill.invoice],
+            );
+            assert.deepEqual(rows, [{ of: 'USD 113.99' }]);
+            const wrong = await tax.creditOf(bill, MARCH, [
+              [bill.lines[0]!, '33.33'],
+            ]);
+            assert.match(
+              (await tax.press(CREDIT, wrong)).said,
+              /currency/u,
+              'a credit in dollars of one country took back an invoice in another',
+            );
+            const credit = await tax.creditOf(
+              bill,
+              MARCH,
+              [[bill.lines[0]!, '33.33']],
+              'USD',
+            );
+            const { said, confirm } = await tax.press(CREDIT, credit);
+            assert.match(
+              said,
+              /Total USD 37\.99/u,
+              'a credit in another currency gives back no tax',
+            );
+            await confirm();
+            assert.deepEqual((await tax.figure(CREDIT, credit)).slice(0, 3), [
+              '33.33',
+              '4.66',
+              '37.99',
+            ]);
+          },
+        );
       },
       {
         onTestClock: true,

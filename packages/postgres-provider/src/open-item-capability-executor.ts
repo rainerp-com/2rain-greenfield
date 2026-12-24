@@ -367,6 +367,20 @@ function refused(reason: string = INVALID): never {
   });
 }
 
+/** By line number; one without a number, or with a text for one, comes last. */
+export function byLineNumber(
+  a: { readonly number?: string | null; readonly record_id: string },
+  b: { readonly number?: string | null; readonly record_id: string },
+): number {
+  const at = (number: string | null | undefined) =>
+    number?.trim() && Number.isFinite(Number(number))
+      ? Number(number)
+      : Number.MAX_VALUE;
+  return (
+    at(a.number) - at(b.number) || a.record_id.localeCompare(b.record_id, 'en')
+  );
+}
+
 /** SALES-TAX-T3A: the lines Issue stops at, each by what it says, else by its
  * number, and what to do. */
 export function linesWithoutTaxCode(
@@ -1720,7 +1734,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       // credit of invoice lines names none, the database reads the invoice's.
       const blank = tax?.fromInvoice
         ? []
-        : lines.rows.filter((line) => tax && !line.tax_code?.trim());
+        : lines.rows
+            .filter((line) => tax && !line.tax_code?.trim())
+            // As a person counts them; the rows come in the order of their IDs.
+            .sort(byLineNumber);
       if (blank.length)
         return refusedInWords(
           'openItem.lineTaxCodeMissing',

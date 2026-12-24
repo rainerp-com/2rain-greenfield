@@ -15,8 +15,9 @@
 -- 4. The entry goes back to the accounts the invoice was booked on, each tax to
 --    its own; the invoice's total and every credit are compared with tax.
 -- 5. `document_tax_printed`: what a paper says of the tax of an issued document.
---    It rides on the right to read that document. No grant, role, permission,
---    ledger role or account kind is new.
+--    It rides on the right to read that document. No role, permission, ledger
+--    role or account kind is new, and no person is granted anything.
+-- 6. `tax_credit_fit`: the most a credit of returned goods can still take back.
 --
 -- Lock order inside a credit's issue: 0241's (customer, credit and invoice),
 -- then the invoice's assessment row, before the number counter.
@@ -109,6 +110,44 @@ DECLARE
     'creditedAssessment', invoice.assessment_id, 'scale', doc_scale,
     'subtotal', sub::text, 'taxTotal', tax_sum::text, 'grandTotal', (sub + tax_sum)::text,
     'lines', line_rows, 'parts', parts, 'components', totals); END $$;
+
+-- The most of these invoice lines that a credit can still take back, so that
+-- with its tax it stays within `room`: what is left of the invoice's total once
+-- every credit is off it, a line credit by its lines alone. The tax those gave
+-- back comes off here. NULL for an invoice without tax. It asks the reckoning
+-- above for each sum it tries, so the button and the Issue cannot disagree.
+-- lines: [{line, amount}] in the order they are filled; amounts come back in it.
+CREATE FUNCTION north_star_internal.tax_credit_fit(company uuid, entity text, record uuid, room numeric, lines jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  invoice platform.document_tax_assessments; one numeric; low bigint := 0; high bigint; try bigint; taken jsonb; figures jsonb;
+  best jsonb := '[]'; best_tax numeric := 0; best_total numeric := 0; whole numeric; BEGIN
+  SELECT a.* INTO invoice FROM platform.document_tax_assessments a WHERE (a.tenant_id, a.environment_id, a.assessment_id)
+    = (t, e, north_star_internal.tax_live_assessment(company, entity, record));
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  one := power(10::numeric, -invoice.scale);
+  SELECT room - coalesce(sum(a.tax_total), 0) INTO room FROM platform.document_tax_assessments a
+    WHERE (a.tenant_id, a.environment_id, a.credited_assessment_id) = (t, e, invoice.assessment_id)
+      AND NOT EXISTS (SELECT FROM platform.document_tax_withdrawals w WHERE (w.tenant_id, w.environment_id, w.assessment_id) = (t, e, a.assessment_id));
+  SELECT coalesce(sum((l->>'amount')::numeric), 0) / one INTO high FROM jsonb_array_elements(lines) l;
+  -- The whole first, then halves: more given back never bears less tax.
+  try := high;
+  WHILE low < high OR whole IS NULL LOOP
+    SELECT jsonb_agg(jsonb_build_object('lineId', n::text, 'creditedLine', line, 'base', round(amount, invoice.scale)::text) ORDER BY n) INTO taken
+      FROM (SELECT x.n, x.l->>'line' AS line, least((x.l->>'amount')::numeric, try * one
+          - coalesce(sum((x.l->>'amount')::numeric) OVER (ORDER BY x.n ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)) AS amount
+        FROM jsonb_array_elements(lines) WITH ORDINALITY x(l, n)) f WHERE amount > 0;
+    IF taken IS NULL THEN EXIT; END IF;
+    figures := north_star_internal.tax_compute_credit(company, entity, record, gen_random_uuid(), invoice.currency_code,
+      invoice.tax_point, invoice.scale, taken);
+    whole := coalesce(whole, (figures->>'grandTotal')::numeric);
+    IF (figures->>'grandTotal')::numeric <= room THEN
+      low := try; best := taken; best_tax := (figures->>'taxTotal')::numeric; best_total := (figures->>'grandTotal')::numeric;
+    ELSE high := try - 1; END IF;
+    try := (low + high + 1) / 2; END LOOP;
+  RETURN jsonb_build_object('room', greatest(room, 0)::text, 'whole', coalesce(whole, 0)::text, 'tax', best_tax::text, 'total', best_total::text,
+    'amounts', (SELECT coalesce(jsonb_agg(coalesce(b.v->>'base', '0') ORDER BY x.n), '[]')
+      FROM jsonb_array_elements(lines) WITH ORDINALITY x(l, n) LEFT JOIN jsonb_array_elements(best) b(v) ON b.v->>'lineId' = x.n::text)); END $$;
 
 -- Assess one credit and keep the evidence, as tax_assess_document does for
 -- every other document. Granted to no one. The invoice's own assessment row is
@@ -320,7 +359,7 @@ DECLARE g platform.open_item_approval_grants; binding jsonb; credit jsonb; BEGIN
   RETURN north_star_internal.tax_assess_document(company, entity, record, g.invocation_id, requested_direction,
     requested_effect, currency, declared_point, document_date, doc_scale, lines, exemptions); END $$;
 
--- 0155's posting body; a credit's evidence is checked against its invoice's.
+-- 0102's posting body; a credit's evidence is checked against its invoice's.
 CREATE OR REPLACE FUNCTION north_star_internal.open_item_post(grant_key uuid, released uuid, operation text, item_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   g platform.open_item_approval_grants; binding jsonb; item jsonb; tax jsonb; storage jsonb; header jsonb; company uuid;
@@ -488,7 +527,9 @@ DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY['tax_live_assessment(uuid,text,uuid)',
       'tax_compute_credit(uuid,text,uuid,uuid,text,date,integer,jsonb)',
       'tax_assess_credit(uuid,text,uuid,uuid,text,uuid,text,date,integer,jsonb)',
-      'open_item_credit_tax_lines(jsonb,jsonb,uuid,uuid)'] LOOP
+      'open_item_credit_tax_lines(jsonb,jsonb,uuid,uuid)', 'tax_credit_fit(uuid,text,uuid,numeric,jsonb)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION north_star_internal.%s FROM PUBLIC, north_star_runtime, north_star_module_runtime', routine); END LOOP; END $access$;
 REVOKE ALL ON FUNCTION platform.document_tax_printed(uuid,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.document_tax_printed(uuid,text,uuid) TO north_star_runtime;
+-- Read by the button that credits returned goods, as the readers beside it are.
+GRANT EXECUTE ON FUNCTION north_star_internal.tax_credit_fit(uuid,text,uuid,numeric,jsonb) TO north_star_module_runtime;

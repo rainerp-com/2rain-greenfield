@@ -208,6 +208,159 @@
           "expected": "a tax code the charge named was changed without a word"
         }
       ]
+    },
+    {
+      "name": "t3a-lines-in-order-of-ids",
+      "claim": "Issue names the lines without a tax code as a person counts them, whatever their IDs.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "            .sort(byLineNumber);",
+      "replacement": "            .sort(() => 0);",
+      "test": {
+        "files": ["test/postgres/sales-tax-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the draft typed by hand asks for a code and names its lines",
+          "expected": "not as a person counts them"
+        }
+      ]
+    },
+    {
+      "name": "t3a-blank-code-issued",
+      "claim": "A line without a tax code stops Issue and is named; it is never taxed as nothing.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      if (blank.length)\n",
+      "replacement": "      if (blank.length < 0)\n",
+      "test": {
+        "files": ["test/postgres/sales-tax-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the draft typed by hand asks for a code and names its lines",
+          "expected": "not as a person counts them"
+        }
+      ]
+    },
+    {
+      "name": "t3a-old-bill-not-voided",
+      "claim": "A bill issued before tax was turned on is voided after it, without tax.",
+      "file": "db/migrations/0081_document_tax.sql",
+      "original": "  IF NOT FOUND THEN RETURN false; END IF;\n  INSERT INTO platform.document_tax_withdrawals",
+      "replacement": "  IF NOT FOUND THEN RAISE EXCEPTION 'tax.assessmentInvalid'; END IF;\n  INSERT INTO platform.document_tax_withdrawals",
+      "test": {
+        "files": ["test/postgres/sales-tax-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "a bill issued before tax is voided after it: its own two lines, and no tax",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "t3a-printed-by-the-release",
+      "claim": "A bill issued with tax prints it also after a release without tax was put back.",
+      "file": "packages/postgres-provider/src/document-tax-print.ts",
+      "original": "        issue.item.entityId === template.entityId &&",
+      "replacement": "        issue.item.entityId === template.entityId &&\n        issue.tax !== undefined &&",
+      "test": {
+        "files": ["test/postgres/sales-tax-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the change rolled back: a taxed bill is not credited without its tax, and its void still mirrors it",
+          "expected": "an issued bill lost its tax on paper"
+        }
+      ]
+    },
+    {
+      "name": "t3a-room-without-tax",
+      "claim": "The credit of returned goods never drafts more than fits with its tax.",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "original": "taxed ? taxed.amounts[at]! : room",
+      "replacement": "taxed ? room : room",
+      "test": {
+        "files": ["test/postgres/sales-tax-returned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-returned.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "t3a-room-forgets-given-tax",
+      "claim": "What is left of a taxed invoice counts the tax its line credits gave back.",
+      "file": "db/migrations/0295_document_tax_credits.sql",
+      "original": "SELECT room - coalesce(sum(a.tax_total), 0) INTO room",
+      "replacement": "SELECT room INTO room",
+      "test": {
+        "files": ["test/postgres/sales-tax-returned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-returned.test.ts",
+          "name": "a line credit of 57.00 with tax and goodwill of 57.00: nothing is left, and nothing is drafted",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "t3a-credit-currency",
+      "claim": "A taxed invoice in another currency gives back its tax in that currency.",
+      "file": "db/migrations/0295_document_tax_credits.sql",
+      "original": "(invoice.currency_code, invoice.scale, invoice.direction",
+      "replacement": "('CAD'::text, invoice.scale, invoice.direction",
+      "test": {
+        "files": ["test/postgres/sales-tax-amounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-amounts.test.ts",
+          "name": "an invoice in another currency is taxed and credited in it",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "t3a-taxed-less-untaxed",
+      "claim": "A corrected return never names a difference of an amount with tax and one without.",
+      "file": "packages/canonical-model/src/charge-balance.ts",
+      "original": "  if (taxed)\n",
+      "replacement": "  if (!taxed && taxed)\n",
+      "test": {
+        "files": ["test/unit/batch-268-join.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "SALES-TAX-T3A: a credit with tax is not taken off an amount before tax",
+          "expected": "a difference of an amount with tax and one without is named"
+        }
+      ]
+    },
+    {
+      "name": "t3a-corrected-tax-not-seen",
+      "claim": "Whether an invoice bears tax is read from its stored total and lines.",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "...(standing.some((row) => row.taxed) && { taxed: true as const }),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/sales-tax-hires.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-hires.test.ts",
+          "name": "a corrected return on a taxed invoice: an amount before tax and a credit with tax are never taken off each other",
+          "expected": "a credit with tax is taken off an amount without it"
+        }
+      ]
     }
   ]
 }

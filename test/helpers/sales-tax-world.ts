@@ -75,13 +75,11 @@ export const paper = (local: string, label: string): CustomizationPatch =>
     pageNumbers: false,
   }) as unknown as CustomizationPatch;
 
-export async function salesTax(hires: Hires, books: Books) {
-  const { app, pool, world } = hires;
-  const [tenant, environment, company] = books.scope as [
-    string,
-    string,
-    string,
-  ];
+/** The invented codes, the tax number and the account of each tax. */
+export async function taxCatalog(
+  pool: Hires['pool'],
+  [tenant, environment, company]: readonly [string, string, string],
+) {
   const receipt = async (action: string) => {
     const id = randomUUID();
     await pool.query(
@@ -142,6 +140,14 @@ export async function salesTax(hires: Hires, books: Books) {
   };
   await account('2100', TAX_A);
   await account('2110', TAX_B);
+  return { code, account };
+}
+
+export async function salesTax(hires: Hires, books: Books) {
+  const { app, pool, world } = hires;
+  const scope = books.scope as [string, string, string];
+  const [tenant, environment, company] = scope;
+  const { code, account } = await taxCatalog(pool, scope);
 
   const field = (type: string, name: string) => `${NS}field.${type}_${name}`;
   /** A line somebody types; `code` null leaves its tax code blank. */
@@ -154,14 +160,15 @@ export async function salesTax(hires: Hires, books: Books) {
       code: taxCode,
       item,
       takes,
+      id: recordId = randomUUID(),
     }: {
       readonly amount: string;
       readonly code?: string | null;
       readonly item?: string;
       readonly takes?: string;
+      readonly id?: string;
     },
   ) => {
-    const recordId = randomUUID();
     await books.invoke(type + '_lines_create', {
       recordId,
       legalEntityId: COMPANY,
@@ -183,6 +190,7 @@ export async function salesTax(hires: Hires, books: Books) {
     party: string,
     day: string,
     invoice?: string,
+    currency = 'CAD',
   ) => {
     const recordId = randomUUID();
     await books.invoke(type + '_create', {
@@ -190,7 +198,7 @@ export async function salesTax(hires: Hires, books: Books) {
       legalEntityId: COMPANY,
       values: {
         [field(type, 'name')]: 'By hand',
-        [field(type, 'currency')]: 'CAD',
+        [field(type, 'currency')]: currency,
         [field(type, 'document_date')]: day,
       },
       relations: {
@@ -205,8 +213,9 @@ export async function salesTax(hires: Hires, books: Books) {
     party: string,
     day: string,
     typed: readonly Typed[],
+    currency?: string,
   ) => {
-    const invoice = await header(INVOICE, party, day);
+    const invoice = await header(INVOICE, party, day, undefined, currency);
     const lines: string[] = [];
     for (const [k, one] of typed.entries())
       lines.push(await line(INVOICE, invoice, k + 1, one));
@@ -216,8 +225,9 @@ export async function salesTax(hires: Hires, books: Books) {
     on: { readonly invoice: string; readonly party: string },
     day: string,
     taken: readonly (readonly [line: string, amount: string])[],
+    currency?: string,
   ) => {
-    const credit = await header(CREDIT, on.party, day, on.invoice);
+    const credit = await header(CREDIT, on.party, day, on.invoice, currency);
     for (const [k, [takes, amount]] of taken.entries())
       await line(CREDIT, credit, k + 1, { amount, takes });
     return credit;
@@ -259,6 +269,15 @@ export async function salesTax(hires: Hires, books: Books) {
         ),
       },
     });
+  };
+  /** Types a code on lines a button drafted without one. */
+  const typeCode = async (lineIds: readonly string[], taxCode: string) => {
+    for (const recordId of lineIds)
+      await books.invoke(`${INVOICE}_lines_update`, {
+        recordId,
+        expectedRevision: await books.revision(`${INVOICE}_lines`, recordId),
+        patch: { [field(INVOICE, 'lines_tax_code')]: taxCode },
+      });
   };
   /** The live lines a button put on an invoice. */
   const generatedOn = async (recordId: string) => {
@@ -379,6 +398,7 @@ export async function salesTax(hires: Hires, books: Books) {
     figure,
     preview,
     issue,
+    typeCode,
     generatedOn,
     entries,
     balances,

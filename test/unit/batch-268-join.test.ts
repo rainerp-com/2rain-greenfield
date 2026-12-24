@@ -296,3 +296,22 @@ test('a drafted credit is named, and only what it leaves is asked for', () => {
     'Credits for CAD 120.00 are drafted, not issued yet: CAD 60.00 more than there is to credit, so lower that before it is issued.',
   );
 });
+
+test('SALES-TAX-T3A: a credit with tax is not taken off an amount before tax', () => {
+  const said = (taxed?: true) =>
+    creditWords(
+      6000n,
+      {
+        invoices: [{ number: 'INV-1', cents: '21000' }],
+        loose: [{ number: 'GW-1', cents: '5700' }],
+        ...(taxed && { taxed }),
+      },
+      'CAD',
+    );
+  assert.match(said(), /give a credit for the rest, CAD 3\.00, on INV-1/u);
+  assert.equal(
+    said(true),
+    'CAD 60.00 before sales tax is to be credited on INV-1. GW-1 CAD 57.00, sales tax included, was used there already and names no line. If that was for this, credit only what is left beside it: compare them with the tax on both.',
+    'a difference of an amount with tax and one without is named',
+  );
+});

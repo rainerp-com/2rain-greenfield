@@ -7,6 +7,7 @@
  * Rates are invented: tax A 10 %, tax B 4 %.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
@@ -28,6 +29,8 @@ const HIRES = {
   units: ['month'],
   prices: ['250'],
 } as const;
+/** A random ID that begins with this digit. */
+const ordered = (digit: string) => digit + randomUUID().slice(1);
 const since = (day: string) =>
   Date.parse(day) - Date.parse('2026-01-01') + 10 * HOUR;
 
@@ -62,10 +65,13 @@ test(
         const gone = await generated();
         await books.issue(gone, '2026-02-01', '500');
         await books.voidInvoice(gone.invoice);
+        const old = await generated();
+        await books.issue(old, '2026-02-01', '500');
         const draft = await generated();
+        // The ID of line 2 comes before the one of line 1.
         const typed = await tax.byHand(party, '2026-02-01', [
-          { amount: '33.33', item: 'Cleaning' },
-          { amount: '33.33' },
+          { amount: '33.33', item: 'Cleaning', id: ordered('f') },
+          { amount: '33.33', id: ordered('0') },
         ]);
         const facts = async (id: string) => ({
           values: await tax.stored(INVOICE, id),
@@ -110,6 +116,7 @@ test(
             assert.match(
               said,
               /“Cleaning”, line 2 have no tax code\. Type a tax code on each of them, then issue it again\. Nothing was issued\./u,
+              'the lines without a tax code are not named, or not as a person counts them',
             );
             assert.equal((await tax.entries(typed.invoice)).length, 0);
           },
@@ -178,11 +185,29 @@ test(
             ]);
           },
         );
+        await t.test(
+          'a bill issued before tax is voided after it: its own two lines, and no tax',
+          async () => {
+            await tax.voided(INVOICE, old.invoice);
+            assert.deepEqual(await tax.entries(old.invoice), [
+              ['openItem.issue', '1100 D 50000', '4000 C 50000'],
+              ['openItem.void', '1100 C 50000', '4000 D 50000'],
+            ]);
+            assert.equal((await tax.figure(INVOICE, old.invoice))[3], '0.00');
+          },
+        );
         const afterwards = await tax.balances();
+        const taxed = await tax.printed(INVOICE, draft.invoice);
+        assert.match(taxed, /Tax A/u);
         await t.test(
           'the change rolled back: a taxed bill is not credited without its tax, and its void still mirrors it',
           async () => {
             await rollBack();
+            assert.equal(
+              await tax.printed(INVOICE, draft.invoice),
+              taxed,
+              'an issued bill lost its tax on paper',
+            );
             const credit = await tax.creditOf(
               { invoice: draft.invoice, party },
               '2026-02-02',
@@ -205,7 +230,10 @@ test(
             ]);
           },
         );
-        assert.equal(afterwards['4000'], balances['4000']! - 50000 + 10000);
+        assert.equal(
+          afterwards['4000'],
+          balances['4000']! - 50000 + 10000 + 50000,
+        );
       },
       {
         onTestClock: true,

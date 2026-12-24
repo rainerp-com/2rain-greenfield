@@ -44,7 +44,12 @@ const FRENCH = {
   not: 'non perçue sur',
 };
 
-/** Whether this paper shows the total or the tax of a type with sales tax. */
+/**
+ * Whether this paper shows the total or the tax of a type that is issued.
+ * Whether the document bears tax is asked of the document, never of the
+ * release: a bill issued with tax prints it also after a release without tax
+ * was put back.
+ */
 export function printsTax(
   view: Pick<RequestRuntimeView, 'projections'>,
   template: DocumentTemplateRevision,
@@ -61,9 +66,8 @@ export function printsTax(
       return (
         isOpenItemIssue(issue) &&
         issue.item.entityId === template.entityId &&
-        issue.tax !== undefined &&
-        [issue.item.totalFieldId, issue.tax.taxTotalFieldId].some((id) =>
-          shown.has(id),
+        [issue.item.totalFieldId, issue.tax?.taxTotalFieldId].some(
+          (id) => id !== undefined && shown.has(id),
         )
       );
     },
