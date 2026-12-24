@@ -9,7 +9,11 @@ It contains MANY-MAKERS-1 and BILLED-CHARGE-1 (264 has them, with 0274 and 0275)
 ## 4. PRICE-KIND-1: WAIT
 ## 5. HIRE-CORRECT-1: WAIT (restates two functions of PAUSE-RENT-1's migration: join the bodies; its blocker 3 is proven again afterwards)
 ## 6. CREDIT-AHEAD-1: WAIT for PAUSE-RENT-1 (accepted at bcee3090a; its last small round and that merge are read again). It takes over both "bill by hand" texts of HIRE-CORRECT-1, so that one amount is said.
-## 7. REPEAT-BILL-1: WAIT (conflicts with FEE-28-1 in billing.ts, booked-record-draft.ts, component-registry.ts, staff-design-screen.ts; read billing-generate.ts and `chargeReasons` by hand)
+## 7. REPEAT-BILL-1: JOIN after PRICE-KIND-1 and PAUSE-RENT-1, when its branch says `record BUILT` (ACCEPTED at 98b2b60a8)
+- FEE-28-1 (in 264): billing-generate.ts conflicts. In `chargeReasons` keep BOTH sides (quantity words and percentage words). Test a percentage with fewer and with more units.
+- PAUSE-RENT-1: same function; the pause words also come before this packet's `continue`. Test: 3 units invoiced, a pause entered later for those days, then 1 unit.
+- PRICE-KIND-1, THE DANGEROUS ONE, git does not show it: this packet's `unitThrough` must rate a price agreed mid-hire as `pricedInside` does. Otherwise 840.00 is set against 789.00 invoiced, 51.00 a unit wrong once a unit is taken away. Test exactly that: price agreed mid-hire, 2 units, one taken away.
+- Its migration 0272 is renumbered; also booked-record-draft.ts, component-registry.ts, staff-design-screen.ts by hand.
 ## 8. FORM-GAPS-1: JOIN when its branch says `record BUILT` (ACCEPTED at c967b408d; one wording line follows)
 Reader 202 and shards 302/303 provisional; its ci.yml hand edit is replaced by the generator; line-host.test.ts pins the reader numbers. The approver's text of every time price plan with a ladder, prorate or `partial` changed.
 
