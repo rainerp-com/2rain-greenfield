@@ -150,6 +150,17 @@ test('the owner clicks the step together, and a person delivers and collects a u
       await page
         .locator('input[name="bookingWhenNote"]')
         .fill('Pressed back at the office');
+      // Confirm at once: the time was not read back yet, so nothing is done.
+      const told = await press(/^\s*Confirm/u);
+      assert.match(told, /Nothing was confirmed yet/u);
+      assert.ok(told.includes(`at ${left.slice(11)}`), told.slice(0, 2500));
+      assert.equal(
+        await page.locator('input[name="bookingWhen"]').inputValue(),
+        left,
+        'the typed time was dropped',
+      );
+      assert.deepEqual(await u.sides(s), [1, 0], 'an unread time moved it');
+      assert.equal((await u.booked(v.bookingId)).state, 'confirmed');
       const stated = await press('Use this time');
       assert.ok(stated.includes(`at ${left.slice(11)}`), stated.slice(0, 2500));
       assert.deepEqual(await u.sides(s), [1, 0], 'the time alone moved it');

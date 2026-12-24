@@ -253,6 +253,106 @@
           "expected": "falsy value"
         }
       ]
+    },
+    {
+      "name": "du-typed-time-dropped",
+      "claim": "A time that is typed and not read back confirms nothing. The mutant confirms what was reviewed, so the hire starts at the press and the days before it are never charged.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    const asked = linked && unreviewedTime(submission, input.linkedSteps);\n",
+      "replacement": "    const asked =\n      linked &&\n      submission[WHEN_USE] !== undefined &&\n      unreviewedTime(submission, input.linkedSteps);\n",
+      "test": {
+        "files": ["test/postgres/delivered-unit-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit-page.test.ts",
+          "name": "typed and confirmed at once: nothing is done, the time is read back, and the next yes starts the hire then",
+          "expected": "stock moved"
+        },
+        {
+          "file": "test/postgres/delivered-unit-page.test.ts",
+          "name": "a reviewed time that is changed or emptied before Confirm confirms nothing",
+          "expected": "stock moved"
+        }
+      ]
+    },
+    {
+      "name": "du-hours-over-no-time",
+      "claim": "The real time can be given after the booked hours. The mutant asks for it only while they last, and sends the person to change what was agreed.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    (acts || outcome === 'ended' || (stated && outcome === 'notStarted'))",
+      "replacement": "    (acts || (stated && outcome === 'notStarted'))",
+      "test": {
+        "files": ["test/postgres/delivered-unit-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit-page.test.ts",
+          "name": "the booked hours are over (marked by the engine: never): the page asks for the real time, and the hire starts then",
+          "expected": "enter the time it really left below"
+        },
+        {
+          "file": "test/postgres/delivered-unit-page.test.ts",
+          "name": "the booked hours are over (marked by the engine: before): the page asks for the real time, and the hire starts then",
+          "expected": "enter the time it really left below"
+        },
+        {
+          "file": "test/postgres/delivered-unit-page.test.ts",
+          "name": "the booked hours are over (marked by the engine: while it is read): the page asks for the real time, and the hire starts then",
+          "expected": "enter the time it really left below"
+        }
+      ]
+    },
+    {
+      "name": "du-lapsed-not-found",
+      "claim": "The engine marks a booking nobody handed over once its hours end; its Hand over still takes the real time from there. The mutant sees no booking then.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  return lapsed\n    ? {",
+      "replacement": "  return lapsed && live\n    ? {",
+      "test": {
+        "files": ["test/postgres/delivered-unit-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit-page.test.ts",
+          "name": "the booked hours are over (marked by the engine: before): the page asks for the real time, and the hire starts then",
+          "expected": "The booked hours on"
+        }
+      ]
+    },
+    {
+      "name": "du-too-far-back-offered",
+      "claim": "A time further back than the role takes is refused before the yes, by the engine’s own count of days. The mutant offers a yes that the press refuses.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "daysBack(stated.at, state.now, zone) > lateDays)",
+      "replacement": "daysBack(stated.at, state.now, zone) > lateDays + 9)",
+      "test": {
+        "files": ["test/postgres/delivered-unit-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delivered-unit-page.test.ts",
+          "name": "further back than the role takes, in the future, or without a note: refused before the yes",
+          "expected": "too far back"
+        }
+      ]
+    },
+    {
+      "name": "du-due-keys-in-step-order",
+      "claim": "The follow-up keys of all returns of a list are taken in one order. The mutant takes them in the order of the steps, and two lists over the same two units stop each other.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "        if (asked.length > 1) await host.lockKeys(",
+      "replacement": "        if (asked.length > 9) await host.lockKeys(",
+      "test": {
+        "files": ["test/postgres/collected-unit-due.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collected-unit-due.test.ts",
+          "name": "two lists return the same two units in opposite order at once: one whole, no deadlock, one check each",
+          "expected": "40P01|deadlock|ended one of them|MODULE_LINKED_STEP_REFUSED"
+        }
+      ]
     }
   ]
 }

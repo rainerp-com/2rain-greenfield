@@ -9,21 +9,16 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after } from 'node:test';
 
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
-import {
-  SEMANTIC_OPERATION_REQUEST_VERSION,
-  type LinkedStepPreview,
-} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { op } from '../helpers/booking-edges-world.js';
 import { manager } from '../helpers/booking-slot-ui-world.js';
 import {
   COLLECTION,
   collectedUnitRelease,
-  doneOf,
   EXCHANGE_UNIT,
   SWEEP,
 } from '../helpers/collected-unit-fixture.js';
+import { returningJob } from '../helpers/collected-unit-world.js';
 import { linkOf } from '../helpers/returned-unit-exchange.js';
 import { stockedRental } from '../helpers/returned-unit-stocked.js';
 import { returnedUnitWorld } from '../helpers/returned-unit-world.js';
@@ -37,43 +32,8 @@ after(async () => {
 const out = async (code: string) => stockedRental(await shared(), code);
 type Out = Awaited<ReturnType<typeof out>>;
 
-interface Prepared {
-  readonly review: LinkedStepPreview;
-  readonly input?: Record<string, ImmutableJsonValue>;
-  readonly grant?: string;
-}
-/** A record whose Done returns the unit of each rental it links to. */
-async function job(type: string, links: Readonly<Record<string, string>>) {
-  const { world } = await shared();
-  const { recordId } = await world.create(type, { name: type }, links);
-  return {
-    recordId,
-    review: (): Promise<Prepared> =>
-      world.runtime.entry.run(manager, (view) =>
-        world.runtime.operationGateway.prepareMoveReview(
-          view,
-          world.runtime.operationMediation.issueInvocation(view, 'UI'),
-          doneOf(type),
-          recordId,
-          COMPANY,
-        ),
-      ),
-    confirm: (prepared: Prepared, idempotencyKey: string = randomUUID()) =>
-      world.runtime.entry.run(manager, (view) =>
-        world.runtime.operationGateway.invoke(
-          view,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId: doneOf(type),
-            input: prepared.input ?? null,
-            idempotencyKey,
-            confirmationGrant: prepared.grant ?? null,
-          },
-          world.runtime.operationMediation.issueInvocation(view, 'UI'),
-        ),
-      ),
-  };
-}
+const job = async (type: string, links: Readonly<Record<string, string>>) =>
+  returningJob(await shared(), type, links);
 const one = async (hire: Out) => {
   assert.equal((await hire.w.named(hire.w.CHECK, hire.name)).length, 1);
   assert.deepEqual(await hire.stock(), { [hire.make.place]: 1 });

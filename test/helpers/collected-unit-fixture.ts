@@ -9,7 +9,7 @@ import {
 } from '../../packages/customization/src/booking-slot-exchange.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { edgesRelease, op } from './booking-edges-world.js';
-import { composeReturnedUnit } from './returned-unit-setup.js';
+import { CHECK_TYPES, composeReturnedUnit } from './returned-unit-setup.js';
 import { entity, TYPES } from './three-in-one-setup.js';
 
 const NS = 'northstar.app';
@@ -60,9 +60,32 @@ const exchangeable = () =>
     { action: 'allowExchange', slotId: `${NS}:slot.${TYPES.rental}_unit` },
   ) as CustomizationPatch;
 
-export const collectedUnitRelease = () =>
+/** SERVICE-DUE-1 beside it: a unit is due for a check every 90 days, so the
+ * check a return opens is the follow-up of that rule. */
+const checkedAgain = (): CustomizationPatch[] =>
+  [
+    {
+      kind: 'addField',
+      entity: entity(CHECK_TYPES.check),
+      field: { label: 'Checked on', type: 'date' },
+    },
+    {
+      kind: 'declareDue',
+      entity: entity(TYPES.unit),
+      followUp: `${NS}:relation.${CHECK_TYPES.check}_fleet_unit`,
+      label: 'Check due',
+      every: '90',
+      unit: 'day',
+      soonDays: '7',
+      doneStates: [`${NS}:state.${CHECK_TYPES.check}_ready`],
+      doneDay: `${NS}:field.${CHECK_TYPES.check}_checked_on`,
+    },
+  ] as unknown as CustomizationPatch[];
+
+export const collectedUnitRelease = (due = false) =>
   edgesRelease(
     [
+      ...(due ? checkedAgain() : []),
       exchangeable(),
       ...job(COLLECTION, 'Collections', ['Rental']),
       ...job(SWEEP, 'Sweeps', ['First', 'Second']),

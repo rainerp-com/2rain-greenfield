@@ -148,3 +148,30 @@ test('how to undo it names the record, what Return does there, and that this one
     /Press Return on the Visit Order A: the unit comes back into stock where it left from, and its use ends there, which may be charged and may open a record\. This record stays as it is\./u,
   );
 });
+
+test('once the booked hours are over the page asks for the real time, in the zone it is typed in; a role that takes none is told what it was', () => {
+  const over = (moment: { stated?: string; lateDays?: number | null }) =>
+    linkedStepLine(
+      line({
+        outcome: 'ended',
+        agreed: {
+          start: '2031-03-04T15:00:00.000Z',
+          end: '2031-03-05T00:00:00.000Z',
+        },
+        moment: { ...line().moment!, ...moment },
+      }),
+      names,
+    );
+  assert.equal(
+    over({}),
+    "The booked hours on Visit Order A ended at 2031-03-04 18:00 (America/Edmonton), and it is now later than that. If U-7 left within those hours, enter the time it really left below. If it did not, change the booking's hours on the visit first.",
+  );
+  assert.match(
+    over({ stated: '2031-03-05T01:00:00.000Z' }),
+    /and the time you entered is later than that\./u,
+  );
+  assert.match(
+    over({ lateDays: null }),
+    /change the booking's hours on the visit before handing over\./u,
+  );
+});

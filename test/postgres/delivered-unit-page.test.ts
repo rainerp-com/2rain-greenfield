@@ -1,4 +1,4 @@
-// postgres-suite: postgres-304 (estimate 150 s)
+// postgres-suite: postgres-303 (estimate 150 s)
 /**
  * DELIVER-UNIT-1: the real time on the page of the action. What a person typed
  * is what they confirm: a time that was not read back to them confirms nothing.
@@ -26,6 +26,8 @@ import { textOf } from '../helpers/step-posting-world.js';
 import { unitStockWorld } from '../helpers/unit-stock-world.js';
 
 const HOUR = 3_600_000;
+/** What “Use this time” sends beside the fields; Confirm sends them alone. */
+const USE = { bookingWhenUse: 'yes' };
 /** The fields of the form that holds a time, as a browser would send them. */
 const fieldsOf = (html: string): Record<string, string> => {
   const form = /<form (?:(?!<\/form>).)*?name="bookingWhen".*?<\/form>/su.exec(
@@ -158,7 +160,6 @@ test('the time on the page of a delivery', async (t) => {
             bookingWhen: left,
             bookingWhenNote: 'Pressed at the office',
           };
-          delete (typed as Record<string, string>).bookingWhenUse;
           const again = await send(one.recordId, typed);
           await untouched(one);
           const said = textOf(again.html);
@@ -170,7 +171,6 @@ test('the time on the page of a delivery', async (t) => {
           const shown = fieldsOf(again.html);
           assert.equal(shown.bookingWhen, left, 'the typed time was dropped');
           assert.equal(shown.bookingWhenNote, 'Pressed at the office');
-          delete shown.bookingWhenUse;
           const done = await send(one.recordId, shown);
           assert.equal(done.statusCode, 200, textOf(done.html));
           assert.deepEqual(
@@ -191,6 +191,7 @@ test('the time on the page of a delivery', async (t) => {
             ...fieldsOf(page.html),
             bookingWhen: u.local(-18),
             bookingWhenNote: 'Late',
+            ...USE,
           });
           assert.match(textOf(read.html), /Handed over on /u);
           for (const change of [
@@ -202,7 +203,6 @@ test('the time on the page of a delivery', async (t) => {
               ...fieldsOf(read.html),
               ...change,
             };
-            delete fields.bookingWhenUse;
             await send(one.recordId, fields);
             await untouched(one);
           }
@@ -236,6 +236,7 @@ test('the time on the page of a delivery', async (t) => {
             const after = await send(one.recordId, {
               ...fieldsOf(page.html),
               bookingWhen: u.local(-0.5),
+              ...USE,
               bookingWhenNote: 'Late',
             });
             assert.match(textOf(after.html), /the time you entered is later/u);
@@ -244,10 +245,10 @@ test('the time on the page of a delivery', async (t) => {
             const read = await send(one.recordId, {
               ...fieldsOf(after.html),
               bookingWhen: left,
+              ...USE,
             });
             assert.match(textOf(read.html), /Handed over on /u);
             const fields = fieldsOf(read.html);
-            delete fields.bookingWhenUse;
             if (swept === 'while it is read') await sweep();
             const done = await send(one.recordId, fields);
             assert.equal(done.statusCode, 200, textOf(done.html));
@@ -277,6 +278,7 @@ test('the time on the page of a delivery', async (t) => {
               ...fieldsOf(page.html),
               bookingWhen: when,
               bookingWhenNote: note,
+              ...USE,
             });
             assert.match(textOf(told.html), words);
             assert.doesNotMatch(
