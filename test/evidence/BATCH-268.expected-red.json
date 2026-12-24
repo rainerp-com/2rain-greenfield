@@ -168,6 +168,11 @@
           "file": "test/postgres/batch-268-corrected.test.ts",
           "name": "back earlier than was billed: the daily run bills nothing and names what a person has to credit, until it is given",
           "expected": "passed over as settled"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a credit that is drafted is named and not asked for again, in part and in full, and a voided one is asked for again",
+          "expected": "^A credit for CAD 40\\.00 is drafted, not issued yet; give a credit for CAD 20\\.00 on\\s*$"
         }
       ]
     },

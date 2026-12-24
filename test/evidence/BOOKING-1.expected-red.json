@@ -43,6 +43,11 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "last pool quantity, dated capacity reductions and rescheduling serialize at the resource lock",
           "expected": "the pool admitted demand beyond its dated capacity"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "pool quantity and partial return preserve the agreement and release the exact remainder",
+          "expected": "the pool gave out more than the part that came back"
         }
       ]
     },
@@ -69,12 +74,17 @@
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "overlapping agreements fit when their occupied intervals are adjacent",
-          "expected": "the two adjacent occupied intervals did not fit"
+          "expected": "a hold made today takes up time from before it was made"
         },
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "before the 08:00 day boundary today occupies from the 06:00 decision",
           "expected": "2030-02-11T13:00:00.000Z"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "a backdated start checks historical scheduled occupation from before its own live claim",
+          "expected": "a hand-over was dated back into the hours of another booking"
         }
       ]
     },
@@ -92,6 +102,21 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "expiry wins at equality after a lock wait and a backward clock cannot revive the claim",
           "expected": "confirmation won at the expiry deadline"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "a worker skips a foreground owner cursor and commits unrelated expiries with colliding user keys",
+          "expected": "the sweeper left a hold standing at its deadline"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "one conflicting receipt leaves only its own hold due",
+          "expected": "the hold beside the conflicting one stands past its deadline"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "the bounded worker expires a due hold once and keeps its original authority",
+          "expected": "the worker counts a hold as expired again and again"
         }
       ]
     },
@@ -187,6 +212,21 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "tracked unit handover keeps both assignments, closes pauses and blocks an overdue second start",
           "expected": "'assignment'"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: a return taken back goes on with the down time it ended, and the bill follows the real return",
+          "expected": "^booking\\.endpointUnavailable$"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: down time follows the real return also when the hand-over was corrected in between, and stays where somebody ended it",
+          "expected": "^booking\\.endpointUnavailable$"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: a return is as old as the return and a hand-over as old as the hand-over, whatever came before or after",
+          "expected": "^booking\\.endpointUnavailable$"
         }
       ]
     },
@@ -226,6 +266,11 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "tracked unit handover keeps both assignments, closes pauses and blocks an overdue second start",
           "expected": "17:20"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: down time follows the real return also when the hand-over was corrected in between, and stays where somebody ended it",
+          "expected": "down time somebody ended goes on again"
         }
       ]
     },
@@ -310,12 +355,22 @@
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "an owner snapshot stays at its committed cursor and a steward correction pages past a billing checkpoint",
-          "expected": "returned"
+          "expected": "a correction inside the days the role may correct was refused: booking\\.effectiveTimeOutsideBound"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: a return taken back goes on with the down time it ended, and the bill follows the real return",
+          "expected": "what never happened could not be taken back: booking\\.effectiveTimeOutsideBound"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: down time follows the real return also when the hand-over was corrected in between, and stays where somebody ended it",
+          "expected": "actual times were not put right: booking\\.effectiveTimeOutsideBound"
         },
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "HIRE-CORRECT-1: a return is as old as the return and a hand-over as old as the hand-over, whatever came before or after",
-          "expected": "strictly equal"
+          "expected": "a return of three days ago was measured by the hand-over: booking\\.effectiveTimeOutsideBound"
         }
       ]
     },
@@ -332,7 +387,7 @@
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "an owner snapshot stays at its committed cursor and a steward correction pages past a billing checkpoint",
-          "expected": "effectiveEnd"
+          "expected": "a report of an earlier cursor shows what was recorded after it"
         }
       ]
     },

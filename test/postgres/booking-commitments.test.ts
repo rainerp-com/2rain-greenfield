@@ -1111,7 +1111,11 @@ test('booking commitment writer', async (t) => {
           platform.booking_commitments b WHERE a.booking_id=$1 AND b.booking_id=$2`,
             [morning.bookingId, day.bookingId],
           );
-          assert.deepEqual(read.rows, [{ agreements: true, adjacent: true }]);
+          assert.deepEqual(
+            read.rows,
+            [{ agreements: true, adjacent: true }],
+            'a hold made today takes up time from before it was made',
+          );
         },
       );
       await t.test(
@@ -1258,7 +1262,11 @@ test('booking commitment writer', async (t) => {
               'SELECT state FROM platform.booking_commitments WHERE booking_id=$1',
               [held.bookingId],
             );
-            assert.equal(states.rows[0]!.state, 'cancelled');
+            assert.equal(
+              states.rows[0]!.state,
+              'cancelled',
+              'the sweeper left a hold standing at its deadline',
+            );
             assert.equal(
               (
                 await admin.query(
@@ -1326,6 +1334,7 @@ test('booking commitment writer', async (t) => {
                 )
               ).rows,
               [{ state: 'cancelled' }],
+              'the hold beside the conflicting one stands past its deadline',
             );
             assert.deepEqual(
               (
@@ -1380,6 +1389,7 @@ test('booking commitment writer', async (t) => {
                 )
               ).rows[0]!.count,
               0,
+              'the worker counts a hold as expired again and again',
             );
           } finally {
             await admin.query('RESET ROLE');
@@ -1715,6 +1725,7 @@ test('booking commitment writer', async (t) => {
               )
             ).refused,
             'booking.noLongerAvailable',
+            'the pool gave out more than the part that came back',
           );
           await time('2030-02-11T18:30Z');
           assert.equal(
@@ -1768,6 +1779,7 @@ test('booking commitment writer', async (t) => {
           assert.deepEqual(
             (await read(48, null, due.cursor)).bookings,
             due.bookings,
+            'a report of an earlier cursor shows what was recorded after it',
           );
           const late = await call(left, 'start', {
             ...terms(48, { ...confirmed, revision: 3 }),
@@ -1869,7 +1881,11 @@ test('booking commitment writer', async (t) => {
             );
           }
           const corrected = await call(left, 'correctActuals', fix);
-          assert.equal(corrected.state, 'returned');
+          assert.equal(
+            corrected.state,
+            'returned',
+            `a correction inside the days the role may correct was refused: ${corrected.refused}`,
+          );
           const delta = await read(48, checkpoint.cursor);
           assert.equal(delta.changes.length, 1);
           const [supersession] = delta.changes[0].evidence;
@@ -2047,7 +2063,11 @@ test('booking commitment writer', async (t) => {
               takeBack: true,
               reason: 'It never left',
             });
-            assert.equal(now.state, state);
+            assert.equal(
+              now.state,
+              state,
+              `what never happened could not be taken back: ${now.refused}`,
+            );
           }
           assert.deepEqual(
             await recorded(),
@@ -2115,7 +2135,10 @@ test('booking commitment writer', async (t) => {
                 reason: 'Recorded wrongly',
                 ...what,
               });
-              assert.ok(now.state, JSON.stringify(now));
+              assert.ok(
+                now.state,
+                `actual times were not put right: ${now.refused}`,
+              );
             };
             const cents = async () => {
               const [use, down] = [await kept('use'), await kept('pause')];
@@ -2140,7 +2163,11 @@ test('booking commitment writer', async (t) => {
             await put({ end: day(9) });
             await put({ start: day(0) });
             await put({ takeBack: true });
-            assert.equal((await kept('pause')).until, null);
+            assert.equal(
+              (await kept('pause')).until,
+              null,
+              'down time stays ended by a return that was taken back after the hand-over was corrected',
+            );
             await time(day(12));
             now = await call(left, 'return', at(now));
             assert.equal(await cents(), 210);
@@ -2192,7 +2219,12 @@ test('booking commitment writer', async (t) => {
             await put({ start: '2030-02-11T18:00Z' }),
             'booking.effectiveTimeOutsideBound',
           );
-          assert.equal(await put({ end: '2030-05-18T17:00Z' }), 'returned');
+          const moved = await put({ end: '2030-05-18T17:00Z' });
+          assert.equal(
+            moved,
+            'returned',
+            `a return of three days ago was measured by the hand-over: ${moved}`,
+          );
           assert.equal(await put({ takeBack: true }), 'inUse');
           assert.equal(
             await put({ takeBack: true }),
@@ -2674,6 +2706,7 @@ test('booking commitment writer', async (t) => {
           assert.equal(
             (await call(right, 'start', backdate)).refused,
             'booking.historicalOverlap',
+            'a hand-over was dated back into the hours of another booking',
           );
           assert.equal(
             (
