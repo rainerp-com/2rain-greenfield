@@ -8,7 +8,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { BILL } from '../helpers/proof-jobs.js';
+import type { Page } from 'playwright';
+
 import { FILTER, openWorkshop, repairDay } from '../helpers/proof-repair.js';
 import {
   STAFFED_STEPS,
@@ -18,7 +19,6 @@ import {
   invitePerson,
   move,
   newParty,
-  task,
   withThreeInOne,
 } from '../helpers/three-in-one.js';
 import { threeInOneInitial } from '../helpers/three-in-one-setup.js';
@@ -32,7 +32,7 @@ test(
     withThreeInOne(
       t,
       async (shop) => {
-        const { o, page } = shop;
+        const { o } = shop;
         await openWorkshop(shop, [['Oil filter', '20', '7.5']]);
         // Before the day's work: signing in is counted by address and minute.
         await o.sidebar('Companies');
@@ -43,11 +43,17 @@ test(
         await o.open('Toni Tech');
         const contact = o.record();
         await o.taskWindow('Add role', { Role: 'Worker' });
+        let theirs: Page | undefined;
+        /** How many buttons or links of this name the technician's page has. */
+        const offered = async (name: string) =>
+          (await theirs!.getByRole('button', { name, exact: true }).count()) +
+          (await theirs!.getByRole('link', { name, exact: true }).count());
         const toni = await invitePerson(shop, {
           name: 'Toni Tech',
           role: WORKSHOP_TECHNICIAN.name,
           company,
           contact,
+          onPage: (their) => (theirs = their),
         });
         const day = repairDay(shop, o, 'Pilot owner');
         const job = await day.job('Pump', [FILTER('3')]);
@@ -79,9 +85,11 @@ test(
             await day.clockIn(job);
             await o.visit(other);
             await o.press('Clock in as Pilot owner');
-            console.log('CLOCK1', (await o.text()).slice(0, 1500));
-            await o.press('Review Clock in as Pilot owner').catch(() => null);
-            console.log('CLOCK2', (await o.text()).slice(0, 1500));
+            await o.press('Review Clock in as Pilot owner');
+            assert.match(
+              await o.pressRefused('Confirm Clock in as Pilot owner'),
+              /is clocked in to Pump since .*\. Clock out there first\./u,
+            );
             await day.clockOut(job);
           },
         );
@@ -89,25 +97,24 @@ test(
           'S34, S36 a technician completes a job and finds no button that bills, reopens or cancels',
           async () => {
             await toni.visit(other);
-            console.log('TONI', (await toni.text()).slice(0, 2500));
+            assert.equal(await offered('Complete'), 1);
             await move(toni, 'Complete');
             await toni.visit(other);
-            const seen = await toni.text();
             for (const button of [
               'Reopen',
               'Cancel',
-              'Bill what',
-              'Bill time',
               'Close completed',
+              'Bill what was taken',
+              'Bill time',
+              'Add a pay rate',
             ])
-              assert.ok(!seen.includes(button), `${button} is offered`);
+              assert.equal(await offered(button), 0, `${button} is offered`);
             await o.visit(other);
             await move(o, 'Reopen');
             assert.match(await o.text(), /Reopen complete\./u);
           },
         );
-        void [page, task, BILL];
       },
-      { initial: () => threeInOneInitial(STAFFED_STEPS) },
+      { worker: true, initial: () => threeInOneInitial(STAFFED_STEPS) },
     ),
 );
