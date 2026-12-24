@@ -346,9 +346,13 @@ export function staffRoleDraft(
     const ticksOpen =
       (await drafts.openedKinds?.(context))?.has('roleChoices') === true;
     const ticked = new Set(
-      (definition.staffRoles ?? []).flatMap((role) =>
-        role.choices ? [String(role.label)] : [],
-      ),
+      (
+        (
+          definition as {
+            staffRoles?: readonly { label: string; choices?: unknown }[];
+          }
+        ).staffRoles ?? []
+      ).flatMap((role) => (role.choices ? [role.label] : [])),
     );
     const beside = {
       ticksOpen,

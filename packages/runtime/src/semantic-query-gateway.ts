@@ -2449,19 +2449,19 @@ export class SemanticQueryGateway {
     assertRequestRuntimeView(view);
     const definition = registeredSemanticQueryFromPinnedView(view, queryId);
     if (!definition) return new Set();
-    return answeredFields(
+    const shared = await this.#seesSharedRecord(view, definition);
+    const fields = answeredFields(
       view,
       definition,
       new Set([
         ...(await this.#withheldFields(view, definition, null)),
-        ...((await this.#seesSharedRecord(view, definition))
-          ? [
-              ...notShownFields(view, definition),
-              ...linksNotShown(view, definition),
-            ]
-          : []),
+        ...(shared ? notShownFields(view, definition) : []),
       ]),
     );
+    // A page leaves a link out by its name, as it does a field.
+    return shared
+      ? new Set([...fields, ...linksNotShown(view, definition)])
+      : fields;
   }
 
   /** ROLE-CHOICES-1: whether only a tick lets the person read this query. */
