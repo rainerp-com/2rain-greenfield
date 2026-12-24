@@ -149,6 +149,7 @@ const suiteDefinitions = [
       'test/unit/date-time-field.test.ts',
       'test/unit/dated-factor-oracle.test.ts',
       'test/unit/decisions-title-reads.test.ts',
+      'test/unit/declare-document-email-customize.test.ts',
       'test/unit/declare-labour-cost-customize.test.ts',
       'test/unit/declare-permission-by-name-customize.test.ts',
       'test/unit/declare-stock-costs-customize.test.ts',

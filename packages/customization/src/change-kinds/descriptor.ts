@@ -57,7 +57,7 @@ export interface ChangeKindBuilderField {
   /** The drafter input key the field fills. */
   readonly name: string;
   readonly label: string;
-  readonly control: 'text' | 'select' | 'checkboxes';
+  readonly control: 'text' | 'textarea' | 'select' | 'checkboxes';
   readonly required?: boolean;
   readonly maxLength?: number;
   /** For select and checkboxes: the listed choices of one target offer. */

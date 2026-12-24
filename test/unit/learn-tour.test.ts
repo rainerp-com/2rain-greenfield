@@ -207,7 +207,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // RETURN-CREDIT-1: on a return's page, the button of the record its goods
     // came back from; it opens that record's own Task.
     // SUPPLIER-CREDIT-1: + Preview goods back, on Add to a record type.
-    '<button type="submit">': 34,
+    // SEND-MAIL-1 adds five: Send by email, Change it and Read and approve
+    // here; Review the email and Yes, send it below. No declared Task has them.
+    '<button type="submit">': 37,
+    '<button class="primary-action" type="submit">': 2,
     // SIGNIN-CARE-1: Review the reversal, on a posted journal; it opens the
     // review and saves nothing.
     '<button class="secondary-action" type="submit">': 2,

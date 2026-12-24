@@ -307,6 +307,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'readings are read live; setting the link checks them again',
   },
+  // SEND-MAIL-1: read when the email is prepared and again when handed over.
+  'documentEmails[].customerRelationId': {
+    class: 'emit',
+    reason: 'the customer is read live; a change stops a waiting email',
+  },
   'dueRules[].aboutRelationId': {
     class: 'emit',
     reason: 'the record it is about, and its meter, are read live',

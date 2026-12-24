@@ -30,6 +30,11 @@ import { returnCreditRead } from '../../../packages/postgres-provider/src/docgen
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
 import { unbilledLinesRead } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import { journalReversalsRead } from '../../../packages/postgres-provider/src/journal-reversals.js';
+import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
+import {
+  documentEmailReader,
+  documentReminderReader,
+} from '../../../packages/postgres-provider/src/document-email.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
 import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
@@ -352,6 +357,12 @@ export async function createPilotApplication(options: {
         chargesSoFar: chargesSoFar(pool, queryGateway),
         // MARK-SENT-1: who sent an issued document, how, to whom and when.
         documentSends: documentSendReader(pool, queryGateway),
+        // SEND-MAIL-1: the emails of a document and what became of each.
+        documentEmails: {
+          read: documentEmailReader(pool, queryGateway),
+          reminders: documentReminderReader(pool),
+          sender: NO_MAIL_SERVICE,
+        },
         // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
         ...(options.drafting && {
           withdrawReview: staffReviewWithdraw(

@@ -1,3 +1,7 @@
+import {
+  DOCUMENT_EMAIL_OPERATION_READER,
+  declaresDocumentEmail,
+} from './document-email.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
 import { declaresChargeStages } from './charge-stages.js';
 import {
@@ -456,6 +460,9 @@ export function postingOperationReaderFloors(
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);
+  // SEND-MAIL-1: a runtime below this rung does not know the catalog key.
+  if (declaresDocumentEmail(revision))
+    declared.push(DOCUMENT_EMAIL_OPERATION_READER);
   // DEFERRED-REVENUE-1: a runtime below rung 133 would credit a line to be
   // recognized over time straight to its income role.
   if (declaresRecognition(revision))

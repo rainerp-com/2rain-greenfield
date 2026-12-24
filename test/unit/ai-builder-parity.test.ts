@@ -1566,6 +1566,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // Customize page; parity is asserted in due-again-customize.test.ts.
   'addMeterReading',
   'declareDue',
+  // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
+  // asserted in declare-document-email-customize.test.ts and case EM01.
+  'declareDocumentEmail',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [

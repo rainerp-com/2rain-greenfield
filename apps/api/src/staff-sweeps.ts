@@ -1,7 +1,9 @@
 import pg from 'pg';
 import { rolePool } from '@north-star/postgres-provider/composed-application-runtime';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
+import { registerDocumentEmailWork } from '../../../packages/postgres-provider/src/document-email.js';
 import { registerTaskJournalSweep } from '../../../packages/postgres-provider/src/task-journal.js';
+import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
 import { assertExactLogin } from './staff-publisher.js';
 
 /**
@@ -31,12 +33,15 @@ export async function openStaffSweeps(
   }
   const grants = registerConfirmationGrantSweep(pool);
   const journals = registerTaskJournalSweep(pool);
+  // SEND-MAIL-1: hands approved emails over; no mail service is set up.
+  const emails = registerDocumentEmailWork(NO_MAIL_SERVICE)(pool);
   return {
     /** One bounded batch of each sweep, at most once a minute each. */
     async poll(report: (line: string) => void) {
       for (const [name, sweep] of [
         ['confirmationGrants', () => grants.poll()],
         ['taskJournals', () => journals.poll()],
+        ['documentEmails', () => emails.poll()],
       ] as const)
         try {
           const swept = await sweep();

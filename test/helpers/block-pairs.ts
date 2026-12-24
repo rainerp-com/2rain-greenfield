@@ -130,6 +130,7 @@ export const BLOCKS = {
       'declareCustomerLink',
       'addDocumentTemplateRevision',
       'retireDocumentTemplate',
+      'declareDocumentEmail',
     ],
     engines: [],
   },

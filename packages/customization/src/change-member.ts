@@ -124,6 +124,8 @@ const KIND_EFFECTS: Readonly<
   // SERVICE-DUE-1: a check on readings, and what is shown as due.
   addMeterReading: NONE,
   declareDue: NONE,
+  // SEND-MAIL-1: a document may leave the company, as with a customer link.
+  declareDocumentEmail: PRICE,
   // FREIGHT-COST-1: two permissions given by name only, and a new posting.
   declareStockCosts: POSTING,
   saveStaffRole: PERMISSION,
@@ -202,6 +204,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareLabourCost: 'Adds pay rates and labour cost',
   addMeterReading: 'Reads a meter',
   declareDue: 'Says when it is due again',
+  declareDocumentEmail: 'Sends a document by email',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
 };
 

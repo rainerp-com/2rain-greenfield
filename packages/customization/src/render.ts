@@ -140,6 +140,7 @@ import {
 import { stockActionStopSentences } from './stock-action-meaning.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
+import { documentEmailChangeSentences } from './document-email-offers.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import { timeClockChangeSentences } from './time-clock.js';
@@ -721,6 +722,12 @@ export function renderReleaseDiff(input: {
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   // BOOKING-SLOT-UI slice 3: when each booking role may be booked.
   for (const sentence of bookingStatesChangeSentences(from, to))
+    lines.push(sentence);
+  // SEND-MAIL-1: which documents may leave the company by email.
+  for (const sentence of documentEmailChangeSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
     lines.push(sentence);
   // SERVICE-DUE-1: meter readings and what is due again.
   for (const sentence of dueAgainChangeSentences(

@@ -1,3 +1,4 @@
+import { DOCUMENT_EMAIL_REFUSALS } from '../../canonical-model/src/document-email.js';
 import { DOCUMENT_SEND_REFUSALS } from '../../canonical-model/src/document-send.js';
 import {
   BOOKING_OWNER_CANCELLED,
@@ -476,7 +477,7 @@ export function personFacingRefusal(
     );
     return found ? { code, sentence: found.sentence, details } : null;
   }
-  const send = DOCUMENT_SEND_REFUSALS[code];
+  const send = DOCUMENT_SEND_REFUSALS[code] ?? DOCUMENT_EMAIL_REFUSALS[code];
   return send ? { code, sentence: send, details } : null;
 }
 

@@ -76,6 +76,11 @@ import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import { DELIVERY, rolesChain } from '../helpers/resource-rows-fixture.js';
 import { setFixture } from '../helpers/booking-set-fixture.js';
 import {
+  EMAIL,
+  quoteEmail,
+  quoteTypes,
+} from '../helpers/document-email-changes.js';
+import {
   lifecycle as statesLifecycle,
   limitTo,
 } from '../helpers/booking-states-fixture.js';
@@ -595,6 +600,11 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+// SEND-MAIL-1: a quote with its customer and PDF, before it is sent by email.
+const quotes = applied(base, quoteTypes()) as Base;
+const retiredQuotes = structuredClone(quotes);
+declaration(retiredQuotes, 'entities', 'entityId', EMAIL.quote).lifecycle =
+  'retired';
 // SERVICE-DUE-1: the four types before a Job reads a meter, and with both
 // readings before a Plan is due again; each with its own type retired.
 const dueHosts = applied(base, [
@@ -1618,6 +1628,14 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_other_bill'),
+  },
+  // SEND-MAIL-1: a retired record type identifies it.
+  declareDocumentEmail: {
+    source: quotes,
+    conflict: retiredQuotes,
+    change: quoteEmail(),
+    code: 'RETIRED_TARGET',
+    subject: EMAIL.quote,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

@@ -106,8 +106,9 @@ const EVERYDAY_KINDS = [
  * Owner's Q3: money, stock and booking parts, each opened only after a full
  * review of its own. None is done yet, so the command refuses them; the slice
  * that reviews one moves it to the list above. Also here: a step an action also
- * does (it may hand over a booking or draft an invoice) and the two map kinds
- * (the page asks an outside map service).
+ * does (it may hand over a booking or draft an invoice), the two map kinds
+ * (the page asks an outside map service) and "Send by email" (it reaches
+ * somebody outside the company).
  */
 export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'addBookingSlotTasks',
@@ -120,6 +121,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBookingClass',
   'declareBookingSet',
   'declareBookingSlot',
+  'declareDocumentEmail',
   'declareDocumentGeneration',
   'declareDocumentMatch',
   'declareItemFlow',
