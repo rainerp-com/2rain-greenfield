@@ -4332,9 +4332,10 @@ export class PostgresCustomizationService {
   }
 
   /** SIGNIN-KINDS-1: the kinds opened for this customer beside what the ready
-   * forms send, through SQL; the Customize page (SIGNIN-PAGE-1) reads it too. */
+   * forms send, through SQL; the Customize page (SIGNIN-PAGE-1) reads it too,
+   * in the page's own read snapshot when one is held. */
   async staffOpenedKinds(actor: TrustedRequestContext): Promise<OpenedKinds> {
-    const rows = await withTrustedRequestTransaction(
+    const rows = await withTrustedRequestRead(
       this.connection.runtimePool,
       actor,
       (client) =>
