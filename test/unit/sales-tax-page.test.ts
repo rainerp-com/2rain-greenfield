@@ -200,6 +200,13 @@ test('a form that is not whole is refused in a sentence', () => {
     [
       {
         ...base,
+        ...line(0, { name: 'TAX A', place: 'place-1', rate: '10', back: '0' }),
+      },
+      /already a tax of Place 1/u,
+    ],
+    [
+      {
+        ...base,
         ...line(0, tax),
         ...line(1, { name: 'tax a', place: 'place-1', rate: '10', back: '0' }),
       },

@@ -5734,7 +5734,7 @@ function taxAccounts(page: TaxMain): string {
             ? `${now.code} ${now.label}${now.active ? '' : ' (switched off)'}`
             : use === 'paid' && !claimsBack(settings, tax.componentId)
               ? 'Not needed: nothing of this tax is claimed back'
-              : 'None yet',
+              : 'No account yet',
           ...own.map(
             (one) =>
               `For bills in ${one.currency!} this one counts instead: ${one.code} ${one.label}`,

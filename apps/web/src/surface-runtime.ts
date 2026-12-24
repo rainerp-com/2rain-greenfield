@@ -4,8 +4,8 @@ import {
   taxHref,
   taxSettingsPage,
   type TaxAccountInput,
+  type TaxSettingsScreens,
 } from './tax-settings.js';
-import type { TaxSettingsScreens } from '../../../packages/postgres-provider/src/tax-settings-page.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';

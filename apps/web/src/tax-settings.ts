@@ -10,6 +10,8 @@ import type { TaxSettingsScreens } from '../../../packages/postgres-provider/src
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 
+export type { TaxSettingsScreens };
+
 /**
  * SALES-TAX-T2: the Sales tax page's address, its forms, what it says before a
  * yes and what is still missing. The markup is in the component registry
