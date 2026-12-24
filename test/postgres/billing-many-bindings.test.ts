@@ -1,4 +1,4 @@
-// postgres-suite: postgres-99 (estimate 100 s)
+// postgres-suite: postgres-98 (estimate 100 s)
 /**
  * BILLING-MANY-1 on PostgreSQL: one owner-built record type carries two
  * named billing bindings made by the Customize member bindRatePlan (the

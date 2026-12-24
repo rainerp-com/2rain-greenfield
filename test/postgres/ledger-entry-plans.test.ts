@@ -1,4 +1,4 @@
-// postgres-suite: postgres-63 (estimate 20 s)
+// postgres-suite: postgres-61 (estimate 20 s)
 /**
  * LEDGER-ENTRIES-1: more than one journal entry in one transaction (ADR-0093
  * section 6, R4). Here the kernel alone: the deadlock itself, the plan that

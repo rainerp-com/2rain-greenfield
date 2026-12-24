@@ -1,4 +1,4 @@
-// postgres-suite: postgres-289 (estimate 145 s)
+// postgres-suite: postgres-290 (estimate 145 s)
 /**
  * WORK-LOG slice 1 (docs/design-notes/WORK-LOG.md §12, §13; confirming read
  * amendments 2-5, 8, 10, 11). One world for the file; every test is

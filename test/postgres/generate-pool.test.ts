@@ -1,4 +1,4 @@
-// postgres-suite: postgres-292 (estimate 120 s)
+// postgres-suite: postgres-268 (estimate 120 s)
 /**
  * GENERATE-POOL-1: as many people as the staff server has connections press
  * Generate charges at one moment. Each press holds one connection with its

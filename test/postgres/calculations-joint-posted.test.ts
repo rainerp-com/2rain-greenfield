@@ -1,4 +1,4 @@
-// postgres-suite: postgres-97 (estimate 93 s)
+// postgres-suite: postgres-96 (estimate 93 s)
 /**
  * CALCULATIONS-JOINT-1 (M4a) on PostgreSQL: an approved calculation sets a
  * fee note's Hour rate from its Visits, and the platform's Labour = Hours x

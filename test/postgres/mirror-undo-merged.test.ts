@@ -1,4 +1,4 @@
-// postgres-suite: postgres-310 (estimate 140 s)
+// postgres-suite: postgres-272 (estimate 140 s)
 /**
  * BATCH-264, asked by the review of LEDGER-ENTRIES-2: its undo of a press with
  * two entries, after a REAL merge of the part that was sold into another one.

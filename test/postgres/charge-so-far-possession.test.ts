@@ -1,4 +1,4 @@
-// postgres-suite: postgres-95 (estimate 90 s)
+// postgres-suite: postgres-94 (estimate 90 s)
 /**
  * RUNNING-CHARGE-2 on PostgreSQL, a record billed from its unit's hand-over to
  * its return: before the hand-over the page says why there is no figure, a

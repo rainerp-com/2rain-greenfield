@@ -1,4 +1,4 @@
-// postgres-suite: postgres-99 (estimate 380 s)
+// postgres-suite: postgres-98 (estimate 380 s)
 /**
  * RECONCILE-SHIPMENTS-1. A shipment is an inventory-moving source document the
  * platform posts every day, so the source-document reconciler must derive its

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-309 (estimate 60 s)
+// postgres-suite: postgres-310 (estimate 60 s)
 /**
  * FREIGHT-COST-1: two people at once, and what a late cost refuses. Every race
  * holds one act open on its own connection, proves the other waits for it, and

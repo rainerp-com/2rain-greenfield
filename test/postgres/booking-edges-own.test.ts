@@ -1,4 +1,4 @@
-// postgres-suite: postgres-238 (estimate 240 s)
+// postgres-suite: postgres-239 (estimate 240 s)
 /**
  * BOOKING-EDGES-1, round 5: that a record has a unit is a stored fact, and the
  * owner says what a step between two stopped stages does. The designs of

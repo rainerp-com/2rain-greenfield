@@ -1,4 +1,4 @@
-// postgres-suite: postgres-210 (estimate 260 s)
+// postgres-suite: postgres-211 (estimate 260 s)
 /**
  * MONEY-TO-BANK-1, customers' money: the configured company takes two
  * payments, banks them in one deposit and undoes it; two people then bank

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-77 (estimate 60 s)
+// postgres-suite: postgres-75 (estimate 60 s)
 /**
  * COST-HIDDEN-1, clicked: a buyer who may not read supplier bills opens the
  * Items list, an item and its form in a real browser and never meets the

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-295 (estimate 120 s)
+// postgres-suite: postgres-296 (estimate 120 s)
 /**
  * PART-FOR-JOB-1, review round 1, on PostgreSQL with two connections in a
  * forced order. What is held at a place is never more than is there: a line

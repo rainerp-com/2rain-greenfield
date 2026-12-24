@@ -1,4 +1,4 @@
-// postgres-suite: postgres-251 (estimate 200 s)
+// postgres-suite: postgres-252 (estimate 200 s)
 /**
  * PART-FOR-JOB-1, review round 1: a unit that is booked is not free on the
  * shelf. Five are on hand and a booking holds one, so a record that needs five

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-260 (estimate 196 s)
+// postgres-suite: postgres-261 (estimate 196 s)
 /**
  * TIME-CLOCK slice 1 (docs/design-notes/TIME-CLOCK.md §13, confirming read
  * A1-A5). One world for the ordinary path and the controls that only need

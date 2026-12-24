@@ -1,4 +1,4 @@
-// postgres-suite: postgres-247 (estimate 5 s)
+// postgres-suite: postgres-246 (estimate 5 s)
 /**
  * BILLING-BINDINGS-1B2 fix round 2 (time zones). A record's wall times
  * become instants in Node (date-time-field.ts) and a Hold's "When" in

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-241 (estimate 240 s)
+// postgres-suite: postgres-242 (estimate 240 s)
 /**
  * RESOURCE-ALLOCATION-1 (review ruling): a released booking role is enforced
  * by EACH real writer of a lifecycle state column, driven end to end through
