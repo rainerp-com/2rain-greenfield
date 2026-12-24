@@ -704,7 +704,14 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   };
   for (const field of document.querySelectorAll('[data-reference-field]')) {
     prepare(field);
-    if (field.contains(document.activeElement) && lookupOf(field)?.getAttribute('data-reference-shown') === 'true') setOpen(field, true);
+    if (!field.contains(document.activeElement)) continue;
+    // Typed before this script started: that input event is gone, so search now,
+    // unless the page already shows the answer for exactly this text.
+    const input = inputOf(field);
+    const shown = lookupOf(field)?.getAttribute('data-reference-shown') === 'true';
+    const typed = input === document.activeElement && input.value !== (input.getAttribute('data-selected-label') ?? '');
+    if (typed && !(shown && input.value === input.defaultValue)) lookup(field, 'search');
+    else if (shown) setOpen(field, true);
   }
   document.addEventListener('focusin', (event) => {
     const field = fieldOf(event.target);

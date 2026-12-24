@@ -18,6 +18,23 @@
           "expected": "a draft at the price before was issued"
         }
       ]
+    },
+    {
+      "name": "sf269-typed-before-start-lost",
+      "claim": "Text typed in a reference picker before the page's script has started is searched for when it starts.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "    if (typed && !(shown && input.value === input.defaultValue)) lookup(field, 'search');\n    else if (shown)",
+      "replacement": "    if (shown)",
+      "test": {
+        "files": ["test/integration/reference-picker-start-browser.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/reference-picker-start-browser.test.ts",
+          "name": "text typed in a picker before the page has started is searched for, and the list opens",
+          "expected": "the list never opens for what was typed before the page started"
+        }
+      ]
     }
   ]
 }
