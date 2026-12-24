@@ -72,7 +72,12 @@ export const stateOf = (shop: Shop, label: string) =>
 export function shopChain(
   base: Row,
   shop: Shop,
-  options: { readonly clock?: boolean; readonly plan?: boolean } = {},
+  options: {
+    readonly clock?: boolean;
+    readonly plan?: boolean;
+    /** The resource may be booked past what it can do, by its own action. */
+    readonly overbook?: true;
+  } = {},
 ): CustomizationPatch[] {
   const work = local(shop.work);
   const resource = local(shop.resource);
@@ -222,6 +227,7 @@ export function shopChain(
           capacityFieldId: block.capacityFields.find(
             (f) => f.label === 'Places',
           )!.fieldId,
+          ...(options.overbook ? { overbook: true as const } : {}),
         },
       },
     }),
@@ -259,7 +265,7 @@ export function planInput(shop: Shop, label = shop.work + ' plan') {
 export function shopWithPlan(
   base: Row,
   shop: Shop,
-  options: { readonly clock?: boolean } = {},
+  options: { readonly clock?: boolean; readonly overbook?: true } = {},
 ): { chain: CustomizationPatch[]; revision: WorkPlanRevision; authored: Row } {
   const chain = shopChain(base, shop, options);
   const revision = draftWorkPlan(
