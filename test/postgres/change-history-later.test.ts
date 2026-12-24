@@ -302,17 +302,20 @@ test('changes told later, of many lines, and across companies', async (t) => {
           (await w.rows(ITEM_TYPE, ITEM, 'buyer')).cells
             .filter(([, what]) => /^Price \(CAD\)/u.test(what!))
             .map(([name]) => name)[0];
-        await alone(anna, w.principals.buyer, f.scope);
-        await alone(ben, w.principals.manager, f.scope);
-        assert.equal(await who(), BEN, 'a colleague lost the name');
-        await alone(ben, w.principals.manager, other);
-        assert.equal(await who(), 'Somebody at Second company');
-        assert.doesNotMatch(
-          JSON.stringify((await w.rows(ITEM_TYPE, ITEM, 'buyer')).found),
-          new RegExp(BEN, 'u'),
-        );
-        await alone(anna, w.principals.buyer, null);
-        await alone(ben, w.principals.manager, null);
+        try {
+          await alone(anna, w.principals.buyer, f.scope);
+          await alone(ben, w.principals.manager, f.scope);
+          assert.equal(await who(), BEN, 'a colleague lost the name');
+          await alone(ben, w.principals.manager, other);
+          assert.equal(await who(), 'Somebody at Second company');
+          assert.doesNotMatch(
+            JSON.stringify((await w.rows(ITEM_TYPE, ITEM, 'buyer')).found),
+            new RegExp(BEN, 'u'),
+          );
+        } finally {
+          await alone(anna, w.principals.buyer, null);
+          await alone(ben, w.principals.manager, null);
+        }
       },
     );
 
