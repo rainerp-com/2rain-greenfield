@@ -24,7 +24,7 @@ Trades: a workshop that bills a made-to-order job section by section, a repair s
 4. **Never above 100 %, over all buttons and kinds of bill.** What is billed is summed by source line. Under the line's lock (0262) the database refuses a share that does not start where the others end, shares above 100 % or the agreed amount or deposit, and a line billed whole beside shares, in both orders. The supply key keeps its first parts; `share:<bill line>` stands last.
 5. Refused in words: above 100 %, below what is billed, a changed agreed amount or deposit that the bills exceed (never a negative step), a deposit below zero or above the agreed amount.
 6. Between the press and Issue: another percent drafts the same share again; a changed agreed amount, or an amount typed over on the draft, is not issued.
-7. **What is not billed stays in sight:** Close and Issue pages say CAD 6,000.00 after 4,000.00 of 10,000.00; the page of the record says percent, amount, what is left, what is on a draft. Merging two customers sees the line as open until its bills add up. Who may not read every kind of bill the figures come from is told none of them.
+7. **What is not billed stays in sight:** Close and Issue pages say CAD 6,000.00 after 4,000.00 of 10,000.00; the page of the record says percent, amount, what is left, what is on a draft. Two customers are not merged while a part of a line is still to bill. Who may not read every kind of bill the figures come from is told none of them.
 8. **A credit note** gives no share back; the page says "CAD 1,000.00 of it was credited" and that charging it again takes a line of its own.
 9. **The deposit** is a figure on the bill, not a line of it (tax, no new account). **Taking it off is a person's second yes:** Apply on the customer's payment. The page says "deposit to take off this bill CAD 800.00; money really applied to it so far CAD 0.00", and how. Nothing is applied by itself.
 10. **"Bill lines" without a lock is closed** (from the review of BILLED-CHARGE-1): what was billed of a line on an issued invoice cannot change and the line is not archived, for every design; other fields are free; every issued invoice of it is named; a void frees it. A table without a company column is compared too, and a type that cannot be looked at is never "nothing changed".
@@ -36,7 +36,6 @@ Trades: a workshop that bills a made-to-order job section by section, a repair s
 - A deposit in another currency cannot be typed: both fields use the record's one currency.
 
 ## For the join
-- **`priced-supply` is red since MANY-MAKERS-1, not since this packet** (one unit test, three on PostgreSQL): its fixture bills one line table by two buttons onto two types of invoice, which MANY-MAKERS-1 now refuses. On BILLED-CHARGE-1 alone it is green.
 - 0274 restates `open_item_supply_lines`, `open_item_billed_whole`, `open_item_billed_twice` (0273), `open_item_supplied_forward` and `open_item_supplied_by_key_prefix` (0262): it must stay after them, and a later packet that replaces one must carry the shares. Controls of older packets on these functions point at 0274.
 - With these tests there are 305 PostgreSQL shards; above 301 `test-reachability` refuses the evidence batch (more than 32). `pack-postgres-shards --repack` gives 301, but moves nearly every file: left to the join.
 
@@ -44,13 +43,13 @@ Trades: a workshop that bills a made-to-order job section by section, a repair s
 CONTROLS
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
-- **PostgreSQL, tests passed/failed:** `billed-shares` 10/0, `billed-shares-buttons` 6/0, `billed-shares-money` 1/0, `record-stays` 11/0, `billed-charge` 10/0, `many-makers` 14/0, `many-makers-linked` 12/0, `docgen-bill` 21/0, `docgen-raise` 27/0, `bill-taken` 23/0, `bill-taken-credits` 12/0, `bill-taken-drafts` 1/0, `taken-claims` 10/0, `taken-stages` 2/0, `bill-stages` 22/0, `builder-line-billing` 4/0, `credit-invoice-lines` 1/0, `guard-move` 7/0, `invoice-words` 19/0, `invoice-words-link` 1/0, `merge-owed` 6/0, `merge-taken` 1/0, `record-facts-linked` 6/0, `owner-clicks-bill-stages` 1/0.
+- **PostgreSQL, tests passed/failed:** `billed-shares` 11/0, `billed-shares-buttons` 6/0, `billed-shares-money` 1/0, `record-stays` 11/0, `billed-charge` 10/0, `many-makers` 14/0, `many-makers-linked` 12/0, `docgen-bill` 21/0, `docgen-raise` 27/0, `bill-taken` 23/0, `bill-taken-credits` 12/0, `bill-taken-drafts` 1/0, `taken-claims` 10/0, `taken-stages` 2/0, `bill-stages` 22/0, `builder-line-billing` 4/0, `credit-invoice-lines` 1/0, `guard-move` 7/0, `invoice-words` 19/0, `invoice-words-link` 1/0, `merge-owed` 6/0, `merge-taken` 1/0, `record-facts-linked` 6/0, `owner-clicks-bill-stages` 1/0.
 - **Unit:** eleven touched files, 281/0. **Architecture:** all that name this code; red only for the cases that need a real docker (red on the untouched base too) and the shard number above.
 - **Without the new choices no byte changes:** the release digests of two companies (a job with facts; three trades in one, 23 artifacts each) equal those of 088454c48.
 - Clean: typecheck, eslint and prettier on touched files, `regen-shared --check`, `check:boundaries`, `check:app-release`, `check:language-coverage`, expected-red `validate`. Both schema snapshots were generated again.
 
 ## Not verified
-Full CI, `check:schema`, the browser specs, three or more companies, a set-link write onto a closed job run end to end (it meets the same check), a phase with more than some tens of bills.
+Full CI, `check:schema`, the browser specs, three or more companies, a hand-written operation that sets a link onto a closed job (Customize makes none; it meets the same check), the share boxes on a phone, a line with some tens of bills.
 
 ## Test it yourself
 1. `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH; node --import tsx --test test/postgres/billed-shares.test.ts` (about four minutes), `billed-shares-money`, `billed-shares-buttons`, `record-stays`.

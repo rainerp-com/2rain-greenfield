@@ -318,6 +318,23 @@
           "expected": "it was finished only because"
         }
       ]
+    },
+    {
+      "name": "el-merged-while-open",
+      "claim": "Merging two customers is refused while a part of a line is not billed: a line billed to 40 % is not finished, and 6,000.00 of it would be lost with the customer.",
+      "file": "packages/postgres-provider/src/record-merge-owed.ts",
+      "original": "    const billedLess = lines.share\n",
+      "replacement": "    const billedLess = lines.share && !lines.share\n",
+      "test": {
+        "files": ["test/postgres/billed-shares.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares.test.ts",
+          "name": "two customers are not merged while 6,000.00 of a line is still to bill",
+          "expected": "a line billed to 40 % was taken for finished"
+        }
+      ]
     }
   ]
 }
