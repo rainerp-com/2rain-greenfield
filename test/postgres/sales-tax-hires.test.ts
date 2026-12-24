@@ -88,7 +88,9 @@ test(
           [30_000, 3_600],
         );
         const { credit } = lines[0]!;
-        await (await tax.press(CREDIT, credit)).confirm();
+        const { said, confirm } = await tax.press(CREDIT, credit);
+        assert.match(said, /Total CAD 383\.04/u);
+        await confirm();
         assert.deepEqual((await tax.figure(CREDIT, credit)).slice(0, 3), [
           '336.00',
           '47.04',
