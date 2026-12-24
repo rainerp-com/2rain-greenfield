@@ -1,4 +1,4 @@
-// postgres-suite: postgres-314 (estimate 200 s)
+// postgres-suite: postgres-358 (estimate 200 s)
 /**
  * NUMBER-OWN-1 on PostgreSQL, the other half: a number people typed until now
  * goes on by itself, a first number that is taken is refused in words, a type
