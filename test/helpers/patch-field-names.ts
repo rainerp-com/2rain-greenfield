@@ -46,18 +46,10 @@ function collect(
   switch (d.type) {
     case 'object': {
       const shape = Object.entries(d.shape as Record<string, unknown>);
-      const fixed = (part: unknown): string => {
-        const inner = definitionOf(part);
-        return INNER.has(inner.type)
-          ? fixed(inner.innerType)
-          : inner.type === 'literal'
-            ? String(inner.values)
-            : inner.type;
-      };
-      // The same object met again (an expression inside an expression).
-      const key = shape.map(([k, v]) => k + ':' + fixed(v)).join();
-      if (seen.has(key)) return;
-      seen.add(key);
+      // The very same object adds nothing twice; one that only looks like it
+      // is walked, so a field deeper inside it is seen.
+      if (seen.has(schema)) return;
+      seen.add(schema);
       for (const [name, part] of shape) {
         names.add(name);
         collect(part, name, names, seen);

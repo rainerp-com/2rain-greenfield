@@ -108,7 +108,16 @@ test('the worker and SQL close the same parts, at any depth and for every one of
 test('what may get round a live approval is told from what cannot', () => {
   const live = {
     entities: [{ entityId: 'hire' }, { entityId: 'visit' }],
+    operations: [
+      {},
+      { changeApproval: { whileIn: [{ targetId: 'quote.sent' }] } },
+    ],
     stateMachines: [
+      {
+        entity: { targetId: 'quote' },
+        states: [{ stateId: 'quote.sent' }],
+        transitions: [{}],
+      },
       { entity: { targetId: 'hire' }, transitions: [{}, { approval: {} }] },
       { entity: { targetId: 'visit' }, transitions: [{}] },
     ],
@@ -123,6 +132,7 @@ test('what may get round a live approval is told from what cannot', () => {
   for (const [change, asks] of [
     [extend('hire'), true],
     [extend('visit'), false],
+    [extend('quote'), true],
     [set({ kind: 'addField' }, extend('hire')), true],
     [set(approval('hire', { required: false })), true],
     [set(approval('hire', { approver: {} })), true],

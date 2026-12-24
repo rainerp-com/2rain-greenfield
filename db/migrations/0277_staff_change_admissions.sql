@@ -80,6 +80,7 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addLink','$.**.recipientScope'),
       ('addPopupActionRevision','$.**.kind ? (@ == "workflowStart")'),
       ('declareDocumentGeneration','$.**.taxCode'),
+      ('declareDocumentGeneration','$.**.perLinked'),
       ('bindRatePlan','$.**.taxCode'),
       ('addRatePlanVersion','$.**.taxCode'),
       ('requireApproval','$.**.argumentFields'),
@@ -158,7 +159,7 @@ $$;
 -- holding the owner seat: false says it would. Two ways round are asked:
 -- 0235's rule for every `requireApproval` of a set (taking it off, or naming who
 -- approves; the single change keeps its own clause), and `extendLifecycle`,
--- alone or in a set, on a record type where any action needs an approval: a new
+-- alone or in a set, on a record type where any action or edit needs an approval: a new
 -- action could reach the same stage without it, in one step or through a new
 -- stage, and an opened stage lets an approved record be edited. A type the set
 -- itself creates has no approval to loosen (the booked record form may name who
@@ -175,10 +176,16 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
           SELECT FROM jsonb_array_elements(platform.document_app(t,e,live)->'entities') entity
            WHERE entity->>'entityId'=member->>'entity'))
       WHEN 'extendLifecycle' THEN EXISTS (
-        SELECT FROM jsonb_array_elements(coalesce(platform.document_app(t,e,live)->'stateMachines','[]')) machine
-         CROSS JOIN LATERAL jsonb_array_elements(coalesce(machine->'transitions','[]')) move
+        SELECT FROM (SELECT platform.document_app(t,e,live) AS app) now
+         CROSS JOIN LATERAL jsonb_array_elements(coalesce(app->'stateMachines','[]')) machine
          WHERE (member->>'entity' IS NULL OR machine->'entity'->>'targetId'=member->>'entity')
-           AND jsonb_typeof(move->'approval')='object')
+           AND (EXISTS (SELECT FROM jsonb_array_elements(coalesce(machine->'transitions','[]')) move
+               WHERE jsonb_typeof(move->'approval')='object')
+             -- An edit that needs an approval while the record is in a stage of
+             -- this type: another stage would be a way round it.
+             OR EXISTS (SELECT FROM jsonb_array_elements(coalesce(app->'operations','[]')) edit
+               CROSS JOIN LATERAL jsonb_array_elements(coalesce(edit#>'{changeApproval,whileIn}','[]')) held
+               JOIN jsonb_array_elements(coalesce(machine->'states','[]')) stage ON stage->>'stateId'=held->>'targetId')))
       ELSE false END)
     OR platform.staff_has_role(t,e,author,'staff-owner')
 $$;

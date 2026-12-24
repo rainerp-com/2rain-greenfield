@@ -32,7 +32,7 @@ Branch `packet/SIGNIN-KINDS-1` from `packet/BATCH-263` `088454c48`. Critical: pe
 ## Gaps
 1. Residual, not new: the worker's publishing login owns the schema and could write the table.
 2. `bindRatePlan` in an opened set is proved by unit test only; no set of posting members can be opened (`declareOpenItemPosting` is closed).
-3. `extendLifecycle` and `declareLifecycle` could add a way round an approval without touching it; settle that in the review before opening them (S4).
+3. `extendLifecycle` on a type whose actions, or whose edits (BATCH-265), need an approval asks for the owner seat, in both walls.
 4. Decisions words per kind belong to S4. SIGNIN-PAGE-1 reads the list through `staffOpenedKinds(actor)`.
 5. COMPANY-RULES-1 slice 4: take `saveLogicBlock` off `staff_kind_never_opened` and `STAFF_KINDS_NEVER_OPENED`, and put its one shape in `staff_member_opened`.
 

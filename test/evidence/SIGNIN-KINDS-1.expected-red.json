@@ -397,6 +397,40 @@
           "expected": "the table does not say which login opened the kind"
         }
       ]
+    },
+    {
+      "name": "kinds-way-round-approval-of-edits",
+      "claim": "A new stage or action on a type whose edits need an approval asks for the owner seat, in the database.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "ON stage->>'stateId'=held->>'targetId'",
+      "replacement": "ON false",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "a new stage gets round an approval of edits"
+        }
+      ]
+    },
+    {
+      "name": "kinds-way-round-approval-of-edits-worker",
+      "claim": "The same, in the worker.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "states?.some(({ stateId }) => stateId === targetId),",
+      "replacement": "false,",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "what may get round a live approval is told from what cannot",
+          "expected": "extendLifecycle"
+        }
+      ]
     }
   ]
 }

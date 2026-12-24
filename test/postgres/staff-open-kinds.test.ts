@@ -330,6 +330,41 @@ test('which changes may be sent for review is one list that only the installer w
         /staff_change_admission_ruling/u,
       );
 
+      // An edit that needs an approval in a stage of the type is a live
+      // approval too: a new action on it asks for the owner seat.
+      const asked = await pool.connect();
+      try {
+        await asked.query('BEGIN');
+        await asked.query(`
+          CREATE OR REPLACE FUNCTION platform.document_app(t uuid,e uuid,release_key uuid DEFAULT NULL)
+          RETURNS jsonb LANGUAGE sql AS $$ SELECT '{
+            "stateMachines":[{"entity":{"targetId":"quote"},"states":[{"stateId":"sent"}],"transitions":[{}]},
+              {"entity":{"targetId":"visit"},"states":[{"stateId":"open"}],"transitions":[{}]}],
+            "operations":[{},{"changeApproval":{"whileIn":[{"targetId":"sent"}]}}]}'::jsonb $$`);
+        for (const [entity, kept] of [
+          ['quote', false],
+          ['visit', true],
+        ])
+          assert.equal(
+            (
+              await asked.query<{ kept: boolean }>(
+                'SELECT north_star_internal.staff_approvals_kept($1,$2,NULL,$3,$4) AS kept',
+                [
+                  tenantId,
+                  environmentId,
+                  JSON.stringify({ kind: 'extendLifecycle', entity }),
+                  randomUUID(),
+                ],
+              )
+            ).rows[0]!.kept,
+            kept,
+            'a new stage gets round an approval of edits',
+          );
+      } finally {
+        await asked.query('ROLLBACK');
+        asked.release();
+      }
+
       // 3. Closed: refused at the press, and by the worker when a request row
       // is made by hand through the ERP's own login.
       const view = await drafted(VIEW);

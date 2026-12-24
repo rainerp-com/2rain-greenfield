@@ -170,13 +170,15 @@ export const STAFF_PARTS_CLOSED: Readonly<
     requireApproval: ['argumentFields', 'changes', 'whileIn'],
   },
   /** Q3 inside a kind that is not: priced lines, stock that moves or is
-   * counted, what an action does to held stock and bookings, a step that posts. */
+   * counted, what an action does to held stock and bookings, a step that posts,
+   * one press that makes a document for each of many records. */
   untilOwnReview: {
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     extendLifecycle: ['stock', 'cancels'],
     addLinkedStep: ['madeBy'],
     declareLineStock: ['beforeApproval'],
+    declareDocumentGeneration: ['perLinked'],
   },
 });
 
@@ -239,8 +241,8 @@ export const reviewableWithoutStorage = (
 
 /**
  * Whether a change may loosen an approval that is live: `extendLifecycle`, on
- * a record type where any action needs an approval (a new action could reach the
- * same stage without it), and inside a set an approval taken off or given to a
+ * a record type where any action or edit needs an approval (a new action could
+ * reach the same stage without it, or a stage where the edit is free), and inside a set an approval taken off or given to a
  * named approver. Its author then needs the owner seat; `staff_approvals_kept`
  * asks the same in the database.
  */
@@ -250,7 +252,13 @@ export function mayLoosenApproval(
     readonly entities: readonly { readonly entityId: string }[];
     readonly stateMachines?: readonly {
       readonly entity: { readonly targetId: string };
+      readonly states?: readonly { readonly stateId: string }[];
       readonly transitions: readonly { readonly approval?: unknown }[];
+    }[];
+    readonly operations?: readonly {
+      readonly changeApproval?:
+        | { readonly whileIn: readonly { readonly targetId: string }[] }
+        | undefined;
     }[];
   },
 ): boolean {
@@ -258,9 +266,15 @@ export function mayLoosenApproval(
     (member) =>
       member.kind === 'extendLifecycle'
         ? (live.stateMachines ?? []).some(
-            ({ entity, transitions }) =>
+            ({ entity, transitions, states }) =>
               entity.targetId === member.entity &&
-              transitions.some(({ approval }) => !!approval),
+              (transitions.some(({ approval }) => !!approval) ||
+                // An edit that needs an approval in a stage of this type.
+                (live.operations ?? []).some(({ changeApproval }) =>
+                  changeApproval?.whileIn.some(({ targetId }) =>
+                    states?.some(({ stateId }) => stateId === targetId),
+                  ),
+                )),
           )
         : change.kind === 'changeSet' &&
           member.kind === 'requireApproval' &&
