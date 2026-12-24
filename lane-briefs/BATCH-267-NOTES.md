@@ -29,3 +29,4 @@ Full text: claude/review-COMPANY-RULES-1 (read by code only; you run it).
 5. `linked-doc-admission` names text that is gone on your tip already: cure it. Then `expected-red.mjs validate`.
 No migration; 0284 stays MAKE-STOCK-1's. Its record names both slices and stays short; no switch is opened.
 Then push `merge(BATCH-267): all pieces joined, MAKE-STOCK-1 and COMPANY-RULES-1 too`: the join review starts there.
+Also: SEND-MAIL-1 c436217f2 (after your merge of it): two style files, one test, one control. Merge it once.
