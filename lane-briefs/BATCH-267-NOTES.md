@@ -16,3 +16,6 @@ PAIRS-1 and PROOF-1 are tests, helpers and lists. Shards 304 and 305 clash: pack
 
 ## JOB-RIGHT-1, when accepted: by hand
 With HIRE-RIGHT-1: `loadPinnedStorageTarget`, `plainRefusalSentence`, the imports of semantic-operation-gateway.ts; read `assertNoActiveDependents`. With BATCH-264: `refusalForMoveCode`; read `prepareMutationOnClient` although it merges cleanly. No SQL function is restated. Its first reader number moved to 217 or later.
+
+## 03:20Z: one more piece before this batch closes
+MAKE-STOCK-1 is JOIN NOW since 03:15Z (see its section); join it, then push `merge(BATCH-267): all pieces joined, MAKE-STOCK-1 too`: the join review starts there. COMPANY-RULES-1 is being reread now: when its section says JOIN NOW before you have pushed that commit, take it as well, otherwise it goes into the next batch. JOB-RIGHT-1 goes into the next batch.
