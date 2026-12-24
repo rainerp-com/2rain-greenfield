@@ -14,6 +14,7 @@ Reader 219. ADR-0093 paragraph 4 gets one sentence: costs paid ahead are split i
 6. A control for the 1,000.00 taken off the last invoice; the signed-price gap stands in the record's Answer.
 ## JOIN REVIEW: ACCEPT at ba06c2b80 (claude/review-BATCH-269). PR 371 is open; its first full run goes on.
 Your record names: the red and restored run of the new 1,000.00 control and of the four closed-part controls on the joined tree; the measured time of the appliance journey (its tag says 1,000 s, the packer refuses above 1,068 s: if it is above 900 s, split the file, never raise the limit).
+## LINK-DAYS-1 again: take 249c73681 or later as well (only its control file changed: two controls without a doubled dollar sign). Keep your renumbered file names in it.
 ## SALES-TAX-T1: JOIN NOW at fecad92b8 (ACCEPT, round 2)
 Its 0294 becomes 0296 by hand (or renumber-migrations.mjs with THIS branch as base, never origin/main). Never replace a bare "0294": PREPAID-SPREAD-1 and DEFERRED-REVENUE-1 name 0294_prepaid_costs. 70 controls in SALES-TAX-T1, TAX-EVIDENCE-1-s1, TAX-2 and ACCOUNTING-1-s1a-ii move with it.
 Conflicts: ci.yml shard lists (take this branch's, then repack: tax-settings.test.ts says postgres-355, which holds two files already); CLASSIFIED in expected-red-live-target.test.ts (let the count decide, about 2053).
