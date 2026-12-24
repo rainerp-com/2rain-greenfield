@@ -1,49 +1,35 @@
 Verdict: REVISE
-300d7c9ea8878fe88bbd1c608822d083ca5dd88d
-Code review round 2: only the packet's own changes since 2a46457ee. By reading only; nothing was run, the amounts are worked out by hand from the code. Round 1 is in the history of this branch.
+0a127bd54ef5e48fc8f2d16a0f131cc0e412da37
+Code review round 3: only commit 0a127bd54, against P1 and the small points of round 2 (PRICE-KIND-1.r2.md). By reading only; amounts worked out by hand. The merge with BATCH-266 is not in it and is not judged.
 
-**All four blockers of round 1 are closed and the engine charges the right amounts. One narrow thing is left: a sentence on the prices page (P1). The engine need not change for it, so the joins can be prepared on this commit.**
+**P1 as written is closed. One case is left where the page does not ask what the bill asks (P2). It is one line, and I missed it in rounds 1 and 2. Fix it in the same push as the merge and have both read together: no round of its own is needed.**
 
-## Round 1, replayed
-| | Example | Now |
-|---|---|---|
-| B1 | large, week 1 issued 600.00, 500.00 drafted, then 450.00 agreed | 600 + (900 - 450) = **450.00** for week 2. `usablePins` keeps only pins opened before the end of issued time |
-| B1 | the same for a rule priced per 4 weeks, or a price taken back | the draft's pin falls away; the last agreement is charged |
-| B1 | Generate between Review and Confirm | the review is shown again. The old draft cannot be issued: `billing_agreed_stands` and `billing_publish` share one lock, always taken last |
-| B2 | 90.00 a day, billed weekly, 50.00 from day 8 | 630 + (700 - 350) = 980: week 2 is **350.00** |
-| B2 | 12 % fee waived after week 1 | 12 % of 330.00 = **39.60** and no more |
-| B3 | small, 10 % off after week 1, 28 days | 330 + (756 - 297) = **789.00**; bills 330.00, 297.00, 162.00, 0.00 |
-| B4 | 10 % from day 29, void, then 20 % for the whole record | second 28 days **672.00**; each agreement is listed with its days and taken back by itself |
-
-- Higher price, then back: 330 + 200 + 180 + 0 = 710.00. The rest is never below zero.
-- With no higher price the total is never more than without the change, also through several changes: each step takes the smaller of the two.
-- Confirm says what it comes to, what is on invoices, the next bill, and the total without the change, by the same review Generate makes.
-- Early 28-day billing reads the same amounts (`lastBelow`).
-- A rule without `pricedBy` has no changes, no extra fence and the same calendar: unchanged.
-- Small points 1 to 4 of round 1 are done; 1 has the remainder below.
-- Controls: 23, each mutated text once at this head, every kill names an existing test; B1 to B4 each have at least one.
+## Does the page ask the bill's question?
+| Case | Page | Bill | |
+|---|---|---|---|
+| Out on 3 May at 330.00, the kind rises to 350.00 on 5 May | "this record is charged 330.00"; 350.00 stands apart, for "a record like this one" | 330.00 | right |
+| A price agreed on the record, or taken back | only the days an agreed price changes | the same days (`agreedChanges`) | right |
+| Bill 2 voided, 10 % from day 15 stands, billed through day 7 | "keeps it too, until another agreed price counts. From 2026-05-17 on ... 81.00" | the same | right |
+| Not handed over yet | may still name a later day | its start can still move | right |
+| **Handed over before the agreed start, rule "Charge from the agreed start", a new price in between** | **the price of the hand-over** | **the price of the agreed start** | **wrong: P2** |
 
 ## Blocker
-**P1. The page of a running hire says it is charged a price it is never billed.** `chosenAt` (`rate-prices.ts`) drops `frozenAt` for every day after the record opens, and `changesAfter` asks it for each later day. That is right for a rule priced period by period. Under one stretch (`serviceTerm`, the usual rule) no later period ever opens.
-Example: small pump out on 1 May at 330.00 a week. On 5 May the kind's price becomes 350.00 from that day. Before the first bill "Show prices" reads: "For a period that starts on or after 2026-05-05, **this record is charged CAD ... 350.00 per week**". Every bill is at 330.00, rightly. Every hire that is out says so after an ordinary price rise, and so does the confirmation when its agreed price is taken back. At 2a46457ee a price published after the hand-over was not shown there, so this came in with this round.
-Wanted: under `serviceTerm`, `changesAfter` tells of a record only the days on which an agreed price changes (`agreedChanges`), and says that prices published since are for others. A record that has not gone out may keep the present sentence only if its start can still move past that day. One test under a one-stretch rule, one control.
+**P2. An early hand-over: the page and "percentage off" use the price of the wrong moment.** `opens` in `forCustomer` (`rate-prices.ts`) is the hand-over whenever there is one. The bill of a rule that charges from the agreed start opens there (`serviceUseStart`; the hours before it are not charged), and takes the price of that moment.
+Example: week price 330.00, from 1 January 350.00, published in November. Agreed start 1 January 09:00, collected on 31 December at 16:00. The bill charges **350.00**. The page says "this record is charged 330.00". Until this commit a second sentence gave the 350.00 from 1 January; `begun` now takes it out and calls it a price for others.
+It is also money: before the first bill "10 % off" is taken off 330.00, so **297.00** is agreed and billed where **315.00** is meant. That part was there before this commit.
+Wanted: `opens` is the hand-over only for a rule that charges from the hand-over; else the later of the hand-over and the agreed start. Everything else follows from it. One test with these amounts (page, bill, 10 % off), one control.
 
-## With it, small
-1. Once something is issued, the page's sentence leaves out a later agreement that still stands: bill 2 voided, 10 % from day 15 stands, billed through day 7: "The rest of this one stretch of time keeps it too". The list "Agreed now" beside it is right.
-2. The record still holds `@@CONTROLS@@` and `@@GATES@@`; the ruling asks for real results.
+## The rest of the commit
+- The new control breaks a line that stands once at this head, and its kill names an existing test. The test asserts both sentences and the bill.
+- Rules without `pricedBy` get no new sentence and no `begun`.
+- `@@CONTROLS@@` and `@@GATES@@` still stand in the record; the brief puts the record after the merge.
 
-## Join with REPEAT-BILL-1
-- `unitThrough` rates every earlier end at `windowTerms(w.start)`, the prices before the change, and without `offered`. At day 21 it gives **840.00** where this packet gives **789.00**; its last stretch uses the new total, so the two would mix: (840 - 330) x old quantity + (789 - 840) x new quantity, a negative step.
-- `unitThrough(c, active, end)` must take the changes before `end` and return `pricedInside(...).comes` for that window (gross and net), else the present way with `offered`. `mayAddUnits` calls it too.
-- `parts` (for a percentage) are multiplied by `band.quantity` here. With stretches of different quantities each part must be split by stretch and multiplied by the quantity of that stretch, or the percentage is wrong while the time is right.
-- Test: small, 1 unit, 10 % off after week 1, billed weekly: 330.00, 297.00, 162.00, 0.00. Then the same with 2 units throughout: 1,578.00, and with a percentage.
-- An automatic issue must pass the same supplied-line fence, so that a draft at an old price never goes out.
-
-## Join with PAUSE-RENT-1
-- `cost()` in `pricedInside` remembers its answers by the END of the spans only. With a pause whose end lies after the review, the charged time and the most it can become end at the same moment and differ inside: the second question gets the answer of the first, and the 28-day price can be billed too early or too late. The key must hold all spans.
-- A pause entered later inside billed time lowers "the time before" at both prices. Test: 10 % off after week 1, then two days in week 1 paused afterwards; and a pause across the day the price changes.
-- Its `waits`, `ended` and `owedUnpaused` in `arrears.ts` must sit beside `timeSoFar` and `untilNow`; both must see the pauses, or Confirm names another next bill than Generate makes.
-- Both packets have a migration 0272: the join renumbers, and the four functions restated here carry any later text.
-
-## For round 3
-Only P1 and the two small points, with the test and the control.
+## When the lane merges packet/BATCH-266 (read at e68e79f8f)
+1. **`quote.ts`, `charge-so-far.ts`, `rate-price-words.ts` and `surface-runtime.ts` merge without a conflict.** Read them by hand: git will not stop anybody there. Conflicts come in `arrears.ts`, `billing-generate.ts`, `billing-quote.ts`, `billing-charge-set.ts`, `billing.ts` and others.
+2. **`cost()` in `pricedInside`:** the key must hold ALL spans. CREDIT-AHEAD-1 gives a third kind of charged time (`used`), so `own` must be the `active` chosen there, never `band.active`.
+3. **Confirm's figures (`timeSoFar`, `untilNow`, `comesTo`):** they must see pauses, and the credits CREDIT-AHEAD-1 counts (`aheadCredits`). Today `billed` is the sum of the issued lines and `next` leaves out every negative line: after time was given back, Confirm would name another next bill than Generate makes.
+4. **The percentage of FEE-28-1 with an agreed price:** `parts` must also hold when a period is billed early. Test: 12 % fee, 10 % off after the first 28 days, the second 28 days billed early: 756.00 and 90.72.
+5. **`frozen_at` must not move:** it is the first recording of the earliest use not voided. Test that a pause, a pause taken back, a charge stop (0278) and a hand-over made by a delivery step (0277) leave the unit, its kind and the prices found as they were.
+6. **Line fences:** a line keeps `agreed` (compared) and `percentages` (not compared); both must survive in `sameFence` and `otherFormLines`. Every new way to draft or issue must carry the agreed-price fence.
+7. **Migration:** BATCH-266 uses 0272 to 0278, so this one becomes 0279, and the controls that name the file must follow. BATCH-266 restates none of the four functions this one restates.
+8. **To the cent:** 789.00 without a pause stays; a pause entered later inside billed time; a pause across the day the price changes; time billed ahead, a price agreed, then an early return.
