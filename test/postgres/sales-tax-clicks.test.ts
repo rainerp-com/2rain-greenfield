@@ -568,6 +568,11 @@ test('SALES-TAX-T2 clicks', { timeout: 900_000 }, async (t) => {
               shown,
               /Tax codes and rates|Add a place|10 %|Tax Two/u,
             );
+            await follow('Correct the number: ONE-1', second);
+            await fill('Tax number', 'ONE-2', second);
+            assert.match(await look(second), /ONE-1 ONE-2/u);
+            await yes(second);
+            assert.match(await said(second), /ONE-2/u);
             const ask = second.context().request;
             for (const form of ['code', 'place', 'taxName', 'codeName'])
               assert.equal(
@@ -584,11 +589,6 @@ test('SALES-TAX-T2 clicks', { timeout: 900_000 }, async (t) => {
               ).status(),
               403,
             );
-            await follow('Correct the number: ONE-1', second);
-            await fill('Tax number', 'ONE-2', second);
-            assert.match(await look(second), /ONE-1 ONE-2/u);
-            await yes(second);
-            assert.match(await said(second), /ONE-2/u);
           },
         );
 
