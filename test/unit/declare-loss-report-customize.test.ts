@@ -5,6 +5,7 @@
  * sign-in. Hires and pumps are a test case only.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -223,4 +224,10 @@ test('the Customize form and the assistant propose the same member', async () =>
 test('it stays closed for a signed-in owner until a review of its own', () => {
   assert.ok(STAFF_KINDS_AFTER_OWN_REVIEW.includes('declareLossReport'));
   assert.equal(readyFormMember(member as never), false);
+  // The press itself is handed to the demonstration sign-in's pages alone: a
+  // page without it neither offers, reads nor makes a report.
+  const root = (name: string) =>
+    readFileSync(`apps/api/src/${name}.ts`, 'utf8').includes('lossReports');
+  assert.equal(root('composition-root'), true);
+  assert.equal(root('pilot-composition-root'), false);
 });

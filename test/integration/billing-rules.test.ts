@@ -1677,12 +1677,15 @@ function e2Plan() {
     bindings: boundHire({ bill: 'actualEnd' }).bindings,
   };
 }
-function e2Review(pickupDay: number, returnedDay = 3) {
+function e2Review(pickupDay: number, returnedDay = 3, lost = false) {
   const planInput = e2Plan();
   const plan = compileRatePlan(planInput).plan;
   const result = reviewArrearsCharges(
     plan,
-    hireEvidence(planInput, returnedDay, 7),
+    {
+      ...hireEvidence(planInput, returnedDay, 7),
+      ...(lost && { withoutMinimum: true }),
+    },
     {
       snapshot: useSnapshot(returnedDay, returnedDay, pickupDay),
       subjectId: subject,
@@ -1705,6 +1708,28 @@ test('B2 minimum: a time minimum is a minimum charge from the agreed start (E2)'
   assert.deepEqual(e2Review(1), [roll(3), '21000']);
   // Kept past the minimum, the time earned is billed.
   assert.deepEqual(e2Review(0, 9), [roll(9), '27000']);
+});
+test('LOST-UNIT-1A: no minimum runs past the time a loss ended', () => {
+  // Three days at 30.00, not the seven of the minimum; past it, as ever.
+  assert.deepEqual(e2Review(0, 3, true), [roll(3), '9000']);
+  assert.deepEqual(e2Review(0, 9, true), [roll(9), '27000']);
+  // A fee's minimum term: the cycle it ended in is billed until then.
+  const input = advancePlan({ components: [termFee(advance)] });
+  const plan = compileRatePlan(input).plan;
+  const ended = e1Evidence(input, '2027-07-12T19:00:00.000Z', e1Return);
+  assert.equal(reviewLines(reviewArrearsCharges(plan, ended)).length, 4);
+  assert.deepEqual(
+    reviewLines(
+      reviewArrearsCharges(plan, {
+        ...e1Evidence(input, '2027-07-12T19:00:00.000Z', e1Return),
+        withoutMinimum: true,
+      }),
+    ),
+    [
+      ['rent', e1Start, '21000'],
+      ['rent', july, '11129'],
+    ],
+  );
 });
 
 // E1m: E1 with a three-month minimum term (ends Sep 10).

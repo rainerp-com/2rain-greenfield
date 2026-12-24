@@ -150,8 +150,7 @@ DECLARE same boolean:=(NEW.after_fact->>'resource_key') IS NOT DISTINCT FROM (NE
       (NEW.tenant_id,NEW.environment_id,NEW.booking_id::text,'out')
     AND north_star_internal.booking_stock_matches(a,NEW,'out')) THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF;
   RETURN NULL; END $$;
-DROP TRIGGER booking_stock_paired ON platform.booking_history;
-
+-- Its trigger (0293) stands as it is.
 
 -- 0088 whole. The use a report ended is opened again beside whatever was booked meanwhile, as it stood:
 -- a later booking that waits for the unit was there before the report too.
@@ -368,7 +367,7 @@ $$;
 -- stops there, and what is invoiced past it is said as after a correction. Null without one.
 CREATE FUNCTION platform.loss_ended(entity text,record uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
-  SELECT jsonb_build_object('bookingId',l.booking_id,'slotId',l.slot_id,'startedAt',to_char(lower(f.agreed_interval),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+  SELECT jsonb_build_object('lossId',l.loss_id,'bookingId',l.booking_id,'slotId',l.slot_id,'startedAt',to_char(lower(f.agreed_interval),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
       'endedAt',to_char(l.ended_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'exchanged',(SELECT count(DISTINCT u.resource_key)>1
         FROM north_star_internal.booking_current_evidence(f) u WHERE u.evidence_kind='use' AND NOT u.voided))
     FROM platform.loss_reports l JOIN platform.booking_commitments f USING (tenant_id,environment_id,booking_id)

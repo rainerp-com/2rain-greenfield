@@ -665,8 +665,8 @@
       "name": "hc1-sum-off-for-a-rule",
       "claim": "The one sum is asked under a rule that gives time back too: a credit a person gave is said once it is owed again.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "    told?.corrected && told.booked\n      ?",
-      "replacement": "    told?.corrected && told.booked && !givesBack\n      ?",
+      "original": "    : told?.corrected && told.booked\n      ?",
+      "replacement": "    : told?.corrected && told.booked && !givesBack\n      ?",
       "test": {
         "files": ["test/postgres/hire-corrections-ahead.test.ts"],
         "namePattern": "^(?:under the same rule a credit that a person gave is never lost: 336\\.00 credited by hand for day 10, really back on day 28)$"

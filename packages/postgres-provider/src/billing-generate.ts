@@ -1025,6 +1025,11 @@ export async function reviewChargeBinding(
     result: quote,
     gateway: queryGateway,
   };
+  // LOST-UNIT-1A: how a standing loss report ended the time of this record.
+  const lost = await lossEnded(o.pool, view, {
+    entityId: entity.entityId,
+    recordId,
+  });
   const fenceOf = (
     x: Awaited<ReturnType<typeof billingServiceReview>>,
   ): BillingSourceFence => {
@@ -1035,6 +1040,7 @@ export async function reviewChargeBinding(
       revision: x.source.revision,
       cursor: x.use?.cursor ?? String(x.source.revision),
       ...(agreed !== undefined && { agreed }),
+      ...(lost && { lost: lost.lossId }),
       ...(x.source.parent && {
         parent: {
           recordId: x.source.parent.recordId,
@@ -1155,10 +1161,6 @@ export async function reviewChargeBinding(
   // LOST-UNIT-1A: a loss report ended the time, it may be weeks back: what is
   // invoiced past it is said with its amount and stops nothing still to bill,
   // as after a correction.
-  const lost = await lossEnded(o.pool, view, {
-    entityId: entity.entityId,
-    recordId,
-  });
   const lostUse =
     lost &&
     billingEvidenceQuery(plan.bindings?.arrearsSource)?.subjectId ===
@@ -1462,6 +1464,7 @@ export async function reviewChargeBinding(
                 ...unused!,
               })
             : undefined),
+      minimumLeft: reviewed.minimumLeft,
       unused: unused && { ...unused, ...back! },
       byHand: correction.said.join(' ') || undefined,
       creditDrafts: correction.creditDrafts,

@@ -265,8 +265,15 @@ export async function corrected(
     }),
   );
 }
-/** The company collects this tax, at five per cent. */
+/** The company collects this tax, at five per cent; its account is chosen by
+ * what it returns. */
 export async function taxed(w: ProofWorld, code: string) {
+  const { rows } = await w.pool.query<{ id: string }>(
+    `SELECT account_id::text AS id FROM platform.ledger_accounts
+      WHERE company_id=$1 AND active AND kind_role_id LIKE '%role.tax_payable' ORDER BY account_code LIMIT 1`,
+    [COMPANY],
+  );
+  assert.ok(rows[0], 'the chart has no account for a tax that is owed');
   const { tenantId, environmentId } = await w.app.runtime.entry.run(
     PERSON(),
     (view) =>
@@ -311,6 +318,12 @@ export async function taxed(w: ProofWorld, code: string) {
        registration_number,effective_from,receipt_id) VALUES ($1,$2,gen_random_uuid(),$3,'ca','RT-0001','2020-01-01',$4)`,
     [tenantId, environmentId, COMPANY, await receipt('putRegistration')],
   );
+  return () =>
+    w.pool.query(
+      `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,qualifier,currency_code,account_id)
+       VALUES ($1,$2,$3,'northstar.ledger:role.tax_payable','ca.gst',NULL,$4)`,
+      [tenantId, environmentId, COMPANY, rows[0]!.id],
+    );
 }
 /** A report that stands alone, without the ended booking, the slip and the
  * invoice: what the database says of it at the commit. */
@@ -380,6 +393,7 @@ export async function lossPage(
   w: ProofWorld,
   recordId: string,
   lostOn: string,
+  actor = 'manager',
 ) {
   const url = new URL(
     lossReportHref({
@@ -391,7 +405,7 @@ export async function lossPage(
     }),
     w.app.baseUrl,
   );
-  return words(await (await fetch(url, PERSON())).text());
+  return words(await (await fetch(url, PERSON(actor))).text());
 }
 /** Everything posted through this day is closed; null opens it again. */
 export const closeBooks = (w: ProofWorld, through: string | null) =>

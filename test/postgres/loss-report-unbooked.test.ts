@@ -25,13 +25,18 @@ test('a loss in a company without stock in its books', async (t) => {
   await withProofWorld('loss-unbooked', TAXED_STEPS, async (w) => {
     const s = await lossCompany(w, { books: false });
     const p = lossPresses(w);
-    await taxed(w, TAX);
+    const chooseTaxAccount = await taxed(w, TAX);
     const customer = await w.party('Hillside Works');
     await t.test(
       'no entry for the cost, the invoice all the same',
       async () => {
         const h = await handedOver(w, s, customer, s.p1, -3, 4);
         assert.equal(await s.pieces(), '2/1');
+        assert.match(
+          (await p.refused(h.id, day(-1))) ?? '',
+          /No account is set up for the tax ca\.gst/u,
+        );
+        await chooseTaxAccount();
         const { figures } = await p.read(h.id, day(-1));
         // Rent and price each at the tax code of the rent: 5% of 300 and 2000.
         assert.deepEqual(

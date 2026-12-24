@@ -51,6 +51,16 @@ test('a loss report asks for every right it uses', async (t) => {
         assert.match(said ?? '', /Ask the owner|can confirm it/u);
         assert.doesNotMatch(JSON.stringify(answer), /1250|2000\.00/u);
       });
+    await t.test('without sight of what stock costs', async () => {
+      await give(['goods_receipt_line_read']);
+      const answer = await p.preview(h.id, day(-1));
+      assert.equal(answer.kind, 'refused');
+      assert.match(
+        (await p.refused(h.id, day(-1))) ?? '',
+        /you may not see every record the cost of this stock comes from\. (Ask the owner|.* can confirm it)/u,
+      );
+      assert.doesNotMatch(JSON.stringify(answer), /1250|2000\.00/u);
+    });
     await t.test('a colleague who may is named', async () => {
       const [who] = (
         await w.pool.query<{ t: string; e: string; id: string }>(
@@ -90,7 +100,7 @@ test('a loss report asks for every right it uses', async (t) => {
     await t.test('whoever cannot undo is told before the yes', async () => {
       await give([`${INVOICE}_action_void`]);
       const { figures } = await p.read(h.id, day(-1));
-      assert.deepEqual(figures.undoNeeds, ['Void']);
+      assert.deepEqual(figures.undoNeeds, ['use “Void”']);
       const done = await p.report(h.id, day(-1));
       assert.match(
         (await p.undoRefused(h.id, done.lossId)) ?? '',

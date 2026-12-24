@@ -87,6 +87,10 @@ export interface BillingSourceFence {
    * was worked out (`newestOnRecord`). A draft from before a later one is
    * stale: it was made at another price. Absent without any. */
   readonly agreed?: string | undefined;
+  /** LOST-UNIT-1A: the standing loss report that ended the time. A draft from
+   * before it, or from before its undo, is stale: a rule that bills the agreed
+   * dates sees neither the record nor its use move. Absent without any. */
+  readonly lost?: string | undefined;
   /** FEE-28-1: beside `reached`, the percentages the rule charged on this time
    * (`reachedPercentages`); absent without any. Kept with the line, never
    * compared. */
@@ -179,6 +183,7 @@ export function sameFence(a: BillingSourceFence, b: BillingSourceFence) {
     a.revision === b.revision &&
     a.cursor === b.cursor &&
     (a.agreed ?? null) === (b.agreed ?? null) &&
+    (a.lost ?? null) === (b.lost ?? null) &&
     (a.parent?.recordId ?? null) === (b.parent?.recordId ?? null) &&
     (a.parent?.revision ?? null) === (b.parent?.revision ?? null)
   );

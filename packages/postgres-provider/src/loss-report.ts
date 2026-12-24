@@ -116,6 +116,9 @@ export interface LossFigures {
   readonly customer: string;
   readonly currency: string;
   readonly price: string;
+  /** Until when the rent runs: said, and no part of what is compared before the
+   * commit. On the day of the press it moves with the clock, the amounts not. */
+  readonly until: { readonly at: string; readonly zone: string };
   readonly lines: readonly LossInvoiceLine[];
   readonly total: string;
   /** What Issue posts, by account. */
@@ -128,6 +131,9 @@ export interface LossFigures {
       })
     | null;
   readonly later: readonly LaterBooking[];
+  /** What a minimum term or charge of the price would have added; it does not
+   * run past the loss date and is not charged. */
+  readonly minimumLeft: string | null;
   /** Rent invoiced past the loss date, which a person credits. */
   readonly tooMuch: {
     readonly invoices: readonly string[];
@@ -641,6 +647,7 @@ export function createLossReportGateway(options: Options) {
       scope,
       catalog,
       buttonOf,
+      storage,
       entity,
       column,
       link,
@@ -879,6 +886,10 @@ export function createLossReportGateway(options: Options) {
     const used = operationIds.flatMap(
       (id) => r.catalog.find((op) => op.operationId === id) ?? [],
     );
+    // A stock entry also reads every record its cost comes from.
+    const reads = (r.storage.documentStock?.operations ?? [])
+      .filter((one) => used.some((op) => op.operationId === one.operationId))
+      .flatMap((one) => one.reads.flatMap((read) => read.permissionId ?? []));
     const { rows } = await r.onClient((client) =>
       client.query<{
         told: {
@@ -887,33 +898,34 @@ export function createLossReportGateway(options: Options) {
         };
       }>('SELECT platform.loss_who_may($1,$2,$3) AS told', [
         company,
-        [...new Set(used.map((op) => op.permissionId))],
+        [...new Set([...used.map((op) => op.permissionId), ...reads])],
         roleKey ?? null,
       ]),
     );
     const { names, lacking } = rows[0]!.told;
     return {
       names,
-      buttons: [
+      lacking: [
         ...new Set(
           used
             .filter((op) => lacking.includes(op.permissionId))
-            .map((op) => r.buttonOf(op.operationId)),
+            .map((op) => `use “${r.buttonOf(op.operationId)}”`),
         ),
+        ...(reads.some((one) => lacking.includes(one))
+          ? ['see every record the cost of this stock comes from']
+          : []),
       ],
     };
   };
-  const quoted = (words: readonly string[]) =>
-    words.map((one) => `“${one}”`).join(', ');
   /** Every figure is read before the yes, so a person who may not use one of
    * the steps, the stock's cost with it, reads none and is told whom to ask. */
   const requireRights = async (
     ...ask: Parameters<typeof lackedBy>
   ): Promise<void> => {
-    const { names, buttons } = await lackedBy(...ask);
-    if (!buttons.length) return;
+    const { names, lacking } = await lackedBy(...ask);
+    if (!lacking.length) return;
     refuse(
-      `${NOTHING} This needs every right it uses, and you may not use ${quoted(buttons)}. ${
+      `${NOTHING} This needs every right it uses, and you may not ${lacking.join(', nor ')}. ${
         names.length
           ? `${names.join(', ')} can confirm it.`
           : 'Ask the owner of this company: nobody else who signs in here has all of these rights.'
@@ -1043,7 +1055,12 @@ export function createLossReportGateway(options: Options) {
       const begun = (
         await r.onClient((client) =>
           client.query<{
-            begun: { lossId: string; unitId: string; endedAt: string };
+            begun: {
+              lossId: string;
+              unitId: string;
+              endedAt: string;
+              zone: string;
+            };
           }>('SELECT platform.loss_begin($1,$2,$3,$4,$5,$6,$7) AS begun', [
             view.release.releaseId,
             key,
@@ -1298,7 +1315,7 @@ export function createLossReportGateway(options: Options) {
       const past = charges.filter(
         (l) => l.issued && Date.parse(l.periodEnd) > Date.parse(begun.endedAt),
       );
-      const over = past.length ? await overBilled(r, view, ask, company) : null;
+      const { over, minimumLeft } = await chargeNow(r, view, ask, company);
       const figures: LossFigures = {
         lostOn: ask.lostOn,
         day,
@@ -1318,6 +1335,7 @@ export function createLossReportGateway(options: Options) {
           )) ?? UNSEEN,
         currency: binding.currency,
         price,
+        until: { at: begun.endedAt, zone: begun.zone },
         lines: await invoiceLines(
           r,
           binding,
@@ -1359,15 +1377,22 @@ export function createLossReportGateway(options: Options) {
               }
             : null,
         later: await laterOf(view, standing.waiting),
-        tooMuch: over ? await billedPast(r, binding, over, past) : null,
+        minimumLeft,
+        tooMuch:
+          over && past.length ? await billedPast(r, binding, over, past) : null,
         otherDrafts: onDrafts.length > 1 ? onDrafts.length - 1 : 0,
         undoNeeds: (
           await lackedBy(r, company, binding.roleKey, undoUses(binding))
-        ).buttons,
+        ).lacking,
       };
-      const digest = canonicalizeAndHash(
-        figures as unknown as Parameters<typeof canonicalizeAndHash>[0],
-      ).contentHash;
+      const digest = canonicalizeAndHash({
+        ...figures,
+        until: null,
+        // Its words count the minutes too.
+        lines: figures.lines.map((line) =>
+          line.kind === 'charge' ? { ...line, words: '' } : line,
+        ),
+      } as unknown as Parameters<typeof canonicalizeAndHash>[0]).contentHash;
       if (told !== undefined && told !== digest) return refuse(CHANGED);
       return { figures, digest, lossId: begun.lossId, invoiceId };
     });
@@ -1530,16 +1555,20 @@ export function createLossReportGateway(options: Options) {
       )
     ).rows[0]?.made ?? refuse(CHANGED);
 
-  /** What the engine says is billed too much on this record now, in its own
-   * words; null where nothing is. */
-  async function overBilled(
+  /** What the engine says of this record's charge now: what is billed too much,
+   * in its own words, and what a minimum would have added; null where nothing. */
+  async function chargeNow(
     r: Run,
     view: RequestRuntimeView,
     ask: LossAsk,
     company: string,
-  ): Promise<readonly string[] | null> {
+  ): Promise<{
+    readonly over: readonly string[] | null;
+    readonly minimumLeft: string | null;
+  }> {
+    const none = { over: null, minimumLeft: null };
     const quoteQueryId = options.charges.quoteFor(view, ask.entityId);
-    if (!quoteQueryId) return null;
+    if (!quoteQueryId) return none;
     const { revision } = await r.row(ask.entityId, ask.recordId, ['NULL']);
     const answer = await readsInsideHost(pool, r.context, () =>
       options.charges.readInside(view, {
@@ -1550,12 +1579,15 @@ export function createLossReportGateway(options: Options) {
     );
     if (answer.status !== 'read')
       return refuse(
-        'Rent is invoiced already and you may not see those amounts. Ask somebody who may see them to report this loss.',
+        'You may not see the prices and invoices of this record, and every figure is read before the yes. Ask somebody who may see them to report this loss.',
       );
     const cell = answer.cells[ask.recordId];
-    if (cell?.status !== 'charge') return null;
-    // Where the amount cannot be worked out, the engine says why instead.
-    return cell.overBilled ?? cell.byHand ?? null;
+    if (cell?.status !== 'charge') return none;
+    return {
+      // Where the amount cannot be worked out, the engine says why instead.
+      over: cell.overBilled ?? cell.byHand ?? null,
+      minimumLeft: cell.minimumLeft ?? null,
+    };
   }
 
   /** The invoices that bill time after the loss, beside that amount. */

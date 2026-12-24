@@ -57,6 +57,9 @@ export type ChargeSoFar =
         readonly entityId: string;
         readonly recordId: string;
       }[];
+      /** LOST-UNIT-1A: what the minimums of the rules would have added to time
+       * that a loss ended before they were reached; it is not charged. */
+      readonly minimumLeft?: string;
       /** What "Ready to bill" says beside the amount, when it asked. */
       readonly due?: DueNow;
     }
@@ -203,6 +206,8 @@ export interface ReviewedCharge {
   readonly waits?: string;
   readonly overBilled?: string;
   readonly byHand?: string;
+  /** LOST-UNIT-1A: cents a minimum of the rule would have added. */
+  readonly minimumLeft?: string;
   readonly creditDrafts?: readonly {
     readonly entityId: string;
     readonly recordId: string;
@@ -267,6 +272,11 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
     }),
     ...(rules.some((rule) => rule.overBilled) && {
       overBilled: rules.flatMap((rule) => rule.overBilled ?? []),
+    }),
+    ...(rules.some((rule) => rule.minimumLeft) && {
+      minimumLeft: centsAmount(
+        rules.reduce((sum, rule) => sum + BigInt(rule.minimumLeft ?? '0'), 0n),
+      ),
     }),
     ...(rules.some((rule) => rule.creditDrafts?.length) && {
       creditDrafts: rules.flatMap((rule) => rule.creditDrafts ?? []),

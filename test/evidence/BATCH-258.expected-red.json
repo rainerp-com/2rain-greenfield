@@ -106,8 +106,8 @@
       "name": "batch-258-press-asks-for-a-second-connection",
       "file": "packages/postgres-provider/src/billing-generate.ts",
       "claim": "\"Ready to bill\" reads every further period on the connection its press holds (as many presses at one moment as the pool has connections would all stand still).",
-      "original": "                    await readsOnHeldConnection(\n                      ctx.pool,",
-      "replacement": "                    await readsOnHeldConnection(\n                      {} as Pool,",
+      "original": "await readsDuringWrite(ctx.pool, r.context, client, () =>\n                      untilNothingIsDue(",
+      "replacement": "await readsDuringWrite({} as Pool, r.context, client, () =>\n                      untilNothingIsDue(",
       "test": {
         "files": ["test/postgres/bill-at-cap-credited.test.ts"],
         "namePattern": "BATCH-258: too much billed beside credit notes, the list without invoices, and the press on one connection"

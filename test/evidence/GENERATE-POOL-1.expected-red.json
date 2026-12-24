@@ -6,8 +6,8 @@
       "name": "gp1-second-connection",
       "claim": "Generate charges asks the pool for nothing while its own transaction is open: every read of its quote is made on the connection it holds.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "                await readsOnHeldConnection(ctx.pool, r.context, client, () =>\n",
-      "replacement": "                await readsOnHeldConnection({} as Pool, r.context, client, () =>\n",
+      "original": "await readsDuringWrite(ctx.pool, r.context, client, () =>\n                  reviewChargeBinding(",
+      "replacement": "await readsDuringWrite({} as Pool, r.context, client, () =>\n                  reviewChargeBinding(",
       "test": {
         "files": ["test/postgres/generate-pool.test.ts"]
       },

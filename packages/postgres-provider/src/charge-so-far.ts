@@ -715,6 +715,7 @@ export function chargesSoFar(
             ...(r.next && { waits: nextDueWords(r.plan, r.next) }),
             ...(r.byHand !== undefined && { byHand: r.byHand }),
             creditDrafts: r.creditDrafts,
+            ...(r.minimumLeft && { minimumLeft: r.minimumLeft }),
             ...overBilledOn(
               r,
               // A credit beside down time is said on the record; it is not

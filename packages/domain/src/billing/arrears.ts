@@ -24,6 +24,7 @@ import {
 } from './occurrences.js';
 import { blockReach, reachedPeriods } from './reached-periods.js';
 import {
+  chargedComponents,
   chargedTime,
   isAdvanceFee,
   isAdvanceTime,
@@ -176,14 +177,14 @@ export function dueAdvanceCycles(
   plan: BillingPlan,
   evidence: Pick<
     BillingQuoteEvidence,
-    'zone' | 'anchor' | 'asOf' | 'serviceEnd'
+    'zone' | 'anchor' | 'asOf' | 'serviceEnd' | 'withoutMinimum'
   >,
 ) {
   const calendar = new BillingCalendar(instant(evidence.anchor), evidence.zone);
   const end =
     evidence.serviceEnd === null ? null : instant(evidence.serviceEnd);
   const schedule = plan.schedule;
-  return plan.components.flatMap((c) =>
+  return chargedComponents(plan, evidence).flatMap((c) =>
     // Advance time owes the invoice cycles that have opened (s3a-ii-c).
     isAdvanceTime(c) && schedule.kind !== 'onServiceEnd'
       ? openedOccurrences(calendar, schedule, instant(evidence.asOf), end).map(

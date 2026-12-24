@@ -164,7 +164,8 @@ export const LOSS_STEPS: readonly Step[] = [...FIT_STEPS, lossReported];
  * agreed end however early the pump comes back. */
 const otherRule = (
   schedule: PriceRuleChoice['schedule'],
-  early: NonNullable<PriceRuleChoice['early']>,
+  /** Null: it bills the agreed dates, whatever booked role there is. */
+  early: PriceRuleChoice['early'] | null,
 ): Step => ({
   name: 'The price rule',
   draft: (authored) =>
@@ -180,8 +181,7 @@ const otherRule = (
       start: field(`${HIRE}_starts_at`),
       end: field(`${HIRE}_ends_at`),
       zone: ZONE,
-      slot: SLOT,
-      early,
+      ...(early && { slot: SLOT, early }),
       invoice: { newLabel: 'Hire invoice', prefix: 'HI' },
     }),
 });
@@ -263,6 +263,54 @@ const still = [
 );
 /** Billed every seven days while the pump is out. */
 export const WEEKLY_STEPS = ruled(still, otherRule('days7', 'actualEnd'));
+/** ... and for at least five days, however early the pump comes back. */
+const atLeastFiveDays = (step: Step): Step => ({
+  ...step,
+  draft: (authored) => {
+    const drafted = step.draft(authored) as unknown as {
+      patches: { kind: string; source?: { earlyReturn?: object } }[];
+    };
+    return {
+      ...drafted,
+      patches: drafted.patches.map((patch) =>
+        patch.kind === 'bindRatePlan'
+          ? {
+              ...patch,
+              source: {
+                ...patch.source,
+                earlyReturn: {
+                  ...patch.source?.earlyReturn,
+                  minimumTerm: { period: 'day', count: 5 },
+                },
+              },
+            }
+          : patch,
+      ),
+    };
+  },
+});
+/** Billed by the dates agreed on the hire and nothing of its booked role, for at
+ * least the price of five days. */
+const datesOnly = otherRule('end', null);
+export const DATES_STEPS = ruled(still, {
+  ...datesOnly,
+  draft: (authored) => {
+    const drafted = structuredClone(datesOnly.draft(authored));
+    let found = 0;
+    const visit = (value: unknown): void => {
+      if (!value || typeof value !== 'object') return;
+      const one = value as { kind?: string; rates?: object };
+      if (one.kind === 'time' && one.rates) {
+        found++;
+        Object.assign(one, { minimumDuration: { period: 'day', count: 5 } });
+      }
+      Object.values(value).forEach(visit);
+    };
+    visit(drafted);
+    if (found !== 1) throw new Error(`${String(found)} time prices`);
+    return drafted;
+  },
+});
 /** Charged until the agreed end; only the people in one role report a loss. */
 export const DESK = 'Loss desk';
 export const deskKey = (authored: unknown): string =>
@@ -270,7 +318,7 @@ export const deskKey = (authored: unknown): string =>
     authored as { staffRoles: { roleKey: string; label: string }[] }
   ).staffRoles.find(({ label }) => label === DESK)!.roleKey;
 export const PLAIN_STEPS = [
-  ...ruled(still, otherRule('end', 'agreedEnd')).filter(
+  ...ruled(still, atLeastFiveDays(otherRule('end', 'agreedEnd'))).filter(
     (step) => step !== lossReported,
   ),
   role({ name: DESK, permissions: ['legal_entity read', 'party read'] }),

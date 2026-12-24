@@ -517,6 +517,23 @@ function ratedWindow(
 }
 /** Several rates under the cheapest combination and no other term: only then
  * do the blocks alone account for the amount. */
+/** The components as they are charged: without their minimums where a loss report
+ * ended the time (`withoutMinimum`). The plan and its digest stay the plan's. */
+export const chargedComponents = (
+  plan: Pick<BillingPlan, 'components'>,
+  evidence: Pick<BillingQuoteEvidence, 'withoutMinimum'>,
+): BillingPlan['components'] =>
+  evidence.withoutMinimum
+    ? plan.components.map((c) => {
+        const own = { ...c };
+        if (own.kind === 'fixed') delete own.minimumTerm;
+        if (own.kind === 'time') {
+          delete own.minimumMoney;
+          delete own.minimumDuration;
+        }
+        return own;
+      })
+    : plan.components;
 const choosesRates = (c: TimeComponent) =>
   Object.keys(c.rates).length > 1 &&
   (c.combination?.rule ?? 'bestPrice') === 'bestPrice' &&
@@ -580,8 +597,9 @@ function calculate(
     hasBillingRules(plan) !== (algorithm === BILLING_RULES_CALCULATION)
   )
     throw new Error('Billing rate rules require calculation v4');
-  const advance = plan.components.filter(isAdvanceFee);
-  const advanceTime = plan.components.filter(isAdvanceTime);
+  const components = chargedComponents(plan, e);
+  const advance = components.filter(isAdvanceFee);
+  const advanceTime = components.filter(isAdvanceTime);
   const advancing = advance.length > 0 || advanceTime.length > 0;
   if (advancing && (!cycle || e.agreedEnd === undefined))
     throw new Error(
@@ -1493,7 +1511,7 @@ function calculate(
   const spare = hasBillingPriceReached(plan);
   for (const declared of advanceOnly
     ? advanceTime
-    : plan.components.filter((c) => c.kind === 'time')) {
+    : components.filter((c) => c.kind === 'time')) {
     const c = declared;
     if (e.basis === 'usageOnly')
       throw new Error('Time component requires service intervals');
@@ -1832,7 +1850,7 @@ function calculate(
   // cycle, never clipped to the review instant, together with any actual use
   // through it (an overrun past the agreed end is billed on top). An early
   // end never reduces an opened cycle (keepPaidPeriod).
-  for (const c of advanceOnly ? advance : plan.components) {
+  for (const c of advanceOnly ? advance : components) {
     if (c.kind === 'fixed') {
       const fee = c.occurrence;
       // A per-quantity fee multiplies by the service's one commercial
@@ -2091,7 +2109,7 @@ function calculate(
   // rated after them on the base's exact gross or net, rounded once. Its
   // rate is read at the base line's opening (for time, the first positive
   // pricing window, as for the enrollment minimum).
-  for (const c of plan.components) {
+  for (const c of components) {
     if (c.kind !== 'percentage') continue;
     for (const base of rated.filter(
       (r) => r.componentId === c.base.componentId,

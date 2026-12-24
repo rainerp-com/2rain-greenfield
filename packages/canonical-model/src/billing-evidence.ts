@@ -165,6 +165,9 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   // whose pinned prices already billed this service's time. A corrected first
   // charged moment moves the window, never the prices of what was billed.
   pricedAt: time.optional(),
+  // LOST-UNIT-1A, only when a loss report ended the time: no minimum term or
+  // minimum charge of the plan runs past that day.
+  withoutMinimum: z.literal(true).optional(),
   // REPEAT-BILL-1, only when a period was invoiced for another quantity than
   // the bands have now: the quantity those days were invoiced for. The amount
   // of invoiced days never moves with a quantity changed since.

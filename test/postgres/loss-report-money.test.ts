@@ -21,6 +21,7 @@ import {
   handedOver,
   ledger,
   lossCompany,
+  lossPage,
   lossPresses,
   paid,
   present,
@@ -184,5 +185,34 @@ test('a loss report and the money around it', async (t) => {
         assert.equal(await own.pieces(), '3/0');
       },
     );
+    await t.test('lost today: a minute later the yes stands', async () => {
+      const h = await handedOver(w, one, customer, one.p1, -2, 3);
+      const { figures, confirmation } = await p.read(h.id, day(0));
+      // Lost today: until the moment it is read, as a Return pressed now. A
+      // minute later the yes stands, and bills what was read.
+      assert.match(
+        await lossPage(w, h.id, day(0)),
+        new RegExp(
+          `Rent is charged until ${day(0)} \\d\\d:\\d\\d \\(.+\\), as with a Return pressed now\\.`,
+          'u',
+        ),
+      );
+      assert.match(
+        await lossPage(w, h.id, day(-1)),
+        new RegExp(`Rent is charged until the end of ${day(-1)} \\(`, 'u'),
+      );
+      await w.pool.query(
+        "UPDATE public.booking_test_clock SET instant=instant+interval '2 minutes'",
+      );
+      const done = await p.again(h.id, day(0), confirmation, randomUUID());
+      assert.ok(done.kind === 'done', JSON.stringify(done));
+      assert.deepEqual(
+        await h.amounts(),
+        figures.lines
+          .filter(({ kind }) => kind === 'charge')
+          .map(({ amount }) => amount),
+      );
+      await p.undo(h.id, done.lossId);
+    });
   });
 });

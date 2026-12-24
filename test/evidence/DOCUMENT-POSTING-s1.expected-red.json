@@ -6,8 +6,8 @@
       "name": "document-post-line-freeze",
       "claim": "A line create, update or archive on a Ready or Posted journal is refused: every line write applies the header's update guard through the declared parent-scoped relation.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (relation.ownership === 'parentScopedChild') {",
-      "replacement": "  if (false) {",
+      "original": "    relation.ownership === 'parentScopedChild' &&\n    !isLossLine(relation.relationId, recordId)\n",
+      "replacement": "    relation.ownership === 'parentScopedChild' &&\n    !relation\n",
       "test": {
         "files": ["test/postgres/ledger-document-post.test.ts"]
       },

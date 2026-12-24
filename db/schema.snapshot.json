@@ -61362,6 +61362,20 @@
     },
     {
       "schema": "platform",
+      "relation": "booking_history",
+      "domain": null,
+      "name": "booking_stock_paired",
+      "type": "t",
+      "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
+      "deferrable": true,
+      "initially_deferred": true,
+      "validated": true,
+      "no_inherit": true,
+      "is_local": true,
+      "inheritance_count": 0
+    },
+    {
+      "schema": "platform",
       "relation": "booking_owner_cursors",
       "domain": null,
       "name": "booking_owner_cursors_cursor_value_check",
@@ -155223,7 +155237,7 @@
       "language": "sql",
       "owner": "postgres",
       "result_type": "jsonb",
-      "definition": "CREATE OR REPLACE FUNCTION platform.loss_ended(entity text, record uuid)\n RETURNS jsonb\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\n SET \"TimeZone\" TO 'UTC'\nAS $function$\n  SELECT jsonb_build_object('bookingId',l.booking_id,'slotId',l.slot_id,'startedAt',to_char(lower(f.agreed_interval),'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),\n      'endedAt',to_char(l.ended_at,'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),'exchanged',(SELECT count(DISTINCT u.resource_key)>1\n        FROM north_star_internal.booking_current_evidence(f) u WHERE u.evidence_kind='use' AND NOT u.voided))\n    FROM platform.loss_reports l JOIN platform.booking_commitments f USING (tenant_id,environment_id,booking_id)\n    WHERE (l.tenant_id,l.environment_id,l.owner_entity_id,l.owner_record_id)=\n      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record) AND l.undone_at IS NULL\n    ORDER BY l.ended_at DESC LIMIT 1\n$function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.loss_ended(entity text, record uuid)\n RETURNS jsonb\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\n SET \"TimeZone\" TO 'UTC'\nAS $function$\n  SELECT jsonb_build_object('lossId',l.loss_id,'bookingId',l.booking_id,'slotId',l.slot_id,'startedAt',to_char(lower(f.agreed_interval),'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),\n      'endedAt',to_char(l.ended_at,'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),'exchanged',(SELECT count(DISTINCT u.resource_key)>1\n        FROM north_star_internal.booking_current_evidence(f) u WHERE u.evidence_kind='use' AND NOT u.voided))\n    FROM platform.loss_reports l JOIN platform.booking_commitments f USING (tenant_id,environment_id,booking_id)\n    WHERE (l.tenant_id,l.environment_id,l.owner_entity_id,l.owner_record_id)=\n      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record) AND l.undone_at IS NULL\n    ORDER BY l.ended_at DESC LIMIT 1\n$function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -181614,6 +181628,15 @@
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "booking_history",
+      "name": "booking_stock_paired",
+      "definition": "CREATE CONSTRAINT TRIGGER booking_stock_paired AFTER INSERT ON platform.booking_history DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((new.before_fact ->> 'state'::text) = ANY (ARRAY['inUse'::text, 'returned'::text])) OR (new.after_fact ->> 'state'::text) = 'inUse'::text) EXECUTE FUNCTION north_star_internal.booking_stock_paired()",
+      "enabled": "O",
+      "deferrable": true,
+      "initially_deferred": true
     },
     {
       "schema": "platform",

@@ -15,6 +15,7 @@ import {
   handedOver,
   ledger,
   lossCompany,
+  lossPage,
   lossPresses,
   people,
 } from '../helpers/loss-report-world.js';
@@ -33,7 +34,13 @@ test('a loss where hand-overs move no stock, priced until the agreed end', async
         const h = await handedOver(w, s, customer, s.p3, -2, 5);
         const outside = await lossPresses(w).refused(h.id, day(-1));
         assert.match(outside ?? '', /you are not in that role/u);
-        assert.equal((await p.preview(h.id, day(-1))).kind, 'preview');
+        // Before five days have even passed: two days are billed, no more later.
+        const { figures } = await p.read(h.id, day(-1));
+        assert.deepEqual(
+          figures.lines.map(({ amount }) => amount),
+          ['200.00', '2000.00'],
+        );
+        assert.equal(figures.minimumLeft, '300.00');
       },
     );
     await t.test('the rent stops at the loss, weeks back', async () => {
@@ -46,6 +53,12 @@ test('a loss where hand-overs move no stock, priced until the agreed end', async
           ['charge', '200.00'],
           ['price', '2000.00'],
         ],
+      );
+      // Five days at least would be 500.00: the loss came before that.
+      assert.equal(figures.minimumLeft, '300.00');
+      assert.match(
+        await lossPage(w, h.id, day(-24), 'buyer'),
+        /minimum that was not reached: it would add CAD 300\.00/u,
       );
       assert.match(figures.stock?.place ?? '', /^Depot/u);
       assert.equal(await s.pieces(), '3/0');

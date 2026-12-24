@@ -7,6 +7,10 @@ import {
   bookingVerb,
   personFacingRefusal,
 } from '../../../packages/runtime/src/refusal-sentences.js';
+import {
+  issueAccountGuidance,
+  ledgerRefusalSentence,
+} from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 
 export const LOSS_REPORT_PARAMETER = 'lossReport';
@@ -48,6 +52,9 @@ export interface LossFiguresPage {
     readonly invoices: readonly string[];
     readonly words: readonly string[];
   } | null;
+  /** Until when the rent runs, on the clock of the booking. */
+  readonly until: { readonly at: string; readonly zone: string };
+  readonly minimumLeft: string | null;
   readonly otherDrafts: number;
   readonly undoNeeds: readonly string[];
 }
@@ -195,10 +202,18 @@ export function lossRefusalWords({ message, error }: Refused): string {
       continue;
     }
     if (one.name === 'SemanticOperationPolicyDeniedError')
-      return `${nothing} You may not use “${button ?? 'one of its steps'}”, and this needs every right it does. LossAsk somebody who may do all of it.`;
+      return `${nothing} You may not use “${button ?? 'one of its steps'}”, and this needs every right it does. Ask somebody who may do all of it.`;
     if (one.name === 'LineStockDraftRefusal')
       return `${nothing} ${one.message}`;
+    const tax =
+      /^ledger\.unmappedRole: northstar\.ledger:role\.tax_payable (\S+)$/u.exec(
+        one.message,
+      )?.[1];
+    if (tax)
+      return `${nothing} No account is set up for the tax ${tax}. Ask your bookkeeper to choose the account of that tax for this company, then try again.`;
     const words =
+      ledgerRefusalSentence(at) ??
+      issueAccountGuidance(at) ??
       plainRefusalSentence(at) ??
       personFacingRefusal(at, { operation: bookingVerb('return') })?.sentence;
     if (words) return `${nothing} ${words}`;
@@ -206,7 +221,7 @@ export function lossRefusalWords({ message, error }: Refused): string {
   }
   return button === null
     ? `${nothing} Try again; if it goes on, tell whoever looks after the application.`
-    : `${nothing} “${button}” was refused. Open that record and use the button there to see why.`;
+    : `${nothing} “${button}”, one of its steps, was refused for a reason this page cannot name. Tell whoever looks after the application what you tried.`;
 }
 
 /** A stock entry as a person reads it: which goods, from where, at what cost.
@@ -237,6 +252,16 @@ const wall = (instant: string, zone: string) =>
     dateStyle: 'short',
     timeStyle: 'short',
   }).format(new Date(instant));
+/** Until which day and hour the rent is charged: a whole day where the loss is
+ * of an earlier one, else the moment it was read, as a Return pressed then. */
+export const lossUntil = ({
+  until: { at, zone },
+  lostOn,
+  day,
+}: Pick<LossFiguresPage, 'until' | 'lostOn' | 'day'>): string =>
+  lostOn < day && wall(at, zone).endsWith('23:59')
+    ? `Rent is charged until the end of ${lostOn} (${zone}).`
+    : `Rent is charged until ${wall(at, zone)} (${zone}), as with a Return pressed now.`;
 export const lossSpan = ({ from, to, zone }: LaterBookingLine) =>
   `${wall(from, zone)} to ${to ? wall(to, zone) : 'no end agreed'}`;
 /** A lost unit's own stage is not its state: the badge beside its name says

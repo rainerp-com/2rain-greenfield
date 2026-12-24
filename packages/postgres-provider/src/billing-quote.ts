@@ -119,6 +119,7 @@ const earlierEnd = <T>(agreed: T, ended: LossEnded | null): T | string =>
 
 /** How a standing loss report ended the time of a record. */
 export interface LossEnded {
+  readonly lossId: string;
   readonly bookingId: string;
   readonly slotId: string;
   readonly startedAt: string;
@@ -130,20 +131,34 @@ export const lossEnded = (
   pool: Pool,
   view: RequestRuntimeView,
   row: { readonly entityId: string; readonly recordId: string },
-): Promise<LossEnded | null> =>
-  rowRead(`loss-ended:${view.requestId}:${row.recordId}`, () =>
+): Promise<LossEnded | null> => {
+  // Asked whether or not the design still declares a report: one that stands
+  // ends the time also after its declaration was taken away. One read for all
+  // the rows of a page.
+  const scope = `loss-ended:${view.requestId}:${row.entityId}`;
+  const load = (recordIds: readonly string[]) =>
     withTrustedRequestRead(
       pool,
       trustedContextForRequestRuntimeView(view),
       async (client) =>
-        (
-          await client.query<{ ended: LossEnded | null }>(
-            'SELECT platform.loss_ended($1,$2) AS ended',
-            [row.entityId, row.recordId],
-          )
-        ).rows[0]!.ended,
+        new Map(
+          (
+            await client.query<{ id: string; ended: LossEnded | null }>(
+              'SELECT id::text, platform.loss_ended($1,id) AS ended FROM unnest($2::uuid[]) id',
+              [row.entityId, recordIds],
+            )
+          ).rows.map(({ id, ended }) => [id, ended] as const),
+        ),
+    );
+  return rowRead(`${scope}:${row.recordId}`, () =>
+    pageBatchedRead(
+      scope,
+      row.recordId,
+      load,
+      async () => (await load([row.recordId])).get(row.recordId) ?? null,
     ),
   );
+};
 
 /** A quantity the evidence carries exactly (its schema's own shape). */
 const EXACT_QUANTITY = /^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u;
@@ -285,6 +300,7 @@ export type BillingServiceReview =
       readonly use: ReviewSide['use'];
       readonly period: ReviewSide['period'];
       readonly notCharged: ReviewSide['notCharged'];
+      readonly minimumLeft: ReviewSide['minimumLeft'];
       readonly owed: OwedThrough | undefined;
       readonly soFar: ReviewSide['soFar'];
       readonly owedUnpaused: OwedThrough | undefined;
@@ -533,7 +549,8 @@ async function reviewService(
       currency = role('currency').value,
       anchor = dated('start');
     // LOST-UNIT-1A: a loss report ended the time, whatever end was agreed.
-    const end = earlierEnd(dated('end'), await lossEnded(pool, view, row));
+    const ended = await lossEnded(pool, view, row);
+    const end = earlierEnd(dated('end'), ended);
     // BILLING-MANY-1 fix round 1 (L5, ruled): with no agreed start there is
     // no service to bill, and the refusal says so.
     if (anchor === null)
@@ -694,6 +711,7 @@ async function reviewService(
         anchor,
         periodStart: prior?.periodStart ?? anchor,
         serviceEnd: end,
+        ...(ended && { withoutMinimum: true }),
         asOf: snapshot.as_of.toISOString(),
         basis: 'agreed',
         bands: [
@@ -870,6 +888,7 @@ async function reviewService(
         use: side.use,
         period: side.period,
         notCharged: side.notCharged,
+        minimumLeft: side.minimumLeft,
         owed: side.owed,
         soFar: side.soFar,
         owedUnpaused: side.owedUnpaused,
@@ -1055,6 +1074,9 @@ export interface ReviewSide {
   /** PAUSE-RENT-1: the time of that use that is not charged, for the words
    * only; absent when there is none. */
   notCharged?: PausesOfUse;
+  /** LOST-UNIT-1A: what a minimum of the rule would have added, in cents, that
+   * the loss leaves uncharged; absent when it was reached or there is none. */
+  minimumLeft?: string;
   /** What a due review owed through earlier instants. */
   owed?: OwedThrough | undefined;
   /** `askingWhatItComesTo`: asked for, then the answer. */
@@ -1180,7 +1202,63 @@ async function readArrearsCycle(
       },
     };
   }
-  return reviewArrearsCharges(plan, evidence, undefined, side);
+  const before = structuredClone(evidence);
+  const review = reviewArrearsCharges(plan, evidence, undefined, side);
+  sayMinimumLeft(plan, before, undefined, side);
+  return review;
+}
+
+type UseOfReview = NonNullable<Parameters<typeof reviewArrearsCharges>[2]>;
+/** A minimum term does not hold the time open after a loss either. */
+function withoutTerm<T extends UseOfReview>(
+  use: T,
+  { withoutMinimum }: BillingQuoteEvidence,
+): T {
+  if (!withoutMinimum || !use.earlyReturn?.minimumTerm) return use;
+  return { ...use, earlyReturn: { bill: use.earlyReturn.bill } };
+}
+/** After a loss: how much more the same time costs with the rule's minimums. */
+function sayMinimumLeft(
+  plan: BillingPlan,
+  { withoutMinimum, ...evidence }: BillingQuoteEvidence,
+  use: UseOfReview | undefined,
+  side: ReviewSide,
+): void {
+  if (
+    !withoutMinimum ||
+    evidence.serviceEnd === null ||
+    !(
+      use?.earlyReturn?.minimumTerm ||
+      plan.components.some(
+        (c) =>
+          (c.kind === 'time' && (c.minimumMoney ?? c.minimumDuration)) ||
+          (c.kind === 'fixed' && c.minimumTerm),
+      )
+    )
+  )
+    return;
+  const until = evidence.serviceEnd;
+  const costs = (
+    of: BillingQuoteEvidence,
+    ended: UseOfReview | undefined,
+  ): bigint => {
+    // The use is over, so it is known through any later day, that of a minimum
+    // which has not run out yet too.
+    const by = ended && {
+      ...ended,
+      snapshot: { ...ended.snapshot, asOf: '9999-12-31T00:00:00.000Z' },
+    };
+    const whole: { readonly until: string; cents?: string } = { until };
+    reviewArrearsCharges(plan, structuredClone(of), by, { whole });
+    return BigInt(whole.cents ?? '0');
+  };
+  const left =
+    costs(evidence, use) -
+    costs(
+      { ...evidence, withoutMinimum },
+      use && withoutTerm(use, { ...evidence, withoutMinimum }),
+    );
+  if (left > 0n) side.minimumLeft = String(left);
 }
 
 /** What is billed for a record under one plan, and at which prices. */
@@ -1440,7 +1518,11 @@ async function plannedPrice(
     use = {
       snapshot: { ...snapshot, asOf: evidence.asOf, engagements },
       subjectId: source.subjectId,
-      ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
+      ...(source.earlyReturn && {
+        earlyReturn: evidence.withoutMinimum
+          ? { bill: source.earlyReturn.bill }
+          : source.earlyReturn,
+      }),
       ...(source.earlyHandOver && { earlyHandOver: source.earlyHandOver }),
       // With charges issued, the way out of a refusal is another one.
       ...(issuedFrom !== undefined && { issuedFrom }),
@@ -1505,23 +1587,26 @@ async function readServiceUseArrearsCycle(
       }
     : read;
   const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;
+  const used = {
+    snapshot,
+    subjectId: source.subjectId,
+    ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
+    ...(source.earlyHandOver && { earlyHandOver: source.earlyHandOver }),
+    ...(side.issuedFrom !== undefined && { issuedFrom: side.issuedFrom }),
+    owner: {
+      entityId: owner.entityId,
+      recordId: owner.recordId,
+      companyId: evidence.companyId,
+    },
+  };
+  const before = structuredClone(evidence);
   const review = reviewArrearsCharges(
     plan,
     evidence,
-    {
-      snapshot,
-      subjectId: source.subjectId,
-      ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
-      ...(source.earlyHandOver && { earlyHandOver: source.earlyHandOver }),
-      ...(side.issuedFrom !== undefined && { issuedFrom: side.issuedFrom }),
-      owner: {
-        entityId: owner.entityId,
-        recordId: owner.recordId,
-        companyId: evidence.companyId,
-      },
-    },
+    withoutTerm(used, evidence),
     side,
   );
+  sayMinimumLeft(plan, before, used, side);
   // Read after the review accepted the use, so it holds one engagement.
   const engaged = snapshot.engagements.filter(
     (e) => e.subjectId === source.subjectId && e.legs.length,

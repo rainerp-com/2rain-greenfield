@@ -207,6 +207,7 @@ import {
   lossRefusalWords,
   lossReportHref,
   lossSpan,
+  lossUntil,
   readLossReportAsk,
   type LaterBookingLine,
   type LossAsk,
@@ -15538,7 +15539,7 @@ function lossFiguresBody(
   return [
     lossDateForm(ask),
     `<h2>${escapeHtml(f.unit)} was lost on ${escapeHtml(f.lostOn)}</h2>`,
-    `<section data-loss-booking><h3>The booking</h3><p>${escapeHtml(f.record)} ends on ${escapeHtml(f.lostOn)}, and its rent with it; that day is charged. ${escapeHtml(f.unit)} then shows as Lost and cannot be booked or handed out.</p></section>`,
+    `<section data-loss-booking><h3>The booking</h3><p>${escapeHtml(f.record)} ends on ${escapeHtml(f.lostOn)}, and its rent with it. <span data-loss-until>${escapeHtml(lossUntil(f))}</span> ${escapeHtml(f.unit)} then shows as Lost and cannot be booked or handed out.</p></section>`,
     `<section data-loss-invoice><h3>The invoice</h3><p>Issued to ${escapeHtml(f.customer)}, dated ${escapeHtml(f.day)}.</p><table class="customize-table"><thead><tr><th scope="col">Line</th><th scope="col">Amount</th></tr></thead><tbody>${f.lines
       .map(
         (line) =>
@@ -15553,6 +15554,9 @@ function lossFiguresBody(
     f.tooMuch
       ? `<section data-loss-too-much role="note"><h3>Rent already billed past that day</h3><p>${escapeHtml(f.tooMuch.invoices.join(', '))} ${f.tooMuch.invoices.length === 1 ? 'bills' : 'bill'} time after ${escapeHtml(f.lostOn)}. ${escapeHtml(f.tooMuch.words.join(' '))} This press does not take it off: give the customer a credit note afterwards.</p></section>`
       : '',
+    f.minimumLeft
+      ? `<p data-loss-minimum role="note">The price has a minimum that was not reached: it would add ${escapeHtml(f.currency)} ${escapeHtml(f.minimumLeft)}. Rent stops on the loss date, so that is not charged. You can bill more by hand.</p>`
+      : '',
     f.otherDrafts
       ? `<p data-loss-drafts>${f.otherDrafts === 1 ? 'Another draft invoice still carries' : `${String(f.otherDrafts)} other draft invoices still carry`} rent of this record. It stays; issue it as you would without this.</p>`
       : '',
@@ -15562,7 +15566,7 @@ function lossFiguresBody(
     held ? `<p data-loss-held role="note">${escapeHtml(held)}</p>` : '',
     '<p>All of this happens, or none of it. It can be undone until somebody pays or credits the invoice.</p>',
     f.undoNeeds.length
-      ? `<p data-loss-undo-needs role="note">You cannot undo it yourself: an undo also uses ${escapeHtml(f.undoNeeds.map((one) => `“${one}”`).join(', '))}, which you may not. Somebody who may use all of it can.</p>`
+      ? `<p data-loss-undo-needs role="note">You cannot undo it yourself: for that you would have to ${escapeHtml(f.undoNeeds.join(', and '))}, which you may not. Somebody who may do all of it can.</p>`
       : '',
     lossConfirmForm(ask, answer.confirmation, requestKey, 'Report lost'),
   ].join('');
