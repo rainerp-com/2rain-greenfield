@@ -229,6 +229,8 @@
     "authoredLanguage:$.fields[].lifecycle.$presence",
     "authoredLanguage:$.fields[].numbering.$presence",
     "authoredLanguage:$.fields[].numbering.assignOn.$presence",
+    "authoredLanguage:$.fields[].numbering.earlier",
+    "authoredLanguage:$.fields[].numbering.earlier.$presence",
     "authoredLanguage:$.fields[].numbering.kind",
     "authoredLanguage:$.fields[].numbering.scope",
     "authoredLanguage:$.fields[].numbering.scope.$presence",

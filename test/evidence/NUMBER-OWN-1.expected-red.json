@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "declare-numbering-first-party-refused",
-      "claim": "declareNumbering never writes onto a record type the owner did not build.",
-      "file": "packages/customization/src/apply/declare-numbering.ts",
-      "original": "    !isTenantId(String(entity.entityId))\n  )",
-      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "claim": "declareNumbering never writes onto a record type the owner did not build. The mutant takes every record type for one.",
+      "file": "packages/customization/src/own-numbering.ts",
+      "original": "if (!entity || !active(entity) || !own(entityId))",
+      "replacement": "if (!entity || !active(entity) || (!own(entityId) && false))",
       "test": {
         "files": ["test/unit/declare-numbering-customize.test.ts"]
       },
@@ -15,7 +15,126 @@
         {
           "file": "test/unit/declare-numbering-customize.test.ts",
           "name": "declareNumbering refuses a record type the owner did not build",
-          "expected": "\\+ 'applied'"
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "no1-older-server-refused",
+      "claim": "A release with an owner’s own numbers asks for a reader that knows them, so an older server does not count every company as one. The mutant asks for none.",
+      "file": "packages/canonical-model/src/field-numbering.ts",
+      "original": "return (fields ?? []).some((field) => ownNumberingOf(field) !== undefined);",
+      "replacement": "return (fields ?? []).some(() => false);",
+      "test": {
+        "files": ["test/unit/declare-numbering-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-numbering-customize.test.ts",
+          "name": "taking it off gives the field back to people and keeps the name; an app without it keeps its bytes",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "no1-start-below-highest",
+      "claim": "The first number the approver reads is the next one: a start at or below a number that is there is refused. The mutant accepts any start.",
+      "file": "packages/customization/src/own-numbering.ts",
+      "original": "  if (top < BigInt(numbering.start)) return null;",
+      "replacement": "  if (top >= 0n) return null;",
+      "test": {
+        "files": ["test/unit/declare-numbering-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-numbering-customize.test.ts",
+          "name": "a first number that is taken is refused, with the next free one",
+          "expected": "must be of type string"
+        }
+      ]
+    },
+    {
+      "name": "no1-companies-apart",
+      "claim": "Two companies never share a series. The mutant counts every company’s records.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": " AND ${quoted(entity.legalEntity!.column)} = $2::uuid`\n",
+      "replacement": " AND $2::uuid IS NOT NULL`\n",
+      "test": {
+        "files": ["test/postgres/own-numbering-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-guards.test.ts",
+          "name": "two companies count apart",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "no1-two-at-once",
+      "claim": "Many people at once never get one number twice, also where no unique key helps. The mutant does not wait for the series’ lock.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "`SELECT pg_advisory_xact_lock(hashtextextended(\n         north_star_internal.trusted_tenant_id()::text || ':' ||\n         north_star_internal.trusted_environment_id()::text || ':' || $1, 0))`",
+      "replacement": "`SELECT pg_try_advisory_xact_lock(hashtextextended(\n         north_star_internal.trusted_tenant_id()::text || ':' ||\n         north_star_internal.trusted_environment_id()::text || ':' || $1, 0))`",
+      "test": {
+        "files": ["test/postgres/own-numbering-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-guards.test.ts",
+          "name": "twelve people at once get twelve numbers, with no unique key to help",
+          "expected": "two people got one number"
+        }
+      ]
+    },
+    {
+      "name": "no1-archived-number-again",
+      "claim": "The number of an archived record is not given again. The mutant looks at live records only.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          AND environment_id = north_star_internal.trusted_environment_id()${\n            company === null\n",
+      "replacement": "          AND archived_at IS NULL AND environment_id = north_star_internal.trusted_environment_id()${\n            company === null\n",
+      "test": {
+        "files": ["test/postgres/own-numbering-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-guards.test.ts",
+          "name": "the number of an archived record is not given again",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "no1-oldest-first",
+      "claim": "“Give numbers” goes from the oldest record on, as the page and the approver’s text say. The mutant goes by the records’ IDs.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "ORDER BY made COLLATE \"C\", id COLLATE \"C\"",
+      "replacement": "ORDER BY id COLLATE \"C\", made COLLATE \"C\"",
+      "test": {
+        "files": ["test/postgres/own-numbering-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-guards.test.ts",
+          "name": "old records get theirs oldest first, over two presses, and the last press says there are none left",
+          "expected": "not the oldest first"
+        }
+      ]
+    },
+    {
+      "name": "no1-left-out-in-silence",
+      "claim": "A record that may not be changed is left out and said so. The mutant leaves it out without a word.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "leftOut[reason] = (leftOut[reason] ?? 0) + 1;",
+      "replacement": "leftOut[reason] = 0;",
+      "test": {
+        "files": ["test/postgres/own-numbering-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-ways.test.ts",
+          "name": "a record its stage locks is left out and said so; the others get theirs",
+          "expected": "The input did not match the regular expression"
         }
       ]
     }
