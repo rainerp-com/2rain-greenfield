@@ -35,6 +35,11 @@
           "file": "test/postgres/proof2-make-build.test.ts",
           "name": "2 two carts without labour, 326.50 each, out on hire, and everything back; 41 numbers",
           "expected": "one cart does not carry half of the cost"
+        },
+        {
+          "file": "test/postgres/proof2-make-build.test.ts",
+          "name": "2 1,000.00 over three units: no cent is lost",
+          "expected": "one of three units carries all of the cost"
         }
       ]
     },

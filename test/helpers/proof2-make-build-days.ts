@@ -193,6 +193,7 @@ export async function thirds(w: Workshop) {
   for (let k = 0; k < 3; k += 1) {
     await w.finish(job.id, wheel, [['1']]);
     const now = Number((await w.shelf(wheel)).split(' / ')[1]);
+    assert.ok(now - before < 334, 'one of three units carries all of the cost');
     values.push((now - before).toFixed(2));
     before = now;
   }
