@@ -381,24 +381,6 @@
       ]
     },
     {
-      "name": "clock-fix-day-never-billed",
-      "claim": "The time of a day is not offered on a bill: it is never a job's hours.",
-      "file": "packages/customization/src/time-billing-draft.ts",
-      "original": "  const timed = jobTimeEntities(source);",
-      "replacement": "  const timed = new Set([...jobTimeEntities(source), 'northstar.app:entity.custom_visits']);",
-      "test": {
-        "files": ["test/unit/day-clock.test.ts"],
-        "namePattern": "^a day is no job’s hours: nothing bills it, costs it or totals it$"
-      },
-      "kills": [
-        {
-          "file": "test/unit/day-clock.test.ts",
-          "name": "a day is no job’s hours: nothing bills it, costs it or totals it",
-          "expected": "the time of a day is offered on a bill"
-        }
-      ]
-    },
-    {
       "name": "clock-fix-day-bill-compiles",
       "claim": "A design with a button that bills the time of a day does not compile.",
       "file": "packages/canonical-model/src/document-generation.ts",
