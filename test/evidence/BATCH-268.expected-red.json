@@ -446,6 +446,16 @@
           "file": "test/unit/web-surface-generic-styling-ratchet.test.ts",
           "name": "VISUAL V12: styling and generic renderers name no record type, module, screen or field beyond the shrinking baseline",
           "expected": "a new hit must be styled by kind/role instead"
+        },
+        {
+          "file": "test/unit/web-surface-generic-styling-ratchet.test.ts",
+          "name": "V12 red: a removed hit must leave the baseline in the same commit",
+          "expected": "GENERIC_STYLING_NEW_HIT"
+        },
+        {
+          "file": "test/unit/web-surface-generic-styling-ratchet.test.ts",
+          "name": "V12 red: generic kind and role hooks are not mistaken for definition names",
+          "expected": "GENERIC_STYLING_NEW_HIT"
         }
       ]
     }
