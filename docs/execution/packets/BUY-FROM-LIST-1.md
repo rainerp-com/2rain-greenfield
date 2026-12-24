@@ -43,7 +43,10 @@ Customer B's release bytes, prompt and approver's text are the same. New, additi
 All 11 run red and restored here: `bfl-drafts-ordered-again`, `bfl-on-order-ordered-again`, `bfl-amount-cut-off`, `bfl-second-kind-of-order`, `bfl-second-press-not-told`, `bfl-no-key-taken`, `bfl-part-of-a-press`, `bfl-shown-without-right`, `bfl-other-currency`, `bfl-other-company`, `bfl-old-quantity-kept`. `bfl-shown-without-right` first survived, for the list itself refuses such a person; it now has a case of its own.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
-@@GATES@@
+- Typecheck, ESLint, Prettier, boundaries, `regen-shared --check`, language-coverage preflight, expected-red validate (6,821 entries): green. `check:app-release`: the shipped release did not move.
+- PostgreSQL on the final product code: `buying-orders` 7/0, `buying-orders-safety` 9/0, `buying-orders-clicks` 1/0 (Chromium, from the list to the draft). Neighbours, before the last rename: `item-flow` 7/0, `replenishment` 1/0.
+- Unit, architecture, compiler and agent files, all 510: 6,508 passed, 16 failed. Ten were mine or the busy machine's and are green now: markup outside the runtime file (2), a first-party name, a word used with two shapes by the assistant (`order`, now `ordering`), four closed lists that now name this packet with its reason (readers of change documents, buttons, the scaffold's anchors, the pair table), the compile budget (2, 7/0 on an idle machine). **Six fail the same on an untouched `origin/main`,** for lack of Docker or because this machine runs as root: `dependency-boundaries` 17 to 19, `test-lock-observability` 8 and 20, `repository-hygiene` 9.
+- `surface-runtime-contract` 92/0, `surface-data-binding` 172/0. The pair table (`part-pairs.json`): the new part goes with every other in both orders, no refusal; `part-pairs` 105/0, `part-pairs-1..6` 726/0.
 
 ## Not verified
 Hosted CI; the real sign-in (the kind is closed there); a real model call (case BL01 is scored by a scripted model); a phone; `check:reachability` (needs a full run); a list of hundreds of items (the page looks at 200 rows of each list and says so, and a press takes 50).
@@ -62,7 +65,7 @@ Hosted CI; the real sign-in (the kind is closed there); a real model call (case 
 - Suppliers are offered from the first page of names; another one is set as the item's preferred supplier.
 
 ## For the join
-`pack-postgres-shards` made shards 355 and 356 (`ci.yml`, `run-matrix.sh`, `package.json` are generated). Rung 220 stands in `line-host.test.ts`. `staff-review-kinds.ts` and `staff-kind-fields.json` have one line each.
+`pack-postgres-shards` made shards 355 and 356 (`ci.yml`, `run-matrix.sh`, `package.json` are generated). Rung 220 stands in `line-host.test.ts`. `staff-review-kinds.ts` and `staff-kind-fields.json` have one line each. `part-pairs.json` and `scripts/new-change-kind.mjs` move with any other new kind: generate and re-anchor after the merge.
 
 ## Test it yourself
 1. Local demo, Customize: "New record with lines" for orders: Supplier (Party), Unit, Unit rate, Amount, Item, "Plan incoming stock". Then "Orders from the buying list": supplier, price, amount. Approve.
