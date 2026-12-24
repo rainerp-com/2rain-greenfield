@@ -9,12 +9,15 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { PARTS_SETTLED_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import { unpostedEntrances } from '../../packages/canonical-model/src/posting-entrances.js';
 import {
   declaresKeptRecords,
   keptRecordLines,
   keptRecordsProblem,
+  KEPT_SENTENCES,
+  keptWhileWords,
   KEPT_RECORDS_OPERATION_READER,
 } from '../../packages/canonical-model/src/kept-records.js';
 import * as customization from '../../packages/customization/src/index.js';
@@ -111,6 +114,27 @@ test('the approver reads what stays, which actions still take it out, and what i
   );
   assert.deepEqual(keptRecordLines(ruled, ruled), []);
   assert.equal(keptRecordLines(ruled, plain).length, 2);
+});
+
+test('an action between two kept stages that asks for values is named', () => {
+  const design = authored();
+  const machine = (design.stateMachines as Json[]).find(
+    (m) => (m.entity as Json).targetId === KEPT.while.entity,
+  )!;
+  const include = (machine.transitions as Json[])[0]!;
+  Object.assign(include, {
+    argumentFields: [{ targetId: `northstar.app:field.${SECTIONS}_amount` }],
+  });
+  const words = keptWhileWords(design, KEPT.while.entity, {
+    linkedEntityId: 'northstar.app:entity.custom_jobs',
+    linkedStateIds: KEPT.while.linkedStates as unknown as string[],
+    stateIds: (machine.states as Json[]).map((s) => String(s.stateId)),
+    transitionIds: [],
+  });
+  assert.match(
+    KEPT_SENTENCES.whileLinked(words),
+    /“Include” still writes the values it asks for\./u,
+  );
 });
 
 test('what cannot be kept is refused in words', () => {
@@ -307,5 +331,18 @@ test('an app that has such an action already is left as it is, and can still be 
   assert.equal(
     customization.applyCustomizationPatches(two, [more]).status,
     'applied',
+  );
+});
+
+test('a runtime that cannot read the two new waits refuses the release', () => {
+  const floors = (parts: readonly string[]) => {
+    const tried = tryParts(parts.map(partOf));
+    assert.equal(tried.stage, 'worked', tried.said);
+    return operationCatalogReader(normal(tried.authored!));
+  };
+  const stock = ['stage.plain', 'stock.lines'];
+  assert.ok(floors(stock) < PARTS_SETTLED_OPERATION_READER);
+  assert.ok(
+    floors([...stock, 'rule.partsBack']) >= PARTS_SETTLED_OPERATION_READER,
   );
 });

@@ -459,6 +459,20 @@ export function keptWhileWords(
       ({ id, to }) =>
         rule.transitionIds.includes(id) && rule.stateIds.includes(to),
     ),
+    /** Its actions from one kept stage to another that ask for values. */
+    asks: [
+      ...new Set(
+        rows(machine(entityId), 'transitions')
+          .filter(
+            (t) =>
+              rule.stateIds.includes(target(t.fromState)) &&
+              rule.stateIds.includes(target(t.toState)) &&
+              (rows(t, 'argumentFields').length ||
+                rows(t.approval, 'argumentFields').length),
+          )
+          .map((t) => String(t.label)),
+      ),
+    ],
     /** The linked type's actions out of its named stages. */
     back: [
       ...new Set(
@@ -497,6 +511,11 @@ export const KEPT_SENTENCES = Object.freeze({
       ...(w.allowed.length
         ? [
             `${quoted(w.allowed, 'and')} still ${w.allowed.length > 1 ? 'work' : 'works'}, and ${w.allowed.length > 1 ? 'change' : 'changes'} what is ${list(w.states, 'or')}.`,
+          ]
+        : []),
+      ...(w.asks.length
+        ? [
+            `${quoted(w.asks, 'and')} still ${w.asks.length > 1 ? 'write the values they ask for' : 'writes the values it asks for'}.`,
           ]
         : []),
       w.open
