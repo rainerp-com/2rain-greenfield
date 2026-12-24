@@ -471,3 +471,41 @@ test('what people typed before a field was worked out stays listed', () => {
   );
   assert.equal(typed.workedOut, false);
 });
+
+test('the postings of one press on a record are one row; an owner’s document says its stage', () => {
+  const corrected = (day: string) =>
+    document(
+      day,
+      BEN!,
+      [],
+      posting('reviewed', 'posted', {
+        posting: { label: 'Hand-over or return corrected', press: 'one' },
+      }),
+    );
+  const told = tell(
+    [corrected('2026-03-05'), corrected('2026-03-05')],
+    subject({}),
+  );
+  assert.deepEqual(
+    told.changes.map(({ what }) => what),
+    [{ kind: 'action', label: 'Hand-over or return corrected' }],
+  );
+
+  const state = `${NS}:derived_state_field.machine.custom_order`;
+  const taken = tell(
+    [
+      document(
+        '2026-03-05',
+        BEN!,
+        [],
+        posting('s.open', 's.done', {
+          posting: { label: 'Take from stock', stage: state },
+        }),
+      ),
+    ],
+    subject({ [state]: 's.done' }),
+  );
+  assert.deepEqual(values(taken), [
+    ['2026-03-05', 'Ben Example', 'State', 'Open', 'Done'],
+  ]);
+});
