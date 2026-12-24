@@ -223,7 +223,7 @@ test('REPEAT-BILL-1: an owner prepares what is due, checks it and issues it, by 
                 'Order 1',
                 `${on(16)} to ${on(-12)}`,
                 'CAD 1,000.00',
-                `The price of its whole period was reached on ${on(0)}.`,
+                `The price of its whole period was reached on ${reading('UTC')(prepared)}.`,
                 prepared,
               ],
             ],
