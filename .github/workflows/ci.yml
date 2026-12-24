@@ -671,6 +671,7 @@ jobs:
         # 51633735107 (RUN-FASTER-1, scripts/ci-times.mjs).
         shard:
           [
+            454,
             1,
             3,
             5,
@@ -956,6 +957,7 @@ jobs:
         # 51633735107 (RUN-FASTER-1, scripts/ci-times.mjs).
         shard:
           [
+            455,
             2,
             4,
             6,
