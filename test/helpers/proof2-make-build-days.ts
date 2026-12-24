@@ -146,6 +146,7 @@ export async function cartsWithoutLabour(w: Workshop) {
   assert.match(
     await refused(w.takeOut(first, ['1'])),
     /were moved to another place after these were finished/u,
+    'the finish of a cart that is out on hire was undone',
   );
   assert.equal(await w.shelf(cart), '2 / 653.00');
   await visit.giveBack(gone.revision);

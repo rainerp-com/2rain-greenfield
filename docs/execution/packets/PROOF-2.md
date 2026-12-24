@@ -38,10 +38,14 @@ Branch `packet/PROOF-2` from `origin/main` 28e63b0b0. Tests and lists only: no p
 The clocks of bookings and of time. In MAKE and REPAIR: the changes compiled as the installed application, two staff rows so that a person can clock, the stock set-up right of the demo's manager, and in REPAIR S15 the tax codes and the tax account, which have no page. The demo records stock for its first company only, so REPAIR S41 compares books, invoice, jobs and holds, not stock.
 
 ## Controls (`test/evidence/PROOF-2.expected-red.json`)
-@@CONTROLS@@
+Each run red for its declared reason and restored here, none on GitHub:
+- `proof2-deposit-of-another-customer` (money): the security of one customer never pays another's invoice.
+- `proof2-finish-undone-while-out` (stock): a finished unit that is out on hire is not taken out of stock by undoing its finish.
+- `proof2-role-reaches-any-company-record` (rights): a person reaches only what a role of theirs gives them, also by address.
+The other claims rest on lines that older packets' controls break; each TODAY WRONG test is itself red once its cure is in.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 en_US.UTF-8, the machine's Chromium)
-- **New PostgreSQL files, 0 failed** (scenarios or parts, seconds here with two or three others beside): `proof2-hire-money` 7 (788), `-stock` 11 (854), `-rhythm` 4 (917), `-sold` 1 clicked (568); `proof2-make-contract` 18 (343), `-build` 16 (760), `-plan` 10 (364), `-paper` 2 (176), `-staff` 1 signed in (227); `proof2-repair-hours` 19 (744), `-stock` 10 (300), `-records` 11 (209), `-clicks` 3 clicked (325). After its green run `-clicks` changed one type import, and one test in `-records` and one in `-hours` changed their name only.
+- **New PostgreSQL files, 0 failed** (scenarios or parts, seconds here with two or three others beside): `proof2-hire-money` 7 (788), `-stock` 11 (854), `-rhythm` 4 (917), `-sold` 1 clicked (568); `proof2-make-contract` 18 (343), `-build` 16 (760), `-plan` 10 (364), `-paper` 2 (176), `-staff` 1 signed in (227); `proof2-repair-hours` 19 (744), `-stock` 10 (300), `-records` 11 (209), `-clicks` 3 clicked (325). One test in `-hours` changed its name after its green run.
 - **PROOF-1's files run again, 0 failed:** `proof-hire-price` 8, `-plans` 9, `-rules` 4, `-staff` 1, `-stock` 20, `proof-make-price` 11, `proof-repair-bill` 10, `proof-repair-money` 9. `proof-hire-rules` first ran out of its 15 minutes with three others beside it; with less it took 856 s, so its limit is close on a slow machine.
 - `contract-sign-browser` 1 (S42). Unit: `proof-refusals` 3, `proof2-refusals` 3.
 - Typecheck, eslint and prettier on the touched files, `regen-shared --check`, expected-red `validate`: green. Shards 356 to 368, one for each new file; this changes the generated lists of `.github/workflows/ci.yml`.

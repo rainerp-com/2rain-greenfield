@@ -21,11 +21,11 @@
       ]
     },
     {
-      "name": "proof2-cart-carries-the-whole-job",
+      "name": "proof2-finish-undone-while-out",
       "file": "db/migrations/0288_stock_finish.sql",
-      "claim": "Stock: each finished unit goes into stock at its share of what the job cost, never at all of it (MAKE 2).",
-      "original": "round(h.net*quantity/divisor) AS share",
-      "replacement": "round(h.net) AS share",
+      "claim": "Stock: a finished unit that is out on hire is not taken out of stock again by undoing its finish; the undo would take somebody else's from the shelf (MAKE 2).",
+      "original": "THEN RAISE EXCEPTION 'stockFinish.movedSince'; END IF;",
+      "replacement": "THEN NULL; END IF;",
       "test": {
         "files": ["test/postgres/proof2-make-build.test.ts"],
         "namePattern": "^a workshop that builds for stock and for its fleet$"
@@ -34,12 +34,7 @@
         {
           "file": "test/postgres/proof2-make-build.test.ts",
           "name": "2 two carts without labour, 326.50 each, out on hire, and everything back; 41 numbers",
-          "expected": "one cart does not carry half of the cost"
-        },
-        {
-          "file": "test/postgres/proof2-make-build.test.ts",
-          "name": "2 1,000.00 over three units: no cent is lost",
-          "expected": "one of three units carries all of the cost"
+          "expected": "the finish of a cart that is out on hire was undone"
         }
       ]
     },
