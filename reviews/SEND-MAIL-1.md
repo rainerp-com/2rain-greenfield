@@ -1,44 +1,49 @@
 Verdict: REVISE
-27e838db4474f8bfebc3b8b4a8e8469d57f7606c
+980500e0c3c7c0749651b4421438a50f5e5d38d1
 
-DESIGN READ, not the code review. In the words of the question: **GO WITH CHANGES** (line 1 uses the only other word the publishing script accepts). Keep building.
-Read only, against packet/BATCH-263 088454c48; nothing was run. `M/` = db/migrations/.
-The shape is right: the yes and the outbox in one commit, one handing event before the call, never a second try, an unknown end said as unknown, no new right, no network. Changes 1 to 4 are about something leaving that nobody approved, or approved in another form.
+Code review, round 1. By reading only, `088454c48..980500e0c`; nothing was run. `M` = db/migrations/0272_document_emails.sql.
+The core holds: I found no way for an email to leave without a person's yes, twice, to another address, or through a real service. Three defects have to be repaired; none of them sends something nobody approved. All three repairs are small.
 
-## Changes, in order of weight
-**1. An AI employee can be allowed to send with no person's yes.** The owner's AI settings have a class "sends outside" that may be set to `run` (M/0156, `ai_settings_classes`; `operations-agent/src/risk.ts`, `settingsRunPlan`). "Mark as sent" already follows it. *Send by email* would fall in the same class by its name, and then goes out unasked.
-Answer: this operation always asks a person, whatever the setting, and SQL refuses an AI employee, an automation and a standing run as the one who said yes. A control with the setting on `run`.
+## Must be repaired
 
-**2. The document's revision does not hold its lines.** Adding or changing a line does not move the header's revision (a line writer takes the header FOR SHARE only; this is why Issue also checks `lineSetDigest`). For a quote: the PDF is made, a colleague changes a line from 400.00 to 450.00, the revision is the same, "the one already made of this same revision" is offered and goes out with 400.00. The PDF also prints the customer, the company and the layout, which have revisions of their own.
-Answer: make the PDF anew for each review (never take an older one), or take one only when its whole `inputDigest` (M/0060) is worked out again and equal. The yes binds the line set too. At the claim a type without an Issue is checked on header AND lines.
+**1. A reminder that never went counts as sent, and cannot be sent again.**
+`document_reminded` (M) counts every reminder that has no `stopped` event. Two ends that surely sent nothing have none:
+- `lapsed`: where people sign in, the yes waits one hour for the passkey. Not signed in time: no queue row, no event, but `reminder_days` counts.
+- `notSent` (`refusedByService`, `noMailService`): "it surely did not go", and it counts.
 
-**3. The assistant must not supply an address.** The design says a document's text never becomes a recipient, but a typed address is allowed, and an assistant that reads an uploaded file can type. Answer: from the assistant the address is only ever the customer's own field, filled in by the host; a typed one only from the person's form, shown on the review as "typed by you, not the customer's address". Neither subject nor words written by the assistant go without that review.
+Example: reminder days 7 and 14, invoice of 500.00, 8 days late. Ann says yes at 10:00 and signs nothing. At 11:01 the page says "Not signed in time, nothing was sent". The invoice is off the list of reminders; a second try is refused with "This reminder is no longer due: the document was paid, reminded or changed", which is untrue. It returns only at day 14; with one chosen day, or after the last one, never. The comment in M says "After that the person starts again": she cannot.
+Repair: count only what may have gone or still can: in the queue, handing, sent, unknown, or still signable. Tests: lapsed then again; refused by the service then again; unknown still counts. One control.
 
-**4. Marked as sent, or paid, between the yes and handing over.** The list of stops (design 6) lacks two:
-- somebody marks the document as sent by post while the email waits: the customer gets it twice. Stop by name when a send was recorded after the yes. When one stood already at the review, the review says so.
-- a reminder whose invoice was paid, credited or part paid since: the words name an old amount. For a reminder the open amount is bound in the yes and compared at the claim.
+**2. A second, bare "Send by email" button stands on every such record, also on a draft and a voided one.**
+`readCompiledSurfaceDataBinding` (apps/web/src/surface-contract.ts:885) leaves out `DOCUMENT_SEND_CAPABILITY` because its panel owns the inputs. The new `DOCUMENT_EMAIL_CAPABILITY` is not left out. The derived operation is active, is a `command`, reads back the document, has a precondition that is always true and no stage guard, so `renderCommandBar` draws it next to Void. It posts no address, words or file, so it can only be refused; nothing goes out. The statement's operation reads back the customer, so the same button stands on the customer's page.
+The tests miss it: they look for `data-document-email` on the record page, and for `.send_email` only on the list.
+Repair: the same one-line exclusion, and a test that no record page (draft, issued, voided, customer) holds `data-operation-id="….send_email"`.
 
-**5. The MARK-SENT-1 row can fail AFTER a real mail has gone.** `open_item_sends.sent_to` holds 200 characters, an email address may have 254; the row also needs the invocation of a confirmed press, and its writer refuses a void or a moved revision.
-Answer: limit the address to 200 at the review; write the row by a small function of its own, with the invocation of the yes, that also writes when the document was voided after the handing over; the outcome is stored first and the row in the same transaction. A quote or a statement is not an open item and has no such row: say that its history is the outbox alone.
+**3. An ordinary email that names what is still to pay goes out after the payment.**
+`{owed}` is allowed in the ordinary subject and words, but the amount is compared at the handing over only when `reminder_days` is set. For a type with an Issue the revision is not compared either, and a test asserts that a payment does not stop the email.
+Example: the words start "{owed} is still to pay" and are filled with 500.00. Yes at 10:00, the customer pays 500.00 at 10:20, the passkey at 10:40: the customer is asked for 500.00 he has paid. This is the case that design change 4 closed for reminders.
+Repair, the smallest: refuse `{owed}` outside the reminder's words, in the one binder, in words. Or bind the amount in every yes whose starting words name it. An invoice without that amount may still go after a payment; that is right.
 
-**6. "Not sent" is an end, not a waiting place.** What the fake answered must never be handed to a real sender later. State that the outcome is final and that each message keeps WHICH sender it was approved for; the review and the yes say "nothing will leave: no mail service is set up" BEFORE the press, not only in the history. With another sender at the claim than at the yes: stop by name. This belongs in slice 1, because the rows made now will still be there.
+## Smaller, same push if easy
+- The packet record still has `@@GATES@@` and `@@CONTROLS@@`, so no control is shown to have been red yet.
+- The head of M says address, subject and words stand "nowhere else for good". The record rightly says the passkey decision's terms keep them too, and `open_item_sends` the address. Correct the comment.
+- `document_email_reminders` checks no right, and its `total` is printed as it is: somebody who may not read some of the invoices still sees how many are due. Say "more" instead of the number, or count what was read.
+- One message that raises an error in `document_email_next` is the first one again at each pass and holds up the whole outbox of that environment. I found no way to cause it; a later due time after an error would close it.
+- Design change 11 asked for a test that no product code can choose another sender. True by reading (four fixed uses of `NO_MAIL_SERVICE`), but I found no such test.
 
-**7. An answer that comes late.** The sender answers after the lease ended and the message already says "unknown, check". The outcome must still be written over the unknown (accepted or refused), once, by the holder of that handing event. A new email while an earlier one is unknown is allowed only with "an earlier one may have gone" on the review, and the count binds it.
+## Looked at and right
+- **The yes.** The grant is spent in the same transaction, channel UI, the person who acts is the person who confirms, no AI employee; a trigger refuses robots in the table too. The assistant's list of actions does not hold it.
+- **This paper, address, text.** Digest of address, subject and words worked out again in SQL; file digest, template, release, header and every line compared. A quote is compared again line by line at the handing over.
+- **Once.** Event 1 exists once per message and is committed before the sender is called; no answer becomes unknown and is never returned again; only the ticket holder may answer late. Two people: the document's lock, the waiting check and the count of earlier emails.
+- **Stopped by name:** voided, archived, moved on, another customer or address, marked as sent, right lost, rolled back, other sender; a reminder's amount; a corrected statement.
+- **By hand:** reminder of 50.00 approved, 10.00 paid, 40.00 <> 50.00: `amountChanged`, due again with 40.00. Two people with `earlier` = 0: the second is refused, waiting first, and by the count (1 <> 0) afterwards.
+- **Injection.** One strict ASCII address, no line break or hidden character in address or subject, the same rule in SQL; names are filled once; parts reach the sender apart; pages escape them.
+- **Another company.** Company from the stored document, right asked in that company, customer of the same company or shared. A typed address is shown as typed by the person.
+- **No real sender.** No network, key, setting or environment variable. A message keeps the sender it was approved for.
+- **Who reads it.** Tables without grants; address and words only for somebody who may see the customer; logs hold IDs and codes.
+- **Customer links** are not offered in the words. **Passkey:** same person, exactly these terms, one hour, once; the worker checks the signature itself. Its control changes the rule, and its kill is the right one.
+- **Rights.** The permission and role limits of the type's own Issue or final action; statements use their own. No new right, account, tax or shared setting; an app without the part has no key in its catalog.
+- "Mark as sent" keeps its behaviour after the shared part was taken out of it. The seven mutated texts in M that I counted stand there exactly once.
 
-**8. Personal data is stored in more places than the outbox.** The yes stores its whole input, so address, subject and words also stand in the grants, the receipt and, through the assistant, the conversation. Name each place, who can read it, and put it under the same rule as "to whom" (somebody who sees the customer's name); or let the yes hold a digest and the outbox the words. For logs: a database error can echo values, so the worker logs through `workerLogDetail` only and never prints the message object. A test sends an address and a word that must appear in no log line. Say how long messages are kept.
-
-**9. Whose customer.** "The customer is of its company" refuses every customer record that all companies share. Say: the document's own customer, of the same company or shared, archived ones refused, and readable by this person. Test two companies with the same customer name.
-
-**10. Differences from ADR-0088 that are not named.** The design names the typed address, the changed words and the passkey. Also different: ruling R4 (one message for each approval, no batch; slice 3 ticks several), consent and a stop for customers who do not want mail (R6), and "no second table of messages" beside CONNECT-1's. The brief is newer and allows the ticking, but the ADR needs one dated amendment that says which parts wait until a real sender exists. Correct "no code of it exists on any branch": threads and participants stand in M/0063, the inbox in M/0066.
-
-**11. How "sent" is proven without a real sender.** The one shipped sender never accepts, so the path that writes the MARK-SENT-1 row, "unknown" and the late answer would never run. Use a test sender under `test/` only (accepts, refuses, dies before, dies after, answers late), and a test that no product code can choose it. `connector-egress-sites.test.ts` must stay unchanged: that is the proof of "no network".
-
-## Smaller
-- Customer's address field is plain text: "a@x.com; b@x.com" or "Ann <a@x.com>" is refused in words, never cut to the first.
-- The PDF is made by a press, never by opening the page; a person without the right to make it is told so.
-- Two people at once: the second reads that a first email exists, to whom only if he may see it.
-- Reminder days are part of this app's own change, not a shared setting: right. A list with nothing prepared for a reason (no address) names those documents.
-- Number: the migration stream must be contiguous (`migrations.ts:248`); take the next free one in the lane, not 0285.
-
-## For the owner, rightly asked and not decided
-Before any real sender: which provider, and whether the yes needs the passkey (ADR-0088 says yes). Add to that same question: may several reminders go out on one yes.
+## For the join
+Migration 0272 and reader 203 are provisional; `line-host.test.ts`, `CLASSIFIED` (1827), the table count (334), the CI evidence split for shards 302 and 303 and the button counts in `learn-tour.test.ts` collide with other pieces. The owner's two questions (which mail service; several reminders on one yes) stay open and block nothing here.
