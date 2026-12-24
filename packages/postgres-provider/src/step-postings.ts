@@ -22,9 +22,12 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { stepRequestKey } from '../../runtime/src/step-actions.js';
 import { fulfillmentTable, quoteFulfillmentIdentifier } from './fulfillment.js';
-import { readLinkedState } from './linked-step-runner.js';
+import {
+  linkedStepKeys,
+  readLinkedRecord,
+  readLinkedState,
+} from './linked-step-runner.js';
 import { stepStockOperation } from './linked-step-stock.js';
-import { auditFieldId } from './module-runtime-interpreter.js';
 import {
   lineStockMachines,
   LineStockStorage,
@@ -59,17 +62,8 @@ export async function readStepPostings(
     action: string;
     key: string;
     principal: string;
-    changes: readonly {
-      readonly fieldId?: string;
-      readonly newState?: {
-        readonly value?: {
-          readonly outcome?: string;
-          readonly targetRecordId?: string;
-        };
-      };
-    }[];
   }>(
-    `SELECT d.action_id AS action, r.idempotency_key::text AS key, r.principal_id::text AS principal, d.changes
+    `SELECT d.action_id AS action, r.idempotency_key::text AS key, r.principal_id::text AS principal
        FROM platform.trust_business_change_documents d
        JOIN platform.semantic_operation_receipts r
          ON (r.tenant_id,r.environment_id,r.principal_id,r.release_id,r.release_content_hash,r.action_id,r.change_document_id)
@@ -108,20 +102,21 @@ export async function readStepPostings(
     // DELIVER-UNIT-1: a unit this very press handed over or took back with its
     // stock, while that is still how its booking stands.
     for (const step of steps.filter((one) => stepStockOperation(view, one))) {
-      const told = press.changes.find(
-        ({ fieldId }) => fieldId === auditFieldId(step.stepId),
-      )?.newState?.value;
-      const kind = told?.outcome;
-      if (
-        (kind === 'handedOver' || kind === 'returned') &&
-        told?.targetRecordId &&
-        (await bookingStands(client, view, step, told.targetRecordId, kind))
-      )
-        done.push({
-          kind,
-          entityId: step.targetEntityId,
-          recordId: told.targetRecordId,
-        });
+      const linked = (
+        await withModuleRole(() =>
+          readLinkedRecord(
+            client,
+            storage,
+            record.entityId,
+            step,
+            record.recordId,
+          ),
+        )
+      )?.target;
+      const kind =
+        linked && (await unitMoved(client, view, step, record, press, linked));
+      if (kind)
+        done.push({ kind, entityId: step.targetEntityId, recordId: linked });
     }
     for (const step of steps.filter(postsItsRecord)) {
       const maker = steps.find(({ stepId }) => stepId === step.madeBy);
@@ -147,28 +142,54 @@ export async function readStepPostings(
   return postings;
 }
 
-/** The booking is still as the press left it. Read by the engine under the
- * reader's own right to that record; who has none is told nothing. */
-async function bookingStands(
+/**
+ * What this press did to the unit of the linked record's booking, by the step's
+ * own line there, or null when it did nothing or the booking stands otherwise
+ * by now. Both are read by the booking engine under the reader's own right to
+ * that record; who has none is told nothing.
+ */
+async function unitMoved(
   client: PoolClient,
   view: RequestRuntimeView,
   step: CompiledLinkedStep,
-  recordId: string,
-  kind: 'handedOver' | 'returned',
-): Promise<boolean> {
+  record: { readonly recordId: string },
+  press: { readonly action: string; readonly key: string },
+  linkedId: string,
+): Promise<'handedOver' | 'returned' | null> {
+  const { requestKey } = linkedStepKeys(press.key, press.key, step.stepId);
   await client.query('SAVEPOINT step_booking');
   try {
+    const { rows } = await client.query<{
+      runs: readonly {
+        readonly aOperation: string;
+        readonly aRecord: string;
+        readonly bookingRequestKey: string | null;
+        readonly outcome: string;
+      }[];
+    }>('SELECT platform.linked_step_runs_for($1,$2,$3) AS runs', [
+      view.release.releaseId,
+      step.operationId,
+      linkedId,
+    ]);
+    const kind = rows[0]?.runs.find(
+      (run) =>
+        run.aRecord === record.recordId &&
+        run.aOperation === press.action &&
+        run.bookingRequestKey === requestKey,
+    )?.outcome;
     const state = await readLinkedState(
       client,
       view.release.releaseId,
       step,
-      recordId,
+      linkedId,
     );
-    return kind === 'handedOver'
-      ? state.live?.state === 'inUse'
-      : !state.live && state.latest?.state === 'returned';
+    if (kind === 'handedOver')
+      return state.live?.state === 'inUse' ? kind : null;
+    if (kind === 'returned')
+      return !state.live && state.latest?.state === 'returned' ? kind : null;
+    return null;
   } catch {
-    return false;
+    return null;
   } finally {
     await client.query('ROLLBACK TO SAVEPOINT step_booking');
   }
