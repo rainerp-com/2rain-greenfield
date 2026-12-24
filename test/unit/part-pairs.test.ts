@@ -97,7 +97,7 @@ test('each refusal still says what the list says', async (t) => {
  */
 test('every refusal of the list is in plain words and says what to do', () => {
   const engine =
-    /northstar\.|NOT OFFERED|BILLING_|\b[a-z]+\.[a-zA-Z]+\b|capability|posting seat|transition|\bguard\b|\bbind\b|binding|predicate|operand|component|lifecycle block|unique ID|declares?\b/iu;
+    /northstar\.|undefined|NOT OFFERED|BILLING_|\b[a-z]+\.[a-zA-Z]+\b|capability|posting seat|transition|\bguard\b|\bbind\b|binding|predicate|operand|component|lifecycle block|unique ID|declares?\b/iu;
   const act =
     /\b(?:take|choose|leave|let|set|put|use|give|add|remove|keep|bill|credit|total|first|change|name|say|say|call|retire|press)\b/iu;
   const words = (says: string) => says.replace(/^[A-Z][A-Z_]+: /u, '');

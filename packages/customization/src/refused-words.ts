@@ -122,7 +122,7 @@ function decisionWords({ definition, subject }: RefusedAt): string | undefined {
       (r.boundOperationIds as unknown[] | undefined)?.includes(id),
     );
     if (rule)
-      return `${how} with “${move.label}”, and your rule “${String(rule.label)}” checks “${move.label}” first. A customer cannot see to that. ${instead}`;
+      return `${how} with “${move.label}”, and ${rule.label === undefined ? 'a rule of yours' : `your rule “${String(rule.label)}”`} checks “${move.label}” first. A customer cannot see to that. ${instead}`;
     // Only an automation that this very action would start.
     const started = rows(definition, 'workflows').find((w) => {
       const on = w.trigger as Row | undefined;
