@@ -41,3 +41,5 @@ In db/schema.snapshot.json the two `attest_booking_approval` stand the other way
 
 ## DELIVER-UNIT-1 a2e9d243f (record BUILT, 03:00Z): merge it once
 Since d270fae1b only one older control that follows the definition it mutates, and the record. If you already re-pointed that control yourself, keep the version that goes red on your tree.
+
+CREDIT-AHEAD-1 a8d6fb46e (one test since your merge) and later its record: merge them once, together with BATCH-265.
