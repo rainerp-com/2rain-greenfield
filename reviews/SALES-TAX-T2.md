@@ -1,5 +1,26 @@
 Verdict: ACCEPT
-73320aad86fb579e3fa4c203ada7f30494ab4a0a
+43dfab6f8acc73730386d525010a4e05be476ada
+
+## Round 2 (43dfab6f8, read against 73320aad8 only)
+The part below this one is round 1, at 73320aad86fb579e3fa4c203ada7f30494ab4a0a. The branch has one later commit, a note for the lane; I stayed on 43dfab6f8. Nothing was run.
+
+**The five points**
+1. "Still missing" for each code: done (`tax-settings.ts` 209-322). Registered in Place 1 only, code X whole: nothing about Place 2 (test, and control `t2-missing-own-places`). One gap, note a.
+2. The old list stays where the page is closed: done (`surface-runtime.ts`, `loadShellMenu`, `unusedList: gateways.taxSettings ? ...`). The staff server no longer asks for the list at all, so note 4 of round 1 is gone there. Control `t2-old-list-only-door` on a running staff server.
+3. Tests: done. Cross-site posts, second press (one receipt), the page absent on a running staff server for the owner, the company's day on both sides of its midnight, 10.0, 0.1, 10,5, seven decimals.
+4. The two controls: done, both claims now say what they prove. All 15 originals occur once.
+5. Smaller notes: done for 5 to 9 of round 1, with two slips, notes b and c.
+
+**New, none blocking**
+a. A company that worked in Place 2 and whose number there has ENDED (or starts next month) is treated as one that never worked there: code Y drops out of "Still missing" once code X is whole. Round 1 said it. Issue still refuses loudly, so no wrong amount. Fix: `elsewhere` only when the company has no number at all for that place, ended and later ones counted. Test: Place 2's number ended yesterday, X whole: the page names Place 2.
+b. The sentence for "claimed back" reads "from 0 to 100. with a point and 6 decimals at most." The full stop should be a comma.
+c. That the day is the UTC one is said only when something is missing; an empty box does not say it.
+d. A code that is "no tax" today and gets a tax from 1 July, with number and accounts there, reads as nothing missing. Round 1 said that rates start later. Harmless; no test holds either answer.
+e. The record is behind the code: point 9 ("in the real sign-in too") and the line on `golden-renders.json` are no longer true (only the style sheet's name differs from T1 now), and it lists 13 controls, not 15.
+
+**Older tests:** none made weaker. The sentences got "for tax code X:" in front; every count and refusal stayed.
+**Rights and amounts:** nothing changed in who may read or write, in what is stored, or in what is sent to "Put account".
+**Joining:** the code can be joined as it is once T1's round 2 is merged in, the tax tests and controls have run on that tree, and the record is true. Notes a and b are a line each and best done with that merge.
 
 Read against d4d7ef6a0 (T1 as merged in): all product code of the diff, both test files, the 13 controls, the changed recorded pages, and the T1 functions the page rests on. Read only; nothing was run. The branch tip was still 73320aad8 when I finished. There is no record yet, so no claim of a record was judged.
 
