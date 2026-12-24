@@ -1,42 +1,48 @@
-Verdict: REVISE
-a960900e0eff635cac7a41d42a1b2b3099ca2652
-Code review, round 4 (Critical: bookings, stock, money): round 3 and the merges with PAUSE-RENT-1 and CREDIT-AHEAD-1. By reading only. Nothing was run; amounts are worked out by hand on the code.
+Verdict: ACCEPT
+842043439929017d9d704032a3bf18c0b6f9d06d
 
-Everything asked in round 3 is done and right. The merge opens one new way to lose rent in silence, where the two packets meet.
+# HIRE-CORRECT-1, code review round 5
 
-## Blocking
-**A rule that gives time back: taken back, credited as the page asks, and out again on the same booking. Nothing is billed and nothing is said.**
-- By hand (day 100.00, week 400.00, 28 days 1,000.00, 12 %): 28 days billed ahead, 1,120.00 issued. The hand-over was wrong: the return and then the hand-over "never happened". Generate and the record say "It was never handed over. CAD 1120.00 is billed: give a credit for CAD 1120.00 on ...". The button of CREDIT-AHEAD-1 cannot do it, because the same refusal stops its review, so a person makes the credit by hand. The SAME booking goes out again and is back after 10 days: 700.00 + 84.00 = **784.00** is owed.
-- `reviewChargeBinding`: only the button's own credits lower a line (`ahead.own`), so 1,120.00 still counts as billed. 784 - 1,120 = -336 is "unused time"; the hand-made credit of 1,120.00 covers it, so no credit is drafted either. `corrected` is false for every such rule (`hasBillingUnusedTimeCredit`), so the one sum is not asked. "Nothing new to charge": 784.00 is lost. After 28 days it is 1,120.00.
-- "The charges bill a credit again by themselves" is true for the button's credits only, not for the one this page asked for.
-- Booked again as ANOTHER booking it is right: its lines are left out by `since`.
-- Fix: what was credited, by whom ever, on lines billed before a hand-over that was taken back counts as not billed, as `own` does; or ask the one sum there. One test on PostgreSQL to the cent, one control. "Credited for day 10, corrected to day 12" must stay 100.00 + 12.00.
+Read: 4785d5d2c, and the hand-made parts of 3c71a4ce7 and 842043439. Read only: no test, no database and no build was run by me, so "goes red" below is what the control's text does, not a run I saw. Of 842043439 I read the database, product and helper parts; `ci.yml` and the long script line in `package.json` I did not check.
 
-## Same round, small
-1. **The review before the yes does not know the planned stop that comes back.** 30.00 a day, a stop on day 10, returned on day 5 (the stop is taken off), the return corrected to day 14. `plannedPrice` reads only what is not void (`booking.ts`, engagements), so the page says 420.00, and with 150.00 issued "the next charge bills the other CAD 270.00". Generate then rightly bills 150.00, 300.00 in all. No wrong bill, but the price shown is not the price billed, which is this packet's own harm. The same for a return taken back. Price it with the stop, and say in words that the stop counts again. The test with 300.00, 240.00, 300.00 only has to read `shown` too.
-2. `issuedWords` in the dates review returns `GIVES_BACK` alone and drops the sums of a second rule on the same record. The correction review shows both. Show both here too.
-3. For "It never happened" the correction review says, under such a rule, that the credit is drafted by the record. It is not; a person makes it.
+No blocker. Point 4 is met by the database only (F1): it needs a small change in the join.
 
-## (1) Round 3 against the ruling
-- **Every place shows the sum's own answer:** the dates review, Generate, the record and the earlier-booking reminder; the filter is gone. 336.00 issued for 3 days, 112.00 credited for 2, back to 3: all three pages say "CAD 224.00 stands billed ... bill CAD 112.00 by hand", then a day more: 112.00 by Generate and 112.00 by hand. Right. Not so only for rules that give time back (above). Where the use was never corrected a goodwill credit is not asked back, by the review and Generate alike.
-- **A credit without a line** is named with number and amount after a take-back, in the reminder and beside what is too much; only the rest is asked. A payment is not taken for one. Right.
-- **The many-orders test** plays 600 orders of 6 steps with the same fixed seed, now with a credit without a line and a second booking, found by the real `ofEarlierBooking` and the real mark. The dates button is played as "longer" and "shorter", which is the same sum. The compared sum is still written apart, and each kind of step must be met more than 40 times. When nothing is due next, the test compares the page's next amount with itself; the amount by hand would still catch it.
+## 1. The 784.00: cured, in merge 3c71a4ce7
 
-## (2) The merges
-- 5fe694ad5, bb3ed17b7 and 6712e7d0d have no hand-made part. 484809746 and d7d96cb23 were read whole.
-- **B3 with a pause:** 210.00, also when the down time was entered after the return until that moment. Down time put right after the return now follows too: the use may be older than the pause. What I asked for at round 2 is closed.
-- **A planned stop** comes back when the return that took it off is taken back, and follows a corrected return: 300.00, 240.00, 300.00. A stop that a person took off stays off.
-- **Credited for day 10, corrected to day 12:** 100.00 + 12.00 once, "Nothing new to charge" after it, no amount by hand anywhere.
-- **Functions restated:** every one was compared with its newest earlier text, on this branch and on packet/BATCH-266. `booking_fulfil`, `booking_apply` and `booking_owner_live` stand on the text of 0278 there, word for word, plus this packet's lines. The other eight have the same newest text on both branches. Both sides are kept.
-- Every control text of the changed evidence files stands exactly once (30, 20 and 19 for the three packets).
+- 4785d5d2c only adds controls. The cure is hand-made text inside 3c71a4ce7.
+- `booking_owner_corrected` tells the change that took the last hand-over back (`again`). `creditsByLine` (billing-credited.ts) counts every issued credit on a line billed before it as not billed, under every rule and whoever gave it. Generate, the one sum and the review before the yes all use it (`notBilledAgain`).
+- Test, hire-corrections-ahead.test.ts: 1,120.00 issued, taken back, credited by hand, out again for 10 days. It asks for "Total CAD 784.00", the lines 1,000.00, 120.00, 700.00 and 84.00, and then nothing more to charge and nothing by hand.
+- Control `hc1-undone-credit-still-billed` takes exactly that condition out and names that test.
+- Not billed twice: what the charge now bills (`next`) is taken off what a person is asked to bill. Held by hire-corrections-owed.test.ts for an ordinary rule (credited before or after the take-back: 150.00, once) and by the unit test over many orders, now also under a rule that gives time back.
+- The sum is no longer switched off under a rule that gives time back: 336.00 credited by hand and owed again is said on the review, Generate and the page (test and control `hc1-sum-off-for-a-rule`).
+- Also looked for: a second hand-over that ends before the point billed until. It is not lost: `reviewPeriodStart` goes back to the last closed period or the start, and all is rated from the start against what is left of the lines. No test holds this case.
+- The other points of round 4 are done: a stop that comes back is in the price before the yes (300.00, test and control); the dates review keeps the sums of a second rule; "It never happened" no longer promises a draft by the record; a delivery after a take-back moves the unit on a way out of its own (test).
 
-## Two orders of my own
-1. Billed ahead, taken back, credited, out again on the same booking: 784.00 lost. Wrong, the blocker.
-2. Stop on day 10, back on day 5, corrected to day 14, that return taken back, really back on day 16: the stop is open again and ends the rent at 10 days, 300.00. Bill right; the review before the yes shows too much (small 1).
+## 2. The hand-made parts
 
-## For the join on packet/BATCH-266, next to PRICE-KIND-1
-- **Numbers:** 0273 here becomes 0279 or later, after 0278; the controls of PAUSE-RENT-1 that point at 0273 follow. PRICE-KIND-1 restates none of these booking functions; its 0272 takes a number after.
-- **DELIVER-UNIT-1** changes `booking-capability-executor.ts` and `inventory-posting-service.ts`, and both conflict. A hand-over by a delivery step must take the same way here: after a take-back it uses the corrected stock legs or is refused with `booking.handedOverBefore`, never the first leg again.
-- **PRICE-KIND-1 and the one sum:** the cost must be what Generate charges when a price was agreed on the record half way (`pricedInside`), with the prices of that record and the moment they were frozen. Test: a hire billed at one price, another price agreed from a later day, the return corrected. The difference in price is never said as "too much" or "by hand".
-- **Frozen price:** a hand-over taken back and made again is a new use, so the price is frozen anew at the second one; a corrected time keeps the first. Test both.
-- In `arrears.ts` both `whole` and `soFar` stay, and in `fenceOf` both `agreed` and the use cursor. "What the hire comes to" (`comesTo`) must not count lines of an earlier booking as billed, and must count the button's credits.
+- billing-quote.ts: only the stop that comes back is new. The planned price goes through the same calculation that bills (`wholePrice` calls `quoteBillingCycle`), so pauses, calendar-month prices and percentages follow it.
+- billing-generate.ts: the button's own credits count as before for rules that give time back; the credits of the new case are added to them. A credit by hand on any other line stays a person's matter.
+- Stock: the correction uses the shared functions of DELIVER-UNIT-1; each further transfer keeps a receipt of its own; the refusals for a closed period and for a date too far back are kept.
+- 842043439 changes only comments and the number in the migration, and no other product code.
+
+## 3. Migration 0284
+
+- `booking_apply`, `booking_fulfil` and `booking_owner_live` stand on the text of 0282, which is PAUSE-RENT-1 after the renumbering; every line taken out is replaced by a wider one of this packet. `booking_guard_fixed_unit` stands on 0131, its last text on this branch.
+- HIRE-RIGHT-1 (the start from "no show") is NOT in this branch: it is 0286 in BATCH-268. So that part cannot be judged here; the notes for BATCH-268 say how to join it.
+- Grants: nothing is granted. The new inner functions are revoked from PUBLIC.
+- Controls: every original in the changed evidence files stands exactly once at this head, none names an old number, and none sits in a function that 0284 writes anew.
+
+## 4. Findings
+
+- F1 (join, must be done). The new choice "corrections" is not closed in the worker or in the form's own reading, only in the database. `staff-design-screen.ts:266` takes `designCorrections`; `booked-record-draft.ts:578` puts `addBookingSlotTasks` with `corrections` into the set; the worker takes the set as a ready form (`customization-service.ts:4802`, `matchesBookedRecord`) before it asks for closed parts. The database refuses it: `staff_form_set_member` (0277:131) knows only `exchange` and `stock`. No right is opened. But a signed-in owner whose design carries that choice gets the whole design refused at the end. Close it in the worker and leave the choice out of the signed-in form, and add a row for it to both lists of closed parts. As a change of its own the kind is closed everywhere already.
+- F2 (small, follows from the ruling). A credit given out of goodwill before the take-back is billed again without a word. Example: 210.00 issued, 30.00 given as goodwill, taken back, out again for 7 days: the next charge drafts 30.00.
+- F3 (small). `hc1-delivery-on-the-first-way-out` accepts any of eight words, "succeeded" and "refused" among them. Name the one it dies on.
+
+## 5. For the join into BATCH-268, not yet in the notes
+
+- J1, git does not show it. REPEAT-BILL-1: the first invoice of a day decides its quantity, also after it was voided (`billedQuantities`, billing-charge-set.ts:281 and 428; billing-generate.ts:1164 and 1657). Lines billed before `again` must be left out there. Example: 2 units, 7 days at 30.00, 420.00 issued, taken back and credited; quantity 1, out again for 5 days: 150.00 is owed, 300.00 would be drafted.
+- J2, git does not show it. The one sum's cost (`billingPlannedPrice`, billing-quote.ts:606 to 629 here) must be given the same `billedQuantities` as Generate. Example: 2 units for 7 days issued (420.00), 1 unit from day 8, the return corrected from day 10 to day 9: Generate reckons 480.00, the sum 270.00, and the page would call 150.00 too much.
+- J3. A test for each of J1 and J2.
+- J4. "Prepare what is due" runs with nobody there: check that a hire with something for a person to do after a correction is not shown as settled, and that the words are kept for the page.
+- J5. 0284 is taken there (0284 to 0286); this one becomes 0287 or later. The controls of this packet and those of PAUSE-RENT-1 that name 0284 move with it.
+- J6. F1.
