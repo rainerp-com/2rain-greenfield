@@ -42,3 +42,10 @@ Push `fix(PRICE-KIND-1): round 2, code final`: only this is read again.
 - Tests to the cent: a pause entered later inside billed time; a pause across the day the price changes; 789.00 without a pause stays.
 - Its migration keeps its place, yours moves up.
 Push `merge(PRICE-KIND-1): PAUSE-RENT-1, code final`. Then the record, `docs(PRICE-KIND-1): record BUILT`.
+
+## Code review round 3 (at 0a127bd54, 03:00Z): one line left, pushed TOGETHER with the merge
+P1 and the void sentence are closed. Full text: claude/review-PRICE-KIND-1.
+1. **P2.** A unit collected BEFORE the agreed start, under a rule that charges from the agreed start: collected 31 December, start 1 January, 330.00 rising to 350.00 in between. The bill rightly charges 350.00, the page says 330.00, and "10 % off" before the first bill is agreed as 297.00 instead of 315.00. In `forCustomer` (rate-prices.ts) `opens` is the hand-over only when the rule charges from the hand-over; otherwise the later of hand-over and agreed start. One test, one control.
+2. **This replaces "Then merge PAUSE-RENT-1 yourself": merge origin/packet/BATCH-266** (it holds PAUSE-RENT-1, CREDIT-AHEAD-1, DELIVER-UNIT-1 and batch 264). `quote.ts`, `charge-so-far.ts`, `rate-price-words.ts`, `surface-runtime.ts` merge WITHOUT a conflict: read them by hand. The `cost()` key holds all spans; `own` is the spans CREDIT-AHEAD-1 chooses (`used`), not `band.active`. Confirm's figures count pauses and the credits for unused time, or they name another next bill than Generate makes. `frozen_at` does not move through a pause, a charge stop or a hand-over by a delivery step. Both line-fence keys (`agreed`, `percentages`) survive. Your migration takes the next free number and the controls follow.
+3. To the cent: 789.00 stays without a pause; 12 % fee and 10 % off after the first 28 days: the second 28 days, billed early, 756.00 + 90.72; the other examples in the review.
+Push `merge(PRICE-KIND-1): BATCH-266, code final` (read once), then `docs(PRICE-KIND-1): record BUILT`.
