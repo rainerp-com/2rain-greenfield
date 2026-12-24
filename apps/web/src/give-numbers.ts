@@ -22,6 +22,7 @@ export interface NumberingDone {
   readonly last: string | null;
   readonly leftOut: Readonly<Record<string, number | undefined>>;
   readonly next?: NumberingPlace;
+  readonly stopped?: true;
 }
 export interface GiveNumbersPageGateway {
   offer(

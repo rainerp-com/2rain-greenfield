@@ -5639,17 +5639,27 @@ export function giveNumbersBody(
         .map(
           (sentence) => `<p data-numbers-left-out>${escapeHtml(sentence)}</p>`,
         )
-        .join('')}`
+        .join('')}${
+        done.stopped
+          ? '<p role="alert" data-numbers-stopped>It stopped there because of a fault. What was given stays; press again to go on.</p>'
+          : ''
+      }`
     : '';
   if (!offer)
     return page(`${did}<p data-numbers-none>Every record has its number.</p>`);
   // After a press that reached the end, only records it left out remain.
-  if (done && !done.next) return page(did);
+  if (done && !done.next && !done.stopped) return page(did);
   const place = done?.next
     ? `<input type="hidden" name="numbersMade" value="${escapeHtml(done.next.made)}"><input type="hidden" name="numbersAfter" value="${escapeHtml(done.next.recordId)}">`
     : '';
   return page(
-    `${did}<p data-numbers-offer="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” ${offer.count === 1 ? 'has' : 'have'} no number. ${escapeHtml(offerWords(offer))} Nothing else on them changes, and the history of each says who gave it.</p><p>${escapeHtml(AFTER_NEWER_WORDS)}</p>${offer.count > 200 ? '<p>One press gives 200 of them; then you can go on with the next.</p>' : ''}<form method="post" action="${escapeHtml(giveNumbersHref(ask))}">${place}<input type="hidden" name="numbersKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">${done ? 'Go on' : offer.count === 1 ? 'Give the number' : 'Give numbers'}</button></form>`,
+    `${did}<p data-numbers-offer="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” ${offer.count === 1 ? 'has' : 'have'} no number. ${escapeHtml(offerWords(offer))} Nothing else on them changes, and the history of each says who gave it.</p><p>${escapeHtml(AFTER_NEWER_WORDS)}</p>${
+      offer.count > 100 || done?.next
+        ? done?.next && !done.stopped
+          ? '<p>The page goes on by itself. Leave it to stop; what was given stays.</p>'
+          : '<p>This takes a while. After your press the page goes on by itself, a part at a time; leave it to stop.</p>'
+        : ''
+    }<form method="post"${done?.next && !done.stopped && done.given > 0 ? ' data-numbers-go-on' : ''} action="${escapeHtml(giveNumbersHref(ask))}">${place}<input type="hidden" name="numbersKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">${done ? 'Go on' : offer.count === 1 ? 'Give the number' : 'Give numbers'}</button></form>`,
   );
 }
 

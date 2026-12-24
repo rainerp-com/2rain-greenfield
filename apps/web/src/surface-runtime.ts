@@ -15453,7 +15453,7 @@ export async function renderGiveNumbers(
       null,
       `<section class="panel give-numbers">${html}</section>`,
       null,
-      false,
+      true,
       null,
       title,
     ),

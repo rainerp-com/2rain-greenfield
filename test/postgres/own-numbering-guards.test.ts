@@ -218,6 +218,7 @@ test(
                       entityId: `${N}entity.${JOBS}`,
                       recordId,
                       field: assigned,
+                      number: 9000n,
                     },
                     () =>
                       app.runtime.operationGateway.invoke(
@@ -254,7 +255,7 @@ test(
           );
 
           await t.test(
-            'old records get theirs oldest first, over two presses, and the last press says there are none left',
+            'old records get theirs oldest first, over two presses, a fault included, and the last press says there are none left',
             async () => {
               const of = await company('G-5');
               // Their IDs run against the order they were made in.
@@ -304,7 +305,7 @@ test(
                 ({ name }) => row![name] === 'J-0101',
               );
               assert.ok(number, 'a new company did not start at J-0101');
-              // As they were before the type was numbered, and 200 more.
+              // As they were before the type was numbered, and 57 more.
               await pool.query(
                 `UPDATE north_star_module."${table}" SET "${number.name}" = NULL WHERE legal_entity_id = $1`,
                 [of],
@@ -313,7 +314,7 @@ test(
               await pool.query(
                 `INSERT INTO north_star_module."${table}" (${list})
                SELECT ${columns.map(({ name }) => (name === 'record_id' ? 'gen_random_uuid()' : `one."${name}"`)).join(', ')}
-                 FROM north_star_module."${table}" one, generate_series(1, 200)
+                 FROM north_star_module."${table}" one, generate_series(1, 57)
                 WHERE one.record_id = $1`,
                 [ids[0]],
               );
@@ -333,11 +334,25 @@ test(
                     }).toString(),
                   })
                 ).text();
-              const first = await press();
-              assert.match(
-                words(first),
-                /200 records got their number: J-0101 to J-0300\. .*3 records of “Jobs” have no number\. They get J-0301 to J-0303/u,
+              // Forty at first: one transaction of 25 and one of 15.
+              const give = (most: number) =>
+                app.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) =>
+                    app.runtime.recordNumbers.give(view, {
+                      entityId: `${N}entity.${JOBS}`,
+                      company: of,
+                      requestKey: randomUUID(),
+                      most,
+                    }),
+                );
+              const first = await give(40);
+              assert.ok(typeof first === 'object');
+              assert.deepEqual(
+                [first.given, first.first, first.last, first.leftOut],
+                [40, 'J-0101', 'J-0140', {}],
               );
+              assert.ok(first.next && !first.stopped);
               const numbers = [];
               for (const id of ids)
                 numbers.push(
@@ -353,21 +368,38 @@ test(
                 ['J-0101', 'J-0102', 'J-0103'],
                 'not the oldest first',
               );
-              const hidden = (name: string) =>
-                first.match(
-                  new RegExp(`name="${name}" value="([^"]+)"`, 'u'),
-                )![1]!;
-              const second = words(
-                await press({
-                  numbersMade: hidden('numbersMade'),
-                  numbersAfter: hidden('numbersAfter'),
-                }),
+              // A fault at one record: what was given before it stays given,
+              // and the page says how many, and that it stopped.
+              const { rows: blank } = await pool.query<{ id: string }>(
+                `SELECT record_id::text AS id FROM north_star_module."${table}"
+                  WHERE legal_entity_id = $1 AND "${number.name}" IS NULL ORDER BY record_id::text COLLATE "C"`,
+                [of],
+              );
+              assert.equal(blank.length, 20);
+              await pool.query(
+                `CREATE FUNCTION public.fault() RETURNS trigger LANGUAGE plpgsql AS $f$
+                 BEGIN RAISE EXCEPTION 'a fault'; END $f$;
+                 CREATE TRIGGER fault BEFORE UPDATE ON north_star_module."${table}"
+                   FOR EACH ROW WHEN (OLD.record_id = '${blank[12]!.id}') EXECUTE FUNCTION public.fault()`,
+              );
+              const place = {
+                numbersMade: first.next.made,
+                numbersAfter: first.next.recordId,
+              };
+              const stopped = await press(place);
+              assert.match(
+                words(stopped),
+                /12 records got their number: J-0141 to J-0152\. It stopped there because of a fault\. What was given stays; press again to go on\. 8 records of “Jobs” have no number\. They get J-0153 to J-0160/u,
+              );
+              assert.doesNotMatch(stopped, /<form[^>]*data-numbers-go-on/u);
+              await pool.query(
+                `DROP TRIGGER fault ON north_star_module."${table}"`,
               );
               assert.match(
-                second,
-                /3 records got their number: J-0301 to J-0303\. Every record has its number\./u,
+                words(await press(place)),
+                /8 records got their number: J-0153 to J-0160\. Every record has its number\./u,
               );
-              assert.equal((await job(of)).number, 'J-0304');
+              assert.equal((await job(of)).number, 'J-0161');
             },
           );
         } finally {

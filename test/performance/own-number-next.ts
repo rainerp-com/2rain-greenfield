@@ -39,6 +39,7 @@ import { composeSteps } from '../helpers/three-in-one-setup.js';
 
 const MINE = Number(process.env.MINE ?? 50_000);
 const THEIRS = Number(process.env.THEIRS ?? 200_000);
+const BLANK = Number(process.env.BLANK ?? 5_000);
 const middle = (values: number[]) =>
   values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]!;
 
@@ -94,6 +95,8 @@ withEphemeralPostgres(
       const jobs = await tableOf(pool, recordId);
       const number = jobs.columns.find((name) => jobs.row[name] === 'J-100')!;
       await manyRows(pool, jobs, MINE - 1, { [number]: `'J-' || (100 + n)` });
+      // Old ones without a number, for the press.
+      await manyRows(pool, jobs, BLANK, { [number]: 'NULL' });
       await manyRows(pool, jobs, THEIRS, {
         legal_entity_id: `'${other}'::uuid`,
         [number]: `'J-' || (100 + n)`,
@@ -142,6 +145,18 @@ withEphemeralPostgres(
             ),
         ),
       );
+      const pressed = await timed('one press of “Give numbers”', () =>
+        app.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          (view) =>
+            app.runtime.recordNumbers.give(view, {
+              entityId: `${N}entity.${JOBS}`,
+              company: COMPANY,
+              requestKey: randomUUID(),
+            }),
+        ),
+      );
+      console.log('it gave', typeof pressed === 'object' && pressed.given);
       await timed('20 people at once, all of them', () =>
         Promise.all(
           Array.from({ length: 20 }, () =>

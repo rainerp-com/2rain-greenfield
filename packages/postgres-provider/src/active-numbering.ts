@@ -12,6 +12,8 @@ interface NumberingAsk {
   readonly entityId: string;
   readonly recordId: string;
   readonly field: RegisteredOperationAssignedField;
+  /** The number, taken under the series' lock that the press holds. */
+  readonly number: bigint;
 }
 const active = new AsyncLocalStorage<NumberingAsk>();
 
@@ -21,10 +23,10 @@ export const runNumbering = <T>(ask: NumberingAsk, run: () => Promise<T>) =>
 export function activeNumbering(
   entityId: string,
   recordId: string,
-): RegisteredOperationAssignedField | undefined {
+): Pick<NumberingAsk, 'field' | 'number'> | undefined {
   const ask = active.getStore();
   return ask?.entityId === entityId &&
     ask.recordId.toLowerCase() === recordId.toLowerCase()
-    ? ask.field
+    ? ask
     : undefined;
 }

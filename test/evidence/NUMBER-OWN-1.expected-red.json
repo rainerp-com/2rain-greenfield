@@ -87,7 +87,7 @@
         },
         {
           "file": "test/postgres/own-numbering-guards.test.ts",
-          "name": "old records get theirs oldest first, over two presses, and the last press says there are none left",
+          "name": "old records get theirs oldest first, over two presses, a fault included, and the last press says there are none left",
           "expected": "a new company did not start at J-0101"
         }
       ]
@@ -138,7 +138,7 @@
       "kills": [
         {
           "file": "test/postgres/own-numbering-guards.test.ts",
-          "name": "old records get theirs oldest first, over two presses, and the last press says there are none left",
+          "name": "old records get theirs oldest first, over two presses, a fault included, and the last press says there are none left",
           "expected": "not the oldest first"
         }
       ]
@@ -258,6 +258,40 @@
         {
           "file": "test/unit/declare-numbering-customize.test.ts",
           "name": "a first number that is taken is refused, with the next free one",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "no1-older-release-at-go-live",
+      "claim": "D7: a page of the release before cannot save the number the series gives next once the numbering is live. The mutant drops the fence a fresh write holds (as write-fence-generic-writer-dropped does).",
+      "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
+      "original": "      if (\n        fenced &&\n        !(await holdBusinessWriteFence(client, {\n          pointerId: binding.pointerId,\n          releaseId: binding.releaseId,\n          fence: binding.fence,\n        }))\n      )\n        throw new BusinessWriteFenceError(binding.actionId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/own-numbering-typed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-typed.test.ts",
+          "name": "who types at the moment of the switch cannot take a number the series then gives",
+          "expected": "Expected \"actual\" to be strictly unequal to"
+        }
+      ]
+    },
+    {
+      "name": "no1-fault-in-silence",
+      "claim": "A press that a fault ends says how many it gave and that it stopped. The mutant ends it like one that went well.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "        ...(stopped && { stopped: true as const }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/own-numbering-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-guards.test.ts",
+          "name": "old records get theirs oldest first, over two presses, a fault included, and the last press says there are none left",
           "expected": "The input did not match the regular expression"
         }
       ]

@@ -96,8 +96,11 @@ export const NUMBERED = {
 export const ORDERS = 'custom_orders';
 const state = (local: string) => `${N}state.${local}`;
 type Row = Record<string, unknown>;
-const onlyRaise = (authored: Row) =>
-  (authored.documentGenerations as { operationId: string }[])[0]!.operationId;
+const raise = (label: string) => (authored: Row) =>
+  (
+    authored.documentGenerations as { label: string; operationId: string }[]
+  ).find((one) => one.label === label)!.operationId;
+const onlyRaise = raise('Make job');
 
 /** Every other way a job is made: from an Order, by its button, by a move that
  * presses that button, and by a move that opens one. */
@@ -159,6 +162,34 @@ export const WAYS_SETUP = [
     }),
   },
   {
+    name: 'A job that came from another job',
+    draft: () => ({
+      kind: 'addLink',
+      entity: entity(JOBS),
+      target: entity(JOBS),
+      label: 'Copy of',
+      required: false,
+    }),
+  },
+  {
+    // A new job is Planned, so a copy cannot copy itself.
+    name: 'A closed job makes a copy of itself',
+    draft: () => ({
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: 'Copy job',
+      source: entity(JOBS),
+      gate: { states: [`${N}state.${JOBS}_closed`] },
+      target: {
+        kind: 'create',
+        entity: entity(JOBS),
+        backLink: `${N}relation.${JOBS}_copy_of`,
+        header: [{ from: field(`${JOBS}_title`), to: field(`${JOBS}_title`) }],
+        repeat: 'eachPress',
+      },
+    }),
+  },
+  {
     name: 'Accepting an order makes its job',
     draft: (authored: Row) => ({
       kind: 'addLinkedStep',
@@ -188,6 +219,7 @@ export const WAYS_SETUP = [
   },
 ];
 export const makeJob = onlyRaise;
+export const copyJob = raise('Copy job');
 export const CLOSED = state(`${JOBS}_closed`);
 
 type Surface = Record<string, unknown> & {

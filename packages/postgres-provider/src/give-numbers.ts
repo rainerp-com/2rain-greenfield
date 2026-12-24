@@ -1,3 +1,5 @@
+import { performance } from 'node:perf_hooks';
+
 import type { Pool, PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
@@ -13,8 +15,13 @@ import {
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { runNumbering } from './active-numbering.js';
+import {
+  withRecordWriterChildRequest,
+  writeTogether,
+} from './record-writer-transaction.js';
 import { uuidV5 } from './linked-step-runner.js';
 import {
+  lockSeries,
   ModuleRuntimeInterpreterError,
   nextNumberNow,
   numberText,
@@ -25,12 +32,18 @@ import { withTrustedRequestTransaction } from './request-context.js';
 /**
  * NUMBER-OWN-1: "Give numbers to the records without one". A person who may
  * edit the records of a type presses it; each record is saved by the type's
- * own update, in a transaction of its own, oldest first, so the right, the
- * stage, an approval and the checks of the type hold and its history says who
- * gave the number. What one press does not reach the next one does: a record
- * that has a number is never asked again, and a refused save uses none up.
+ * own update, oldest first, so the right, the stage, an approval and the
+ * checks of the type hold and its history says who gave the number. A press
+ * works in short transactions of `TOGETHER` records: each takes the series'
+ * lock once and reads the highest number once, and a refused record goes back
+ * alone and uses no number up. What one press does not reach the next one
+ * does: a record that has a number is never asked again.
  */
-export const NUMBERS_PER_PRESS = 200;
+export const NUMBERS_PER_PRESS = 1_000;
+/** Whoever saves a new record of the type waits for one of these at most. */
+const TOGETHER = 25;
+/** A press ends with the transaction that passes this, and its page goes on. */
+const PRESS_MILLISECONDS = 3_500;
 
 /** Where the next press goes on: after the last record this one tried. */
 export interface NumberingPlace {
@@ -52,6 +65,8 @@ export interface NumberingDone {
   readonly leftOut: Readonly<Partial<Record<LeftOutReason, number>>>;
   /** Absent when every record was tried. */
   readonly next?: NumberingPlace;
+  /** A fault ended the press; what was given before it stays. */
+  readonly stopped?: true;
 }
 export interface RecordNumberingGateway {
   /** Null where nothing is to be numbered, or the type is not. Whoever may
@@ -68,6 +83,8 @@ export interface RecordNumberingGateway {
       readonly company: string | null;
       readonly requestKey: string;
       readonly after?: NumberingPlace;
+      /** Fewer than `NUMBERS_PER_PRESS`; no page sends it. */
+      readonly most?: number;
     },
   ): Promise<NumberingDone | 'notAllowed' | 'unavailable'>;
 }
@@ -78,6 +95,12 @@ const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
 const reasonOf = (error: unknown): LeftOutReason | null => {
   for (let e: unknown = error, depth = 0; e && depth < 4; depth += 1) {
+    // The database failed: a fault, and nothing about this record.
+    if (
+      e instanceof ModuleRuntimeInterpreterError &&
+      e.code === 'MODULE_PROVIDER_FAILURE'
+    )
+      return null;
     if (e instanceof ModuleRuntimeInterpreterError)
       return e.code === 'MODULE_REVISION_CONFLICT'
         ? 'changed'
@@ -235,6 +258,69 @@ export function createRecordNumberingGateway(options: {
       return rows;
     });
 
+  /** The rows of one transaction, all of them before the series' lock: who
+   * holds one and waits for a number is not waited for, but left out. */
+  const lockRows = async (
+    client: PoolClient,
+    entity: Entity,
+    part: readonly { readonly id: string }[],
+  ) => {
+    const id = quoted(entity.recordIdentity.column);
+    const { rows } = await client.query<{ id: string; revision: string }>(
+      `SELECT ${id}::text AS id, ${quoted(entity.optimisticRevision.column)}::text AS revision
+         FROM north_star_module.${quoted(entity.physicalTableName)}
+        WHERE tenant_id = north_star_internal.trusted_tenant_id()
+          AND environment_id = north_star_internal.trusted_environment_id()
+          AND ${id} = ANY($1::uuid[]) AND archived_at IS NULL
+        FOR NO KEY UPDATE SKIP LOCKED`,
+      [part.map((row) => row.id)],
+    );
+    return new Map(rows.map((row) => [row.id, row.revision]));
+  };
+
+  /** One record's own update, as a request of its own beside the others. */
+  const save = (
+    view: RequestRuntimeView,
+    type: NonNullable<Awaited<ReturnType<typeof typeOf>>>,
+    recordId: string,
+    revision: string,
+    ask: {
+      readonly number: bigint;
+      readonly company: string | null;
+      readonly requestKey: string;
+    },
+  ): Promise<string | null> =>
+    withRecordWriterChildRequest(view, async (row) => {
+      const { field, update, entity } = type;
+      const input = {
+        recordId,
+        expectedRevision: Number(revision),
+        patch: {},
+      };
+      const done = await runNumbering(
+        { entityId: entity.entityId, recordId, field, number: ask.number },
+        () =>
+          operationGateway.invoke(
+            row,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: update.operationId,
+              input,
+              confirmationGrant:
+                update.confirmation === 'humanRequired'
+                  ? mediation.issueOrdinaryGrant(row, update.operationId, input)
+                  : null,
+              idempotencyKey: uuidV5(ask.requestKey, recordId),
+            },
+            mediation.issueInvocation(row, 'UI', ask.company),
+          ),
+      );
+      const number = done.readBack?.values[field.fieldId];
+      return done.outcome === 'succeeded' && typeof number === 'string'
+        ? number
+        : null;
+    });
+
   return Object.freeze({
     async offer(
       view: RequestRuntimeView,
@@ -282,60 +368,99 @@ export function createRecordNumberingGateway(options: {
       const { field, update, entity, company } = type;
       if (!(await mayGive(view, update.operationId, company)))
         return 'notAllowed';
+      const { series } = type;
+      const began = performance.now();
       const rows = await following(view, entity, field, company, ask.after);
       const leftOut: Partial<Record<LeftOutReason, number>> = {};
       const numbers: string[] = [];
-      const tried = rows.slice(0, NUMBERS_PER_PRESS);
-      for (const { id, revision } of tried) {
-        const input = {
-          recordId: id,
-          expectedRevision: Number(revision),
-          patch: {},
-        };
-        const leave = (reason: LeftOutReason) => {
-          leftOut[reason] = (leftOut[reason] ?? 0) + 1;
-        };
+      const reachable = rows.slice(
+        0,
+        Math.min(ask.most ?? NUMBERS_PER_PRESS, NUMBERS_PER_PRESS),
+      );
+      const context = trustedContextForRequestRuntimeView(view);
+      let tried = 0;
+      let stopped = false as boolean;
+      const fault = (error: unknown) => {
+        stopped = true;
+        console.error('GIVE_NUMBERS_STOPPED', {
+          entityId: entity.entityId,
+          given: numbers.length,
+          error: error instanceof Error ? error.name : typeof error,
+          code: (error as { code?: unknown } | null)?.code,
+        });
+      };
+      while (
+        tried < reachable.length &&
+        !stopped &&
+        performance.now() - began < PRESS_MILLISECONDS
+      ) {
+        const part = reachable.slice(tried, tried + TOGETHER);
+        // Tried again as a whole after a deadlock, so it counts from nothing.
+        const once = () => ({
+          given: [] as string[],
+          left: [] as LeftOutReason[],
+          tried: 0,
+          error: undefined as unknown,
+        });
+        let result = once();
         try {
-          const done = await runNumbering(
-            { entityId: entity.entityId, recordId: id, field },
-            () =>
-              operationGateway.invoke(
-                view,
-                {
-                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                  operationId: update.operationId,
-                  input,
-                  confirmationGrant:
-                    update.confirmation === 'humanRequired'
-                      ? mediation.issueOrdinaryGrant(
-                          view,
-                          update.operationId,
-                          input,
-                        )
-                      : null,
-                  idempotencyKey: uuidV5(ask.requestKey, id),
-                },
-                mediation.issueInvocation(view, 'UI', company),
-              ),
-          );
-          const number = done.readBack?.values[field.fieldId];
-          if (done.outcome === 'succeeded' && typeof number === 'string')
-            numbers.push(number);
-          else leave('approval');
+          await writeTogether(pool, context, async (client) => {
+            result = once();
+            const free = await withModuleRuntimeRole(client, () =>
+              lockRows(client, entity, part),
+            );
+            let next = await withModuleRuntimeRole(client, async () => {
+              await lockSeries(client, field);
+              return nextNumberNow(client, entity, field, series);
+            });
+            for (const { id, revision } of part) {
+              if (free.get(id) !== revision) {
+                result.left.push('changed');
+                result.tried += 1;
+                continue;
+              }
+              try {
+                const number = await save(view, type, id, revision, {
+                  number: next,
+                  company,
+                  requestKey: ask.requestKey,
+                });
+                if (number === null) result.left.push('approval');
+                else {
+                  result.given.push(number);
+                  next += 1n;
+                }
+              } catch (error) {
+                const reason = reasonOf(error);
+                if (!reason) {
+                  // Its own part went back; what was saved before it stays.
+                  result.error = error;
+                  return;
+                }
+                result.left.push(reason);
+              }
+              result.tried += 1;
+            }
+          });
         } catch (error) {
-          const reason = reasonOf(error);
-          if (!reason) throw error;
-          leave(reason);
+          fault(error);
+          break;
         }
+        tried += result.tried;
+        numbers.push(...result.given);
+        for (const reason of result.left)
+          leftOut[reason] = (leftOut[reason] ?? 0) + 1;
+        if (result.error !== undefined) fault(result.error);
       }
-      const last = tried.at(-1);
+      const last = reachable[tried - 1];
       return {
         given: numbers.length,
         first: numbers[0] ?? null,
         last: numbers.at(-1) ?? null,
         leftOut,
+        ...(stopped && { stopped: true as const }),
         ...(last &&
-          rows.length > tried.length && {
+          rows.length > tried && {
             next: { made: last.made, recordId: last.id },
           }),
       };

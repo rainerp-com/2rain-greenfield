@@ -1903,6 +1903,12 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     if (document.querySelector('[data-task-result]')) kept = null;
     enhance();
   });
+})();
+(() => {
+  // NUMBER-OWN-1: after the person's press the page asks for the next part by
+  // itself, until none is left, a fault stops it or the person leaves.
+  const form = document.querySelector('form[data-numbers-go-on]');
+  if (form) setTimeout(() => form.requestSubmit(), 400);
 })();`;
 
 export const SURFACE_CLIENT_CSP_HASH = `sha256-${createHash('sha256').update(SURFACE_CLIENT_SCRIPT).digest('base64')}`;

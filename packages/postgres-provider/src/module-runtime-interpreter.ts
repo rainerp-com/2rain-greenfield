@@ -11106,7 +11106,7 @@ function withNumberAsked(
           ...definition,
           inputContract: Object.freeze({
             ...contract,
-            assignedFields: Object.freeze([asked]),
+            assignedFields: Object.freeze([asked.field]),
           }),
         }) as typeof definition,
       })
@@ -11127,19 +11127,19 @@ async function numberEarlierRecord(
   const asked = activeNumbering(entity.entityId, input.recordId);
   if (!asked) return input;
   const field = definition.inputContract?.assignedFields?.find(
-    ({ fieldId }) => fieldId === asked.fieldId,
+    ({ fieldId }) => fieldId === asked.field.fieldId,
   );
   const column = entity.columns.find(
-    (candidate) => candidate.canonicalFieldId === asked.fieldId,
+    (candidate) => candidate.canonicalFieldId === asked.field.fieldId,
   );
   if (!field || !column)
     throw failure(
       'MODULE_FIELD_UNSUPPORTED',
       'an assigned document number has no compiled text column',
-      asked.fieldId,
+      asked.field.fieldId,
     );
-  const { rows } = await client.query<{ company: string | null }>(
-    `SELECT ${entity.legalEntity ? `${quoted(entity.legalEntity.column)}::text` : 'NULL::text'} AS company
+  const { rows } = await client.query(
+    `SELECT 1
        FROM north_star_module.${quoted(entity.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
@@ -11159,13 +11159,7 @@ async function numberEarlierRecord(
     ...input,
     patch: Object.freeze({
       ...input.patch,
-      [field.fieldId]: await nextNumber(
-        client,
-        entity,
-        column,
-        field,
-        numberedCompany(entity, field, rows[0].company),
-      ),
+      [field.fieldId]: fittingNumber(column, field, asked.number),
     }),
   });
 }
@@ -11184,16 +11178,33 @@ async function nextNumber(
   field: AssignedField,
   company: string | null,
 ): Promise<string> {
+  await lockSeries(client, field);
+  return fittingNumber(
+    column,
+    field,
+    await nextNumberNow(client, entity, field, company),
+  );
+}
+
+/** Held to the end of the transaction: whoever gives the next number waits. */
+export async function lockSeries(
+  client: PoolClient,
+  field: AssignedField,
+): Promise<void> {
   await client.query(
     `SELECT pg_advisory_xact_lock(hashtextextended(
          north_star_internal.trusted_tenant_id()::text || ':' ||
          north_star_internal.trusted_environment_id()::text || ':' || $1, 0))`,
     [field.sequenceId],
   );
-  const number = numberText(
-    field,
-    await nextNumberNow(client, entity, field, company),
-  );
+}
+
+function fittingNumber(
+  column: StorageEntity['columns'][number],
+  field: AssignedField,
+  value: bigint,
+): string {
+  const number = numberText(field, value);
   const maximumLength = column.fieldContract.bounds.maximumLength;
   if (maximumLength !== null && number.length > maximumLength)
     throw failure(
@@ -11248,8 +11259,19 @@ export async function nextNumberNow(
         foldedColumnSql(entity, column),
         `^${unicodeCaseFold(field.prefix)}-([0-9]+)$`,
       ];
+  const matched = `((regexp_match(${text}, $1))[1])::numeric`;
+  // Nearly every number of an owner's series is written as the server writes
+  // it. Those are read without the pattern, in a third of the time.
+  const digits = field.prefix.length + 2;
+  const value = field.scope
+    ? `CASE WHEN length(${text}) BETWEEN ${String(digits)} AND ${String(digits + 17)}
+                      AND left(${text}, ${String(digits - 1)}) = '${field.prefix}-'
+                      AND ltrim(substr(${text}, ${String(digits)}), '0123456789') = ''
+                    THEN substr(${text}, ${String(digits)})::bigint
+                    ELSE ${matched} END`
+    : matched;
   const highest = await client.query<{ highest: string | null }>(
-    `SELECT max(((regexp_match(${text}, $1))[1])::numeric)::text AS highest
+    `SELECT max(${value})::text AS highest
          FROM north_star_module.${quoted(entity.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()${

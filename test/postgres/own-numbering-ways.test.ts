@@ -23,6 +23,7 @@ import {
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import {
+  copyJob,
   JOBS,
   makeJob,
   NUMBERED,
@@ -259,6 +260,40 @@ test(
               // Nothing was used up by the one left out.
               await create('After', 'UI');
               assert.deepEqual(await numberOf('After'), ['J-0109']);
+            },
+          );
+
+          await t.test(
+            'by a copy of a record, and the same press again makes nothing',
+            async () => {
+              const done = await create('Original', 'UI');
+              const { recordId } = done.readBack!;
+              const [number] = await numberOf('Original');
+              assert.equal(number, 'J-0110');
+              const at = async () =>
+                (await world.read(JOBS, recordId)).revision;
+              assert.equal(
+                (
+                  await world.invoke(`${JOBS}_action_close`, {
+                    recordId,
+                    expectedRevision: await at(),
+                  })
+                ).outcome,
+                'succeeded',
+              );
+              const input = { recordId, expectedRevision: await at() };
+              const idempotencyKey = randomUUID();
+              const button = copyJob(made.authored).split(':operation.')[1]!;
+              for (let press = 0; press < 2; press += 1)
+                assert.equal(
+                  (await world.invoke(button, input, { idempotencyKey }))
+                    .outcome,
+                  'succeeded',
+                );
+              assert.deepEqual((await numberOf('Original')).toSorted(), [
+                'J-0110',
+                'J-0111',
+              ]);
             },
           );
 
