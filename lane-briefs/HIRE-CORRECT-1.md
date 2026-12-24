@@ -61,3 +61,6 @@ Full text: claude/review-HIRE-CORRECT-1. Round 3 and your merges are right.
 3. The two wording points in the review.
 4. **Merge origin/packet/BATCH-266 yourself, in the same push.** Your 0273 takes the next free number (PRICE-KIND-1 does the same on its own branch; the joiner settles it). `booking-capability-executor.ts` and `inventory-posting-service.ts` meet DELIVER-UNIT-1: a delivery step's hand-over after a take-back uses the corrected stock path; one test. db/schema.snapshot.json last, on a cluster with --locale=en_US.utf8.
 Push `merge(HIRE-CORRECT-1): BATCH-266, code final`; only this is read, then `docs(HIRE-CORRECT-1): record BUILT`.
+
+## ACCEPTED round 5 at 842043439. Only the record is left
+F1 (the tick closed in worker and form), `billedQuantities` and the planned price are done in the join, by BATCH-268: do not touch them here. Name them in your record as owed there. Then `docs(HIRE-CORRECT-1): record BUILT`, line 4 exactly `CI tier: pending full`, and stop.
