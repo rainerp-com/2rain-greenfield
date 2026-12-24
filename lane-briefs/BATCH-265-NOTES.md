@@ -19,3 +19,6 @@ The test that walks every field skips a nested object whose outline it has seen:
 `openReviewKinds` reads KINDS' table, `changeIsOpen` uses its `everyKindOpened`; sets stay closed. This join decides which kinds may open: it is read again by a reviewer; write in your record how every kind is answered when nothing was opened.
 ## EXT-FIELDS-1: JOIN NOW, last, at 2a549f7fb or later
 Add quantity and its unit to `measureOf` in `label-key.ts` (a quantity rolled back and added again as Money must be refused by name), with a test; a control for the check made when a review is prepared.
+
+## Batch 263's last commit (01:15Z)
+`0e71c4137` on packet/BATCH-263: one test widened (has-now-finish, a rental without a job) and one record line; no product file. Take it with your next merge of BATCH-264 or main.
