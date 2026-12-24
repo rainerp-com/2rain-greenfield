@@ -9,9 +9,7 @@
       "original": "    ELSE north_star_internal.staff_member_opened(north_star_internal.staff_open_change_kinds(t,e),change) END, false)",
       "replacement": "    ELSE true END, false)",
       "test": {
-        "files": [
-          "test/postgres/staff-open-kinds.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "        OR north_star_internal.staff_change_opened(t,e,change))\n",
       "replacement": "        OR true)\n",
       "test": {
-        "files": [
-          "test/postgres/staff-open-kinds.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "      AND (SELECT north_star_internal.staff_change_admitted(t,e,k.channel,x.terms->0->'change')\n",
       "replacement": "      AND (SELECT true\n",
       "test": {
-        "files": [
-          "test/postgres/staff-open-kinds.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "    ELSIF NOT north_star_internal.staff_change_admitted(t,e,k.channel,convert_from(k.payload,'UTF8')::jsonb)\n      OR NOT",
       "replacement": "    ELSIF NOT",
       "test": {
-        "files": [
-          "test/postgres/staff-open-kinds.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
       },
       "kills": [
@@ -89,9 +81,7 @@
       "original": "  return !!base && (base.includes(record.kind) || opened.has(record.kind));",
       "replacement": "  return !!base;",
       "test": {
-        "files": [
-          "test/postgres/staff-open-kinds.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
       },
       "kills": [
@@ -109,9 +99,7 @@
       "original": "    OR platform.staff_has_role(t,e,author,'staff-owner')\n",
       "replacement": "    OR true\n",
       "test": {
-        "files": [
-          "test/postgres/staff-open-kinds.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
       },
       "kills": [
@@ -129,9 +117,7 @@
       "original": "        if (rows[0]?.closed)",
       "replacement": "        if (rows[0]?.closed && false)",
       "test": {
-        "files": [
-          "test/postgres/staff-open-kinds.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
       },
       "kills": [
@@ -149,9 +135,7 @@
       "original": "REVOKE ALL ON north_star_internal.staff_change_admissions FROM PUBLIC,north_star_runtime,\n",
       "replacement": "GRANT INSERT ON north_star_internal.staff_change_admissions TO north_star_runtime;\nREVOKE ALL ON north_star_internal.staff_change_admissions FROM PUBLIC,\n",
       "test": {
-        "files": [
-          "test/postgres/staff-open-kinds.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
       },
       "kills": [
@@ -169,9 +153,7 @@
       "original": "      FROM north_star_internal.staff_change_admissions a WHERE (a.tenant_id,a.environment_id)=(t,e)\n",
       "replacement": "      FROM north_star_internal.staff_change_admissions a WHERE (t,e) IS NOT NULL\n",
       "test": {
-        "files": [
-          "test/postgres/staff-open-kinds.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
       },
       "kills": [
@@ -189,9 +171,7 @@
       "original": "    if (!STAFF_KINDS_OPENABLE.includes(kind))",
       "replacement": "    if (!STAFF_KINDS_OPENABLE.includes(kind) && kind === '')",
       "test": {
-        "files": [
-          "test/unit/staff-review-kinds.test.ts"
-        ],
+        "files": ["test/unit/staff-review-kinds.test.ts"],
         "namePattern": "the command refuses without a named ruling, an unknown kind and a closed kind, before it opens a database"
       },
       "kills": [
@@ -209,9 +189,7 @@
       "original": "  if (ruling.length < 8 || ruling.length > 500 || ruling.startsWith('--'))",
       "replacement": "  if (ruling.length > 500)",
       "test": {
-        "files": [
-          "test/unit/staff-review-kinds.test.ts"
-        ],
+        "files": ["test/unit/staff-review-kinds.test.ts"],
         "namePattern": "the command refuses without a named ruling, an unknown kind and a closed kind, before it opens a database"
       },
       "kills": [
@@ -229,9 +207,7 @@
       "original": "-- The kinds opened for this customer now.\n",
       "replacement": "INSERT INTO north_star_internal.staff_change_admissions(tenant_id,environment_id,change_kind,opened,ruling)\n  SELECT tenant_id,environment_id,'saveListView',true,'opened by a migration' FROM platform.staff_relying_parties;\n",
       "test": {
-        "files": [
-          "test/unit/staff-review-kinds.test.ts"
-        ],
+        "files": ["test/unit/staff-review-kinds.test.ts"],
         "namePattern": "only the installer command writes the list: no migration, starter, release or service does"
       },
       "kills": [
@@ -249,9 +225,7 @@
       "original": "    members.every(\n      (member) => opened.has(member.kind) && !holdsClosedPart(member),\n",
       "replacement": "    members.some(\n      (member) => opened.has(member.kind) && !holdsClosedPart(member),\n",
       "test": {
-        "files": [
-          "test/unit/staff-review-kinds.test.ts"
-        ],
+        "files": ["test/unit/staff-review-kinds.test.ts"],
         "namePattern": "an opened kind is admitted, a closed member closes the whole set, and a closed kind stays closed"
       },
       "kills": [
@@ -269,9 +243,7 @@
       "original": "  return again !== null && canonicalize(again) === canonicalize(stored);",
       "replacement": "  return again !== null;",
       "test": {
-        "files": [
-          "test/unit/stored-set-replay.test.ts"
-        ],
+        "files": ["test/unit/stored-set-replay.test.ts"],
         "namePattern": "an ID somebody wrote by hand never comes back as the stored bytes"
       },
       "kills": [
@@ -289,9 +261,7 @@
       "original": "        const again = authoredFromStored(stored);\n",
       "replacement": "        const again: CustomizationPatch | undefined = stored;\n",
       "test": {
-        "files": [
-          "test/postgres/staff-open-sets.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-sets.test.ts"],
         "namePattern": "a set of opened kinds is prepared as drafted and goes live after a second person’s yes"
       },
       "kills": [
@@ -309,9 +279,7 @@
       "original": "    AND NOT north_star_internal.staff_member_closed_part(member), false)",
       "replacement": "    AND true, false)",
       "test": {
-        "files": [
-          "test/postgres/staff-open-kinds.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
       },
       "kills": [
@@ -329,9 +297,7 @@
       "original": "!holdsClosedPart(member)",
       "replacement": "true",
       "test": {
-        "files": [
-          "test/unit/staff-review-kinds.test.ts"
-        ],
+        "files": ["test/unit/staff-review-kinds.test.ts"],
         "namePattern": "the worker and SQL close the same parts, at any depth and for every one of them"
       },
       "kills": [
@@ -349,9 +315,7 @@
       "original": "    view: canonicalId.optional(),\n    sumField: canonicalId.optional(),\n",
       "replacement": "    view: canonicalId.optional(),\n    paysOut: canonicalId.optional(),\n    sumField: canonicalId.optional(),\n",
       "test": {
-        "files": [
-          "test/unit/staff-review-kinds.test.ts"
-        ],
+        "files": ["test/unit/staff-review-kinds.test.ts"],
         "namePattern": "every field of every kind that may ever open has an answer, open or closed"
       },
       "kills": [
@@ -369,9 +333,7 @@
       "original": "      WHEN 'extendLifecycle' THEN EXISTS (",
       "replacement": "      WHEN 'extendLifecycle' THEN false AND EXISTS (",
       "test": {
-        "files": [
-          "test/postgres/staff-open-sets.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-sets.test.ts"],
         "namePattern": "a set of opened kinds is prepared as drafted and goes live after a second person’s yes"
       },
       "kills": [
@@ -389,9 +351,7 @@
       "original": "transitions.some(({ approval }) => !!approval)",
       "replacement": "transitions.some(({ approval }) => approval === 0)",
       "test": {
-        "files": [
-          "test/unit/staff-review-kinds.test.ts"
-        ],
+        "files": ["test/unit/staff-review-kinds.test.ts"],
         "namePattern": "what may get round a live approval is told from what cannot"
       },
       "kills": [
@@ -409,9 +369,7 @@
       "original": "          WHERE NOT north_star_internal.staff_form_set_member(member))\n",
       "replacement": "          WHERE NOT north_star_internal.staff_form_set_member(member) AND NOT north_star_internal.staff_change_opened(t,e,member))\n",
       "test": {
-        "files": [
-          "test/postgres/staff-open-kinds.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
       },
       "kills": [
@@ -429,9 +387,7 @@
       "original": "  NEW.opened_by := session_user;\n",
       "replacement": "  NEW.opened_by := 'somebody';\n",
       "test": {
-        "files": [
-          "test/postgres/staff-open-kinds.test.ts"
-        ],
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
       },
       "kills": [
