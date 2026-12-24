@@ -129,6 +129,7 @@ test(
             assert.match(
               said,
               /has no tax code\. Type a tax code on that line/u,
+              'a drafted line without a tax code was not stopped at Issue',
             );
             await books.invoke(`${INVOICE}_lines_update`, {
               recordId: draft.line,

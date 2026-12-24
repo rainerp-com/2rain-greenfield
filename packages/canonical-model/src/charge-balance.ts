@@ -132,7 +132,8 @@ export function creditWords(
     );
   }
   const on = standingOn(invoices);
-  if (!loose.length) return `give a credit for ${money(cents)} on ${on}.`;
+  if (!loose.length)
+    return `give a credit for ${money(cents)}${taxed ? ' before sales tax' : ''} on ${on}.`;
   const rest = cents - sum(loose);
   const [was, names] = loose.length === 1 ? ['was', 'names'] : ['were', 'name'];
   if (taxed)

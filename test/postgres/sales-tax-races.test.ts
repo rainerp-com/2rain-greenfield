@@ -176,6 +176,17 @@ test(
                 }),
             };
           };
+          /** A credit note of 30.00 and its tax, drafted; how it is issued. */
+          const against = async (invoiceId: string) => {
+            const credit = await drafted(
+              CREDIT,
+              '2026-02-10',
+              { lines_amount: '30', lines_item: 'Credit' },
+              { tax_point: '2026-01-15' },
+              { [`${NS}relation.${CREDIT}_credits_invoice`]: invoiceId },
+            );
+            return () => credit.issue('34.20');
+          };
           const pair = async () => {
             const invoice = await drafted(INVOICE, '2026-01-15', {
               lines_amount: '90',
@@ -184,14 +195,8 @@ test(
               lines_recognize_until: '2026-03-31',
             });
             await invoice.issue('102.60');
-            const credit = await drafted(
-              CREDIT,
-              '2026-02-10',
-              { lines_amount: '30', lines_item: 'Credit' },
-              { tax_point: '2026-01-15' },
-              { [`${NS}relation.${CREDIT}_credits_invoice`]: invoice.recordId },
-            );
-            return { invoice, credit: () => credit.issue('34.20') };
+            const { recordId } = invoice;
+            return { invoice, recordId, credit: await against(recordId) };
           };
 
           await t.test('the credit note first, then the void', async () => {
@@ -218,6 +223,24 @@ test(
             assert.equal(deadlocks, 0, 'ended in a deadlock (40P01)');
             assert.equal(voided, 'done');
             assert.notEqual(refused, 'done', 'a voided invoice was credited');
+          });
+
+          await t.test('two credit notes, either one first', async () => {
+            const { recordId, credit } = await pair();
+            const other = await against(recordId);
+            for (const [first, second] of [
+              [credit, other],
+              [await against(recordId), await against(recordId)],
+            ] as const) {
+              const [one, , deadlocks] = await atOnce(
+                pool,
+                scope,
+                second,
+                first,
+              );
+              assert.equal(deadlocks, 0, 'ended in a deadlock (40P01)');
+              assert.equal(one, 'done');
+            }
           });
         } finally {
           await app.close();
