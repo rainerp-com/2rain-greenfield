@@ -157,6 +157,7 @@ import {
 } from './existing-record-cautions.js';
 import { stockActionStopSentences } from './stock-action-meaning.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
+import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
@@ -783,6 +784,12 @@ export function renderReleaseDiff(input: {
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // BOM-5: lines that count toward stock planning (declareItemFlow).
   for (const sentence of itemFlowSentences(from, to)) lines.push(sentence);
+  // BUY-FROM-LIST-1: draft orders made from the Buying worklist.
+  for (const sentence of buyingOrdersSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
   // FREIGHT-COST-1: a bill whose costs a person may add to stock.
   for (const sentence of stockCostChangeSentences(from, to))
     lines.push(sentence);

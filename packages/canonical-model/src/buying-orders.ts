@@ -1,0 +1,115 @@
+import { roundHalfEvenRatio } from './fixed-asset-depreciation.js';
+import { itemFlowsOf, type ItemFlowRead } from './item-flow.js';
+
+/**
+ * BUY-FROM-LIST-1: draft orders made from the Buying worklist. One key on that
+ * List, `ordersInto`, says which record type an order is (through the supply
+ * flow its lines already count in) and which of its fields and links hold the
+ * supplier, the price and the date. A business without the key has no such
+ * page. This file is the declaration's one reader and the arithmetic; what is
+ * read and written is in `postgres-provider/src/buying-orders.ts`.
+ */
+export const BUYING_ORDER_SURFACE_READER = 220;
+
+/** The one List an order is made from, by local id. */
+export const BUYING_ORDER_LIST = 'item_buying_list';
+/** Its neighbour with a view of what is short, whatever its minimum. */
+export const SHORT_ITEM_LIST = 'item_stock_list';
+
+/** Fields and links of the order and its lines; the flow names the rest. */
+export interface BuyingOrdersDeclaration {
+  readonly figure: string;
+  readonly supplier: string;
+  /** Where the goods are to come: a link of the order or of its lines. */
+  readonly place?: string | undefined;
+  readonly name: string;
+  readonly currency?: string | undefined;
+  /** A date of the order or of its lines. */
+  readonly expected?: string | undefined;
+  readonly lineNumber: string;
+  readonly description?: string | undefined;
+  readonly unit?: string | undefined;
+  readonly price?: string | undefined;
+  readonly amount?: string | undefined;
+}
+export interface BuyingOrders extends BuyingOrdersDeclaration {
+  readonly flow: ItemFlowRead;
+}
+
+type Row = Readonly<Record<string, unknown>>;
+
+export function buyingOrdersDeclared(
+  application: unknown,
+): BuyingOrdersDeclaration | null {
+  const { surfaces } = (application ?? {}) as { surfaces?: readonly Row[] };
+  const list = surfaces?.find((s) =>
+    String(s.surfaceId).endsWith(`:surface.${BUYING_ORDER_LIST}`),
+  )?.list as { ordersInto?: BuyingOrdersDeclaration } | undefined;
+  return list?.ordersInto ?? null;
+}
+
+/** The declaration with its flow; null when the release has none. */
+export function buyingOrdersOf(application: unknown): BuyingOrders | null {
+  const declared = buyingOrdersDeclared(application);
+  const flow =
+    declared &&
+    itemFlowsOf(application).find(
+      (f) => f.figureId === declared.figure && f.direction === 'supply',
+    );
+  return declared && flow ? { ...declared, flow } : null;
+}
+
+/** A company's percentage of a level, or a price, has more places than a
+ * quantity has: everything here is exact at this many. */
+const PLACES = 30;
+const QUANTITY_PLACES = 9;
+export function exactUnits(value: string): bigint {
+  const match = /^(-?)(\d{1,60})(?:\.(\d{1,30}))?$/u.exec(value.trim());
+  if (!match) throw new RangeError(`not a decimal: ${value}`);
+  const [, sign, whole, fraction = ''] = match;
+  const units = BigInt(whole! + fraction.padEnd(PLACES, '0'));
+  return sign === '-' ? -units : units;
+}
+export function exactDecimal(units: bigint): string {
+  const digits = (units < 0n ? -units : units)
+    .toString()
+    .padStart(PLACES + 1, '0');
+  const fraction = digits.slice(-PLACES).replace(/0+$/u, '');
+  return `${units < 0n ? '-' : ''}${digits.slice(0, -PLACES)}${fraction && `.${fraction}`}`;
+}
+
+/**
+ * What to order of one item: up to its level, or to its minimum when it has
+ * no level above that, or to nothing below zero when it has neither; less what
+ * will be there (`projected`: usable stock and what is on order, less what is
+ * promised), less what stands on draft orders already. Never below zero, and
+ * never less than needed: a part finer than a quantity can be is rounded up.
+ */
+export function proposedQuantity(item: {
+  readonly minimum: string | null;
+  readonly upTo: string | null;
+  readonly projected: string;
+  readonly drafted: string;
+}): string {
+  const [minimum, upTo] = [item.minimum, item.upTo].map((level) =>
+    level === null ? 0n : exactUnits(level),
+  ) as [bigint, bigint];
+  const target = upTo > minimum ? upTo : minimum;
+  const short =
+    (target > 0n ? target : 0n) -
+    exactUnits(item.projected) -
+    exactUnits(item.drafted);
+  if (short <= 0n) return '0';
+  const step = 10n ** BigInt(PLACES - QUANTITY_PLACES);
+  return exactDecimal(((short + step - 1n) / step) * step);
+}
+
+/** Quantity times price in cents, rounded once, half to even. */
+export function orderLineAmount(quantity: string, price: string): string {
+  const one = 10n ** BigInt(PLACES);
+  const cents = roundHalfEvenRatio(
+    exactUnits(quantity) * exactUnits(price) * 100n,
+    one * one,
+  );
+  return `${String(cents / 100n)}.${String(cents % 100n).padStart(2, '0')}`;
+}

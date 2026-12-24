@@ -1,3 +1,4 @@
+import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
 import { WORKSHOP, shopWithPlan } from '../helpers/work-plan-shop.js';
 import {
   DUE,
@@ -578,6 +579,10 @@ const billedAgreements = applied(agreements, [
     invoice: { newLabel: 'Agreement invoice', prefix: 'AI' },
   }),
 ]);
+const buyableOrders = withoutBuying() as Base;
+const retiredOrders = structuredClone(buyableOrders);
+declaration(retiredOrders, 'entities', 'entityId', BUYING.entity).lifecycle =
+  'retired';
 const retiredRepeatBilled = structuredClone(billedAgreements);
 declaration(
   retiredRepeatBilled,
@@ -1746,6 +1751,14 @@ const cases = {
       code: 'INCOMPATIBLE_TYPE',
     };
   })(),
+  // BUY-FROM-LIST-1: a retired kind of order identifies it.
+  declareBuyingOrders: {
+    source: buyableOrders,
+    conflict: retiredOrders,
+    change: { ...BUYING },
+    code: 'RETIRED_TARGET',
+    subject: BUYING.entity,
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

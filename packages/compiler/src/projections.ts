@@ -63,6 +63,10 @@ import {
   WORK_LOG_SURFACE_READER,
 } from '../../canonical-model/src/work-log.js';
 import {
+  BUYING_ORDER_SURFACE_READER,
+  buyingOrdersDeclared,
+} from '../../canonical-model/src/buying-orders.js';
+import {
   ITEM_FLOW_SURFACE_READER,
   RECEIVED_STOCK_SURFACE_READER,
   SETTLED_STOCK_SURFACE_READER,
@@ -2415,6 +2419,8 @@ function surfaceManifestPayload(
     )
       ? ITEM_FLOW_SURFACE_READER
       : 0,
+    // BUY-FROM-LIST-1: an older reader refuses the List's new key.
+    buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER

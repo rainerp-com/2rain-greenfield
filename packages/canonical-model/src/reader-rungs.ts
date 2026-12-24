@@ -71,6 +71,7 @@ import {
 import { STOCK_NUMBERS_SURFACE_READER } from './stock-numbers.js';
 import { DOCUMENT_EMAIL_OPERATION_READER } from './document-email.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
+import { BUYING_ORDER_SURFACE_READER } from './buying-orders.js';
 import { STRUCTURE_OPERATION_READER } from './structure.js';
 import {
   ITEM_FLOW_SURFACE_READER,
@@ -379,6 +380,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   BILLING_TIMING_READER,
   BILLING_UNUSED_TIME_SURFACE_READER,
   BOARD_READER,
+  BUYING_ORDER_SURFACE_READER,
   BOOKING_CHANGES_SURFACE_READER,
   BOOKING_LIVE_SURFACE_READER,
   BOOKING_PERIOD_SURFACE_READER,

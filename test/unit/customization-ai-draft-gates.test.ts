@@ -155,6 +155,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   // FREIGHT-COST-1: only a listed supplier bill can be named.
   CUSTOMIZE_STOCK_COSTS_INVALID: false,
   CUSTOMIZE_PREPARED_BILLS_INVALID: false,
+  // BUY-FROM-LIST-1: only a listed record type and its listed fields.
+  CUSTOMIZE_BUYING_ORDERS_INVALID: false,
   CUSTOMIZE_OPENED_STAGES_CONFLICT: false,
 };
 

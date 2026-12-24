@@ -2211,6 +2211,25 @@ const listSort = z
     }),
   )
   .max(3);
+/**
+ * BUY-FROM-LIST-1: draft orders made from the Buying worklist's rows
+ * (`buying-orders.ts`). `figure` names the supply flow whose lines the orders
+ * get; the rest are fields and links of that record type and its lines.
+ * Optional v6 key; absence preserves bytes.
+ */
+const listOrdersInto = z.strictObject({
+  figure: CanonicalIdSchema,
+  supplier: CanonicalIdSchema,
+  place: CanonicalIdSchema.optional(),
+  name: CanonicalIdSchema,
+  currency: CanonicalIdSchema.optional(),
+  expected: CanonicalIdSchema.optional(),
+  lineNumber: CanonicalIdSchema,
+  description: CanonicalIdSchema.optional(),
+  unit: CanonicalIdSchema.optional(),
+  price: CanonicalIdSchema.optional(),
+  amount: CanonicalIdSchema.optional(),
+});
 export const SurfaceListSchema = z.strictObject({
   kind: z.literal('surfaceList'),
   schemaVersion: v6NodeVersion,
@@ -2288,6 +2307,7 @@ export const SurfaceListSchema = z.strictObject({
   progress: listProgress.optional(),
   rowActions: z.array(listRowAction).min(1).max(3).optional(),
   figures: listFigures.optional(),
+  ordersInto: listOrdersInto.optional(),
   /**
    * At compact width the List stays a table that scrolls sideways in its
    * panel, its first columns first, rather than one card per row -- for a
