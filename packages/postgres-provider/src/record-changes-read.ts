@@ -93,8 +93,8 @@ function same(a: unknown, b: unknown): boolean | null {
   const [l, r] = [String(left), String(right)];
   if (l === r) return true;
   if (DECIMAL.test(l) && DECIMAL.test(r)) return plain(l) === plain(r);
-  // One instant can be written in two ways.
-  return /^\d{4}-\d{2}-\d{2}/u.test(l) ? null : false;
+  // One moment, or time of day, can be written in two ways.
+  return /^(?:\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2})/u.test(l) ? null : false;
 }
 const unchanged = (a: unknown, b: unknown) =>
   same(a, b) ?? JSON.stringify(a) === JSON.stringify(b);
