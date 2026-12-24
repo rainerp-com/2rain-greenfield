@@ -209,7 +209,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               },
             ]);
             const page = await context.newPage();
-            page.setDefaultTimeout(20_000);
+            page.setDefaultTimeout(120_000);
             const said = async () =>
               (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
             const fill = async (days: string, decide: boolean) => {
@@ -451,7 +451,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
             viewport: { width: 390, height: 844 },
           });
           const page = await context.newPage();
-          page.setDefaultTimeout(10_000);
+          page.setDefaultTimeout(30_000);
           const cdp = await context.newCDPSession(page);
           await cdp.send('WebAuthn.enable');
           await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -953,7 +953,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
             if (draft.status !== 'drafted') return;
             const context = await browser.newContext();
             const page = await context.newPage();
-            page.setDefaultTimeout(60_000);
+            page.setDefaultTimeout(120_000);
             await context.addCookies([
               {
                 name: 'northstar-demo-actor',

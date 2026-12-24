@@ -814,7 +814,9 @@
     ["paper.decideDays","time.order"],
     ["record.itemField","paper.decideDays"],
     ["role.byName","paper.decideDays"],
-    ["price.day","paper.decideDays"]
+    ["price.day","paper.decideDays"],
+    ["raise.collect","paper.decideDays"],
+    ["paper.decideDays","step.bills"]
   ],
   "differs": [
     ["stage.plain","record.field"],
@@ -2456,6 +2458,22 @@
     {"first":"paper.decideDays","second":"booking.tracked","where":"compiler","at":"booking.tracked","says":"A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
     {"first":"paper.decideDays","second":"step.order","where":"form","at":"step.order","says":"“Finish” on Orders cannot be a step: customers sign or decide on Orders by a link, and a step would end a link that is still open. Let a person press it there. Choose one of the listed steps of Jobs: Unit: Send to repair, Unit: Back in service, Set a field, Order: Set a field, Unit: Set a field."},
     {"first":"booking.period","second":"paper.decideDays","where":"saved","at":"paper.decideDays","says":"CUSTOMIZE_TARGET_NOT_FOUND: A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
-    {"first":"paper.decideDays","second":"role.new","where":"compiler","at":"role.new","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and “Agree” needs an approval by staff. A customer’s answer cannot stand in for it. Choose another action for the customer, or take that off."}
+    {"first":"paper.decideDays","second":"role.new","where":"compiler","at":"role.new","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and “Agree” needs an approval by staff. A customer’s answer cannot stand in for it. Choose another action for the customer, or take that off."},
+    {"first":"approval.order","second":"paper.decideDays","where":"compiler","at":"paper.decideDays","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and “Agree” needs an approval by staff. A customer’s answer cannot stand in for it. Choose another action for the customer, or take that off."},
+    {"first":"paper.decideDays","second":"booking.hours","where":"compiler","at":"booking.hours","says":"A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
+    {"first":"view.plan","second":"paper.decideDays","where":"saved","at":"paper.decideDays","says":"CUSTOMIZE_TARGET_NOT_FOUND: A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
+    {"first":"step.ownField","second":"paper.decideDays","where":"compiler","at":"paper.decideDays","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and “Agree” also does steps on other records. Those are done only when staff press it. Choose another action for the customer, or take that off."},
+    {"first":"paper.decideDays","second":"approval.order","where":"compiler","at":"approval.order","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and “Agree” needs an approval by staff. A customer’s answer cannot stand in for it. Choose another action for the customer, or take that off."},
+    {"first":"paper.decideDays","second":"booking.scheduled","where":"compiler","at":"booking.scheduled","says":"A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
+    {"first":"rule.partsBack","second":"paper.decideDays","where":"compiler","at":"paper.decideDays","says":"“Order for the customer” lets a customer decide on Orders with “Cancel”, and “Cancel” waits for something else first. A customer cannot see to that. Choose another action for the customer, or take that off."},
+    {"first":"paper.decideDays","second":"view.plan","where":"compiler","at":"view.plan","says":"A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
+    {"first":"paper.decideDays","second":"approval.values","where":"compiler","at":"approval.values","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and “Agree” needs an approval by staff. A customer’s answer cannot stand in for it. Choose another action for the customer, or take that off."},
+    {"first":"booking.blocked","second":"paper.decideDays","where":"saved","at":"paper.decideDays","says":"CUSTOMIZE_TARGET_NOT_FOUND: A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
+    {"first":"books.order","second":"paper.decideDays","where":"compiler","at":"paper.decideDays","says":"“Order for the customer” lets a customer decide on Orders, and Orders posts to the books at that point. By a customer’s answer the entry would be left out. Choose another action for the customer, and let staff press the one that posts."},
+    {"first":"paper.decideDays","second":"booking.period","where":"compiler","at":"booking.period","says":"A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
+    {"first":"paper.decideDays","second":"rule.notBooked","where":"compiler","at":"rule.notBooked","says":"A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
+    {"first":"paper.decideDays","second":"view.rows","where":"compiler","at":"view.rows","says":"A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
+    {"first":"paper.decideDays","second":"stage.editable","where":"saved","at":"stage.editable","says":"What was approved, posted, signed or decided is never edited afterwards, so Orders cannot have both editing while it is “Agreed” and the customer link “Order for the customer”: take one of the two away."},
+    {"first":"step.return","second":"paper.decideDays","where":"saved","at":"paper.decideDays","says":"CUSTOMIZE_TARGET_NOT_FOUND: A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."}
   ]
 }
