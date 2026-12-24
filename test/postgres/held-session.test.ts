@@ -1,4 +1,4 @@
-// postgres-suite: postgres-286 (estimate 120 s)
+// postgres-suite: postgres-293 (estimate 120 s)
 /**
  * HELD-SESSION-2: a signed-in person's write holds their session row until it
  * ends. Every question the write asks meanwhile -- may this person override

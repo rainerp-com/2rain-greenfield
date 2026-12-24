@@ -1,4 +1,4 @@
-// postgres-suite: postgres-259 (estimate 185 s)
+// postgres-suite: postgres-265 (estimate 185 s)
 // P2P-2 PROGRESS-CHAIN through the generic operation gateway, on two unrelated
 // declared chains (design read amendment 2): billable = received - returned,
 // a credit gives billed back, a receipt correction never takes received below

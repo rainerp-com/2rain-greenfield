@@ -1,4 +1,4 @@
-// postgres-suite: postgres-241 (estimate 200 s)
+// postgres-suite: postgres-247 (estimate 200 s)
 /**
  * SERVICE-DUE-1 beside other blocks, on PostgreSQL: a duplicate whose
  * readings, finished follow-ups or first figure would stay behind is not

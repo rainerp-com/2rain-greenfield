@@ -1,6 +1,7 @@
 import {
   loadPersistedDiffRelease,
   releaseDiffBinding,
+  withAssistantNote,
 } from './release-diff-binding.js';
 import {
   ACTIVATION_ATTEMPT_CONTRACT_VERSION,
@@ -284,7 +285,15 @@ export class PostgresReleaseApprovalService {
         context,
         release.release_id,
       );
-      const diff = releaseDiffBinding(source, candidate, direction);
+      // SIGNIN-KEY-1: the stored mark decides, never the caller.
+      const { rows: marks } = await client.query<{ helped: boolean }>(
+        'SELECT platform.staff_reviewed_change_assisted($1,$2,$3) AS helped',
+        [context.tenantId, context.environmentId, command.preparationId],
+      );
+      const diff = withAssistantNote(
+        releaseDiffBinding(source, candidate, direction),
+        marks[0]?.helped === true,
+      );
       if (
         diff.renderedText !== preparation.reviewed_diff ||
         !equalBytes(

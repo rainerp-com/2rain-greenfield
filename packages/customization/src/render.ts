@@ -18,6 +18,8 @@ import {
   signedGuardRemovedSentence,
 } from './guard-move.js';
 import { editLimitChanges, RECEIPT_NAMES } from './signed-terms.js';
+import { isCustomizableRecordType } from '../../canonical-model/src/layout.js';
+import { isTenantId } from './apply/shared.js';
 import {
   settableFields,
   type StepFieldValue,
@@ -2108,7 +2110,11 @@ export function renderReleaseDiff(input: {
     // A link added to a record type that already existed: its earlier
     // records keep the link empty and cannot be given it yet.
     const earlier = from.entities.some((entity) => entity.entityId === sourceId)
-      ? ` ${source} records created before this change keep it empty and cannot be given it yet.`
+      ? ` ${source} records created before this change keep it empty and cannot be given it yet.${
+          builtInExtension(sourceId)
+            ? ` Going live checks the whole ${source} table of every company, however many records it has; saving there waits meanwhile.`
+            : ''
+        }`
       : '';
     lines.push(
       `New ${relation.required ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.${earlier}`,
@@ -2166,7 +2172,7 @@ export function renderReleaseDiff(input: {
     const entityId = String((field.entity as Json).targetId);
     if (newEntities.has(entityId)) continue;
     lines.push(
-      `New field on ${entityLabel(to, entityId)}: ${describeField(field, to)}.`,
+      `New field on ${entityLabel(to, entityId)}: ${describeField(field, to)}.${builtInFieldNote(field, entityId, entityLabel(to, entityId), to)}`,
     );
   }
 
@@ -2491,6 +2497,41 @@ export function renderedDiffDigest(text: string): string {
     .update(text, 'utf8')
     .digest('hex');
 }
+
+const builtInExtension = (entityId: string) =>
+  isCustomizableRecordType(entityId) && !isTenantId(entityId);
+
+/**
+ * EXT-FIELDS-1 (review N3, N4): what an added field on a built-in record does
+ * to its table when it goes live, and who will see an amount.
+ */
+function builtInFieldNote(
+  field: Json,
+  entityId: string,
+  label: string,
+  to: DiffDefinition,
+): string {
+  if (!builtInExtension(entityId)) return '';
+  const logical = logicalBindingsOf(to).get(String(field.fieldId));
+  const order = /:entity\.(?:purchase|sales)_order$/u.test(entityId);
+  return [
+    logical?.logicalType === 'money' && !order
+      ? ' Only people who may read price lists see it, and what formulas and totals work out from it or a button copies onto a record of yours. Whoever may open an invoice or an order sees the prices on it, and a value that a calculation of your own writes is seen by whoever opens that record.'
+      : ` Everybody who may open a ${label} sees it${order ? '' : ', in every company'}.`,
+    ...(searchedKind(field, logical?.logicalType)
+      ? [
+          ` It is searched, so going live may rewrite the whole ${label} table of every company while nobody can use it. That is refused above 10,000 records, or when the table stays busy for 5 seconds.`,
+        ]
+      : []),
+  ].join('');
+}
+/** Text and whole numbers are searched; amounts, dates and choices are not. */
+const searchedKind = (field: Json, logicalType: string | undefined) =>
+  logicalType === 'currencyCode' ||
+  logicalType === 'longText' ||
+  ['textFieldType', 'integerFieldType'].includes(
+    String((field.fieldType as Json).kind),
+  );
 
 function describeField(field: Json, to?: DiffDefinition): string {
   const fieldType = field.fieldType as Json;
@@ -4379,6 +4420,13 @@ function documentGenerationSentence(
                   ])}`
                 : ''
             }`;
+    const rateFieldId =
+      rate.kind === 'lookup' ? rate.valueFieldId : rate.fieldId;
+    const workedOutRate = (
+      to as unknown as {
+        derivedDecimals?: readonly { fieldId: string }[];
+      }
+    ).derivedDecimals?.some((d) => d.fieldId === rateFieldId);
     const detail = {
       entry:
         'one line per time entry, naming the person, the time, the rate and the day',
@@ -4399,7 +4447,7 @@ function documentGenerationSentence(
       : '';
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: the time clocked on it becomes lines on a draft ${entity(target.documentEntityId)} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}: ${detail}, written in ${named(time.describeFieldId)}${time.role ? `, posting to ${postingRoleLabel(time.role.roleId)}` : ''}${!time.taxCode ? '' : 'code' in time.taxCode ? `, tax ${time.taxCode.code}` : `, tax code from ${named(time.taxCode.fieldId)}`}. ` +
-      `An hour is sold at ${said}, read at each press, in the record’s currency, so time clocked before a new rate is billed at the new one; a draft follows it at the next press, and an issued invoice never changes. The press reads the rate without checking that the person may open the record it is kept on; the invoice line shows it. This is a selling rate: pay rates are not read and not shown. ` +
+      `An hour is sold at ${said}, read at each press, in ${'code' in target.currency ? target.currency.code : 'the record’s currency'}, so time clocked before a new rate is billed at the new one; a draft follows it at the next press, and an issued invoice never changes. ${workedOutRate ? 'This rate is worked out when a record is saved: a record keeps the amount it shows until somebody saves it, and the press bills the amount it shows. ' : ''}The press reads the rate without checking that the person may open the record it is kept on; the invoice line shows it. This is a selling rate: pay rates are not read and not shown. ` +
       `${rounding}; each line’s amount is rounded once, to the cent. ${approved}` +
       `Each time entry is billed once; voiding the invoice frees it. Time that changes after it was invoiced is named at the next press, never billed again by itself. A drafted line stays on its invoice until the customer, currency or company changes${holds}; then press again. ` +
       'Time also typed as a charge on the record’s own lines is billed there too; use one of the two. ' +

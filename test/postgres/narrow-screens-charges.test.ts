@@ -1,4 +1,4 @@
-// postgres-suite: postgres-298 (estimate 90 s)
+// postgres-suite: postgres-306 (estimate 90 s)
 /**
  * BATCH-254 (NARROW-SCREENS-1 with batch 253's charge preview): the charges a
  * Task is about to draft are read before Confirm. On a phone and on a small

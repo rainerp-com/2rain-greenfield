@@ -1,0 +1,303 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import {
+  changeIsOpen,
+  namesUnavailable,
+  openReviewKinds,
+  speakingPlainly,
+  staffAssistantSetting,
+  staffCustomizeSetting,
+  withoutHidden,
+} from '../../apps/api/src/staff-customize.js';
+import {
+  renderCustomizeScreen,
+  SIGNED_IN_FORMS,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
+import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+
+const actor = { principalId: 'a person' } as never;
+const field = {
+  kind: 'addField',
+  entity: 'northstar.app:entity.location',
+  field: { label: 'Dock', type: 'text' },
+} as unknown as CustomizationPatch;
+
+test('every setting is off when absent and an unknown value stops the start', () => {
+  assert.equal(
+    staffCustomizeSetting(undefined, true),
+    false,
+    'the page is on without the setting',
+  );
+  assert.equal(staffCustomizeSetting('off', true), false);
+  assert.equal(staffCustomizeSetting('on', true), true);
+  for (const value of ['', 'yes', 'ON', 'true'])
+    assert.throws(() => staffCustomizeSetting(value, true), value);
+  assert.throws(() => staffCustomizeSetting('on', false));
+  const none = { model: false, changes: false };
+  assert.deepEqual(staffAssistantSetting(undefined, true), none);
+  assert.deepEqual(staffAssistantSetting('off', true), none);
+  // `on` means what it meant before, whether or not the page is served.
+  for (const page of [true, false])
+    assert.deepEqual(staffAssistantSetting('on', page), {
+      model: true,
+      changes: false,
+    });
+  assert.deepEqual(staffAssistantSetting('changes', true), {
+    model: true,
+    changes: true,
+  });
+  assert.throws(() => staffAssistantSetting('changes', false));
+  assert.throws(() => staffAssistantSetting('all', true));
+});
+
+test("the open kinds are today's, and a set is never open on this page", () => {
+  const open = openReviewKinds();
+  assert.deepEqual(open, {
+    byPerson: ['addField', 'requireApproval'],
+    byAssistant: ['requireApproval'],
+    inSet: [],
+  });
+  const set = (...patches: unknown[]) =>
+    ({ kind: 'changeSet', patches }) as unknown as CustomizationPatch;
+  assert.equal(changeIsOpen(field, open, 'byPerson'), true);
+  assert.equal(changeIsOpen(field, open, 'byAssistant'), false);
+  assert.equal(changeIsOpen(set(field), open, 'byPerson'), false);
+  const wider = { ...open, inSet: ['addField'] };
+  assert.equal(changeIsOpen(set(field, field), wider, 'byPerson'), true);
+  assert.equal(
+    changeIsOpen(set(field, { kind: 'addRecordType' }), wider, 'byPerson'),
+    false,
+    'one closed member did not close the set',
+  );
+  assert.equal(
+    changeIsOpen(
+      { ...set(field), reuse: [] } as unknown as CustomizationPatch,
+      wider,
+      'byPerson',
+    ),
+    false,
+  );
+});
+
+test('what the installer opened is added, and an automation stays closed', () => {
+  const open = openReviewKinds(new Set(['addPopupActionRevision', 'addField']));
+  assert.deepEqual(open, {
+    byPerson: ['addField', 'requireApproval', 'addPopupActionRevision'],
+    byAssistant: ['requireApproval', 'addPopupActionRevision', 'addField'],
+    inSet: [],
+  });
+  const button = (kind: string) =>
+    changeIsOpen(
+      {
+        kind: 'addPopupActionRevision',
+        target: { kind },
+      } as unknown as CustomizationPatch,
+      open,
+      'byPerson',
+    );
+  assert.equal(button('operation'), true);
+  assert.equal(button('workflowStart'), false);
+});
+
+test('no migration, starter or release switches the page or a kind on', () => {
+  const found = spawnSync(
+    'git',
+    [
+      'grep',
+      '-lE',
+      'STAFF_ERP_CUSTOMIZE|STAFF_ERP_ASSISTANT|openReviewKinds',
+      '--',
+      'db',
+      'packages',
+      'scripts',
+      'apps/web/release',
+      'apps/web/scripts',
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(found.stderr, '');
+  assert.equal(found.stdout, '', 'something installed switches the page on');
+});
+
+test('a type that may not be read answers like one that is not there', () => {
+  const known = {
+    entities: new Set(['a:entity.open', 'a:entity.shut']),
+    hidden: new Set(['a:entity.shut', 'a:field.shut']),
+  };
+  const asks = (change: object) =>
+    namesUnavailable(change as CustomizationPatch, known);
+  assert.equal(asks({ kind: 'addField', entity: 'a:entity.open' }), false);
+  for (const entity of ['a:entity.shut', 'a:entity.none'])
+    assert.equal(asks({ kind: 'addField', entity }), true, entity);
+  assert.equal(
+    asks({
+      kind: 'addField',
+      entity: 'a:entity.open',
+      pickFrom: 'a:entity.shut',
+    }),
+    true,
+  );
+  assert.equal(
+    asks({ kind: 'requireApproval', argumentFields: ['a:field.shut'] }),
+    true,
+  );
+  const set = (entity: string) =>
+    asks({ kind: 'changeSet', patches: [{ kind: 'addField', entity }] });
+  assert.equal(set('a:entity.shut'), true);
+  assert.equal(set('a:entity.added_by_the_set'), false);
+});
+
+test('only a refusal written for the person reaches the page', async () => {
+  const failing = (error: Error) =>
+    speakingPlainly({ review: { send: () => Promise.reject(error) } }, () =>
+      Promise.resolve('plain words'),
+    ).review.send();
+  await assert.rejects(failing(new Error('relation "x" does not exist')), {
+    message: 'plain words',
+  });
+  await assert.rejects(
+    failing(Object.assign(new Error('said'), { code: 'CUSTOMIZE_X' })),
+    { message: 'said' },
+  );
+});
+
+test('an unreadable record type is dropped wherever it is named', () => {
+  assert.deepEqual(
+    withoutHidden(
+      {
+        lists: [
+          { surfaceId: 's1', columns: [{ fieldId: 'f1' }, { fieldId: 'x' }] },
+          { surfaceId: 'x' },
+        ],
+        types: [{ entityId: 'e1', parent: { entityId: 'x' } }],
+        ids: ['x', 'y'],
+      },
+      new Set(['x']),
+    ),
+    {
+      lists: [{ surfaceId: 's1', columns: [{ fieldId: 'f1' }] }],
+      types: [],
+      ids: ['y'],
+    },
+  );
+});
+
+/** A service that records who each draft names. */
+function recording(targets: object, seen: unknown[]): CustomizeScreenService {
+  return {
+    draft: (_input, _channel, _signal, who) => {
+      seen.push(who);
+      return Promise.resolve({
+        status: 'refused',
+        message: 'recorded',
+      });
+    },
+    status: () => Promise.reject(new Error('not read')),
+    targets: () =>
+      Promise.resolve({
+        choiceFields: [],
+        lists: [],
+        recordTypes: [],
+        ...targets,
+      } as never),
+  };
+}
+
+test('every draft of the page names the person who made it', async () => {
+  const seen: unknown[] = [];
+  const service = recording(
+    {
+      timeEntries: [
+        {
+          entityId: 'northstar.app:entity.custom_job',
+          label: 'Job',
+          change: { kind: 'addTimeEntries' },
+        },
+      ],
+      guardMoves: [
+        {
+          entityId: 'e',
+          label: 'Job',
+          booked: true,
+          linkedLifecycles: [],
+          moves: [{ operationId: 'o', label: 'Start', to: 's' }],
+        },
+      ],
+    },
+    seen,
+  );
+  for (const form of [
+    { kind: 'setTimeClockRules', flagOpenAfterHours: '12' },
+    { kind: 'addTimeEntries', entityId: 'northstar.app:entity.custom_job' },
+    { kind: 'guardMove', entityId: 'e', operationId: 'o', notBooked: '1' },
+    { kind: 'addField', entity: 'e', field_1_label: 'Dock' },
+  ])
+    await renderCustomizeScreen(
+      service,
+      '/?customize',
+      { action: 'draft', ...form },
+      '',
+      actor,
+    );
+  assert.equal(seen.length, 4, 'a form was not drafted');
+  for (const who of seen)
+    assert.equal(who, actor, 'a draft was saved without its person');
+  // The rest by their text: each call passes the page's own person last.
+  const source = await readFile('apps/web/src/customize-screen.ts', 'utf8');
+  const calls = source.split('service.draft(').slice(1);
+  assert.ok(calls.length >= 40);
+  for (const call of calls) {
+    let depth = 1;
+    let end = 0;
+    for (; depth; end += 1)
+      depth += '([{'.includes(call[end]!)
+        ? 1
+        : ')]}'.includes(call[end]!)
+          ? -1
+          : 0;
+    assert.match(
+      call.slice(0, end - 1),
+      /undefined,\s*actor,?\s*$/u,
+      'a draft call names no person',
+    );
+  }
+});
+
+test('each form offered to a signed-in person drafts the kind it stands for', () => {
+  const targets = {
+    recordTypes: [{ entityId: 'e', label: 'Location', tenantAuthored: false }],
+    lists: [
+      {
+        surfaceId: 's',
+        label: 'Locations',
+        columns: [],
+        savedView: { columns: [], filters: [] },
+      },
+    ],
+    metricLists: [{ surfaceId: 's', label: 'L', views: [], measures: [] }],
+    reports: [{ source: { listSurfaceId: 's' }, label: 'L' }],
+    choiceFields: [],
+  } as never;
+  const editors: Readonly<Record<string, string>> = {
+    addMetricCard: 'metric',
+    addReportRevision: 'report',
+    arrangeLayout: 'arrange',
+    saveListView: 'saveView',
+  };
+  for (const [kind, draw] of Object.entries(SIGNED_IN_FORMS)) {
+    const html = draw(targets);
+    const kinds = [...html.matchAll(/name="kind" value="([^"]+)"/gu)].map(
+      (match) => match[1],
+    );
+    if (editors[kind]) {
+      assert.deepEqual(kinds, []);
+      assert.match(
+        html,
+        new RegExp(`<select[^>]* name="${editors[kind]}"`, 'u'),
+      );
+    } else assert.deepEqual(kinds, [kind]);
+  }
+});

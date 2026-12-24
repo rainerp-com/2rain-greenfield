@@ -61,7 +61,7 @@
     {
       "name": "el-one-share-by-two-buttons",
       "claim": "Two people at once: a share starts where the live shares of its line end. Two buttons that both read \"nothing billed\" would both bill 40 % and the customer pays the same work twice.",
-      "file": "db/migrations/0276_supplied_shares.sql",
+      "file": "db/migrations/0280_supplied_shares.sql",
       "original": "    RAISE EXCEPTION 'openItem.supplyShareMoved'; END IF;\n",
       "replacement": "    NULL; END IF;\n",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "el-whole-beside-share",
       "claim": "Billed twice: a line is billed whole or in shares, never both, whoever is first and also when both presses read that it is free.",
-      "file": "db/migrations/0276_supplied_shares.sql",
+      "file": "db/migrations/0280_supplied_shares.sql",
       "original": "        AND (w.share_line_id IS NULL) <> (n.share_line_id IS NULL)\n",
       "replacement": "        AND false\n",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "el-figures-not-frozen",
       "claim": "The figures of a bill are those of the press that made it: percent, agreed amount, amount and deposit part of a supplied line never change.",
-      "file": "db/migrations/0276_supplied_shares.sql",
+      "file": "db/migrations/0280_supplied_shares.sql",
       "original": "     AND (NEW.share_line_id, NEW.share_from, NEW.share_percent, NEW.share_agreed_minor, NEW.share_minor, NEW.share_deposit_agreed_minor, NEW.share_deposit_minor)\n       IS NOT DISTINCT FROM (OLD.share_line_id, OLD.share_from, OLD.share_percent, OLD.share_agreed_minor, OLD.share_minor, OLD.share_deposit_agreed_minor, OLD.share_deposit_minor)\n",
       "replacement": "",
       "test": {
@@ -112,7 +112,7 @@
     {
       "name": "el-shares-of-another-company",
       "claim": "Crossed company: what a line was billed for is read in its own company only.",
-      "file": "db/migrations/0276_supplied_shares.sql",
+      "file": "db/migrations/0280_supplied_shares.sql",
       "original": "      AND s.legal_entity_id = company AND s.share_line_id = ANY(lines)",
       "replacement": "      AND s.share_line_id = ANY(lines)",
       "test": {
@@ -344,7 +344,7 @@
     {
       "name": "el-above-the-caps",
       "claim": "Wrong amount: the database itself lets no share stand above 100 %, above the agreed amount, a cent short at 100 %, or above the agreed deposit, whoever asks.",
-      "file": "db/migrations/0276_supplied_shares.sql",
+      "file": "db/migrations/0280_supplied_shares.sql",
       "original": "    RAISE EXCEPTION 'openItem.supplyOverAgreed'; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
@@ -361,7 +361,7 @@
     {
       "name": "el-two-currencies",
       "claim": "Wrong amount: the database lets no line be billed CAD 4,000.00 and then USD 6,000.00, which would read as 10,000.00.",
-      "file": "db/migrations/0276_supplied_shares.sql",
+      "file": "db/migrations/0280_supplied_shares.sql",
       "original": "        AND (c.currency <> n.currency OR ",
       "replacement": "        AND (",
       "test": {
@@ -378,7 +378,7 @@
     {
       "name": "el-two-customers",
       "claim": "Crossed customer: the database lets the rest of a line go only to the customer who was billed the first part.",
-      "file": "db/migrations/0276_supplied_shares.sql",
+      "file": "db/migrations/0280_supplied_shares.sql",
       "original": "c.currency <> n.currency OR north_star_internal.open_item_party_now(c.counterparty_id)\n          <> north_star_internal.open_item_party_now(n.counterparty_id))",
       "replacement": "c.currency <> n.currency)",
       "test": {
@@ -417,7 +417,7 @@
     {
       "name": "el-merged-customer-forgotten",
       "claim": "A customer who was merged into another one is the same customer: the rest of a line is still billed after the merge.",
-      "file": "db/migrations/0276_supplied_shares.sql",
+      "file": "db/migrations/0280_supplied_shares.sql",
       "original": "    IF leads IS NULL OR leads = ANY(seen) THEN RETURN here; END IF;\n",
       "replacement": "    IF true THEN RETURN here; END IF;\n",
       "test": {

@@ -342,7 +342,7 @@ export async function postStepStock(
     readonly human: string;
     /** The step's own derived grant, from which the stock's is. */
     readonly grantId: string;
-    /** `trial`: the review's rehearsal, which leaves no approval (0277). */
+    /** `trial`: the review's rehearsal, which leaves no approval (0281). */
     readonly attested: AttestedStock | 'trial' | undefined;
     readonly requestKey: string;
     readonly operationId: string;

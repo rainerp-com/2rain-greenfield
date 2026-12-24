@@ -458,7 +458,7 @@ export interface OtherTypeClaim {
 /**
  * MANY-MAKERS-1: which of these lines a bill of another type holds, whole or
  * (EVERY-LINKED-1) a share of it. The database refuses to bill them again
- * (0275, 0276); this says where they are, and which of those drafts are gone.
+ * (0275, 0280); this says where they are, and which of those drafts are gone.
  * `mine` are the button's own bill lines.
  */
 export async function heldByOtherTypes(

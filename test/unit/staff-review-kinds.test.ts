@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict';
+import { readFileSync, globSync } from 'node:fs';
+import test from 'node:test';
+
+import {
+  kindTitle,
+  runStaffKindsCommand,
+  staffKindsRequest,
+} from '../../apps/api/src/staff-open-kinds.js';
+import { StaffServicesRefusal } from '../../apps/api/src/staff-services.js';
+import {
+  CUSTOMIZATION_PATCH_KINDS,
+  type CustomizationPatch,
+} from '../../packages/customization/src/patch.js';
+import {
+  everyKindOpened,
+  mayLoosenApproval,
+  openedKinds,
+  STAFF_KINDS_AFTER_OWN_REVIEW,
+  STAFF_KINDS_NEVER_OPENED,
+  STAFF_KINDS_OPENABLE,
+  STAFF_PARTS_CLOSED,
+  staffReviewAdmits,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { patchFieldNames } from '../helpers/patch-field-names.js';
+
+const MIGRATION = 'db/migrations/0277_staff_change_admissions.sql';
+const RULING = "the owner's yes of 2026-12-23, Q1";
+
+const partsClosed = (kind: string) =>
+  Object.values(STAFF_PARTS_CLOSED).flatMap((kinds) => kinds[kind] ?? []);
+
+test('every change kind is openable, waits for its own review or is never opened, and SQL holds the same closed list', () => {
+  assert.deepEqual(
+    [
+      ...STAFF_KINDS_OPENABLE,
+      ...STAFF_KINDS_AFTER_OWN_REVIEW,
+      ...STAFF_KINDS_NEVER_OPENED,
+    ].sort(),
+    [...CUSTOMIZATION_PATCH_KINDS].sort(),
+    'a new change kind must be put on one of the three lists',
+  );
+  const list = /kind=ANY\(ARRAY\[([^\]]*)\]\)\) IS NOT FALSE/u.exec(
+    readFileSync(MIGRATION, 'utf8'),
+  );
+  assert.deepEqual(
+    [...list![1]!.matchAll(/'(\w+)'/gu)].map((m) => m[1]).sort(),
+    [...STAFF_KINDS_NEVER_OPENED].sort(),
+  );
+});
+
+test('every field of every kind that may ever open has an answer, open or closed', () => {
+  const answered = JSON.parse(
+    readFileSync('test/helpers/staff-kind-fields.json', 'utf8'),
+  ) as Record<string, string>;
+  const fields = patchFieldNames();
+  const kinds = [...STAFF_KINDS_OPENABLE, ...STAFF_KINDS_AFTER_OWN_REVIEW];
+  assert.deepEqual(Object.keys(answered).sort(), [...kinds].sort());
+  for (const kind of kinds) {
+    const known = [...answered[kind]!.split(' '), ...partsClosed(kind)];
+    const held = fields.get(kind)!;
+    assert.deepEqual(
+      held.filter((name) => !known.includes(name)),
+      [],
+      `${kind} has a field nobody ruled on. Does it post, move money or stock, book, change who may do what, end or make a customer link, choose a tax, start something by itself or reach the network? Then STAFF_PARTS_CLOSED and staff_member_closed_part; else staff-kind-fields.json`,
+    );
+    assert.deepEqual(
+      known.filter((name) => !held.includes(name)),
+      [],
+      `${kind} no longer has a field that was ruled on`,
+    );
+  }
+});
+
+test('the walk reads a second object that looks like the first and differs further down', () => {
+  // The parts of a parsed schema that the walk reads.
+  const schema = (def: object) => ({ _zod: { def } });
+  const object = (shape: object) => schema({ type: 'object', shape });
+  const inner = (more: object) =>
+    object({ rule: object({ name: schema({ type: 'string' }), ...more }) });
+  assert.deepEqual(
+    patchFieldNames(
+      object({
+        kind: schema({ type: 'literal', values: ['sample'] }),
+        first: inner({}),
+        second: schema({
+          type: 'array',
+          element: inner({
+            paysOut: schema({ type: 'enum', entries: { now: 'now' } }),
+          }),
+        }),
+      }),
+    ).get('sample'),
+    ['first', 'name', 'paysOut', 'paysOut=now', 'rule', 'second'],
+  );
+});
+
+test('the worker and SQL close the same parts, at any depth and for every one of them', () => {
+  // The function as the last migration that states it leaves it.
+  const sql = globSync('db/migrations/*.sql')
+    .sort()
+    .map((file) => readFileSync(file, 'utf8'))
+    .findLast((text) =>
+      text.includes('FUNCTION north_star_internal.staff_member_closed_part('),
+    )!;
+  const listed = [
+    ...sql
+      .slice(
+        sql.indexOf('FUNCTION north_star_internal.staff_member_closed_part('),
+      )
+      .split(') closed(kind,part)')[0]!
+      .matchAll(/\('(\w+)','([^']+)'\)/gu),
+  ].map(([, kind, path]) => `${kind!} ${path!}`);
+  const expected = CUSTOMIZATION_PATCH_KINDS.flatMap((kind) =>
+    partsClosed(kind).map((part) => {
+      const [field, value] = part.split('=');
+      return `${kind} $.**.${field!}${value ? ` ? (@ == "${value}")` : ''}`;
+    }),
+  );
+  assert.deepEqual(listed.sort(), expected.sort());
+  for (const kind of CUSTOMIZATION_PATCH_KINDS)
+    for (const part of partsClosed(kind)) {
+      const [field, value] = part.split('=');
+      const deep = { kind, a: [{ b: { [field!]: value ?? ['x'] } }] };
+      const other = { kind, a: [{ b: { [field! + '_']: value ?? ['x'] } }] };
+      const opened = openedKinds([kind]);
+      const admits = (change: unknown) =>
+        everyKindOpened(change as CustomizationPatch, opened);
+      assert.equal(admits(deep), false, `${kind} opens with ${part}`);
+      assert.equal(
+        admits({ kind: 'changeSet', patches: [deep] }),
+        false,
+        `a set opens with ${part} in ${kind}`,
+      );
+      assert.equal(admits(other), true, kind);
+    }
+});
+
+test('what may get round a live approval is told from what cannot', () => {
+  const live = {
+    entities: [{ entityId: 'hire' }, { entityId: 'visit' }],
+    operations: [
+      {},
+      { changeApproval: { whileIn: [{ targetId: 'quote.sent' }] } },
+    ],
+    stateMachines: [
+      {
+        entity: { targetId: 'quote' },
+        states: [{ stateId: 'quote.sent' }],
+        transitions: [{}],
+      },
+      { entity: { targetId: 'hire' }, transitions: [{}, { approval: {} }] },
+      { entity: { targetId: 'visit' }, transitions: [{}] },
+    ],
+  };
+  const extend = (entity: string) => ({ kind: 'extendLifecycle', entity });
+  const approval = (entity: string, more: object) => ({
+    kind: 'requireApproval',
+    entity,
+    ...more,
+  });
+  const set = (...patches: unknown[]) => ({ kind: 'changeSet', patches });
+  for (const [change, asks] of [
+    [extend('hire'), true],
+    [extend('visit'), false],
+    [extend('quote'), true],
+    [set({ kind: 'addField' }, extend('hire')), true],
+    [set(approval('hire', { required: false })), true],
+    [set(approval('hire', { approver: {} })), true],
+    [set(approval('hire', {})), false],
+    [set(approval('made_here', { approver: {} })), false],
+    // Alone, 0235's own clause asks it.
+    [approval('hire', { required: false }), false],
+  ] as const)
+    assert.equal(
+      mayLoosenApproval(change as unknown as CustomizationPatch, live),
+      asks,
+      JSON.stringify(change),
+    );
+});
+
+test('with nothing opened a review admits exactly the kinds it admitted before', () => {
+  const nothing = openedKinds([]);
+  const admitted = (channel: string) =>
+    CUSTOMIZATION_PATCH_KINDS.filter((kind) =>
+      staffReviewAdmits({ channel, kind }, nothing),
+    ).sort();
+  assert.deepEqual(admitted('visualBuilder'), [
+    'addField',
+    'changeSet',
+    'requireApproval',
+    'saveStaffRole',
+  ]);
+  assert.deepEqual(admitted('conversationalAi'), [
+    'changeSet',
+    'requireApproval',
+    'saveStaffRole',
+  ]);
+  assert.deepEqual(admitted('reviewedCode'), []);
+});
+
+test('an opened kind is admitted, a closed member closes the whole set, and a closed kind stays closed', () => {
+  const opened = openedKinds(['saveListView', ...STAFF_KINDS_NEVER_OPENED]);
+  assert.deepEqual([...opened], ['saveListView']);
+  const set = (...kinds: string[]) =>
+    ({
+      kind: 'changeSet',
+      patches: kinds.map((kind) => ({ kind })),
+    }) as unknown as CustomizationPatch;
+  assert.equal(everyKindOpened(set('saveListView'), opened), true);
+  assert.equal(everyKindOpened(set('saveListView', 'addField'), opened), false);
+  assert.equal(
+    everyKindOpened(set('saveListView', 'saveStaffRole'), opened),
+    false,
+  );
+  assert.equal(everyKindOpened(set(), opened), false);
+});
+
+test('the command refuses without a named ruling, an unknown kind and a closed kind, before it opens a database', async () => {
+  const refused = (args: string[], words: RegExp) =>
+    assert.throws(
+      () => staffKindsRequest('open-kinds', args),
+      (error: unknown) =>
+        error instanceof StaffServicesRefusal && words.test(error.message),
+    );
+  refused(['saveListView'], /needs the owner's ruling by name/u);
+  refused(['saveListView', '--ruling'], /needs the owner's ruling by name/u);
+  refused(
+    ['saveListView', '--ruling', '  yes  '],
+    /needs the owner's ruling by name/u,
+  );
+  refused(['--ruling', RULING], /at least one change kind/u);
+  refused(['--ruling', RULING, 'saveListViews'], /not a change kind/u);
+  refused(['--ruling', RULING, 'addLink', 'addLink'], /named twice/u);
+  for (const kind of STAFF_KINDS_NEVER_OPENED)
+    refused(['--ruling', RULING, kind], /stays closed/u);
+  for (const kind of STAFF_KINDS_AFTER_OWN_REVIEW)
+    refused(['--ruling', RULING, kind], /only after its own full review/u);
+  // What is open can always be closed.
+  assert.deepEqual(
+    staffKindsRequest('close-kinds', ['--ruling', RULING, 'declareLineStock']),
+    { kinds: ['declareLineStock'], ruling: RULING },
+  );
+  await assert.rejects(
+    runStaffKindsCommand('open-kinds', {} as never, ['addLink'], () =>
+      assert.fail('the database was opened'),
+    ),
+    StaffServicesRefusal,
+  );
+  assert.deepEqual(
+    staffKindsRequest('open-kinds', [
+      '--ruling',
+      RULING,
+      'saveListView',
+      'addMetricCard',
+    ]),
+    { kinds: ['saveListView', 'addMetricCard'], ruling: RULING },
+  );
+  for (const kind of STAFF_KINDS_OPENABLE)
+    assert.notEqual(kindTitle(kind), 'Changes ' + kind);
+});
+
+test('only the installer command writes the list: no migration, starter, release or service does', () => {
+  const writers = globSync(
+    [
+      'db/migrations/*.sql',
+      '{apps,packages,scripts}/**/*.{ts,mjs,js,sh,sql,json}',
+    ],
+    { exclude: (path) => String(path).includes('node_modules') },
+  ).filter((file) =>
+    /(?:INSERT\s+INTO|COPY|UPDATE|MERGE\s+INTO)\s+(?:north_star_internal\.)?staff_change_admissions/iu.test(
+      readFileSync(file, 'utf8'),
+    ),
+  );
+  assert.deepEqual(writers, ['apps/api/src/staff-open-kinds.ts']);
+});
