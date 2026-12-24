@@ -166,7 +166,7 @@ test(
             assert.deepEqual(await w.amounts(on), []);
             assert.match(
               shown + words(await on.get()),
-              /used on this invoice already, and it names no line/u,
+              /used on invoice \S+ already, and it names no line/u,
             );
           },
         );

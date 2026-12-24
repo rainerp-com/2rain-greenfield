@@ -327,6 +327,15 @@ function aheadSteps({ pool, world, hire, customer }: Hires, books: Books) {
         arguments: {},
       });
     },
+    /** Fixture state: nobody holds this right any more. */
+    withdrawRight: async (permission: string) => {
+      const { rowCount } = await pool.query(
+        `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
+          WHERE permission_id=$1 AND revoked_at IS NULL`,
+        [`${NS}permission.${permission}`],
+      );
+      assert.ok(rowCount, `nobody held ${permission}`);
+    },
     /** Fixture state no action makes: the invoice belongs to a second company. */
     toOtherCompany: async (invoice: string) => {
       const { table, company } = await storedAt(

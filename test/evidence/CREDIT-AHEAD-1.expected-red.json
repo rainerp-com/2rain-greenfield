@@ -335,6 +335,34 @@
           "expected": "the same time was given back twice"
         }
       ]
+    },
+    {
+      "name": "credit-ahead-typed-credit-at-issue",
+      "file": "packages/postgres-provider/src/unused-time-plan.ts",
+      "claim": "A credit note without lines used on the invoice after the draft stops that draft at Issue.",
+      "original": "const typed = now.typed.get(first.invoiceId);",
+      "replacement": "const typed = now.typed.get('');",
+      "test": {
+        "files": ["test/postgres/credit-ahead-by-hand.test.ts"],
+        "namePattern": "^time not used is given back once, by the button and by hand together$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-ahead-by-hand.test.ts",
+          "name": "a credit note without lines used on the invoice after the draft: refused",
+          "expected": "it was given back beside a credit already used"
+        },
+        {
+          "file": "test/postgres/credit-ahead-by-hand.test.ts",
+          "name": "a credit note without lines on another invoice of the record stops only the draft of that one",
+          "expected": "a credit already used on this invoice was passed over"
+        },
+        {
+          "file": "test/postgres/credit-ahead-by-hand.test.ts",
+          "name": "what a person may not read is not told, and never taken for nothing due",
+          "expected": "cannot be issued"
+        }
+      ]
     }
   ]
 }

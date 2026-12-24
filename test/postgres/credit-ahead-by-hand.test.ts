@@ -56,7 +56,7 @@ test(
             await w.use('custom_goodwill', on.customerId, on.invoice, '336');
             await assert.rejects(
               w.issueCredit(on),
-              /used on this invoice already, and it names no line/u,
+              /used on invoice \S+ already, and it names no line.* credit by hand what is still due/su,
               'it was given back beside a credit already used',
             );
             assert.equal(await givenBack(on), 33_600);
@@ -91,6 +91,58 @@ test(
             await (await byHand(on, '310')).issue();
             await (await w.review(on)).confirm();
             assert.deepEqual(await w.amounts(on), [2_600]);
+          },
+        );
+
+        await t.test(
+          'a credit note without lines on another invoice of the record stops only the draft of that one',
+          async () => {
+            const on = await w.late(AHEAD, 10, undefined, { periods: 2 });
+            await (await w.review(on)).confirm();
+            const [first, second] = on.invoices;
+            await w.use('custom_goodwill', on.customerId, first!, '20');
+            await w.issueFor(on, second!);
+            assert.equal(await w.balance(INVOICE, second!), 0);
+            await assert.rejects(
+              w.issueFor(on, first!),
+              /credit by hand what is still due/u,
+              'a credit already used on this invoice was passed over',
+            );
+          },
+        );
+
+        // Last: the rights are taken away and stay away.
+        await t.test(
+          'what a person may not read is not told, and never taken for nothing due',
+          async () => {
+            const credited = await w.late(AHEAD, 10);
+            await (await w.review(credited)).confirm();
+            await w.use(
+              'custom_goodwill',
+              credited.customerId,
+              credited.invoice,
+              '20',
+            );
+            const right = await w.late(AHEAD, 10);
+            await (await w.review(right)).confirm();
+            const told = async (on: Hire) => {
+              const error = await w.issueOnly(on).then(
+                () => 'issued',
+                (reason: unknown) => String(reason),
+              );
+              return error;
+            };
+            await w.withdrawRight('custom_goodwill_read');
+            const plain = await told(credited);
+            assert.match(plain, /cannot be issued.*may not read/su);
+            assert.doesNotMatch(plain, /20\.00/u);
+            await w.withdrawRight('custom_hires_billing_quote');
+            const unread = await told(right);
+            assert.match(
+              unread,
+              /could not be worked out for you.*ask someone who may read those charges to issue it/su,
+            );
+            assert.doesNotMatch(unread, /nothing is due|Remove this draft/u);
           },
         );
       },

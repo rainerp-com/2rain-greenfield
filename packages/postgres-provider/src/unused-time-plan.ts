@@ -20,13 +20,16 @@ import {
 import { countsAsCredit } from '../../canonical-model/src/open-item.js';
 import { hasBillingUnusedTimeCredit } from '../../canonical-model/src/billing.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
-import type { PressSentence } from '../../runtime/src/press-notes.js';
+import { sayFor, type PressSentence } from '../../runtime/src/press-notes.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
   type RegisteredCapabilityOperationExecutionRequest,
 } from '../../runtime/src/semantic-operation-gateway.js';
-import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SemanticQueryPolicyDeniedError,
+} from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import { unusedTimeCreditLines, unusedTimeKey } from './billing-credited.js';
 import {
@@ -144,8 +147,10 @@ export interface UnusedTimePlan extends ReturnCreditPlan {
   readonly currency: string | undefined;
   /** What other credits gave back of these charges, in cents. */
   readonly given: bigint;
-  /** Credits without lines that were used on these invoices, in words. */
-  readonly typed: PressSentence | undefined;
+  /** By invoice, the credits without lines that were used on it, in words. */
+  readonly typed: ReadonlyMap<string, PressSentence>;
+  /** This person may not read what the time costs, so nothing was worked out. */
+  readonly unread: boolean;
   /** Credit lines of the button on drafts that were removed since. */
   readonly withdrawn: readonly string[];
 }
@@ -249,7 +254,8 @@ export async function planUnusedTime(
     due: new Map(),
     currency: undefined,
     given: 0n,
-    typed: undefined,
+    typed: new Map(),
+    unread: false,
     withdrawn: [],
   };
   if (!head) return nothing;
@@ -314,9 +320,12 @@ export async function planUnusedTime(
   } catch (error) {
     const why = bindingRefusal(error);
     if (why !== null)
-      return refusedBecause(
-        `Nothing can be credited: ${why.replace(/\.$/u, '')}.`,
-      );
+      return {
+        ...refusedBecause(
+          `Nothing can be credited: ${why.replace(/\.$/u, '')}.`,
+        ),
+        unread: error instanceof SemanticQueryPolicyDeniedError,
+      };
     if (error instanceof Error && 'sentence' in error && error.sentence)
       return refusedBecause(
         String(error.sentence).replace(/^Nothing was drafted\. /u, ''),
@@ -415,13 +424,25 @@ export async function planUnusedTime(
       r,
       drafts.map((draft) => draft.invoiceId),
     );
-    const typed = used.length
-      ? said(
-          [...about, ...new Set(used.map((one) => one.entityId))],
-          `${used.map((one) => `${one.number} (${currency} ${centsText(one.cents)})`).join(' and ')} ${used.length === 1 ? 'is a credit note' : 'are credit notes'} used on this invoice already, and ${used.length === 1 ? 'it names' : 'they name'} no line. If that was for this time, only the rest is due; if it was for something else, all of it is. Credit it by hand on the invoice’s lines, so nothing is given back twice.`,
-        )
-      : undefined;
-    if (typed) notes.push(typed);
+    // A note on one invoice says nothing of another one of the record.
+    const typed = new Map(
+      drafts.flatMap(({ invoiceId, number }) => {
+        const on = used.filter((one) => one.invoiceId === invoiceId);
+        return on.length
+          ? [
+              [
+                invoiceId,
+                said(
+                  [...about, ...new Set(on.map((one) => one.entityId))],
+                  `${on.map((one) => `${one.number} (${currency} ${centsText(one.cents)})`).join(' and ')} ${on.length === 1 ? 'is a credit note' : 'are credit notes'} used on invoice ${number} already, and ${on.length === 1 ? 'it names' : 'they name'} no line. If that was for this time, only the rest is due; if it was for something else, all of it is. Credit it by hand on the invoice’s lines, so nothing is given back twice.`,
+                ),
+              ] as const,
+            ]
+          : [];
+      }),
+    );
+    notes.push(...typed.values());
+    const free = drafts.filter((draft) => !typed.has(draft.invoiceId));
     if (onDraft.length)
       notes.push(
         said(
@@ -429,8 +450,8 @@ export async function planUnusedTime(
           `The open draft credit ${await draftNames(r, onDraft)} takes these invoice lines back already. Issue it or remove it first, then press again.`,
         ),
       );
-    else if (!used.length && drafts.length && !request.lock)
-      notes.push(...(await typedCredits(r, drafts)));
+    else if (free.length && !request.lock)
+      notes.push(...(await typedCredits(r, free)));
     const sources = [
       ...new Map(
         unused.flatMap(({ review }) =>
@@ -457,7 +478,7 @@ export async function planUnusedTime(
       ...nothing,
       anythingBack: credits.length > 0 || given > 0n,
       unstated: onDraft.length > 0 || used.length > 0,
-      drafts: onDraft.length || used.length ? [] : drafts,
+      drafts: onDraft.length ? [] : free,
       invoices: drafts.map((draft) => ({
         recordId: draft.invoiceId,
         lineId: draft.lines[0]!.invoiceLineId,
@@ -506,6 +527,7 @@ async function usedOnInvoices(
   invoiceIds: readonly string[],
 ) {
   const found: {
+    readonly invoiceId: string;
     readonly entityId: string;
     readonly number: string;
     readonly cents: bigint;
@@ -522,6 +544,7 @@ async function usedOnInvoices(
       application.entityId,
       {
         credit: application.sourceRelationId,
+        invoice: application.targetRelationId,
         amount: application.amountFieldId,
       },
       (at) =>
@@ -536,13 +559,21 @@ async function usedOnInvoices(
       'ORDER BY 1',
     );
     for (const note of notes)
-      found.push({
-        entityId: source.entityId,
-        number: note.number ?? 'A credit note',
-        cents: uses
-          .filter((use) => use.credit === note.id)
-          .reduce((sum, use) => sum + amountCents(use.amount ?? null), 0n),
-      });
+      for (const invoiceId of invoiceIds) {
+        const here = uses.filter(
+          (use) => use.credit === note.id && use.invoice === invoiceId,
+        );
+        if (here.length)
+          found.push({
+            invoiceId,
+            entityId: source.entityId,
+            number: note.number ?? 'A credit note',
+            cents: here.reduce(
+              (sum, use) => sum + amountCents(use.amount ?? null),
+              0n,
+            ),
+          });
+      }
   }
   return found;
 }
@@ -606,18 +637,31 @@ async function buttonLines({
   creditId,
 }: Omit<UnusedTimeIssue, 'ctx' | 'view'>) {
   const { credit, generation } = binding;
-  const lines = await withModuleRuntimeRole(client, () =>
-    creditReading(client, storage, binding, context, company).rows(
-      credit.lines.entityId,
-      {
-        invoice_line: credit.credits.lineRelationId,
-        amount: credit.lines.amountFieldId,
-      },
-      (at) =>
-        `${at(credit.lines.relationId)} = $4::uuid AND archived_at IS NULL`,
-      [creditId],
-    ),
+  const r = creditReading(client, storage, binding, context, company);
+  const [[header], lines] = await withModuleRuntimeRole(
+    client,
+    async () =>
+      [
+        await r.rows(
+          credit.entityId,
+          { invoice: credit.credits.invoiceRelationId },
+          () => 'record_id = $4::uuid',
+          [creditId],
+        ),
+        await r.rows(
+          credit.lines.entityId,
+          {
+            invoice_line: credit.credits.lineRelationId,
+            amount: credit.lines.amountFieldId,
+          },
+          (at) =>
+            `${at(credit.lines.relationId)} = $4::uuid AND archived_at IS NULL`,
+          [creditId],
+        ),
+      ] as const,
   );
+  if (!header?.invoice) return [];
+  const { invoice } = header;
   if (!lines.length) return [];
   const { rows } = await client.query<{ line: string; record: string }>(
     `SELECT s.line_id::text AS line, x->>'recordId' AS record
@@ -637,6 +681,7 @@ async function buttonLines({
       ? [
           {
             recordId,
+            invoiceId: invoice,
             invoiceLineId: line.invoice_line,
             cents: amountCents(line.amount ?? null),
           },
@@ -662,39 +707,59 @@ export async function lockUnusedTimeRecord(
   });
 }
 
+/** The record types a refusal of such an Issue may tell about. */
+export const unusedTimeTells = ({
+  credit,
+  items,
+}: UnusedTimeBinding): readonly string[] => [
+  credit.entityId,
+  credit.lines.entityId,
+  credit.credits.invoice.entityId,
+  credit.credits.invoice.lines.entityId,
+  ...[...items.values()].filter(countsAsCredit).map((item) => item.entityId),
+];
+
 /**
  * Whether a draft of this button may still be issued, in words when not. Its
  * lines are held to the record's dates; a credit by hand changes none of them,
  * so what is due now is worked out again under the lock of the invoice, which
- * every other credit of it takes too.
+ * every other credit of it takes too. `told` is what the person may read:
+ * nothing else is named.
  */
 export async function unusedTimeProblem(
-  request: UnusedTimeIssue,
+  request: UnusedTimeIssue & { readonly told: ReadonlySet<string> },
 ): Promise<string | null> {
   const lines = await buttonLines(request);
   const [first] = lines;
   if (!first) return null;
   const now = await planUnusedTime({ ...request, recordId: first.recordId });
-  const again = `Remove this draft and press “${request.binding.generation.label}” again.`;
-  if (now.typed) return `${now.typed.text} ${again}`;
-  // What is due cannot be said (no right to the record, for one), so neither
-  // can it be said that this draft still gives back the right amount.
+  const words = (sentence: PressSentence) =>
+    sayFor([sentence], request.told)[0]!.text;
+  // Asked of the invoice this credit names, never of another one.
+  const typed = now.typed.get(first.invoiceId);
+  if (typed)
+    return `This draft cannot be issued. ${words(typed)} Remove this draft and credit by hand what is still due.`;
+  if (now.unread)
+    return 'What is still due for this time could not be worked out for you, because you may not read what the record costs by its price rule. The draft may be right: ask someone who may read those charges to issue it.';
   if (now.unstated && !now.due.size && now.notes[0])
-    return `This draft cannot be issued now. ${now.notes[0].text}`;
+    return `This draft cannot be issued now. ${words(now.notes[0])}`;
   const due = lines.map((line) => now.due.get(line.invoiceLineId) ?? 0n);
   if (lines.every((line, k) => line.cents <= due[k]!)) return null;
-  const currency = now.currency ?? '';
   const sum = (all: readonly bigint[]) =>
-    `${currency} ${centsText(all.reduce((total, one) => total + one, 0n))}`.trim();
-  const left = due.reduce((total, one) => total + one, 0n);
-  return [
-    `This draft gives back ${sum(lines.map((line) => line.cents))} for time not used.`,
-    now.given > 0n
-      ? `${sum([now.given])} was credited on these invoice lines by hand by now, so`
-      : 'By now',
-    left > 0n
-      ? `at most ${sum(due)} is still due.`
-      : 'nothing is due any more.',
-    again,
-  ].join(' ');
+    `${now.currency ?? ''} ${centsText(all.reduce((total, one) => total + one, 0n))}`.trim();
+  const again = `Remove this draft and press “${request.binding.generation.label}” again.`;
+  return words({
+    text: [
+      `This draft gives back ${sum(lines.map((line) => line.cents))} for time not used.`,
+      now.given > 0n
+        ? `${sum([now.given])} was credited on these invoice lines by hand by now, so`
+        : 'By now',
+      due.some((cents) => cents > 0n)
+        ? `at most ${sum(due)} is still due.`
+        : 'nothing is due any more.',
+      again,
+    ].join(' '),
+    plain: `This draft gives back more than is still due for this time. ${again}`,
+    about: unusedTimeTells(request.binding).slice(0, 4),
+  });
 }
