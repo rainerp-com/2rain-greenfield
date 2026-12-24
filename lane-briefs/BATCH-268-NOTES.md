@@ -39,3 +39,6 @@ The one sum's cost follows a price agreed half way: the difference is never call
 6. A goodwill credit given before the take-back (30.00 of 210.00) is billed again; that follows from the ruling, but not silently: one sentence with the amount on the draft or before the yes. If that needs more than a sentence, list it as a limit in the record and say so.
 7. Control `hc1-delivery-on-the-first-way-out` accepts eight words: name the one it dies on.
 After the last piece push `merge(BATCH-268): all pieces joined`. One reviewer reads the join.
+
+## New heads (05:20Z): BATCH-265 01089c465, BATCH-266 4d1e237a9 or later
+Merge the newest BATCH-266 before your last push (it holds 265's). GitHub found one thing you must check in your own pieces: **a read that a page shows joins the page's read snapshot (`withTrustedRequestRead`), never a transaction of its own (`withTrustedRequestTransaction`)**. One such read on Today cost 1 transaction and 5 statements and turned the page budget red. Run `test/performance/page-budget.test.ts` (name pattern "SPEED-1 page budget", about 4 minutes) once on your last tree, and never raise a ceiling to pass it. Controls: a declared text with a migration number from before the join, or with the words a test had earlier, fails on GitHub "for a different reason": look for both.
