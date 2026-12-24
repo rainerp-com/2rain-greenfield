@@ -197,7 +197,11 @@ test('exactly the limit is not above it, whatever the spelling', () => {
       `APPROVE-BY-AMOUNT-1 exact: ${amount} asks for another number of approvals`,
     );
   for (const amount of [null, '', '1e9', 'NaN', '1,000.00'])
-    assert.equal(needed(amount), null, String(amount));
+    assert.equal(
+      needed(amount),
+      null,
+      'APPROVE-BY-AMOUNT-1 unknown: an amount nobody can work out counts as a small one',
+    );
   const named = {
     ...approval,
     amount: { ...approval.amount, currencyFieldId: field('currency') },
