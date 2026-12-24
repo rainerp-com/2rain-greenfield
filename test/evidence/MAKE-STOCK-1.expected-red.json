@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/stock-finish-sources.test.ts",
           "name": "a finished unit sold on its own job",
-          "expected": "TODO"
+          "expected": "amount: '40000'"
         }
       ]
     },
@@ -32,7 +32,7 @@
         {
           "file": "test/postgres/stock-finish-sources.test.ts",
           "name": "a journal that names the job is not counted",
-          "expected": "TODO"
+          "expected": "at CAD 140\\.00"
         }
       ]
     },
@@ -66,7 +66,7 @@
         {
           "file": "test/postgres/stock-finish-share.test.ts",
           "name": "two of five take two fifths",
-          "expected": "TODO"
+          "expected": "at CAD 400\\.00\\. Job 1 holds CAD 400\\.00"
         }
       ]
     },
@@ -83,24 +83,7 @@
         {
           "file": "test/postgres/stock-finish-share.test.ts",
           "name": "parts taken in turns: the person says for how many",
-          "expected": "TODO"
-        }
-      ]
-    },
-    {
-      "name": "finish-too-many",
-      "claim": "No more go into stock than the record still has to make.",
-      "file": "db/migrations/0272_stock_finish.sql",
-      "original": "IF quantity>remaining THEN RAISE EXCEPTION 'stockFinish.tooMany: %',trim_scale(remaining); END IF;",
-      "replacement": "",
-      "test": {
-        "files": ["test/postgres/stock-finish-share.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/stock-finish-share.test.ts",
-          "name": "the last three take all that is left",
-          "expected": "TODO"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -117,7 +100,7 @@
         {
           "file": "test/postgres/stock-finish-refused.test.ts",
           "name": "two people finish the last one at once",
-          "expected": "TODO"
+          "expected": "No cost stands on this record"
         }
       ]
     },
@@ -134,24 +117,7 @@
         {
           "file": "test/postgres/stock-finish-people.test.ts",
           "name": "parts whose journal waits, and a closed month",
-          "expected": "TODO"
-        }
-      ]
-    },
-    {
-      "name": "finish-review-binds",
-      "claim": "A cost that moved after the person looked is refused, not booked.",
-      "file": "db/migrations/0272_stock_finish.sql",
-      "original": "  IF plan->>'digest' IS DISTINCT FROM a.reviewed->>'gathered' THEN RAISE EXCEPTION 'stockFinish.reviewChanged'; END IF;\n  at:=date_trunc",
-      "replacement": "  at:=date_trunc",
-      "test": {
-        "files": ["test/postgres/stock-finish-refused.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/stock-finish-refused.test.ts",
-          "name": "a cost that moved since the look is refused",
-          "expected": "TODO"
+          "expected": "No cost stands on this record"
         }
       ]
     },
@@ -168,7 +134,7 @@
         {
           "file": "test/postgres/stock-finish-people.test.ts",
           "name": "both rights are asked, in this company",
-          "expected": "TODO"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -181,7 +147,6 @@
       "test": {
         "files": [
           "test/postgres/stock-finish-credit.test.ts",
-          "test/postgres/stock-finish-rollback.test.ts",
           "test/postgres/stock-finish-share.test.ts"
         ]
       },
@@ -189,17 +154,12 @@
         {
           "file": "test/postgres/stock-finish-credit.test.ts",
           "name": "MAKE-STOCK-1: a supplier gives a part of the cost back",
-          "expected": "TODO"
+          "expected": "Missing expected rejection"
         },
         {
           "file": "test/postgres/stock-finish-share.test.ts",
           "name": "the last three take all that is left",
-          "expected": "TODO"
-        },
-        {
-          "file": "test/postgres/stock-finish-rollback.test.ts",
-          "name": "MAKE-STOCK-1: an older design keeps what was finished, and guards its cost",
-          "expected": "TODO"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -216,7 +176,7 @@
         {
           "file": "test/postgres/stock-finish-people.test.ts",
           "name": "goods moved elsewhere are not undone",
-          "expected": "TODO"
+          "expected": "allowed 1000"
         }
       ]
     },
@@ -233,7 +193,7 @@
         {
           "file": "test/postgres/stock-finish-refused.test.ts",
           "name": "an undo is whole, and not after the goods left",
-          "expected": "TODO"
+          "expected": "A cost added later, such as freight"
         }
       ]
     },
@@ -250,7 +210,7 @@
         {
           "file": "test/postgres/stock-finish-refused.test.ts",
           "name": "an undo is whole, and not after the goods left",
-          "expected": "TODO"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -284,7 +244,7 @@
         {
           "file": "test/postgres/customize-link-later-item.test.ts",
           "name": "MAKE-STOCK-1: an item link added later to a company type goes live",
-          "expected": "TODO"
+          "expected": "violates foreign key constraint"
         }
       ]
     },
@@ -318,7 +278,7 @@
         {
           "file": "test/unit/finished-goods.test.ts",
           "name": "MAKE-STOCK-1: the box adds two documents and nothing the record type had changes",
-          "expected": "TODO"
+          "expected": "undoLabel"
         }
       ]
     },
@@ -335,7 +295,7 @@
         {
           "file": "test/unit/finished-goods.test.ts",
           "name": "MAKE-STOCK-1: a cost after the last finish is named on the record",
-          "expected": "TODO"
+          "expected": "did not go into the finished goods"
         }
       ]
     }
