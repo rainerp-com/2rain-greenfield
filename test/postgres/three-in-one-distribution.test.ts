@@ -15,6 +15,7 @@ import {
   clickedDocument,
   stockMovements,
 } from '../helpers/owner-clicks-journey.js';
+import { accountsInCompany } from '../helpers/line-account-beside.js';
 import { minuteAfter } from '../helpers/owner-clicks-distribution.js';
 import {
   applyTo,
@@ -72,6 +73,31 @@ test('one configured company buys, ships in parts, invoices and collects', async
     await o.choose('Line 1 product', 'Seal', ITEM);
     await o.press('Save draft');
     await move(o, 'Open');
+    const orderId = o.record();
+    // QUANTITY-1: the page a person reads beside the line's one account.
+    const beside = async (bill: string | null) => {
+      const [account] = await accountsInCompany(
+        f,
+        `northstar.app:entity.${TYPES.order}`,
+        orderId,
+      );
+      await ownList(o, 'Sales orders');
+      await o.open('Order 1');
+      const [row] = (await o.table('Order lines taken and still owed')).rows;
+      assert.deepEqual(row!.slice(2), [
+        account!.asked.quantity,
+        account!.taken.quantity,
+        account!.putBack.quantity,
+        account!.toTake.quantity,
+      ]);
+      // A typed bill names no line; one "Bill lines" made bills it whole.
+      assert.equal(account!.toBill.quantity, bill);
+      assert.equal(
+        account!.billed.quantity === null && account!.billed.why,
+        bill === null ? 'billedWhole' : false,
+      );
+    };
+    await beside('0');
     mark('bought and ordered');
 
     // Ship the seven that are there, then the rest from a dearer lot.
@@ -87,6 +113,7 @@ test('one configured company buys, ships in parts, invoices and collects', async
       '35',
       ITEM + ' to be returned',
     );
+    await beside('7');
     const shippedAt = Date.now();
     const second = await buy(o, {
       name: 'Lot 2',
@@ -102,6 +129,7 @@ test('one configured company buys, ships in parts, invoices and collects', async
       '15',
       ITEM,
     );
+    await beside('10');
     mark('shipped in two parts and invoiced');
 
     const payment = await money(o, 'Customer payments', {
@@ -168,6 +196,7 @@ test('one configured company buys, ships in parts, invoices and collects', async
     const again = await issueDraftInvoice(o, 'Customer A');
     assert.equal(again.rows[0]!.at(-2), '50.00');
     assert.equal((await netByRole(f)).revenue, '-10000');
+    await beside(null);
     mark('billed twice');
   });
 });

@@ -1,8 +1,16 @@
 import { z } from 'zod';
 
 import {
+  issuedFacts,
   linkableAction,
   LINKED_STEP_LIMIT,
+  madeTypes,
+  settableFields,
+  stepTargetOf,
+  stepWritesEntry,
+  stepFieldProblem,
+  StepFieldValue,
+  type SettableField,
   linkableBooking,
   linkableMove,
   stepListProblem,
@@ -17,10 +25,19 @@ import { relationLabels } from './relation-labels.js';
 import {
   actionStepSentence,
   goesOnSentence,
+  madePlace,
+  storedStepPlace,
+  setFieldWords,
+  stepLabel,
   stepListSentence,
   stepPlace,
+  twoEntriesWarning,
+  undatedIssueWarning,
 } from './step-list-words.js';
-import type { StepActionKind } from '../../canonical-model/src/step-catalog.js';
+import {
+  stepPosts,
+  type StepActionKind,
+} from '../../canonical-model/src/step-catalog.js';
 
 /**
  * CUSTOMIZE-FORMS-1: the catalog the Customize screen form and the AI
@@ -77,6 +94,12 @@ export interface LinkedStepMove {
     readonly words: string;
     /** An engine action: a move added later still runs before it. */
     readonly acts?: true;
+    /** STEPS-2 (a): the field it sets, before everything else. */
+    readonly field?: string;
+    /** STEPS-2 (b), (c): the operation that makes what it posts. */
+    readonly madeBy?: string;
+    /** STEPS-2: it writes a journal entry where the company keeps books. */
+    readonly writesEntry?: true;
     /** The owner said that the action goes on without it. */
     readonly mayStayUndone?: true;
     readonly facts: ListedStepFacts;
@@ -107,6 +130,21 @@ export interface LinkedStepChoice {
   readonly mayStayUndone?: true;
   /** STEPS-1 (c): an engine action of the catalogue. */
   readonly acts?: StepActionKind;
+  /** STEPS-2 (b), (c): the step whose record it posts or edits: `link` is then
+   * that step's, and only an action that does that step already may add it. */
+  readonly madeBy?: string;
+  readonly makerLabel?: string;
+  /** STEPS-2: it writes a journal entry where the company keeps books. */
+  readonly writesEntry?: true;
+  /** STEPS-2 (a): the fields the step may set, one for each step. */
+  readonly fields?: readonly SettableField[];
+  /** STEPS-2, B2: the date the books need on what it issues, and the Edit that
+   * sets it: offered with the step, and missed in words without it. */
+  readonly dates?: {
+    readonly fieldId: string;
+    readonly label: string;
+    readonly operation: string;
+  };
   /** The only moves after which its button works, when it needs a stage. */
   readonly onlyAfter?: readonly string[];
   /** What the rules of a list ask of it. */
@@ -125,6 +163,13 @@ export interface LinkedStepRemoval {
   readonly operation?: string;
   /** On the record itself, not on one it links to. */
   readonly own?: true;
+  /** STEPS-2 (a): the field it sets. */
+  readonly fieldId?: string;
+  /** STEPS-2 (b), (c): the operation that makes what it posts, and its name. */
+  readonly madeBy?: string;
+  readonly makerLabel?: string;
+  /** STEPS-2, B2: it dates an invoice that another step still issues. */
+  readonly leavesUndated?: true;
 }
 
 export interface LinkedStepTarget {
@@ -132,6 +177,10 @@ export interface LinkedStepTarget {
   readonly label: string;
   readonly moves: readonly LinkedStepMove[];
   readonly steps: readonly LinkedStepChoice[];
+  /** STEPS-2 (a): the records of which a field may be set, with the fields. */
+  readonly sets?: readonly LinkedStepChoice[];
+  /** STEPS-2 (b), (c): what posts the slip or invoice a step makes already. */
+  readonly posts?: readonly LinkedStepChoice[];
 }
 
 /** The drafted choice: every ID is one the catalog listed. */
@@ -146,6 +195,13 @@ export const LinkedStepDraft = z.strictObject({
   keeps: z.boolean().optional(),
   /** The action goes on when the linked record's own rules refuse this move. */
   whenRefused: z.literal('goOn').optional(),
+  /** STEPS-2 (a): only for a step listed with fields: one of them, and today
+   * (a date) or a fixed value. */
+  setField: StepFieldValue.optional(),
+  /** STEPS-2 (b), (c): only for an entry of posts or sets that names one. */
+  madeBy: z.string().min(1).max(180).meta({ description: 'ID' }).optional(),
+  /** With remove: the field the step sets, where the listing names one. */
+  fieldId: z.string().min(1).max(180).meta({ description: 'ID' }).optional(),
   /** Takes a step the move already does off; named when it does several. */
   remove: z.literal(true).optional(),
   /** GREEN-TAG-1: the step (`operation`) opens this listed record. */
@@ -163,27 +219,53 @@ export function linkedStepRemovals(source: unknown): LinkedStepRemoval[] {
       if (!isTenantId(entityId)) return [];
       return rows(machine, 'transitions').flatMap((t) =>
         rows(t, 'linkedSteps').map((step, _at, all) => {
-          const relation = rows(source, 'relations').find(
-            (r) => r.relationId === step.relationId,
+          const maker = all.find((one) => one.stepId === step.madeBy);
+          const link = (maker ?? step).relationId;
+          const on = String(
+            stepTargetOf(source, entityId, step as never, all as never),
           );
           return {
             entityId,
             label: labelOf('entities', 'entityId', entityId),
             action: String(t.label),
-            targetLabel: labelOf(
-              'entities',
-              'entityId',
-              targetOf(relation?.targetEntity ?? machine.entity),
+            targetLabel: labelOf('entities', 'entityId', on),
+            operationLabel: stepLabel(
+              source as Parameters<typeof stepLabel>[0],
+              step,
+              on,
             ),
-            operationLabel: labelOf(
-              'operations',
-              'operationId',
-              step.operationId,
-            ),
-            ...(step.relationId ? {} : { own: true as const }),
+            ...(step.relationId || maker ? {} : { own: true as const }),
+            ...(maker
+              ? {
+                  makerLabel: labelOf(
+                    'operations',
+                    'operationId',
+                    maker.operationId,
+                  ),
+                }
+              : {}),
+            ...(maker && all.length > 1
+              ? { madeBy: String(maker.operationId) }
+              : {}),
+            ...(step.setField && all.length > 1
+              ? { fieldId: (step.setField as StepFieldValue).fieldId }
+              : {}),
+            ...(all.some((one) => {
+              const facts =
+                one.madeBy === step.madeBy && !one.setField && step.madeBy
+                  ? issuedFacts(source, String(one.operationId))
+                  : null;
+              return (
+                facts?.needsDate &&
+                facts.documentDateFieldId ===
+                  (step.setField as StepFieldValue | undefined)?.fieldId
+              );
+            })
+              ? { leavesUndated: true as const }
+              : {}),
             ...(all.length > 1
               ? {
-                  ...(step.relationId ? { link: String(step.relationId) } : {}),
+                  ...(link ? { link: String(link) } : {}),
                   operation: String(step.operationId),
                 }
               : {}),
@@ -263,18 +345,44 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
             `${String(targetOf(machine.entity))}\u0000${String(targetOf(relation.targetEntity))}`,
           );
       }
-  /** `Send out on the Visit`: a step the action does already. */
-  const stepWords = (step: Row, ownId: string) => {
-    const operation = operations.find(
-      (op) => op.operationId === step.operationId,
+  /** The operations that post what another makes, with what they post. */
+  const posting = (made: string) =>
+    operations.filter(
+      (op) =>
+        active(op) &&
+        stepPosts(
+          linkableAction(
+            source as Parameters<typeof linkableAction>[0],
+            String(op.operationId),
+            made,
+          )?.kind,
+        ),
     );
-    const relation = relations.find((r) => r.relationId === step.relationId);
-    return `${String(operation?.label ?? step.operationId)} on the ${label(String(targetOf(relation?.targetEntity) ?? ownId))}`;
+  /** STEPS-2: which step makes what this one posts, by its operation. */
+  const makerOf = (
+    step: Row,
+    all: readonly Row[],
+  ): { readonly madeBy?: string; readonly link?: string } => {
+    const maker = all.find((one) => one.stepId === step.madeBy);
+    return maker
+      ? {
+          madeBy: String(maker.operationId),
+          ...(maker.relationId ? { link: String(maker.relationId) } : {}),
+        }
+      : {};
+  };
+  /** `Send out on the Visit`: a step the action does already. */
+  const stepWords = (step: Row, ownId: string, all: readonly Row[]) => {
+    const on = String(stepTargetOf(source, ownId, step as never, all as never));
+    return step.madeBy
+      ? storedStepPlace(source as never, ownId, step, all)
+      : `${stepLabel(source as Parameters<typeof stepLabel>[0], step, on)} on the ${label(on)}`;
   };
   const factsOf = (
     operation: string,
     on: string,
     link: string | undefined,
+    field?: string,
   ): ListedStepFacts => {
     const act = linkableAction(
       source as Parameters<typeof linkableAction>[0],
@@ -293,6 +401,8 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
       ...(act?.kind ? { acts: act.kind } : {}),
       ...(act?.stateIds ? { stateIds: act.stateIds } : {}),
       ...(move?.toStateId ? { leadsTo: move.toStateId } : {}),
+      ...(move?.needsApproval ? { needsApproval: true } : {}),
+      ...(field ? { field } : {}),
     };
   };
   const targets: LinkedStepTarget[] = [];
@@ -345,18 +455,39 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
                         ? { link: String(step.relationId) }
                         : {}),
                       operation: String(step.operationId),
-                      words: stepWords(step, entityId),
-                      facts: factsOf(
-                        String(step.operationId),
-                        String(
-                          targetOf(
-                            relations.find(
-                              (r) => r.relationId === step.relationId,
-                            )?.targetEntity,
-                          ) ?? entityId,
+                      words: stepWords(step, entityId, already),
+                      facts: {
+                        ...factsOf(
+                          String(step.operationId),
+                          String(
+                            stepTargetOf(
+                              source,
+                              entityId,
+                              step as never,
+                              already as never,
+                            ),
+                          ),
+                          step.relationId ? String(step.relationId) : undefined,
+                          (step.setField as StepFieldValue | undefined)
+                            ?.fieldId,
                         ),
-                        step.relationId ? String(step.relationId) : undefined,
-                      ),
+                        // Only of a step that makes what another may post.
+                        ...(madeTypes(source).some(
+                          ({ operationId }) => operationId === step.operationId,
+                        )
+                          ? { stepId: String(step.stepId) }
+                          : {}),
+                        ...(step.madeBy ? { madeBy: String(step.madeBy) } : {}),
+                      },
+                      ...makerOf(step, already),
+                      ...(step.madeBy &&
+                      !step.setField &&
+                      stepWritesEntry(source, String(step.operationId))
+                        ? { writesEntry: true as const }
+                        : {}),
+                      ...(step.setField
+                        ? { field: (step.setField as StepFieldValue).fieldId }
+                        : {}),
                       ...(step.whenRefused
                         ? { mayStayUndone: true as const }
                         : {}),
@@ -383,7 +514,10 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
           String(op.operationId),
           target,
         );
-        if (!act?.kind) return [];
+        if (!act?.kind || !active(op) || stepPosts(act.kind)) return [];
+        const fields =
+          act.kind === 'setField' ? settableFields(source, target) : undefined;
+        if (fields && !fields.length) return [];
         // Its button may need a stage; on the record itself that is the stage
         // the move leads to.
         const onlyAfter =
@@ -402,7 +536,10 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
             targetEntityId: target,
             targetLabel: label(target),
             operation: String(op.operationId),
-            operationLabel: String(op.label ?? op.operationId),
+            operationLabel: fields
+              ? 'Set a field'
+              : String(op.label ?? op.operationId),
+            ...(fields ? { fields } : {}),
             acts: act.kind,
             facts: factsOf(String(op.operationId), target, through?.link),
             ...(onlyAfter ? { onlyAfter } : {}),
@@ -498,8 +635,77 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
         );
       }),
     );
+    // STEPS-2 (b), (c): offered where an action makes such a record already.
+    const ofMade = moves
+      .flatMap(({ does }) =>
+        (does ?? []).flatMap((maker): LinkedStepChoice[] => {
+          const { entityId: made, takes } =
+            madeTypes(source).find(
+              ({ operationId }) => operationId === maker.operation,
+            ) ?? {};
+          if (!made || maker.madeBy) return [];
+          // A slip's fields are the stock engine's.
+          const fields = takes ? [] : settableFields(source, made);
+          const edits = operations.filter(
+            (op) =>
+              active(op) &&
+              fields.length &&
+              factsOf(String(op.operationId), made, undefined).acts ===
+                'setField',
+          );
+          const datesOf = (operationId: string) => {
+            const facts = issuedFacts(source, operationId);
+            const field = fields.find(
+              ({ fieldId }) => fieldId === facts?.documentDateFieldId,
+            );
+            return facts?.needsDate && field && edits[0]
+              ? {
+                  dates: {
+                    fieldId: field.fieldId,
+                    label: field.label,
+                    operation: String(edits[0].operationId),
+                  },
+                }
+              : {};
+          };
+          return [...posting(made), ...edits].map((op) => ({
+            ...(edits.includes(op) ? {} : datesOf(String(op.operationId))),
+            ...(!edits.includes(op) &&
+            stepWritesEntry(source, String(op.operationId))
+              ? { writesEntry: true as const }
+              : {}),
+            ...(maker.link ? { link: maker.link } : {}),
+            linkLabel: maker.link ? linkLabel(maker.link) : '',
+            targetEntityId: made,
+            targetLabel: label(made),
+            operation: String(op.operationId),
+            ...(edits.includes(op)
+              ? { operationLabel: 'Set a field', fields }
+              : { operationLabel: String(op.label ?? op.operationId) }),
+            acts: factsOf(String(op.operationId), made, undefined).acts!,
+            madeBy: maker.operation,
+            makerLabel: String(
+              operations.find((one) => one.operationId === maker.operation)
+                ?.label ?? maker.operation,
+            ),
+            facts: factsOf(String(op.operationId), made, undefined),
+          }));
+        }),
+      )
+      .filter(
+        (one, at, all) => all.findIndex((other) => isChoice(other, one)) === at,
+      );
+    const posts = ofMade.filter(({ fields }) => !fields);
+    const sets = [...steps, ...ofMade].filter(({ fields }) => fields);
     if (steps.length)
-      targets.push({ entityId, label: label(entityId), moves, steps });
+      targets.push({
+        entityId,
+        label: label(entityId),
+        moves,
+        steps: steps.filter(({ fields }) => !fields),
+        ...(sets.length ? { sets } : {}),
+        ...(posts.length ? { posts } : {}),
+      });
   }
   return targets.sort((a, b) => a.label.localeCompare(b.label));
 }
@@ -686,6 +892,8 @@ export function draftLinkedStep(
   readonly operation: string;
   readonly keeps?: true;
   readonly whenRefused?: 'goOn';
+  readonly setField?: StepFieldValue;
+  readonly madeBy?: string;
 } {
   const choice = LinkedStepDraft.parse(input);
   if (choice.remove)
@@ -700,29 +908,55 @@ export function draftLinkedStep(
     throw new Error(
       `Choose one of the moves of ${target.label} a person confirms: ${target.moves.map((m) => m.action).join(', ')}.`,
     );
-  const step = target.steps.find(
-    (s) => s.link === choice.link && s.operation === choice.operation,
-  );
+  const listed = listedSteps(target);
+  const step = listed.find((s) => isChoice(s, choice));
   if (!step)
     throw new Error(
-      `Choose one of the listed steps of ${target.label}: ${target.steps.map((s) => (s.link ? `${s.linkLabel}: ${s.operationLabel}` : s.operationLabel)).join(', ')}.`,
+      `Choose one of the listed steps of ${target.label}: ${listed.map((s) => (s.link ? `${s.linkLabel}: ${s.operationLabel}` : s.operationLabel)).join(', ')}.`,
     );
   if (step.acts && move.opens) throw new Error(LIST_AND_OPENED_RECORD);
   if (step.onlyAfter && !step.onlyAfter.includes(move.action))
     throw new Error(
       `${step.operationLabel} does not work in the stage ${move.action} leads to. It works after ${step.onlyAfter.join(', ')}.`,
     );
+  if (step.fields) {
+    const wrong = choice.setField
+      ? stepFieldProblem(step.fields, choice.setField)
+      : `Say which field the step sets, and to what: ${step.fields.map((f) => f.label).join(', ')}.`;
+    if (wrong) throw new Error(wrong);
+    if (!step.link && !step.madeBy && move.needsApproval)
+      throw new Error(
+        `${move.action} needs an approval, which covers the ${step.targetLabel} as it is: this action cannot also set a field of it. Set the field on the action that comes before.`,
+      );
+  } else if (choice.setField)
+    throw new Error(`${step.operationLabel} does not set a field.`);
   if (
     move.does?.some(
-      (done) => done.link === step.link && done.operation === step.operation,
+      (done) =>
+        done.link === step.link &&
+        done.operation === step.operation &&
+        done.madeBy === choice.madeBy &&
+        done.field === choice.setField?.fieldId,
     )
   )
     throw new Error(
       `${move.action} already does ${step.operationLabel} on the ${step.targetLabel}. Choose another step, or take that one off first.`,
     );
+  const maker = move.does?.find(
+    (done) =>
+      done.operation === step.madeBy && done.link === step.link && !done.madeBy,
+  );
+  if (step.madeBy && !maker)
+    throw new Error(
+      `${move.action} does not do ${step.makerLabel ?? 'the step that makes it'}, so there is nothing to ${step.fields ? 'set a field of' : step.operationLabel}. Add that step first.`,
+    );
   const list = (move.does ?? []).map(({ facts }) => facts);
-  const at = step.acts ? -1 : list.findIndex((x) => x.family === 'action');
-  list.splice(at < 0 ? list.length : at, 0, step.facts);
+  const at = placeOf(move.does ?? [], step);
+  list.splice(at, 0, {
+    ...step.facts,
+    ...(choice.setField ? { field: choice.setField.fieldId } : {}),
+    ...(maker ? { madeBy: maker.facts.stepId } : {}),
+  });
   const problem = stepListProblem(list, move.leadsTo);
   if (problem) throw new Error(problem);
   if (choice.whenRefused && !step.mayStayUndone)
@@ -743,7 +977,88 @@ export function draftLinkedStep(
     operation: step.operation,
     ...(choice.keeps ? { keeps: true as const } : {}),
     ...(choice.whenRefused ? { whenRefused: choice.whenRefused } : {}),
+    ...(choice.setField ? { setField: choice.setField } : {}),
+    ...(step.madeBy ? { madeBy: step.madeBy } : {}),
   };
+}
+
+/** STEPS-2, B2: whether the action issues an invoice that no step dates. */
+const undated = (
+  move: Pick<LinkedStepMove, 'does'>,
+  step: LinkedStepChoice,
+): boolean =>
+  step.dates !== undefined &&
+  !move.does?.some(
+    ({ madeBy, field, link }) =>
+      madeBy === step.madeBy &&
+      link === step.link &&
+      field === step.dates!.fieldId,
+  );
+
+/**
+ * STEPS-2, B2: the step that dates the invoice a drafted step issues, to be
+ * drafted with it; null when it needs none or the action has one already.
+ */
+export function draftIssueDate(
+  targets: readonly LinkedStepTarget[],
+  drafted: ReturnType<typeof draftLinkedStep>,
+): ReturnType<typeof draftLinkedStep> | null {
+  const target = targets.find(({ entityId }) => entityId === drafted.entity);
+  const move = target?.moves.find(({ action }) => action === drafted.action);
+  const step = target && listedSteps(target).find((s) => isChoice(s, drafted));
+  if (!move || !step?.dates || !undated(move, step)) return null;
+  return {
+    kind: 'addLinkedStep',
+    entity: drafted.entity,
+    action: drafted.action,
+    ...(drafted.link ? { link: drafted.link } : {}),
+    operation: step.dates.operation,
+    madeBy: drafted.madeBy!,
+    setField: { fieldId: step.dates.fieldId, value: { kind: 'today' } },
+  };
+}
+
+/** Every step a target lists, whichever part of the form offers it. */
+export const listedSteps = (
+  target: LinkedStepTarget,
+): readonly LinkedStepChoice[] => [
+  ...target.steps,
+  ...(target.sets ?? []),
+  ...(target.posts ?? []),
+];
+
+/** Whether a listed step is the one a draft names. */
+export const isChoice = (
+  step: LinkedStepChoice,
+  named: {
+    readonly link?: string | undefined;
+    readonly operation?: string | undefined;
+    readonly madeBy?: string | undefined;
+  },
+): boolean =>
+  step.link === named.link &&
+  step.operation === named.operation &&
+  step.madeBy === named.madeBy;
+
+/** Where a new step goes: fields first, then moves, then drafts and the clock. */
+function placeOf(
+  does: NonNullable<LinkedStepMove['does']>,
+  step: Pick<LinkedStepChoice, 'acts' | 'madeBy' | 'link'>,
+): number {
+  const at =
+    step.acts === 'setField' && step.madeBy
+      ? does.findIndex(
+          (done) =>
+            done.madeBy === step.madeBy &&
+            done.link === step.link &&
+            !done.field,
+        )
+      : step.acts === 'setField'
+        ? does.findIndex((done) => !done.field)
+        : step.acts
+          ? -1
+          : does.findIndex((done) => done.acts && !done.field);
+  return at < 0 ? does.length : at;
 }
 
 /**
@@ -760,13 +1075,19 @@ export function draftLinkedStepRemoval(
   readonly remove: true;
   readonly link?: string;
   readonly operation?: string;
+  readonly fieldId?: string;
+  readonly madeBy?: string;
 } {
   const choice = LinkedStepDraft.parse(input);
   const does = removals.filter(
     (r) => r.entityId === choice.entity && sameLabel(r.action, choice.action),
   );
   const found = does.find(
-    (r) => r.link === choice.link && r.operation === choice.operation,
+    (r) =>
+      r.link === choice.link &&
+      r.operation === choice.operation &&
+      r.madeBy === choice.madeBy &&
+      r.fieldId === choice.fieldId,
   );
   if (!found && does.length > 1)
     throw new Error(
@@ -783,6 +1104,8 @@ export function draftLinkedStepRemoval(
       ? {
           ...(found.link ? { link: found.link } : {}),
           operation: found.operation,
+          ...(found.fieldId ? { fieldId: found.fieldId } : {}),
+          ...(found.madeBy ? { madeBy: found.madeBy } : {}),
         }
       : {}),
   };
@@ -790,11 +1113,13 @@ export function draftLinkedStepRemoval(
 
 /** Which record a step is on: the record itself, or one it links to. */
 export const stepOnWords = (
-  removal: Pick<LinkedStepRemoval, 'targetLabel' | 'own'>,
+  removal: Pick<LinkedStepRemoval, 'targetLabel' | 'own' | 'makerLabel'>,
 ): string =>
-  removal.own
-    ? `the ${removal.targetLabel} itself`
-    : `the ${removal.targetLabel} it links to`;
+  removal.makerLabel
+    ? `the ${removal.targetLabel} that “${removal.makerLabel}” makes`
+    : removal.own
+      ? `the ${removal.targetLabel} itself`
+      : `the ${removal.targetLabel} it links to`;
 
 /** What the assistant reads of a target: the choices, not their rules. */
 export const listedForAssistant = (target: LinkedStepTarget): string =>
@@ -804,7 +1129,7 @@ export const listedForAssistant = (target: LinkedStepTarget): string =>
 
 /** The sentence the form shows for taking a step off. */
 export function linkedStepRemovalSentence(removal: LinkedStepRemoval): string {
-  return `${removal.action} on a ${removal.label} no longer also does ${removal.operationLabel} on ${stepOnWords(removal)}. ${removal.operation ? 'Its other steps stay. ' : ''}Records already moved stay as they are.`;
+  return `${removal.action} on a ${removal.label} no longer also does ${removal.operationLabel} on ${stepOnWords(removal)}. ${removal.operation ? 'Its other steps stay. ' : ''}Records already moved stay as they are.${removal.leavesUndated ? ` ${removal.action} still issues the ${removal.targetLabel}, and the books need its date: without this step it can issue only onto a draft that somebody dated by hand before.` : ''}`;
 }
 
 /** The sentence the form and the drafter show for a choice. */
@@ -814,18 +1139,24 @@ export function linkedStepSentence(
   step: LinkedStepChoice,
   keeps = false,
   whenRefused?: 'goOn',
+  setField?: StepFieldValue,
+  /** The step that dates what it issues is drafted with it. */
+  dated = false,
 ): string {
   const does = move.does ?? [];
+  const stepWords = setField
+    ? setFieldWords(step.fields ?? [], setField)
+    : step.operationLabel;
   const added = {
-    words: `${step.operationLabel} on the ${step.targetLabel}`,
+    words: `${stepWords} on the ${step.targetLabel}`,
     mayStayUndone: whenRefused !== undefined,
   };
-  const at = step.acts ? -1 : does.findIndex(({ acts }) => acts);
+  const at = placeOf(does, step);
   const order = does.map(({ words, mayStayUndone }) => ({
     words,
     mayStayUndone: mayStayUndone ?? false,
   }));
-  order.splice(at < 0 ? order.length : at, 0, added);
+  order.splice(at, 0, added);
   const list = does.length
     ? ` ${stepListSentence(target.label, move.action, order)}`
     : '';
@@ -833,12 +1164,15 @@ export function linkedStepSentence(
     return `${actionStepSentence(
       target.label,
       move.action,
-      stepPlace(
-        step.operationLabel,
-        step.targetLabel,
-        step.link ? step.linkLabel : null,
-      ),
+      step.makerLabel
+        ? madePlace(stepWords, step.targetLabel, step.makerLabel)
+        : stepPlace(
+            stepWords,
+            step.targetLabel,
+            step.link ? step.linkLabel : null,
+          ),
       step.acts,
-    )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
+      step.madeBy !== undefined,
+    )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${step.writesEntry && does.some(({ writesEntry }) => writesEntry) ? ` ${twoEntriesWarning(move.action)}` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
   return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${list}${whenRefused ? ` ${goesOnSentence(target.label, step.targetLabel, step.operationLabel)}` : ''}${step.needsApproval && !whenRefused ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
 }

@@ -283,7 +283,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'step',
       'together',
-      'Limit: both types belong to one company; a type every company shares is refused.',
+      'An action sets a field of its record or of a linked one first. Limit: a date, a choice, a yes or no or a text, never an amount; both types belong to one company; a type every company shares is refused.',
       CO + 'linked-step-admission.ts',
       'A linked step joins two record types that belong to one company',
     ],
@@ -346,9 +346,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'time',
       'together',
-      'Limit: a type the owner built that belongs to one company.',
+      'Limit: a type the owner built that belongs to one company, or its lines.',
       CU + 'time-clock.ts',
-      'Time entries need a company-owned record type you built.',
+      'Time entries need a company-owned record type you built, or its lines.',
     ],
     [
       'paper',
@@ -425,9 +425,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'step',
       'together',
-      'Limit: up to four steps, each along one single link or on the record itself; an empty link stops the action.',
+      'Limit: up to six steps, each along one single link or on the record itself; an empty link stops the action.',
       CM + 'linked-step.ts',
-      'export const LINKED_STEP_LIMIT = 4;',
+      'export const LINKED_STEP_LIMIT = 6;',
     ],
     [
       'booking',
@@ -622,10 +622,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'time',
-      'refused',
-      'Nobody can clock in on a line (one task of a job).',
-      CU + 'time-clock.ts',
-      'const isLine = (source.relations',
+      'together',
+      'People clock in and keep a log on one line, opened from its record, and the record can show the hours of its lines. Limit: that time has no pay rate and is not billed, and the record’s Time list shows its own entries only.',
+      T + 'line-host.test.ts',
+      'the hours of two lines stand on their record, their seconds added and rounded once',
     ],
     [
       'paper',
@@ -688,7 +688,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'step',
       'together',
-      'An action does up to four steps, all of them or none, in the owner’s order; a move may be left undone when the other record refuses it, and the page says so.',
+      'An action does up to six steps, all of them or none, in the owner’s order; a move may be left undone when the other record refuses it, and the page says so.',
       T + 'step-list.test.ts',
       'the third step refuses, so nothing happened',
     ],
@@ -751,9 +751,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'time',
       'together',
-      'A clock still running on a finished or cancelled record is said in its Time list and in the person’s own. Limit: it stops nothing and is not ended by itself; people can still clock in there.',
-      'packages/canonical-model/src/record-fact.ts',
-      'Still running on a finished record',
+      'An action after which no other leads on, or one marked as cancelling, waits until everybody has clocked out; a clock open longer than the business flags stops nothing and is named on the page. Limit: people can still clock in on a record that is closed already; only an archived one refuses.',
+      T + 'has-now.test.ts',
+      'a hire with a running clock does not close or get called off; clocked out, it does',
     ],
     [
       'paper',
@@ -920,7 +920,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'step',
       'together',
-      'The approval covers every step of the action, in order; the approver reads each. Limit: not when the action also asks for values.',
+      'The approval covers every step of the action, in order; the approver reads each, with the figures of what is posted. Limit: not when the action also asks for values, or sets a field of its own record.',
       CM + 'linked-step.ts',
       'A move that needs an approval and asks for values cannot also do a linked step yet.',
     ],
@@ -1041,9 +1041,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'stock',
       'together',
-      'An action prepares the slip for what is still to be taken. Limit: a person confirms the slip; and no step hands over a unit whose stock moves with it.',
-      T + 'step-actions.test.ts',
-      'the slip waits for a person',
+      'An action prepares the slip for what is still to be taken, and may take it in the same press, after the person read its lines. Limit: only the slip the same action makes, whole; receiving and putting back are no steps; and no step hands over a unit whose stock moves with it.',
+      T + 'step-posting.test.ts',
+      'the parts are gone although the invoice was refused',
     ],
     [
       'count',
@@ -1060,7 +1060,13 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'bills its lines onto one draft; the amounts are read first, and nothing is issued',
     ],
     ['price', 'refused', 'A step cannot generate charges.', ...STEP_ONLY],
-    ['owed', 'refused', 'A step cannot issue or settle.', ...STEP_ONLY],
+    [
+      'owed',
+      'together',
+      'An action issues the invoice it bills, with its number, tax and accounts, after the person read its customer, dates and total. Limit: only that invoice, and where the stock is in the books not in the action that also takes parts at cost; a step never pays, credits, settles or applies money.',
+      T + 'step-posting.test.ts',
+      'another amount than the person read was issued',
+    ],
     [
       'books',
       'refused',
@@ -2043,7 +2049,6 @@ export const CAUSES = {
       'approval+raise',
       'approval+owed',
       'step+price',
-      'step+owed',
       'raise+auto',
       'price+auto',
       'books+auto',
@@ -2104,7 +2109,6 @@ export const CAUSES = {
       'line+step',
       'line+price',
       'line+cost',
-      'line+time',
       'line+paper',
       'due+line',
     ],
@@ -2182,7 +2186,7 @@ export const CHOICES = {
     letGo: ['stage+step', 'step+booking'],
     goesOn: ['stage+step', 'step+booking'],
     notMoved: ['stage+step', 'rule+step'],
-    run: ['step+stock', 'step+raise', 'step+time'],
+    run: ['step+stock', 'step+raise', 'step+time', 'step+owed', 'record+step'],
   },
   /** What starts an automation. */
   'automation starts on': {

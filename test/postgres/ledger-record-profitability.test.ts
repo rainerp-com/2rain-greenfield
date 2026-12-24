@@ -1,4 +1,4 @@
-// postgres-suite: postgres-146 (estimate 73 s)
+// postgres-suite: postgres-275 (estimate 73 s)
 // JOB-PROFITABILITY-1: a record declared as a cost object shows revenue, cost
 // by account group, margin and the postings behind them on its own get, tied
 // to the ledger, in its own company only, with immutable links.

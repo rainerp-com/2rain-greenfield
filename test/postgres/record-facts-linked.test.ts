@@ -318,18 +318,30 @@ test('a clock left running on a closed job is said on the job and in the personâ
   const marks = async () =>
     (await t.entries('manager', job, record)).map((entry) => entry.marks);
   assert.deepEqual(await marks(), [[]]);
-  assert.equal(await close(), null, 'a running clock stopped the job');
+  // HAS-NOW-1 (batch 263): a job does not close while somebody is clocked in
+  // on it. People can still clock in on one that is closed.
+  assert.match(
+    String(await close()),
+    /while someone is still clocked in on this record/u,
+    'the job closed with a running clock',
+  );
+  const [open] = await t.entries('manager', job, record);
+  await t.clockOut(t.ana, job, record, String(open!.entryId), 1);
+  assert.equal(await close(), null);
+  await t.clockIn(t.ana, job, record);
   assert.deepEqual(
-    await marks(),
-    [['Still running on a finished record']],
+    (await marks()).flat(),
+    ['Still running on a finished record'],
     'a clock runs on a closed job and nothing says so',
   );
   const mine = await t.run('manager', (view) =>
     w.world.runtime.timeClock.myTime(view),
   );
   assert.deepEqual(
-    mine?.rows.filter((row) => row.recordId === record).map((row) => row.marks),
-    [['Still running on a finished record']],
+    mine?.rows
+      .filter((row) => row.recordId === record)
+      .flatMap((row) => row.marks),
+    ['Still running on a finished record'],
   );
   // The last test: it closes the world with its own connections.
   await t.close();

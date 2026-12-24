@@ -1,3 +1,4 @@
+import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
@@ -180,15 +181,19 @@ import {
   type TaskJournalGateway,
   reviewPairs,
   stepDraftPages,
+  stepFiguresHtml,
+  stepUndoHtml,
   resolveFormFillTarget as resolveCompositionFillTarget,
 } from './surface-composition.js';
 import {
   recordApprovalDecider,
   recordApprovalFacts,
   recordApprovalFieldLabels,
+  stepFieldLabels,
   recordApprovalForm,
   recordApprovalLabel,
   recordApprovalTarget,
+  lineRecordOf,
   recordDisplayName,
   recordTypeLabel,
 } from './surface-composition.js';
@@ -275,8 +280,9 @@ import {
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import { pressNotes, pressNotesHtml } from './press-notes.js';
+import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-step.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
-import { stepActionLine } from './step-actions.js';
+import { setFieldNames, stepActionLine } from './step-actions.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -828,6 +834,12 @@ export interface SurfaceRuntimeGateways {
   readonly unbilledLines?: UnbilledLinesGateway;
   /** PART-FOR-JOB-1: ordered for a record, and what an order's lines are for. */
   readonly orderedFor?: OrderedForGateway;
+  /** HAS-NOW-1: who has a record now, and what it still has. */
+  readonly whoHas?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+    record: { readonly entityId: string; readonly recordId: string },
+  ) => Promise<HasNowPanel | null>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures?: LinkedFiguresGateway;
   /** BOOKED-STOCK-1: what bookings hold of one item, or of every item. */
@@ -2383,6 +2395,22 @@ async function renderSurfaceRuntimeWithDataInContext(
     } else {
       const result = await gateways.queryGateway.invoke(view, request);
       data = dataState(result);
+      // LINE-HOST-1: a composed line page states this in its composition.
+      if (
+        data.status === 'READY' &&
+        data.records[0] &&
+        selection.selected.surfaceRole === 'record' &&
+        !selection.selected.composition
+      ) {
+        const lineOf = await lineRecordOf(
+          view,
+          gateways,
+          selection.selected,
+          data.records[0],
+          compositionScope,
+        );
+        if (lineOf) data = { ...data, lineOf };
+      }
       if (
         data.status === 'READY' &&
         selection.selected.composition &&
@@ -2451,6 +2479,18 @@ async function renderSurfaceRuntimeWithDataInContext(
             .slipStockPosition?.(view, compositionScope, data.records[0]!)
             .catch(() => null);
           if (slipPosition) data = { ...data, slipPosition };
+        }
+        if (
+          gateways.whoHas &&
+          compositionScope &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const { entityId, recordId } = data.records[0]!;
+          const hasNow = await gateways
+            .whoHas(view, compositionScope, { entityId, recordId })
+            .catch(() => null);
+          if (hasNow) data = { ...data, hasNow };
         }
         if (
           gateways.orderedFor &&
@@ -2673,14 +2713,22 @@ async function renderSurfaceRuntimeWithDataInContext(
               company,
               gateways,
             ),
-            linkedStepRuns: await linkedStepRunsSection(
-              view,
-              selection.surfaces,
-              data.records[0].entityId,
-              data.records[0].recordId,
-              company,
-              gateways,
-            ),
+            linkedStepRuns:
+              (await linkedStepRunsSection(
+                view,
+                selection.surfaces,
+                data.records[0].entityId,
+                data.records[0].recordId,
+                company,
+                gateways,
+              )) +
+              (await stepUndoSection(
+                view,
+                selection.surfaces,
+                data.records[0],
+                company,
+                gateways,
+              )),
           };
       }
       if (
@@ -6724,6 +6772,19 @@ async function submitSurfaceRuntimeIntentInContext(
         new URL(requestUrl, 'http://surface-runtime.local'),
       )[0] ?? null)
     : null;
+  const targetLabel = (entityId: string) => {
+    const surface = selection.surfaces.find((candidate) => {
+      try {
+        return (
+          readCompiledSurfaceDataBinding(view, candidate).query
+            .sourceEntityId === entityId
+        );
+      } catch {
+        return false;
+      }
+    });
+    return surface ? entityLabel(surface) : 'linked record';
+  };
   /** Stores the request; `confirm`: go on, one for this version exists. */
   const askApproval = async (
     asked: SurfaceOperationInput,
@@ -6737,6 +6798,14 @@ async function submitSurfaceRuntimeIntentInContext(
           Record<string, RuntimeViewContract.ImmutableJsonValue>
         >,
         approvalCompany,
+        // STEPS-2: what the list drafts, as this person's own page reads it.
+        stepDraftPages(
+          view,
+          selection.surfaces,
+          gateways,
+          approvalCompany ?? '',
+          targetLabel,
+        ).describe,
       );
     } catch (error) {
       const ref = operationMessageRef(error);
@@ -6804,19 +6873,6 @@ async function submitSurfaceRuntimeIntentInContext(
     const catalog = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     );
-    const targetLabel = (entityId: string) => {
-      const surface = selection.surfaces.find((candidate) => {
-        try {
-          return (
-            readCompiledSurfaceDataBinding(view, candidate).query
-              .sourceEntityId === entityId
-          );
-        } catch {
-          return false;
-        }
-      });
-      return surface ? entityLabel(surface) : 'linked record';
-    };
     // STEPS-1 (c): the drafts of the engine actions, read in the rehearsal.
     const drafts = stepDraftPages(
       view,
@@ -6952,25 +7008,30 @@ async function submitSurfaceRuntimeIntentInContext(
       const ownEntity = catalog.find(
         (op) => op.operationId === operation.operationId,
       )?.effect;
+      const stepNameOf = (operationId: string) =>
+        catalog.find((op) => op.operationId === operationId)?.label ??
+        'This step';
+      const kindOf = (line: (typeof actionLines)[number]) =>
+        actionKind(
+          {
+            ...line,
+            operationKind: 'action',
+            time: 'confirmation',
+            whenLinkEmpty: 'stop',
+          },
+          catalog,
+          (
+            view.projections.surface.payload as {
+              readonly documentGenerations?: unknown;
+            }
+          ).documentGenerations,
+        );
       const actionTexts = await Promise.all(
         actionLines.map(async (line) => {
           const step = catalog.find(
             (op) => op.operationId === line.operationId,
           );
-          const kind = actionKind(
-            {
-              ...line,
-              operationKind: 'action',
-              time: 'confirmation',
-              whenLinkEmpty: 'stop',
-            },
-            catalog,
-            (
-              view.projections.surface.payload as {
-                readonly documentGenerations?: unknown;
-              }
-            ).documentGenerations,
-          );
+          const kind = kindOf(line);
           const typeLabel = targetLabel(line.targetEntityId);
           const own =
             ownEntity?.kind === 'transitionStateEffect' &&
@@ -6993,9 +7054,61 @@ async function submitSurfaceRuntimeIntentInContext(
               ? `this ${typeLabel.toLowerCase()}`
               : name
                 ? `${typeLabel} ${name}`
-                : `a ${typeLabel.toLowerCase()} you cannot see`,
+                : line.madeBy
+                  ? `the ${typeLabel.toLowerCase()} it makes`
+                  : `a ${typeLabel.toLowerCase()} you cannot see`,
             made: drafts.made.get(line.stepId) ?? null,
             typeLabel,
+            ...(actionLines.some(
+              ({ madeBy, sets }) => madeBy === line.stepId && !sets,
+            )
+              ? { postedAfter: true as const }
+              : {}),
+            ...(ownEntity?.kind === 'transitionStateEffect'
+              ? {
+                  press: {
+                    action: operation.label,
+                    record: targetLabel(
+                      ownEntity.entity.targetId,
+                    ).toLowerCase(),
+                    // Asked only where a refusal may name them.
+                    instead:
+                      line.outcome === 'run'
+                        ? []
+                        : await actionsWithout(
+                            view,
+                            gateways,
+                            company ?? '',
+                            catalog,
+                            operation.operationId,
+                            line.operationId,
+                            actionLines.flatMap((one) => {
+                              const leaves = LEFT_UNDONE[kindOf(one) ?? ''];
+                              return leaves
+                                ? [{ operationId: one.operationId, leaves }]
+                                : [];
+                            }),
+                          ),
+                  },
+                }
+              : {}),
+            ...(line.madeBy
+              ? {
+                  inList: {
+                    maker: stepNameOf(
+                      actionLines.find(({ stepId }) => stepId === line.madeBy)
+                        ?.operationId ?? '',
+                    ),
+                    dated: actionLines.some(
+                      ({ madeBy, sets }) =>
+                        madeBy === line.madeBy && sets !== undefined,
+                    ),
+                  },
+                }
+              : {}),
+            ...(kind === 'setField'
+              ? { sets: setFieldNames(line, catalog, stepFieldLabels(view)) }
+              : {}),
           });
         }),
       );
@@ -7008,6 +7121,12 @@ async function submitSurfaceRuntimeIntentInContext(
       const text = `${note ? `${note} ` : ''}${summary.text}`;
       // ONE-DOOR-1: the action itself needs an approval and none covers the
       // record and its step as they are: asked for here, never confirmed.
+      // STEPS-2: whoever asks for an approval of figures, or uses one, reads
+      // until when it holds.
+      const day = approvalMove
+        ? actionLines.find(({ figures }) => figures?.day)?.figures?.day
+        : null;
+      const until = [text, ...(day ? [approvalDayWords(day)] : [])].join(' ');
       if (prepared.review.needsApproval && approvalMove) {
         const { step, declined } = await approvalStep();
         return renderMoveApproval(
@@ -7017,8 +7136,9 @@ async function submitSurfaceRuntimeIntentInContext(
           requestUrl,
           step ?? 'unusable',
           declined,
-          text,
+          until,
           await heldWarning(operation.operationId),
+          drafts.html() + stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
         );
       }
       if (!prepared.grant || !summary.confirmable)
@@ -7038,10 +7158,10 @@ async function submitSurfaceRuntimeIntentInContext(
         },
         prepared.grant,
         requestUrl,
-        { input: prepared.input ?? {}, summary: text, columns: [], rows: [] },
+        { input: prepared.input ?? {}, summary: until, columns: [], rows: [] },
         false,
         await heldWarning(operation.operationId),
-        drafts.html(),
+        drafts.html() + stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -7262,7 +7382,8 @@ async function submitSurfaceRuntimeIntentInContext(
     if (stepRefusal)
       return showMoveReview(
         stepRefusal === 'stale'
-          ? 'Something changed since you checked; check and confirm again.'
+          ? (linkedStepRefusalMessage(error) ??
+              'Something changed since you checked; check and confirm again.')
           : stepRefusal === 'tryAgain'
             ? 'Something changed while you confirmed; try again.'
             : stepRefusal === 'rule'
@@ -12068,6 +12189,8 @@ function renderMoveApproval(
   about = '',
   /** BOOKING-EDGES-1: what the owner wants a person warned of before it. */
   warning?: string,
+  /** STEPS-2: the tables of what it drafts and posts, as on its review. */
+  tables = '',
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = escapeHtml(
@@ -12103,7 +12226,7 @@ function renderMoveApproval(
     )
     .join('');
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1>${warning ? `<p role="alert" data-move-warning>${escapeHtml(warning)}</p>` : ''}<p>${text}</p>${about ? `<p data-linked-step="review">The approval also covers its linked step. ${escapeHtml(about)}</p>` : ''}${more}${step !== 'asked' ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">${step === 'waiting' ? 'Ask again' : 'Ask for approval'}</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1>${warning ? `<p role="alert" data-move-warning>${escapeHtml(warning)}</p>` : ''}<p>${text}</p>${about ? `<p data-linked-step="review">The approval also covers its linked step. ${escapeHtml(about)}</p>` : ''}${tables}${more}${step !== 'asked' ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">${step === 'waiting' ? 'Ask again' : 'Ask for approval'}</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
     statusCode: step === 'unusable' ? 409 : 200,
   });
 }
@@ -12830,7 +12953,7 @@ export function renderRecordApprovals(
         request.approver && !request.viewerMayDecide
           ? ''
           : recordApprovalForm(operations, request);
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${warnings.has(request.approvalId) ? `<p role="alert" data-move-warning>${escapeHtml(warnings.get(request.approvalId)!)}</p>` : ''}${landing.has(request.recordId) ? `<p data-lands-as>${escapeHtml(landingWords(landing.get(request.recordId)!))}</p>` : ''}${recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id))}${recordApprovalDecider(request)}${form}</article>`;
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${warnings.has(request.approvalId) ? `<p role="alert" data-move-warning>${escapeHtml(warnings.get(request.approvalId)!)}</p>` : ''}${landing.has(request.recordId) ? `<p data-lands-as>${escapeHtml(landingWords(landing.get(request.recordId)!))}</p>` : ''}${recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id), stepFieldLabels(view), reviewPairs)}${recordApprovalDecider(request)}${form}</article>`;
     })
     .join('');
   const message =
@@ -14224,6 +14347,147 @@ export function linkedMoveArguments(
 export function renderLinkedStepRuns(lines: readonly string[]): string {
   if (lines.length === 0) return '';
   return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked steps"><h2>Linked steps</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
+}
+
+const LEFT_UNDONE: Readonly<Record<string, 'bill' | 'take' | undefined>> = {
+  billLines: 'bill',
+  makeSlip: 'take',
+};
+
+/** STEPS-2: the other actions from the same stage to the same one that do not do
+ * this step and that this person may press, with what else they leave undone. */
+async function actionsWithout(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway'>,
+  company: string,
+  catalog: readonly RegisteredOperationDefinition[],
+  pressed: string,
+  step: string,
+  /** The pressed action's own steps that bill, or that make a slip. */
+  others: readonly {
+    readonly operationId: string;
+    readonly leaves: 'bill' | 'take';
+  }[],
+): Promise<
+  readonly { readonly label: string; readonly leaves?: 'bill' | 'take' }[]
+> {
+  const own = catalog.find(({ operationId }) => operationId === pressed);
+  if (own?.effect.kind !== 'transitionStateEffect') return [];
+  const { entity, fromStateId, toStateId } = own.effect;
+  const found = [];
+  for (const op of catalog) {
+    if (
+      op.operationId === pressed ||
+      op.lifecycle !== 'active' ||
+      op.confirmation !== 'humanRequired' ||
+      op.effect.kind !== 'transitionStateEffect' ||
+      op.effect.entity.targetId !== entity.targetId ||
+      op.effect.fromStateId !== fromStateId ||
+      op.effect.toStateId !== toStateId ||
+      !op.label
+    )
+      continue;
+    const does = new Set(
+      op.effect.linkedSteps?.map(({ operationId }) => operationId),
+    );
+    const may =
+      !does.has(step) &&
+      (await gateways.operationGateway
+        .previewTaskEligibility(view, [op.operationId], company)
+        .catch(() => null)) === 'eligible';
+    if (!may) continue;
+    const left = others.find(
+      ({ operationId }) => operationId !== step && !does.has(operationId),
+    );
+    found.push({ label: op.label, ...(left ? { leaves: left.leaves } : {}) });
+  }
+  return found;
+}
+
+/** The number of an issued record, through the reader's own right, or null. */
+async function issuedNumber(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<string | null> {
+  for (const operation of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )) {
+    const binding = 'openItem' in operation ? operation.openItem : undefined;
+    if (!isOpenItemIssue(binding) || binding.item.entityId !== entityId)
+      continue;
+    const read = registeredSemanticQueryFromPinnedView(
+      view,
+      operation.readBackQueryId,
+    );
+    const scope = read?.legalEntityScope;
+    if (!read) return null;
+    const number = await gateways.queryGateway
+      .invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: read.queryId,
+        arguments: {
+          recordId,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+        },
+      })
+      .then((result) => result.records[0]?.values[binding.item.numberFieldId])
+      .catch(() => null);
+    return typeof number === 'string' && number ? number : null;
+  }
+  return null;
+}
+
+/** STEPS-2: how to undo what this record's own presses posted. A read that
+ * fails shows nothing: it is advice, not a figure. */
+async function stepUndoSection(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  record: SemanticRecordDto,
+  company: string,
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway' | 'operationGateway'>,
+): Promise<string> {
+  const postings = await gateways.operationGateway
+    .readStepPostings(view, record.entityId, record.recordId)
+    .catch(() => []);
+  if (!postings.length) return '';
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const named = [];
+  for (const { operationId, posted } of postings) {
+    const records = [];
+    for (const { kind, entityId, recordId } of posted)
+      records.push({
+        kind,
+        type: recordTypeLabel(view, entityId),
+        // An invoice is known by its number; a drafted one often has no name.
+        name:
+          (kind === 'issued'
+            ? await issuedNumber(view, gateways, entityId, recordId, company)
+            : null) ??
+          (await recordDisplayName(
+            view,
+            surfaces,
+            gateways,
+            entityId,
+            recordId,
+            company,
+          )),
+      });
+    named.push({
+      action:
+        catalog.find((op) => op.operationId === operationId)?.label ??
+        'This action',
+      posted: records,
+    });
+  }
+  return stepUndoHtml(named);
 }
 
 /**

@@ -20,11 +20,14 @@ import {
   type FactCatalogs,
   type FactRead,
 } from '../../canonical-model/src/record-fact.js';
+import { clockedOn } from '../../canonical-model/src/has-now-words.js';
 import { LineStockBinding } from '../../canonical-model/src/line-stock.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import { LineStockStorage, lineStockMachines } from './line-stock-guard.js';
+import { clocksToStop, whereClocked } from './record-finish.js';
 import { unitNow } from './record-holds.js';
+import { hasNow } from './who-has.js';
 import { readTakePosition } from './line-stock-draft.js';
 
 /** One live booking of a record as the thing booked (migration 0263). */
@@ -50,32 +53,7 @@ export async function bookingsOfRecord(
    * committed now. */
   page = false,
 ): Promise<readonly BookedBy[]> {
-  return (
-    await openOnRecord(
-      client,
-      releaseId,
-      entityId,
-      recordId,
-      principalId,
-      company,
-      page,
-    )
-  ).booked;
-}
-
-/** What a record still has open: its bookings and (0265) the clocks on it. */
-async function openOnRecord(
-  client: PoolClient,
-  releaseId: string,
-  entityId: string,
-  recordId: string,
-  principalId: string,
-  company: string | null,
-  page = false,
-): Promise<{ readonly booked: readonly BookedBy[]; readonly clocks: number }> {
-  const { rows } = await client.query<{
-    blocked: { booked: BookedBy[]; clocks: number };
-  }>(
+  const { rows } = await client.query<{ blocked: { booked: BookedBy[] } }>(
     'SELECT north_star_internal.booking_move_open($1,$2,$3,$4,$5,$6,$7,$8,$9) AS blocked',
     [
       releaseId,
@@ -90,7 +68,7 @@ async function openOnRecord(
       '{}',
     ],
   );
-  return rows[0]!.blocked;
+  return rows[0]!.blocked.booked;
 }
 
 export type Storage = {
@@ -140,6 +118,9 @@ export interface FactSubject {
   readonly recordId: string;
   readonly company: string | null;
   readonly subject: string;
+  /** STEPS-1: the time blocks in which the move's own list stops the pressing
+   * person's clock on this record (`ownClockOuts`). */
+  readonly stops?: ReadonlySet<string>;
 }
 interface Asked<C> {
   readonly client: PoolClient;
@@ -336,25 +317,29 @@ const partsFact: Answer<'partsTaken'> = async ({
     : hidden(MOVE_CONDITION_SENTENCES.partsHidden(given.subject));
 };
 
-/** GREEN-TAG-1: somebody is still clocked in on the record. */
+/**
+ * GREEN-TAG-1: somebody is still clocked in on the record, or on a line of it.
+ * HAS-NOW-1 answers it, so that this wait and the finishing record's own never
+ * contradict each other: a clock its person forgot stops neither.
+ */
 const clocksFact: Answer<'clocksStopped'> = async ({
   client,
   given,
   names,
 }) => {
-  const { clocks } = await openOnRecord(
-    client,
-    given.releaseId,
-    given.entityId,
-    given.recordId,
-    given.principalId,
-    given.company,
-  );
+  const { has } = await hasNow(client, given.releaseId, given);
+  const running = clocksToStop(has, given.recordId, given.stops ?? new Set());
+  const clocks = running.length;
   if (clocks === 0) return null;
-  // FACTS-1: how many is told only to a person who may read the time here.
+  // FACTS-1: how many is told only to a person who may read the time here;
+  // the time of a line is a right of its own, so of lines no number is told.
+  const onLines = running.some((one) => one.holder.recordId !== given.recordId);
   const [read] = clocksRead(given.entityId, factCatalogs(given.view));
-  const told = read && names.mayRead(read.queryId) ? clocks : null;
-  const sentence = MOVE_CONDITION_SENTENCES.clocks(given.subject, told);
+  const told = !onLines && read && names.mayRead(read.queryId) ? clocks : null;
+  const sentence = MOVE_CONDITION_SENTENCES.clocks(
+    clockedOn(given.subject, whereClocked(running, given.recordId)),
+    onLines && clocks > 1 ? 'several' : told,
+  );
   return told === null
     ? hidden(sentence)
     : tells(sentence, given.entityId, told);

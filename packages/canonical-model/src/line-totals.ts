@@ -140,7 +140,10 @@ export {
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
 } from './filtered-aggregates.js';
-export { TIME_TOTAL_QUERY_READER } from './time-totals.js';
+export {
+  LINE_TIME_TOTAL_QUERY_READER,
+  TIME_TOTAL_QUERY_READER,
+} from './time-totals.js';
 export { validatesAggregates } from './formula-validation-bindings.js';
 /** The maximum a drafter offers when the author names none (owner Q3). */
 export const DEFAULT_MAXIMUM_LINES = 1_000;
@@ -779,7 +782,14 @@ export function parseCompiledRollups(
       if (
         operator === 'count' ||
         entry.aggregandFieldId !== undefined ||
-        entry.source !== 'link' ||
+        // LINE-HOST-1: the lines' clocked time is the one total of totals
+        // read over a record's own lines.
+        (entry.source !== 'link' &&
+          !(
+            entry.source === undefined &&
+            isRecord(entry.aggregandTotal) &&
+            entry.aggregandTotal.source === TIME_TOTAL_SOURCE
+          )) ||
         !isRecord(entry.aggregandTotal) ||
         Object.hasOwn(entry.aggregandTotal, 'aggregandTotal')
       )
@@ -1577,6 +1587,8 @@ export interface BoundLineTotals {
   readonly nestedAggregates?: boolean;
   /** TIME-TOTALS-1: some total reads clocked time (reader rung). */
   readonly timeAggregates?: boolean;
+  /** LINE-HOST-1: some total adds the clocked time of a record's lines. */
+  readonly lineTimeAggregates?: boolean;
   readonly declared: boolean;
   /**
    * FAB-GAPS-2: the type of each total and derived total (currency as the
@@ -3679,6 +3691,7 @@ export function bindLineTotals(
   let filteredAggregates = false;
   let nestedAggregates = false;
   let timeAggregates = false;
+  let lineTimeAggregates = false;
   const declaredIds = new Set<string>([
     ...v6.fields.map((field) => field.fieldId),
     ...(v6.calculatedDisplayFields ?? []).map((field) => field.fieldId),
@@ -3914,7 +3927,9 @@ export function bindLineTotals(
           id,
           'A total of totals adds fixed-currency amounts only.',
         );
-      if (shape.source !== 'link')
+      // LINE-HOST-1: a line can carry a clock, so its hours may be added on
+      // its record; no other total stands on a line.
+      if (shape.source !== 'link' && inner.source !== TIME_TOTAL_SOURCE)
         return refuse(
           path,
           id,
@@ -3934,6 +3949,7 @@ export function bindLineTotals(
           `A total of totals may read at most ${String(NESTED_LINE_CEILING)} lines in all (its records times each record's lines): lower the maximum lines of this total or of the total it adds.`,
         );
       nestedAggregates = true;
+      if (shape.source !== 'link') lineTimeAggregates = true;
       aggregandTotal = inner;
       precision =
         operator === 'sum'
@@ -4593,6 +4609,7 @@ export function bindLineTotals(
       filteredAggregates,
       ...(nestedAggregates ? { nestedAggregates } : {}),
       ...(timeAggregates ? { timeAggregates } : {}),
+      ...(lineTimeAggregates ? { lineTimeAggregates } : {}),
       declared: true,
       totalTypes,
     },
@@ -4619,6 +4636,7 @@ export function lineTotalsReaderFloors(
   readonly filteredAggregates: boolean;
   readonly nestedAggregates: boolean;
   readonly timeAggregates: boolean;
+  readonly lineTimeAggregates: boolean;
   readonly aggregateGates: boolean;
 } | null {
   const bound = bindLineTotals(definition);
@@ -4639,6 +4657,7 @@ export function lineTotalsReaderFloors(
     filteredAggregates: binding.filteredAggregates,
     nestedAggregates: binding.nestedAggregates === true,
     timeAggregates: binding.timeAggregates === true,
+    lineTimeAggregates: binding.lineTimeAggregates === true,
     aggregateGates,
     operation:
       binding.resolved.size > 0 ||

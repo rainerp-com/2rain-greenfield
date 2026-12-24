@@ -44,15 +44,15 @@ import {
   type LineStockSlipLine,
 } from '../../canonical-model/src/line-stock.js';
 import {
-  fulfillmentBinding,
   fulfillmentColumn,
   fulfillmentDecimal,
   fulfillmentOption,
   fulfillmentQuantity,
-  fulfillmentRelation,
   fulfillmentTable,
   quoteFulfillmentIdentifier as qf,
-  type FulfillmentBinding,
+  holdOrderLineColumn,
+  stockHoldBinding,
+  type StockHoldBinding,
 } from './fulfillment.js';
 import {
   freeAtIdentities,
@@ -91,7 +91,7 @@ const quote = (identifier: string) => `"${identifier}"`;
 
 /** The hold columns of the supplied reservation row. */
 interface HoldColumns {
-  readonly binding: FulfillmentBinding;
+  readonly binding: StockHoldBinding;
   readonly table: string;
   readonly company: string;
   readonly number: string;
@@ -105,17 +105,23 @@ interface HoldColumns {
   readonly reason: string;
   readonly record: string;
   readonly line: string;
-  readonly orderLine: string;
+  /**
+   * Keeps to the holds of owner-built records: a sales order's reservation
+   * names its order line. HOLDS-HOME-1: a release without that link has no
+   * other holds, so nothing is asked.
+   */
+  readonly own: string;
   readonly active: string;
   readonly live: readonly string[];
   readonly released: string;
 }
 
 function holdColumns(target: StorageTargetPayloadV1): HoldColumns | null {
-  const binding = fulfillmentBinding(target);
+  const binding = stockHoldBinding(target);
   if (!binding) return null;
   const r = binding.reservation;
   const col = (suffix: string) => qf(fulfillmentColumn(r, suffix));
+  const orderLine = holdOrderLineColumn(binding);
   return {
     binding,
     table: fulfillmentTable(r),
@@ -130,7 +136,7 @@ function holdColumns(target: StorageTargetPayloadV1): HoldColumns | null {
     reason: col('reservation_reason'),
     record: col('reservation_held_for_record'),
     line: col('reservation_held_for_line'),
-    orderLine: qf(fulfillmentRelation(binding, r, 'reservation_order_line')),
+    own: orderLine === null ? '' : `AND ${qf(orderLine)} IS NULL`,
     active: fulfillmentOption(r, 'reservation_state', 'active'),
     live: ['active', 'partially_consumed'].map((s) =>
       fulfillmentOption(r, 'reservation_state', s),
@@ -377,7 +383,7 @@ export async function slipLinesOf(
   /** One record, or several in one read. */
   hostId: string | readonly string[],
   company: string,
-): Promise<LineStockSlipLine[]> {
+): Promise<(LineStockSlipLine & { readonly slipLineId: string })[]> {
   const issue = (
     (catalog as { operations?: readonly Row[] }).operations ?? []
   ).find((o) => o.operationId === binding.slip.issueOperation)
@@ -392,6 +398,7 @@ export async function slipLinesOf(
   const slipLine = storage.entity(slipLineEntityId);
   const result = await client.query<{
     slip: string;
+    slip_line: string;
     name: string;
     state: string;
     returned: boolean;
@@ -402,6 +409,7 @@ export async function slipLinesOf(
     quantity: string;
   }>(
     `SELECT s.${storage.id(slip)}::text AS slip,
+            sl.${storage.id(slipLine)}::text AS slip_line,
             s.${storage.column(slip, machines.slip.nameFieldId)}::text AS name,
             s.${storage.column(slip, machines.slip.stateFieldId)}::text AS state,
             ${slipLineBackSql(storage, machines, slip, slipLine, '$2')},
@@ -425,6 +433,7 @@ export async function slipLinesOf(
   );
   return result.rows.map((r) => ({
     slipId: r.slip,
+    slipLineId: r.slip_line,
     slipName: r.name,
     slipState: r.state === machines.slip.taken ? 'taken' : 'waiting',
     returned: r.returned,
@@ -478,7 +487,7 @@ async function liveHolds(
             trim_scale(${cols.quantity})::text AS quantity
        FROM ${cols.table}
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
-        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL
+        AND ${cols.record} = $4 ${cols.own}
         AND ${cols.state} = ANY($5::text[]) AND archived_at IS NULL
       ORDER BY record_id FOR NO KEY UPDATE`,
     [scope.tenantId, scope.environmentId, company, hostId, cols.live],
@@ -531,7 +540,7 @@ async function declinePending(
   const found = await client.query(
     `SELECT 1 FROM ${cols.table}
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
-        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL
+        AND ${cols.record} = $4 ${cols.own}
         AND ${cols.state} = $5 AND ${cols.reason} = $6
         AND archived_at IS NULL
       LIMIT 1`,
@@ -563,7 +572,7 @@ async function settleDeclines(
     `UPDATE ${cols.table}
         SET ${cols.reason} = $7, revision = revision + 1
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
-        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL
+        AND ${cols.record} = $4 ${cols.own}
         AND ${cols.state} = $5 AND ${cols.reason} = $6
         AND archived_at IS NULL`,
     [
@@ -768,8 +777,8 @@ function identitiesOf(
   );
 }
 
-/** Every stock identity lock of a hold is taken here, in one sorted plan. */
-async function lockAll(
+/** The one place a hold takes the stock identity locks: all of them at once. */
+async function takeIdentities(
   client: PoolClient,
   identities: readonly ScopedStockIdentityV1[],
 ): Promise<void> {
@@ -783,7 +792,7 @@ async function lockIdentities(
   lines: readonly HoldLine[],
 ): Promise<void> {
   const identities = identitiesOf(scope, company, lines);
-  await lockAll(client, identities);
+  await takeIdentities(client, identities);
 }
 
 /**
@@ -816,7 +825,7 @@ export async function releaseLineStockHoldsOf(
     `UPDATE ${cols.table}
         SET ${cols.state} = $5, ${cols.reason} = $6, revision = revision + 1
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
-        AND ${cols.record} = $4 AND ${cols.orderLine} IS NULL
+        AND ${cols.record} = $4 ${cols.own}
         AND ${cols.state} = $7 AND archived_at IS NULL
       RETURNING record_id::text AS id, ${cols.unit} AS unit,
                 ${cols.company}::text AS company`,
@@ -859,6 +868,11 @@ export async function lineStockHoldIdentities(
     'operationId' | 'effectKind' | 'entityId' | 'recordId'
   >[],
   scope: Scope,
+  /** STEPS-2 (b): the records whose slip this very press makes and takes. */
+  takes: readonly {
+    readonly takeOperationId: string;
+    readonly hostId: string;
+  }[] = [],
 ): Promise<void> {
   const identities: ScopedStockIdentityV1[] = [];
   for (const write of writes) {
@@ -921,8 +935,29 @@ export async function lineStockHoldIdentities(
       }
     }
   }
-  // Every record's locks in one sorted plan, never one record after another.
-  await lockAll(client, identities);
+  for (const { takeOperationId, hostId } of takes) {
+    const binding = lineStockBindings(catalog).find(
+      ({ operationId }) => operationId === takeOperationId,
+    )?.binding;
+    if (!binding) continue;
+    const storage = new LineStockStorage(target);
+    const host = storage.entity(binding.host.entity);
+    const companies = await client.query<{ company: string }>(
+      `SELECT ${storage.company(host)}::text AS company FROM ${storage.table(host)}
+        WHERE ${storage.id(host)} = $1`,
+      [hostId],
+    );
+    for (const { company } of companies.rows)
+      identities.push(
+        ...identitiesOf(
+          scope,
+          company,
+          (await readLines(client, target, storage, binding, hostId, company))
+            .lines,
+        ),
+      );
+  }
+  await takeIdentities(client, identities);
 }
 
 /**
@@ -939,7 +974,7 @@ async function lockHeld(
   scope: Scope,
 ): Promise<void> {
   const identities = await heldIdentities(client, target, by, id, scope);
-  await lockAll(client, identities);
+  await takeIdentities(client, identities);
 }
 
 async function heldIdentities(
@@ -960,7 +995,7 @@ async function heldIdentities(
             ${cols.location} AS location
        FROM ${cols.table}
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols[by]} = $3
-        AND ${cols.orderLine} IS NULL AND ${cols.state} = $4
+        ${cols.own} AND ${cols.state} = $4
         AND archived_at IS NULL`,
     [scope.tenantId, scope.environmentId, id, cols.active],
   );
@@ -1884,7 +1919,7 @@ export async function heldForLines(
             trim_scale(${cols.quantity})::text AS quantity
        FROM ${cols.table}
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
-        AND ${cols.line} = ANY($4::text[]) AND ${cols.orderLine} IS NULL
+        AND ${cols.line} = ANY($4::text[]) ${cols.own}
         AND ${cols.state} = ANY($5::text[]) AND archived_at IS NULL
       ORDER BY record_id`,
     [scope.tenantId, scope.environmentId, company, lineIds, cols.live],

@@ -35,6 +35,11 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import {
+  isOpenItemIssue,
+  type OpenItemOperationBinding,
+} from '../../canonical-model/src/open-item.js';
+import { counterpartyLockText } from './issue-locks.js';
 import { readLinkedState } from './linked-step-runner.js';
 
 export interface StepLockRecord {
@@ -136,6 +141,83 @@ export function stepKeyTexts(
   };
 }
 
+type IssueItem = Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: 'openItem.issue/v1' | 'openItem.issue/v2' }
+>['item'];
+
+/** What each issuing step of a list issues, and the step that makes it. */
+function issuesOf(
+  view: RequestRuntimeView,
+  steps: readonly ListedStep[],
+): readonly { readonly item: IssueItem; readonly maker: ListedStep }[] {
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  return steps.flatMap(({ compiled }) => {
+    const operation = operations.find(
+      ({ operationId }) => operationId === compiled.operationId,
+    );
+    const binding =
+      operation && 'openItem' in operation ? operation.openItem : undefined;
+    const maker = steps.find((one) => one.compiled.stepId === compiled.madeBy);
+    return maker && isOpenItemIssue(binding)
+      ? [{ item: binding.item, maker }]
+      : [];
+  });
+}
+
+/** STEPS-2: the number series a list draws from, for `lockIssueNumbers`. */
+export const issuedSequences = (
+  view: RequestRuntimeView,
+  steps: readonly ListedStep[],
+): readonly string[] =>
+  issuesOf(view, steps).map(({ item }) => item.number.sequenceId);
+
+/**
+ * STEPS-2: the customers whose turn Issue takes, before any row: only for a
+ * credit that names its invoice (`#lockCreditedInvoice`). The customer is read
+ * from the record the credit is made from, by the link its button copies.
+ * Under the module role.
+ */
+export async function creditedCustomers(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  scope: Scope,
+  steps: readonly ListedStep[],
+): Promise<readonly string[]> {
+  const customers: string[] = [];
+  for (const { item, maker } of issuesOf(view, steps)) {
+    if (!item.credits) continue;
+    const generation = generationsOf(view).find(
+      ({ operationId }) => operationId === maker.compiled.operationId,
+    );
+    const target = generation?.target;
+    const link =
+      target?.kind === 'bill'
+        ? target.counterpartyRelationId
+        : target?.kind === 'create'
+          ? target.header.find(({ to }) => to === item.counterpartyRelationId)
+              ?.from
+          : undefined;
+    const entity = storage.entities.find(
+      ({ entityId }) => entityId === generation?.sourceEntityId,
+    );
+    const column = storage.relations.find(
+      ({ relationId }) => relationId === link,
+    )?.relationColumn.physicalName;
+    if (!entity || !column) continue;
+    const { rows } = await client.query<{ customer: string | null }>(
+      `SELECT ${identifier(column)}::text AS customer FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+      [scope.tenantId, scope.environmentId, maker.reviewed.targetRecordId],
+    );
+    if (rows[0]?.customer) customers.push(rows[0].customer);
+  }
+  return customers;
+}
+
 /**
  * Before the rows: the engines' keys, then the booked units' diaries (which
  * Hand over and Return lock before their records), then, for a list that makes
@@ -150,6 +232,8 @@ export async function lockStepKeys(
   company: string,
   steps: readonly ListedStep[],
   lockCompany: () => Promise<unknown>,
+  /** STEPS-2: whose turn Issue takes (`creditedCustomers`). */
+  customers: readonly string[] = [],
 ): Promise<void> {
   const { engines, sequences, creates } = stepKeyTexts(
     generationsOf(view),
@@ -168,7 +252,11 @@ export async function lockStepKeys(
         [text],
       );
   };
-  await take(engines);
+  const turns = [
+    ...engines,
+    ...customers.map((id) => counterpartyLockText(scope, company, id)),
+  ].sort();
+  await take(turns);
   const booked = steps
     .filter(({ compiled }) => stepFamily(compiled) === 'booking')
     .map(({ compiled, reviewed }) => [

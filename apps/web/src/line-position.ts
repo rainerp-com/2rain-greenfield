@@ -11,6 +11,8 @@ import {
   billAdvice,
   billedMoreThanOutSentence,
   creditedStillOutSentence,
+  otherUnitSentence,
+  type LineCredits,
 } from '../../../packages/canonical-model/src/taken-billing-words.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
@@ -126,6 +128,7 @@ export function linePositionWords(
     };
   if (!position.lines.length && !position.strays) return null;
   const billed = position.lines.some((line) => line.billed !== undefined);
+  const toBill = position.lines.some((line) => line.toBill !== undefined);
   const notAgain = position.lines.some((line) => line.notAgain !== undefined);
   const onBill = position.lines.filter((line) => line.onBill);
   const credit = credits
@@ -149,6 +152,7 @@ export function linePositionWords(
       ...(notAgain ? ['Not sent again'] : []),
       'Still owed',
       ...(billed ? ['Billed by button'] : []),
+      ...(toBill ? ['Still to bill by button'] : []),
     ],
     rows: position.lines.map((line) => ({
       line: lineName(line),
@@ -162,6 +166,9 @@ export function linePositionWords(
           ? `0 (${line.owed.slice(1)} to put back)`
           : line.owed,
         ...(billed ? [line.billed ?? 'Whole line'] : []),
+        // Billed whole, so no quantity of it is left to bill; or in another
+        // unit than was taken, which a note says.
+        ...(toBill ? [line.toBill ?? '—'] : []),
       ],
     })),
     notes: [
@@ -182,32 +189,81 @@ export function linePositionWords(
         const name = lineName(line);
         // Beside the button's own words the way out of a credit without a
         // quantity is said once, there.
-        const own = line.credit;
-        const credit = own && {
-          ...own,
-          ...(offered && { amounts: [], standing: [] }),
-        };
+        const beside = (own: LineCredits | undefined) =>
+          own && { ...own, ...(offered && { amounts: [], standing: [] }) };
+        const credit = beside(line.credit);
+        const back = decimalUnits(line.overBilled ?? '0');
+        // Of the billed goods; more of the line may be out and on no bill.
+        const ofBilled =
+          back > 0n && line.billed != null
+            ? decimalUnits(line.billed) - back
+            : out;
         const over = line.billed != null && decimalUnits(line.billed) > out;
+        const open = !!(credit?.amounts.length || credit?.voids?.length);
+        const { apart } = line;
+        const waits = line.waits === true;
+        /** What only stands, of one item's bills. */
+        const stands = (
+          whose: string,
+          unit: string | null,
+          own: LineCredits | undefined,
+        ) => [
+          ...(own?.standing.length
+            ? [`${whose}: ${amountCreditStands(own.standing)}`]
+            : []),
+          ...(own && decimalUnits(own.stillOut) > 0n
+            ? [creditedStillOutSentence(whose, own.stillOut, unit)]
+            : []),
+        ];
+        const itemBefore = `Line ${String(line.lineNumber)} · the item it named before`;
+        const creditBefore = beside(apart?.credit);
         return [
-          ...(over
+          // QUANTITY-1: of the item the line named before only its own bills
+          // are spoken of, and what only the bills of that item were credited.
+          ...(apart && apart.overBilled !== '0'
+            ? [
+                billedMoreThanOutSentence(
+                  itemBefore,
+                  apart.billed,
+                  unitsDecimal(
+                    decimalUnits(apart.billed) - decimalUnits(apart.overBilled),
+                  ),
+                  null,
+                  creditBefore,
+                  {
+                    others: apart.others,
+                    byHand: apart.byHand,
+                    waits: waits && back <= 0n,
+                  },
+                ),
+              ]
+            : []),
+          ...stands(itemBefore, null, creditBefore),
+          ...(over || (back > 0n && !open)
             ? [
                 billedMoreThanOutSentence(
                   name,
                   line.billed!,
-                  unitsDecimal(out),
+                  unitsDecimal(ofBilled),
                   line.unit,
                   credit,
+                  { others: out > ofBilled, waits: waits && !over },
                 ),
               ]
             : // More was taken since: the bill of what came back is still wrong.
-              credit?.amounts.length || credit?.voids?.length
-              ? [`${name}: ${billAdvice('that bill', credit.back, credit)}`]
+              open
+              ? [`${name}: ${billAdvice('that bill', credit!.back, credit!)}`]
               : []),
-          ...(credit?.standing.length
-            ? [`${name}: ${amountCreditStands(credit.standing)}`]
-            : []),
-          ...(credit && decimalUnits(credit.stillOut) > 0n
-            ? [creditedStillOutSentence(name, credit.stillOut, line.unit)]
+          ...stands(name, line.unit, credit),
+          ...(line.otherUnit
+            ? [
+                otherUnitSentence(
+                  name,
+                  line.otherUnit.quantity,
+                  line.otherUnit.taken,
+                  line.otherUnit.now,
+                ),
+              ]
             : []),
         ];
       }),
@@ -229,7 +285,9 @@ export function linePositionWords(
             ]
           : notAgain &&
               position.lines.some((line) => line.putBack !== '0') &&
-              !position.lines.some((line) => line.credit?.credited)
+              !position.lines.some(
+                (line) => line.credit?.credited || line.apart?.credit?.credited,
+              )
             ? [NOTHING_CREDITED]
             : []),
       // What is not sent again is still ordered, so a button that bills lines

@@ -40,7 +40,10 @@ import {
   INVENTORY_POSTING_CAPABILITY_ID,
   INVENTORY_POSTING_CAPABILITY_VERSION,
 } from './inventory-posting-service.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  recordWriterAttempt,
+  withRecordWrite,
+} from './record-writer-transaction.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
@@ -130,7 +133,7 @@ export class DocumentStockExecutor {
       }
     };
     let visible = await get(header, record);
-    const image = await withTrustedRequestTransaction(
+    const image = await withRecordWrite(
       this.service.pool,
       request.context,
       (client) =>
@@ -202,30 +205,26 @@ export class DocumentStockExecutor {
     const returns = binding.block.effect === 'return';
     // Posted already: a retry is answered with what it did.
     if (!returns && image.state !== binding.block.state.from) return new Map();
-    return withTrustedRequestTransaction(
-      this.service.pool,
-      context,
-      async (client) => {
-        const leads = await mergedInto(
-          client,
-          this.storage,
-          binding.item.target.entityId,
-          [...new Set(image.lines.map((l) => l.itemId))],
-          (read) => withModuleRuntimeRole(client, read),
-        );
-        if (leads.size && !returns)
-          throw new InventoryPostingError(
-            'INVENTORY_ITEM_MERGED',
-            itemMergedSentence(
-              await withModuleRuntimeRole(client, () =>
-                stockInBooks(client, company),
-              ),
-              binding.block.effect === 'sendBack',
+    return withRecordWrite(this.service.pool, context, async (client) => {
+      const leads = await mergedInto(
+        client,
+        this.storage,
+        binding.item.target.entityId,
+        [...new Set(image.lines.map((l) => l.itemId))],
+        (read) => withModuleRuntimeRole(client, read),
+      );
+      if (leads.size && !returns)
+        throw new InventoryPostingError(
+          'INVENTORY_ITEM_MERGED',
+          itemMergedSentence(
+            await withModuleRuntimeRole(client, () =>
+              stockInBooks(client, company),
             ),
-          );
-        return leads;
-      },
-    );
+            binding.block.effect === 'sendBack',
+          ),
+        );
+      return leads;
+    });
   }
   async prepareIssueReview(
     request: IssueReviewRequest,
@@ -274,23 +273,20 @@ export class DocumentStockExecutor {
         role: binding.block.effect,
         reversal: l.originalMovementId ?? null,
       }));
-      return withTrustedRequestTransaction(
-        this.service.pool,
-        request.context,
-        (client) =>
-          withModuleRuntimeRole(client, () =>
-            readStockCosts(
-              client,
-              this.storage,
-              request.context,
-              binding,
-              request.company,
-              proposed,
-              request.view.release.releaseId,
-              image.lines,
-              image.part?.positions,
-            ),
+      return withRecordWrite(this.service.pool, request.context, (client) =>
+        withModuleRuntimeRole(client, () =>
+          readStockCosts(
+            client,
+            this.storage,
+            request.context,
+            binding,
+            request.company,
+            proposed,
+            request.view.release.releaseId,
+            image.lines,
+            image.part?.positions,
           ),
+        ),
       );
     };
     const valued =
@@ -339,20 +335,39 @@ export class DocumentStockExecutor {
         request.company,
         !!binding.original,
       );
-    const [items, locations, costs] = await Promise.all([
-      label(
-        binding.item,
-        image.lines.map((l) => l.itemId),
-      ),
-      label(
-        binding.location,
-        image.lines.map((l) => l.locationId),
-      ),
-      label(
-        binding.cost,
-        image.lines.map((l) => l.costId),
-      ),
-    ]);
+    const names = [
+      () =>
+        label(
+          binding.item,
+          image.lines.map((l) => l.itemId),
+        ),
+      () =>
+        label(
+          binding.location,
+          image.lines.map((l) => l.locationId),
+        ),
+      () =>
+        label(
+          binding.cost,
+          image.lines.map((l) => l.costId),
+        ),
+    ] as const;
+    // STEPS-2 (b): the one connection of a confirmed list reads in turn.
+    const inTurn = async () => [
+      await names[0](),
+      await names[1](),
+      await names[2](),
+    ];
+    const [items, locations, costs] = (await (recordWriterAttempt(
+      this.service.pool,
+      request.context,
+    )
+      ? inTurn()
+      : Promise.all(names.map((name) => name())))) as [
+      Awaited<ReturnType<typeof label>>,
+      Awaited<ReturnType<typeof label>>,
+      Awaited<ReturnType<typeof label>>,
+    ];
     // MERGE-RECORDS-1: goods of an item that was merged away since come in as
     // the one that stayed; the person reads which before they confirm.
     const carriedSummary = async () => {
@@ -724,8 +739,11 @@ export class DocumentStockExecutor {
       undefined,
       this.service.approvalPool,
     );
-    const post = (image: DocumentStockImage) =>
-      kernel.postDocumentIssue(context, actor, {
+    // STEPS-2 (b): a step of a confirmed list posts in the list's transaction,
+    // on its connection; the list commits it, or undoes it with the rest.
+    const listed = recordWriterAttempt(this.service.pool, context)?.whole;
+    const post = (image: DocumentStockImage) => {
+      const command = {
         image,
         operationId: definition.operationId,
         recordId: p.record,
@@ -743,9 +761,15 @@ export class DocumentStockExecutor {
           policyVersion: request.policyVersion,
           evaluatorVersion: request.policyEvaluatorVersion,
         },
-      });
+      } as const;
+      return listed
+        ? withRecordWrite(this.service.pool, context, (client) =>
+            kernel.postDocumentIssue(context, actor, command, client),
+          )
+        : kernel.postDocumentIssue(context, actor, command);
+    };
     const posted = await post(p.image).catch(async (error: unknown) => {
-      if (!(error instanceof DocumentReferenceChanged)) throw error;
+      if (!(error instanceof DocumentReferenceChanged) || listed) throw error;
       const { image: again } = await this.#discover(
         request,
         p.binding,

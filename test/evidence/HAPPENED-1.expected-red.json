@@ -61,7 +61,7 @@
     {
       "name": "happened-clock-named-in-write",
       "claim": "time_apply names each clock change in the writer's own transaction.",
-      "file": "db/migrations/0256_time_clock_facts.sql",
+      "file": "db/migrations/0271_line_clock_locks_record.sql",
       "original": "    PERFORM north_star_internal.time_emit_clock_fact(fact,storage);",
       "replacement": "    PERFORM 1;",
       "test": {

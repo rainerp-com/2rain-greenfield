@@ -580,7 +580,7 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
       return [...(figure ?? []), ...item];
     },
   },
-  /** Nobody is clocked in on this record. */
+  /** Nobody is clocked in on this record or on a line of it. */
   clocksStopped: {
     problem: (revision, entityId) =>
       isClockedType(revision, entityId)

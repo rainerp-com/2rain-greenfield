@@ -6,8 +6,8 @@
       "name": "bom5-c1-no-flow-bytes-differ",
       "claim": "C1 (amendment 13; screens change for everyone): without a flow, Stock by item and the Buying worklist are byte for byte as REPLENISHMENT declared them.",
       "file": "packages/domain/src/app/list-declarations.ts",
-      "original": "      shown('incoming', 'Incoming'),",
-      "replacement": "      shown('incoming', 'Purchase orders'),",
+      "original": "      ...(buys ? [shown('incoming', 'Incoming')] : []),",
+      "replacement": "      ...(buys ? [shown('incoming', 'Purchase orders')] : []),",
       "test": {
         "files": ["test/unit/item-flow-customize.test.ts"],
         "namePattern": "^amendment 13: without a flow both stock Lists are byte for byte as before$"
@@ -188,8 +188,8 @@
       "name": "bom5-c10-hidden-column-throws",
       "claim": "Review finding 2: declareItemFlow refuses by name, never with a TypeError, when Incoming or Open demand is hidden on a stock List.",
       "file": "packages/customization/src/apply/item-flow.ts",
-      "original": "      if (!column(name))",
-      "replacement": "      if (!column(name) && false)",
+      "original": "      if (adds(total)?.orders && !column(name))",
+      "replacement": "      if (adds(total)?.orders && !column(name) && false)",
       "test": {
         "files": ["test/unit/item-flow-customize.test.ts"],
         "namePattern": "^a hidden Incoming or Open demand is refused by name; a person’s own column names stay$"
@@ -206,8 +206,8 @@
       "name": "bom5-c11-relabel-overwritten",
       "claim": "Review finding 2: the first flow never overwrites a person's own name for Incoming or Open demand.",
       "file": "packages/customization/src/apply/item-flow.ts",
-      "original": "    if (incoming.label === 'Incoming') incoming.label = 'Purchase orders';",
-      "replacement": "    incoming.label = 'Purchase orders';",
+      "original": "    if (adds('on_order') && incoming?.label === 'Incoming')\n      incoming.label = 'Purchase orders';",
+      "replacement": "    if (adds('on_order') && incoming)\n      incoming.label = 'Purchase orders';",
       "test": {
         "files": ["test/unit/item-flow-customize.test.ts"],
         "namePattern": "^a hidden Incoming or Open demand is refused by name; a person’s own column names stay$"

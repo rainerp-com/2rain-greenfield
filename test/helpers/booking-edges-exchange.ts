@@ -25,9 +25,12 @@ export async function booked(
   unit: string,
   stocked = false,
   links: Readonly<Record<string, string>> = {},
+  /** Another way to make the record, or one that is there already. */
+  existing?: string,
 ) {
-  const id = (await w.world.create(type, { name }, { ...links, loader: unit }))
-    .recordId;
+  const id =
+    existing ??
+    (await w.world.create(type, { name }, { ...links, loader: unit })).recordId;
   /** The record the last press opened. */
   let made: string | null = null;
   const press = async (
@@ -142,8 +145,17 @@ export const refused = async (run: Promise<unknown>) =>
     () => null,
     (error: unknown) => (error as { code?: string }).code ?? String(error),
   );
-/** The holds of a unit, with the source and the moment each began or ended. */
-export async function holds(w: Edges, unit: string) {
+/** The holds of a unit, with the source and the moment each began or ended.
+ * HAS-NOW-1: a unit a booking handed over has a row of its own that points to
+ * that booking, beside what a step or an exchange took: `bookedOut`. */
+export const holds = (w: Edges, unit: string) =>
+  holdRows(w, unit, "source <> 'booking'");
+/** The records whose bookings have the unit out now. */
+export const bookedOut = async (w: Edges, unit: string) =>
+  (await holdRows(w, unit, "source='booking' AND let_go_at IS NULL")).map(
+    ({ holder }) => holder,
+  );
+async function holdRows(w: Edges, unit: string, which: string) {
   const admin = new pg.Pool({ connectionString: w.world.databaseUrl });
   try {
     return (
@@ -154,7 +166,7 @@ export async function holds(w: Edges, unit: string) {
         until: string | null;
       }>(
         `SELECT holder_id::text AS holder, source, taken_at::text AS "from", let_go_at::text AS until
-           FROM platform.record_holds WHERE held_id=$1 ORDER BY taken_at, hold_id`,
+           FROM platform.record_holds WHERE held_id=$1 AND ${which} ORDER BY taken_at, hold_id`,
         [unit],
       )
     ).rows;

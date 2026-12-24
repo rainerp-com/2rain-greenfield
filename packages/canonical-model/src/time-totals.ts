@@ -28,6 +28,14 @@ import { isTimeEntriesRead } from './time-clock.js';
  */
 export const TIME_TOTAL_QUERY_READER = 21;
 
+/**
+ * LINE-HOST-1: query catalog reader rung. A get carries a total of the time
+ * clocked on the record's own LINES (a total of totals over the lines, which
+ * only clocked time may be). An older reader does not know that shape and is
+ * refused by the floor. Above every family's rung at its base (191).
+ */
+export const LINE_TIME_TOTAL_QUERY_READER = 192;
+
 /** The compiled `source` of a total over clocked time. */
 export const TIME_TOTAL_SOURCE = 'timeEntries' as const;
 
@@ -42,6 +50,9 @@ export const TIME_TOTAL_WHOLE_DIGITS = 10;
 
 /** The page's note beside a total over clocked time. */
 export const TIME_TOTAL_OPEN_NOTE = 'Open clocks are not counted.';
+/** The same beside the hours of a record's lines: only standing lines count. */
+export const LINE_TIME_TOTAL_NOTE =
+  'Open clocks and removed lines are not counted.';
 
 export const TIME_TOTAL_SENTENCES = {
   noClock: (type: string) => `${type} has no clock-in to total.`,

@@ -84,7 +84,7 @@ export function openingStep(
 const isEngineStep = (step: Json) => step.operationKind === 'action';
 /** STEPS-1: why an action does not do both, for the form and the compiler. */
 export const LIST_AND_OPENED_RECORD =
-  'An action that opens a record cannot also make a draft or use the clock. Take one of them off, or do it from another action.';
+  'An action that opens a record cannot also set a field, make or post a draft, or use the clock. Take one of them off, or do it from another action.';
 /** Does this move's list have an engine action (a draft, or the clock)? */
 export function hasEngineStep(revision: unknown, operation: unknown): boolean {
   const moved = target((operation as { effect?: Json }).effect?.transition);

@@ -135,7 +135,7 @@
       "name": "step-actions-same-request-once",
       "claim": "The same request sent twice drafts once: each step runs under a key made from the request. The mutant gives each step a new key; one request then makes two records, and a repeated request is refused by its own first slip or bill.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "            const requestKey = attemptIdOf([\n              request.idempotencyKey,\n              step.stepId,\n            ]);\n",
+      "original": "            const requestKey = stepRequestKey(\n              request.idempotencyKey,\n              step.stepId,\n            );\n",
       "replacement": "            const requestKey = randomUUID();\n",
       "test": {
         "files": ["test/postgres/step-actions.test.ts"]
@@ -373,7 +373,7 @@
       "name": "step-edges-engine-keys-first",
       "claim": "A list takes the engines’ keys before any row, as their own buttons do. The mutant takes none first; the list holds the record while the button holds the key, and each waits for the other.",
       "file": "packages/postgres-provider/src/step-locks.ts",
-      "original": "  await take(engines);\n",
+      "original": "  await take(turns);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/step-edges-locks.test.ts"],

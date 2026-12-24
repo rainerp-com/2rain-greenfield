@@ -10,17 +10,24 @@
  */
 import { suppliedClaims } from './open-item-capability-executor.js';
 import {
+  lineAccounts,
+  type AccountClaim,
+  type AccountFacts,
+  type AccountSlipLine,
+} from '../../canonical-model/src/line-account.js';
+import {
   decimalUnits,
   lineStockFigures,
   unitsDecimal,
   type LineStockBinding,
+  type LineStockFigure,
   type LineStockFigures,
-  type LineStockSlipLine,
   type SlipStockFigures,
 } from '../../canonical-model/src/line-stock.js';
 import {
   comparedAmounts,
   type ComparedAmounts,
+  type ByHand,
   type LineCredits,
   handTypedSentences,
   notFromStockSentence,
@@ -53,6 +60,7 @@ import {
   amountsOf,
   creditedBillLines,
   creditNumbers,
+  recordNumbers,
   creditsByQuantity,
   creditTypesOf,
   draftedElsewhere,
@@ -136,7 +144,7 @@ export function lineStockPositionRead(
         const base = { takeOperationId: operationId, noun: binding.noun };
         try {
           const buttons = takenButtons(view, binding, operationId);
-          const { cautions, ...figures } = await figuresOf(
+          const { cautions, stock, ...figures } = await figuresOf(
             queries,
             view,
             company,
@@ -155,6 +163,7 @@ export function lineStockPositionRead(
               record.recordId,
               operationId,
               binding,
+              stock,
               figures.lines.map((line) => line.lineId),
             ).catch(() => null));
           // Only when there is something to bill, as the press itself says it.
@@ -162,14 +171,9 @@ export function lineStockPositionRead(
           if (
             pool &&
             billed &&
-            figures.lines.some((line) => {
-              const claimed = billed.get(line.lineId)?.quantity;
-              return (
-                claimed !== undefined &&
-                decimalUnits(line.taken) - decimalUnits(line.putBack) >
-                  decimalUnits(claimed)
-              );
-            })
+            [...billed.values()].some(
+              ({ toBill }) => toBill !== null && toBill !== '0',
+            )
           )
             for (const button of buttons)
               typed.set(
@@ -235,10 +239,9 @@ export function lineStockPositionRead(
             lines: figures.lines.map((line) => ({
               ...line,
               ...(billed && {
-                billed: billed.get(line.lineId)?.quantity ?? null,
-                ...(billed.get(line.lineId)?.credit && {
-                  credit: billed.get(line.lineId)!.credit,
-                }),
+                billed: null,
+                toBill: null,
+                ...billed.get(line.lineId)?.figure,
               }),
               ...(onBill.has(line.lineId) && { onBill: true as const }),
               ...(onBill.get(line.lineId) && { onCredit: true as const }),
@@ -455,10 +458,16 @@ async function billedQuantities(
   hostId: string,
   takeOperationId: string,
   binding: LineStockBinding,
+  /** The lines and slips as this person read them. */
+  stock: Pick<AccountFacts, 'lines' | 'slipLines'>,
   lineIds: readonly string[],
 ): Promise<ReadonlyMap<
   string,
-  { readonly quantity: string; readonly credit?: LineCredits }
+  {
+    readonly quantity: string;
+    readonly toBill: string | null;
+    readonly figure: Partial<LineStockFigure>;
+  }
 > | null> {
   const targets = takenButtons(view, binding, takeOperationId).map(
     (button) => button.documentEntityId,
@@ -490,24 +499,13 @@ async function billedQuantities(
       toldCredits.push(type);
   }
   const storage = await storageOf(pool, view);
-  const { claims, whole, numbers } = await withTrustedRequestRead(
+  const { claims, whole, numbers, bills } = await withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
     async (client) => {
       const claims = (
-        await client.query<{
-          id: string;
-          revision: string;
-          line: string | null;
-          quantity: string | null;
-          issued: boolean;
-          credited: string;
-          amount_minor: string | null;
-          claimed: string | null;
-          credits: readonly ClaimCredit[];
-          out: string;
-        }>(
-          `SELECT s.line_id::text AS id, s.line_revision::text AS revision, to_jsonb(s)->>'origin_line_id' AS line,
+        await client.query<BilledClaim & { readonly revision: string }>(
+          `SELECT s.line_id::text AS id, s.item_id::text AS item, s.line_revision::text AS revision, to_jsonb(s)->>'origin_line_id' AS line, s.quantity_line_id::text AS slip,
                   trim_scale((to_jsonb(s)->>'quantity')::numeric - s.credited)::text AS quantity, s.issued,
                   s.quantity::text AS claimed, trim_scale(s.credited)::text AS credited, s.credits, s.amount_minor::text, trim_scale(coalesce(o.quantity_out, 0))::text AS out
              FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s
@@ -552,32 +550,232 @@ async function billedQuantities(
           trustedContextForRequestRuntimeView(view),
           claims.flatMap((claim) => claim.credits),
         ),
+        // Only of the kinds of bill this person was found to read above.
+        bills: await recordNumbers(
+          client,
+          storage,
+          invoiceTypesOf(view.projections.operation.payload, '').filter(
+            ({ item }) => targets.includes(item.entityId),
+          ),
+          trustedContextForRequestRuntimeView(view),
+          claims.flatMap(({ issued, item }) => (issued ? [item] : [])),
+        ),
       };
     },
   );
-  const sums = new Map<string, bigint>();
-  const credits = new Map<string, LineCredits>();
   const offered = targets.some((document) =>
     creditsByQuantity(view.projections.operation.payload, document),
   );
-  const rowOf = (claim: (typeof claims)[number]) => ({
+  return billedFigures(
+    { stock, claims, whole, offered, numbers, bills },
+    lineIds,
+  );
+}
+
+/** One live bill line of a button, as `billedQuantities` reads it. */
+export interface BilledClaim extends CreditedClaim {
+  /** The bill it is on. */
+  readonly item: string;
+  readonly line: string | null;
+  readonly slip: string | null;
+  readonly issued: boolean;
+}
+
+/** What the page is told of each line, from the bills as they were read. */
+export function billedFigures(
+  {
+    stock,
+    claims,
+    whole,
+    offered,
+    numbers,
+    bills,
+  }: {
+    readonly stock: Pick<AccountFacts, 'lines' | 'slipLines'>;
+    readonly claims: readonly BilledClaim[];
+    /** Lines that a live bill bills whole. */
+    readonly whole: ReadonlySet<string>;
+    /** A credit note of these bills can name a quantity. */
+    readonly offered: boolean;
+    /** The numbers of the credit notes and of the issued bills. */
+    readonly numbers: ReadonlyMap<string, string>;
+    readonly bills: ReadonlyMap<string, string>;
+  },
+  lineIds: readonly string[],
+): ReadonlyMap<
+  string,
+  {
+    readonly quantity: string;
+    readonly toBill: string | null;
+    readonly figure: Partial<LineStockFigure>;
+  }
+> | null {
+  // What credit notes took back by quantity is off `quantity` already.
+  if (claims.some(({ line, quantity }) => line === null || quantity === null))
+    return null;
+  // Each bill's slip says for which item it was: what is said of credits is
+  // kept apart as the figures are.
+  const itemOf = new Map(stock.lines.map((l) => [l.lineId, l.itemId]));
+  const before = new Set(
+    stock.slipLines
+      .filter((s) => itemOf.get(s.hostLineId) !== s.itemId)
+      .map((s) => s.slipLineId),
+  );
+  const creditOf = (line: string, item: 'now' | 'before') => {
+    const all = claims.filter((claim) => claim.line === line);
+    return lineCredits(
+      all.filter((c) => before.has(c.slip ?? '') === (item === 'before')),
+      all,
+      offered,
+      numbers,
+    );
+  };
+  /** What a person bills by hand once an item before is off its bill: a press
+   * takes all of it off a draft, and a void all of it off the bill. */
+  const byHandOf = (line: string): ByHand => {
+    const own = claims.filter(
+      (claim) => claim.line === line && before.has(claim.slip ?? ''),
+    );
+    const outOn = (of: typeof own) =>
+      unitsDecimal(of.reduce((n, claim) => n + decimalUnits(claim.out), 0n));
+    const tooHigh = own.filter(
+      (claim) =>
+        claim.issued && decimalUnits(claim.quantity!) > decimalUnits(claim.out),
+    );
+    return {
+      drafted: outOn(own.filter((claim) => !claim.issued)),
+      issued: [...new Set(tooHigh.map((claim) => claim.item))].map((item) => ({
+        bill: bills.get(item) ?? null,
+        out: outOn(own.filter((claim) => claim.item === item)),
+      })),
+    };
+  };
+  // QUANTITY-1: the figures themselves are the line's one account.
+  const accounts = new Map(
+    lineAccounts({
+      ...stock,
+      holds: null,
+      claims: claims.map((claim): AccountClaim => ({
+        billLineId: claim.id,
+        lineId: claim.line!,
+        slipLineId: claim.slip,
+        quantity: claim.claimed,
+        amountMinor: claim.amount_minor,
+        issued: claim.issued,
+        credits: claim.credits,
+      })),
+    }).map((account) => [account.lineId, account]),
+  );
+  return new Map(
+    lineIds
+      .filter((line) => !whole.has(line))
+      .flatMap((line) => {
+        const account = accounts.get(line);
+        if (
+          !account ||
+          account.billed.quantity === null ||
+          account.credited.quantity === null ||
+          account.overBilled.quantity === null ||
+          account.toBill.quantity === null
+        )
+          return [];
+        const { apart } = account;
+        const credit = creditOf(line, 'now');
+        const creditBefore = creditOf(line, 'before');
+        const quantity = unitsDecimal(
+          decimalUnits(account.billed.quantity) -
+            decimalUnits(account.credited.quantity),
+        );
+        const { unit, baseUnit } = stock.lines.find((l) => l.lineId === line)!;
+        const left = account.toBill.quantity;
+        const otherUnit =
+          left !== '0' && unit && baseUnit && unit !== baseUnit
+            ? { quantity: left, taken: baseUnit, now: unit }
+            : undefined;
+        const toBill = otherUnit ? null : left;
+        const waits =
+          left !== '0' &&
+          claims.some(
+            (claim) =>
+              claim.line === line &&
+              claim.issued &&
+              decimalUnits(claim.quantity!) > decimalUnits(claim.out),
+          );
+        return [
+          [
+            line,
+            {
+              quantity,
+              toBill,
+              figure: {
+                billed: quantity,
+                toBill,
+                overBilled: account.overBilled.quantity,
+                ...(otherUnit && { otherUnit }),
+                ...(waits && { waits }),
+                ...(credit && { credit }),
+                ...(creditBefore &&
+                  apart.billed !== null &&
+                  apart.overBilled !== null && {
+                    apart: {
+                      billed: apart.billed,
+                      overBilled: apart.overBilled,
+                      others:
+                        decimalUnits(apart.out) >
+                        decimalUnits(apart.billed) -
+                          decimalUnits(apart.overBilled),
+                      byHand: byHandOf(line),
+                      credit: creditBefore,
+                    },
+                  }),
+              },
+            },
+          ] as const,
+        ];
+      }),
+  );
+}
+
+/** One live bill line as a page reads it, with its credits. */
+export interface CreditedClaim {
+  readonly id: string;
+  /** What it billed; `quantity` is less what credits took back of it. */
+  readonly claimed: string | null;
+  readonly quantity: string | null;
+  readonly amount_minor: string | null;
+  readonly credited: string;
+  readonly credits: readonly ClaimCredit[];
+  /** What its slip still has out. */
+  readonly out: string;
+}
+
+/**
+ * What the record's page is told of the credits on `own`: the bill lines of one
+ * item of a record's line. `all` are every bill line of that line, because an
+ * amount without a quantity counts for the line, whichever bill it is on
+ * (`loweredCredits`). Undefined where nothing of the item is billed.
+ */
+export function lineCredits(
+  own: readonly CreditedClaim[],
+  all: readonly CreditedClaim[],
+  /** A credit note of these bills can name a quantity. */
+  offered: boolean,
+  numbers: Parameters<typeof amountsOf>[1],
+): LineCredits | undefined {
+  const rowOf = (claim: CreditedClaim) => ({
     ...claim,
     line_id: claim.id,
     quantity: claim.claimed,
   });
-  // What credit notes took back by quantity is off `quantity` already.
-  for (const claim of claims) {
-    const { line, quantity } = claim;
-    if (line === null || quantity === null) return null;
-    sums.set(line, (sums.get(line) ?? 0n) + decimalUnits(quantity));
-    const before = credits.get(line);
-    const more = decimalUnits(quantity) - decimalUnits(claim.out);
+  const rows = new Map(all.map((claim) => [claim, rowOf(claim)]));
+  let before: LineCredits | undefined;
+  for (const claim of own) {
+    const more = decimalUnits(claim.quantity ?? '0') - decimalUnits(claim.out);
     const amounts = amountsOf(unmeasuredOf(claim), numbers);
     // An amount that lowered a credit by quantity already is not to be voided.
-    const own = rowOf(claim);
     const still = openCredits(
-      own,
-      claims.filter((one) => one.line === line).map(rowOf),
+      rows.get(claim) ?? rowOf(claim),
+      [...rows.values()],
       more,
     );
     // What came back, where a credit without a quantity stands on that bill, or
@@ -587,7 +785,7 @@ async function billedQuantities(
       (n, c) => n - BigInt(c.amountMinor),
       BigInt(claim.amount_minor ?? '0'),
     );
-    credits.set(line, {
+    before = {
       credited:
         !!before?.credited || amounts.length > 0 || claim.credited !== '0',
       offered,
@@ -614,22 +812,9 @@ async function billedQuantities(
         decimalUnits(before?.stillOut ?? '0') +
           (claim.credited !== '0' && more < 0n ? -more : 0n),
       ),
-    });
+    };
   }
-  return new Map(
-    lineIds
-      .filter((line) => !whole.has(line))
-      .map((line) => {
-        const credit = credits.get(line);
-        return [
-          line,
-          {
-            quantity: unitsDecimal(sums.get(line) ?? 0n),
-            ...(credit && { credit }),
-          },
-        ];
-      }),
-  );
+  return before;
 }
 
 /** The person's own reads these tables are made of. */
@@ -878,7 +1063,8 @@ async function figuresOf(
       );
       // A confirmed slip always has lines.
       if (!rows.length) return unavailable();
-      return rows.map((row): LineStockSlipLine => ({
+      return rows.map((row): AccountSlipLine => ({
+        slipLineId: row.recordId,
         slipId: slip.recordId,
         slipName: cell(slip, machines.slip.nameFieldId) ?? '',
         slipState: 'taken',
@@ -1026,6 +1212,10 @@ async function figuresOf(
   };
   return {
     cautions,
+    stock: {
+      lines: hostLines.map((line) => ({ ...line, unit: line.lineUnit })),
+      slipLines,
+    },
     lines: figures,
     waiting: waiting.length ? (waiting[0] ?? '') : null,
     strays: slipLines.some(

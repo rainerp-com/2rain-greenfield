@@ -79,6 +79,7 @@ import {
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
+  LINE_TIME_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
@@ -1962,6 +1963,7 @@ function verifyFormulaProjectionReference(
           filteredAggregates: false,
           nestedAggregates: false,
           timeAggregates: false,
+          lineTimeAggregates: false,
           aggregateGates: false,
         };
   const catalogQueryFloor = Math.max(
@@ -1975,6 +1977,7 @@ function verifyFormulaProjectionReference(
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
+    lineTotals.lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingWindow(normalized) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(normalized)
@@ -2678,6 +2681,7 @@ function lineTotalsFloors(
   readonly filteredAggregates: boolean;
   readonly nestedAggregates: boolean;
   readonly timeAggregates: boolean;
+  readonly lineTimeAggregates: boolean;
   readonly aggregateGates: boolean;
 } {
   const floors = lineTotalsReaderFloors(definition);

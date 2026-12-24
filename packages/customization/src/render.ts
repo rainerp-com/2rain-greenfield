@@ -18,6 +18,10 @@ import {
   signedGuardRemovedSentence,
 } from './guard-move.js';
 import { editLimitChanges, RECEIPT_NAMES } from './signed-terms.js';
+import {
+  settableFields,
+  type StepFieldValue,
+} from '../../canonical-model/src/linked-step.js';
 import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
 import type { DocumentGenerationLineWords } from '../../canonical-model/src/document-generation-schema.js';
 import {
@@ -39,8 +43,10 @@ import { emptyStockLinks } from './booking-slot-stock.js';
 import { approvedStepSentences } from './approved-step-words.js';
 import {
   goesOnSentence,
+  setFieldWords,
   stepListSentences,
   storedActionSentence,
+  storedStepPlace,
 } from './step-list-words.js';
 import {
   slotExchangeSentence,
@@ -56,6 +62,7 @@ import {
   liveMoveSteps,
   stepEdge,
 } from './linked-step.js';
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import { stepDoes } from '../../canonical-model/src/record-hold.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
@@ -182,6 +189,12 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly openItems?:
     | readonly {
         readonly entityId: string;
+        readonly states?: {
+          readonly machineId: string;
+          readonly open: string;
+          readonly partiallySettled: string;
+          readonly settled: string;
+        };
         readonly returned?:
           | {
               readonly returnRelationId: string;
@@ -1752,7 +1765,11 @@ export function renderReleaseDiff(input: {
       const counted = relation
         ? entityLabel(to, String((relation.sourceEntity as Json).targetId))
         : 'linked';
-      return `the sum of “${String(clocked.label)}” over the live ${counted} records that link to it, adding their clocked seconds and rounding once (open clocks are not counted); “Hidden” when any of those records' time is hidden from the reader or belongs to another company`;
+      const over =
+        relation?.ownership === 'parentScopedChild'
+          ? `its own live ${counted} lines`
+          : `the live ${counted} records that link to it`;
+      return `the sum of “${String(clocked.label)}” over ${over}, adding their clocked seconds and rounding once (open clocks are not counted); “Hidden” when any of ${relation?.ownership === 'parentScopedChild' ? "those lines'" : "those records'"} time is hidden from the reader or belongs to another company`;
     }
     const relation = relationOf(String(entry.relationId));
     const over =
@@ -2988,6 +3005,7 @@ function moveMeaningSentences(
     else if (!cancels && was === undefined && looksLikeCancellation(label))
       lines.push(MOVE_KIND_SENTENCES.suggest(label));
   }
+  lines.push(...reopenedEndSentences(from, to, entityLabel));
   // The holds the change re-declares: a release move it adds.
   const releasesOf = (definition: DiffDefinition) => {
     const found = new Map<string, readonly string[]>();
@@ -3020,6 +3038,86 @@ function moveMeaningSentences(
       );
   }
   return lines;
+}
+
+/**
+ * HAS-NOW-1: a record waits with its last action until what it has is given
+ * back. An action that now leads on from such a last stage takes that away, so
+ * the approver reads it, for a type whose records can have something: a booked
+ * record, a person's clock, a record a linked step takes. An engine leads on
+ * as well: a posting of the record, and money applied to it or taken back.
+ */
+function reopenedEndSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  entityLabel: (entityId: string) => string,
+): string[] {
+  const machines = (of: DiffDefinition) => (of.stateMachines ?? []) as Json[];
+  const moves = (machine: Json) => (machine.transitions ?? []) as Json[];
+  const stage = (ref: unknown) => String((ref as Json).targetId);
+  const entityOf = (machine: Json) => stage(machine.entity);
+  const canHave = (machine: Json) =>
+    moves(machine).some(
+      (move) => ((move.linkedSteps ?? []) as Json[]).length > 0,
+    ) ||
+    ((to.operations ?? []) as Json[]).some(
+      (op) =>
+        op.lifecycle !== 'retired' &&
+        ((op.booking as Json | undefined)?.ownerEntity === entityOf(machine) ||
+          (op.timeClock as Json | undefined)?.entityId === entityOf(machine)),
+    );
+  return machines(to).flatMap((machine) => {
+    const old = machines(from).find((m) => m.machineId === machine.machineId);
+    if (!old || !canHave(machine)) return [];
+    return ((old.states ?? []) as Json[]).flatMap((state) => {
+      const leaving = (of: Json, all: DiffDefinition) => [
+        ...new Set([
+          ...moves(of)
+            .filter((move) => stage(move.fromState) === state.stateId)
+            .map((move) => String(move.label)),
+          ...engineActionsFrom(all, of, String(state.stateId)),
+        ]),
+      ];
+      const on = leaving(machine, to);
+      if (leaving(old, from).length || !on.length) return [];
+      const label = String(state.label);
+      return [
+        `${on.join(' and ')} ${on.length === 1 ? 'leads' : 'lead'} on from ${label}, so ${label} is no longer the end of a ${entityLabel(entityOf(machine))}. An action that leads to ${label} then no longer waits until bookings are returned, people have clocked out and other records are given back. An action marked as cancelling still waits for bookings and clocks.`,
+      ];
+    });
+  });
+}
+
+/** The actions by which an engine moves a record out of this stage. */
+function engineActionsFrom(
+  of: DiffDefinition,
+  machine: Json,
+  stateId: string,
+): string[] {
+  const posts = ((of.operations ?? []) as Json[])
+    .filter((operation) => operation.documentPosting)
+    // An authored operation names its lifecycle only once it is retired.
+    .map((operation): Json => ({ lifecycle: 'active', ...operation }));
+  const posting = new Set(
+    engineTransitionMoves({ operations: posts })
+      .filter(
+        (move) =>
+          move.recordTypeId === String((machine.entity as Json).targetId) &&
+          move.from === stateId,
+      )
+      .map((move) => move.operationId),
+  );
+  const money = (of.openItems ?? []).some(
+    ({ states: on }) =>
+      on?.machineId === machine.machineId &&
+      [on?.open, on?.partiallySettled, on?.settled].includes(stateId),
+  );
+  return [
+    ...posts
+      .filter((operation) => posting.has(String(operation.operationId)))
+      .map((operation) => String(operation.label)),
+    ...(money ? ['Applying money or taking it back'] : []),
+  ];
 }
 
 /** What naming a staff role as the approver means; the booked record's form
@@ -3245,6 +3343,8 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     operationKind?: 'move' | 'action';
     keeps?: true;
     whenRefused?: 'goOn';
+    setField?: StepFieldValue;
+    madeBy?: string;
   };
   const stepsOf = (definition: DiffDefinition) => {
     const found = new Map<
@@ -3277,22 +3377,40 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
   ) =>
     `${entityLabel(definition, String((machine.entity as Json).targetId))} "${String(transition.label)}"`;
   /** `“Send out” on the Visit its “Visit” link names`. */
-  const does = (definition: DiffDefinition, step: Step) => {
+  const does = (definition: DiffDefinition, step: Step, own: unknown) => {
+    // STEPS-2: on what another step of the same list makes.
+    const list = stepsOf(definition).get(step.stepId)?.transition.linkedSteps;
+    if (step.madeBy)
+      return storedStepPlace(
+        definition,
+        String((own as Json).targetId),
+        step as never,
+        list as never,
+      );
     const operation = definition.operations?.find(
       (op) => op.operationId === step.operationId,
     );
     const relation = definition.relations?.find(
       (r) => r.relationId === step.relationId,
     );
+    const name = step.setField
+      ? setFieldWords(
+          settableFields(
+            definition,
+            String(((relation?.targetEntity ?? own) as Json).targetId),
+          ),
+          step.setField,
+        )
+      : String(operation?.label ?? step.operationId);
     if (step.operationKind === 'action' && !relation)
-      return `“${String(operation?.label ?? step.operationId)}” on the record itself`;
+      return `“${name}” on the record itself`;
     const target = relation
       ? entityLabel(
           definition,
           String((relation.targetEntity as Json).targetId),
         )
       : 'linked record';
-    return `“${String(operation?.label ?? step.operationId)}” on the ${target} its “${relationLabels(definition)(step.relationId)}” link names`;
+    return `“${name}” on the ${target} its “${relationLabels(definition)(step.relationId)}” link names`;
   };
   /** The approval the move a step does needs, if any. */
   const stepApproval = (definition: DiffDefinition, step: Step) => {
@@ -3349,15 +3467,15 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       if (waited !== waits)
         lines.push(
           waits
-            ? `${actionOf(to, { machine, transition })} also does ${does(to, step)}, so it now waits too: unless that record has already moved, neither record moves without an approval that covers it as it is.`
-            : `${actionOf(to, { machine, transition })} also does ${does(to, step)}, and no longer waits for an approval of it.`,
+            ? `${actionOf(to, { machine, transition })} also does ${does(to, step, machine.entity)}, so it now waits too: unless that record has already moved, neither record moves without an approval that covers it as it is.`
+            : `${actionOf(to, { machine, transition })} also does ${does(to, step, machine.entity)}, and no longer waits for an approval of it.`,
         );
       lines.push(...holdChange(stepId));
       continue;
     }
     if (was)
       lines.push(
-        `${actionOf(to, { machine, transition })} does another linked step from now on: ${does(to, step)}. It no longer does ${does(from, was.step)}.`,
+        `${actionOf(to, { machine, transition })} does another linked step from now on: ${does(to, step, machine.entity)}. It no longer does ${does(from, was.step, was.machine.entity)}.`,
       );
     // STEPS-1 (c): an engine action's step, in its own file's words.
     const acts = storedActionSentence(to, machine, transition, step);

@@ -240,6 +240,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   'LINE_STOCK_HOLD_REFUSED',
   'LINE_STOCK_DRAFT_REFUSED',
   'MODULE_RECORD_STILL_HELD',
+  // HAS-NOW-1: the opened record would finish with something still out.
+  'MODULE_RECORD_STILL_HAS',
   'MODULE_MOVE_BOOKINGS_OPEN',
   'MODULE_FIELD_VALUE_NOT_ALLOWED',
   'MODULE_UNIQUE_VIOLATION',

@@ -60,8 +60,8 @@
       "name": "allocation-release-every-writer",
       "claim": "Every capability writer of an owner-built record's state is refused while a released booking role is live, driven end to end through the runtime (review fix: real writers, not synthetic definitions): document stock confirming a parts slip and posting issuing a receipt. The mutation keeps the check for a person's move only.",
       "file": "packages/postgres-provider/src/record-state-move.ts",
-      "original": "  await requireBookingsReleased(client, view, writer, move);\n}",
-      "replacement": "  if (effect.kind === 'transitionStateEffect')\n    await requireBookingsReleased(client, view, writer, move);\n}",
+      "original": "  await requireBookingsReleased(client, view, writer, move);\n",
+      "replacement": "  if (effect.kind === 'transitionStateEffect')\n    await requireBookingsReleased(client, view, writer, move);\n",
       "test": {
         "files": ["test/postgres/resource-allocation-writers.test.ts"],
         "namePattern": "document stock and line stock|posting: a receipt"

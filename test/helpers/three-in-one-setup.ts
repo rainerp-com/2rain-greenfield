@@ -18,6 +18,7 @@ import {
   bookableResourceTargets,
   bookingOwnerTargets,
   bookingStatesTargets,
+  clockedLines,
   composeStaffRole,
   createChainApplier,
   createdRecordTypes,
@@ -25,6 +26,7 @@ import {
   draftBookingSlot,
   draftBookingStates,
   draftLineBilling,
+  draftLineHours,
   draftLinkedDocument,
   draftLinkedStep,
   draftPriceRule,
@@ -46,6 +48,7 @@ import {
   starterChoices,
   starterNames,
   timeBillingTargets,
+  timeEntriesChange,
   type ChainApplier,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
@@ -107,7 +110,8 @@ export const TECHNICIAN_ROLE = {
 export const APPROVER_ROLE = {
   name: 'Rental approver',
   permissions: [
-    'Rental orders read (Rental orders)',
+    // By its ID: its words change with whether the built-in orders are there.
+    `${NS}:permission.custom_rental_orders_read`,
     'legal_entity read',
     'Approve Agree',
   ],
@@ -641,6 +645,67 @@ export const STEPS: readonly Step[] = [
 ];
 
 /**
+ * LINE-HOST-1, the steps above and, before the roles, what a crew needs to
+ * work on one line of a job: a clock on the work lines (which take stock and
+ * stand beside the job's own clock), a fleet unit booked on a line, and the
+ * hours of the lines on the job. The technician may clock there and see it.
+ */
+const workLines = entity(`${TYPES.job}_lines`);
+const LINE_TECHNICIAN = {
+  name: TECHNICIAN_ROLE.name,
+  permissions: [
+    ...TECHNICIAN_ROLE.permissions,
+    'Clock in on Work lines',
+    'See Work lines time',
+  ],
+} as const;
+const lineSteps: readonly Step[] = [
+  {
+    name: 'People clock in on a work line',
+    draft: (authored) =>
+      timeEntriesChange(authored as never, { entityId: workLines }),
+  },
+  {
+    name: 'A job shows the hours of its work lines',
+    draft: (authored) =>
+      draftLineHours(
+        clockedLines(authored as never).find((l) => l.entityId === workLines)!,
+        'Hours on work lines',
+        { showOn: ['page'] },
+      ),
+  },
+  {
+    name: 'A work line books a fleet unit',
+    draft: (authored) =>
+      draftBookingSlot(
+        bookableResourceTargets(authored as never),
+        bookingOwnerTargets(authored as never),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: workLines,
+            resourceEntityId: entity(TYPES.unit),
+            role: 'spare',
+            roleLabel: 'Spare unit',
+            fulfilment: 'scheduled',
+            writePermission: `${NS}:permission.${TYPES.job}_lines_update`,
+          },
+        },
+      ),
+  },
+];
+const technicianAt = STEPS.findIndex(
+  (step) => step.name === `Staff role ${TECHNICIAN_ROLE.name}`,
+);
+export const LINE_STEPS: readonly Step[] = [
+  ...STEPS.slice(0, technicianAt),
+  ...lineSteps,
+  role(LINE_TECHNICIAN),
+  ...STEPS.slice(technicianAt + 1),
+];
+
+/**
  * COST-MANY-1, the steps above and one more, only where a journey asks for
  * it: rentals and units collect cost beside the jobs. A rental takes supplies
  * from stock at cost and names the unit it is for. That link is required, so
@@ -794,6 +859,33 @@ export function composeSteps(steps: readonly Step[]): ThreeInOne {
   }
   authored.package = base.package;
   return { base, authored, changes };
+}
+
+/**
+ * HOLDS-HOME-1: the same steps on another application, each one tried. A step
+ * the application cannot take is named with what the platform said, and the
+ * next is tried without it.
+ */
+export function tryStepsOn(base: Row, steps: readonly Step[] = STEPS) {
+  const applier = createChainApplier();
+  const changes: { name: string; patch: CustomizationPatch }[] = [];
+  const failed: { name: string; why: string }[] = [];
+  let authored = base;
+  for (const step of steps)
+    try {
+      const next = applyStep(
+        base,
+        authored,
+        changes.map((c) => c.patch),
+        step,
+        applier,
+      );
+      authored = next.authored;
+      changes.push({ name: step.name, patch: next.patch });
+    } catch (error) {
+      failed.push({ name: step.name, why: (error as Error).message });
+    }
+  return { base, authored, changes, failed };
 }
 
 const composed = new Map<readonly Step[], ThreeInOne>();

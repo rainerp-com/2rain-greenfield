@@ -267,8 +267,8 @@
       "name": "unit-stock-slip-lock-order",
       "claim": "A slip and its put-back lock the record they belong to before the item, as a hand-over does. Without it, a hand-over and a slip of the same record and item at another place undo each other (40P01).",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "      if (isDocumentPosting(posting) && this.#binding.fulfillment)\n        await lockLineStockHost(",
-      "replacement": "      if (isDocumentPosting(posting) && !this.#binding.fulfillment)\n        await lockLineStockHost(",
+      "original": "      if (isDocumentPosting(posting) && this.#binding.holds)\n        await lockLineStockHost(",
+      "replacement": "      if (isDocumentPosting(posting) && !this.#binding.holds)\n        await lockLineStockHost(",
       "test": {
         "files": ["test/postgres/unit-stock-costs.test.ts"],
         "namePattern": "^(?:hand\\-over\\ against\\ confirming\\ a\\ \\\"take\\\"\\ slip\\ of\\ the\\ same\\ record\\ and\\ item\\ elsewhere\\,\\ slip\\ first\\:\\ both\\ finish\\,\\ no\\ deadlock|hand\\-over\\ against\\ confirming\\ a\\ \\\"put\\ back\\\"\\ slip\\ of\\ the\\ same\\ record\\ and\\ item\\ elsewhere\\,\\ slip\\ first\\:\\ both\\ finish\\,\\ no\\ deadlock)$"
