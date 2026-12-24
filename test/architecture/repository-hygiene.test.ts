@@ -249,6 +249,7 @@ const suiteDefinitions = [
       'test/unit/merge-owed.test.ts',
       'test/unit/merge-points-at.test.ts',
       'test/unit/merge-queue.test.ts',
+      'test/unit/mirror-refusal.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
       'test/unit/move-approval-form.test.ts',
       'test/unit/move-kind.test.ts',
