@@ -74,7 +74,10 @@ export interface AssistantEndpointOptions {
    * Each capability's immediate-edit declaration (AI-UNDO-1), supplied by
    * product assembly: the only fields the panel changes at once with Undo.
    */
-  readonly immediateEdits: readonly ImmediateEditDeclaration[];
+  readonly immediateEdits:
+    | readonly ImmediateEditDeclaration[]
+    /** BATCH-265: read from the live release when a conversation opens. */
+    | ((cookie: string) => Promise<readonly ImmediateEditDeclaration[]>);
   readonly runtime: Pick<
     ComposedApplicationRuntime,
     'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
@@ -316,6 +319,7 @@ export function createAssistantEndpoint(
     startId: unknown,
     employee: AiEmployeeSession | null = null,
     calendar: BusinessCalendar | null = options.businessCalendar ?? null,
+    immediateEdits: readonly ImmediateEditDeclaration[],
   ) => {
     const conversation: Conversation = {
       id:
@@ -363,7 +367,7 @@ export function createAssistantEndpoint(
         // The panel offers Undo, so a reversible change runs at once in the
         // demo. SIGNIN-KEY-1: a signed-in person is asked before every one.
         autoApproveReversible: !options.signedIn,
-        immediateEdits: options.immediateEdits,
+        immediateEdits,
       }),
     };
     conversations.set(conversation.id, conversation);
@@ -792,14 +796,15 @@ export function createAssistantEndpoint(
           company,
           body.startId,
           employee,
-          ...(options.companyCalendar
-            ? [
-                await options.companyCalendar(
-                  String(request.headers.cookie ?? ''),
-                  company.companyId,
-                ),
-              ]
-            : []),
+          options.companyCalendar
+            ? await options.companyCalendar(
+                String(request.headers.cookie ?? ''),
+                company.companyId,
+              )
+            : undefined,
+          typeof options.immediateEdits === 'function'
+            ? await options.immediateEdits(String(request.headers.cookie ?? ''))
+            : options.immediateEdits,
         );
       if (conversation.running) {
         response.statusCode = 409;

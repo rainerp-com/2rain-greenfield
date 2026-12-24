@@ -1,7 +1,6 @@
 import type pg from 'pg';
 import type { BusinessCalendar } from '@north-star/operations-agent';
 import { assistantCompany } from '@north-star/web/app-server';
-import { firstPartyImmediateEdits } from '../../../packages/domain/src/app/immediate-edits.js';
 import { assistantChatStanding } from '../../../packages/postgres-provider/src/assistant-spending.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withTrustedRequestRead } from '../../../packages/postgres-provider/src/request-context.js';
@@ -50,7 +49,28 @@ export function staffChat(
       assistantChatStanding(pool, trustedContextForRequestRuntimeView(view)),
     );
   const endpoint = createAssistantEndpoint({
-    immediateEdits: firstPartyImmediateEdits(),
+    // The platform's own code reads the built-in types, and what it reads is
+    // not in the release: so no Undo is promised on them. An owner's own types
+    // follow the release's declaration. Every change asks first either way.
+    immediateEdits: (cookie) =>
+      as(cookie, (view) => {
+        const { queries } = view.projections.query.payload as {
+          readonly queries: readonly { readonly sourceEntityId: string }[];
+        };
+        return Promise.resolve([
+          {
+            owner: 'built-in',
+            ownedEntityIds: [
+              ...new Set(
+                queries
+                  .map(({ sourceEntityId }) => sourceEntityId)
+                  .filter((id) => !id.includes(':entity.custom_')),
+              ),
+            ],
+            immediateFields: [],
+          },
+        ]);
+      }),
     runtime,
     company: ({ cookie, surfaceId, search }) =>
       as(cookie, (view) =>

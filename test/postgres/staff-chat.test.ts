@@ -185,6 +185,10 @@ test('the signed-in chat: only what the person may read, a press before every ch
       const declined = mine.ask('Rename this location', page);
       const card = await declined.until('plan');
       const { id } = (await declined.until('conversation')) as { id: string };
+      // The platform's own code reads this type: no Undo is promised on it.
+      assert.deepEqual(card.reasons, [
+        'The assistant cannot verify Undo for this change, so it needs your OK.',
+      ]);
       assert.deepEqual(
         await location(),
         before,
