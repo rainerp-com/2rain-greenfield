@@ -113,6 +113,9 @@ const HISTORY: Answers = {
   'revenue of an issued invoice, posted by its own schedule; nobody owes it':
     words(`
     ledger_recognition_schedule`),
+  'a posted run of the books; the bill it ended early is an issued document':
+    words(`
+    ledger_recognition_runs`),
 };
 
 /** Not asked, and listed as a gap in the packet record. */
@@ -198,8 +201,7 @@ const NO_RECORD = [
     ledger_dimension_sets ledger_entry_counters
     ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
-    ledger_recognition_postings ledger_recognition_runs
-    ledger_scheduled_reversals open_item_approval_grants
+    ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
     open_item_number_counters progress_chain_releases receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts
     record_import_attempts record_import_decisions record_import_receipts
