@@ -121,14 +121,14 @@
       "original": "autoApproveReversible: !options.signedIn,",
       "replacement": "autoApproveReversible: true,",
       "test": {
-        "files": ["test/postgres/staff-chat.test.ts"],
-        "namePattern": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in"
+        "files": ["test/agent/assistant-endpoint.test.ts"],
+        "namePattern": "^SIGNIN-KEY-1: a change that can be undone runs at once in the demo, and waits for the press of a signed-in person$"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-chat.test.ts",
-          "name": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in",
-          "expected": "no plan"
+          "file": "test/agent/assistant-endpoint.test.ts",
+          "name": "SIGNIN-KEY-1: a change that can be undone runs at once in the demo, and waits for the press of a signed-in person",
+          "expected": "a change that can be undone ran without the press of the signed-in person"
         }
       ]
     },
