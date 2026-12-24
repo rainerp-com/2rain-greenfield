@@ -44,7 +44,7 @@
     {
       "name": "me3a-void-members",
       "claim": "A void never reads members->0 as the line's cost object. Mutated, the writer reads the class member as a cost object and throws ledger.costObjectUnavailable: the control kills on that thrown refusal (the void cannot post), not on a bucket assertion.",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "ELSE north_star_internal.ledger_dimension_split(s.members) END",
       "replacement": "ELSE jsonb_build_object('costObject',s.members->0) END",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "me3a-x21-bytes",
       "claim": "A line keeps every declared kind (a cost object is never filed as a dimension). TRAIN-7: the merged writer's digest is ledger_entry_digest over the input lines, so this mutation of the accepted copy no longer changes the X21 digest or set; that subtest stays green under it (measured).",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "CASE WHEN line ? 'costObject' THEN jsonb_build_object('costObject',line->'costObject') ELSE '{}'::jsonb END ||",
       "replacement": "CASE WHEN line ? 'costObject' THEN jsonb_build_object('dimensions',jsonb_build_array(line->'costObject')) ELSE '{}'::jsonb END ||",
       "test": {
@@ -173,7 +173,7 @@
     {
       "name": "me3a-dimension-role",
       "claim": "Only an income or expense line on its own role carries a dimension, refused by name as ledger.dimensionRole (claim 2). With this check removed the 0102 trigger ledger_dimension_role_guard still refuses the line (as ledger.costObjectRole): the control reds on the answer code, not on an admitted line.",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "IF line ? 'dimensions' AND (acct.role_class NOT IN ('income','expense')",
       "replacement": "IF line ? 'dimensions' AND false AND (acct.role_class NOT IN ('income','expense')",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "me3a-kind-entity",
       "claim": "A member's entity must be its declared kind's entity, refused by name as ledger.dimensionKind (finding 3d). Loosened, the keyed target read still refuses (ledger.dimensionUnavailable): the control reds on the answer code, not on an admitted member.",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "AND d->>'entityId'=member->>'entityId')",
       "replacement": "AND member->>'entityId' IS NOT NULL)",
       "test": {
@@ -207,7 +207,7 @@
     {
       "name": "me3a-intern-order",
       "claim": "Sets intern in member-text order, so opposite line orders never deadlock (claim 6, forced race).",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "FROM jsonb_array_elements(accepted) leg WHERE leg ? 'costObject' OR leg ? 'dimensions') members ORDER BY m::text COLLATE \"C\" LOOP",
       "replacement": ", (leg->>'n')::integer AS k FROM jsonb_array_elements(accepted) leg WHERE leg ? 'costObject' OR leg ? 'dimensions') members ORDER BY k LOOP",
       "test": {

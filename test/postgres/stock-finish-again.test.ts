@@ -1,4 +1,4 @@
-// postgres-suite: postgres-310 (estimate 260 s)
+// postgres-suite: postgres-309 (estimate 260 s)
 /**
  * MAKE-STOCK-1, code review round 1: after an undo the item is as if it had
  * never been finished. It can be finished, taken, sold, undone and merged
@@ -12,7 +12,10 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
 import { finishWorld, IDS } from '../helpers/finish-world.js';
-import { inventoryValueReader } from '../helpers/inventory-value-reader.js';
+import {
+  brokenMoments,
+  inventoryValueReader,
+} from '../helpers/inventory-value-reader.js';
 import { OUTSIDE } from '../helpers/part-for-record-books.js';
 import {
   entity,
@@ -57,21 +60,7 @@ test(
                 item,
               }).shown(),
             );
-          /** Moments of the item's book without goods and with a value, or
-           * below zero: one of them locks the item for good. */
-          const broken = async (item: string) =>
-            (
-              await pool.query<{ units: string; minor: string }>(
-                `SELECT units::text, minor::text FROM (
-                   SELECT sum(q) OVER o AS units, sum(v) OVER o AS minor FROM (
-                     SELECT m.effective_at AS k1,m.recorded_at AS k2,'documentStock' AS k3,m.transaction_id AS k4,m.quantity_delta AS q,k.minor_delta AS v
-                       FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id) WHERE m.item_id=$1
-                     UNION ALL SELECT s.effective_at,s.recorded_at,'stockCost',s.addition_id,0,s.stocked_minor FROM platform.stock_cost_shares s WHERE s.item_id=$1) x
-                   WINDOW o AS (ORDER BY k1,k2,k3 COLLATE "C",k4)) y
-                 WHERE units<0 OR minor<0 OR (units=0 AND minor<>0)`,
-                [item],
-              )
-            ).rows;
+          const broken = (item: string) => brokenMoments(pool, item);
           const taken = async (name: string, item: string) => {
             const larger = await w.making(name, set, '1', [[item, '1']]);
             return {

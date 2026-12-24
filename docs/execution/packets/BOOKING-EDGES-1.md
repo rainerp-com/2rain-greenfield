@@ -1,7 +1,7 @@
 # BOOKING-EDGES-1 — A booking follows its order in plain sight, says what is not free, and a unit two records hold waits for both
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 262; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51456582213
 Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-controls-254`, `packet/THREE-IN-ONE-1` (daac0dec8) and `packet/BATCH-259` (final). Critical by path: migrations 0263 and 0264. Reader rungs 185 (surface), 186 and 187. No permission, role, Customize change kind, AI exception or dependency added.
 **GREEN-TAG-1 must change:** its check ("Being checked") and its job ("Unit in repair") take the unit from a stopped stage and keep it. Those linked steps need the word `keeps: true`; without it they pass the unit on and hold nothing. Its migration comes after 0263 and 0264. `record_hold_write` accepts the opener of a record (`opened`: made in this transaction, by a move of the opener in it, both links naming one unit) and an exchange, nothing wider. GREEN-TAG-1 calls it, lets the opened record let go when it is finished, and adds its opening links to `holdLinks` (else that record's own moves are not told to its hold, which then stops counting).
 

@@ -125,8 +125,39 @@ export async function benchOver(
 ) {
   const g = await staffDocumentGateway(f, session.handle);
   const { b, customer } = c;
+  const moves = returnCreditMoves({
+    operationGateway: g.operationGateway,
+    operationMediation: g.operationMediation,
+    run: (press) => g.entry.run({}, press),
+    pool: f.pool,
+    company: f.company,
+    locationId: f.locationId,
+    customer,
+    day: b.terms.document_date,
+    create: b.create,
+    issue: b.issue,
+    opens: true,
+  });
   return {
     ...c,
+    /**
+     * Fixture state: a second bill of the same whole line, as two could be made
+     * before MANY-MAKERS-1 (0275) and still stand. The first bill's claim is
+     * another button's, and is out of sight only while the second is made.
+     */
+    billedAgain: async (host: string, first: string) => {
+      const claim = (set: string) =>
+        c.tamper(
+          `UPDATE platform.open_item_supplied_lines SET ${set} WHERE item_id=$1`,
+          [first],
+        );
+      await claim(
+        "supply_key = 'fixture ' || supply_key, consume_once = false",
+      );
+      const second = await moves.billed(host);
+      await claim('consume_once = true');
+      return second;
+    },
     /** What the order's or the return's page offers this person. */
     offers: (record: { entityId: string; recordId: string }) =>
       g.entry.run({}, (view) =>
@@ -151,19 +182,7 @@ export async function benchOver(
         )(view, f.company, record);
         return linePositionWords(table!)?.notes ?? [];
       }),
-    ...returnCreditMoves({
-      operationGateway: g.operationGateway,
-      operationMediation: g.operationMediation,
-      run: (press) => g.entry.run({}, press),
-      pool: f.pool,
-      company: f.company,
-      locationId: f.locationId,
-      customer,
-      day: b.terms.document_date,
-      create: b.create,
-      issue: b.issue,
-      opens: true,
-    }),
+    ...moves,
   };
 }
 

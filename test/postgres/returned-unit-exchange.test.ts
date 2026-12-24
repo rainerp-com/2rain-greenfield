@@ -1,4 +1,4 @@
-// postgres-suite: postgres-296 (estimate 170 s)
+// postgres-suite: postgres-266 (estimate 170 s)
 /**
  * GREEN-TAG-1 (review round 3) with UNIT-EXCHANGE-1: the unit that comes back
  * in an exchange gets its check in the same transaction, about that unit and

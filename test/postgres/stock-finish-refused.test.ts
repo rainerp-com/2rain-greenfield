@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 240 s)
+// postgres-suite: postgres-306 (estimate 240 s)
 /**
  * MAKE-STOCK-1: what is refused, in words and with nothing changed; the same
  * press twice; two people at once; a serial number.

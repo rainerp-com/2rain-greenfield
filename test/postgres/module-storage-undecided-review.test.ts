@@ -1,4 +1,4 @@
-// postgres-suite: postgres-135 (estimate 70 s)
+// postgres-suite: postgres-251 (estimate 70 s)
 // STORAGE-ON-1 (BATCH-250C review N1), on the materializer: two companies on
 // the same shared tables. A prepared review is a live root before its go-live
 // runs its checks, indexes, folded columns and search-key rebuild. Until then

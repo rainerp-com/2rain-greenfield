@@ -1,4 +1,4 @@
-// postgres-suite: postgres-103 (estimate 133 s)
+// postgres-suite: postgres-119 (estimate 133 s)
 /**
  * CALCULATIONS-JOINT-1 round 2 on PostgreSQL: a record type with a quantity
  * in one fixed base unit, whose lines have no quantity of their own, passes

@@ -92,6 +92,7 @@ import {
   canonicalize,
   CONTEXT_OPERAND_IDS,
   DOCGEN_PER_LINE_CAP,
+  DOCGEN_PER_LINKED_CAP,
   itemFlowsOf,
 } from '@north-star/canonical-model';
 import {
@@ -167,6 +168,7 @@ import type {
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
+  PERCENTAGES_REMADE_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -618,7 +620,9 @@ export function renderReleaseDiff(input: {
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
         terms =
-          (hasBillingPriceReached(plan) ? `${PRICE_REACHED_WORDS} ` : '') +
+          (hasBillingPriceReached(plan)
+            ? `${PRICE_REACHED_WORDS} ${PERCENTAGES_REMADE_WORDS} `
+            : '') +
           `Best price across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. Tail policy ${c.partialTime}.` +
           (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
@@ -643,7 +647,7 @@ export function renderReleaseDiff(input: {
                 ? ` Minimum term ${c.minimumTerm.count} ${c.minimumTerm.period} from the agreed start.`
                 : '');
       } else if (c.kind === 'percentage') {
-        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.`;
+        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.${hasBillingPriceReached(plan) ? ` It is billed on the same invoice as that charge: worked out on all of it since the start, rounded to the cent, less what is billed already.${sameIncome(plan, c) ? ' It counts as the same income as that charge.' : ''}` : ''}`;
       } else {
         const basis = c.allowanceBasis;
         const allowance =
@@ -2607,6 +2611,17 @@ function humanKind(kind: string): string {
     .replace(/[A-Z]/gu, (c) => ` ${c.toLowerCase()}`);
 }
 
+/** FEE-28-1: whether a percentage is posted to the income its base is. */
+function sameIncome(
+  plan: BillingPlan,
+  { id, base }: { id: string; base: { componentId: string } },
+): boolean {
+  const drafts = plan.bindings?.drafts;
+  const role = (componentId: string) =>
+    drafts?.lines?.find((entry) => entry.componentId === componentId)?.roleId;
+  return drafts !== undefined && role(id) === role(base.componentId);
+}
+
 /**
  * BILLING-BINDINGS 1a (design §3.2): what a binding bills, the actions it
  * adds, the invoice fields it makes optional, who can use the actions (the
@@ -4492,7 +4507,7 @@ function documentGenerationSentence(
       twins
         .map(
           (g) =>
-            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”.`,
+            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”; a line stands on one of the two, never on both.`,
         )
         .join('') +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record. A person confirms each press, also when the assistant proposes it.'
@@ -4514,6 +4529,24 @@ function documentGenerationSentence(
       ? ` through “${linkLabel(target.backLinkRelationId)}”`
       : '';
   // X5-DOCGEN-3a (design note §Stored shape, §Cap): one record per line.
+  // MANY-MAKERS-1: one record per record that names this one.
+  if (target.perLinked) {
+    const { relationId, stateIds } = target.perLinked;
+    const linked = entity(
+      String(
+        (
+          to.relations?.find((r) => r.relationId === relationId)
+            ?.sourceEntity as Json | undefined
+        )?.targetId,
+      ),
+    );
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each ${linked} that names it through “${linkLabel(relationId)}”, is ${stateIds.map((one) => stateNames([one])).join(' or ')} and has none yet, linked back to that ${linked}` +
+      (copies.length ? `, copying ${and(copies)}` : '') +
+      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand. A ${linked} the person may not see is counted, never named, and gets none.` +
+      ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
+    );
+  }
   if (target.perLine)
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each line of ${lineTable(target.perLine.relationId)}, linked back to it` +

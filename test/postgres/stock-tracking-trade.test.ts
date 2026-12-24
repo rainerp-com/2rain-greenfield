@@ -1,4 +1,4 @@
-// postgres-suite: postgres-211 (estimate 150 s)
+// postgres-suite: postgres-280 (estimate 150 s)
 /**
  * LOT-SERIAL-2: lot and serial numbers on the built-in purchase and sale, over
  * the application's own pages: received (several numbers on one order line),

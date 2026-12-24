@@ -1,4 +1,4 @@
-// postgres-suite: postgres-83 (estimate 6 s)
+// postgres-suite: postgres-63 (estimate 6 s)
 // BOOKING-2: the availability read over the BOOKING-1 writer fixture. Every
 // claim is made through the real writer; the read is the released routine.
 import assert from 'node:assert/strict';

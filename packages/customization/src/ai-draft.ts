@@ -709,7 +709,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.documentGenerations?.length
       ? [
-          'Buttons that create one record from another (declareDocumentGeneration): the record type pressed on (source), the type created (entity), its links back, the states the button may be limited to, and the header and line copies (to, required, from IDs):',
+          'Buttons that create one record from another (declareDocumentGeneration): the record type pressed on (source), the type created (entity), its links back, the states the button may be limited to, and the header and line copies (to, required, from IDs). One listed with beside has a first button already: give this one its own name and copyLines from a listed line table. One listed with forEach makes one for each record that names the pressed one: add forEachLinked {link, states: listed forEach states} and no copyLines:',
           ...targets.documentGenerations.map((o) => JSON.stringify(o)),
         ]
       : []),
@@ -2373,6 +2373,15 @@ function convertMember(
           : draftSlotStock(local().bookingSlotStock ?? [], setting);
     }
     case 'bindRatePlan':
+      // FEE-28-1: a plan of the same change that is refused is not listed; its
+      // own reason is the answer, not that there is no such plan.
+      for (const plan of prior.filter(
+        (member) => kindOf(member) === 'addRatePlanVersion',
+      )) {
+        const parsed = parseCustomizationPatch(plan);
+        if (parsed.status === 'invalid')
+          throw new Error(parsed.issues.join('; '));
+      }
       return [
         draftRatePlanBinding(
           local().ratePlanBindings ?? {

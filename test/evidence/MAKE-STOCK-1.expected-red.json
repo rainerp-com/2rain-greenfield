@@ -5,7 +5,7 @@
     {
       "name": "finish-own-product",
       "claim": "A finished unit sold on its own record is that sale's cost, never the cost of the next one.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "AND m.effect IN ('issue','return') AND m.item_id<>ALL(made)),0)",
       "replacement": "AND m.effect IN ('issue','return')),0)",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "finish-closed-sources",
       "claim": "An entry that names the record and is no part and no supplier bill is not counted.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "ELSE 0 END\n    FROM named n",
       "replacement": "ELSE n.net END\n    FROM named n",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "finish-company",
       "claim": "The cost of a record is read in its own company only.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "WHERE (s.tenant_id,s.environment_id,s.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)\n      AND s.members @>",
       "replacement": "WHERE (s.tenant_id,s.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())\n      AND s.members @>",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "finish-share",
       "claim": "Two of five take two fifths of the cost, not all of it.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "round(h.net*quantity/divisor) AS share",
       "replacement": "round(h.net) AS share",
       "test": {
@@ -98,7 +98,7 @@
     {
       "name": "finish-used-for",
       "claim": "The person's own count of how many the cost was for is what divides it.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "divisor:=coalesce(used,remaining);",
       "replacement": "divisor:=remaining;",
       "test": {
@@ -120,7 +120,7 @@
     {
       "name": "finish-counted-once",
       "claim": "What is already finished counts, so two people never put the last one into stock twice.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "FROM platform.stock_finishes f WHERE (f.tenant_id,f.environment_id,f.company_id,f.order_entity_id,f.order_record_id)=",
       "replacement": "FROM platform.stock_finishes f WHERE false AND (f.tenant_id,f.environment_id,f.company_id,f.order_entity_id,f.order_record_id)=",
       "test": {
@@ -137,7 +137,7 @@
     {
       "name": "finish-parts-wait",
       "claim": "Parts whose cost is not in the journal yet are not left out in silence.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "m.transaction_id))))) THEN RAISE EXCEPTION 'stockFinish.partsWait'; END IF;",
       "replacement": "m.transaction_id))))) THEN NULL; END IF;",
       "test": {
@@ -154,7 +154,7 @@
     {
       "name": "finish-both-rights",
       "claim": "The right to add cost to stock is asked beside the right to receive goods.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "\n      AND north_star_internal.ledger_may(c,adds.o->>'permissionId',adds.o#>>'{stockCost,entityId}') FROM act CROSS JOIN adds),false)\n    AND north_star_internal.stock_cost_right(c,released)",
       "replacement": " FROM act CROSS JOIN adds),false)",
       "test": {
@@ -171,7 +171,7 @@
     {
       "name": "finish-cost-guard",
       "claim": "A cost that is in stock is not given back, in part or whole, a second time.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "RAISE EXCEPTION 'stockFinish.costInStock'; END IF; END LOOP;",
       "replacement": "NULL; END IF; END LOOP;",
       "test": {
@@ -188,7 +188,7 @@
     {
       "name": "finish-undo-out-on-hire",
       "claim": "A finish is not undone while goods of the item are out.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "THEN RAISE EXCEPTION 'stockFinish.movedSince'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {
@@ -205,7 +205,7 @@
     {
       "name": "finish-undo-stock-left",
       "claim": "A finish is not undone after stock that took a part of its cost left, in its own words; the older guard of an added cost stands behind it.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "      RAISE EXCEPTION 'stockFinish.stockLeft'; END IF;",
       "replacement": "      NULL; END IF;",
       "test": {
@@ -222,7 +222,7 @@
     {
       "name": "finish-undo-whole",
       "claim": "A finish is taken out whole or not at all.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "IF quantity IS DISTINCT FROM f.quantity THEN RAISE EXCEPTION 'stockFinish.undoWhole: %',trim_scale(f.quantity); END IF;",
       "replacement": "",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "link-later-probe",
       "claim": "A stored link to nothing is found before its foreign key is added.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "AND NOT EXISTS (SELECT FROM north_star_module.%I t WHERE %s))',source",
       "replacement": "AND false AND NOT EXISTS (SELECT FROM north_star_module.%I t WHERE %s))',source",
       "test": {
@@ -324,7 +324,7 @@
     {
       "name": "finish-review-binds",
       "claim": "The database books only the figure the person read.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "  IF plan->>'digest' IS DISTINCT FROM a.reviewed->>'gathered' THEN RAISE EXCEPTION 'stockFinish.reviewChanged'; END IF;\n  at:=date_trunc",
       "replacement": "  at:=date_trunc",
       "test": {
@@ -341,7 +341,7 @@
     {
       "name": "finish-day-before-cost",
       "claim": "A finish is not dated before a cost it takes.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "IF day<latest THEN RAISE EXCEPTION 'stockFinish.beforeCost: %',latest; END IF;",
       "replacement": "",
       "test": {
@@ -358,7 +358,7 @@
     {
       "name": "finish-undo-place",
       "claim": "The cost of a finish leaves the item before its goods do, so the item is never without goods and with a value.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "m.recorded_at-interval '1 millisecond' AS recorded_at",
       "replacement": "m.recorded_at+interval '1 millisecond' AS recorded_at",
       "test": {
@@ -380,7 +380,7 @@
     {
       "name": "finish-undo-added-cost",
       "claim": "A cost added to finished goods later does not stay behind on other goods when they are taken out.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "THEN RAISE EXCEPTION 'stockFinish.costAdded'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {
@@ -397,7 +397,7 @@
     {
       "name": "finish-made-before",
       "claim": "What a record made and then sold on itself is no part of it, also after it names another item.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts b WHERE (b.tenant_id,b.environment_id,b.company_id,b.reversal_of_movement_id)=\n          (f.tenant_id,f.environment_id,f.company_id,f.movement_id))) x",
       "replacement": "AND false) x",
       "test": {
@@ -414,7 +414,7 @@
     {
       "name": "finish-journal-right",
       "claim": "Number and amount of a journal are shown only to a person who may read journals.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "WHEN NOT north_star_internal.ledger_may_read(c) THEN",
       "replacement": "WHEN false THEN",
       "test": {
@@ -431,7 +431,7 @@
     {
       "name": "finish-taxed",
       "claim": "A taxed bill does not enter the value of stock.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "THEN RAISE EXCEPTION 'stockFinish.taxed'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-280 (estimate 190 s)
+// postgres-suite: postgres-255 (estimate 190 s)
 /**
  * RETURN-CREDIT-1, the rules one by one: a credit freed, lowered, restored or typed by hand;
  * credits given elsewhere; two invoices of one line; cents that do not divide.
@@ -193,13 +193,7 @@ test('what came back is credited where it was billed, and never twice', async (t
         async () => {
           const s = await sold('Two bills', '5', '100');
           await w.back(s.id, s.slip, [[s.line, '5']], true);
-          // Fixture state: the first bill's claim is another button's, so the
-          // same line can be billed a second time (as slips billed one by one).
-          await w.tamper(
-            `UPDATE platform.open_item_supplied_lines SET supply_key = 'fixture ' || supply_key WHERE item_id=$1`,
-            [s.invoice.id],
-          );
-          const second = await w.billed(s.id);
+          const second = await w.billedAgain(s.id, s.invoice.id);
           const slip = await w.ship(s.id);
           await w.back(s.id, slip, [[s.line, '2']]);
           // 7 back of 10 billed, 3 with the customer: 5 on the newest for

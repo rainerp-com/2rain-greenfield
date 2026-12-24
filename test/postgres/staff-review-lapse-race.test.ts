@@ -1,4 +1,4 @@
-// postgres-suite: postgres-172 (estimate 200 s)
+// postgres-suite: postgres-249 (estimate 200 s)
 // STORAGE-RETIRE-2 (review F2), the race. An approval and a lapse in two
 // sessions: whichever commits first wins, never both. An approval held open
 // while the worker releases the lapsed storage keeps it PREPARED (the release

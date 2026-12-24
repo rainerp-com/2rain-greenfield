@@ -16,6 +16,7 @@ import {
   billingEvidenceQuery,
   hasBillingPriceReached,
   MOST_PERIODS,
+  reachedPercentages,
 } from '../../canonical-model/src/billing.js';
 import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
 import {
@@ -43,6 +44,7 @@ import {
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
 import {
+  periodKind,
   runDays,
   type BillingCover,
 } from '../../canonical-model/src/billing-cover.js';
@@ -107,6 +109,7 @@ import { earlyChargeWords } from '../../customization/src/early-start-words.js';
 import {
   nextDueWords,
   overBilledWords,
+  percentageChargeWords,
   timeChargeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
@@ -801,7 +804,17 @@ export async function reviewChargeBinding(
         ? 'counted it from another start'
         : 'priced it another way',
     );
-  const redraft = new Set(otherForm.map((line) => line.lineId));
+  // FEE-28-1: with a draft's time its percentages are drafted again too: one
+  // left standing would hold the earlier rule's price list.
+  const redraft = new Set(
+    (otherForm.length
+      ? stored.lines.filter(
+          (line) =>
+            otherForm.includes(line) || periodKind(line.occurrence) === 'time',
+        )
+      : []
+    ).map((line) => line.lineId),
+  );
   const states = await o.onClient((client) =>
     suppliedLineStates(
       client,
@@ -1050,7 +1063,9 @@ export async function reviewChargeBinding(
       presses,
       reviewStatus: outcome.status,
       next: 'next' in outcome ? outcome.next : undefined,
-      overBilled: tooMuch ? overBilledWords(tooMuch) : undefined,
+      overBilled: tooMuch
+        ? overBilledWords(tooMuch, reachedPercentages(plan).length > 0)
+        : undefined,
     };
   };
   await o.admit?.();
@@ -1093,8 +1108,10 @@ function chargeReasons(
     readonly lines: readonly {
       readonly componentId: string;
       readonly occurrence: string;
+      readonly entitlementCents: string;
       readonly allocatedCents: string;
       readonly differenceCents: string;
+      readonly derivation: readonly unknown[];
     }[];
     readonly timeWindows?: readonly (RatedTime & {
       readonly componentId: string;
@@ -1112,30 +1129,37 @@ function chargeReasons(
   const time = new Set(
     plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
   );
+  const percentages = new Set(reachedPercentages(plan));
   for (const line of quote.lines) {
     const lead = said && time.has(line.componentId) ? said : '';
-    const words = timeChargeWords(
-      plan,
-      windows.filter(
-        (w) =>
-          w.componentId === line.componentId &&
-          w.occurrence === line.occurrence,
+    const billed = {
+      before: line.allocatedCents,
+      now: line.differenceCents,
+      planned: String(
+        planned
+          .filter(
+            (p) =>
+              p.componentId === line.componentId &&
+              p.occurrence === line.occurrence,
+          )
+          .reduce((total, p) => total + BigInt(p.cents), 0n),
       ),
-      {
-        before: line.allocatedCents,
-        now: line.differenceCents,
-        planned: String(
-          planned
-            .filter(
-              (p) =>
-                p.componentId === line.componentId &&
-                p.occurrence === line.occurrence,
-            )
-            .reduce((total, p) => total + BigInt(p.cents), 0n),
-        ),
-      },
-      lead,
-    );
+    };
+    const words = percentages.has(line.componentId)
+      ? // As for time: only a line that charges something says why.
+        line.differenceCents === '0'
+        ? null
+        : percentageChargeWords(line, quote.lines, billed)
+      : timeChargeWords(
+          plan,
+          windows.filter(
+            (w) =>
+              w.componentId === line.componentId &&
+              w.occurrence === line.occurrence,
+          ),
+          billed,
+          lead,
+        );
     if (words) reasons.set(reasonKey(line), words);
   }
   return reasons;
@@ -1221,9 +1245,14 @@ function lineFence(
     plan.components.find((c) => c.id === componentId)?.kind === 'time'
       ? due?.quote.pricedAt
       : undefined;
+  const percentages = reachedPercentages(plan);
   const current: BillingSourceFence =
     pricedAt && hasBillingPriceReached(plan)
-      ? { ...started, reached: true }
+      ? {
+          ...started,
+          reached: true,
+          ...(percentages.length && { percentages }),
+        }
       : started;
   return pricedAt ? { ...current, pricedAt } : current;
 }

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-276 (estimate 120 s)
+// postgres-suite: postgres-286 (estimate 120 s)
 /**
  * HAS-NOW-1, review round 1: whoever is told to give something back first can
  * do it, and every record can finish.
@@ -79,29 +79,34 @@ test('two ends that give back one of two units each: neither sends the person to
 
 test('an action that gives it back is named also where the end after it moves another record', async () => {
   const w = await shared();
-  const unit = await w.trailer();
-  const rental = await w.rental(unit);
-  const act = async (action: string) =>
-    w.confirm(RENTAL, action, await w.review(RENTAL, rental.id, action));
-  await act('start');
-  assert.equal(await w.state(TRAILER, unit), 'out');
-  const refused = await refusal(w.move(RENTAL, rental.id, 'write_off'));
-  assert.equal(
-    await w.state(RENTAL, rental.id),
-    'on_hire',
-    'the rental ended in silence with its loader out, though Return is there',
-  );
-  assert.equal(
-    refused?.message,
-    'Write off cannot go ahead while this record still has what Start took. Press Return first: it gives it back. Nothing was changed.',
-  );
-  // Followed to the end: the loader is home, the job is done.
-  await act('return');
-  assert.deepEqual(holders(await w.now(TRAILER, unit)), []);
-  assert.equal(await w.state(TRAILER, unit), 'available');
-  await act('close');
-  assert.equal(await w.state(RENTAL, rental.id), 'closed');
-  assert.equal(await w.state(JOB, rental.job), 'done');
+  // Without a job nobody can say whether Close will go through (its step has
+  // no record to move): Return can be pressed now, so it is named all the same.
+  for (const named of [true, false]) {
+    const unit = await w.trailer();
+    const rental = await w.rental(unit, named);
+    const act = async (action: string) =>
+      w.confirm(RENTAL, action, await w.review(RENTAL, rental.id, action));
+    await act('start');
+    assert.equal(await w.state(TRAILER, unit), 'out');
+    const refused = await refusal(w.move(RENTAL, rental.id, 'write_off'));
+    assert.equal(
+      await w.state(RENTAL, rental.id),
+      'on_hire',
+      'the rental ended in silence with its loader out, though Return is there',
+    );
+    assert.equal(
+      refused?.message,
+      'Write off cannot go ahead while this record still has what Start took. Press Return first: it gives it back. Nothing was changed.',
+    );
+    // Followed: the loader is home, and the job is done where there is one.
+    await act('return');
+    assert.deepEqual(holders(await w.now(TRAILER, unit)), []);
+    assert.equal(await w.state(TRAILER, unit), 'available');
+    if (!named) continue;
+    await act('close');
+    assert.equal(await w.state(RENTAL, rental.id), 'closed');
+    assert.equal(await w.state(JOB, rental.job), 'done');
+  }
 });
 
 test('two units that come back one after the other: the order is said, and it can be followed', async () => {

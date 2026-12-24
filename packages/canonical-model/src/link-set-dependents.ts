@@ -215,6 +215,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'the line structure a per-line Raise reads (X5-DOCGEN-3a)',
   },
+  'documentGenerations[].target.perLinked.relationId': {
+    class: 'emit',
+    reason:
+      'read when the button is pressed: which records name this one now (MANY-MAKERS-1)',
+  },
   'operations[].generationTarget.lines.relation': {
     class: 'never',
     reason: 'the line table a module admits a Raise to write (X5-DOCGEN-3b)',

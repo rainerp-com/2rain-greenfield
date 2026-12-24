@@ -25,6 +25,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   deriveGenerationIds,
+  generationLineTable,
   type DeclareDocumentGeneration,
   type LineWords,
 } from '../document-generation.js';
@@ -124,7 +125,18 @@ function buildGeneration(
     { stamp?: string[] } | undefined;
 
   // Derived IDs: recorded ones are replayed verbatim, never re-derived.
-  const ids = patch.ids ?? deriveGenerationIds(patch);
+  const ids =
+    patch.ids ??
+    deriveGenerationIds(patch, (id) =>
+      operations.some((o) => o.operationId === id),
+    );
+  const beside = besideProblem(authored, patch, made, {
+    source: sourceLabel,
+    created: String(created.label),
+  });
+  if (beside) return beside;
+  const twice = probe ? billedOntoAnotherType(authored, patch) : null;
+  if (twice) return invalid(twice);
   const taken = (
     [
       ['Permission', 'permissions', 'permissionId', ids.permissionId],
@@ -164,7 +176,7 @@ function buildGeneration(
     // X5-DOCGEN-3b: a raise into a built-in record type (a purchase order)
     // is always confirmed by a person (design note §Walk, assistant).
     confirmation:
-      target.kind !== 'create' || builtInTarget
+      target.kind !== 'create' || builtInTarget || target.perLinked
         ? 'humanRequired'
         : (createOp.confirmation ?? 'none'),
     permission: ref('permissionReference', ids.permissionId),
@@ -246,6 +258,12 @@ function buildGeneration(
         }),
         ...(target.perLine && {
           perLine: { relationId: target.perLine.relation },
+        }),
+        ...(target.perLinked && {
+          perLinked: {
+            relationId: target.perLinked.link,
+            stateIds: target.perLinked.states,
+          },
         }),
         repeat: target.repeat,
       },
@@ -341,7 +359,9 @@ function buildGeneration(
     label: patch.label,
     description:
       target.kind === 'create'
-        ? `Create a ${String(created.label)} from this ${sourceLabel}.`
+        ? target.perLinked
+          ? `Create a ${String(created.label)} for each linked record of this ${sourceLabel} that has none yet.`
+          : `Create a ${String(created.label)} from this ${sourceLabel}.`
         : target.kind === 'bill'
           ? target.lines.kind === 'taken'
             ? `Bill what this ${sourceLabel} took from stock and has not billed yet, onto a draft ${String(created.label)}.`
@@ -383,6 +403,121 @@ function buildGeneration(
   if (!probe) for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
+
+/**
+ * MANY-MAKERS-1: a second button between the same two types reads a line table
+ * of its own and has a name of its own. One that reads the same lines, or
+ * none, would make the same thing twice.
+ */
+function besideProblem(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  made: string,
+  label: { readonly source: string; readonly created: string },
+): Outcome | null {
+  const { target: asked } = patch;
+  // Clocked time is no line table: it stands beside a button for lines.
+  if (
+    (asked.kind !== 'create' && asked.kind !== 'bill') ||
+    (asked.kind === 'bill' && asked.lines.kind === 'time')
+  )
+    return null;
+  const there = (
+    (authored.documentGenerations ??
+      []) as unknown as DocumentGenerationDeclaration[]
+  ).filter(
+    ({ sourceEntityId, target, operationId }) =>
+      sourceEntityId === patch.source &&
+      operationId !== patch.ids?.operationId &&
+      (target.kind === 'create' ? target.entityId : madeBy(target)) === made,
+  );
+  const own = generationLineTable(asked);
+  // Both raise one record from the whole of this one: then each says by its
+  // lines what it raised, and a button without any says all of it (0274).
+  const whole = (target: {
+    readonly perLine?: unknown;
+    readonly perLinked?: unknown;
+  }) => !target.perLine && !target.perLinked;
+  const twin = there.find((g) => {
+    const theirs = tableOf(g);
+    return (
+      g.target.kind !== asked.kind ||
+      theirs === own ||
+      ((theirs === undefined || own === undefined) &&
+        whole(g.target as object) &&
+        whole(asked as object))
+    );
+  });
+  if (twin)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `Permission ${twin.operationId.replace(':operation.', ':permission.')} already exists. ${label.source} already has a button that creates a ${label.created}.`,
+    );
+  const name = (text: string) => text.trim().toLowerCase();
+  const named = there.find((g) => name(g.label) === name(patch.label));
+  return named
+    ? refusal(
+        'CUSTOMIZE_DUPLICATE_LABEL',
+        `${label.source} already has a button called ${named.label} that creates a ${label.created}. Give this one a name of its own, so people can tell them apart.`,
+      )
+    : null;
+}
+
+/**
+ * MANY-MAKERS-1: a line is billed whole once, whatever type of invoice it
+ * goes on, so its table is not given a second button onto another type. Asked
+ * of a change that is being saved; what is live stays, and the database
+ * refuses the second bill (0275).
+ */
+export function billedOntoAnotherType(
+  authored: Json,
+  patch: { readonly kind: string },
+): string | null {
+  const { target } = patch as DeclareDocumentGeneration;
+  if (
+    patch.kind !== 'declareDocumentGeneration' ||
+    target.kind !== 'bill' ||
+    target.lines.kind !== 'relation'
+  )
+    return null;
+  const { relation } = target.lines;
+  const other = (
+    (authored.documentGenerations ??
+      []) as unknown as DocumentGenerationDeclaration[]
+  ).find(
+    (g) =>
+      g.target.kind === 'bill' &&
+      g.target.lines.kind === 'relation' &&
+      g.target.lines.relationId === relation &&
+      g.target.documentEntityId !== target.document,
+  );
+  if (!other) return null;
+  const line = rows(authored, 'relations').find(
+    (r) => r.relationId === relation,
+  )?.sourceEntity as Json | undefined;
+  const label = rows(authored, 'entities').find(
+    (e) => e.entityId === line?.targetId,
+  )?.label;
+  return `${String(label ?? 'These lines')} are billed by ${other.label} already, onto another type of invoice, and a line is billed once. Choose lines of another table.`;
+}
+
+/** The invoice type a live bill of lines makes; clocked time is left out. */
+const madeBy = (target: DocumentGenerationDeclaration['target']) =>
+  target.kind === 'bill' && target.lines.kind !== 'time'
+    ? target.documentEntityId
+    : undefined;
+
+/** The line table a live button reads line by line, if it reads one. */
+const tableOf = ({
+  target,
+}: DocumentGenerationDeclaration): string | undefined =>
+  target.kind === 'create'
+    ? (target.lines?.fromRelationId ??
+      target.perLine?.relationId ??
+      target.perLinked?.relationId)
+    : target.kind === 'bill' && target.lines.kind !== 'time'
+      ? target.lines.relationId
+      : undefined;
 
 type BillMember = Extract<
   DeclareDocumentGeneration['target'],

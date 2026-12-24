@@ -23,7 +23,7 @@
     {
       "name": "unit-stock-books-company",
       "claim": "A transfer's grant opens only its own company's books. Without the company, a grant of another company is taken here.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "WHERE (a.tenant_id,a.environment_id,a.company_id,a.grant_id)=(t,e,c,g)\n        AND a.principal_id=nullif(current_setting('north_star.principal_id',true),'')::uuid\n        AND a.consumed_at IS NULL AND a.reviewed ? 'custody'",
       "replacement": "WHERE (a.tenant_id,a.environment_id,a.grant_id)=(t,e,g)\n        AND a.principal_id=nullif(current_setting('north_star.principal_id',true),'')::uuid\n        AND a.consumed_at IS NULL AND a.reviewed ? 'custody'",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "unit-stock-books-transfer-only",
       "claim": "Only an operation the release declares as a transfer may move stock with no value. Without that, a grant for a take that skips its cost is taken as neutral.",
-      "file": "db/migrations/0272_stock_finish.sql",
+      "file": "db/migrations/0276_stock_finish.sql",
       "original": "AND v->>'operationId'=a.operation_id AND v#>>'{block,effect}'='transfer')\n    AND NOT EXISTS",
       "replacement": "AND v->>'operationId'=a.operation_id)\n    AND NOT EXISTS",
       "test": {

@@ -347,7 +347,7 @@ test('MAKE-STOCK-1: a cost after the last finish is named on the record', () => 
 
 test('MAKE-STOCK-1: every refusal of the ledger has its words', async () => {
   const { readFileSync } = await import('node:fs');
-  const sql = readFileSync('db/migrations/0272_stock_finish.sql', 'utf8');
+  const sql = readFileSync('db/migrations/0276_stock_finish.sql', 'utf8');
   const codes = new Set(
     [...sql.matchAll(/stockFinish\.([A-Za-z]+)/gu)].map((m) => m[1]!),
   );

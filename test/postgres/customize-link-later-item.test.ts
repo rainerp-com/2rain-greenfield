@@ -31,16 +31,19 @@ test(
           label,
           target: entity(target),
         });
-        // First to another type kept per company: that goes live as before.
+        // With a link to another type kept per company, which goes live as
+        // before.
         const w = await partForRecordService(
           stockCostBase(),
-          link('Came with', ARRIVAL),
+          {
+            kind: 'changeSet',
+            patches: [link('Came with', ARRIVAL), link('Makes', 'item')],
+          },
           'link-later-item',
           connection,
           pool,
         );
         try {
-          await w.publish(link('Makes', 'item'));
           const { rows } = await pool.query<{ valid: boolean; on: string }>(
             `SELECT convalidated AS valid, confrelid::regclass::text AS on FROM pg_constraint
               WHERE contype='f' AND conrelid=$1::regclass AND confrelid=$2::regclass`,
@@ -54,7 +57,7 @@ test(
         }
         // The probe was asked for the item link, which the check before going
         // live stored once, and for no other of this app: neither at its
-        // installation nor for the first link.
+        // installation nor for the other link.
         const asked = async () =>
           (
             await pool.query<{ n: number }>(

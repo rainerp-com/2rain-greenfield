@@ -1,4 +1,4 @@
-// postgres-suite: postgres-160 (estimate 130 s)
+// postgres-suite: postgres-124 (estimate 130 s)
 /**
  * BATCH-260 on PostgreSQL: PART-FOR-JOB-1 beside ONE-DOOR-1. Closing a job needs
  * an approval and also finishes the case it links to. What arrived for the job
