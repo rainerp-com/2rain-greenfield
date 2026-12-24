@@ -711,8 +711,8 @@ test('SALES-TAX-T2 clicks', { timeout: 900_000 }, async (t) => {
               },
             });
             assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-            assert.equal(await listed(), true);
             // Archived is not gone: whoever looks for it still finds the list.
+            // Not looked at before: a list once seen in use is remembered.
             const archived = await world.invoke('tax_code_archive', {
               recordId: id,
               expectedRevision: 1,
