@@ -607,7 +607,7 @@ test('credits by hand on either invoice count, and each line gives back what is 
       (await s.issue(back[at]!.credit, total, CREDIT)).outcome,
       'succeeded',
     );
-  assert.match(await noCredit(s, visit), /nothing to credit/u);
+  assert.match(await noCredit(s, visit), /nothing left to credit/u);
   await drop();
 });
 
@@ -616,24 +616,42 @@ test('a difference is owed by whom the time was invoiced to, in that currency', 
   const { w } = s;
   const drop = await named(w, w.ana, [RIGHT(VISIT)]);
   const other = await s.made('party', { number: 'C-88', name: 'Account B' });
-  const change = async (visit: string, more: object) =>
-    s.invoke(`${VISIT}_update`, {
-      recordId: visit,
-      expectedRevision: await s.revisionOf(VISIT, visit),
-      patch: {},
-      ...more,
-    });
+  /** The visit names another customer now, whichever way it came to that. */
+  const renamed = async (visit: string) => {
+    const { rows } = await w.admin.query<{ table: string; column: string }>(
+      `SELECT e->>'physicalTableName' AS "table", l#>>'{relationColumn,physicalName}' AS "column"
+         FROM platform.active_release_pointers p
+        CROSS JOIN LATERAL (SELECT north_star_internal.booking_projection(p.tenant_id,p.environment_id,p.release_id,'storageTargetPayload') AS s) x
+        CROSS JOIN LATERAL jsonb_array_elements(s->'relations') l
+        CROSS JOIN LATERAL jsonb_array_elements(s->'entities') e
+        WHERE p.tenant_id=$1 AND l->>'relationId'=$2 AND e->>'entityId'=l->>'sourceEntityId'`,
+      [w.tenant, `${NS}:relation.${VISIT}_customer`],
+    );
+    const client = await w.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL session_replication_role='replica'");
+      const done = await client.query(
+        `UPDATE north_star_module."${rows[0]!.table}" SET "${rows[0]!.column}"=$1 WHERE record_id=$2`,
+        [other, visit],
+      );
+      assert.equal(done.rowCount, 1);
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+  };
   const a = await twoInvoices(s, 'New customer', '2025-06-10');
-  await change(a.visit, {
-    relationPatch: { [`${NS}:relation.${VISIT}_customer`]: other },
-  });
+  await renamed(a.visit);
   assert.match(
     await outcome(s.press(VISIT, a.visit)),
     /Time of 10 Jun 2025 was invoiced to Account A in CAD and is 2 h 30 min now: CAD 32\.00 more is due from them\. New customer names another customer now, so it is not put on this bill\. Bill CAD 32\.00 to them by hand\./u,
     'the difference of one customer went to another',
   );
   const b = await twoInvoices(s, 'New currency', '2025-06-11');
-  await change(b.visit, {
+  await s.invoke(`${VISIT}_update`, {
+    recordId: b.visit,
+    expectedRevision: await s.revisionOf(VISIT, b.visit),
     patch: { [`${NS}:field.${VISIT}_currency`]: 'USD' },
   });
   assert.match(
