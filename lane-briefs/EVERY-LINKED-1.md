@@ -34,3 +34,9 @@ B2. The rest of a line goes to the same customer in the same currency as what is
 S1 to S5 as the review says, in the same round. A control or test reaches the database caps (`openItem.supplyOverAgreed`). Answer in the record whether merging two jobs can put an open task on a closed job; if it can, refuse it in words. Fill in the CONTROLS results.
 `priced-supply` is red since MANY-MAKERS-1 by your record: say in the record exactly which test and which sentence, and what cures it. Push that finding first, as docs(EVERY-LINKED-1): priced-supply; batch 264 is joining MANY-MAKERS-1 now.
 Push fix(EVERY-LINKED-1): round 1, code final.
+
+## Round 1 is ACCEPTED (e2ea0d9b9; 3a7695b46 read too), 24 December. To finish, tests, words and record only:
+1. The control `el-above-the-caps`: its replacement ends in `END $$;`; the harness turns `$$` into `$` and breaks the SQL. Leave that text out of the replacement or double the signs, and see it red for its own sentence.
+2. The record: real results where it says CONTROLS, the answer about merging two jobs, the test counts of now.
+3. After a customer merge and a void the press says "set the customer back": say to set the customer the record has now.
+Then docs(EVERY-LINKED-1): record BUILT, and you are done.
