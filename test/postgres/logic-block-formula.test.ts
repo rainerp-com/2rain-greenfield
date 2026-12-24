@@ -1,4 +1,4 @@
-// postgres-suite: postgres-50 (estimate 484 s)
+// postgres-suite: postgres-52 (estimate 484 s)
 /**
  * SANDBOXED-LOGIC-2 second review, N1 on PostgreSQL (orchestrator ruling):
  * an owner-built Rental has Days, Day rate and Charge, where Charge is the

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-10 (estimate 694 s)
+// postgres-suite: postgres-11 (estimate 694 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { csrf } from '../../apps/api/src/staff-protocol.js';

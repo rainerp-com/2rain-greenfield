@@ -1,4 +1,4 @@
-// postgres-suite: postgres-248 (estimate 200 s)
+// postgres-suite: postgres-253 (estimate 200 s)
 /**
  * RATE-START-1 on PostgreSQL: the price rule as the owner's form drafts it by
  * default, one stretch priced from the hand-over. The owner's three examples

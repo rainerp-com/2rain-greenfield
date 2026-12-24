@@ -1,4 +1,4 @@
-// postgres-suite: postgres-15 (estimate 648 s)
+// postgres-suite: postgres-17 (estimate 648 s)
 /**
  * CI-SPEED-1: part 3 of 3 of staff-published-assignment.test.ts, split by top-level
  * test with no test changed; the shared world is ../helpers/staff-published-assignment-suite.ts.

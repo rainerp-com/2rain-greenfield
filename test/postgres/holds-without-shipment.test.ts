@@ -1,4 +1,4 @@
-// postgres-suite: postgres-256 (estimate 100 s)
+// postgres-suite: postgres-262 (estimate 100 s)
 /**
  * HOLDS-HOME-1 on PostgreSQL: a release without the sales module, so without a
  * shipment, a sales order and the link from a hold to its line. Goods are

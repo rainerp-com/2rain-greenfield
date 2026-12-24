@@ -1,4 +1,4 @@
-// postgres-suite: postgres-105 (estimate 120 s)
+// postgres-suite: postgres-107 (estimate 120 s)
 /**
  * READ-RIGHT-1: whoever approves must be able to read what they approve. A
  * Visit has lines whose edits need an approval while it is Out, and a calendar

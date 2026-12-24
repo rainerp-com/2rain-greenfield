@@ -1,4 +1,4 @@
-// postgres-suite: postgres-274 (estimate 150 s)
+// postgres-suite: postgres-280 (estimate 150 s)
 /**
  * PRICE-FORMS-2 on PostgreSQL, over the web server a person uses: a price for
  * one customer, a price on a list and a list given to a customer, posted as

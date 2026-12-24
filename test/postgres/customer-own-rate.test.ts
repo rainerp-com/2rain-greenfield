@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 170 s)
+// postgres-suite: postgres-160 (estimate 170 s)
 /**
  * EXT-FIELDS-1 on PostgreSQL: the case money on a built-in record is wanted
  * for. A customer has their own hourly rate; a job of that customer reads it

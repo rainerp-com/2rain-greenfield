@@ -1,4 +1,4 @@
-// postgres-suite: postgres-71 (estimate 60 s)
+// postgres-suite: postgres-73 (estimate 60 s)
 // FIELD-ID-CHOICE-1 (storage harness; the rule over the real catalog).
 // 1. One company's abandoned label on a shared record type does not refuse
 //    another company's. Company B proposes "Amount" as text on the shared

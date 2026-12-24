@@ -1,4 +1,4 @@
-// postgres-suite: postgres-293 (estimate 110 s)
+// postgres-suite: postgres-300 (estimate 110 s)
 /**
  * LOT-SERIAL-2: one company, clicked in a real browser. Five serials and a lot
  * of twenty come in; two serials and seven of the lot are sold; one serial and

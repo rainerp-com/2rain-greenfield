@@ -1,4 +1,4 @@
-// postgres-suite: postgres-297 (estimate 90 s)
+// postgres-suite: postgres-305 (estimate 90 s)
 // FILL-FROM-FILE-2: a signed-in person fills an owner-built record's form from
 // a file. The reader is scripted (no network); it stands in for a model that
 // obeys everything the file says. Every subtest isolates one claim of

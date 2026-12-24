@@ -1,4 +1,4 @@
-// postgres-suite: postgres-273 (estimate 150 s)
+// postgres-suite: postgres-276 (estimate 150 s)
 /**
  * CANCEL-EFFECTS-1, effect 1 on PostgreSQL: a move the owner marked as
  * cancelling the record (Drop, Contract -> Dropped) is refused while the

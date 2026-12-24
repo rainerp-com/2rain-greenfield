@@ -1,4 +1,4 @@
-// postgres-suite: postgres-98 (estimate 377 s)
+// postgres-suite: postgres-100 (estimate 377 s)
 // FILES-STAGING slice 1: files added on an unsaved create or edit form are staged for
 // their uploader alone and claimed by the record's own write at Save
 // (docs/design-notes/FILES-STAGING.md §5 items 1-6). Each subtest isolates one claim and

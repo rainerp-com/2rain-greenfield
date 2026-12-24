@@ -1,4 +1,4 @@
-// postgres-suite: postgres-260 (estimate 185 s)
+// postgres-suite: postgres-266 (estimate 185 s)
 /**
  * SUPPLIER-CREDIT-1 on PostgreSQL: goods a supplier already billed go back and
  * wait for a credit; the credit clears them in parts, to the cent, on Price

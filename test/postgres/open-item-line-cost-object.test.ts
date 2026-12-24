@@ -1,4 +1,4 @@
-// postgres-suite: postgres-86 (estimate 79 s)
+// postgres-suite: postgres-88 (estimate 79 s)
 // JOB-PROFITABILITY-2: an owner-built invoice whose lines link to a record of
 // a declared cost-object type stores each line's record on its revenue
 // journal line at posting; the void mirrors it; the record's own page then

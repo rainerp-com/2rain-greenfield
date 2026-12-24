@@ -1,4 +1,4 @@
-// postgres-suite: postgres-40 (estimate 541 s)
+// postgres-suite: postgres-42 (estimate 541 s)
 /**
  * X4-DATE-TRIGGERS (ADR-0073 A1 scheduledOnField). A tenant Job with a
  * Scheduled date starts a workflow three days before that date: the scoped

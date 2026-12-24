@@ -1,4 +1,4 @@
-// postgres-suite: postgres-69 (estimate 60 s)
+// postgres-suite: postgres-71 (estimate 60 s)
 /**
  * RUNNING-CHARGE-2 review round 1, on PostgreSQL: a price rule billed once,
  * when the unit comes back. While it is out, the list and the record page say

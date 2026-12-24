@@ -1,4 +1,4 @@
-// postgres-suite: postgres-284 (estimate 130 s)
+// postgres-suite: postgres-291 (estimate 130 s)
 /**
  * BATCH-257, RETURN-PART-2 joined with LOT-SERIAL-2: five serials went out on
  * one order line, so the slip has five lines of one item. The form names each

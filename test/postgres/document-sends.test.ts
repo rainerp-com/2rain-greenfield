@@ -1,4 +1,4 @@
-// postgres-suite: postgres-82 (estimate 80 s)
+// postgres-suite: postgres-84 (estimate 80 s)
 /**
  * MARK-SENT-1 on PostgreSQL, over a fee note and a receipt a person built in
  * Customize (test cases only): who sent an issued document, how, to whom and

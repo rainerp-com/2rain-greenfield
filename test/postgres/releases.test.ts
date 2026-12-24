@@ -1,4 +1,4 @@
-// postgres-suite: postgres-301 (estimate 61 s)
+// postgres-suite: postgres-302 (estimate 61 s)
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

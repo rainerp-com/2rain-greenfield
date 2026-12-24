@@ -1,4 +1,4 @@
-// postgres-suite: postgres-74 (estimate 60 s)
+// postgres-suite: postgres-76 (estimate 60 s)
 /**
  * INVOICE-WORDS-1 on PostgreSQL: a button that writes no words, and a billed
  * record that a person links to another product by an action of its own. The

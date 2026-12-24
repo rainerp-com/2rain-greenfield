@@ -1,4 +1,4 @@
-// postgres-suite: postgres-62 (estimate 20 s)
+// postgres-suite: postgres-64 (estimate 20 s)
 /**
  * BILL-TAKEN-1: the database's own rules for a billed stock quantity (supplied_quantity_claims),
  * called directly as the runtime role, so no check of the page or the press

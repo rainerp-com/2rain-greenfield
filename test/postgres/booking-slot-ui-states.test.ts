@@ -1,4 +1,4 @@
-// postgres-suite: postgres-49 (estimate 499 s)
+// postgres-suite: postgres-51 (estimate 499 s)
 /**
  * BOOKING-SLOT-UI slice 3 (docs/design-notes/BOOKING-SLOT-UI.md §3.6, §4):
  * the business decides when a role may be booked. The Visit -> Equipment role
