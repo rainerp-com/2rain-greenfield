@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "packet": "BATCH-268",
+  "entries": [
+    {
+      "name": "batch-268-stretch-at-first-prices",
+      "claim": "An invoiced stretch is rated at the prices agreed inside it (silent harm: 51.00 a unit wrong once a unit is taken away).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "        ? pricedInside(declared, w, until, since)\n",
+      "replacement": "        ? undefined\n",
+      "test": {
+        "files": ["test/unit/batch-268-join.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "a unit taken away after it: what was invoiced is rated at the prices it was invoiced at",
+          "expected": "an invoiced stretch is rated at the first prices: 51.00 a unit wrong"
+        },
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "a percentage whose rate changed counts each stretch at its own quantity and its own rate",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-percentage-parts-at-one",
+      "claim": "A percentage of time counts each stretch at the units it was invoiced for (silent harm: 12 % of one unit where two were invoiced).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "        net: had.net.plus(now.net.minus(was.net).times(quantity)),\n",
+      "replacement": "        net: had.net.plus(now.net.minus(was.net)),\n",
+      "test": {
+        "files": ["test/unit/batch-268-join.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "a unit taken away after it: what was invoiced is rated at the prices it was invoiced at",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "a percentage whose rate changed counts each stretch at its own quantity and its own rate",
+          "expected": "the parts of the percentage are not counted at their own quantity"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-added-before-new-price",
+      "claim": "Units added before a price per week was agreed never ride on the first ones through it (silent harm: weeks counted from a day they were not there).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      pricesOf(w.start),\n      ...changes.filter((at) => w.start < at && at < w.end),\n",
+      "replacement": "      pricesOf(w.start),\n",
+      "test": {
+        "files": ["test/unit/batch-268-join.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "units added: billed where the prices that are offered make every day cost the same, else refused",
+          "expected": "added units ride on a price agreed after they came"
+        }
+      ]
+    }
+  ]
+}

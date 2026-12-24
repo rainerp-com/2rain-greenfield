@@ -312,6 +312,7 @@ export const reachabilityProducers = [
     'test/unit/price-kind-forms.test.ts',
     'test/unit/price-kind.test.ts',
     'test/unit/declare-prepared-bills-customize.test.ts',
+    'test/unit/batch-268-join.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

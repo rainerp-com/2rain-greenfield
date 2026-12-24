@@ -16,6 +16,7 @@ import {
   BILLING_GENERATE_CAPABILITY,
   BILLING_LINE_WORDS_LIMIT,
   billingPeriods,
+  type BillingRateTable,
   billingEvidenceQuery,
   hasBillingPriceReached,
   hasBillingUnusedTimeCredit,
@@ -154,6 +155,7 @@ import { equalPricesWords } from '../../customization/src/price-source-words.js'
 import {
   AmbiguousPrices,
   newestOnRecord,
+  pinnedTables,
   type PriceSource,
 } from '../../canonical-model/src/billing-selection.js';
 import {
@@ -2878,7 +2880,14 @@ const ON_THE_RECORD =
   'Open the record, look at its invoices and generate its charges there.';
 
 /** Whether a period opens under another base price or price list than the one
- * before it was billed by. A price of the customer's own was said for them. */
+ * before it was billed by. A price of the customer's own, whatever it is for,
+ * and one agreed on the record itself (PRICE-KIND-1) were said for them. */
+const SAID_FOR_THEM: ReadonlySet<string> = new Set([
+  'customer',
+  'customerItem',
+  'customerGroup',
+  'record',
+] satisfies readonly BillingRateTable['selector']['kind'][]);
 function newPriceList({
   coverage,
   due,
@@ -2892,12 +2901,10 @@ function newPriceList({
   const known = new Set(pins.map((pin) => pin.opening));
   for (const pin of due?.quote.terms ?? []) {
     if (known.has(pin.opening) || pin.opening < last.opening) continue;
-    const table = reviewed.evidence.tables.find(
-      ({ version }) => version === pin.version,
-    );
+    const table = pinnedTables(reviewed.evidence.tables, pin.version)?.table;
     if (
       pin.tableDigest !== last.tableDigest &&
-      table?.selector.kind !== 'customer'
+      !(table && SAID_FOR_THEM.has(table.selector.kind))
     )
       return true;
     last = pin;

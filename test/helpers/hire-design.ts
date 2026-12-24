@@ -428,6 +428,12 @@ export function composeHires(
     } as CustomizationPatch);
   };
   for (const type of types) if (!type.later) bindAhead(type);
+  for (const local of prepared)
+    add({
+      kind: 'declarePreparedBills',
+      entity: `${NS}entity.${local}`,
+      prepare: 'whenDue',
+    });
   const first = members;
   const before = authored;
   members = [];

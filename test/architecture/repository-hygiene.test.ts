@@ -59,6 +59,7 @@ const suiteDefinitions = [
       'test/unit/bank-deposit-review.test.ts',
       'test/unit/bank-receipt-selection.test.ts',
       'test/unit/bank-statement-csv.test.ts',
+      'test/unit/batch-268-join.test.ts',
       'test/unit/bill-at-cap-corrected.test.ts',
       'test/unit/bill-at-cap-drafts.test.ts',
       'test/unit/bill-at-cap-late.test.ts',

@@ -673,6 +673,9 @@ export function chargesSoFar(
                 r.coverage.revision,
                 r.coverage.lines.filter((line) => line.released).length,
                 r.current.cursor,
+                // A price agreed on the record since (PRICE-KIND-1), or taken
+                // back: a draft made before it is drafted again.
+                ...(r.current.agreed === undefined ? [] : [r.current.agreed]),
               ]),
             ).contentHash.slice(0, 16),
             since:

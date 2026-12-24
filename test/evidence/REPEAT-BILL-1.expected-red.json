@@ -389,8 +389,8 @@
       "name": "rb1-added-units-ride",
       "claim": "Units added under the cheapest of several rates are never billed on what the first ones reached (silent harm: 0.00 instead of 800.00).",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": "      Object.keys(c.rates).length > 1 ||\n",
-      "replacement": "      Object.keys(c.rates).length > 9 ||\n",
+      "original": "            .length > 1,\n",
+      "replacement": "            .length > 9,\n",
       "test": {
         "files": ["test/unit/billed-quantity.test.ts"]
       },
