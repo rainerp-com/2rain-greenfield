@@ -31,7 +31,7 @@ None.
 
 ## 5. Merged without a conflict: read by hand
 - Two pieces met in `customize-screen.ts`, `surface-runtime.ts`, `render.ts`, `ai-draft-kinds.ts`, `reader-rungs.ts`; the hunks do not touch each other's logic. `customization-service.ts`, `open-item-capability-executor.ts`, `component-registry.ts` and `surface-client.ts` were each changed by one side only.
-- For every file: what the join adds to main is what the pieces added, but for the lines named here. 21 test files that main (faster tests) and SMALL-FIXES both changed keep both changes.
+- For every file: what the join adds to main is what the pieces added, but for the lines named here. 22 test files that main (faster tests) and SMALL-FIXES both changed keep both changes.
 - Page goldens: SMALL-FIXES' pages with PREPAID's stylesheet address, nothing else.
 
 ## 6. The six corrections for WHOLE-SHOPS-1: done
@@ -47,7 +47,7 @@ Only `schema` and `words` of customer B moved, as in both pieces. Release, targe
 
 ## Notes, not blocking
 - a. WHOLE-SHOPS-1's record says the run of the new control "is in BATCH-269's record". That record is not on the branch yet. Before the merge: write it, with the red and the restored run, and with the four closed-part controls run on this tree.
-- b. The appliance journey now presses four times more and opens two pages more. It took 1,008 s on the lane's machine and its tag says 1,000 s; the packer refuses a file above 1,068 s. Read its measured time before feeding times in.
+- b. The appliance journey now presses three times more and opens two pages more. It took 1,008 s on the lane's machine and its tag says 1,000 s; the packer refuses a file above 1,068 s. Read its measured time before feeding times in.
 - c. `staff-review-kinds.ts:212` still names 0293 for the SQL list; the last text is in 0295. WHOLE-SHOPS-1's record has a sentence that starts with a small letter ("the Staff page").
 
 ## If the sales tax pieces T1 and T2 are joined next
