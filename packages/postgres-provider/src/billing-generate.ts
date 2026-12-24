@@ -46,7 +46,10 @@ import {
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
-import { pauseNeedsReadings } from '../../canonical-model/src/billing-refusals.js';
+import {
+  pauseNeedsReadings,
+  unreadPauseEdges,
+} from '../../canonical-model/src/billing-refusals.js';
 import {
   coverSpans,
   periodKind,
@@ -119,7 +122,6 @@ import {
   readsOnHeldConnection,
   withTrustedRequestTransaction,
 } from './request-context.js';
-import { unreadPauseEdges } from '../../canonical-model/src/billing-pauses.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
 import {
   creditedBesidePauseWords,
