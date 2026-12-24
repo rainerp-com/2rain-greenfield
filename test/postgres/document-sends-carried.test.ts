@@ -1,4 +1,4 @@
-// postgres-suite: postgres-268 (estimate 60 s)
+// postgres-suite: postgres-70 (estimate 60 s)
 /**
  * MARK-SENT-1, review round 1, over the posted fee note (test cases only):
  * documents taken over from an old system beside ones issued here, the

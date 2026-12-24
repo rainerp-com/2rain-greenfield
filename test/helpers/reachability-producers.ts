@@ -427,6 +427,10 @@ export const reachabilityProducers = [
     'test/unit/record-finish-lists.test.ts',
     'test/unit/stock-lists-without-orders.test.ts',
     'test/unit/line-hours-words.test.ts',
+    'test/unit/mirror-refusal.test.ts',
+    'test/unit/many-makers.test.ts',
+    'test/unit/billed-charge.test.ts',
+    'test/unit/reached-percentages.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

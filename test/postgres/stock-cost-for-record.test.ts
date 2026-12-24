@@ -1,4 +1,4 @@
-// postgres-suite: postgres-219 (estimate 120 s)
+// postgres-suite: postgres-289 (estimate 120 s)
 /**
  * FREIGHT-COST-1 beside PART-FOR-JOB-1, and who may read a record a cost is
  * for. By hand:

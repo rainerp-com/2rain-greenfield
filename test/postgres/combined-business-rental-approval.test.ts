@@ -1,4 +1,4 @@
-// postgres-suite: postgres-220 (estimate 320 s)
+// postgres-suite: postgres-137 (estimate 320 s)
 /**
  * COMBINED-BUSINESS-1, operating shard: the rental quote's approval. On the
  * combined rental, repair and distribution application (all fifteen

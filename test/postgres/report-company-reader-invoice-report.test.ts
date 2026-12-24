@@ -1,4 +1,4 @@
-// postgres-suite: postgres-113 (estimate 344 s)
+// postgres-suite: postgres-124 (estimate 344 s)
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';

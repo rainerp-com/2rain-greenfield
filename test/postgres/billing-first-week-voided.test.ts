@@ -1,4 +1,4 @@
-// postgres-suite: postgres-237 (estimate 280 s)
+// postgres-suite: postgres-174 (estimate 280 s)
 /**
  * BILLING-FOLLOWUPS-1 round 2 (review B1) on PostgreSQL, by the exact steps
  * of the review: two weeks invoiced by the day; the daily rule replaced by a

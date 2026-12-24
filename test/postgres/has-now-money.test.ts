@@ -1,4 +1,4 @@
-// postgres-suite: postgres-276 (estimate 60 s)
+// postgres-suite: postgres-72 (estimate 60 s)
 /**
  * HAS-NOW-1, review round 1 (B1): a record with money owed goes on being
  * billed and paid while its unit is out. What a customer pays is never refused

@@ -284,7 +284,20 @@ test('a list takes every engine’s key, sorted, whatever the order of its steps
     );
   const all = keys(labels);
   assert.deepEqual(all.sequences, ['t:e:purchase', 't:e:sale']);
-  assert.equal(all.engines.length, 3);
+  // One for each step, and MANY-MAKERS-1's: the draft a bill step may share
+  // with another button from the same record.
+  assert.equal(all.engines.length, 4);
+  assert.deepEqual(
+    all.engines.filter((key) => key.startsWith('northstar.docgen.draft:')),
+    keys(['Bill work order']).engines.filter((key) =>
+      key.startsWith('northstar.docgen.draft:'),
+    ),
+  );
+  assert.equal(
+    all.engines.filter((key) => key.startsWith('northstar.docgen.draft:'))
+      .length,
+    1,
+  );
   assert.equal(all.creates, true);
   assert.equal(keys(['Bill work order']).creates, false);
   assert.deepEqual([...all.engines].sort(), all.engines);
