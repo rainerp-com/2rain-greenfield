@@ -1715,6 +1715,26 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   );
 }
 
+/** NUMBER-OWN-1: the fields the server numbers when it creates a record. */
+function assignedFieldLabels(
+  context: SurfaceComponentContext,
+  target: ReleasedRecordImport,
+): readonly string[] {
+  const { operations } = context.view.projections.operation
+    .payload as unknown as {
+    operations: readonly {
+      operationId: string;
+      inputContract?: { assignedFields?: readonly { fieldId: string }[] };
+    }[];
+  };
+  const create = operations.find(
+    ({ operationId }) => operationId === target.operationId,
+  );
+  return (create?.inputContract?.assignedFields ?? []).map(({ fieldId }) =>
+    fieldLabel(fieldId, target.entityId),
+  );
+}
+
 function renderDeclaredImport(context: SurfaceComponentContext): string {
   const { surface } = context;
   if (context.data?.status === 'DIAGNOSTIC')
@@ -1762,6 +1782,7 @@ function renderDeclaredImport(context: SurfaceComponentContext): string {
       task.company,
       state,
       context.slot.slot,
+      assignedFieldLabels(context, surface.recordImport),
     )
   );
 }
@@ -9991,6 +10012,8 @@ export function renderRecordImportSlot(
   company: string,
   state: ImportTaskState,
   slot: string,
+  /** Labels of the fields the server numbers: no file fills them. */
+  assigned: readonly string[] = [],
 ) {
   const hidden = (name: string, value: string | number) =>
     `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(String(value))}">`;
@@ -10026,7 +10049,15 @@ export function renderRecordImportSlot(
           `<label id="column-${i + 1}">${h(header)} <small>${h(sample)}</small><select required name="column-${i + 1}"><option value="">Choose field</option><option value="ignore"${choice === null ? ' selected' : ''}>Ignore column</option>${target.fields.map((field) => `<option value="${h(field.fieldId)}"${field.fieldId === choice ? ' selected' : ''}>${h(field.label)} (${h(field.fieldId)})</option>`).join('')}</select></label>`,
       )
       .join('');
-    return `<form id="${form}" method="post">${hidden('importAction', 'rehearse')}${identity}${inputs}</form>`;
+    const own = new Set(assigned.map((label) => label.trim().toLowerCase()));
+    const numbered = state.columns
+      .filter(({ header }) => own.has(header.trim().toLowerCase()))
+      .map(
+        ({ header }) =>
+          `<p role="note" data-import-numbered>“${h(header)}” is given by the program when a record is saved. What the file says there is not taken: each record gets the next number.</p>`,
+      )
+      .join('');
+    return `<form id="${form}" method="post">${hidden('importAction', 'rehearse')}${identity}${numbered}${inputs}</form>`;
   }
   const rows = state.rows
     .map(

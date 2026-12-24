@@ -1,15 +1,27 @@
 /**
- * declareNumbering (scaffolded by scripts/new-change-kind.mjs): the member parses,
- * applies to a record type the owner built, is refused on a first-party
- * record type, and the builder form and the scripted AI drafter propose the
- * same member. The descriptor parity rows (change-kind-descriptors.test.ts)
- * cover its registries.
+ * NUMBER-OWN-1 in Customize: what "Number by itself" writes, what it refuses
+ * and in which words, what the approver reads, that an app without it keeps
+ * its bytes, that an older server refuses a release with it, and that the form
+ * and the scripted AI drafter propose the same member.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  canonicalize,
+  normalizeApplicationPackage,
+  postingOperationReaderFloors,
+} from '../../packages/canonical-model/src/index.js';
+import {
+  declaresOwnNumbering,
+  OWN_NUMBERING_OPERATION_READER,
+} from '../../packages/canonical-model/src/field-numbering.js';
+import {
+  nameKeys,
+  numberingChangeSentences,
+  startProblem,
+} from '../../packages/customization/src/own-numbering.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { numberingKind } from '../../packages/customization/src/change-kinds/index.js';
 
@@ -23,9 +35,20 @@ const recordType = {
   kind: 'addRecordType',
   label: 'Example',
   companyOwnership: 'entityOwned',
-  fields: [{ label: 'Name', type: 'text', required: true }],
+  fields: [
+    { label: 'Name', type: 'text', required: true },
+    { label: 'Old number', type: 'text' },
+  ],
 };
-const member = { kind: 'declareNumbering', entity: EXAMPLE, label: 'Example' };
+const member = {
+  kind: 'declareNumbering',
+  entity: EXAMPLE,
+  label: 'Example number',
+  prefix: 'EX',
+  start: '0101',
+  earlier: 'inOrder',
+  name: 'yes',
+};
 const parse = (input: unknown) => {
   const parsed = customization.parseCustomizationPatch(input);
   assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
@@ -39,8 +62,279 @@ function withExample() {
   return (applied as { authored: Json }).authored;
 }
 
-test('declareNumbering applies to a record type the owner built', () => {
-  assert.equal(apply([recordType, member]).status, 'applied');
+const FIELD = 'northstar.app:field.custom_example_example_number';
+const OLD = 'northstar.app:field.custom_example_old_number';
+const authoredOf = (chain: unknown[]): Json => {
+  const applied = apply(chain);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  return (applied as { authored: Json }).authored;
+};
+const sentence = (chain: unknown[]): string => {
+  const refused = apply(chain);
+  assert.equal(
+    refused.status,
+    'refused',
+    JSON.stringify(refused).slice(0, 300),
+  );
+  assert.equal(
+    (refused as { code: string }).code,
+    'CUSTOMIZE_NUMBERING_INVALID',
+  );
+  return (refused as { message: string }).message;
+};
+const fieldOf = (authored: Json, id: string) =>
+  (authored.fields as Json[]).find((f) => f.fieldId === id)!;
+
+test('it numbers a new field, counted per company, that no form asks for', () => {
+  const authored = authoredOf([recordType, member]);
+  assert.deepEqual(fieldOf(authored, FIELD).numbering, {
+    kind: 'documentSequence',
+    sequenceId: 'northstar.app:sequence.custom_example_example_number',
+    prefix: 'EX',
+    minimumDigits: 4,
+    start: 101,
+    scope: 'legalEntity',
+    earlier: 'inOrder',
+  });
+  assert.deepEqual(fieldOf(authored, FIELD).businessKey, { scope: 'company' });
+  const form = (authored.surfaces as Json[]).find(
+    (s) => s.surfaceId === 'northstar.app:surface.custom_example_form',
+  )!;
+  assert.doesNotMatch(JSON.stringify(form), /example_number/u);
+  // Called by its number: the first name key, the first column of its list.
+  assert.deepEqual(nameKeys(authored, EXAMPLE), [
+    FIELD,
+    'northstar.app:field.custom_example_name',
+  ]);
+  const { columns } = (authored.surfaces as Json[]).find(
+    (s) => s.surfaceId === 'northstar.app:surface.custom_example_list',
+  )!.list as { columns: { field: string; role: string }[] };
+  assert.deepEqual(
+    columns.filter((c) => c.role === 'title').map((c) => c.field),
+    [FIELD],
+  );
+  assert.equal(columns[0]!.field, FIELD);
+});
+
+test('a field people typed in keeps its shape, and a shared type has one series', () => {
+  const typed = {
+    kind: 'declareNumbering',
+    entity: EXAMPLE,
+    field: OLD,
+    prefix: 'J',
+    start: '1',
+  };
+  const authored = authoredOf([recordType, typed]);
+  const { numbering, ...field } = fieldOf(authored, OLD);
+  assert.deepEqual(field, fieldOf(authoredOf([recordType]), OLD));
+  assert.equal((numbering as Json).scope, 'legalEntity');
+  assert.equal((numbering as Json).earlier, undefined);
+  const shared = authoredOf([
+    { ...recordType, companyOwnership: 'tenantShared' },
+    typed,
+  ]);
+  assert.equal((fieldOf(shared, OLD).numbering as Json).scope, 'tenant');
+});
+
+test('taking it off gives the field back to people and keeps the name; an app without it keeps its bytes', () => {
+  const off = authoredOf([
+    recordType,
+    member,
+    { kind: 'declareNumbering', entity: EXAMPLE, remove: 'yes' },
+  ]);
+  assert.equal(fieldOf(off, FIELD).numbering, undefined);
+  const plain = authoredOf([recordType]);
+  assert.doesNotMatch(canonicalize(plain as never), /"scope":"legalEntity"/u);
+  assert.equal(declaresOwnNumbering(plain), false);
+  // The orders and receipts of the application number as they always did.
+  assert.equal(declaresOwnNumbering(base), false);
+  assert.ok(
+    !postingOperationReaderFloors(
+      normalizeApplicationPackage(plain) as never,
+    ).includes(OWN_NUMBERING_OPERATION_READER),
+  );
+  assert.ok(
+    postingOperationReaderFloors(
+      normalizeApplicationPackage(authoredOf([recordType, member])) as never,
+    ).includes(OWN_NUMBERING_OPERATION_READER),
+  );
+});
+
+test('it refuses in words what it cannot do', () => {
+  const one = (more: Json) => sentence([recordType, { ...member, ...more }]);
+  assert.match(
+    one({ prefix: undefined }),
+    /Give the letters the number starts with and the first number/u,
+  );
+  assert.match(one({ start: '0000' }), /The first number is 1 or higher/u);
+  assert.match(one({ field: OLD }), /or name a new one, not both/u);
+  assert.match(
+    one({ label: undefined, field: 'northstar.app:field.custom_example_gone' }),
+    /Choose one of the listed text fields of Example/u,
+  );
+  assert.match(
+    one({ label: 'Old number' }),
+    /Example already has a field called “Old number”/u,
+  );
+  assert.match(
+    one({ earlier: 'keep' }),
+    /the ones that are there already need one too/u,
+  );
+  assert.match(
+    sentence([
+      recordType,
+      { kind: 'declareNumbering', entity: EXAMPLE, remove: 'yes' },
+    ]),
+    /Example is not numbered by itself/u,
+  );
+  assert.match(
+    sentence([recordType, member, { ...member, name: undefined }]),
+    /already numbered by itself from EX-0101/u,
+  );
+  assert.match(
+    sentence([recordType, member, { ...member, label: undefined, field: OLD }]),
+    /already numbered in “Example number”/u,
+  );
+  for (const prefix of ['j', '1A', 'V', 'TOOLONGXX'])
+    assert.equal(
+      customization.parseCustomizationPatch({ ...member, prefix }).status,
+      'invalid',
+      prefix,
+    );
+});
+
+test('lines and a field that a button fills are not numbered', () => {
+  const lines = {
+    kind: 'addLineTable',
+    entity: EXAMPLE,
+    label: 'Lines',
+    fields: [{ label: 'Task', type: 'text', required: true }],
+  };
+  assert.match(
+    sentence([recordType, lines, { ...member, entity: `${EXAMPLE}_lines` }]),
+    /are lines of another record/u,
+  );
+  const button = [
+    { ...recordType, label: 'Source' },
+    {
+      kind: 'addLink',
+      entity: EXAMPLE,
+      target: 'northstar.app:entity.custom_source',
+      label: 'Source',
+      required: false,
+    },
+    {
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: 'Make example',
+      source: 'northstar.app:entity.custom_source',
+      target: {
+        kind: 'create',
+        entity: EXAMPLE,
+        backLink: 'northstar.app:relation.custom_example_source',
+        header: [
+          {
+            from: 'northstar.app:field.custom_source_name',
+            to: 'northstar.app:field.custom_example_name',
+          },
+          {
+            from: 'northstar.app:field.custom_source_old_number',
+            to: OLD,
+          },
+        ],
+        repeat: 'once',
+      },
+    },
+  ];
+  assert.match(
+    sentence([
+      recordType,
+      ...button,
+      { ...member, label: undefined, name: undefined, field: OLD },
+    ]),
+    /“Make example” fills “Old number”, so the number cannot stand there/u,
+  );
+});
+
+test('the approver reads which numbers come, what old records get, and what taking it off means', () => {
+  const words = (before: unknown[], after: unknown[]) =>
+    numberingChangeSentences(authoredOf(before), authoredOf(after)).join('\n');
+  const added = words([recordType], [recordType, member]);
+  assert.match(added, /the next record gets EX-0101, then EX-0102\./u);
+  assert.match(added, /two companies may have the same one/u);
+  assert.match(
+    added,
+    /keep none until somebody who may edit them presses “Give numbers” on their list/u,
+  );
+  assert.match(added, /an older record can get a higher number than a newer/u);
+  assert.match(added, /Bring in old Example records with their numbers/u);
+  assert.match(added, /“Name” stays on the page, still finds them/u);
+  const typed = words(
+    [recordType],
+    [
+      recordType,
+      {
+        ...member,
+        label: undefined,
+        name: undefined,
+        earlier: 'keep',
+        field: OLD,
+      },
+    ],
+  );
+  assert.match(typed, /stays as it is, also when two records have the same/u);
+  assert.match(typed, /have no number stay without one/u);
+  const off = words(
+    [recordType, member],
+    [
+      recordType,
+      member,
+      { kind: 'declareNumbering', entity: EXAMPLE, remove: 'yes' },
+    ],
+  );
+  assert.match(off, /Every number already given stays in “Example number”/u);
+  assert.match(off, /can be given a second time/u);
+  // Nothing is said where nothing changes.
+  assert.equal(words([recordType, member], [recordType, member]), '');
+  assert.equal(words([], [recordType]), '');
+});
+
+test('a first number that is taken is refused, with the next free one', () => {
+  const numbering = {
+    kind: 'documentSequence',
+    sequenceId: 'x',
+    prefix: 'J',
+    minimumDigits: 4,
+    start: 101,
+    scope: 'legalEntity',
+  } as const;
+  assert.equal(startProblem('No', numbering, []), null);
+  assert.equal(startProblem('No', numbering, [100n, 7n]), null);
+  assert.match(
+    startProblem('No', numbering, [3n, 150n])!,
+    /J-0150 is already in “No”.*cannot start at J-0101\. Start at 0151 or higher/u,
+  );
+  assert.match(
+    startProblem('No', numbering, [12345678901234567890n])!,
+    /no number can follow it\. Choose other letters than J/u,
+  );
+});
+
+test('an older server refuses the release instead of counting two companies as one', () => {
+  // What a runtime without this packet accepts in an assigned field.
+  const known = [
+    'classification',
+    'fieldId',
+    'kind',
+    'minimumDigits',
+    'prefix',
+    'sequenceId',
+    'start',
+  ];
+  const written = Object.keys(
+    fieldOf(authoredOf([recordType, member]), FIELD).numbering as Json,
+  );
+  assert.ok(written.some((key) => !known.includes(key)));
 });
 
 test('declareNumbering refuses a record type the owner did not build', () => {
@@ -72,7 +366,15 @@ test('declareNumbering: the builder form and the AI drafter propose the same mem
   const input = customization.changeKindFormInput(
     numberingKind,
     offers[index],
-    { label: 'Example' },
+    {
+      label: 'Example number',
+      prefix: 'EX',
+      start: '0101',
+      earlier: 'inOrder',
+      name: 'yes',
+      field: '',
+      remove: '',
+    },
   );
   assert.deepEqual(input, member);
   const [built] = customization.changeKindMembers(
