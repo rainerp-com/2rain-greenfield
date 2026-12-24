@@ -212,6 +212,33 @@ test('a line says what it settles of an earlier bill, and only then', () => {
   );
 });
 
+test('a pause inside a bill that was made early is said by the next one, once', () => {
+  // Billed on day 17 to day 28; stopped on day 18, on again from day 20.
+  const stop = pause(d(18), d(20), { reason: 'operatorRequested' as const });
+  const bill = (from: number, to: number, suppliedAt: number) => ({
+    spans: [[d(from), d(to)]] as const,
+    suppliedAt: iso(d(suppliedAt)),
+  });
+  const said = (
+    from: number,
+    to: number,
+    ...earlier: ReturnType<typeof bill>[]
+  ) =>
+    pausedChargeWords(
+      { pauses: [stop], takenBack: [] },
+      line({ spans: [[d(from), d(to)]], earlier }),
+      ZONE,
+    );
+  const early = bill(0, 28, 17);
+  assert.equal(
+    said(30, 40, early),
+    '2 days not charged: charge stopped (22 May, 09:00 to 24 May, 09:00).',
+  );
+  assert.equal(said(40, 47, early, bill(30, 40, 40)), '');
+  // A bill made after it said it itself.
+  assert.equal(said(30, 40, bill(0, 28, 28)), '');
+});
+
 test('a day is a day of the wall clock, also when the clocks change', () => {
   // 1 November 2026, 02:00: the night has one hour more.
   const [from, to] = [at('2026-10-31T09:00'), at('2026-11-01T09:00')];

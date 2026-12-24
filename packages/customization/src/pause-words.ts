@@ -183,9 +183,20 @@ export function pausedChargeWords(
     ...line.earlier.map((bill) => Date.parse(bill.suppliedAt)),
   );
   const billed = line.earlier.flatMap((bill) => bill.spans);
+  /** Of a bill that was made early and ran past the time it was made: a pause
+   * after that moves the days after it, and no bill has said so yet. */
+  const ahead = (p: NotCharged) =>
+    p.recordedAt !== undefined &&
+    Date.parse(p.recordedAt) > known &&
+    line.earlier.some(
+      (bill) =>
+        Date.parse(bill.suppliedAt) < Date.parse(p.start) &&
+        within(p, bill.spans).length > 0,
+    );
   /** Entered since the last bill, for time that a bill already charged. */
   const late = (p: NotCharged) =>
     line.corrects &&
+    !ahead(p) &&
     p.recordedAt !== undefined &&
     Date.parse(p.recordedAt) > known &&
     within(p, billed).length > 0;
@@ -211,7 +222,7 @@ export function pausedChargeWords(
   );
   const own = told(
     sorted.filter((p) => !late(p)),
-    (p) => within(p, line.spans),
+    (p) => within(p, ahead(p) ? [[-Infinity, end]] : line.spans),
   );
   const since = told(sorted.filter(late), (p) => within(p, [[-Infinity, end]]));
   const back = told(takenBack.filter(late), (p) =>

@@ -110,9 +110,33 @@ test(
             await stop(on);
             await on.elapsed(20 * DAY);
             await goOn(on);
+            assert.deepEqual(await issuedRows(on), before);
+            // A drafted line is stamped with the real clock, a booking step with
+            // the test's: the line is put where it stands in this story.
+            const client = await pool.connect();
+            try {
+              await client.query('SET session_replication_role = replica');
+              await client.query(
+                'UPDATE platform.open_item_supplied_lines SET supplied_at=$1',
+                [at(17)],
+              );
+              await client.query('RESET session_replication_role');
+            } finally {
+              client.release();
+            }
+            const billedThen = await issuedRows(on);
             // 28 days 1,000.00, and 10 days: a week 400.00 and 3 x 100.00.
             assert.equal(await back(on, 40), withFee(1700));
-            assert.deepEqual(await issuedRows(on), before);
+            assert.deepEqual(await issuedRows(on), billedThen);
+            // The next invoice says why it begins two days after the first ends.
+            assert.equal(
+              (await on.reasons()).filter((reason) =>
+                String(reason).startsWith(
+                  '2 days not charged: charge stopped (22 May, 09:00 to 24 May, 09:00).',
+                ),
+              ).length,
+              1,
+            );
           },
         );
 
