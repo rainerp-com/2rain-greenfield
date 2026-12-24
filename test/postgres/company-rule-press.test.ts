@@ -23,6 +23,7 @@ import {
   customerARelease,
   hirePresses,
   hoursFromTheMeter,
+  type Prepared,
   RAISE_OP,
 } from '../helpers/company-rule-world.js';
 import {
@@ -452,30 +453,36 @@ test(
               const id = await hire('H-wait', '249');
               const release = await COMPANY_RULE_SLOTS.acquire(a.tenantId);
               assert.ok(release);
-              const waiting = a.review(RETURNED_OP, id);
-              const second = a.review(RETURNED_OP, id);
-              await new Promise((resolve) => setTimeout(resolve, 700));
-              const { rows } = await pool.query<{ open: number }>(
-                `SELECT count(*)::int AS open FROM pg_stat_activity
+              let waiting: Promise<Prepared>[] = [];
+              try {
+                waiting = [
+                  a.review(RETURNED_OP, id),
+                  a.review(RETURNED_OP, id),
+                ];
+                await new Promise((resolve) => setTimeout(resolve, 700));
+                const { rows } = await pool.query<{ open: number }>(
+                  `SELECT count(*)::int AS open FROM pg_stat_activity
                   WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL`,
-              );
-              assert.equal(
-                rows[0]!.open,
-                0,
-                'a waiting rule holds a transaction',
-              );
-              const third = await a.review(RETURNED_OP, id);
-              assert.match(
-                String((third.review.stopped as Error).message),
-                /still waiting for its turn\. Nothing was done\. Press again in a moment\./u,
-              );
-              assert.equal(third.grant, undefined);
-              assert.equal(
-                (await edit(id, { hours_used: '251' })).outcome,
-                'succeeded',
-              );
-              release();
-              for (const one of [await waiting, await second]) {
+                );
+                assert.equal(
+                  rows[0]!.open,
+                  0,
+                  'a waiting rule holds a transaction',
+                );
+                const third = await a.review(RETURNED_OP, id);
+                assert.match(
+                  String((third.review.stopped as Error).message),
+                  /still waiting for its turn\. Nothing was done\. Press again in a moment\./u,
+                );
+                assert.equal(third.grant, undefined);
+                assert.equal(
+                  (await edit(id, { hours_used: '251' })).outcome,
+                  'succeeded',
+                );
+              } finally {
+                release();
+              }
+              for (const one of await Promise.all(waiting)) {
                 assert.equal(
                   one.grant,
                   undefined,

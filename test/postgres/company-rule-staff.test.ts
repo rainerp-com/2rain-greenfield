@@ -123,7 +123,7 @@ test(
           at250.text,
           /Cleaning rule \(Hours used 250\): nothing to add\./u,
         );
-        assert.deepEqual(at250.charges, []);
+        assert.deepEqual(at250.charges, [], '250 hours were charged');
         assert.equal(await stage('custom_loader', at250.loader), 'ready');
 
         const at251 = await press('251');
