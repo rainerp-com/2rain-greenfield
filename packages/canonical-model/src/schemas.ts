@@ -43,6 +43,7 @@ import { OpenedRecordDefinition } from './opened-record-schema.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
+import { KeptRecordsDefinition } from './kept-records.js';
 import { DOCUMENTS_PAYLOAD_VERSION } from './documents.js';
 import {
   DocumentTemplatePointerSchema,
@@ -2976,6 +2977,8 @@ const operationEffect = z.discriminatedUnion('kind', [
   z.strictObject({
     entity: CanonicalReferenceSchema,
     kind: z.literal('archiveRecordEffect'),
+    // JOB-RIGHT-1: what must outlast a change of another record.
+    keeps: KeptRecordsDefinition.optional(),
     schemaVersion: nodeVersion,
   }),
   // LINK-SET-LATER S1 (ADR-0052 §4, amended 2026-12-06): set, change or clear

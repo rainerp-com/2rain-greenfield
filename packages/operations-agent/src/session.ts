@@ -1803,17 +1803,29 @@ export class OperationsAgentSession {
   }
 
   /** The owner's warnings for one move now, under this person's own reads. */
-  #moveWarnings(
+  async #moveWarnings(
     view: RequestRuntimeView,
     operation: RegisteredOperationDefinition,
     recordId: string,
   ): Promise<readonly string[]> {
-    return this.#options.runtime.operationGateway.previewMoveWarnings(
+    const { operationGateway } = this.#options.runtime;
+    const { companyId } = this.#options;
+    const looked = await operationGateway.previewMoveWarnings(
       view,
       operation.operationId,
       recordId,
-      this.#options.companyId,
+      companyId,
     );
+    // JOB-RIGHT-1: what the press would be refused for.
+    const stop = companyId
+      ? await operationGateway.previewMoveStop(
+          view,
+          operation.operationId,
+          recordId,
+          companyId,
+        )
+      : null;
+    return stop ? [stop, ...looked] : looked;
   }
 
   // -------------------------------------------------------------------- plan

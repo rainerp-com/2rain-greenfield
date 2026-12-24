@@ -26,6 +26,7 @@ export const AUTHORING_RULES: Readonly<
   Record<CustomizationRefusalCode, readonly string[]>
 > = Object.freeze({
   CUSTOMIZE_POSTING_CONFLICT: [
+    'An action that leads into the stage of a posting step without being that step is refused, whichever of the two is added last: the record would stand there and nothing would be in the books. Give it another stage.',
     'Only one posting can issue a listed document type. Use roles offered for that type, with only the default unless each line chooses among at least two roles.',
   ],
   CUSTOMIZE_DUPLICATE_LABEL: [

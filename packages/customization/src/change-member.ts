@@ -126,6 +126,9 @@ const KIND_EFFECTS: Readonly<
   declareDue: NONE,
   // FREIGHT-COST-1: two permissions given by name only, and a new posting.
   declareStockCosts: POSTING,
+  // JOB-RIGHT-1: what may still be changed or archived, and when.
+  declareKeptWhile: LIFECYCLE,
+  declareKeptLinks: LIFECYCLE,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -203,6 +206,8 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   addMeterReading: 'Reads a meter',
   declareDue: 'Says when it is due again',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
+  declareKeptWhile: 'Keeps what was agreed as it is',
+  declareKeptLinks: 'Lets a record end while old ones keep it',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

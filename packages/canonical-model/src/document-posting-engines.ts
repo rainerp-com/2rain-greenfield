@@ -15,7 +15,13 @@ import {
   MOVE_CONDITION_OPERATION_READER,
   OWN_WORK_CONDITION_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
+  declaresPartsSettled,
+  PARTS_SETTLED_OPERATION_READER,
 } from './move-condition.js';
+import {
+  declaresKeptRecords,
+  KEPT_RECORDS_OPERATION_READER,
+} from './kept-records.js';
 import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
 import { declaresOpenedRecords } from './opened-record.js';
 import {
@@ -316,6 +322,12 @@ export function postingOperationReaderFloors(
   // FACTS-1: a lower runtime would close a record whose linked work is open.
   if (declaresRecordFacts(revision))
     declared.push(RECORD_FACT_OPERATION_READER);
+  // JOB-RIGHT-1: a lower runtime would cancel a job with its parts still out,
+  // or archive what was agreed.
+  if (declaresPartsSettled(revision))
+    declared.push(PARTS_SETTLED_OPERATION_READER);
+  if (declaresKeptRecords(revision))
+    declared.push(KEPT_RECORDS_OPERATION_READER);
   if (declaresOpenedRecords(revision))
     declared.push(OPENED_RECORD_OPERATION_READER);
   // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move

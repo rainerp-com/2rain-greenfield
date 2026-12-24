@@ -981,6 +981,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.previewMoveWarnings(...args));
   }
 
+  // JOB-RIGHT-1: what a move will be refused for, routed the same way.
+  override async previewMoveStop(
+    ...args: Parameters<SemanticOperationGateway['previewMoveStop']>
+  ): ReturnType<SemanticOperationGateway['previewMoveStop']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewMoveStop(...args));
+  }
+
   // STEPS-2, S1: what a record's own presses posted, routed the same way.
   override async readStepPostings(
     ...args: Parameters<SemanticOperationGateway['readStepPostings']>

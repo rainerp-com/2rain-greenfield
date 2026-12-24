@@ -1,0 +1,272 @@
+/**
+ * JOB-RIGHT-1: "what was agreed stays" and "no longer offered, old records
+ * keep it", as Customize, the assistant and the approver see them; and the
+ * refusal of a second action into the stage that posts.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { unpostedEntrances } from '../../packages/canonical-model/src/posting-entrances.js';
+import {
+  declaresKeptRecords,
+  keptRecordLines,
+  keptRecordsProblem,
+  KEPT_RECORDS_OPERATION_READER,
+} from '../../packages/canonical-model/src/kept-records.js';
+import * as customization from '../../packages/customization/src/index.js';
+import {
+  keptLinksKind,
+  keptWhileKind,
+} from '../../packages/customization/src/change-kinds/index.js';
+import {
+  KEPT,
+  keptPatches,
+  SECTIONS,
+} from '../helpers/kept-records-fixture.js';
+import { partOf, tryParts } from '../helpers/part-pairs-run.js';
+
+type Json = Record<string, unknown>;
+const base = JSON.parse(
+  readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+) as Json;
+const parse = (input: unknown) => {
+  const parsed = customization.parseCustomizationPatch(input);
+  assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
+  return (parsed as { patch: customization.CustomizationPatch }).patch;
+};
+const TYPES = { kind: 'changeSet', patches: keptPatches() };
+const apply = (...changes: unknown[]) =>
+  customization.applyCustomizationPatches(base, [TYPES, ...changes].map(parse));
+const authored = (...changes: unknown[]) => {
+  const applied = apply(...changes);
+  assert.equal(
+    applied.status,
+    'applied',
+    JSON.stringify(applied).slice(0, 400),
+  );
+  return (applied as { authored: Json }).authored;
+};
+const refused = (...changes: unknown[]) => {
+  const outcome = apply(...changes);
+  assert.equal(outcome.status, 'refused');
+  return outcome as { code: string; message: string };
+};
+const normal = (source: Json) =>
+  normalizeApplicationPackage(structuredClone(source) as never);
+const operationCatalogReader = (
+  source: Parameters<typeof postingOperationReaderFloors>[0],
+) => Math.max(0, ...postingOperationReaderFloors(source));
+const targetsOf = (source: Json) =>
+  customization.customizationTargets(normal(source) as never);
+
+test('a design without either rule holds nothing new', () => {
+  const plain = authored();
+  assert.equal(declaresKeptRecords(plain), false);
+  assert.doesNotMatch(JSON.stringify(normal(plain)), /"keeps"/u);
+  assert.equal(keptRecordsProblem(plain), null);
+});
+
+test('both rules are written on the Archive operation, and taken off again to the same bytes', () => {
+  const plain = authored();
+  const ruled = authored(KEPT.while, KEPT.links);
+  assert.equal(declaresKeptRecords(ruled), true);
+  assert.equal(keptRecordsProblem(normal(ruled)), null);
+  assert.ok(
+    operationCatalogReader(normal(ruled)) >= KEPT_RECORDS_OPERATION_READER,
+  );
+  assert.ok(
+    operationCatalogReader(normal(plain)) < KEPT_RECORDS_OPERATION_READER,
+  );
+  const off = authored(
+    KEPT.while,
+    KEPT.links,
+    { ...KEPT.while, states: [], linkedStates: [] },
+    { ...KEPT.links, links: [] },
+  );
+  assert.equal(JSON.stringify(off), JSON.stringify(plain));
+});
+
+test('the approver reads what stays, which actions still take it out, and what it means to end one', () => {
+  const plain = normal(authored());
+  const ruled = normal(authored(KEPT.while, KEPT.links));
+  const [stays, ends] = keptRecordLines(plain, ruled);
+  assert.equal(
+    [stays, ends].sort().join('\n'),
+    [
+      'A Kinds of work record can be archived while Tasks still name it: it is then no longer offered. Old Tasks keep it, with its name and what they read from it, and can still be edited. Nobody can choose it for a new one. Restoring it offers it again.',
+      'While the linked Jobs is Agreed or Closed, a Sections record that is Included stays as it is: nobody can edit, archive or restore it, link it to another Jobs, or add, change or remove its lines. A Sections record in another stage is not affected. Its own actions still work, and “Leave out” takes it out of this stage: put a rule on it if that must wait too.',
+    ].join('\n'),
+  );
+  assert.deepEqual(keptRecordLines(ruled, ruled), []);
+  assert.equal(keptRecordLines(ruled, plain).length, 2);
+});
+
+test('what cannot be kept is refused in words', () => {
+  const state = (local: string) => `northstar.app:state.${local}`;
+  const cases: [unknown[], RegExp][] = [
+    [[{ ...KEPT.while, states: [] }], /at least one stage on each side/u],
+    [
+      [{ ...KEPT.while, states: [state(`${SECTIONS}_new`)] }],
+      /The first stage of a record type is not one of them/u,
+    ],
+    [
+      [{ ...KEPT.while, linkedStates: [state('custom_jobs_quote')] }],
+      /The first stage of a record type is not one of them/u,
+    ],
+    [[KEPT.while, KEPT.while], /already stays as it is/u],
+    [
+      [{ ...KEPT.while, states: [], linkedStates: [] }],
+      /no such rule to take off/u,
+    ],
+    [
+      [{ ...KEPT.while, entity: 'northstar.app:entity.party' }],
+      /a record type you built/u,
+    ],
+    [
+      [{ ...KEPT.links, entity: 'northstar.app:entity.party' }],
+      /a record type you built/u,
+    ],
+    [
+      [
+        {
+          ...KEPT.links,
+          links: ['northstar.app:relation.custom_sections_job'],
+        },
+      ],
+      /cannot stay when a Kinds of work record is archived/u,
+    ],
+    [[KEPT.links, KEPT.links], /can already be archived/u],
+    // The Job a Section stays with is itself never archived from under it.
+    [
+      [
+        KEPT.while,
+        {
+          kind: 'declareKeptLinks',
+          entity: 'northstar.app:entity.custom_jobs',
+          links: [KEPT.while.link],
+        },
+      ],
+      /cannot stay when a Jobs record is archived/u,
+    ],
+  ];
+  for (const [changes, says] of cases)
+    assert.match(refused(...changes).message, says);
+});
+
+test('the compiler refuses a rule the writer could not decide', () => {
+  const broken = authored(KEPT.while);
+  const archive = (broken.operations as Json[]).find(
+    (o) => (o.effect as Json).keeps,
+  )!;
+  const rule = ((archive.effect as Json).keeps as { whileLinked: Json[] })
+    .whileLinked[0]!;
+  rule.stateIds = [`northstar.app:state.${SECTIONS}_new`];
+  assert.match(keptRecordsProblem(broken)!.rule, /never in the first stage/u);
+});
+
+test('the form and the assistant propose the same change', async () => {
+  const targets = targetsOf(authored());
+  for (const [kind, member, form] of [
+    [
+      keptWhileKind,
+      KEPT.while,
+      Object.fromEntries([
+        ...KEPT.while.linkedStates.map((id) => [`linkedStates:${id}`, 'yes']),
+        ...KEPT.while.states.map((id) => [`states:${id}`, 'yes']),
+      ]),
+    ],
+    [
+      keptLinksKind,
+      KEPT.links,
+      Object.fromEntries(KEPT.links.links.map((id) => [`links:${id}`, 'yes'])),
+    ],
+  ] as const) {
+    const offers = customization.changeKindOffers(kind, targets);
+    const offer = offers.find(
+      (one) => (one as { entityId: string }).entityId === member.entity,
+    );
+    assert.ok(offer, kind.kind);
+    const input = customization.changeKindFormInput(
+      kind,
+      offer,
+      form as Record<string, string>,
+    );
+    assert.deepEqual(input, member);
+    let at = 0;
+    const answers = [
+      {
+        name: customization.CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+        input: { kinds: [kind.kind] },
+      },
+      { name: customization.DRAFT_CUSTOMIZATION_TOOL, input: member },
+    ];
+    const drafted = await customization.draftPatchFromRequest(
+      {
+        modelId: 'kept-records',
+        next: () => {
+          const answer = answers[at];
+          at += 1;
+          return Promise.resolve({
+            text: answer ? '' : 'no tool',
+            toolCalls: answer ? [{ id: `c${String(at)}`, ...answer }] : [],
+          });
+        },
+      } as unknown as customization.DraftingModel,
+      'What was agreed must stay',
+      targets,
+      { maximumRepairs: 0 },
+    );
+    assert.ok(
+      'status' in drafted && drafted.status === 'parsed',
+      JSON.stringify(drafted).slice(0, 400),
+    );
+    assert.deepEqual(
+      drafted.patch,
+      customization.changeKindMembers(kind, input, targets)[0],
+    );
+  }
+});
+
+test('an action beside the one that posts is refused, whichever comes last', () => {
+  const says =
+    /“Agree by phone” would bring Orders to “Agreed” and post nothing to the books: only “Agree” posts there\./u;
+  for (const order of [
+    ['stage.plain', 'books.order', 'stage.second'],
+    ['stage.plain', 'stage.second', 'books.order'],
+  ]) {
+    const tried = tryParts(order.map(partOf));
+    assert.notEqual(tried.stage, 'worked', order.join());
+    assert.match(tried.said ?? '', says);
+  }
+});
+
+test('an app that has such an action already is left as it is, and can still be changed', () => {
+  const two = tryParts(['stage.plain', 'books.order'].map(partOf)).authored!;
+  const machine = (two.stateMachines as Json[]).find((m) =>
+    String((m.entity as Json).targetId).endsWith('custom_orders'),
+  )!;
+  assert.deepEqual(unpostedEntrances(two), []);
+  const agree = (machine.transitions as Json[]).find(
+    (t) => t.label === 'Agree',
+  )!;
+  (machine.transitions as Json[]).push({
+    ...agree,
+    label: 'Agree by phone',
+    transitionId: `${String(agree.transitionId)}_by_phone`,
+  });
+  assert.equal(unpostedEntrances(two).length, 1);
+  const more = parse({
+    kind: 'addRecordType',
+    label: 'Notes',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  });
+  assert.equal(
+    customization.applyCustomizationPatches(two, [more]).status,
+    'applied',
+  );
+});

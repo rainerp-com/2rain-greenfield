@@ -11,6 +11,7 @@ import {
   bookingWindowIds,
 } from './resource-rows-revision.js';
 import { openedRecordLines } from './opened-record.js';
+import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
 import {
   guardMoveRuleSentence,
@@ -2988,6 +2989,8 @@ function moveMeaningSentences(
     from as unknown as Parameters<typeof moveConditionLines>[0],
     to as unknown as Parameters<typeof moveConditionLines>[1],
   );
+  // JOB-RIGHT-1: what outlasts a change of another record.
+  lines.push(...keptRecordLines(from, to));
   for (const [id, { machine, transition }] of transitionsOf(to)) {
     const was = before.get(id)?.transition;
     const cancels = transition.meaning === 'cancels';

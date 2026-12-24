@@ -325,6 +325,8 @@ import {
   type HoldLink,
   type RecordHolder,
 } from './record-holds.js';
+import { RECORD_KEPT } from '../../canonical-model/src/kept-records.js';
+import { keptAfterArchive, requireNotKept } from './kept-records.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
 import { ownClockOuts } from './record-finish.js';
 import { factCatalogs } from './record-facts.js';
@@ -7926,6 +7928,24 @@ async function prepareMutationOnClient(
           { sentence: message },
         ),
     );
+    // JOB-RIGHT-1: what was agreed is not taken away, brought back, moved to
+    // another record or emptied, whoever writes it.
+    await requireNotKept(
+      client,
+      storage,
+      request.view.projections.operation.payload,
+      (storage as Partial<PinnedStorageTarget>).guardLabels,
+      {
+        effectKind: effect.kind,
+        entityId: entity.entityId,
+        recordId: prepared.input.recordId,
+        relations: prepared.input.relations,
+        linkSet: prepared.input.linkSet,
+        totalsOnly: prepared.input.totalsOnly === true,
+      },
+      (message) =>
+        failure(RECORD_KEPT, message, request.definition.operationId),
+    );
     await requirePostingRuleUnlocked(
       client,
       request.view.projections.query.payload,
@@ -8890,6 +8910,7 @@ async function requireFormulaValidation(
       input,
       bindings,
       authorizedValidationReads,
+      keptAfterArchive(request.view.projections.operation.payload),
       prior,
     )),
     // X3: a guard is decided on the stored row every time, never skipped as
@@ -9317,6 +9338,7 @@ async function loadFormulaPaths(
   input: MutationInput,
   bindings: readonly BoundFormulaValidation[],
   authorizedQueries: ReadonlySet<string>,
+  staysLinked: ReadonlySet<string>,
   prior?: RawRecord,
 ) {
   const pathsByRelation = new Map<string, BoundValidationPath[]>();
@@ -9420,10 +9442,16 @@ async function loadFormulaPaths(
       selected.set(path.fieldId, `${value} AS ${physical}`);
     }
     if (!selected.size) continue;
+    // JOB-RIGHT-1: a record that is no longer offered still answers for the
+    // old records that keep it.
+    const archived = archivePredicate(
+      target,
+      stored === recordId && prior !== undefined && staysLinked.has(relationId),
+    );
     const values = await client.query(
       `SELECT ${[...selected.values()].join(', ')}
          FROM north_star_module.${quoted(target.physicalTableName)}
-        WHERE ${quoted(target.recordIdentity.column)} = $1 AND ${archivePredicate(target, false).join(' AND ')}${
+        WHERE ${quoted(target.recordIdentity.column)} = $1${archived.map((term) => ` AND ${term}`).join('')}${
           targetScope ? ` AND ${quoted(targetScope.column)} = $2::uuid` : ''
         }
         FOR SHARE`,
@@ -10081,7 +10109,14 @@ async function executeMutationOnClient(
         request.parentGuards,
         input.editCompany,
       );
-      await setArchiveState(client, storage, entity, input, true);
+      await setArchiveState(
+        client,
+        storage,
+        entity,
+        input,
+        true,
+        keptAfterArchive(request.view.projections.operation.payload),
+      );
       await writeOwnMove(
         client,
         request.view,
@@ -10111,7 +10146,14 @@ async function executeMutationOnClient(
         request.parentGuards,
         input.editCompany,
       );
-      await setArchiveState(client, storage, entity, input, false);
+      await setArchiveState(
+        client,
+        storage,
+        entity,
+        input,
+        false,
+        keptAfterArchive(request.view.projections.operation.payload),
+      );
       break;
     case 'transitionStateEffect':
       // LINE-ROWS-1 (G6): a line's own move is guarded by the header states
@@ -11657,15 +11699,29 @@ async function setArchiveState(
   entity: StorageEntity,
   input: MutationInput,
   archive: boolean,
+  /** JOB-RIGHT-1: links that stay when the record they name is archived. */
+  staysLinked: ReadonlySet<string>,
 ): Promise<void> {
   if (archive) {
     await lockLifecycleRecord(client, entity, input.recordId);
     // MERGE-RECORDS-1: a merge has judged every record that names this one
     // (finished history stays, anything open refused) in this transaction.
     if (!activeMerge(entity.entityId, input.recordId)?.checked)
-      await assertNoActiveDependents(client, storage, entity, input.recordId);
+      await assertNoActiveDependents(
+        client,
+        storage,
+        entity,
+        input.recordId,
+        staysLinked,
+      );
   } else {
-    await assertRestorableRelations(client, storage, entity, input.recordId);
+    await assertRestorableRelations(
+      client,
+      storage,
+      entity,
+      input.recordId,
+      staysLinked,
+    );
   }
   const values: unknown[] = [];
   const recordParameter = parameter(values, input.recordId);
@@ -11734,10 +11790,12 @@ async function assertNoActiveDependents(
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   recordId: string,
+  staysLinked: ReadonlySet<string>,
 ): Promise<void> {
   const restricting = storage.relations.filter(
     (entry) =>
       entry.targetEntityId === entity.entityId &&
+      !staysLinked.has(entry.relationId) &&
       entry.archiveBehavior === 'restrict',
   );
   // PUBLISH-SPEED-1: every restricting relation is asked in ONE statement (one
@@ -11805,6 +11863,7 @@ async function assertRestorableRelations(
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   recordId: string,
+  staysLinked: ReadonlySet<string>,
 ): Promise<void> {
   for (const relation of storage.relations.filter(
     (entry) =>
@@ -11830,7 +11889,10 @@ async function assertRestorableRelations(
     await requireRelationTarget(
       client,
       storage,
-      relation,
+      // It comes back with the record it always named, also an archived one.
+      staysLinked.has(relation.relationId)
+        ? { ...relation, archiveBehavior: 'retainReference' }
+        : relation,
       requiredUuid(targetRecordId, 'targetRecordId'),
       [],
       relation.ownership === 'parentScopedChild'

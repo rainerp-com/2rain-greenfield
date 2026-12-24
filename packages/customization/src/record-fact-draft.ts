@@ -166,6 +166,8 @@ export function draftedRecordFact(
     'linesIn',
     'partsTaken',
     'clocksStopped',
+    'partsBack',
+    'partsBilled',
     'signature',
     'message',
   ];
@@ -206,6 +208,8 @@ const FACT_KINDS = new Set([
   'linesIn',
   'partsTaken',
   'clocksStopped',
+  'partsBack',
+  'partsBilled',
   'linkedHereIn',
   'countedInFull',
 ]);
