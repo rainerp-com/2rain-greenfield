@@ -36,3 +36,13 @@ For slice 2, build with it (the reviewer's three):
 - The closed list of steps is asked again when a release is ADMITTED, before anything else of slice 2; the kind is named in SQL in slice 4 at the latest.
 - An older server refuses a rule's step it does not know: give slice 2 its own reader number (208; it is free).
 Slice 1 joins a batch only together with slice 2, so that no approved rule ever stops an action for nothing.
+
+## Ruling after code review round 1 of slice 2 (REVISE at 78c419dc6, 01:20Z)
+Full text: claude/review-COMPANY-RULES-1. One blocker, four small points; no new feature.
+**B1. A step a rule asks for does exactly its own move, or finds it already done; anything else refuses the whole press.** Today it is built as "gives the unit back", and that kind also means "finish anyway" and "take another way there".
+- The page and the refusal name the unit, the stage it stands in and the stage the rule asks for, in plain words. No yes is offered for a list with a step that will not be done. Never another action than the one the approver saw in the closed list.
+- "Already done" means: it stands in the stage the step leads to. Then the page says so and the press goes on.
+- Give the rule's step a kind of its own beside "gives back"; do not bend the older kind, and do not change what an action's own steps do.
+- Test on PostgreSQL with a loader of at least four stages: a third bookable one, a second one that can not be booked ("In repair" beside "Needs service"), and a unit another hire still has. Cases: the reviewer's two examples (251 hours and On hire elsewhere; in repair), already in Needs service, and the plain 250-hour example. After each refusal nothing changed: stage, charge, booking, stock. One control that brings the old kind back.
+**Small, with it:** (1) take your 4f4135c10, and see each of the six database controls red once for its named reason, with real output in the record. (2) A worker that does not start, or a server too slow to start it, is "try again" and nothing is done; only a rule that itself runs too long (measured from the moment it runs) is "the rule failed". Test both. (3) A test where the rule's own move lets go of a loader the hire has. (4) COMPANY-RULES-1.md line 51.
+Push `fix(COMPANY-RULES-1): slice 2, round 1 done`; only this is read again. Then slice 3.
