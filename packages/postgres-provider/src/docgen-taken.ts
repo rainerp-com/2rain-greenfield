@@ -63,7 +63,13 @@ export function takenUnits(
   storage: StorageTargetPayloadV1,
   takeOperationId: string,
   unbound: () => Error = () => new Error('The release has no such slips'),
-) {
+): {
+  readonly binding: ReturnType<typeof lineStockBindings>[number]['binding'];
+  readonly at: LineStockStorage;
+  readonly slip: Entity;
+  readonly slipLineEntityId: string;
+  readonly read: TakenSource['read'];
+} {
   const binding = lineStockBindings(operationPayload).find(
     (b) => b.operationId === takeOperationId,
   )?.binding;

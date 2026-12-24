@@ -831,9 +831,7 @@ function stockTransferProblem(
   };
   if (slot.filter((o) => bookingOf(o)!.operation === 'swap').length > 1)
     return 'A role whose unit is stock has one Exchange.';
-  if (
-    slot.filter(correctsUse).length > 1
-  )
+  if (slot.filter(correctsUse).length > 1)
     return 'A role whose unit is stock has one correction.';
   if (
     slot.some(

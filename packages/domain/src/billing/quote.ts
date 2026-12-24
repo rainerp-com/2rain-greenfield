@@ -311,10 +311,17 @@ function withinValidity(
   );
 }
 
+type Calculated = ReturnType<typeof calculate>;
+/** BATCH-268: one name for a quote, so the build can write the type of whatever
+ * returns one in another package. */
+export interface BillingQuote extends Calculated {
+  readonly lines: Calculated['lines'];
+}
+
 export function quoteBillingService(
   planInput: unknown,
   evidenceInput: unknown,
-) {
+): BillingQuote {
   return calculate(
     planInput,
     evidenceInput,
@@ -329,7 +336,7 @@ export function quoteBillingCycle(
   through: string,
   /** False for amounts alone: the searches behind `timeWindows` are skipped. */
   explained = true,
-) {
+): BillingQuote {
   return calculate(
     plan,
     { ...otherQuantities(evidence), coverageThrough: through },
