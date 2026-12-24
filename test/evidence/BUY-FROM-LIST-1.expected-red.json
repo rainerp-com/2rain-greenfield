@@ -122,7 +122,7 @@
         {
           "file": "test/postgres/buying-orders-safety.test.ts",
           "name": "with every right again the same form goes through",
-          "expected": "Drafts made"
+          "expected": "OPERATION_INPUT_INVALID"
         }
       ]
     },
@@ -157,6 +157,40 @@
           "file": "test/postgres/buying-orders-safety.test.ts",
           "name": "a price in another currency is never taken over",
           "expected": "nine US dollars became nine Canadian ones"
+        }
+      ]
+    },
+    {
+      "name": "bfl-other-company",
+      "claim": "Another company’s drafts neither cover a need here nor show (silent harm: nothing ordered; a crossed company boundary).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "        AND l.${storage.company(line)} = $1::uuid\n",
+      "replacement": "        AND $1::uuid IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/buying-orders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders.test.ts",
+          "name": "what another company drafts or pays is not counted or shown",
+          "expected": "another company’s draft covers this one’s need"
+        }
+      ]
+    },
+    {
+      "name": "bfl-old-quantity-kept",
+      "claim": "After “something changed” the boxes hold what is still missing (harm: a second Confirm orders the old need again).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "                quantity: stale.includes(l) ? row.proposed : l.quantity,\n",
+      "replacement": "                quantity: l.quantity,\n",
+      "test": {
+        "files": ["test/postgres/buying-orders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders.test.ts",
+          "name": "a page read before somebody else ordered makes nothing",
+          "expected": "strictly equal"
         }
       ]
     }

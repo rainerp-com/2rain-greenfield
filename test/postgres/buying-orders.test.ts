@@ -6,13 +6,18 @@
  * to order = minimum (or level) - (usable + on order - promised) - on drafts.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { BUYING, EXPECTED, EXPECTED_FIELD } from '../helpers/buying-orders.js';
-import { buyingPages } from '../helpers/buying-orders-pages.js';
+import { buyingPages, stageColumn } from '../helpers/buying-orders-pages.js';
 import {
   changed,
   companyDay,
+  entity,
+  field,
+  ns,
   ORDER,
+  relation,
   withoutOrderingFor,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
@@ -202,7 +207,10 @@ test(
             async () => {
               const same = await p.confirm(review, typed);
               assert.equal(same.status, 200, same.text.slice(-800));
-              assert.match(same.text, /Drafts made/u);
+              assert.match(
+                same.text,
+                /Made before.*Nothing new was made now.*Supplier A \d{4}-\d\d-\d\d.*Supplier B/u,
+              );
               assert.equal(
                 await p.count(),
                 after,
@@ -241,13 +249,24 @@ test(
               );
               assert.match(
                 late.text,
-                /Sample FILTER: 7 will be there now, and 3 stands on Supplier A \d{4}-\d\d-\d\d\. Nothing more has to be ordered\./u,
+                /Sample FILTER: 7 will be there now, and 3 stands on Supplier A \d{4}-\d\d-\d\d\. Nothing more has to be ordered, so its quantity is 0 now\./u,
               );
               assert.equal(
                 await p.count(),
                 after,
                 'the same need was ordered twice',
               );
+              // A hasty second Confirm finds the new figures in the boxes.
+              assert.equal(late.fields[`line_${filter}_quantity`], '0');
+              assert.equal(late.fields[`line_${seal}_quantity`], '8');
+              // Nor does working the amounts out hide that something changed.
+              const looked = await p.confirm(
+                { ...review, fields: old },
+                typed,
+                undefined,
+                'again',
+              );
+              assert.match(looked.text, /Something changed while you read/u);
             },
           );
 
@@ -268,9 +287,90 @@ test(
               assert.equal(p.row(now, 'FILTER')['To order'], undefined);
               // Twelve of twenty are coming: above its minimum of four, so the
               // tick of a page read before is not taken over.
-              const gone = await p.review(now, { [seal]: w.supplier });
+              const gone = await p.review(page, { [seal]: w.supplier });
               assert.equal(gone.status, 422);
               assert.match(gone.text, /need not be ordered any more/u);
+            },
+          );
+
+          await t.test(
+            'what another company drafts or pays is not counted or shown',
+            async () => {
+              const belt = await w.item('BELT', { reorder_point: '2' });
+              const elsewhere = randomUUID();
+              w.succeeded(
+                await w.world.invoke('legal_entity_create', {
+                  recordId: elsewhere,
+                  relations: {},
+                  values: {
+                    [`${ns}field.legal_entity_name`]: 'Second company',
+                    [`${ns}field.legal_entity_code`]: 'SECOND',
+                    [`${ns}field.legal_entity_is_default`]: false,
+                    [`${ns}field.legal_entity_status`]: `${ns}option.legal_entity_status_active`,
+                  },
+                }),
+              );
+              const there = async (name: string) => {
+                const recordId = randomUUID();
+                for (const [local, id, values, relations] of [
+                  [
+                    ORDER,
+                    recordId,
+                    { name, currency: 'CAD' },
+                    { supplier: w.supplier, location: w.main },
+                  ],
+                  [
+                    `${ORDER}_lines`,
+                    randomUUID(),
+                    {
+                      line_number: '1',
+                      description: 'Entry',
+                      requested: '2',
+                      unit: 'EA',
+                      unit_rate: '99',
+                      amount: '198',
+                    },
+                    { parent: recordId, product: belt },
+                  ],
+                ] as const)
+                  w.succeeded(
+                    await w.world.invoke(`${local}_create`, {
+                      recordId: id,
+                      legalEntityId: elsewhere,
+                      values: Object.fromEntries(
+                        Object.entries(values).map(([k, v]) => [
+                          field(`${local}_${k}`),
+                          v,
+                        ]),
+                      ),
+                      relations: Object.fromEntries(
+                        Object.entries(relations).map(([k, v]) => [
+                          relation(`${local}_${k}`),
+                          v,
+                        ]),
+                      ),
+                    }),
+                  );
+                return recordId;
+              };
+              await there('Draft elsewhere');
+              const placed = w.table(entity(ORDER));
+              const paid = await there('Order elsewhere');
+              // Its stage only: this world presses moves in one company.
+              await pool.query(
+                `UPDATE ${placed.name} SET ${stageColumn(w)} = $2 WHERE record_id = $1`,
+                [paid, `${ns}state.${ORDER}_open`],
+              );
+              const here = await p.open();
+              const row = p.row(here, 'BELT');
+              assert.equal(
+                `${row['On drafts already']}, ${row['To order']}`,
+                'None, 2 EA',
+                'another company’s draft covers this one’s need',
+              );
+              const asked = await p.review(here, { [belt]: w.supplier });
+              assert.equal(asked.fields[`line_${belt}_price`], '');
+              assert.doesNotMatch(asked.text, /99|elsewhere/u);
             },
           );
         } finally {

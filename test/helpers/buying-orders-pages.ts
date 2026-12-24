@@ -49,6 +49,14 @@ function fieldsOf(main: string): Record<string, string> {
   return found;
 }
 
+/** The stage is a column of its own, or one the platform derives. */
+export function stageColumn(w: Pick<World, 'storage'>): string {
+  const stage = `${ns}derived_state_field.machine.${ORDER}`;
+  const stored = w.storage.entities.find((e) => e.entityId === entity(ORDER))!;
+  return (stored.columns.find((c) => c.canonicalFieldId === stage) ??
+    stored.derivedStateFields.find((d) => d.fieldId === stage))!.physicalName;
+}
+
 export function buyingPages(w: World, pool: Pool) {
   const url = new URL('/', w.origin);
   url.searchParams.set('surface', `${ns}surface.item_buying_list`);
@@ -144,7 +152,7 @@ export function buyingPages(w: World, pool: Pool) {
                 o.${orders.link(relation(`${ORDER}_supplier`))}::text AS supplier,
                 o.${orders.link(relation(`${ORDER}_location`))}::text AS place,
                 ${expectedColumn()} AS expected,
-                split_part(o.${stateColumn()}, '_orders_', 2) AS state
+                split_part(o.${stageColumn(w)}, '_orders_', 2) AS state
            FROM ${lines.name} l JOIN ${orders.name} o
              ON o.record_id = l.${lines.link(relation(`${ORDER}_lines_parent`))}
           WHERE l.${lines.link(relation(`${ORDER}_lines_product`))} = $1
@@ -161,15 +169,6 @@ export function buyingPages(w: World, pool: Pool) {
       return rows[0]!.n;
     },
   };
-  /** The stage is a column of its own, or one the platform derives. */
-  function stateColumn() {
-    const stage = `${ns}derived_state_field.machine.${ORDER}`;
-    const stored = w.storage.entities.find(
-      (e) => e.entityId === entity(ORDER),
-    )!;
-    return (stored.columns.find((c) => c.canonicalFieldId === stage) ??
-      stored.derivedStateFields.find((d) => d.fieldId === stage))!.physicalName;
-  }
   function expectedColumn() {
     const day = w.storage.entities
       .find((e) => e.entityId === entity(ORDER))!

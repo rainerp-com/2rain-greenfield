@@ -334,6 +334,7 @@ import {
   ordersToMake,
   pickedItems,
   renderMade,
+  renderMadeBefore,
   renderPicks,
   renderReview,
   typedOrders,
@@ -6862,6 +6863,10 @@ async function orderFromList(
     return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
   for (const { supplierId } of typed.orders) await nameSupplier(supplierId);
   const gone = typed.lines.filter((l) => !rows.has(l.itemId));
+  const stale = typed.lines.filter((l) => {
+    const row = rows.get(l.itemId);
+    return row && basisOf(row) !== l.basis;
+  });
   const review = (): ReviewedOrder[] =>
     typed.orders.flatMap((head) => {
       const lines = typed.lines.flatMap((l) => {
@@ -6870,7 +6875,9 @@ async function orderFromList(
           ? [
               {
                 row,
-                quantity: l.quantity,
+                // Read before something changed: what is still missing now,
+                // so that a second Confirm never orders the old need.
+                quantity: stale.includes(l) ? row.proposed : l.quantity,
                 price: l.price,
                 priceNote: priced(row, head.supplierId, head.currency).note,
               },
@@ -6910,33 +6917,27 @@ async function orderFromList(
   /** What changed since the person read it: the new figures, in words. */
   const changedWords = (row: BuyingRow | undefined) =>
     row
-      ? `${row.name}: ${row.projected} will be there now${row.facts.drafts.length ? `, and ${row.facts.drafted} stands on ${row.facts.drafts.map((d) => d.order).join(', ')}` : ''}. ${row.proposed === '0' ? 'Nothing more has to be ordered.' : `${row.proposed} still has to be ordered.`}`
+      ? `${row.name}: ${row.projected} will be there now${row.facts.drafts.length ? `, and ${row.facts.drafted} stands on ${row.facts.drafts.map((d) => d.order).join(', ')}` : ''}. ${row.proposed === '0' ? 'Nothing more has to be ordered, so its quantity is 0 now.' : `${row.proposed} still has to be ordered, and that is its quantity now.`}`
       : 'An item is not short any more and was taken off.';
   const CHANGED = 'Something changed while you read. Nothing was made';
-  if (step === 'again') return reviewed(orderProblems(orders, into));
-  const stale = typed.lines.filter((l) => {
-    const row = rows.get(l.itemId);
-    return row && basisOf(row) !== l.basis;
-  });
-  // The same form sent again names the drafts it made, whatever stands now.
+  // The same form sent again names the drafts it made, as they are called now:
+  // what was typed since is not taken over, and the page says so.
   const madeIds = await gateway.made(view, key, typed.orders.length);
-  if (madeIds)
-    return shell(
-      renderMade(
-        typed.orders.map((order, index) => ({
-          orderId: madeIds[index]!,
-          supplierId: order.supplierId,
-          name: order.name,
-          lines: typed.lines.filter(
-            (l) =>
-              l.supplierId === order.supplierId &&
-              !/^0+(?:\.0+)?$/u.test(l.quantity),
-          ).length,
-        })),
-        names,
-        links,
-      ),
-    );
+  if (madeIds) {
+    const made: Named[] = [];
+    for (const recordId of madeIds) {
+      const name = await recordDisplayName(
+        view,
+        surfaces,
+        gateways,
+        into.entityId,
+        recordId,
+        company,
+      );
+      if (name) made.push({ recordId, name });
+    }
+    return shell(renderMadeBefore(made, links));
+  }
   if (gone.length || stale.length)
     return reviewed(
       [
@@ -6947,7 +6948,7 @@ async function orderFromList(
       CHANGED,
     );
   const problems = orderProblems(orders, into);
-  if (problems.length) return reviewed(problems);
+  if (problems.length || step === 'again') return reviewed(problems);
   try {
     const pressed = await gateway.make(
       view,

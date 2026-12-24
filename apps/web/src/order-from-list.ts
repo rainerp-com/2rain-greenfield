@@ -543,3 +543,15 @@ export function renderMade(
       '',
     )}</ul><p>They are drafts. Nothing was sent. Open one to check it and move it on.</p></section><p><a href="${escapeHtml(links.again)}">Order more from this list</a></p>`;
 }
+
+/** The same form sent once more: nothing new was made of it. */
+export function renderMadeBefore(
+  orders: readonly Named[],
+  links: BuyingLinks & { readonly again: string },
+): string {
+  return `${heading('Made before')}<section class="panel" role="status" aria-label="Made before"><p>This form was sent before and made these drafts then. Nothing new was made now; what you changed since is not taken over. Change it on the draft itself.</p><ul>${orders
+    .map((o) => `<li>${orderLink(links, o.recordId, o.name)}</li>`)
+    .join(
+      '',
+    )}</ul></section><p><a href="${escapeHtml(links.again)}">Order more from this list</a></p>`;
+}
