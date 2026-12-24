@@ -1,26 +1,59 @@
 # PAIRS-FIX-1 — Two parts go together whichever an owner adds first; where they cannot, the sentence says which two and what to do
 
-Status: DESIGN (building)
-Branch `packet/PAIRS-FIX-1` from `packet/BATCH-263` fe176fb12, with `packet/PAIRS-1` 0a8c70cf6 merged: its list is the red. Important; Critical where a step moves money or stock.
+Status: BUILDING (gates running)
+CI tier: pending full
+Branch `packet/PAIRS-FIX-1` from `packet/BATCH-263` fe176fb12, with `packet/PAIRS-1` 0a8c70cf6 merged: its list was the red. Critical by path: migration 0283. No permission, grant, account, change kind or reader rung.
 
 ## Start
-- **Exists:** `redeclareLineStock` derives the stock setting again when stages are ADDED; `raises` in `progress.ts` lets a button that makes another record through; the approval form has the words for stock (`lineStockApprovalProblem`); clocked time and prices ask which account a bill line takes. No unmerged branch connects any of the pairs below (searched: `reopenMoves`, `posting seat`, `lineRoleFieldId`).
+- **Exists:** the stock setting derived again when stages are ADDED; `raises` in `progress.ts`; clocked time and prices that ask for an account; the words of `lineStockApprovalProblem`.
 - **Missing:** the same connections in the other order or on the neighbouring form.
-- **Slice:** 1, 4, 5, 6, 3 of PAIRS-1-list.md, then 9 to 12 where small, then the sentences. Not 2 and 7: only the sentence.
+- **Slice:** 1, 4, 5, 6 and 3 of [the list](PAIRS-1-list.md), then the sentences.
 
-## Design
-1. **Stock, then stages** (florist, machine shop). `declareLifecycle` ends as `extendLifecycle` does: every stock setting of the record is derived again from the new stages. Take works in every stage, as it does when the stages came first. No hold is invented. Expected: the two orders give the same application.
-4. **Approval of edits, then a button or price** (builder, studio). The new action is copied from Edit; the approval is taken off the copy, as the condition of a button already is. Edit keeps its approval. The result is byte for byte what the other order gives today, so nothing is allowed that is not allowed now.
-5. **Approval on an order that takes stock** (workshop, clinic). The form asks the one missing question on the spot: in which stages does Take work, and which of them may take before the approval. Answered, it writes ONE change set of two existing members: the approval, then `extendLifecycle.stock`. Unanswered, it is refused with that question; a typed change and the assistant get the same words, not `lineStock.approval`. Nothing is ticked beforehand. The gate itself stays as strict.
-6. **Bill lines that choose their account** (garage, print shop). "Bill lines" and "Bill what was taken" offer such bills and ask for the account among those the bill allows; no account is chosen silently. The button's member already carries `role`; nothing new is stored, no account is added.
-3. **Deliveries counted per line** (tent hirer, wholesaler). `bindProgress` refuses every capability writer on a counted type. What it protects: the ordered quantity and unit, the line's parent, and the counted state of the delivery. Allowed by name, and only on the ORDER side: bookings, price publishing, charge generation, billing buttons, clock, work log. Each writes its own tables, or fields of the order that are none of the four. On the DELIVERY side everything stays refused as today. A capability nobody named stays refused.
-   Proof wanted: count, book, price, bill, clock and log on one order on PostgreSQL; the ordered quantity can still not go below what was delivered; two deliveries at once never exceed it.
-9 to 12. One button for each kind, credit notes, steps of steps: the sentence, unless the connection is a few lines.
+## The two figures
+| Of 9,591 pairs in both orders | Before | After |
+|---|---|---|
+| Refused without a clear sentence | 290 | **0** |
+| Refused although the other way round works | 101 | **7**, each for a named reason |
 
-**Sentences.** Each names both parts by their labels, says why in one clause and what to do. A compiler refusal reaches the person as its sentence, not as "the compiler refused" with JSON. A test refuses engine words, bare codes and IDs in every sentence of the list, so the figure stays at 0.
+560 refused orders are 347: 216 opened, and 3 that PAIRS-1 took for working were found refused. The seven stand in the list and in `part-pairs.test.ts`.
 
-## What does not change
-No migration, no reader rung, no permission, grant, account or change kind. A runtime from before this packet refuses to load a design with counting and bookings together (`PROGRESS_PROJECTION_CONTRACT_MISMATCH`): it fails closed and says so, as with SUPPLIER-CREDIT-1. An app without the parts compiles to the same bytes: release digests before and after.
+## What changed
+1. **Stock, then stages** (florist, machine shop). `declareLifecycle` derives the stock setting again. Both orders give the same design, compared whole.
+2. **Approval of edits, then a button or price** (builder, studio). The new action is a copy of Edit without its approval. Edit keeps it.
+3. **Approval on an order that takes stock** (workshop, clinic). The form asks in which stages Take works, with nothing chosen. Approval and answer are one change set; the approver reads both; both go live or neither.
+4. **Bill lines that choose their account** (garage, print shop). "Bill lines" and "Bill what was taken" ask for one of the accounts the bill allows. Form, assistant and approver's text say it.
+5. **Deliveries counted per line** (tent hirer, wholesaler). Bookings, price publishing, charges, billing buttons, clock and log stand beside counting, by name, on the order side only.
+6. **Sentences.** `refused-words.ts` says the engines' rules in words, with the names; the rules themselves stay for tests and logs. A compiler refusal is shown as its sentence, its record under "Technical details". The step form says what is not in its list and why.
 
-## Asked of the reader
-1. Is the named list in 3, order side only, the right line? 2. Is failing closed enough for an older runtime, or is a rung wanted?
+**Why there is a migration, though the design said none:** staff review shows a change without storage only when 0235 lists its exact shape, so the pair of (3) could be saved but not sent. 0283 adds that one shape: an approval put on, without a named approver, and the stages of the same record. It grants nothing. Naming the approver is a second change; the form says so.
+
+## Claims
+1. The ordered quantity never goes below what was delivered, whatever stands beside the count; two deliveries at once never exceed it.
+2. Each part does to books, stock and bookings what it does alone, to the cent and the piece, and all of it is taken back. The bill is on the account that was chosen.
+3. The same bill pressed by two at once is one bill; the same log press twice is one entry. A delivery of another company cannot name the order.
+4. Stock does not leave before the approval unless a person said so and the approver read it.
+5. A reviewer is shown only the exact pair; seven altered ones are not shown.
+6. A slip prepared before the stages existed is neither lost nor taken twice, through a rollback and the same change again.
+7. An app without these parts keeps its bytes.
+
+## Controls (`test/evidence/PAIRS-FIX-1.expected-red.json`)
+@@CONTROLS@@
+
+## Gates (Node 22.22.2, PostgreSQL 16)
+@@GATES@@
+
+## Open points
+- **Take in an end stage.** An order that takes stock in every stage does so when Done or Cancelled too, as it always did when the stages came first. Not changed here.
+- **An older runtime** refuses to load a design with counting and one of the named writers together (`PROGRESS_PROJECTION_CONTRACT_MISMATCH`). Tried with the code of PAIRS-1 on such a design: refused. It fails closed, with no rung.
+- Prices can be published on an agreed order whose edits need an approval, when the price came before the stages. That was so before.
+- Tax and customer links stay the owner's (list 1.2, 1.7), and so does the silent posting gap (list 3.1).
+
+## Decisions
+- The pair parts answer a question the form asks (the account, always the one that is not the default). They do not answer the one about Take: 71 such orders count as refused with a clear sentence.
+- A control of PAIRS-1 and four older ones follow their lines. Tests of LINE-HOST-1 and the block matrix now say that a counted order takes a clock and a log.
+- `part-pairs-world.ts` dated bills by the UTC day: red every evening in Edmonton. It uses the company's day now.
+
+## Test it yourself
+1. In a test company make Orders with lines and a stock item; let the lines take stock; then add stages. It works now.
+2. Customize, "Approval of a move", Orders: Agree. The form asks where Take works. Answer, save, send, and read both sentences on Decisions.
+3. `node --import tsx --test test/unit/pairs-fix.test.ts`: 13 pass in under a minute.
