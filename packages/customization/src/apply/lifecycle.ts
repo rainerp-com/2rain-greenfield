@@ -310,7 +310,7 @@ function extendLifecycleShape(
       right !== undefined &&
       (!shared ||
         shared.lifecycle === 'retired' ||
-        shared.action !== 'transition' ||
+        !['transition', 'update'].includes(String(shared.action)) ||
         (shared.resource as Json).targetId !== patch.entity ||
         list(authored, 'operations').some(
           (operation) =>
@@ -329,7 +329,7 @@ function extendLifecycleShape(
     )
       return refusal(
         'CUSTOMIZE_TARGET_NOT_FOUND',
-        `“${name}” can share only the right of another action or of a Return of the same record type.`,
+        `“${name}” can share only the right to edit this record type, or of another of its actions.`,
       );
   }
   const lineHeader = lineTableHeader(authored, patch.entity);

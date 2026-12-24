@@ -1,0 +1,260 @@
+/**
+ * LOST-UNIT-1B: the three-in-one company whose rental orders can report the
+ * fleet unit lost, and take that back. Every change is one the Customize form
+ * drafts; no code knows these words. The unit gets a replacement price and a
+ * stage Lost; the order gets the day, a table of what was lost that takes stock
+ * at cost and is billed, and two actions with their steps.
+ */
+import assert from 'node:assert/strict';
+
+import {
+  draftLineBilling,
+  draftSlotLosses,
+  lineBillingKey,
+  lineBillingTargets,
+  slotLossesTargets,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import {
+  draftLinkedStep,
+  draftIssueDate,
+  linkedStepTargets,
+  listedSteps,
+} from '../../packages/customization/src/linked-step.js';
+import {
+  bookingRuleTargets,
+  draftResourceStatusChange,
+} from '../../packages/customization/src/booking-rules.js';
+import {
+  composeSteps,
+  entity,
+  field,
+  link,
+  relation,
+  set,
+  STEPS,
+  TYPES,
+  type Step,
+} from './three-in-one-setup.js';
+
+type Row = Record<string, unknown>;
+const NS = 'northstar.app';
+export const LOSSES = `${TYPES.rental}_lines`;
+export const LOST_SLOT = `${NS}:slot.${TYPES.rental}_unit`;
+const order = entity(TYPES.rental);
+const unit = entity(TYPES.unit);
+
+/** One step of an action, chosen from the form's own list by its words. */
+export const does = (
+  action: string,
+  what: string,
+  more: Row = {},
+  /** The step whose record it posts, where several make one. */
+  of?: string,
+): Step => ({
+  name: `${action}: ${what}`,
+  draft: (authored) => {
+    const targets = linkedStepTargets(authored);
+    const target = targets.find((one) => one.entityId === order);
+    assert.ok(target, 'the order takes steps');
+    const found = listedSteps(target).filter(
+      (one) =>
+        (one.operationLabel === what || one.words === what) &&
+        (!of || one.makerLabel === of),
+    );
+    assert.equal(
+      found.length,
+      1,
+      `${what}; offered: ${listedSteps(target)
+        .map((one) => one.words ?? one.operationLabel)
+        .join(' | ')}`,
+    );
+    const step = found[0]!;
+    const drafted = draftLinkedStep(targets, {
+      kind: 'addLinkedStep',
+      entity: order,
+      action,
+      ...(step.link ? { link: step.link } : {}),
+      operation: step.operation,
+      ...(step.madeBy ? { madeBy: step.madeBy } : {}),
+      ...(step.press ? { press: step.press } : {}),
+      ...more,
+    });
+    const dated = draftIssueDate(targets, drafted);
+    return dated ? set([dated, drafted]) : drafted;
+  },
+});
+
+export const lossSetup: readonly Step[] = [
+  {
+    name: 'A unit has a replacement price and can be lost',
+    draft: () =>
+      set([
+        {
+          kind: 'addField',
+          entity: unit,
+          field: {
+            label: 'Replacement price',
+            type: 'money',
+            currency: { kind: 'fixed', code: 'CAD' },
+          },
+        },
+        {
+          kind: 'extendLifecycle',
+          entity: unit,
+          states: [{ label: 'Lost', role: 'blocked' }],
+          transitions: [
+            { label: 'Write off', from: 'Available', to: 'Lost' },
+            { label: 'Found', from: 'Lost', to: 'Available' },
+          ],
+        },
+      ]),
+  },
+  {
+    name: 'A lost unit cannot be booked',
+    draft: (authored) => {
+      const offers = bookingRuleTargets(authored as never);
+      const block = offers.blocks.find((one) => one.resourceEntity === unit)!;
+      return set(
+        draftResourceStatusChange(
+          offers,
+          unit,
+          {
+            fieldId: block.current!.predicate!.fieldId,
+            values: [
+              `${NS}:state.${TYPES.unit}_in_repair`,
+              `${NS}:state.${TYPES.unit}_lost`,
+            ],
+          },
+          [],
+        ) as unknown as readonly unknown[],
+      );
+    },
+  },
+  {
+    name: 'The order says when it was lost and what',
+    draft: () =>
+      set([
+        {
+          kind: 'addField',
+          entity: order,
+          field: { label: 'Lost on', type: 'date' },
+        },
+        {
+          kind: 'addLineTable',
+          entity: order,
+          label: 'Losses',
+          fields: [
+            {
+              label: 'Quantity',
+              type: 'exactDecimal',
+              precision: 20,
+              scale: 2,
+              required: true,
+            },
+            { label: 'Unit', type: 'text', required: true },
+            {
+              label: 'Charge',
+              type: 'money',
+              currency: { kind: 'stored', fieldLabel: 'Currency' },
+              required: true,
+            },
+          ],
+        },
+        link(entity(LOSSES), 'Product', entity('item'), false),
+        link(entity(LOSSES), 'Location', entity('location'), false),
+      ]),
+  },
+  {
+    name: 'What a role books can be reported lost',
+    draft: (authored) =>
+      draftSlotLosses(slotLossesTargets(authored), {
+        action: 'allowLosses',
+        slotId: LOST_SLOT,
+      }),
+  },
+  {
+    name: 'Report lost, and back',
+    draft: (authored) => {
+      const back = (authored.operations as Row[]).find(
+        (op) =>
+          op.operationId === `${NS}:operation.${TYPES.rental}_unit_return`,
+      )!;
+      const right = (back.permission as Row).targetId;
+      return {
+        kind: 'extendLifecycle',
+        entity: order,
+        states: [{ label: 'Lost', role: 'attention' }],
+        transitions: [
+          {
+            label: 'Report lost',
+            from: 'Agreed',
+            to: 'Lost',
+            asks: [field(`${TYPES.rental}_lost_on`)],
+            right,
+          },
+          { label: 'Undo report lost', from: 'Lost', to: 'Agreed', right },
+        ],
+      };
+    },
+  },
+  {
+    name: 'Losses leave stock at cost',
+    draft: () => ({
+      kind: 'declareLineStock',
+      schemaVersion: 'v6',
+      recordType: order,
+      lines: relation(`${LOSSES}_parent`),
+      item: relation(`${LOSSES}_product`),
+      quantity: field(`${LOSSES}_quantity`),
+      unit: field(`${LOSSES}_unit`),
+      location: { on: 'line', link: relation(`${LOSSES}_location`) },
+      take: {
+        when: 'button',
+        inStates: [
+          `${NS}:state.${TYPES.rental}_lost`,
+          `${NS}:state.${TYPES.rental}_agreed`,
+        ],
+      },
+      costing: 'withCost',
+    }),
+  },
+  {
+    name: 'Losses are billed onto the customer invoice',
+    draft: (authored) => {
+      const offers = lineBillingTargets(authored).filter(
+        (t) => t.source === order && t.document === entity(TYPES.invoice),
+      );
+      assert.equal(offers.length, 1, 'one way to bill a loss');
+      return draftLineBilling(offers, lineBillingKey(offers[0]!), 'Bill losses')
+        .member;
+    },
+  },
+];
+export const reportLost: readonly Step[] = [
+  does('Report lost', 'End the booking: the Fleet units is lost, on Lost on'),
+  does('Report lost', 'Write off on the booked Fleet units'),
+  does('Report lost', 'Add a line to Losses, charged at Replacement price'),
+  does('Report lost', 'Take losses from stock', { whenNothing: 'goOn' }),
+  does('Report lost', 'Take from stock'),
+  does('Report lost', 'Generate charges', { whenNothing: 'goOn' }),
+  does('Report lost', 'Bill losses'),
+  does('Report lost', 'Issue', {}, 'Bill losses'),
+  does('Undo report lost', 'Take back Report lost'),
+];
+/** The approver roles and the roles of other trades are not what this is about. */
+export const LOST_BASE: readonly Step[] = STEPS.filter(
+  ({ name }) =>
+    !name.startsWith('Staff role') &&
+    !name.startsWith('The named role') &&
+    !['Billing rates per person', 'Jobs bill their clocked time'].includes(
+      name,
+    ),
+);
+export const LOST_STEPS: readonly Step[] = [
+  ...LOST_BASE,
+  ...lossSetup,
+  ...reportLost,
+];
+export const composeLost = () => composeSteps(LOST_STEPS);
+export type { CustomizationPatch };

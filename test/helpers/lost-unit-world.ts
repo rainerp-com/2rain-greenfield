@@ -1,0 +1,480 @@
+/**
+ * LOST-UNIT-1B: the company of `lost-unit-design.ts` opened on PostgreSQL: with
+ * its books, one unit at 9,400.00 in stock, and prices of 25.00 an hour, 100.00
+ * a day, 400.00 a week, 1,000.00 a month and 25.00 for a delivery.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+import pg from 'pg';
+
+import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
+import {
+  edgesOver,
+  edgesRelease,
+  edgesWorld,
+  op,
+} from './booking-edges-world.js';
+import { enrolBuilderBooks, withReceiptBooks } from './builder-stock-books.js';
+import { at } from './hire-correct-world.js';
+import { seedInventoryValuation } from './inventory-valuation-fixture.js';
+import { composeLost } from './lost-unit-design.js';
+import { composeSteps, TYPES, type Step } from './three-in-one-setup.js';
+import { LOST_STEPS } from './lost-unit-design.js';
+
+const RENTAL = TYPES.rental;
+const as = (actor: string) => ({
+  headers: { cookie: `northstar-demo-actor=${actor}` },
+});
+export const REPORT = op(`${RENTAL}_action_report_lost`);
+export const UNDO = op(`${RENTAL}_action_undo_report_lost`);
+export { at };
+
+export interface LostOptions {
+  /** The company keeps its stock in the books; so unless said. */
+  readonly books?: false;
+  readonly more?: readonly Step[];
+}
+export function lostRelease(options: LostOptions = {}) {
+  const company = options.more
+    ? composeSteps([...LOST_STEPS, ...options.more])
+    : composeLost();
+  return {
+    company,
+    release: edgesRelease(
+      [],
+      undefined,
+      (authored) => Object.assign(authored, withReceiptBooks(authored)),
+      company,
+    ),
+  };
+}
+
+export async function lostWorld(name: string, options: LostOptions = {}) {
+  const { company, release } = lostRelease(options);
+  const { world } = await edgesWorld(name, release);
+  return lostOver(world, { company, options });
+}
+
+/** The same over a world that stands; `made`: what it was set up with. */
+export async function lostOver(
+  world: Awaited<ReturnType<typeof edgesWorld>>['world'],
+  {
+    company,
+    options = {},
+    made,
+  }: {
+    readonly company: Pick<ReturnType<typeof composeLost>, 'authored'>;
+    readonly options?: LostOptions;
+    readonly made?: {
+      readonly item: string;
+      readonly kept: string;
+      readonly out: string;
+      readonly customer: string;
+    };
+  },
+) {
+  const w = { world, ...edgesOver(world) };
+  const admin = new pg.Pool({ connectionString: world.databaseUrl });
+  admin.on('error', () => undefined);
+  const scope = (
+    await admin.query<{ t: string; e: string }>(
+      'SELECT tenant_id::text AS t,environment_id::text AS e FROM platform.active_release_pointers LIMIT 1',
+    )
+  ).rows[0]!;
+  const scoped = async (sql: string, args: readonly unknown[]) => {
+    const client = await admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+        [scope.t, scope.e],
+      );
+      const result = await client.query(sql, [...args]);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
+  const account = async (code: string) =>
+    (
+      await admin.query<{ id: string }>(
+        'SELECT account_id::text AS id FROM platform.ledger_accounts WHERE company_id=$1 AND account_code=$2',
+        [COMPANY, code],
+      )
+    ).rows[0]!.id;
+  // A hire of weeks is told in one test: stock may be written down so late.
+  const wide = await admin.connect();
+  await wide.query('SET session_replication_role=replica');
+  await wide.query(
+    'UPDATE platform.inventory_posting_configurations SET maximum_backdate_days=90',
+  );
+  await wide.query('RESET session_replication_role');
+  wide.release();
+  if (!made) {
+    await scoped('SELECT north_star_internal.ledger_provision_company($1)', [
+      COMPANY,
+    ]);
+    await scoped(
+      "SELECT north_star_internal.ledger_set_books_start($1,'2020-01-01')",
+      [COMPANY],
+    );
+    for (const [code, role] of [
+      ['1050', 'undeposited_funds'],
+      ['1100', 'receivable'],
+      ['1200', 'inventory_asset'],
+      ['2150', 'accrued_liability'],
+      ['4000', 'revenue'],
+      ['5000', 'cost_of_sales'],
+    ])
+      await scoped(
+        'SELECT north_star_internal.ledger_put_account($1,gen_random_uuid(),$2,$3,$2,true)',
+        [COMPANY, code, `northstar.ledger:role.${role}`],
+      );
+    const slipOps = (company.authored.operations as Record<string, unknown>[])
+      .map((one) => one.lineStock as Record<string, never> | undefined)
+      .find(
+        (one) =>
+          (one as unknown as { host: { entity: string } } | undefined)?.host
+            .entity === `${NS}:entity.${RENTAL}`,
+      ) as unknown as {
+      slip: { issueOperation: string };
+      return: { returnOperation: string };
+    };
+    if (options.books !== false) {
+      const enrolled = await enrolBuilderBooks(
+        admin,
+        [scope.t, scope.e, COMPANY],
+        false,
+        'receipt',
+        {
+          asset: await account('1200'),
+          clearing: await account('2150'),
+          expense: await account('5000'),
+        },
+      );
+      await enrolled.enable(slipOps.slip.issueOperation);
+      await enrolled.enable(slipOps.return.returnOperation);
+    }
+  }
+  const set = await w.setting(made ? `S${randomUUID().slice(0, 6)}` : 'LOST');
+  const make = { ...set, ...(made as Partial<typeof set>) };
+  const revision = async (type: string, recordId: string) =>
+    (await world.read(type, recordId)).revision;
+  const receive = (costs: readonly string[], item = make.item) =>
+    seedInventoryValuation(
+      {
+        item,
+        location: make.kept,
+        customer: make.customer,
+        scope: COMPANY,
+        invoke: world.invoke,
+        create: (local, values, relations) =>
+          world.create(local, values, relations),
+      },
+      {
+        costs,
+        effectiveAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
+      },
+    );
+  if (!made) {
+    // Prices, published once from an order made for it.
+    const { recordId: priced } = await make.rental('Prices', at(1), at(2));
+    for (const plan of company.authored.billingPlans as unknown as {
+      readonly id: string;
+      readonly bindings: {
+        readonly termsFieldId: string;
+        readonly publishOperationId: string;
+      };
+    }[]) {
+      await world.invoke(`${RENTAL}_update`, {
+        recordId: priced,
+        expectedRevision: await revision(RENTAL, priced),
+        patch: {
+          [plan.bindings.termsFieldId]: JSON.stringify({
+            schemaVersion: 'northstar.billing-rate-table/v1',
+            version: `prices ${plan.id}`,
+            currency: 'CAD',
+            selector: { kind: 'base' },
+            planDigest: compileRatePlan(plan as never).digest,
+            effectiveFrom: '2020-01-01T00:00:00.000Z',
+            values: plan.id.startsWith('Time')
+              ? {
+                  hour: '25.00',
+                  day: '100.00',
+                  week: '400.00',
+                  month: '1000.00',
+                }
+              : { price: '25.00' },
+          }),
+        },
+      });
+      await world.invoke(plan.bindings.publishOperationId.split('.').at(-1)!, {
+        recordId: priced,
+        expectedRevision: await revision(RENTAL, priced),
+      });
+    }
+    await admin.query(
+      "SET session_replication_role=replica; UPDATE platform.billing_rate_tables SET published_at='2026-01-02'; RESET session_replication_role",
+    );
+  }
+  const table = async (type: string) => {
+    const { rows } = await admin.query<{ name: string }>(
+      `SELECT ent->>'physicalTableName' AS name FROM platform.active_release_pointers p,
+          jsonb_array_elements(north_star_internal.inventory_stock_plan(p.tenant_id,p.environment_id,p.release_id)->'entities') ent
+        WHERE ent->>'entityId'=$1 LIMIT 1`,
+      [`${NS}:entity.${type}`],
+    );
+    return `north_star_module.${pg.escapeIdentifier(rows[0]!.name)}`;
+  };
+  const booking = async (rental: string) =>
+    (
+      await admin.query<{ id: string; state: string; revision: number }>(
+        `SELECT f.booking_id::text AS id,f.state,f.revision FROM platform.booking_commitments f
+           JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+          WHERE o.record_id=$1 ORDER BY f.state='cancelled',upper(f.agreed_interval) DESC LIMIT 1`,
+        [rental],
+      )
+    ).rows[0]!;
+  const press = async (
+    rental: string,
+    verb: string,
+    args: Record<string, ImmutableJsonValue>,
+  ) =>
+    world.invoke(`${RENTAL}_unit_${verb}`, {
+      recordId: rental,
+      expectedRevision: await revision(RENTAL, rental),
+      arguments: args,
+    });
+  /** Hand over or Return, reviewed first, now or at a stated moment. */
+  const moveUnit = async (
+    rental: string,
+    verb: 'start' | 'return',
+    effectiveAt?: string,
+  ) => {
+    const b = await booking(rental);
+    const reviewed = await world.runtime.entry.run(as('manager'), (view) =>
+      world.runtime.operationGateway.previewUnitStock(
+        view,
+        op(`${RENTAL}_unit_${verb}`),
+        rental,
+        b.id,
+        COMPANY,
+      ),
+    );
+    return press(rental, verb, {
+      bookingId: b.id,
+      bookingRevision: b.revision,
+      reason: effectiveAt ? 'Written down late.' : null,
+      ...(effectiveAt && { effectiveAt }),
+      ...reviewed?.arguments,
+    });
+  };
+  const unit = async (
+    label: string,
+    price: string | null = '11300',
+    more: Record<string, string> = {},
+  ) => {
+    const { recordId } = await world.create(
+      TYPES.unit,
+      { name: label, ...(price === null ? {} : { replacement_price: price }) },
+      {
+        stock_item: make.item,
+        kept_at: make.kept,
+        out_at: make.out,
+        ...more,
+      },
+    );
+    return recordId;
+  };
+  /** FIXTURE: `run` with the booking engine's clock some days back. */
+  const daysBack = async <T>(days: number, run: () => Promise<T>) => {
+    const { rows } = await admin.query<{ sql: string }>(
+      "SELECT pg_get_functiondef('north_star_internal.booking_now()'::regprocedure) AS sql",
+    );
+    await admin.query(
+      `CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT clock_timestamp()-interval '${String(days)} days' $$`,
+    );
+    try {
+      return await run();
+    } finally {
+      await admin.query(rows[0]!.sql);
+    }
+  };
+  /** A hire of `unit` that went out at a wall time some days ago. */
+  const out = async (
+    label: string,
+    unitId: string,
+    daysAgo: number,
+    until = 5,
+  ) => {
+    const [starts, ends] = [at(-daysAgo), at(until)];
+    const rental = await w.agreedRental(make, label, starts, ends);
+    await daysBack(daysAgo + 1, () => w.book(rental, unitId, starts, ends));
+    const zone = (
+      await admin.query<{ at: Date }>(
+        `SELECT ($1::timestamp AT TIME ZONE time_zone) AS at FROM platform.inventory_tenant_calendars LIMIT 1`,
+        [starts],
+      )
+    ).rows[0]!.at;
+    await moveUnit(rental, 'start', zone.toISOString());
+    return rental;
+  };
+  const day = (days: number) => at(days).slice(0, 10);
+  const review = (
+    operationId: string,
+    recordId: string,
+    given?: Record<string, ImmutableJsonValue>,
+    actor = 'manager',
+  ) =>
+    world.runtime.entry.run(as(actor), (view) =>
+      world.runtime.operationGateway.prepareMoveReview(
+        view,
+        world.runtime.operationMediation.issueInvocation(view, 'UI'),
+        operationId,
+        recordId,
+        COMPANY,
+        given,
+      ),
+    );
+  const confirm = (
+    operationId: string,
+    reviewed: Awaited<ReturnType<typeof review>>,
+    idempotencyKey: string = randomUUID(),
+    actor = 'manager',
+  ) =>
+    world.runtime.entry.run(as(actor), (view) =>
+      world.runtime.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input: reviewed.input ?? null,
+          idempotencyKey,
+          confirmationGrant: reviewed.grant ?? null,
+        },
+        world.runtime.operationMediation.issueInvocation(view, 'UI'),
+      ),
+    );
+  const lostOn = (date: string) => ({
+    [`${NS}:field.${RENTAL}_lost_on`]: date,
+  });
+  /** Every word a review says, its refusal included. */
+  const said = (reviewed: Awaited<ReturnType<typeof review>>): string => {
+    const lines = reviewed.review.actionLines ?? [];
+    return [
+      ...lines.flatMap((line) => [
+        ...(line.notes ?? []),
+        line.figures?.summary ?? '',
+        ...(line.figures?.rows.map((row) => row.join(' | ')) ?? []),
+        line.outcome === 'run'
+          ? ''
+          : `${line.outcome}: ${String((line.refusal as Error | undefined)?.message)}`,
+      ]),
+      String((reviewed.review as { stopped?: Error }).stopped?.message ?? ''),
+    ]
+      .filter(Boolean)
+      .join('\n');
+  };
+  const report = async (rental: string, date: string, key?: string) => {
+    const reviewed = await review(REPORT, rental, lostOn(date));
+    assert.ok(reviewed.grant, said(reviewed));
+    const done = await confirm(REPORT, reviewed, key);
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done).slice(0, 900));
+    return reviewed;
+  };
+  const undo = async (rental: string, key?: string) => {
+    const reviewed = await review(UNDO, rental);
+    assert.ok(reviewed.grant, said(reviewed));
+    const done = await confirm(UNDO, reviewed, key);
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done).slice(0, 900));
+    return reviewed;
+  };
+  /** Every invoice with its state, number and the amounts of its live lines. */
+  const invoices = async () => {
+    const head = await table(TYPES.invoice);
+    const lines = await table(`${TYPES.invoice}_lines`);
+    const { rows } = await admin.query<{ row: Record<string, unknown> }>(
+      `SELECT to_jsonb(h)||jsonb_build_object('lines',(SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.record_id),'[]') FROM ${lines} l
+          WHERE to_jsonb(l)::text LIKE '%'||h.record_id::text||'%' AND l.archived_at IS NULL)) AS row
+         FROM ${head} h WHERE h.archived_at IS NULL ORDER BY h.record_id`,
+    );
+    return rows.map(({ row }) => row);
+  };
+  /** Every journal entry by its number, with its lines by account. */
+  const journal = async () =>
+    (
+      await admin.query<{
+        n: number;
+        reason: string;
+        day: string;
+        lines: string[];
+      }>(
+        `SELECT x.entry_number::int AS n,x.reason_code AS reason,x.accounting_date::text AS day,
+                array_agg(a.account_code||' '||l.side||' '||l.amount ORDER BY a.account_code,l.side,l.amount) AS lines
+           FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+           JOIN platform.ledger_accounts a ON a.account_id=l.account_id
+          GROUP BY 1,2,3 ORDER BY 1`,
+      )
+    ).rows;
+  /** How many of the unit's item stock counts at home and out. */
+  const stock = async (item = make.item) =>
+    Object.fromEntries(
+      await Promise.all(
+        (
+          [
+            ['home', make.kept],
+            ['out', make.out],
+          ] as const
+        ).map(async ([place, location]) => [
+          place,
+          Number(
+            (
+              await admin.query<{ n: string }>(
+                'SELECT coalesce(sum(quantity_delta),0)::text AS n FROM platform.inventory_movement_facts WHERE item_id=$1 AND location_id=$2',
+                [item, location],
+              )
+            ).rows[0]!.n,
+          ),
+        ]),
+      ),
+    ) as { home: number; out: number };
+  return {
+    ...w,
+    admin,
+    make,
+    receive,
+    unit,
+    out,
+    day,
+    booking,
+    moveUnit,
+    press,
+    review,
+    confirm,
+    lostOn,
+    said,
+    report,
+    undo,
+    invoices,
+    journal,
+    stock,
+    table,
+    revision,
+    account,
+    scoped,
+    company: COMPANY,
+    close: async () => {
+      await admin.end();
+      await world.close();
+    },
+  };
+}
+export type LostWorld = Awaited<ReturnType<typeof lostWorld>>;

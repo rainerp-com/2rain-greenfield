@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import { billStagesOf, chosenBillStages } from './bill-stages.js';
-import { chargeStagesOf } from './charge-stages.js';
 import {
   stepsOfMove,
   type MergedDesign,
@@ -195,6 +194,17 @@ export const StepLine = z.strictObject({
   slotId: id,
   values: z.record(id, StepLineValue),
   relations: z.record(id, StepLineValue),
+  /** What its price is in: the record's own currency field, and the currency of
+   * the booked one's price, fixed or in a field there. They have to be the same. */
+  currency: z
+    .strictObject({
+      recordFieldId: id,
+      priceIn: z.union([
+        z.strictObject({ code: z.string().regex(/^[A-Z]{3}$/u) }),
+        z.strictObject({ fieldId: id }),
+      ]),
+    })
+    .optional(),
   /** The link of the line to its record, and its number. */
   parentRelationId: id,
   numberFieldId: id.optional(),
@@ -1054,7 +1064,8 @@ export function linkableAction(
       (one) => one.generateOperationId === operationId,
     );
     return plan?.billedEntityId === targetEntityId
-      ? { kind: 'billTime', problem: null, ...chargedIn(operation) }
+      ? // Generate charges asks its own stages at the press.
+        { kind: 'billTime', problem: null }
       : null;
   }
   // STEPS-2 (a): the type's own Edit, for the one field the step names.
@@ -1147,14 +1158,6 @@ export function linkableAction(
         ? { kind: 'takeStock', problem: null }
         : null;
   }
-}
-
-/** LOST-UNIT-1B: the stages Generate charges works in, from its own condition. */
-function chargedIn(operation: unknown): { readonly stateIds?: string[] } {
-  const stages = chargeStagesOf(
-    (operation as { readonly precondition?: unknown }).precondition,
-  );
-  return stages ? { stateIds: [...stages.states] } : {};
 }
 
 /** LOST-UNIT-1B: of each bound rate plan: what drafts its charges, of which
@@ -1785,6 +1788,17 @@ function pressStepProblem(
     )
   )
     return 'An action takes back an action of the same record that does steps, and leads back to where that one began.';
+  if (
+    step.addLine &&
+    !step.addLine.currency &&
+    Object.values(step.addLine.values).some(
+      (value) =>
+        value.kind === 'bookedField' &&
+        fields?.find(({ fieldId }) => fieldId === value.fieldId)?.fieldType
+          ?.kind === 'moneyFieldType',
+    )
+  )
+    return 'A line charged at a price of the booked one says which currency that price is in.';
   if (kind === 'moveBooked') {
     const move = linkableMove(revision, step.operationId, target);
     if (!move)

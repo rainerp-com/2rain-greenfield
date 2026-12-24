@@ -34,20 +34,20 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 $$;
 
 -- Is this one lost: the last thing that happened to it was a use that ended so.
-CREATE FUNCTION north_star_internal.booking_unit_lost(unit uuid) RETURNS boolean
+CREATE FUNCTION north_star_internal.booking_unit_lost(of_key uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT coalesce((SELECT north_star_internal.booking_lost(f) FROM platform.booking_use_revisions u
     JOIN platform.booking_commitments f ON (f.tenant_id,f.environment_id,f.booking_id)=(u.tenant_id,u.environment_id,u.booking_id)
-    WHERE u.resource_key=unit AND u.evidence_kind='use' AND f.resource_key=unit
+    WHERE u.resource_key=of_key AND u.evidence_kind='use' AND f.resource_key=of_key
     ORDER BY u.effective_start DESC,u.recorded_at DESC LIMIT 1),false)
 $$;
 
 -- Where the unit of this booking stands in stock since it left: the way out that nothing brought
 -- back. Null when no hand-over of it moved stock.
-CREATE FUNCTION north_star_internal.booking_stock_stands(t uuid,e uuid,b uuid,unit uuid) RETURNS jsonb
+CREATE FUNCTION north_star_internal.booking_stock_stands(t uuid,e uuid,b uuid,of_key uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT jsonb_build_object('itemId',a.reviewed#>>'{lines,0,itemId}','locationId',a.reviewed#>>'{lines,0,toLocationId}')
-    FROM platform.inventory_document_grants a JOIN platform.booking_resources d ON d.resource_key=unit
+    FROM platform.inventory_document_grants a JOIN platform.booking_resources d ON d.resource_key=of_key
       AND (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=(a.tenant_id,a.environment_id,a.source_entity_id,a.source_record_id)
     WHERE a.reviewed ? 'custody' AND (a.tenant_id,a.environment_id,a.reviewed#>>'{custody,bookingId}')=(t,e,b::text)
       AND NOT a.reviewed->'custody' @> '{"corrects":"time"}' AND north_star_internal.booking_stock_open(a,NULL)

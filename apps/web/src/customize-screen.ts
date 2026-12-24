@@ -140,6 +140,21 @@ import {
   type SlotStockTarget,
 } from '../../../packages/customization/src/booking-slot-stock.js';
 import {
+  draftSlotLosses,
+  slotLossesSentence,
+  slotLossesStopped,
+  type SlotLossesTarget,
+} from '../../../packages/customization/src/booking-slot-losses.js';
+import {
+  draftLifecycleAction,
+  lifecycleActionSentence,
+  type LifecycleActionTarget,
+} from '../../../packages/customization/src/lifecycle-action.js';
+import {
+  pressOf,
+  samePress,
+} from '../../../packages/customization/src/linked-step.js';
+import {
   draftSlotCorrections,
   slotCorrectionsSentence,
   type SlotCorrectionsTarget,
@@ -366,6 +381,8 @@ interface CustomizationTargets {
   readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
   readonly bookingSlotDates?: ServiceTargets['bookingSlotDates'];
   readonly bookingSlotCorrections?: ServiceTargets['bookingSlotCorrections'];
+  readonly bookingSlotLosses?: ServiceTargets['bookingSlotLosses'];
+  readonly lifecycleActions?: ServiceTargets['lifecycleActions'];
   readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
   readonly bookingSlotChargeStop?: ServiceTargets['bookingSlotChargeStop'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
@@ -1266,6 +1283,9 @@ export async function renderCustomizeScreen(
                 ? {
                     link: unpair(submission.step)[0] || undefined,
                     operation: unpair(submission.step)[1],
+                    ...(pressIn(submission.step)
+                      ? { press: pressIn(submission.step) }
+                      : {}),
                     ...(submission.field
                       ? { fieldId: String(submission.field) }
                       : {}),
@@ -1286,7 +1306,8 @@ export async function renderCustomizeScreen(
                       r.link === member.link &&
                       r.operation === member.operation &&
                       r.madeBy === member.madeBy &&
-                      r.fieldId === member.fieldId,
+                      r.fieldId === member.fieldId &&
+                      samePress(r.press, pressOf(member)),
                   )!,
                 ),
               )}</p></section>`,
@@ -1749,6 +1770,49 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.lossesAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotLosses((await loadTargets()).bookingSlotLosses ?? [], {
+                action:
+                  submission.lossesAction === 'stopLosses'
+                    ? 'stopLosses'
+                    : 'allowLosses',
+                slotId: String(submission.slotId ?? ''),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        if (
+          submission.kind === 'extendLifecycle' &&
+          submission.lifecycleAction
+        ) {
+          const targets = (await loadTargets()).lifecycleActions ?? [];
+          const member = draftLifecycleAction(targets, {
+            entity: String(submission.entity ?? ''),
+            action: String(submission.lifecycleAction),
+            from: String(submission.from ?? ''),
+            to: String(submission.to ?? ''),
+            asks: Object.entries(submission).flatMap(([key, value]) =>
+              /^asks\d+$/u.test(key) && value ? [String(value)] : [],
+            ),
+            sharesEditRight: submission.sharesEditRight === 'yes',
+          });
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Action preview"><p>${escapeHtml(
+              lifecycleActionSentence(
+                targets.find(({ entity }) => entity === member.entity)!,
+                member.transitions[0]!,
+              ),
+            )}</p></section>`,
+          );
+        }
         if (submission.kind === 'addBookingSlotTasks' && submission.datesAction)
           return drafted(
             await service.draft(
@@ -2859,6 +2923,8 @@ function overviewGroups(
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
         bookingSlotDatesForms(targets.bookingSlotDates ?? []),
         bookingSlotCorrectionsForms(targets.bookingSlotCorrections ?? []),
+        bookingSlotLossesForms(targets.bookingSlotLosses ?? []),
+        lifecycleActionForms(targets.lifecycleActions ?? []),
         bookingSlotPauseForms(targets.bookingSlotDownTime ?? []),
         bookingSlotStopForms(targets.bookingSlotChargeStop ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
@@ -4804,6 +4870,10 @@ function describe(patch: PatchSummary): string {
         return choices.dates
           ? 'The dates of a booking can be changed on its page'
           : 'The dates of a booking can no longer be changed on its page';
+      if (choices && 'losses' in choices)
+        return choices.losses
+          ? 'What is booked can be reported lost'
+          : 'What is booked can no longer be reported lost';
       if (choices && 'corrections' in choices)
         return choices.corrections
           ? 'A recorded hand-over or return can be put right on its page'
@@ -6975,12 +7045,27 @@ const unpair = (value: unknown): [string, string] => {
   return [a, b];
 };
 
+/** LOST-UNIT-1B: what a listed step acts on, carried whole in its value. */
+const pressOut = (press: unknown): string =>
+  press === undefined
+    ? ''
+    : `  ${Buffer.from(JSON.stringify(press), 'utf8').toString('base64url')}`;
+function pressIn(value: unknown): unknown {
+  const packed = String(value ?? '').split(' ')[3];
+  if (!packed) return undefined;
+  try {
+    return JSON.parse(Buffer.from(packed, 'base64url').toString('utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
 function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
   return targets
     .filter(({ steps }) => steps.length)
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names, or on the record itself where the list says so. A step that makes a draft shows it first and runs after the moves. Time recorded: when they confirm. If the link is empty, the move stops. A move does up to six steps, one after the other in the order you add them, all of them or none. If you let a step stay undone, everything else is still done together, or none of it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}${m.needsApproval ? ', needs an approval' : ''}${m.does?.length ? `, after ${m.does.map(({ words }) => words).join(', ')}` : ''}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link ?? '', x.operation), `${x.link ? `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})` : `${x.operationLabel} on the ${x.targetLabel} itself`}${x.onlyAfter ? `, after ${x.onlyAfter.join(' or ')}` : ''}${x.needsApproval ? ', with its own approval' : ''}${x.movesStock ? ', and its stock moves with it' : ''}`]))}</select></label>${t.steps.some((x) => x.mayStayUndone) ? '<label><input type="checkbox" name="whenRefused" value="goOn"> Go on when the linked record’s own rules refuse the move (never when the person may not do it)</label>' : ''}${(t.leftOut ?? []).map(({ why }) => `<p data-step-left-out>${escapeHtml(why)}</p>`).join('')}<button>Review linked step</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names, or on the record itself where the list says so. A step that makes a draft shows it first and runs after the moves. Time recorded: when they confirm. If the link is empty, the move stops. A move does up to ten steps, one after the other in the order you add them, all of them or none. If you let a step stay undone, everything else is still done together, or none of it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}${m.needsApproval ? ', needs an approval' : ''}${m.does?.length ? `, after ${m.does.map(({ words }) => words).join(', ')}` : ''}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link ?? '', x.operation) + pressOut(x.press), x.words ? `${x.words}${x.onlyAfter ? `, after ${x.onlyAfter.join(' or ')}` : ''}` : `${x.link ? `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})` : `${x.operationLabel} on the ${x.targetLabel} itself`}${x.onlyAfter ? `, after ${x.onlyAfter.join(' or ')}` : ''}${x.needsApproval ? ', with its own approval' : ''}${x.movesStock ? ', and its stock moves with it' : ''}`]))}</select></label>${t.steps.some((x) => x.mayStayUndone) ? '<label><input type="checkbox" name="whenRefused" value="goOn"> Go on when the linked record’s own rules refuse the move (never when the person may not do it)</label>' : ''}${t.steps.some((x) => x.mayFindNothing) ? '<label><input type="checkbox" name="whenNothing" value="goOn"> Go on when a slip has nothing to take, or no charge is due; the step that would post it is passed over then</label>' : ''}${(t.leftOut ?? []).map(({ why }) => `<p data-step-left-out>${escapeHtml(why)}</p>`).join('')}<button>Review linked step</button></fieldset></form>`,
     )
     .join('');
 }
@@ -7094,7 +7179,7 @@ function linkedStepRemovalForms(
   return removals
     .map(
       (r) =>
-        `<form method="post"><fieldset class="panel"><legend>Take a linked step off ${escapeHtml(r.label)}</legend><p>${escapeHtml(r.action)} on a ${escapeHtml(r.label)} also does ${escapeHtml(r.operationLabel)} on ${escapeHtml(stepOnWords(r))}. ${r.operation ? 'The other steps stay.' : 'To change the step, take it off first.'}</p>${r.operation ? `<input type="hidden" name="step" value="${escapeHtml(pair(r.link ?? '', r.operation))}">${r.fieldId ? `<input type="hidden" name="field" value="${escapeHtml(r.fieldId)}">` : ''}${r.madeBy ? `<input type="hidden" name="madeBy" value="${escapeHtml(r.madeBy)}">` : ''}` : ''}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="remove" value="true"><input type="hidden" name="entity" value="${escapeHtml(r.entityId)}"><input type="hidden" name="move" value="${escapeHtml(r.action)}"><button>Review taking it off</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>Take a linked step off ${escapeHtml(r.label)}</legend><p>${escapeHtml(r.action)} on a ${escapeHtml(r.label)} also does ${escapeHtml(r.operationLabel)} on ${escapeHtml(stepOnWords(r))}. ${r.operation ? 'The other steps stay.' : 'To change the step, take it off first.'}</p>${r.operation ? `<input type="hidden" name="step" value="${escapeHtml(pair(r.link ?? '', r.operation) + pressOut(r.press))}">${r.fieldId ? `<input type="hidden" name="field" value="${escapeHtml(r.fieldId)}">` : ''}${r.madeBy ? `<input type="hidden" name="madeBy" value="${escapeHtml(r.madeBy)}">` : ''}` : ''}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="remove" value="true"><input type="hidden" name="entity" value="${escapeHtml(r.entityId)}"><input type="hidden" name="move" value="${escapeHtml(r.action)}"><button>Review taking it off</button></fieldset></form>`,
     )
     .join('');
 }
@@ -7207,7 +7292,9 @@ function linkedStepSubmission(form: CustomizeScreenSubmission) {
       ? { keeps: form.keeps === 'yes' }
       : {}),
     ...(madeBy ? { madeBy } : {}),
+    ...(pressIn(form.step) ? { press: pressIn(form.step) } : {}),
     ...(form.whenRefused === 'goOn' ? { whenRefused: 'goOn' } : {}),
+    ...(form.whenNothing === 'goOn' ? { whenNothing: 'goOn' } : {}),
   };
 }
 
@@ -8056,6 +8143,41 @@ function bookingSlotCorrectionsForms(
             'Review corrections',
           );
     })
+    .join('');
+}
+
+/** LOST-UNIT-1B: whether what a tracked role books can be reported lost. */
+function bookingSlotLossesForms(targets: readonly SlotLossesTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const [action, legend, words, button] = t.allowed
+        ? ([
+            'stopLosses',
+            `No more report of a loss: ${name}`,
+            slotLossesStopped(t),
+            'Review removal',
+          ] as const)
+        : ([
+            'allowLosses',
+            `What is booked can be reported lost: ${name}`,
+            slotLossesSentence(t),
+            'Review losses',
+          ] as const);
+      return `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="lossesAction" value="${action}"><button>${button}</button></fieldset></form>`;
+    })
+    .join('');
+}
+
+/** LOST-UNIT-1B: one more action, which may ask for fields of the record. */
+function lifecycleActionForms(
+  targets: readonly LifecycleActionTarget[],
+): string {
+  return targets
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>One more action on ${escapeHtml(t.label)}</legend><p>It moves the record from one stage to another, or to a new one, after a person confirms it. The steps it also does are added afterwards.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="extendLifecycle"><input type="hidden" name="entity" value="${escapeHtml(t.entity)}"><label>Its name <input name="lifecycleAction" maxlength="80" required></label><label>From <select name="from">${options(t.states.map((s) => [s, s]))}</select></label><label>To (a stage it has, or a new one) <input name="to" maxlength="80" required></label>${t.fields.length ? `<fieldset><legend>The person fills in first</legend>${t.fields.map((f, at) => `<label><input type="checkbox" name="asks${String(at)}" value="${escapeHtml(f.id)}"> ${escapeHtml(f.label)}</label>`).join('')}</fieldset>` : ''}${t.editRight ? `<label><input type="checkbox" name="sharesEditRight" value="yes"> Whoever may edit a ${escapeHtml(t.label)} may do it. Leave it out and the action gets a right of its own</label>` : ''}<button>Review the action</button></fieldset></form>`,
+    )
     .join('');
 }
 

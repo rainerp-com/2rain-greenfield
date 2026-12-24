@@ -9168,6 +9168,40 @@ async function submitSurfaceRuntimeIntentInContext(
             }
           ).documentGenerations,
         );
+      // LOST-UNIT-1B: a note names a record by its ID; the page says its name to
+      // who may open it, and only that there is one to anybody else.
+      const withNames = async (
+        line: (typeof actionLines)[number],
+      ): Promise<(typeof actionLines)[number]> => {
+        const names = async (text: string): Promise<string> => {
+          let said = text;
+          for (const [token, entityId, recordId] of text.matchAll(
+            /\u2039(\S+) ([0-9a-f-]{36})\u203a/gu,
+          )) {
+            const name = await recordDisplayName(
+              view,
+              selection.surfaces,
+              gateways,
+              entityId!,
+              recordId!,
+              company ?? '',
+            );
+            said = said.replace(
+              token,
+              name
+                ? `${targetLabel(entityId!)} ${name}`
+                : `a ${targetLabel(entityId!).toLowerCase()} that is not shown to you`,
+            );
+          }
+          return said;
+        };
+        const refusal = line.refusal;
+        if (refusal instanceof Error && refusal.name === 'StepNothingToPost')
+          refusal.message = await names(refusal.message);
+        return line.notes
+          ? { ...line, notes: await Promise.all(line.notes.map(names)) }
+          : line;
+      };
       const actionTexts = await Promise.all(
         actionLines.map(async (line) => {
           const step = catalog.find(
@@ -9189,7 +9223,7 @@ async function submitSurfaceRuntimeIntentInContext(
                   line.targetRecordId,
                   company ?? '',
                 );
-          return stepActionLine(line, {
+          return stepActionLine(await withNames(line), {
             kind: kind ?? 'makeRecord',
             step: step?.label ?? 'A step',
             target: own

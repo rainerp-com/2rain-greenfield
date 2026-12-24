@@ -162,6 +162,9 @@ function lossOperations(view: RequestRuntimeView, slotId: string) {
   };
 }
 
+const ownerOf = (view: RequestRuntimeView, slotId: string): string =>
+  bookingOf(lossOperations(view, slotId).lose)!.ownerEntity;
+
 export async function lossFacts(
   client: PoolClient,
   view: RequestRuntimeView,
@@ -497,6 +500,21 @@ async function addLine(
     { unit, stands },
     company,
   );
+  if (line.currency) {
+    const { recordFieldId, priceIn } = line.currency;
+    const own = entityOf(storage, ownerOf(view, line.slotId));
+    const is = (
+      await cellsOf(read, { entityId: own.entityId, recordId }, [recordFieldId])
+    )[recordFieldId];
+    const price =
+      'code' in priceIn
+        ? priceIn.code
+        : (await cellsOf(read, unit, [priceIn.fieldId]))[priceIn.fieldId];
+    if (is !== price)
+      return stop(
+        `The price of ${namedRecord(unit)} is in ${price ?? 'no currency'} and this record is in ${is ?? 'no currency'}, so it cannot be charged here by itself. Nothing is converted: bill it by hand, or give a price in ${is ?? 'the currency of this record'}.`,
+      );
+  }
   const valueOf = (value: StepLineValue): string | boolean | null => {
     switch (value.kind) {
       case 'fixed':
