@@ -1,7 +1,7 @@
 // postgres-suite: postgres-355 (estimate 110 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import pg from 'pg';
 
 import { ledgerRefusalSentence } from '../../apps/web/src/ledger-refusals.js';
@@ -94,6 +94,7 @@ test(
             principal: string,
             grants: readonly (readonly [string, string])[],
             company: string | null,
+            during?: TestContext,
           ) => {
             const role = randomUUID();
             await pool.query(
@@ -110,12 +111,15 @@ test(
               'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,$3,$4,$5,$6)',
               [tenant, environment, membership, principal, role, company],
             );
-            return async () => {
+            const end = async () => {
               await pool.query(
                 'UPDATE platform.current_policy_memberships SET revoked_at = now() WHERE (tenant_id,environment_id,membership_id) = ($1,$2,$3)',
                 [tenant, environment, membership],
               );
             };
+            // Also when the case fails, so that the next one starts without it.
+            during?.after(end);
+            return end;
           };
           const review = (
             actor: Actor,
@@ -711,14 +715,15 @@ test(
           );
           await t.test(
             'a person who may only read sees the settings, not the accounts, and writes nothing',
-            async () => {
-              const end = await member(
+            async (within) => {
+              await member(
                 buyer,
                 ['tax_catalog_read', 'registration_read'].map((name) => [
                   `northstar.tax:permission.${name}`,
                   'northstar.tax:capability.tax_catalog',
                 ]),
                 null,
+                within,
               );
               const read = await settings(one, 'buyer');
               assert.ok(read.codes.length > 0);
@@ -728,17 +733,12 @@ test(
                 'the accounts show to a person without the right',
               );
               assert.deepEqual(await refusedWrites('buyer'), mayNot);
-              await end();
             },
           );
           await t.test(
             'whoever may put accounts in one company enters its numbers, and no shared rate',
-            async () => {
-              const end = await member(
-                buyer,
-                await grantsOf([PUT_ACCOUNT]),
-                one,
-              );
+            async (within) => {
+              await member(buyer, await grantsOf([PUT_ACCOUNT]), one, within);
               const place = String(
                 (await enter('putPlace', { label: 'Place 4' })).placeId,
               );
@@ -817,7 +817,6 @@ test(
               } finally {
                 client.release(true);
               }
-              await end();
             },
           );
           const endBookkeeper = await member(

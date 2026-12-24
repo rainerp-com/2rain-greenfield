@@ -298,8 +298,8 @@
       "name": "t1-settings-one-company",
       "claim": "A company-bound person reads only the own company.",
       "file": "db/migrations/0294_tax_settings.sql",
-      "original": "NOT north_star_internal.tax_granted(company, 'northstar.tax:permission.registration_read', 'company') THEN\n    RAISE EXCEPTION 'tax.readUnavailable' USING ERRCODE = '42501'; END IF;\n  RETURN jsonb_build_object('companyId'",
-      "replacement": "NOT north_star_internal.tax_granted(company, 'northstar.tax:permission.registration_read', 'any') AND false THEN\n    RAISE EXCEPTION 'tax.readUnavailable' USING ERRCODE = '42501'; END IF;\n  RETURN jsonb_build_object('companyId'",
+      "original": "IF company IS NULL OR NOT north_star_internal.tax_granted(company, 'northstar.tax:permission.tax_catalog_read', 'company')\n     OR NOT north_star_internal.tax_granted(company, 'northstar.tax:permission.registration_read', 'company') THEN",
+      "replacement": "IF company IS NULL THEN",
       "test": {
         "files": ["test/postgres/tax-settings.test.ts"]
       },
