@@ -116,22 +116,4 @@ the record.
 taken for one, a draft's or a cancelled order's price is not offered. The brief asked for a control for each claim about
 money and rights. The code of all four reads right.
 
-## SMALLER POINTS
-- N4. "Order these first; the others follow" (more than 200 rows) is not true yet after the press: drafts do not change
-  "will be there", so the same 200 rows stay first until their drafts are opened. Nothing is ordered wrongly; say
-  "once their drafts are opened".
-- N5. An item that has moved past row 200 between reading and Confirm is called "not short any more and was taken off".
-- N6. "No price from this supplier yet" is also said when the price may not be read, was only for another unit, or the
-  supplier is not among the item's last five.
-- N7. The day beside the last price is cut from UTC time. An order made on 24 December at 18:30 in Edmonton reads
-  "2026-12-25", while the new order's name says 2026-12-24.
-- N8. After "Something changed", a supplier whose lines are all 0 stops the other suppliers' orders too ("every line is
-  0, so there is no order"). The person has to start again. Leave such an order out instead.
-- N9. "One kind of order at a time" limits only what the list makes. Drafts of a second owner-built record type that
-  counts as on order are not seen. The record's limits name only the built-in purchase order.
-- N10. A negative draft line lowers "on drafts"; the worklist counts a line never below zero.
-- N11. If the "to buy" view is not found, the page says "Nothing has to be ordered now". It should say that it cannot
-  read the list. I found no change that removes that view today.
-
-## CONTROLS NOT GENUINE
-None found.
+The smaller points N4 to N11 stand in the table above; their full text is in the first commit of this file (abccba28d).
