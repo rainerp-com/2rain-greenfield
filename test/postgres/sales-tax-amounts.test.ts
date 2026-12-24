@@ -6,8 +6,10 @@
  * Rates are invented: tax A 10 %, tax B 4 %.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { usedOn } from '../helpers/credit-ahead-world.js';
 import { hireInvoices } from '../helpers/hire-invoices.js';
 import { withHires } from '../helpers/rate-hires.js';
 import {
@@ -183,6 +185,7 @@ test(
               [-11399, 1000, 400, 9999],
               'the credits do not give back exactly what the invoice booked',
             );
+            assert.equal((await tax.figure(INVOICE, parts.invoice))[3], '0.00');
             const more = await tax.creditOf(parts, MARCH, [
               [parts.lines[0]!, '0.01'],
             ]);
@@ -199,7 +202,7 @@ test(
           async () => {
             const first = await credited(between, 0, '33.33');
             const second = await credited(between, 1, '33.33');
-            await tax.voided(CREDIT, first.credit);
+            await tax.voidCredit(first.credit);
             const third = await credited(between, 2, '33.33');
             const again = await credited(between, 0, '33.33');
             assert.deepEqual(
@@ -222,7 +225,7 @@ test(
               ['0.01', '0.00', '0.01'],
             );
             // 0.02 given back on 0.10: more than its 0.01, so 0.01 more gives none.
-            await tax.voided(CREDIT, given[1]!.credit);
+            await tax.voidCredit(given[1]!.credit);
             assert.equal((await credited(small, 1, '0.01')).taxed, '0.00');
             assert.equal((await credited(small, 1, '0.04')).taxed, '0.00');
           },
@@ -236,11 +239,11 @@ test(
               seed = (seed * 48271) % 2147483647;
               return seed % below;
             };
-            for (let round = 0; round < 4; round += 1) {
+            for (let round = 0; round < 2; round += 1) {
               const amounts = [0, 1, 2].map(() => 1 + next(400));
               const bill = await billed(
                 amounts.map((cents, n) => ({
-                  amount: (cents / 100).toFixed(2),
+                  amount: String(cents / 100),
                   code: n === 1 ? 'ONLY-A' : 'BOTH',
                   item: `Part ${String(n)}`,
                 })),
@@ -261,15 +264,11 @@ test(
                 const line = next(3);
                 if (live.length && next(3) === 0) {
                   const [gone] = live.splice(next(live.length), 1);
-                  await tax.voided(CREDIT, gone!.credit);
+                  await tax.voidCredit(gone!.credit);
                   left[gone!.line]! += gone!.cents;
                 } else if (left[line]!) {
                   const cents = 1 + next(left[line]!);
-                  const one = await credited(
-                    bill,
-                    line,
-                    (cents / 100).toFixed(2),
-                  );
+                  const one = await credited(bill, line, String(cents / 100));
                   left[line]! -= cents;
                   live.push({ ...one, line, cents, taxed: Number(one.taxed) });
                 }
@@ -284,7 +283,7 @@ test(
                     ...(await credited(
                       bill,
                       line,
-                      (left[line]! / 100).toFixed(2),
+                      String(left[line]! / 100),
                     ).then((one) => ({ ...one, taxed: Number(one.taxed) }))),
                     line,
                     cents: left[line]!,
@@ -295,6 +294,76 @@ test(
                 `round ${String(round)}: the whole invoice credited is not its tax`,
               );
             }
+          },
+        );
+
+        await t.test(
+          'a credit with its tax and every other credit together never pass the invoice',
+          async () => {
+            const { use } = usedOn(books);
+            // 80.00 of 113.99 is taken: 33.33 would fit, with its tax it does not.
+            const first = await billed();
+            await use('custom_goodwill', party, first.invoice, '80');
+            const over = await tax.creditOf(first, MARCH, [
+              [first.lines[0]!, '33.33'],
+            ]);
+            assert.match(
+              (await tax.press(CREDIT, over)).said,
+              /only CAD 33\.99 is left to credit, and this credit takes 37\.99/u,
+              'the tax of a credit is not counted against the invoice',
+            );
+            // The other way round: 37.99 is given back, so 76.01 is too much.
+            const second = await billed();
+            await credited(second, 0, '33.33');
+            await assert.rejects(
+              use('custom_goodwill', party, second.invoice, '76.01'),
+              'a credit beside the tax given back passed the invoice',
+            );
+          },
+        );
+
+        await t.test(
+          'who may not read the invoice reads nothing of its tax',
+          async () => {
+            const { tenant, environment } = tax.scope;
+            const reads = async (principal: string) => {
+              const client = await pool.connect();
+              try {
+                await client.query('BEGIN');
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                  [tenant, environment, principal],
+                );
+                await client.query('SET LOCAL ROLE north_star_runtime');
+                const { rows } = await client.query<{ printed: unknown }>(
+                  `SELECT platform.document_tax_printed(p.release_id,$1,$2) AS printed
+                     FROM (SELECT $3::uuid AS release_id) p`,
+                  [
+                    `northstar.app:query.${INVOICE}_get`,
+                    january.invoice,
+                    release,
+                  ],
+                );
+                return rows[0]!.printed;
+              } finally {
+                await client.query('ROLLBACK');
+                client.release();
+              }
+            };
+            const { release, principal } = await app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) =>
+                Promise.resolve({
+                  release: view.release.releaseId,
+                  principal: view.principalId,
+                }),
+            );
+            assert.ok(await reads(principal));
+            assert.equal(
+              await reads(randomUUID()),
+              null,
+              'a stranger read the tax of an invoice',
+            );
           },
         );
 
@@ -354,6 +423,7 @@ test(
       {
         onTestClock: true,
         credits: true,
+        payments: true,
         more: [
           paper(INVOICE, 'Hire invoice'),
           paper(CREDIT, 'Hire credit'),

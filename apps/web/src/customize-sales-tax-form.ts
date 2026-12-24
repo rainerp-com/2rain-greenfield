@@ -13,7 +13,10 @@ export function salesTaxForms(targets: readonly SalesTaxTarget[]): string {
   return targets
     .map((t) => {
       const id = escapeHtml(t.invoice);
-      return `<form method="post" data-sales-tax-form><fieldset class="panel"><legend>Sales tax on ${escapeHtml(t.label)}</legend><p>Each line of the invoice gets a tax code. When a person issues the invoice, the tax is worked out from the list of tax codes and booked to the account of each tax. What is issued already does not change.</p>${
+      const explained = t.on
+        ? `<fieldset class="panel"><legend>Tax codes on ${escapeHtml(t.label)}</legend><p>Sales tax is on for this invoice, and these draft its lines without a tax code. An invoice with such a line cannot be issued until somebody types one.</p>`
+        : '';
+      return `<form method="post" data-sales-tax-form>${explained || `<fieldset class="panel"><legend>Sales tax on ${escapeHtml(t.label)}</legend><p>Each line of the invoice gets a tax code. When a person issues the invoice, the tax is worked out from the list of tax codes and booked to the account of each tax. What is issued already does not change.</p>`}${
         t.lineCredits.length
           ? `<p>Turned on in the same change: ${escapeHtml(t.lineCredits.map((c) => c.label).join(', '))}. A credit gives back the tax its invoice was issued with.</p>`
           : ''

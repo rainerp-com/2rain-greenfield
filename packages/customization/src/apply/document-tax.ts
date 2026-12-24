@@ -59,11 +59,19 @@ export function declareDocumentTax(
     ((authored.documentTaxes ?? []) as Json[]).some(
       (declared) => declared.entityId === entityId,
     )
-  )
+  ) {
+    // Tax is on: only the codes of what drafts its lines can still be named.
+    if (
+      patch.lineCodes?.length &&
+      patch.taxPoint === undefined &&
+      patch.lineExemptions === undefined
+    )
+      return nameLineCodes(authored, label, entityId, patch.lineCodes);
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
       `${label} already declares tax.`,
     );
+  }
   if (item.documentDateFieldId === undefined)
     return unsupported(
       'document tax without a document date',
@@ -219,7 +227,7 @@ function nameLineCodes(
           ? `${found.label} is named twice; name its tax code once.`
           : `${label} has no such charge or button to give a tax code.`,
       );
-    if (found.named)
+    if (found.code !== undefined)
       return refusal(
         'CUSTOMIZE_DUPLICATE_LABEL',
         `${found.label} already names a tax code.`,
@@ -234,10 +242,19 @@ export interface DocumentTaxLineMaker {
   /** What a change calls it: the charge or the button, never its label. */
   readonly maker: string;
   readonly label: string;
-  /** It already says which tax code its lines take. */
-  readonly named: boolean;
+  /** The tax code its lines take, or the field it is read from; none yet. */
+  readonly code: string | undefined;
   readonly name: (taxCode: { readonly code: string }) => void;
 }
+
+const said = (taxCode: unknown): string | undefined => {
+  const { code, fieldId } = (taxCode ?? {}) as Json;
+  return code !== undefined
+    ? String(code)
+    : fieldId !== undefined
+      ? `in ${String(fieldId)}`
+      : undefined;
+};
 
 /** Every charge of a price rule and every button that drafts lines of a type. */
 export function documentTaxLineMakers(
@@ -256,7 +273,7 @@ export function documentTaxLineMakers(
       makers.push({
         maker: JSON.stringify([plan.id, plan.version, component.id]),
         label: `The charge “${String(component.id)}” of ${String(plan.id)}`,
-        named: entry?.taxCode !== undefined,
+        code: said(entry?.taxCode),
         name: (taxCode) => {
           if (entry) entry.taxCode = taxCode;
           else
@@ -284,7 +301,7 @@ export function documentTaxLineMakers(
       makers.push({
         maker: JSON.stringify([generation.operationId, ...(of ? [of] : [])]),
         label: `The button “${String(generation.label)}”${type ? ` for ${String(type.label)}` : ''}`,
-        named: holder.taxCode !== undefined,
+        code: said(holder.taxCode),
         name: (taxCode) => {
           holder.taxCode = taxCode;
         },

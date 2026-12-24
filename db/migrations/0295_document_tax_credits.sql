@@ -208,6 +208,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF (invoice->>'sameCurrency')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'openItemPost.creditCurrencyDiffers'; END IF;
   IF invoice->>'day' IS NULL OR facts->>'day' IS NULL OR (facts->>'day')::date < (invoice->>'day')::date THEN
     RAISE EXCEPTION 'openItemPost.creditBeforeInvoice'; END IF;
+  -- A release without tax on this credit (one before tax was turned on, put
+  -- back) would give back the price and keep the tax: refused, never in silence.
+  IF NOT binding ? 'tax' AND EXISTS (SELECT FROM platform.document_tax_assessments a WHERE (a.tenant_id,a.environment_id,a.assessment_id)
+      =(t,e,north_star_internal.tax_live_assessment(company,binding#>>'{item,credits,invoice,entityId}',(invoice->>'recordId')::uuid)) AND a.tax_total > 0) THEN
+    RAISE EXCEPTION 'openItemPost.creditInvoiceTaxed'; END IF;
   IF jsonb_array_length(invoice->'lines') = 0 OR EXISTS (SELECT FROM jsonb_array_elements(invoice->'lines') l
       WHERE l->>'document' IS DISTINCT FROM invoice->>'recordId' OR l->>'billed' IS NULL) THEN
     RAISE EXCEPTION 'openItemPost.creditLineOfAnotherInvoice'; END IF;

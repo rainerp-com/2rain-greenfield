@@ -218,6 +218,9 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
     'A credit line takes back a quantity of zero or less. Enter how much comes back, or leave the quantity blank to credit an amount only.',
   creditInvoiceAccounts:
     'The invoice was booked on more than one account, or on another account than its lines use now, so the books do not say where each line goes back to. Correct it with a journal entry instead.',
+  // SALES-TAX-T3A: a release from before tax was turned on, put back.
+  creditInvoiceTaxed:
+    'The invoice was issued with sales tax, and this kind of credit has none now, so it would not give the tax back. Turn sales tax on for the invoice and its credits again in Customize, or correct the invoice with a journal entry.',
   creditInvoiceNotPosted:
     'The invoice has no entry in the books to take back. It may have been issued before the books started, so correct it with a journal entry instead.',
 };

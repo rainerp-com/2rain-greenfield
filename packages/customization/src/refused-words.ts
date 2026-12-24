@@ -330,6 +330,25 @@ const WORDS: readonly (readonly [
       'The lines of this bill choose their account. Say which account each price is posted to, among those the bill allows.',
   ],
   [
+    'Choose an invoice type: a receivable with lines.',
+    ({ definition, subject }) => {
+      const button = rows(definition, 'documentGenerations').find(
+        (g) => g.operationId === subject,
+      );
+      const target = button?.target as Row | undefined;
+      const { type } = design(definition);
+      const taxed = rows(definition, 'documentTaxes').some(
+        (t) => t.entityId === target?.documentEntityId,
+      );
+      const credits = rows(definition, 'documentGenerations').find(
+        (g) => (g.target as Row | undefined)?.kind === 'credit',
+      );
+      return taxed && credits
+        ? `${type(target!.documentEntityId)} would have sales tax, and “${String(credits.label)}” takes back single lines of it, so its credit notes need sales tax too. Use the form “Sales tax” in Customize, which turns both on in one change.`
+        : undefined;
+    },
+  ],
+  [
     /^Permission \S+ already exists\. (.+) already has a button that creates a (.+)\.$/u,
     (_, found) =>
       `${found![1]!} already has a button that makes ${found![2]!}. There is one such button for each kind of record, and what it does cannot be changed yet. Keep that one, or let the new button make another kind of record.`,

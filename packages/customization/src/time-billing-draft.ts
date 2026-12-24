@@ -458,8 +458,6 @@ export function draftTimeBilling(
     );
   if (target.roles && !listed(target.roles, choice.roleId ?? ''))
     throw new Error('Choose a listed posting role for the time.');
-  if (target.taxed && !choice.taxCode)
-    throw new Error('The invoice is taxed; type a tax code.');
   const [source, document, customer, currency] = JSON.parse(target.mapping) as [
     string,
     string,

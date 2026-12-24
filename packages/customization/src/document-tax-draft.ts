@@ -18,6 +18,8 @@ export interface SalesTaxLineMaker {
 export interface SalesTaxTarget {
   readonly invoice: string;
   readonly label: string;
+  /** Tax is on already: only the codes of its charges and buttons are asked. */
+  readonly on?: true;
   /** Credits that take back its lines: always turned on with it. */
   readonly lineCredits: readonly {
     readonly entity: string;
@@ -60,8 +62,7 @@ export function salesTaxTargets(
     item.documentDateFieldId !== undefined &&
     item.direction === 'receivable' &&
     isTenantId(String(item.entityId)) &&
-    live.has(String(item.entityId)) &&
-    !taxed.has(item.entityId);
+    live.has(String(item.entityId));
   const named = (item: Json) => ({
     entity: String(item.entityId),
     label: live.get(String(item.entityId))!,
@@ -69,8 +70,13 @@ export function salesTaxTargets(
   return items
     .filter((item) => item.side === 'debit' && takes(item))
     .map((item) => {
+      const on = taxed.has(item.entityId);
       const credits = items.filter(
-        (one) => one.side === 'credit' && takes(one),
+        (one) =>
+          !on &&
+          one.side === 'credit' &&
+          takes(one) &&
+          !taxed.has(one.entityId),
       );
       const lineCredits = credits.filter(
         (one) =>
@@ -80,6 +86,7 @@ export function salesTaxTargets(
       return {
         invoice: String(item.entityId),
         label: live.get(String(item.entityId))!,
+        ...(on && { on: true as const }),
         lineCredits: lineCredits.map(named),
         otherCredits: credits
           .filter(
@@ -90,10 +97,11 @@ export function salesTaxTargets(
           )
           .map(named),
         makers: documentTaxLineMakers(def, String(item.entityId))
-          .filter((one) => !one.named)
+          .filter((one) => one.code === undefined)
           .map(({ maker, label }) => ({ maker, label })),
       };
     })
+    .filter((target) => !target.on || target.makers.length)
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
@@ -112,7 +120,7 @@ export function documentTaxTies(
     (r) => r.relationId === (credits as Json | undefined)?.invoiceRelationId,
   );
   const makers = documentTaxLineMakers(def, String(entityId))
-    .filter((one) => !one.named)
+    .filter((one) => one.code === undefined)
     .map(({ maker, label }) => ({ maker, label }));
   return {
     ...(link && {
@@ -128,7 +136,10 @@ export function draftSalesTax(
   choice: SalesTaxChoice,
 ): CustomizationPatch {
   const target = targets.find((t) => t.invoice === choice.invoice);
-  if (!target) throw new Error('Choose an invoice that has no sales tax yet.');
+  if (!target)
+    throw new Error(
+      'Choose an invoice you built that has no sales tax yet, or one whose charges have no tax code.',
+    );
   const others = [...new Set(choice.otherCredits ?? [])];
   if (others.some((id) => !target.otherCredits.some((c) => c.entity === id)))
     throw new Error(`Choose credit notes of ${target.label}.`);
@@ -144,6 +155,8 @@ export function draftSalesTax(
       );
     return [{ maker, code }];
   });
+  if (target.on && !codes.length)
+    throw new Error('Type a tax code for one of its charges or buttons.');
   const on = (entity: string, more: object = {}) => ({
     kind: 'declareDocumentTax' as const,
     schemaVersion: 'v6' as const,
@@ -172,6 +185,15 @@ export function salesTaxSentences(
   );
   const left = target.otherCredits.filter((c) => !others.includes(c));
   const blank = target.makers.filter((m) => !choice.codes?.[m.maker]?.trim());
+  const named = target.makers.flatMap((m) => {
+    const code = choice.codes?.[m.maker]?.trim();
+    return code ? [`${m.label} drafts its lines with tax code ${code}.`] : [];
+  });
+  if (target.on)
+    return [
+      ...named,
+      'What is issued already does not change. A draft takes the code when its button is pressed again.',
+    ];
   return [
     `Every line of “${target.label}” gets a place for a tax code. When an invoice is issued, the tax of each line is worked out from the list of tax codes, and an invoice with a line that has no code is stopped, by the name of the line.`,
     `What is issued or voided already stays exactly as it is. Drafts that are open now ask for a code on each line before they can be issued.`,
@@ -188,13 +210,10 @@ export function salesTaxSentences(
     ...(left.length
       ? [`${names(left)} stays without sales tax: it gives back no tax.`]
       : []),
-    ...target.makers.flatMap((m) => {
-      const code = choice.codes?.[m.maker]?.trim();
-      return code ? [`${m.label} drafts its lines with tax code ${code}.`] : [];
-    }),
+    ...named,
     ...(blank.length
       ? [
-          `${names(blank)} ${blank.length === 1 ? 'names' : 'name'} no tax code: ${blank.length === 1 ? 'its' : 'their'} lines wait for a person to type one before the invoice can be issued.`,
+          `${blank.map((m) => m.label).join(', ')} ${blank.length === 1 ? 'names' : 'name'} no tax code: ${blank.length === 1 ? 'its' : 'their'} lines wait for a person to type one before the invoice can be issued.`,
         ]
       : []),
   ];

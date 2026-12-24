@@ -762,16 +762,15 @@ test('rate plan: every listed role, slot, quantity and invoice role applies; an 
         /Choose a posting role Fee note allows \(it names none\)/u,
       );
     if (invoice.taxed)
-      assert.throws(
-        () =>
-          draft({
-            ...choice,
-            drafts: {
-              documentType: invoice.entityId,
-              lines: [{ componentId: 'time', roleId: REVENUE }],
-            },
-          }),
-        /Fee note is taxed: choose a tax code for time/u,
+      // SALES-TAX-T3A: a charge may leave it out; Issue asks for it.
+      assert.doesNotThrow(() =>
+        draft({
+          ...choice,
+          drafts: {
+            documentType: invoice.entityId,
+            lines: [{ componentId: 'time', roleId: REVENUE }],
+          },
+        }),
       );
     else
       assert.throws(

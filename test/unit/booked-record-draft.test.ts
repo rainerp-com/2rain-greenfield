@@ -1287,9 +1287,10 @@ test('FEE-28-1: on a taxed invoice a percentage needs a tax code of its own, nev
         },
       },
     );
-  assert.throws(
-    () => withCodes(1),
-    /is taxed: choose a tax code for (?:waiver|eco_fee)\./u,
+  // SALES-TAX-T3A: it is left without one, which Issue asks for by the line.
+  assert.deepEqual(
+    withCodes(1).drafts?.lines?.map((line) => line.componentId),
+    [componentIds[0]],
     'a percentage takes the tax code of its time',
   );
   assert.equal(withCodes(3).drafts?.lines?.length, 3);

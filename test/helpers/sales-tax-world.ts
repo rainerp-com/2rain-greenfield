@@ -11,6 +11,7 @@ import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-i
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { previewPosting } from './billing-drafts-world.js';
+import { storedLinks } from './credit-ahead-world.js';
 import { documentPdfText } from './document-pdf-text.js';
 import type { hireInvoices } from './hire-invoices.js';
 import { controls, words, type Hires } from './rate-hires.js';
@@ -338,6 +339,24 @@ export async function salesTax(hires: Hires, books: Books) {
       expectedRevision: await books.revision(type, recordId),
       arguments: {},
     });
+  /** A credit used on its invoice: taken off it, then voided. */
+  const voidCredit = async (credit: string) => {
+    const uses = await storedLinks(
+      pool,
+      `${NS}relation.custom_use_hire_credit_credit`,
+      null,
+    );
+    const applicationIds = [...uses].flatMap(([id, to]) =>
+      to === credit ? [id] : [],
+    );
+    if (applicationIds.length)
+      await books.invoke('custom_use_hire_credit_archive', {
+        recordId: credit,
+        expectedRevision: await books.revision(CREDIT, credit),
+        arguments: { applicationIds },
+      });
+    await voided(CREDIT, credit);
+  };
   /** The paper as a person opens it, as text. */
   const printed = async (type: string, recordId: string) => {
     const shown = await page(type, recordId);
@@ -367,6 +386,7 @@ export async function salesTax(hires: Hires, books: Books) {
     post,
     press,
     voided,
+    voidCredit,
     printed,
     scope: { tenant, environment, company },
   };

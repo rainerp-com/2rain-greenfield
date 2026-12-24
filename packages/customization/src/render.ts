@@ -1,3 +1,4 @@
+import { documentTaxLineMakers } from './apply/document-tax.js';
 import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
 import {
   mergedSteps,
@@ -414,6 +415,22 @@ function readsYesNo(
               Json | undefined
           )?.kind === 'booleanFieldType';
     })
+  );
+}
+
+const takesTax = (to: DiffDefinition, documentEntityId: string): boolean =>
+  to.documentTaxes?.some((tax) => tax.entityId === documentEntityId) === true;
+/** A button that names no tax code, on a document that has tax. */
+const NO_TAX_CODE =
+  ', without a tax code: whoever issues it is stopped until one is typed on the line';
+
+/** The charges and buttons of one definition that draft lines of a taxed type of `to`. */
+function taxLineCodes(within: DiffDefinition, to: DiffDefinition) {
+  return (to.documentTaxes ?? []).flatMap(({ entityId }) =>
+    documentTaxLineMakers(
+      within as unknown as Record<string, unknown>,
+      entityId,
+    ).map((one) => ({ ...one, type: entityId })),
   );
 }
 
@@ -1190,6 +1207,15 @@ export function renderReleaseDiff(input: {
       `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters. A line without a tax code stops the issue, by name. What is issued already stays as it is; open drafts ask for a code.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
     );
   }
+  // SALES-TAX-T3A: the tax code of a charge or button that was there before.
+  const codesBefore = new Map(
+    taxLineCodes(from, to).map(({ maker, code }) => [maker, code]),
+  );
+  for (const { maker, label, code, type } of taxLineCodes(to, to))
+    if (codesBefore.has(maker) && code && codesBefore.get(maker) !== code)
+      lines.push(
+        `${label} drafts its lines on “${entityLabel(to, type)}” with tax code ${code}. What it drafted before takes the code when it is pressed again; an issued line keeps what it has.`,
+      );
   for (const match of to.documentMatches ?? []) {
     if (from.documentMatches?.some((m) => m.entityId === match.entityId))
       continue;
@@ -4284,6 +4310,7 @@ function pricedBillWords(
   lines: DocumentGenerationRelationLines | DocumentGenerationTakenLines,
   document: string,
   named: (id: string) => string,
+  taxed: boolean,
 ): string {
   const def = to as unknown as VersionedNormalizedApplicationPackage;
   // BILL-TAKEN-1: what was taken never goes onto a document that prices it.
@@ -4319,7 +4346,7 @@ function pricedBillWords(
           )
           .join('')
       : '') +
-    (lines.taxCode && (priced || discounted)
+    (taxed && (priced || discounted)
       ? `${document} is taxed, and how tax applies to a discount is not decided yet, so a line with a discount is refused. `
       : '') +
     (others && `${others} `)
@@ -4622,7 +4649,9 @@ function documentGenerationSentence(
         ? `, posting to ${postingRoleLabel(src.role.roleId)}`
         : '';
       const tax = !src.taxCode
-        ? ''
+        ? takesTax(to, generation.sourceEntityId)
+          ? NO_TAX_CODE
+          : ''
         : 'code' in src.taxCode
           ? `, tax ${src.taxCode.code}`
           : `, tax code from ${named(src.taxCode.fieldId)}`;
@@ -4720,7 +4749,9 @@ function documentGenerationSentence(
             })
             .join(', ')})`;
     const tax = !lines.taxCode
-      ? ''
+      ? takesTax(to, target.documentEntityId)
+        ? NO_TAX_CODE
+        : ''
       : 'code' in lines.taxCode
         ? `, tax ${lines.taxCode.code}`
         : `, tax code from ${named(lines.taxCode.fieldId)}`;
@@ -4798,7 +4829,13 @@ function documentGenerationSentence(
       wordsRule(lines.words) +
       (lines.words ? `${draftNameWords(to, generation)} ` : '') +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
-      pricedBillWords(to, lines, document, named) +
+      pricedBillWords(
+        to,
+        lines,
+        document,
+        named,
+        takesTax(to, target.documentEntityId),
+      ) +
       'A zero amount is skipped and named; a negative amount is refused. ' +
       (lines.share
         ? shareWords(lines.share, document, lines.amountFieldId, named)

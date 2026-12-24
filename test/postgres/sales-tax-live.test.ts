@@ -40,7 +40,8 @@ test(
       [HIRES],
       false,
       async (hires) => {
-        const { app, pool, world, hire, review, change, customer } = hires;
+        const { app, pool, world, hire, review, change, rollBack, customer } =
+          hires;
         const books = await hireInvoices({ app, pool, world });
         const party = await customer('Harbour Works');
         const priced = await hire(UNITS, '2026-01-01T00:00', 2);
@@ -133,7 +134,11 @@ test(
               },
             });
             await books.date(draft.invoice, '2026-02-01');
-            assert.match(await draft.refused(), /Nothing new to charge/u);
+            assert.match(
+              (await draft.prepare()).shown,
+              /Nothing new to charge/u,
+              'the typed code is drafted away again',
+            );
             assert.deepEqual(await tax.generatedOn(draft.invoice), [
               draft.line,
             ]);
@@ -173,10 +178,34 @@ test(
             ]);
           },
         );
-        assert.equal(
-          (await tax.balances())['4000'],
-          balances['4000']! - 50000 + 10000,
+        const afterwards = await tax.balances();
+        await t.test(
+          'the change rolled back: a taxed bill is not credited without its tax, and its void still mirrors it',
+          async () => {
+            await rollBack();
+            const credit = await tax.creditOf(
+              { invoice: draft.invoice, party },
+              '2026-02-02',
+              [[draft.line, '100']],
+            );
+            const { said } = await tax.press(CREDIT, credit);
+            assert.match(
+              said,
+              /was issued with sales tax, and this kind of credit has none now/u,
+              'a taxed invoice was credited and its tax kept',
+            );
+            await tax.voided(INVOICE, draft.invoice);
+            const [, mirrored] = await tax.entries(draft.invoice);
+            assert.deepEqual(mirrored, [
+              'openItem.void',
+              '1100 C 57000',
+              '2100 D 5000',
+              '2110 D 2000',
+              '4000 D 50000',
+            ]);
+          },
         );
+        assert.equal(afterwards['4000'], balances['4000']! - 50000 + 10000);
       },
       {
         onTestClock: true,
