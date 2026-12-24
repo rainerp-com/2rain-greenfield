@@ -1,6 +1,6 @@
 # HIRE-RIGHT-1: six faults a database run found in hiring
 
-Status: IN PROGRESS (review round 1 built; gates running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/HIRE-RIGHT-1` from `packet/BATCH-263` `fe176fb12`, with `packet/PROOF-1` merged (tests only). Critical: bookings, stock, money. Released from the hold by the owner on 2026-12-23, for exactly this gap.
 Trades that use it: equipment or vehicle hire, and repair shops (a loan unit, a job's invoice). No trade word is in the code.
@@ -29,21 +29,31 @@ Owner's rules in the shipped application: none (0 formula rules, a test holds th
 - Controls of 0131, 0277 and 0278 whose text moved now name 0279; three web controls follow their reworded line.
 
 ## Review round 1 (REVISE at ff70f5d7a), both cured
-B1: a date that was CLEARED was judged without the row lock where no rule reads it; a Hold in between left dates and booking apart. (A typed date was locked already.) The lock now comes first, for an edit and for a move; tested with two connections, both ways round. B2: the end of an over booking could be typed past the next customer and the late hand-over still went through; refused now. Small points 1, 2 and 4 built, 3 is the limit above.
+B1: two people at once, a date cleared while the unit is held. **The records of a company were safe already:** `readRecordCompany` locks the row before any write, whatever the field. The line added here is a second lock; the test with two connections, both ways round, stays, and its control is dropped because it could not go red (run: it survived). B2: the end of an over booking could be typed past the next customer and the late hand-over still went through; refused now. Small points 1, 2 and 4 built, 3 is the limit above.
 
-## For the join
+## Joined with BATCH-266 (by hand; accepted at 884eadef0)
+`lapsed` of `booking_linked_state` stays ONE object, filled only when `booking_may_go_out_late` says yes; `booking_fulfil` is 0278's, untouched. A delivery written down late, before and after the clock settled the booking: out 3 days, 1 down, 90.00 a day = **180.00**, again 180.00 at a second press (`hire-right-delivery.test.ts`).
+Found by running the joined tree, and cured: an opened record and a linked step did not know the words of the two new refusals; PROOF-1's S13, S21, S37, REPAIR S1 g and MAKE 33 still described the program before FEE-28-1, DELIVER-UNIT-1, CREDIT-AHEAD-1 and BILLED-CHARGE-1; two unit tests pulled in the database helper, so names and steps now stand in files of their own.
+
+## For the join into BATCH-268
+- BATCH-266 has taken BATCH-265 since: this migration then becomes 0284 (0279 is taken there; its last is 0283), and the controls that name it follow.
 - S29 (closing the hire of a lost unit) is not cured here; its test still says TODAY WRONG.
 - HIRE-CORRECT-1 replaces `booking_apply`, `booking_owner_live` and `booking_guard_fixed_unit` too: keep both sides, marked. Its "Change dates" must move the booking before the record's dates, or 4 refuses it; then its button is the way out to name in `booked-dates.ts` and on the form.
-- PROOF-1's shard limit (more than 301) is still open; this packet adds one file.
+- PROOF-1's shard limit (more than 301) is still open; this packet adds two files.
 
 ## Controls (`test/evidence/HIRE-RIGHT-1.expected-red.json`)
-@@CONTROLS@@
+15, each red for its declared reason and restored: `only-behind-the-clock`, `late-hand-over`, `in-repair-not-handed-over`, `lost-not-for-later`, `dates-with-the-booking`, `over-keeps-the-dates`, `left-behind-stays-closed`, `late-delivery`, `who-had-it`, `delete-says-why`, `void-says-why`, `empty-is-not-yes`, `empty-is-no-hold`, `lasting-stage-not-offered`, `older-program` (all `hire-right-…`). After them only tests and the two lists of refusal words changed. `validate`: OK, 6,461 entries.
 
 ## Gates (sandbox PostgreSQL 16 en_US.UTF-8, Node 22.22.2)
-@@GATES@@
+- PostgreSQL on the joined tree: 49 files pass, among them this packet's two, all eight of PROOF-1, and the neighbours in booking, linked steps, deliveries, down time, exchange and three-in-one. Two were killed for memory in between and passed alone. `migrations` 10/10 and `check:schema` with a cluster in the sort order of GitHub's picture.
+- Unit: every file. In the shared run six tests failed: three were faults (cured, rerun green), three ran out of time or memory and pass alone.
+- Architecture: 418 pass, 8 failed. Two were this packet's (the database helper) and are cured; the other six fail on BATCH-266 here too (no real Docker, root).
+- Typecheck, eslint, prettier, `regen-shared --check`, `check:app-release`, `check:demo-release`: clean.
 
 ## Not verified
-@@NOT@@
+- The older controls whose text moved (0131, 0277, 0278, three web lines) were re-pointed and validated, not run red again.
+- The whole PostgreSQL suite and the CI matrix: the batch's full run does them.
+- Bookings by kind and by group: typed late they are refused as before (a limit, above).
 
 ## Test it yourself
 1. Book a unit for two days, wait until the end has passed (or book one by the hour), press Hand over, type when it really went and a note, confirm. It is out from that time, and the rent starts there.
