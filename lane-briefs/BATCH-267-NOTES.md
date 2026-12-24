@@ -7,3 +7,6 @@ Its 0272 and 0273 are renumbered in order; the TIME-TOTALS-1 and LINE-HOST-1 con
 ## MAKE-STOCK-1, HIRE-RIGHT-1, JOB-RIGHT-1: WAIT
 ## PAIRS-1 (0a8c70cf6), PROOF-1 (da8335625), then PAIRS-FIX-1: all three ACCEPTED; PAIRS-FIX-1 when its branch says `record BUILT`
 PAIRS-1 and PROOF-1 are tests, helpers and lists. Shards 304 and 305 clash: pack again; the evidence download needs one more step in ci.yml (PROOF-1's record). Keep PAIRS-FIX-1's version of the control `pairs-lost-connection-named`. Its migration is renumbered with the two APPROVAL-FORM-2 controls. After the join run PAIRS-1's list once more on the joined tree: new parts of 265 and 266 add orders.
+
+## HIRE-RIGHT-1, when accepted: join BY HAND, git does not show it
+`booking_apply` and `booking_owner_live` with PAUSE-RENT-1 and HIRE-CORRECT-1; `booking_guard_fixed_unit` with HIRE-CORRECT-1; `booking_linked_state` with DELIVER-UNIT-1; `booking_fulfil` (restated by PAUSE-RENT-1 and HIRE-CORRECT-1) keeps its start from "no show". HIRE-CORRECT-1's "Change dates" changes the booking BEFORE the record, or the new date refusal stops it. Renumber 0272; reader 215 if free.
