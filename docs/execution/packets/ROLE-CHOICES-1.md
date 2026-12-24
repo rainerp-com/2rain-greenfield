@@ -4,8 +4,7 @@ Status: DESIGN ACCEPTED, building (work in progress)
 CI tier: pending full
 Branch `packet/ROLE-CHOICES-1` from `origin/main` 28e63b0b0. Critical: rights. Migration 0294 here (the stream must have no gap; 0302 is reserved for it at the join), operation reader 219. Design read by `claude/review-ROLE-CHOICES-1`: ACCEPT, D1 to D7; full review round 1: REVISE, B1 to B3 and the smaller points; each answered below. The owner's yes of 24 December: each company decides for itself, off until chosen, read in words by the approver.
 
-## Exists, missing, slice
-- **Existed:** a role is a reviewed list of rights, sealed into a version, held in one company; the box for shared names (0240); standard cost hidden by its own rule; the owner seat's file rights (0233).
+## Missing, slice
 - **Missing:** a role could not read a shared customer, item or location; a costed take asks for seven reads of receipts, orders and bills; file and report field rights could be given to no role, report field rights not even to the owner.
 - **Slice:** one closed list of ticks on the role (`choices`), in the existing role form, its reviewed change, its text for the approver and the drafter.
 
@@ -39,6 +38,7 @@ Branch `packet/ROLE-CHOICES-1` from `origin/main` 28e63b0b0. Critical: rights. M
 - **B1** `document_sources_held` asks the read of every source a paper was made from, by the design it was made with, so a later design closes no old paper to the owner. Asked by the bundle and by the lines of the Signatures section, for earlier signatures too: file, name, signer and time (`contract-signatures`, new subtest: record read, lines not; then lines read; the owner before and after a design change).
 - **B2** the texts say it: a PDF made here cannot be made or opened by a role yet. The refusal is said in words (`COMPANY_NAME_NOT_READ`). **Question for the owner:** may a role read the name of its own company, so that it can make and open the PDF of a record it reads whole? Not built.
 - **B3** a second closed list, `sharedRecordRelationIds`: a link the company added is refused in a list (column, sort, scope, from the other end), cut from a record, left out of the page, not followed by a report, and named in the form and the approver's text (`role-choices-links`).
+- **Found by clicking:** the approver's list took over 17 seconds once somebody held a role (the ticks were worked out again for every right held); now once, 136 ms, and `role-choices-role` holds it under 2.5 s.
 - **Smaller:** a list tick says that a stock button the role may press works with the list too (receive and send back included). A failing `staff_role_waiting` leaves the form as it is; 200 names are followed by "and more people". A company that never ticked a box reads nothing about them while they are closed, and no "newer version" note. The box of figures says that the role is given again after each new field or report. The files test names the exact refusal, with a location too. Five controls more.
 
 ## Roles that live today
@@ -62,12 +62,7 @@ Nothing changes for any of them, tested byte for byte. "All rights" (Admin) cann
 - `staff-review-kinds.ts`: keep both sides (`partsHeld` and 269's two clauses in `onNoForm`). READ-SCOPE-1: `rolesIn` takes `granted`, never the rows with ticks; `hidden` is the union with `notShownFields`; `linkShown` stands after its refusal. LOOKUP-KEEP-1: totals in `answeredFields` stay; a starting value read with a tick alone gives shown fields only. The renumbering moves the file in every re-pointed control, the snapshot, the pairs and the pins.
 - READ-SCOPE-1 is in the query gateway too. This packet's part there: `showsSharedRecord` and the few lines that ask it, `previewSharedRecord`, and `linkShown` in `authorizeReportBody`.
 - Part list: `role.ticks` goes with every part in both orders; no refusal, no answer taken away. Shards are provisional; packing moved four older files (header line only).
-- `company-rule-pins.json`: two digests moved, both of the drafter. New is only the optional `choices` list of a staff role and its sentence; company B's release, forms, prompt and approver's text are byte for byte the same.
-- The pinned rights of the owner seat (`staff-owner-seat-journey`) gain one right to read figures for each field, nothing else.
-
-## Found by clicking, and fixed
-- The approver's list took over 17 seconds once somebody held a role: the holders' count worked the ticks out again for every right held. Now once (136 ms); `role-choices-role` holds it under 2.5 s.
-- The page of a customer was refused, because it reads what they owe beside the record: the record is shown, the figures are cut.
+- Pins: two digests of `company-rule-pins.json` moved, both of the drafter; new is only the optional `choices` list of a staff role and its sentence. The pinned rights of the owner seat gain one right to read figures for each field, nothing else.
 
 ## Listed, not built
 - First: one own field of a shared list, opened by name beside its tick (needs a right per field).

@@ -229,10 +229,15 @@ test(
             client.release();
           }
         };
-        assert.equal(await held(f.principalId), true, 'the owner lost a paper');
+        const manager = await f.app.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          (view) => Promise.resolve(view.principalId),
+        );
+        assert.notEqual(manager, person);
+        assert.equal(await held(manager), true, 'the owner lost a paper');
         assert.equal(await held(person), false, 'a paper is opened by a role');
         assert.equal(
-          await held(f.principalId, [{ queryId: `${NS}query.gone_list` }]),
+          await held(manager, [{ queryId: `${NS}query.gone_list` }]),
           false,
           'a source nobody can name is held',
         );
