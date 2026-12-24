@@ -94,7 +94,10 @@ export function staffApprovalDraft(
                     AND parent.release_id = $3
                     AND parent.app_package_revision_id = saved.parent_revision_id
                   WHERE saved.tenant_id = $1 AND saved.environment_id = $2
-                    AND saved.authored_by = $4 AND saved.patch_kind = 'requireApproval'
+                    AND saved.authored_by = $4 AND (saved.patch_kind = 'requireApproval'
+                      -- PAIRS-FIX-1: an approval saved with where Take works.
+                      OR (saved.patch_kind = 'changeSet'
+                        AND convert_from(saved.payload,'UTF8')::jsonb#>>'{patches,0,kind}' = 'requireApproval'))
                     AND saved.channel IN ('visualBuilder','conversationalAi')
                     AND saved.resulting_release_id <> $3
                   ORDER BY saved.created_at DESC, saved.patch_id
@@ -161,7 +164,16 @@ export function staffApprovalDraft(
       const saved = source.saved
         .map(savedMoveApproval)
         .find((choice) => choice !== undefined && offered(choice));
-      return { status: 'ready' as const, ...offer, ...(saved && { saved }) };
+      // PAIRS-FIX-1: the saved answers stand beside the saved approval.
+      const stockQuestion = saved?.stock
+        ? moveApprovalStockQuestion(releaseAuthored(definition), saved)
+        : undefined;
+      return {
+        status: 'ready' as const,
+        ...offer,
+        ...(saved && { saved }),
+        ...(stockQuestion && { stockQuestion }),
+      };
     }
     // PAIRS-FIX-1: the one question left open is asked on this form.
     const stockQuestion = offered(request)

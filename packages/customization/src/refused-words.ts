@@ -115,13 +115,27 @@ function decisionWords({ definition, subject }: RefusedAt): string | undefined {
     if (edits)
       return `${how} with “${label}”, and edits of ${record} in the stage it leads to need an approval. What a customer agreed to is not edited afterwards. Take the approval of edits off, or choose another action for the customer.`;
   }
-  const started = rows(definition, 'workflows').find(
-    (w) =>
-      ((w.trigger as Row | undefined)?.recordTypeId ?? '') === link.entityId,
-  );
-  if (started) {
-    const name = started.label ?? started.name;
-    return `${how}, and ${name === undefined ? 'an automation' : `the automation “${String(name)}”`} starts from ${record}. A customer’s answer starts no automation. Take one of the two away.`;
+  for (const id of [purpose.approveOperationId, purpose.declineOperationId]) {
+    const move = moves.find((m) => m.operationId === id);
+    if (!move) continue;
+    const rule = rows(definition, 'formulaRules').find((r) =>
+      (r.boundOperationIds as unknown[] | undefined)?.includes(id),
+    );
+    if (rule)
+      return `${how} with “${move.label}”, and your rule “${String(rule.label)}” checks “${move.label}” first. A customer cannot see to that. ${instead}`;
+    // Only an automation that this very action would start.
+    const started = rows(definition, 'workflows').find((w) => {
+      const on = w.trigger as Row | undefined;
+      return (
+        on?.recordTypeId === link.entityId &&
+        (on?.kind === 'conditionOnRecord' ||
+          (on?.kind === 'recordTransitioned' &&
+            on.toStateId === move.to &&
+            (on.fromStateId === undefined || on.fromStateId === move.from)))
+      );
+    });
+    if (started)
+      return `${how} with “${move.label}”, and an automation starts from that. A customer’s answer starts no automation. Take one of the two away.`;
   }
   return `${how}, but the two actions are not two plain ones out of the same stage into two different stages where ${record} is no longer edited. Choose two such actions, one for yes and one for no.`;
 }
@@ -157,6 +171,12 @@ const WORDS: readonly (readonly [
       const link = rows(definition, 'customerLinks').find(
         (l) => l.definitionId === subject,
       );
+      const { type } = design(definition);
+      const contact = rows(definition, 'relations').find(
+        (r) => r.relationId === link?.contactRelationId,
+      );
+      if (link && (!active(contact) || !contact.recipientScope))
+        return `“${String(link.label)}” goes to a contact, and ${type(link.entityId)} has no link that names one any more. Add a link to the contact who receives it, or take the customer link off.`;
       return link
         ? `“${String(link.label)}” sends a paper to the customer, and that paper is no longer there or prints other fields now. Keep the paper, or take the customer link off in the same change.`
         : undefined;

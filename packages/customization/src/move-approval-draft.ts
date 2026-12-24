@@ -327,7 +327,7 @@ export function moveApprovalStockQuestion(
   choice: MoveApprovalChoice,
 ): MoveApprovalStockQuestion | undefined {
   const under = stockUnder(authored, choice);
-  if (!under || (!choice.stock && !under.open)) return undefined;
+  if (!under?.open) return undefined;
   const { label, states } = under.takes;
   return {
     label,
@@ -362,7 +362,13 @@ export function composeMoveApproval(
         'approver',
         'Put the approval on first, for anyone who may approve it, together with the stages where Take works. Name the role in the next change.',
       );
-    const target = stockUnder(authored, choice)?.takes;
+    const under = stockUnder(authored, choice);
+    if (under && !under.open)
+      return refused(
+        'move',
+        `${under.takes.label} already says in which stages Take works, and that fits this approval. Leave those answers out; they are changed under “How ${under.takes.label} holds stock”.`,
+      );
+    const target = under?.takes;
     if (!target)
       return refused(
         'move',

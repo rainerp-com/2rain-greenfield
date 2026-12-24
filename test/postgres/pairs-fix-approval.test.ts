@@ -128,6 +128,17 @@ test('an approval on an order that takes stock is asked for, saved, reviewed and
               [realm.tenantId, realm.environmentId, preparation],
             )
           ).rows[0]!.terms;
+        // Opened again, the form holds the saved pair.
+        await openBuilder(o);
+        assert.match(await o.text(), /Your saved approval draft is filled in/u);
+        assert.deepEqual(
+          await page
+            .locator('[data-approval-stock] select')
+            .evaluateAll((all) =>
+              all.map((one) => (one as unknown as { value: string }).value),
+            ),
+          ['no|Draft', 'yes|Agreed', 'no|Done', 'no|Cancelled'],
+        );
         const read = await terms(pool);
         for (const words of both)
           assert.match(

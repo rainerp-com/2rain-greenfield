@@ -2430,9 +2430,9 @@ function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
 
 /** PAIRS-FIX-1: in which stages Take works, one answer for each stage. */
 function approvalStockQuestion(screen: StaffApprovalScreen): string {
-  const { stockQuestion, request } = screen;
+  const { stockQuestion } = screen;
   if (!stockQuestion) return '';
-  const chosen = request?.stock;
+  const chosen = (screen.request ?? screen.saved)?.stock;
   const answer = (stage: string) =>
     !chosen
       ? undefined

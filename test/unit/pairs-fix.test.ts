@@ -28,6 +28,7 @@ import {
   matchesMoveApproval,
   moveApprovalStockQuestion,
   moveApprovalTargets,
+  plainWords,
   savedMoveApproval,
   type MoveApprovalChoice,
 } from '../../packages/customization/src/index.js';
@@ -204,6 +205,10 @@ test('an order whose stock setting already fits the approval is not asked', () =
   const alone = compose(at);
   assert.ok(alone.status === 'proposed');
   assert.equal(alone.change.kind, 'requireApproval');
+  // An answer nobody asked for is not taken along.
+  const more = compose(at, { stock: { takeIn: ['Draft'], early: ['Draft'] } });
+  assert.ok(more.status === 'refused');
+  assert.match(more.message, /already says in which stages Take works/u);
 });
 
 // ---- bill lines that choose their account ----
@@ -373,4 +378,60 @@ test('a change typed without the answer is refused in the words of the form', ()
   const form = compose(at);
   assert.ok(form.status === 'refused');
   assert.equal(typed?.says, form.message);
+});
+
+// ---- a refusal names the cause that is there ----
+test('a customer decision is refused for the rule, the automation or the contact that stands in its way', () => {
+  const said = (rule: string, change: (design: Row) => void) => {
+    const definition = structuredClone(
+      normalized(tryParts(orderOf(partOf('paper.decide')) as never).authored!),
+    ) as unknown as Row;
+    change(definition);
+    const [link] = definition.customerLinks as Row[];
+    return plainWords(rule, {
+      definition,
+      subject: String(link!.definitionId),
+    });
+  };
+  const decision =
+    'A customer decision needs two different ordinary moves of this record type.';
+  const orders = `${ORDERS.replace(':entity.', ':state.')}_`;
+  const rule = (id: string) => (design: Row) => {
+    design.formulaRules = [
+      {
+        label: 'Paid first',
+        boundOperationIds: [
+          `${ORDERS.replace(':entity.', ':operation.')}_action_${id}`,
+        ],
+      },
+    ];
+  };
+  assert.match(said(decision, rule('agree')), /your rule “Paid first” checks/u);
+  assert.doesNotMatch(said(decision, rule('finish')), /Paid first/u);
+  const starts = (stage: string) => (design: Row) => {
+    design.workflows = [
+      {
+        trigger: {
+          kind: 'recordTransitioned',
+          recordTypeId: ORDERS,
+          toStateId: orders + stage,
+        },
+      },
+    ];
+  };
+  assert.match(said(decision, starts('agreed')), /an automation starts/u);
+  // An automation of another stage has nothing to do with it.
+  assert.doesNotMatch(said(decision, starts('done')), /automation/u);
+
+  const link = 'A customer link needs a unique ID, and more.';
+  assert.match(
+    said(link, () => undefined),
+    /sends a paper to the customer/u,
+  );
+  assert.match(
+    said(link, (design) => {
+      for (const one of design.relations as Row[]) delete one.recipientScope;
+    }),
+    /goes to a contact, and Orders has no link that names one/u,
+  );
 });
