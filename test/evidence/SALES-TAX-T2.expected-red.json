@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "packet": "SALES-TAX-T2",
+  "entries": [
+    {
+      "name": "t2-out-of-use-shown",
+      "claim": "Every version that goes out of use, a planned later one too, is named with its rates before the yes.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "outOfUse: (reviewed.replaces ?? []).map((gone) => {",
+      "replacement": "outOfUse: (reviewed.replaces ?? []).slice(1).map((gone) => {",
+      "test": {
+        "files": ["test/unit/sales-tax-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "every version that goes out of use is named with its rates",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-missing-number-ended",
+      "claim": "A tax number that has ended counts as missing from the day after its last one.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "(one.effectiveTo === null || one.effectiveTo > day),",
+      "replacement": "(one.effectiveTo === null || one.effectiveTo >= day),",
+      "test": {
+        "files": ["test/unit/sales-tax-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "each thing that stops a taxed bill is named",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-missing-account-off",
+      "claim": "A tax account that is switched off counts as missing.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "else if (!account.active)",
+      "replacement": "else if (!account.code)",
+      "test": {
+        "files": ["test/unit/sales-tax-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "each thing that stops a taxed bill is named",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "t2-missing-planned",
+      "claim": "The account of a tax that only a planned rate brings is missing already today.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "(version.until === null || version.until > today) &&",
+      "replacement": "(version.until === null || version.until > today) &&\n        version.effectiveFrom <= today &&",
+      "test": {
+        "files": ["test/unit/sales-tax-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "each thing that stops a taxed bill is named",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-one-tax-once",
+      "claim": "One tax entered under a second identity is refused, so 100.00 never bears it twice.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "(one) => one.placeId === placeId && same(one.label, label),",
+      "replacement": "() => false,",
+      "test": {
+        "files": ["test/unit/sales-tax-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "a form that is not whole is refused in a sentence",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "t2-rate-within-100",
+      "claim": "A rate above 100 or typed with a comma never leaves the form.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "&& Number(value) <= 100",
+      "replacement": "&& Number(value) <= 1000",
+      "test": {
+        "files": ["test/unit/sales-tax-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "a form that is not whole is refused in a sentence",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "t2-last-day-counts",
+      "claim": "The last day a person types still counts for the tax number.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "effectiveTo: dayAfter(last, 1),",
+      "replacement": "effectiveTo: last,",
+      "test": {
+        "files": ["test/unit/sales-tax-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "the last day typed still counts",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-account-kind",
+      "claim": "The account of tax claimed back is asked for with its own kind.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "  paid: 'tax_recoverable',",
+      "replacement": "  paid: 'tax_payable',",
+      "test": {
+        "files": ["test/unit/sales-tax-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "an account is chosen with Put account, of the kind of its use",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-closed-in-the-real-sign-in",
+      "claim": "The page is composed for the local demo only.",
+      "file": "apps/api/src/composition-root.ts",
+      "original": "...(runtime.identityMode === 'LOCAL_DEMO' && {\n          taxSettings:",
+      "replacement": "...(runtime.identityMode !== 'FAIL_CLOSED' && {\n          taxSettings:",
+      "test": {
+        "files": ["test/unit/sales-tax-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "the page is composed in the local demo and not in the real sign-in",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "t2-menu-only-with-the-right",
+      "claim": "The menu names the page only for a person who holds the right.",
+      "file": "packages/postgres-provider/src/tax-settings-page.ts",
+      "original": "if (decision === 'ALLOW') return true;",
+      "replacement": "if (decision !== 'ALLOW' || decision === 'ALLOW') return true;",
+      "test": {
+        "files": ["test/postgres/sales-tax-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-clicks.test.ts",
+          "name": "a person without the right sees nothing of it",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-one-company-no-rates",
+      "claim": "A person whose right is for one company never opens a form that changes the shared rates.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "(SHARED.has(form) && !standing.allCompanies)",
+      "replacement": "(SHARED.has(form) && standing.ready.length === 0)",
+      "test": {
+        "files": ["test/postgres/sales-tax-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-clicks.test.ts",
+          "name": "a person for one company keeps its numbers and accounts only",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-account-seen",
+      "claim": "The account chosen by somebody else meanwhile is not replaced by a yes given before it.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "expectedTaxAccount: values.seenAccount ?? '',",
+      "replacement": "expectedTaxAccount:\n        accountOf(settings, tax!, use)?.code ?? '',",
+      "test": {
+        "files": ["test/postgres/sales-tax-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-clicks.test.ts",
+          "name": "two people at once: the second yes says so",
+          "expected": "Somebody else chose the account"
+        }
+      ]
+    },
+    {
+      "name": "t2-archived-code-shown",
+      "claim": "The built-in list stays in the menu while it has a record, an archived one too.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "        includeArchived: true,\n        list: {",
+      "replacement": "        includeArchived: false,\n        list: {",
+      "test": {
+        "files": ["test/postgres/sales-tax-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-clicks.test.ts",
+          "name": "the built-in list is back where it has a record",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    }
+  ]
+}

@@ -52,10 +52,10 @@ const SHARED: ReadonlySet<TaxForm> = new Set([
 
 export const TAX_WORDS = {
   shared:
-    'Places, taxes, tax codes and their rates are shared by all your companies. A change here counts in each of them. Tax numbers and accounts belong to the company chosen above.',
+    'Places, taxes, tax codes and their rates are shared by all your companies. A change here counts in each of them. Tax numbers and accounts belong to one company, the one named here.',
   own: 'You keep the tax numbers and the accounts of this company. Places, taxes and rates are shared by all companies, so only a person who may set up the accounts of all of them can enter those.',
   waiting:
-    'You may set up the accounts, but the right to enter sales tax has not reached you yet. It comes by itself with the next change to your application that goes live: open Customize, save any change, have it approved, and come back here once it is live. If you cannot open Customize, ask the owner to do it.',
+    'You may set up the accounts, but the right to enter sales tax has not reached you yet. If you are the owner, it comes by itself with the next change to your application that goes live: open Customize, make any change, have it approved, and come back here once it is live. If you are not the owner, ask the owner to give you your role again.',
   changed:
     'Somebody else changed this after you opened it. Compare “Now” with what you typed before you say yes.',
 } as const;
@@ -70,6 +70,8 @@ export interface TaxTaxRow {
 
 export interface TaxReviewShown {
   readonly heading: string;
+  /** Whose books or bills it counts for. */
+  readonly counts: string;
   /** One row for each figure: what it is, now, and after the yes. */
   readonly rows: readonly (readonly [string, string, string])[];
   readonly notes: readonly string[];
@@ -142,11 +144,21 @@ export const taxName = (settings: TaxSettings, id: string) => {
   return tax ? `${tax.label} (${placeName(settings, tax.placeId)})` : id;
 };
 const rateWords = (rate: string, back: string) =>
-  `${percent(rate)}, ${percent(back)} of it claimed back on your bills`;
+  `${percent(rate)}, ${Number(back) === 0 ? 'nothing' : Number(back) === 100 ? 'all of it' : `${percent(back)} of it`} claimed back on your bills`;
+/** The taxes of a version by name: the stored order is that of their IDs. */
+export const taxesByName = <T extends { readonly componentId: string }>(
+  settings: TaxSettings,
+  parts: readonly T[],
+): T[] =>
+  [...parts].sort((left, right) =>
+    taxName(settings, left.componentId).localeCompare(
+      taxName(settings, right.componentId),
+    ),
+  );
 export const versionWords = (settings: TaxSettings, version: TaxVersion) =>
   version.components.length === 0
     ? 'no tax'
-    : version.components
+    : taxesByName(settings, version.components)
         .map(
           (part) =>
             `${taxName(settings, part.componentId)} ${rateWords(part.ratePercent, part.recoverablePercent)}`,
@@ -177,6 +189,19 @@ const KIND: Readonly<Record<TaxUse, string>> = {
   paid: 'tax_recoverable',
 };
 
+/** Whether some of this tax is claimed back, now or in rates to come. */
+export const claimsBack = (settings: TaxSettings, taxId: string) =>
+  settings.codes.some((code) =>
+    code.versions.some(
+      (version) =>
+        version.counts &&
+        version.components.some(
+          (part) =>
+            part.componentId === taxId && Number(part.recoverablePercent) > 0,
+        ),
+    ),
+  );
+
 /**
  * What stops a taxed bill of this company, today and at the start of every
  * rate that is planned. Empty when nothing does.
@@ -199,7 +224,7 @@ export function stillMissing(settings: TaxSettings, today: string): string[] {
     found.add(`rates for the days before ${first}: the first ones start then`);
   for (const version of counting) {
     const day = version.effectiveFrom > today ? version.effectiveFrom : today;
-    for (const part of version.components) {
+    for (const part of taxesByName(settings, version.components)) {
       const tax = settings.taxes.find(
         (one) => one.componentId === part.componentId,
       );
@@ -516,7 +541,7 @@ const inUse = (active: boolean) => (active ? 'yes' : 'no');
 export function reviewShown(
   settings: TaxSettings,
   reviewed: TaxReview,
-): Omit<TaxReviewShown, 'hidden'> {
+): Omit<TaxReviewShown, 'hidden' | 'counts'> {
   const body = reviewed.proposal as Readonly<Record<string, string>>;
   const number = settings.numbers.find(
     (one) => one.registrationId === body.registrationId,
@@ -556,10 +581,15 @@ export function reviewShown(
         before ? 'since ' + before.effectiveFrom : NOTHING,
         'new, from ' + from,
       ]);
-      for (const id of new Set([
-        ...(before?.components ?? []).map((part) => part.componentId),
-        ...version.components.map((part) => part.componentId),
-      ])) {
+      const named = new Map(
+        [...(before?.components ?? []), ...version.components].map((part) => [
+          part.componentId,
+          part.label,
+        ]),
+      );
+      for (const id of [...named.keys()].sort((left, right) =>
+        named.get(left)!.localeCompare(named.get(right)!),
+      )) {
         const was = before?.components.find((part) => part.componentId === id);
         const will = version.components.find((part) => part.componentId === id);
         rows.push([
@@ -724,9 +754,8 @@ export function accountInput(
 
 function accountShown(
   settings: TaxSettings,
-  company: Company,
   input: TaxAccountInput,
-): Omit<TaxReviewShown, 'hidden'> {
+): Omit<TaxReviewShown, 'hidden' | 'counts'> {
   const args = input.arguments;
   const use = args.taxUse as TaxUse;
   const now = accountOf(settings, args.taxId!, use);
@@ -738,7 +767,6 @@ function accountShown(
   return {
     heading: `Account for ${taxName(settings, args.taxId!)}, ${USE_WORDS[use]}`,
     rows: [
-      ['Company', company.label, company.label],
       [
         'Account',
         now ? `${now.code} ${now.label}` : NOTHING,
@@ -866,7 +894,7 @@ function opened(
           ...(now && now.components.length === 0 && { untaxed: 'yes' }),
         },
         rows: padded(
-          (now?.components ?? []).map((part) => ({
+          taxesByName(settings, now?.components ?? []).map((part) => ({
             ...EMPTY_ROW,
             tax: part.componentId,
             rate: percent(part.ratePercent).slice(0, -2),
@@ -1043,7 +1071,8 @@ export async function taxSettingsPage(
         ...at,
         kind: 'review',
         shown: {
-          ...accountShown(at.settings, company, input),
+          ...accountShown(at.settings, input),
+          counts: `For ${company.label} only.`,
           hidden: {
             taxForm: form,
             grant,
@@ -1093,6 +1122,9 @@ export async function taxSettingsPage(
       kind: 'review',
       shown: {
         ...shown,
+        counts: SHARED.has(form)
+          ? `For all your companies: ${companies.map((one) => one.label).join(', ')}.`
+          : `For ${company.label} only.`,
         notes: [
           ...(form === 'code' &&
           seen !== undefined &&

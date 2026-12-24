@@ -55,6 +55,7 @@ import type {
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import {
   accountOf,
+  claimsBack,
   daysWords,
   placeName,
   stillMissing,
@@ -5638,8 +5639,8 @@ function taxRates(page: TaxMain): string {
   const codes = settings.codes
     .map((code) => {
       const versions = code.versions.map((version) => [
-        escapeHtml(versionWords(settings, version)),
         escapeHtml(version.effectiveFrom),
+        escapeHtml(versionWords(settings, version)),
         escapeHtml(
           !version.counts
             ? '—'
@@ -5654,7 +5655,7 @@ function taxRates(page: TaxMain): string {
           `${whoWords(version.enteredBy, page.principalId)}, ${whenWords(version.enteredAt)}`,
         ),
       ]);
-      return `<section data-tax-code="${escapeHtml(code.code)}"><h3>${escapeHtml(code.code)} · ${escapeHtml(code.label)}${code.active ? '' : ' · not in use'}</h3>${taxTable(['Rates', 'From', 'Last day', 'Counts', 'Entered by'], versions)}<p>${taxLink(page, 'code', 'Enter the rates again', { code: code.code }, code.code)} ${taxLink(page, 'codeName', 'Name, and in use or not', { code: code.code }, code.code)}</p></section>`;
+      return `<section data-tax-code="${escapeHtml(code.code)}"><h3>${escapeHtml(code.code)} · ${escapeHtml(code.label)}${code.active ? '' : ' · not in use'}</h3>${taxTable(['From', 'Rates', 'Last day', 'Counts', 'Entered by'], versions)}<p>${taxLink(page, 'code', 'Enter the rates again', { code: code.code }, code.code)} ${taxLink(page, 'codeName', 'Name, and in use or not', { code: code.code }, code.code)}</p></section>`;
     })
     .join('');
   const named = (
@@ -5731,7 +5732,9 @@ function taxAccounts(page: TaxMain): string {
         [
           now
             ? `${now.code} ${now.label}${now.active ? '' : ' (switched off)'}`
-            : 'None yet',
+            : use === 'paid' && !claimsBack(settings, tax.componentId)
+              ? 'Not needed: nothing of this tax is claimed back'
+              : 'None yet',
           ...own.map(
             (one) =>
               `For bills in ${one.currency!} this one counts instead: ${one.code} ${one.label}`,
@@ -5831,9 +5834,9 @@ function taxFormBody(page: TaxFormPage): string {
     label: one.label,
   }));
   const input = (name: string, label: string, most: number, rest = '') =>
-    `<label>${escapeHtml(label)}<input name="${name}" maxlength="${String(most)}" value="${value(name)}" autocomplete="off"${rest}></label>`;
+    `<label class="tax-field">${escapeHtml(label)}<input name="${name}" maxlength="${String(most)}" value="${value(name)}" autocomplete="off"${rest}></label>`;
   const date = (name: string, label: string) =>
-    `<label>${escapeHtml(label)}<input type="date" name="${name}" value="${value(name)}"></label>`;
+    `<label class="tax-field">${escapeHtml(label)}<input type="date" name="${name}" value="${value(name)}"></label>`;
   const keep = (...names: string[]) =>
     names
       .filter((name) => values[name] !== undefined)
@@ -5848,7 +5851,7 @@ function taxFormBody(page: TaxFormPage): string {
     options
       .map(
         ([id, label]) =>
-          `<label><input type="radio" name="${name}" value="${id}"${values[name] === id ? ' checked' : ''}> ${escapeHtml(label)}</label>`,
+          `<label class="tax-tick"><input type="radio" name="${name}" value="${id}"${values[name] === id ? ' checked' : ''}> ${escapeHtml(label)}</label>`,
       )
       .join('');
   const fields = (): { title: string; html: string } => {
@@ -5877,7 +5880,7 @@ function taxFormBody(page: TaxFormPage): string {
           title: again
             ? `Enter the rates of ${values.code ?? ''} again`
             : 'Add a tax code',
-          html: `${again ? `<p>All taxes of the code are entered together. The new rates count from the day you enter.</p>${keep('code', 'again', 'seenVersion')}` : `${input('code', 'Tax code, for example X1', 32)}${input('label', 'Name', 120)}`}${date('from', 'First day these rates count')}${rows}<label><input type="checkbox" name="untaxed" value="yes"${values.untaxed === 'yes' ? ' checked' : ''}> No tax: this code is for what is not taxed</label>${page.rows.length < 8 ? '<p><button class="secondary-action" type="submit" name="taxStep" value="more">Room for another tax</button></p>' : ''}`,
+          html: `${again ? `<p>All taxes of the code are entered together. The new rates count from the day you enter.</p>${keep('code', 'again', 'seenVersion')}` : `${input('code', 'Tax code, for example X1', 32)}${input('label', 'Name', 120)}`}${date('from', 'First day these rates count')}${rows}<label class="tax-tick"><input type="checkbox" name="untaxed" value="yes"${values.untaxed === 'yes' ? ' checked' : ''}> No tax: this code is for what is not taxed</label>${page.rows.length < 8 ? '<p><button class="secondary-action" type="submit" name="taxStep" value="more">Room for another tax</button></p>' : ''}`,
         };
       }
       case 'codeName':
@@ -5904,7 +5907,7 @@ function taxFormBody(page: TaxFormPage): string {
       case 'number':
         return {
           title: 'Add a tax number',
-          html: `<label>Place<select name="place">${taxOptions(places, values.place ?? '', 'Choose a place')}</select></label>${input('value', 'Tax number', 64)}${date('from', 'First day it counts')}`,
+          html: `<label class="tax-field">Place<select name="place">${taxOptions(places, values.place ?? '', 'Choose a place')}</select></label>${input('value', 'Tax number', 64)}${date('from', 'First day it counts')}`,
         };
       case 'numberFix':
         return {
@@ -5936,7 +5939,7 @@ function taxFormBody(page: TaxFormPage): string {
     }
   };
   const { title, html } = fields();
-  return `<form method="post" action="${escapeHtml(taxHref())}" class="panel open-accounts" data-tax-form="${form}"><h2>${escapeHtml(title)}</h2><input type="hidden" name="taxForm" value="${form}"><input type="hidden" name="company" value="${escapeHtml(page.company.recordId)}">${html}<p>Nothing is entered yet: the next page shows every figure and asks you.</p><p><button class="primary-action" type="submit" name="taxStep" value="review">Look at it</button> <a class="secondary-action" href="${escapeHtml(taxHref({ company: page.company.recordId }))}">Back without a change</a></p></form>`;
+  return `<form method="post" action="${escapeHtml(taxHref())}" class="panel open-accounts" data-tax-form="${form}"><h2>${escapeHtml(title)}</h2><input type="hidden" name="taxForm" value="${form}"><input type="hidden" name="company" value="${escapeHtml(page.company.recordId)}"><div class="open-accounts">${html}</div><p>Nothing is entered yet: the next page shows every figure and asks you.</p><p><button class="primary-action" type="submit" name="taxStep" value="review">Look at it</button> <a class="secondary-action" href="${escapeHtml(taxHref({ company: page.company.recordId }))}">Back without a change</a></p></form>`;
 }
 
 export function taxSettingsBody(
@@ -5964,7 +5967,7 @@ export function taxSettingsBody(
   if (page.kind === 'form') return `${heading}${alert}${taxFormBody(page)}`;
   if (page.kind === 'review') {
     const { shown } = page;
-    return `${heading}<section class="panel" data-confirmation-step data-tax-review><h2>${escapeHtml(shown.heading)}</h2><p>${escapeHtml(page.company.label)}</p>${taxTable(
+    return `${heading}<section class="panel" data-confirmation-step data-tax-review><h2>${escapeHtml(shown.heading)}</h2><p>${escapeHtml(shown.counts)}</p>${taxTable(
       ['What', 'Now', 'After your yes'],
       shown.rows.map((row) => row.map(escapeHtml)),
     )}${shown.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${shown.outOfUse.length ? `<div role="note" data-tax-out-of-use><p><strong>These rates go out of use and count on no day any more:</strong></p><ul>${shown.outOfUse.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul></div>` : ''}<form method="post" action="${escapeHtml(taxHref())}"><input type="hidden" name="company" value="${escapeHtml(page.company.recordId)}">${Object.entries(

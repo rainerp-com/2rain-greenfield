@@ -1,0 +1,341 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import {
+  accountInput,
+  dayAfter,
+  daysWords,
+  percent,
+  reviewShown,
+  stillMissing,
+  taxProposal,
+  taxRefusal,
+  versionWords,
+} from '../../apps/web/src/tax-settings.js';
+import type { TaxSettings } from '../../packages/postgres-provider/src/tax-catalog.js';
+
+// SALES-TAX-T2: every rate, name and number here is invented.
+const COMPANY = '11111111-1111-4111-8111-111111111111';
+const company = { recordId: COMPANY, label: 'Tax One', revision: 3 };
+const TODAY = '2026-03-10';
+type Version = TaxSettings['codes'][number]['versions'][number];
+const part = (componentId: string, ratePercent: string, back = '0') => ({
+  componentId,
+  label: componentId === 'tax-a' ? 'Tax A' : 'Tax B',
+  ratePercent,
+  recoverablePercent: back,
+});
+const version = (
+  number: number,
+  effectiveFrom: string,
+  components: Version['components'],
+  until: string | null = null,
+): Version => ({
+  version: number,
+  effectiveFrom,
+  until,
+  counts: until === null || until > effectiveFrom,
+  enteredAt: '2026-01-01T00:00:00Z',
+  enteredBy: COMPANY,
+  components,
+});
+const account = (
+  taxId: string,
+  taxUse: 'collected' | 'paid',
+  active = true,
+) => ({
+  taxId,
+  taxUse,
+  currency: null,
+  code: `${taxId}-${taxUse}`,
+  label: 'Tax account',
+  active,
+});
+const settings = (over: Partial<TaxSettings> = {}): TaxSettings => ({
+  companyId: COMPANY,
+  places: [{ placeId: 'place-1', label: 'Place 1' }],
+  taxes: [
+    { componentId: 'tax-a', label: 'Tax A', placeId: 'place-1' },
+    { componentId: 'tax-b', label: 'Tax B', placeId: 'place-1' },
+  ],
+  codes: [
+    {
+      codeId: 'c',
+      code: 'X',
+      label: 'Code X',
+      active: true,
+      versions: [
+        version(1, '2026-01-01', [
+          part('tax-a', '10.000000', '100.000000'),
+          part('tax-b', '4.000000'),
+        ]),
+      ],
+    },
+  ],
+  numbers: [
+    {
+      registrationId: '22222222-2222-4222-8222-222222222222',
+      placeId: 'place-1',
+      registrationNumber: 'ONE-1',
+      effectiveFrom: '2026-01-01',
+      effectiveTo: null,
+    },
+  ],
+  history: [],
+  accounts: [
+    account('tax-a', 'collected'),
+    account('tax-a', 'paid'),
+    account('tax-b', 'collected'),
+  ],
+  ...over,
+});
+const typed = (values: Record<string, string>, form = 'code' as const) =>
+  taxProposal(settings(), form, values);
+const line = (at: number, values: Record<string, string>) =>
+  Object.fromEntries(
+    ['tax', 'name', 'place', 'rate', 'back'].map((name) => [
+      `${name}${String(at)}`,
+      values[name] ?? '',
+    ]),
+  );
+
+test('nothing is missing once a bill could be taxed', () => {
+  assert.deepEqual(stillMissing(settings(), TODAY), []);
+});
+
+test('each thing that stops a taxed bill is named', () => {
+  const said = (over: Partial<TaxSettings>, day = TODAY) =>
+    stillMissing(settings(over), day);
+  const codes = (versions: Version[], active = true) => ({
+    codes: [{ codeId: 'c', code: 'X', label: 'Code X', active, versions }],
+  });
+  const none = ['a tax code that is in use and has a tax in it'];
+  assert.deepEqual(said({ codes: [] }), none);
+  assert.deepEqual(said(codes([version(1, '2026-01-01', [])])), none);
+  assert.deepEqual(
+    said(codes([version(1, '2026-01-01', [part('tax-a', '10')])], false)),
+    none,
+  );
+  assert.deepEqual(said({ numbers: [] }), [
+    'this company’s tax number for Place 1 on 2026-03-10',
+  ]);
+  // The stored end is the first day the number no longer counts.
+  const ended = (effectiveTo: string) => ({
+    numbers: [{ ...settings().numbers[0]!, effectiveTo }],
+  });
+  assert.equal(said(ended(TODAY)).length, 1);
+  assert.equal(said(ended(dayAfter(TODAY, 1))).length, 0);
+  assert.deepEqual(said({ accounts: [account('tax-a', 'collected')] }), [
+    'an account for Tax A (Place 1), tax you pay and claim back',
+    'an account for Tax B (Place 1), tax you collect',
+  ]);
+  assert.match(
+    said({
+      accounts: [
+        account('tax-a', 'collected', false),
+        account('tax-a', 'paid'),
+        account('tax-b', 'collected'),
+      ],
+    }).join(),
+    /^an active account for Tax A .*switched off$/u,
+  );
+  // A tax that only a planned rate brings needs its account too.
+  assert.deepEqual(
+    said({
+      ...codes([
+        version(2, '2026-07-01', [part('tax-b', '4')]),
+        version(1, '2026-01-01', [part('tax-a', '10')], '2026-07-01'),
+      ]),
+      accounts: [account('tax-a', 'collected')],
+    }),
+    ['an account for Tax B (Place 1), tax you collect'],
+  );
+  // Rates that start later do not tax a bill of today.
+  assert.match(
+    said(codes([version(1, '2026-07-01', [part('tax-a', '10')])])).join(),
+    /days before 2026-07-01/u,
+  );
+});
+
+test('a code is entered with exactly the figures typed', () => {
+  const { action, body } = typed({
+    code: 'y1',
+    label: 'Code Y',
+    from: '2026-02-01',
+    ...line(0, { tax: 'tax-a', rate: '10.5', back: '100' }),
+    ...line(1, { name: 'Tax C', place: 'place-1', rate: '4', back: '0' }),
+    ...line(2, {}),
+  });
+  assert.equal(action, 'putCode');
+  const { components } = body.version as {
+    components: Record<string, string>[];
+  };
+  assert.equal(body.code, 'Y1');
+  assert.deepEqual(components[0], {
+    componentId: 'tax-a',
+    jurisdictionId: 'place-1',
+    label: 'Tax A',
+    ratePercent: '10.5',
+    recoverablePercent: '100',
+  });
+  assert.match(components[1]!.componentId!, /^tax-[0-9a-f-]{36}$/u);
+  assert.equal(components.length, 2);
+});
+
+test('a form that is not whole is refused in a sentence', () => {
+  const base = { code: 'Y', label: 'Code Y', from: '2026-02-01' };
+  const tax = { tax: 'tax-a', rate: '10', back: '0' };
+  for (const [values, words] of [
+    [{ ...base, ...line(0, {}) }, /at least one tax/u],
+    [{ ...base, untaxed: 'yes', ...line(0, tax) }, /ticked “no tax”/u],
+    [{ ...base, ...line(0, { ...tax, rate: '110' }) }, /rate in percent/u],
+    [{ ...base, ...line(0, { ...tax, rate: '4,5' }) }, /with a point/u],
+    [{ ...base, ...line(0, { ...tax, rate: '-1' }) }, /from 0 to 100/u],
+    [{ ...base, ...line(0, { ...tax, back: '' }) }, /claim back/u],
+    [{ ...base, from: '2026-02-30', ...line(0, tax) }, /full date/u],
+    [{ ...base, code: 'X', ...line(0, tax) }, /already a tax code X/u],
+    [{ ...base, ...line(0, tax), ...line(1, tax) }, /twice/u],
+    // One tax under two entries would be charged twice: 20 of 100.
+    [
+      {
+        ...base,
+        ...line(0, tax),
+        ...line(1, { name: 'tax a', place: 'place-1', rate: '10', back: '0' }),
+      },
+      /already a tax of Place 1/u,
+    ],
+    [
+      {
+        ...base,
+        ...line(0, { name: 'New', place: 'place-1', rate: '1', back: '0' }),
+        ...line(1, { name: 'NEW', place: 'place-1', rate: '1', back: '0' }),
+      },
+      /twice/u,
+    ],
+  ] as const)
+    assert.throws(
+      () => typed(values),
+      (error: unknown) => {
+        assert.match(taxRefusal(error) ?? '', words);
+        return true;
+      },
+    );
+});
+
+test('the last day typed still counts', () => {
+  const { body } = taxProposal(settings(), 'numberEnd', {
+    number: settings().numbers[0]!.registrationId,
+    last: '2026-06-30',
+  });
+  assert.equal(body.effectiveTo, '2026-07-01');
+  assert.equal(
+    daysWords('2026-01-01', '2026-07-01'),
+    'from 2026-01-01 up to and including 2026-06-30',
+  );
+});
+
+test('a percentage loses no digit that counts', () => {
+  for (const [stored, shown] of [
+    ['10.000000', '10 %'],
+    ['100', '100 %'],
+    ['0.000000', '0 %'],
+    ['4.250000', '4.25 %'],
+  ] as const)
+    assert.equal(percent(stored), shown);
+});
+
+test('every version that goes out of use is named with its rates', () => {
+  const planned = settings({
+    codes: [
+      {
+        codeId: 'c',
+        code: 'X',
+        label: 'Code X',
+        active: true,
+        versions: [
+          version(2, '2026-07-01', [part('tax-a', '12.000000')]),
+          version(1, '2026-01-01', [part('tax-a', '10.000000')], '2026-07-01'),
+        ],
+      },
+    ],
+  });
+  const shown = reviewShown(planned, {
+    reviewId: COMPANY,
+    digest: 'd',
+    action: 'putCode',
+    proposal: {
+      code: 'X',
+      label: 'Code X',
+      active: true,
+      version: {
+        effectiveFrom: '2026-02-01',
+        components: [
+          {
+            componentId: 'tax-a',
+            jurisdictionId: 'place-1',
+            label: 'Tax A',
+            ratePercent: '11',
+            recoverablePercent: '0',
+          },
+        ],
+      },
+    },
+    replaces: [{ version: 2, effectiveFrom: '2026-07-01' }],
+  });
+  assert.deepEqual(shown.outOfUse, [
+    'The rates entered for 2026-07-01: Tax A (Place 1) 12 %, nothing claimed back on your bills',
+  ]);
+  assert.deepEqual(shown.rows.at(-1), [
+    'Tax A (Place 1)',
+    '10 %, nothing claimed back on your bills',
+    '11 %, nothing claimed back on your bills',
+  ]);
+  assert.ok(
+    shown.notes.includes(
+      'The rates of 2026-01-01 still count up to and including 2026-01-31.',
+    ),
+  );
+  assert.equal(
+    versionWords(planned, planned.codes[0]!.versions[0]!),
+    'Tax A (Place 1) 12 %, nothing claimed back on your bills',
+  );
+});
+
+test('an account is chosen with Put account, of the kind of its use', () => {
+  const input = accountInput(settings(), company, {
+    tax: 'tax-a',
+    use: 'paid',
+    account: '1310',
+    label: 'Tax A paid',
+    there: 'no',
+    seenAccount: 'tax-a-paid',
+  });
+  assert.deepEqual(input, {
+    recordId: COMPANY,
+    expectedRevision: 3,
+    arguments: {
+      code: '1310',
+      kind: 'tax_recoverable',
+      label: 'Tax A paid',
+      active: 'yes',
+      expectedLabel: '',
+      expectedActive: '',
+      taxId: 'tax-a',
+      taxUse: 'paid',
+      expectedTaxAccount: 'tax-a-paid',
+    },
+  });
+  assert.throws(() =>
+    accountInput(settings(), company, { tax: 'tax-a', use: 'other' }),
+  );
+});
+
+test('the page is composed in the local demo and not in the real sign-in', () => {
+  const source = (name: string) => readFileSync(`apps/api/src/${name}`, 'utf8');
+  assert.doesNotMatch(source('pilot-composition-root.ts'), /taxSettings/u);
+  assert.match(
+    source('composition-root.ts'),
+    /identityMode === 'LOCAL_DEMO' && \{\s*taxSettings:/u,
+  );
+});
