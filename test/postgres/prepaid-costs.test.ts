@@ -481,6 +481,51 @@ test(
           );
 
           await t.test(
+            'revenue over time and a cost of the same month are one entry, each on its own sides',
+            async () => {
+              const owner = await company();
+              for (const [code, kind] of [
+                ['2200', 'deferred_revenue'],
+                ['4000', 'revenue'],
+              ] as const)
+                await pool.query(
+                  'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
+                  [...scope, owner, code, role(kind)],
+                );
+              const cost = await bill(owner, '2025-01-10', [
+                { amount: '200', from: '2025-01-01', months: 2 },
+              ]);
+              await ok(cost.issue('200'));
+              // This application has no customer invoice: its row is stored here.
+              await pool.query(
+                `INSERT INTO platform.ledger_recognition_schedule (tenant_id,environment_id,company_id,entity_id,record_id,line_id,role_id,
+                   currency_code,issue_entry_id,deferred_account_id,period_index,period_count,period_month,accounting_date,amount_minor,
+                   line_total_minor,invoice_net_minor,counterparty_id)
+                 SELECT s.tenant_id,s.environment_id,s.company_id,'northstar.app:entity.invoice',gen_random_uuid(),gen_random_uuid(),$2,
+                   s.currency_code,s.issue_entry_id,a.account_id,1,1,'2025-01-01','2025-01-31',5000,5000,5000,s.counterparty_id
+                 FROM platform.ledger_recognition_schedule s JOIN platform.ledger_accounts a
+                   ON a.company_id=s.company_id AND a.account_code='2200' WHERE s.record_id=$1 AND s.period_index=1`,
+                [cost.recordId, role('revenue')],
+              );
+              const both = await press(RUN, owner);
+              assert.deepEqual(
+                [...both.review.rows].sort(),
+                [
+                  ['1400 Prepaid expenses', '', '100.00'],
+                  ['2200 2200', '50.00', ''],
+                  ['4000 4000', '', '50.00'],
+                  ['6000 Expenses', '100.00', ''],
+                ],
+                'income and cost of one month are on the wrong sides',
+              );
+              assert.match(
+                both.review.summary,
+                /Revenue recognized over time is in the same entry: 1 move\./u,
+              );
+            },
+          );
+
+          await t.test(
             'ending early books the rest once, and taking that back brings the months back',
             async () => {
               const owner = await company();
