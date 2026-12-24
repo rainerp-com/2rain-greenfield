@@ -5,6 +5,7 @@
  * may read them. Orders and kits are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import type { CompiledMoveCondition } from '../../packages/canonical-model/src/move-condition.js';
@@ -174,16 +175,26 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
           try {
             await client.query('BEGIN');
             await client.query("SET LOCAL session_replication_role='replica'");
-            for (const name of [ORDER, `${ORDER}_lines`])
-              await client.query(
-                `INSERT INTO ${table(name)}
-                 SELECT (jsonb_populate_record(t, jsonb_build_object('tenant_id', gen_random_uuid()))).*
-                   FROM ${table(name)} t
-                  WHERE tenant_id=$1 AND ${name === ORDER ? 'record_id' : link(`${ORDER}_lines_parent`)}=$2`,
-                [scope[0], mine.id],
+            const elsewhere = randomUUID();
+            for (const name of [ORDER, `${ORDER}_lines`]) {
+              const { rows } = await client.query<{ names: string }>(
+                `SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) AS names
+                   FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0
+                    AND NOT attisdropped AND attgenerated='' AND attname<>'tenant_id'`,
+                [table(name)],
               );
+              const { names } = rows[0]!;
+              const copied = await client.query(
+                `INSERT INTO ${table(name)}(tenant_id, ${names})
+                 SELECT $3::uuid, ${names} FROM ${table(name)}
+                  WHERE tenant_id=$1 AND ${name === ORDER ? 'record_id' : link(`${ORDER}_lines_parent`)}=$2`,
+                [scope[0], mine.id, elsewhere],
+              );
+              assert.equal(copied.rowCount, 1);
+            }
             await client.query('COMMIT');
           } finally {
+            await client.query('ROLLBACK');
             client.release();
           }
           const rest = await draft('Mine 2', customer, ['100']);
@@ -212,7 +223,7 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
               )!
               .effect.conditions.find((one) => one.kind === 'creditLimit')!;
             const entityId = `${NS}entity.${ORDER}`;
-            const said = (denied: string | null, legal = COMPANY) =>
+            const said = (denied: string | null, legal: string = COMPANY) =>
               withTrustedRequestTransaction(
                 company.reader,
                 trustedContextForRequestRuntimeView(view),
@@ -265,7 +276,8 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
           const fits = await draft('Right 1', customer, ['100']);
           assert.equal(await move(fits.id), 'accepted');
           const large = await draft('Right 2', customer, ['1']);
-          const refused = await move(large.id, 'open_over_the_limit');
+          await company.giveReason(large.id);
+          const refused = await company.through(large.id, 'whatever');
           assert.match(refused, /denied|permission|not authorized|policy/iu);
           assert.equal(await stage(large.id), 'draft');
         },
@@ -280,7 +292,7 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
           kind: 'operation',
           id: `${NS}operation.${ORDER}_action_open_over_the_limit`,
         },
-        roleKey: 'manager',
+        roleKey: 'local-demo-manager',
       },
     ],
   ),

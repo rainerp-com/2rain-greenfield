@@ -8,15 +8,17 @@ import { randomUUID } from 'node:crypto';
 
 import type { CreditLimitRequirement } from '../../packages/customization/src/credit-limit-draft.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import { FIGURES_SEEN } from '../../packages/canonical-model/src/credit-limit.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { NS, ORDER, recorded } from './taken-billing-fixture.js';
-import { withCreditedBills } from './taken-credit-world.js';
+import { CREDIT, withCreditedBills } from './taken-credit-world.js';
 
 export const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 export const LIMIT = `${NS}field.party_credit_limit`;
 export const CREDIT_CURRENCY = `${NS}field.party_default_currency`;
 export const REASON = `${NS}field.${ORDER}_why_over_the_limit`;
 export const OVER = 'Open over the limit';
+export const THROUGH = 'open_over_the_limit';
 
 /** The second action and the text its reason stands in. */
 export const letThroughParts = [
@@ -74,7 +76,7 @@ export async function withCreditLimit(
 
 type Company = Parameters<Parameters<typeof withCreditedBills>[1]>[0];
 function limited(company: Company) {
-  const { runtime, world, invoke, refusal, revision, scope, table } = company;
+  const { runtime, world, invoke, refusal, revision } = company;
   /** A customer with this limit; null is a limit nobody filled in. */
   const buyer = async (limit: string | null, currency = 'cad') => {
     const recordId = randomUUID();
@@ -82,7 +84,7 @@ function limited(company: Company) {
       recordId,
       values: {
         [`${NS}field.party_number`]: `C-${recordId.slice(0, 8)}`,
-        [`${NS}field.party_name`]: `Account ${recordId.slice(0, 4)}`,
+        [`${NS}field.party_name`]: 'Account A',
         [`${NS}field.party_contact_summary`]: 'Terms',
         [CREDIT_CURRENCY]: `${NS}option.party_default_currency_${currency}`,
         ...(limit === null ? {} : { [LIMIT]: limit }),
@@ -135,14 +137,38 @@ function limited(company: Company) {
         expectedRevision: await revision(ORDER, recordId),
       }),
     );
+  const asked = (recordId: string, action: string) =>
+    [`${NS}operation.${ORDER}_action_${action}`, recordId, COMPANY] as const;
+  /** What the page of the second action shows, and its one name. */
+  const figures = async (recordId: string) =>
+    (await runtime.entry.run(MANAGER, (view) =>
+      runtime.operationGateway.previewCreditFigures(
+        view,
+        ...asked(recordId, THROUGH),
+      ),
+    ))!;
+  /** The second action with the figures its page showed; none, as a press
+   * that never saw them. */
+  const through = async (recordId: string, seen?: string) =>
+    refusal(
+      world.invoke(`${ORDER}_action_${THROUGH}`, {
+        recordId,
+        expectedRevision: await revision(ORDER, recordId),
+        ...(seen !== undefined && { [FIGURES_SEEN]: seen }),
+      }),
+    );
+  const giveReason = async (recordId: string) =>
+    invoke(`${ORDER}_update`, {
+      recordId,
+      expectedRevision: await revision(ORDER, recordId),
+      patch: { [REASON]: 'The owner agreed on the phone' },
+    });
   const stage = async (recordId: string) =>
     String(
       (await world.read(ORDER, recordId)).values[
         `${NS}derived_state_field.machine.${ORDER}`
       ],
     ).split(`${ORDER}_`)[1];
-  const asked = (recordId: string, action: string) =>
-    [`${NS}operation.${ORDER}_action_${action}`, recordId, COMPANY] as const;
   /** What the review says before the press: a refusal, or the figures. */
   const stop = (recordId: string, action = 'open') =>
     runtime.entry.run(MANAGER, (view) =>
@@ -158,6 +184,29 @@ function limited(company: Company) {
         ...asked(recordId, action),
       ),
     );
+  /** A draft credit note of one bill line, for that bill's own customer. */
+  const creditOf = async (
+    customer: string,
+    bill: string,
+    line: string,
+    amount: string,
+  ) => {
+    const { recordId } = await world.create(
+      CREDIT,
+      {
+        name: 'Price put right',
+        currency: 'CAD',
+        document_date: company.today,
+      },
+      { customer, invoice: bill },
+    );
+    await world.create(
+      `${CREDIT}_lines`,
+      { line_number: '1', amount },
+      { parent: recordId, invoice_line: line },
+    );
+    return recordId;
+  };
   /** An order that is open, taken and on an issued bill. */
   const billed = async (title: string, customer: string, amount: string) => {
     const order = await draft(title, customer, [amount]);
@@ -176,13 +225,10 @@ function limited(company: Company) {
     stage,
     stop,
     shown,
+    figures,
+    through,
+    giveReason,
     billed,
-    rows: async (entity: string, recordId: string) =>
-      (
-        await company.pool.query<Record<string, unknown>>(
-          `SELECT * FROM ${table(entity)} WHERE tenant_id=$1 AND record_id=$2`,
-          [scope[0], recordId],
-        )
-      ).rows[0]!,
+    creditOf,
   };
 }

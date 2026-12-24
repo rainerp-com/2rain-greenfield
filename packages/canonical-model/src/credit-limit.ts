@@ -9,6 +9,7 @@
  * Every type with this rule and one customer type counts for the others, so a
  * compiled rule carries them all.
  */
+import { sourceTitleFieldId } from './due-again-title.js';
 import type { CompiledMoveCondition } from './move-condition.js';
 import {
   active,
@@ -114,7 +115,12 @@ export function creditLimitFieldsOf(
         },
       },
     ];
-  return moneyOf(revision, entityId);
+  // A limit must be able to stay empty, which is no limit.
+  return moneyOf(revision, entityId).filter(({ fieldId }) =>
+    rows(revision, 'fields').some(
+      (f) => f.fieldId === fieldId && f.presence !== 'required',
+    ),
+  );
 }
 export const isBuiltInLimit = (fieldId: string) =>
   fieldId.endsWith(PARTY_LIMIT);
@@ -386,6 +392,7 @@ export function compileCreditLimit(
       },
     ];
   });
+  const name = sourceTitleFieldId(rows(revision, 'fields'), customer.entityId);
   // The built-in orders and invoices name the built-in customer.
   const namespace = customer.entityId.split(':')[0]!;
   const builtInReads = ['customer_invoice', 'sales_order'].flatMap((local) => {
@@ -398,6 +405,7 @@ export function compileCreditLimit(
     customerEntityId: customer.entityId,
     limitFieldId: limit.fieldId,
     limitCurrency: limit.currency,
+    ...(name ? { customerNameFieldId: name } : {}),
     customerReadQueryId: String(getOf(revision, customer.entityId)!.queryId),
     works,
     charges,
@@ -446,6 +454,15 @@ const elsewhereWords = (all: readonly CreditElsewhere[]) =>
         )}${all.length > 5 ? `; and ${String(all.length - 5)} more` : ''}.`
     : '';
 
+/** CREDIT-LIMIT-2: what the yes to let a record through was given to: one name
+ * for the figures as they were shown. It travels with the confirmed input. */
+export const FIGURES_SEEN = 'figuresSeen';
+/** Whether a compiled move lets a record through although the limit is reached. */
+export const letsThroughCredit = (effect: unknown): boolean =>
+  rows(effect, 'conditions').some(
+    (one) => one.kind === 'creditLimit' && one.otherwise === 'warn',
+  );
+
 export const CREDIT_LIMIT_SENTENCES = Object.freeze({
   figures: (subject: string, f: CreditFigures) => {
     const money = (value: string) => `${f.currency} ${value}`;
@@ -474,6 +491,14 @@ export const CREDIT_LIMIT_SENTENCES = Object.freeze({
       : `Whether ${subject} is within the credit limit cannot be worked out: “${field}” is not filled in on ${where}.`,
   tooMany: (subject: string) =>
     `Whether ${subject} is within the credit limit cannot be worked out: too many agreed records of this customer are not billed yet. Bill or close some of them first.`,
+  /** The figures moved between the review and the yes. */
+  changed: (subject: string, now: string | null) =>
+    `The figures of ${subject} are not the ones you confirmed. ${now ?? `${subject} is within the credit limit now, or its customer has none.`} Look at them and do it again.`,
+  /** The yes to go over a limit is a yes to figures; who sees none gives none. */
+  unseen: (subject: string) =>
+    `${subject} goes over the credit limit of its customer, and you cannot see the figures. Somebody who may see them has to let it through.`,
+  unreviewed: (subject: string) =>
+    `${subject} can be let through only from its own page, where the figures are shown before you confirm.`,
   busy: (subject: string) =>
     `Somebody is working on the same customer as ${subject} at this moment. Nothing was changed. Try again.`,
 });

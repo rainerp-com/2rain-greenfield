@@ -50,6 +50,9 @@ export const CreditLimitRequirement = z.strictObject({
       reason: id,
     })
     .optional(),
+  /** Counted when the change is drafted, never sent with it: the customers at
+   * 0, whose 0 becomes empty when this goes live. */
+  atZero: z.number().int().min(0).optional(),
 });
 export type CreditLimitRequirement = z.infer<typeof CreditLimitRequirement>;
 
@@ -272,7 +275,7 @@ export function creditLimitSentence(
           .flatMap((move) => rolesWith(source, move)),
       ),
     ];
-    return `${moves} on ${type} lets one ${type} record through although the “${limit}” of its customer is reached. The person reads the figures first and gives a reason; the action, the person and the reason stay in the record's history. The next ${type} record is stopped again. Who may do it is a right of its own: ${roles.length ? `the ${roles.length > 1 ? 'roles' : 'role'} ${joined(roles, 'and')} ${roles.length > 1 ? 'have' : 'has'} it now` : 'no role has it now'}, and you give it to a role or take it away under staff roles.`;
+    return `${moves} on ${type} lets one ${type} record through although the “${limit}” of its customer is reached. The person reads the figures first and gives a reason; if the figures change before the yes, it is asked again; the action, the person and the reason stay in the record's history. The next ${type} record is stopped again. Who may do it is a right of its own: ${roles.length ? `the ${roles.length > 1 ? 'roles' : 'role'} ${joined(roles, 'and')} ${roles.length > 1 ? 'have' : 'has'} it now` : 'no role has it now'}, and you give it to a role or take it away under staff roles.`;
   }
   const amount = offer?.amounts.find((one) =>
     sameAmount(one, condition.amount),
@@ -307,33 +310,13 @@ export function creditLimitSentence(
     `Without a limit filled in there is no limit; 0.00 is nothing on credit.`,
     `Nothing is converted: a ${type} record in another currency than the limit is refused, and invoices in another currency are named beside the figures.`,
     `The figures are shown only to a person who may read everything that counts; anybody else reads that the limit is reached.`,
-    `It is asked at this action: a later change of the amount, the lines or the customer is not asked again.`,
+    `It is asked again while the record counts as agreed: a change that makes it worth more, or gives it to another customer, is refused in the same way, whoever or whatever makes it. One that makes it worth less is never asked.`,
     ...(isBuiltInLimit(condition.limitFieldId)
       ? [
-          `The built-in sales orders keep to the same rule: they count here, ${type} records count for them, and 0 on a customer is then nothing on credit for them too. Until now 0 was no limit there, so look at the customers with 0 before this goes live.`,
+          `The built-in sales orders keep to the same rule: they count here, ${type} records count for them, and a 0.00 entered from then on is nothing on credit for them too.`,
         ]
       : []),
   ].join(' ');
-}
-
-/** Actions into an agreed stage that do not look: they were added later. */
-export function creditLimitRoundabout(
-  source: unknown,
-  entityId: string,
-  condition: CreditLimitDeclaration,
-): string {
-  const machine = rows(source, 'stateMachines').find(
-    (m) => active(m) && target(m.entity) === entityId,
-  );
-  const others = rows(machine, 'transitions').filter(
-    (move) =>
-      condition.agreedStateIds.includes(target(move.toState)) &&
-      !condition.agreedStateIds.includes(target(move.fromState)) &&
-      !rows(move, 'conditions').some((one) => one.kind === 'creditLimit'),
-  );
-  return others.length
-    ? ` ${others.map((move) => `“${String(move.label)}”`).join(' and ')} on ${labelOf(source, entityId)} also leads to an agreed stage and does not look at the credit limit. Add this rule to it too.`
-    : '';
 }
 
 /** What the assistant may choose, by listed IDs and stage labels. */

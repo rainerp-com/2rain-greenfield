@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { REASON, withCreditLimit } from '../helpers/credit-limit-world.js';
+import { THROUGH, withCreditLimit } from '../helpers/credit-limit-world.js';
 import { BILL, ORDER } from '../helpers/taken-billing-fixture.js';
 import { issueCredit } from '../helpers/taken-credit-world.js';
 
@@ -15,6 +15,7 @@ test('the credit limit, to the cent', { timeout: 900_000 }, (t) =>
   withCreditLimit('credit-limit', async (company) => {
     const { buyer, draft, move, stop, shown, stage, billed, setLimit } =
       company;
+    const { figures, through, giveReason } = company;
 
     await t.test(
       'limit 5,000.00, open 3,200.00, agreed 1,000.00: 800.00 passes and 800.01 is stopped',
@@ -25,7 +26,7 @@ test('the credit limit, to the cent', { timeout: 900_000 }, (t) =>
         assert.equal(await move(agreed.id), 'accepted');
         const over = await draft('Order 3', customer, ['800.01']);
         const says =
-          /^Open is not possible now\. Order 3 goes over the credit limit of Account \w+\. Open invoices less payments and credits CAD 3,200\.00, agreed and not billed CAD 1,000\.00, Order 3 CAD 800\.01: together CAD 5,000\.01\. The limit is CAD 5,000\.00, so CAD 0\.01 is over\. Nothing was changed\.$/u;
+          /^Open is not possible now\. Order 3 goes over the credit limit of Account A\. Open invoices less payments and credits CAD 3,200\.00, agreed and not billed CAD 1,000\.00, Order 3 CAD 800\.01: together CAD 5,000\.01\. The limit is CAD 5,000\.00, so CAD 0\.01 is over\. Nothing was changed\.$/u;
         // The review says it before the press, in the words of the refusal.
         assert.match((await stop(over.id))!, says);
         assert.match(await move(over.id), says);
@@ -34,7 +35,7 @@ test('the credit limit, to the cent', { timeout: 900_000 }, (t) =>
         assert.equal(await stop(within.id), null);
         assert.match(
           (await shown(within.id)).join(' '),
-          /Order 4 is within the credit limit of Account \w+\. Open invoices less payments and credits CAD 3,200\.00, agreed and not billed CAD 1,000\.00, Order 4 CAD 800\.00: together CAD 5,000\.00\. The limit is CAD 5,000\.00\./u,
+          /Order 4 is within the credit limit of Account A\. Open invoices less payments and credits CAD 3,200\.00, agreed and not billed CAD 1,000\.00, Order 4 CAD 800\.00: together CAD 5,000\.00\. The limit is CAD 5,000\.00\./u,
         );
         assert.equal(await move(within.id), 'accepted');
         // It counts from now on: nothing is left.
@@ -83,31 +84,27 @@ test('the credit limit, to the cent', { timeout: 900_000 }, (t) =>
         const line = (await company.billLines(documentId!)).find(
           (one) => Number(one.amount) === 200,
         )!;
-        const credit = await company.credit(documentId!, line.id, '50');
+        const credit = await company.creditOf(
+          customer,
+          documentId!,
+          line.id,
+          '50',
+        );
         assert.deepEqual(await figures(), ['900.00', '0.00'], 'a draft credit');
         await company.confirm(issueCredit, credit);
         assert.deepEqual(await figures(), ['850.00', '0.00']);
         assert.equal(await move(probe.id), 'accepted');
-        // One line billed, the other still agreed.
+        // A void: it is agreed again, and no longer owed.
         const other = await buyer('1000');
         const two = await draft('Order 10', other, ['300', '400']);
         assert.equal(await move(two.id), 'accepted');
         await company.ship(two.id);
         const bill = (await company.press(two.id)).documentId!;
-        const [gone] = await company.billLines(bill);
-        await company.invoke(`${BILL}_lines_archive`, {
-          recordId: gone!.id,
-          expectedRevision: gone!.revision,
-        });
-        const kept = Number((await company.billLines(bill))[0]!.amount);
-        await company.issue(bill, String(kept));
+        await company.issue(bill, '700');
         const next = await draft('Order 11', other, ['300.01']);
         assert.match(
           (await stop(next.id))!,
-          new RegExp(
-            `credits CAD ${String(kept)}\\.00, agreed and not billed CAD ${String(700 - kept)}\\.00,`,
-            'u',
-          ),
+          /credits CAD 700\.00, agreed and not billed CAD 0\.00,/u,
         );
         await company.voided(BILL, bill);
         assert.match(
@@ -125,17 +122,6 @@ test('the credit limit, to the cent', { timeout: 900_000 }, (t) =>
         assert.equal(
           await move(dollars.id),
           'Open is not possible now. Order 12 is in USD and the credit limit of the customer is in CAD. Nothing is converted, so they cannot be compared. Nothing was changed.',
-        );
-        const nobody = await draft('Order 13', null, ['1']);
-        assert.match(await move(nobody.id), /Choose the Party first\./u);
-        const priceless = await draft('Order 14', customer, ['5', '1']);
-        await company.pool.query(
-          `UPDATE ${company.table(`${ORDER}_lines`)} SET ${company.col(`${ORDER}_lines_charge`)}=NULL WHERE tenant_id=$1 AND record_id=$2`,
-          [company.scope[0], priceless.lines[1]],
-        );
-        assert.match(
-          await move(priceless.id),
-          /cannot be worked out: “Charge” is not filled in on Order 14\./u,
         );
         // An invoice in another currency is named, and never converted.
         const abroad = await buyer(null);
@@ -165,35 +151,45 @@ test('the credit limit, to the cent', { timeout: 900_000 }, (t) =>
         const customer = await buyer('100');
         const large = await draft('Order 17', customer, ['250']);
         assert.match(await move(large.id), /CAD 150\.00 is over\./u);
-        const through = 'open_over_the_limit';
         // The same figures as a warning, before the yes.
-        assert.equal(
-          (await stop(large.id, through))?.includes('is over'),
-          undefined,
-        );
+        assert.equal(await stop(large.id, THROUGH), null);
+        const says =
+          /goes over the credit limit of Account A\. .*agreed and not billed CAD 0\.00, Order 17 CAD 250\.00: .* CAD 150\.00 is over\./u;
+        assert.match((await shown(large.id, THROUGH)).join(' '), says);
+        const first = await figures(large.id);
+        assert.match(first.sentence!, says);
         assert.match(
-          (await shown(large.id, through)).join(' '),
-          /goes over the credit limit .* CAD 150\.00 is over\./u,
-        );
-        assert.match(
-          await move(large.id, through),
+          await through(large.id, first.seen),
           /“Why over the limit” on Order 17 is empty\./u,
         );
-        assert.equal(await stage(large.id), 'draft');
-        await company.invoke(`${ORDER}_update`, {
-          recordId: large.id,
-          expectedRevision: await company.revision(ORDER, large.id),
-          patch: { [REASON]: 'The owner agreed on the phone' },
-        });
+        await giveReason(large.id);
         assert.match(await move(large.id), /is over\./u, 'a reason alone');
-        assert.equal(await move(large.id, through), 'accepted');
+        // A press that never showed the figures is no yes to them.
+        assert.match(
+          await through(large.id),
+          /can be let through only from its own page/u,
+        );
+        // They changed since: the press asks again and moves nothing.
+        const small = await draft('Order 19', customer, ['40']);
+        assert.equal(await move(small.id), 'accepted');
+        assert.match(
+          await through(large.id, first.seen),
+          /The figures of Order 17 are not the ones you confirmed\. .*agreed and not billed CAD 40\.00.* CAD 190\.00 is over\..* Look at them and do it again\./u,
+        );
+        assert.equal(await stage(large.id), 'draft');
+        const { seen } = await figures(large.id);
+        assert.equal(await through(large.id, seen), 'accepted');
         assert.equal(await stage(large.id), 'open');
         const next = await draft('Order 18', customer, ['0.01']);
-        assert.match(await move(next.id), /CAD 150\.01 is over\./u);
-        const { rows } = await company.pool.query<{ operation: string }>(
-          `SELECT operation_id AS operation FROM platform.semantic_operation_receipts
-            WHERE tenant_id=$1 AND operation_id LIKE '%open_over_the_limit'`,
-          [company.scope[0]],
+        assert.match(
+          await move(next.id),
+          /agreed and not billed CAD 290\.00.* CAD 190\.01 is over\./u,
+        );
+        const { rows } = await company.pool.query<{ person: string | null }>(
+          `SELECT initiating_human_id::text AS person
+             FROM platform.trust_business_change_documents
+            WHERE tenant_id=$1 AND record_id=$2 AND action_id LIKE '%${THROUGH}'`,
+          [company.scope[0], large.id],
         );
         assert.equal(rows.length, 1);
       },

@@ -367,7 +367,16 @@ import { unmetConditions, type ConditionNames } from './move-conditions.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
 import { ownClockOuts } from './record-finish.js';
 import { factCatalogs, type FactSubject } from './record-facts.js';
-import { creditLimitAnswer } from './credit-limit-fact.js';
+import {
+  creditLimitAnswer,
+  figuresSeen,
+  throughRefusal,
+} from './credit-limit-fact.js';
+import { requireAgreedWithinLimit } from './credit-limit-kept.js';
+import {
+  FIGURES_SEEN,
+  letsThroughCredit,
+} from '../../canonical-model/src/credit-limit.js';
 import { recordFactReads } from '../../canonical-model/src/record-fact.js';
 import type { OpenedRecordHost } from '../../runtime/src/opened-record-run.js';
 import {
@@ -2474,18 +2483,20 @@ export class PostgresModuleRuntimeInterpreter
           // CREDIT-LIMIT-2: the three figures and the limit stand on the review
           // before the yes, also of a record that stays within it.
           warnings.push(
-            ...(await withModuleRuntimeRole(client, () =>
-              creditFiguresOf(
-                client,
-                storage,
-                request.view,
-                definition,
-                recordId,
-                request.company,
-                credit,
-                granted,
-              ),
-            )),
+            ...(
+              await withModuleRuntimeRole(client, () =>
+                creditFiguresOf(
+                  client,
+                  storage,
+                  request.view,
+                  definition,
+                  recordId,
+                  request.company,
+                  credit,
+                  granted,
+                ),
+              )
+            ).flatMap(({ sentence }) => sentence ?? []),
           );
           if (!conditions.length) continue;
           warnings.push(
@@ -2535,6 +2546,45 @@ export class PostgresModuleRuntimeInterpreter
         return warnings;
       },
     );
+  }
+
+  /**
+   * CREDIT-LIMIT-2: the figures a person reads before letting a record through,
+   * and their one name, which the confirmed input carries back.
+   */
+  previewCreditFigures(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['previewCreditFigures']>
+    >[0],
+  ): Promise<{ readonly sentence: string | null; readonly seen: string }> {
+    const { view, context, definition, recordId, company } = request;
+    return withTrustedRequestTransaction(this.pool, context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const reads = new Map<string, string>();
+      for (const queryId of namingReads(view, definition).values()) {
+        const get = registeredSemanticQueryFromPinnedView(view, queryId);
+        if (get) reads.set(get.queryId, get.permissionId);
+      }
+      const readable = await withRecordCompanyPolicyClient(
+        this.pool,
+        client,
+        context,
+        () => this.#grantedReads(view, reads, company, null, new Set()),
+      );
+      const [figures] = await withModuleRuntimeRole(client, () =>
+        creditFiguresOf(
+          client,
+          storage,
+          view,
+          definition,
+          recordId,
+          company,
+          creditLimitsOf(definition),
+          readable,
+        ),
+      );
+      return figures!;
+    });
   }
 
   /**
@@ -8603,6 +8653,77 @@ async function prepareMutationOnClient(
       (message) =>
         failure(RECORD_KEPT, message, request.definition.operationId),
     );
+    // CREDIT-LIMIT-2: agreed work that begins to count for more, or for another
+    // customer, is asked for the credit limit again, whoever writes it.
+    await requireAgreedWithinLimit(
+      client,
+      storage,
+      request.view.projections.operation.payload,
+      {
+        effectKind: effect.kind,
+        entityId: entity.entityId,
+        recordId: prepared.input.recordId,
+        patch: prepared.input.patch,
+        relations: prepared.input.relations,
+        linkSet: prepared.input.linkSet,
+        ...(effect.kind === 'transitionStateEffect'
+          ? {
+              move: {
+                from: effect.fromStateId,
+                to: effect.toStateId,
+                asks: rowsOfConditions(effect).some(
+                  (one) => one.kind === 'creditLimit',
+                ),
+              },
+            }
+          : {}),
+      },
+      async (rule, entityId, recordId, after) => {
+        const company =
+          prepared.input.editCompany ??
+          writerCompany(entity, prepared.input) ??
+          (await readRecordCompany(client, entity, prepared.input.recordId));
+        const reads = new Map(
+          recordFactReads(rule, entityId, factCatalogs(request.view)).map(
+            (read) => [read.of, read.queryId],
+          ),
+        );
+        const readable = new Set<string>();
+        for (const queryId of new Set(reads.values()))
+          if (company && (await grant(client, queryId, company)))
+            readable.add(queryId);
+        const names = recordNames(client, storage, reads, readable);
+        const answer = await creditLimitAnswer(
+          {
+            client,
+            storage,
+            given: {
+              view: request.view,
+              releaseId: request.view.release.releaseId,
+              principalId: request.view.principalId,
+              entityId,
+              recordId,
+              company,
+              subject:
+                (await names.own(entityId, recordId)) || names.type(entityId),
+            },
+            condition: { ...rule, otherwise: 'refuse' },
+            names,
+          },
+          false,
+          after,
+        );
+        if (answer?.over)
+          throw failure(
+            RECORD_KEPT,
+            MOVE_CONDITION_SENTENCES.refused(
+              request.definition.label ?? 'This change',
+              answer.fact.sentence,
+            ),
+            request.definition.operationId,
+          );
+      },
+    );
     await requirePostingRuleUnlocked(
       client,
       request.view.projections.query.payload,
@@ -12085,6 +12206,8 @@ async function transitionRecordState(
 }
 
 type MoveDefinition = SemanticOperationExecutionRequest['definition'];
+const rowsOfConditions = (effect: { readonly conditions?: unknown }) =>
+  (effect.conditions as readonly CompiledMoveCondition[] | undefined) ?? [];
 /** BOOKING-EDGES-1 (N8): a move's compiled conditions of one kind. */
 const conditionsOf = (
   definition: MoveDefinition,
@@ -12214,8 +12337,10 @@ async function creditFiguresOf(
   company: string | null,
   conditions: ReturnType<typeof creditLimitsOf>,
   readable: ReadonlySet<string>,
-): Promise<readonly string[]> {
-  const said: string[] = [];
+): Promise<
+  readonly { readonly sentence: string | null; readonly seen: string }[]
+> {
+  const said: { sentence: string | null; seen: string }[] = [];
   for (const condition of conditions) {
     const { given, names } = await conditionSubject(
       client,
@@ -12230,7 +12355,10 @@ async function creditFiguresOf(
       { client, storage, given, condition, names },
       true,
     );
-    if (answer) said.push(answer.fact.sentence);
+    said.push({
+      sentence: answer?.fact.sentence ?? null,
+      seen: figuresSeen(answer),
+    });
   }
   return said;
 }
@@ -12305,6 +12433,33 @@ async function requireConditionsMet(
   company: string | null,
 ): Promise<void> {
   const conditions = conditionsOf(request.definition, 'refuse');
+  // CREDIT-LIMIT-2: the yes that lets a record through holds for the figures
+  // it was given to (design read, D3).
+  for (const condition of conditionsOf(request.definition, 'warn'))
+    if (condition.kind === 'creditLimit') {
+      const { given, names } = await conditionSubject(
+        client,
+        storage,
+        request.view,
+        request.definition,
+        recordId,
+        company,
+        holderReads.get(request) ?? new Set(),
+      );
+      const wrong = await throughRefusal(
+        { client, storage, given, condition, names },
+        isRecord(request.input) ? request.input[FIGURES_SEEN] : undefined,
+      );
+      if (wrong)
+        throw failure(
+          'MODULE_TRANSITION_GUARD_REFUSED',
+          MOVE_CONDITION_SENTENCES.refused(
+            request.definition.label ?? 'This move',
+            wrong,
+          ),
+          request.definition.operationId,
+        );
+    }
   if (!conditions.length) return;
   const [fact] = await unmetConditionsOf(
     client,
@@ -20747,6 +20902,8 @@ export function parseMutationInput(
         ruledSteps(definition.effect.linkedSteps).length
           ? ['ruleInputs']
           : []),
+        // CREDIT-LIMIT-2: the figures the yes was given to.
+        ...(letsThroughCredit(definition.effect) ? [FIGURES_SEEN] : []),
       ]);
       const args =
         input.arguments === undefined

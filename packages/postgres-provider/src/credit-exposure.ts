@@ -18,6 +18,10 @@ import {
   type CreditCurrency,
   type CreditElsewhere,
 } from '../../canonical-model/src/credit-limit.js';
+import {
+  collectSupplyKey,
+  DOCGEN_CAPABILITY,
+} from '../../canonical-model/src/document-generation.js';
 import { parseExact } from './commercial-amounts.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 
@@ -37,12 +41,9 @@ export const customerCreditKey = (
   customer: string,
 ) => `${scope[0]!}:${scope[1]!}:${capabilityId}:credit:${customer}`;
 
-/** The rule of the company's own record types for this customer type. */
-export function companyCreditLimit(
-  view: RequestRuntimeView,
-  customerEntityId: string,
-): CompiledCreditLimit | null {
-  const { operations } = view.projections.operation.payload as unknown as {
+/** The rules of the company's own record types, one for each customer type. */
+export function creditLimitRules(catalog: unknown): CompiledCreditLimit[] {
+  const { operations } = catalog as {
     readonly operations?: readonly {
       readonly lifecycle?: string;
       readonly effect?: {
@@ -50,16 +51,24 @@ export function companyCreditLimit(
       };
     }[];
   };
+  const rules = new Map<string, CompiledCreditLimit>();
   for (const operation of operations ?? [])
     if (operation.lifecycle !== 'retired')
       for (const condition of operation.effect?.conditions ?? [])
         if (
           condition.kind === 'creditLimit' &&
-          condition.customerEntityId === customerEntityId
+          !rules.has(condition.customerEntityId)
         )
-          return condition;
-  return null;
+          rules.set(condition.customerEntityId, condition);
+  return [...rules.values()];
 }
+export const companyCreditLimit = (
+  view: RequestRuntimeView,
+  customerEntityId: string,
+): CompiledCreditLimit | null =>
+  creditLimitRules(view.projections.operation.payload).find(
+    (rule) => rule.customerEntityId === customerEntityId,
+  ) ?? null;
 
 /** Amounts are added up exactly, at the scale an amount is stored with. */
 const SCALE = 18;
@@ -145,6 +154,7 @@ export async function readCustomerLimit(
 ): Promise<{
   readonly limit: bigint | null;
   readonly currency: string | null;
+  readonly name: string | null;
 }> {
   const of = at(storage, rule.customerEntityId);
   const values: string[] = [customer];
@@ -155,8 +165,10 @@ export async function readCustomerLimit(
   const { rows } = await client.query<{
     limit: string | null;
     currency: string | null;
+    name: string | null;
   }>(
-    `SELECT ${of.column(rule.limitFieldId)}::text AS limit, ${currency} AS currency
+    `SELECT ${of.column(rule.limitFieldId)}::text AS limit, ${currency} AS currency,
+            ${rule.customerNameFieldId ? of.column(rule.customerNameFieldId) : 'NULL'}::text AS name
        FROM ${of.table} t WHERE ${of.here} AND ${of.id} = $1::uuid`,
     values,
   );
@@ -166,6 +178,7 @@ export async function readCustomerLimit(
   return {
     limit: limitUnits(row?.limit),
     currency: code ? code.toUpperCase() : null,
+    name: row?.name?.trim() || null,
   };
 }
 
@@ -174,6 +187,8 @@ interface AgreedRecord {
   readonly company: string | null;
   readonly customer: string | null;
   readonly currency: string | null;
+  readonly state: string | null;
+  readonly live: boolean;
   readonly parts: { readonly id: string; readonly amount: string | null }[];
 }
 
@@ -208,11 +223,14 @@ async function readRecords(
     company: string | null;
     customer: string | null;
     currency: string | null;
+    state: string | null;
+    live: boolean;
     part: string | null;
     amount: string | null;
   }>(
     `SELECT ${of.id}::text AS id, ${of.company} AS company, ${customer}::text AS customer,
             ${currencySql(of, work.currency, next)} AS currency,
+            ${of.column(work.stateFieldId)}::text AS state, ${of.live} AS live,
             ${lines ? `${line(lines.id)}::text` : `${of.id}::text`} AS part,
             ${lines ? line(lines.column(fieldId)) : of.column(fieldId)}::text AS amount
        FROM ${of.table} t
@@ -223,7 +241,7 @@ async function readRecords(
            : ''
        }
       WHERE ${of.here} AND ${wanted}
-      ORDER BY 1, 5
+      ORDER BY id, part
       LIMIT ${String(MAX_AGREED_LINES + 1)}`,
     values,
   );
@@ -249,7 +267,11 @@ async function billedOf(
   rule: CompiledCreditLimit,
   work: Work,
   records: readonly AgreedRecord[],
-): Promise<ReadonlyMap<string, bigint>> {
+): Promise<{
+  readonly parts: ReadonlyMap<string, bigint>;
+  /** Where a record of several lines was collected on an invoice as a whole. */
+  readonly whole: ReadonlyMap<string, bigint>;
+}> {
   const wanted: { part: string; entityId: string; id: string }[] = [];
   const { lineEntityId } = work.amount;
   if (lineEntityId)
@@ -272,8 +294,9 @@ async function billedOf(
       for (const row of rows) wanted.push({ ...row, entityId });
     }
   }
-  const billed = new Map<string, bigint>();
-  if (!wanted.length) return billed;
+  const parts = new Map<string, bigint>();
+  const whole = new Map<string, bigint>();
+  if (!wanted.length && !records.length) return { parts, whole };
   // The stored link is read by the runtime's own login, not by the role a
   // record is written in; that role is taken up again before the next read.
   const { rows: roles } = await client.query<{ role: string }>(
@@ -291,25 +314,47 @@ async function billedOf(
       wanted.map((one) => one.id),
     ],
   );
+  // Under an amount of the lines, an invoice may have taken the whole record:
+  // its line names the record and no line. Time that is billed beside the
+  // agreed lines names the record too, by another key, and takes nothing off.
+  const { rows: collected } = lineEntityId
+    ? await client.query<{ part: string; line: string }>(
+        `SELECT DISTINCT w.id::text AS part, s.line_id::text AS line
+           FROM unnest($2::uuid[], $3::uuid[], $4::text[]) w(id, company, prefix)
+          CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1, w.company, w.prefix) s
+          WHERE s.issued AND NOT s.released`,
+        [
+          DOCGEN_CAPABILITY,
+          records.map(({ id }) => id),
+          records.map(({ company }) => company),
+          records.map(({ id }) => collectSupplyKey(work.entityId, id)),
+        ],
+      )
+    : { rows: [] };
   if (roles[0]!.role === 'north_star_module_runtime')
     await client.query('SET LOCAL ROLE north_star_module_runtime');
-  if (!made.length) return billed;
+  const lines = [...new Set([...made, ...collected].map((one) => one.line))];
+  if (!lines.length) return { parts, whole };
   const amounts = new Map<string, bigint>();
-  for (const { lines, side } of rule.charges) {
-    if (!lines || side !== 'debit') continue;
-    const of = at(storage, lines.entityId);
+  for (const { lines: billed, side } of rule.charges) {
+    if (!billed || side !== 'debit') continue;
+    const of = at(storage, billed.entityId);
     const { rows } = await client.query<{ id: string; amount: string | null }>(
-      `SELECT ${of.id}::text AS id, ${of.column(lines.amountFieldId)}::text AS amount
+      `SELECT ${of.id}::text AS id, ${of.column(billed.amountFieldId)}::text AS amount
          FROM ${of.table} t
         WHERE ${of.here} AND ${of.live} AND ${of.id} = ANY($1::uuid[])`,
-      [[...new Set(made.map((one) => one.line))]],
+      [lines],
     );
     for (const row of rows)
       if (row.amount !== null) amounts.set(row.id, amountUnits(row.amount));
   }
-  for (const { part, line } of made)
-    billed.set(part, (billed.get(part) ?? 0n) + (amounts.get(line) ?? 0n));
-  return billed;
+  for (const [found, sums] of [
+    [made, parts],
+    [collected, whole],
+  ] as const)
+    for (const { part, line } of found)
+      sums.set(part, (sums.get(part) ?? 0n) + (amounts.get(line) ?? 0n));
+  return { parts, whole };
 }
 
 /** What is left to bill of one part: never past nothing, in either sign. */
@@ -333,6 +378,26 @@ export interface OwnCredit {
   readonly tooMany: boolean;
 }
 
+/** A write that is prepared and not yet made, as it will leave the record. */
+export interface RecordAfter {
+  readonly customer?: string | null;
+  readonly currency?: string | null;
+  /** Its parts by id; null where the amount is not filled in, undefined where
+   * the part is taken off. */
+  readonly parts?: ReadonlyMap<string, string | null | undefined>;
+}
+export interface OwnAmount {
+  readonly customer: string | null;
+  readonly currency: string | null;
+  /** Null when an amount is not filled in, or there are too many. */
+  readonly amount: bigint | null;
+  readonly field: string;
+  readonly tooMany: boolean;
+  /** It counts as agreed work as it stands. */
+  readonly agreed: boolean;
+  /** What each part still brings, null where it is not filled in. */
+  readonly rests: ReadonlyMap<string, bigint | null>;
+}
 /** What one record still brings to the limit. */
 export async function ownAmount(
   client: Query,
@@ -340,35 +405,55 @@ export async function ownAmount(
   rule: CompiledCreditLimit,
   entityId: string,
   recordId: string,
-): Promise<{
-  readonly customer: string | null;
-  readonly currency: string | null;
-  /** Null when an amount is not filled in, or there are too many. */
-  readonly amount: bigint | null;
-  readonly field: string;
-  readonly tooMany: boolean;
-}> {
+  after: RecordAfter = {},
+): Promise<OwnAmount> {
   const work = rule.works.find((one) => one.entityId === entityId);
   if (!work) throw new Error('credit limit asked of another record type');
   const records = await readRecords(client, storage, work, {
     record: recordId,
   });
-  const record = records?.[0];
+  const stored = records?.[0];
+  const parts = new Map(stored?.parts.map(({ id, amount }) => [id, amount]));
+  for (const [id, amount] of after.parts ?? [])
+    if (amount === undefined) parts.delete(id);
+    else parts.set(id, amount);
+  const rests = new Map<string, bigint | null>();
   let amount: bigint | null = null;
-  if (record && !record.parts.some((part) => part.amount === null)) {
-    const billed = await billedOf(client, storage, rule, work, [record]);
-    amount = record.parts.reduce(
-      (sum, part) =>
-        sum + left(amountUnits(part.amount!), billed.get(part.id) ?? 0n),
-      0n,
+  if (stored) {
+    const record = {
+      ...stored,
+      parts: [...parts].map(([id, one]) => ({ id, amount: one })),
+    };
+    const { parts: billed, whole } = await billedOf(
+      client,
+      storage,
+      rule,
+      work,
+      [record],
     );
+    amount = 0n;
+    for (const part of record.parts) {
+      const rest =
+        part.amount === null
+          ? null
+          : left(amountUnits(part.amount), billed.get(part.id) ?? 0n);
+      rests.set(part.id, rest);
+      amount = amount === null || rest === null ? null : amount + rest;
+    }
+    if (amount !== null) amount = left(amount, whole.get(recordId) ?? 0n);
   }
+  const customer =
+    after.customer === undefined ? (stored?.customer ?? null) : after.customer;
+  const currency =
+    after.currency === undefined ? stored?.currency : after.currency;
   return {
-    customer: record?.customer ?? null,
-    currency: record?.currency || null,
+    customer,
+    currency: currency || null,
     amount,
     field: work.amount.label,
     tooMany: records === null,
+    agreed: !!stored?.live && work.stateIds.includes(stored.state ?? ''),
+    rests,
   };
 }
 
@@ -440,27 +525,37 @@ export async function ownCredit(
         unknown,
         tooMany: true,
       };
-    const billed = await billedOf(client, storage, rule, work, records);
+    const { parts: billed, whole } = await billedOf(
+      client,
+      storage,
+      rule,
+      work,
+      records,
+    );
     const foreign = new Map<string | null, bigint>();
     for (const record of records) {
       if (record.company) companies.add(record.company);
-      for (const { id, amount } of record.parts) {
-        if (amount === null) {
-          unknown ??= {
-            entityId: work.entityId,
-            recordId: record.id,
-            field: work.amount.label,
-          };
-          continue;
-        }
-        const rest = left(amountUnits(amount), billed.get(id) ?? 0n);
-        if (record.currency === of.currency) agreed += rest;
-        else if (rest !== 0n)
-          foreign.set(
-            record.currency,
-            (foreign.get(record.currency) ?? 0n) + rest,
-          );
+      let rest: bigint | null = 0n;
+      for (const { id, amount } of record.parts)
+        rest =
+          amount === null || rest === null
+            ? null
+            : rest + left(amountUnits(amount), billed.get(id) ?? 0n);
+      if (rest === null) {
+        unknown ??= {
+          entityId: work.entityId,
+          recordId: record.id,
+          field: work.amount.label,
+        };
+        continue;
       }
+      rest = left(rest, whole.get(record.id) ?? 0n);
+      if (record.currency === of.currency) agreed += rest;
+      else if (rest !== 0n)
+        foreign.set(
+          record.currency,
+          (foreign.get(record.currency) ?? 0n) + rest,
+        );
     }
     for (const [currency, units] of foreign)
       abroad(`agreed ${work.label}`, currency, units);

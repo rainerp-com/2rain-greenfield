@@ -1,5 +1,6 @@
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import { atZeroSentence, countedAtZero } from './credit-limit-zero.js';
 import {
   leadWithVerificationSentence,
   ownLeftoverRecordIds,
@@ -3315,6 +3316,11 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_DRAFT_STALE',
         message: 'The application changed. Preview this change again.',
       };
+    // CREDIT-LIMIT-2: how many customers stand at 0, for whoever approves.
+    parsed = {
+      ...parsed,
+      patch: await this.#countedAtZero(context, active, parsed.patch),
+    };
     // SHARED-RECORD-TYPE-1: the owner's "use an existing record type"
     // choice is resolved against the active chain into ordinary members
     // before anything else sees the change; the draft records only those,
@@ -3790,7 +3796,10 @@ export class PostgresCustomizationService {
     });
     if (recorded.status === 'refused') return recorded;
     const rendered = withReuseReport(
-      withWorkflowReview(step.rendered.text, workflowReview).renderedText,
+      withZeroLimits(
+        withWorkflowReview(step.rendered.text, workflowReview).renderedText,
+        patch,
+      ),
       reuse,
     );
     return Object.freeze({
@@ -5639,7 +5648,10 @@ export class PostgresCustomizationService {
       let binding = releaseDiffBinding(parent, candidate);
       // SHARED-RECORD-TYPE-1 (owner ruling 3): the stored sharing report is
       // part of the reviewed text this approval is bound to.
-      if ('kind' in record && record.kind === 'changeSet') {
+      if (
+        'kind' in record &&
+        (record.kind === 'changeSet' || record.kind === 'guardMove')
+      ) {
         const [patch] = await this.#readPatches(context, [record]);
         binding = withStoredSharingReport(binding, patch);
       }
@@ -7260,6 +7272,24 @@ export class PostgresCustomizationService {
     };
   }
 
+  async #countedAtZero(
+    context: TrustedRequestContext,
+    active: ActiveState,
+    patch: CustomizationPatch,
+  ): Promise<CustomizationPatch> {
+    if (patch.kind !== 'guardMove' || patch.requires.kind !== 'creditLimit')
+      return patch;
+    const live = parseNormalizedApplicationPackageJson(
+      (await this.#reproduce(context, active)).candidate
+        .normalizedDefinitionBytes,
+    );
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => countedAtZero(client, context, live, patch),
+    );
+  }
+
   #assertAuthoredBase(): void {
     if (
       !Buffer.from(
@@ -7870,6 +7900,12 @@ export function staffReviewNotReproducible(
 export function withStoredSharingReport<
   B extends { readonly renderedText: string; readonly renderedDigest: string },
 >(binding: B, patch: CustomizationPatch | undefined): B {
+  // CREDIT-LIMIT-2: the customers at 0 are part of the reviewed text too.
+  if (atZeroSentence(patch) !== null)
+    return {
+      ...binding,
+      ...withReuseReport(withZeroLimits(binding.renderedText, patch)),
+    };
   return patch?.kind === 'changeSet' && patch.reuseReport?.length
     ? {
         ...binding,
@@ -7877,6 +7913,9 @@ export function withStoredSharingReport<
       }
     : binding;
 }
+
+const withZeroLimits = (text: string, patch: CustomizationPatch | undefined) =>
+  [text, atZeroSentence(patch)].filter(Boolean).join('\n\n');
 
 function withReuseReport(diff: string, report?: readonly ReuseReport[]) {
   const renderedText = report?.length

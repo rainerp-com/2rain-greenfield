@@ -1,6 +1,7 @@
 import { canonicalize, type QuantityEntry } from '@north-star/canonical-model';
 import type { Pool, PoolClient } from 'pg';
 
+import { emptyZeroLimits, limitsThatBegin } from './credit-limit-zero.js';
 import { PROJECTION_FAMILY_IDS } from '../../compiler/src/protocol.js';
 import type { ParsedRelease } from './composed-application-runtime.js';
 import { MODULE_STORAGE_MIGRATION_LOCK } from '../../platform-runtime/src/module-storage-transition.js';
@@ -363,6 +364,12 @@ export async function assertNoLiveRowsUnderSwap(
         new Error('A stored measured entry requires its release binding'),
         { code: 'UNIT_ENTRY_ROLLBACK_REFUSED' },
       );
+  }
+  // CREDIT-LIMIT-2: a customer at 0 has no limit until the change that makes 0
+  // mean something; that change empties every 0, here, as it goes live.
+  if (limitsThatBegin(before, after).length) {
+    await holdSharedMigrationLock(client);
+    await emptyZeroLimits(client, before, after);
   }
   if (!changedStoredComputationEntities(bytes(live), bytes(target)).length)
     return;

@@ -255,7 +255,8 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     customerEntityId: id,
     limitFieldId: id,
     limitCurrency: creditCurrency,
-    /** The customer's own get. */
+    /** The text a customer is known by, and the customer's own get. */
+    customerNameFieldId: id.optional(),
     customerReadQueryId: id,
     /** Every record type whose agreed work counts, this one included. */
     works: z

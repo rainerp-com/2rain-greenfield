@@ -6,6 +6,8 @@
  * try again. It never waits, as no fact does (`hangingOn`). A warning only
  * looks.
  */
+import { createHash } from 'node:crypto';
+
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
@@ -21,6 +23,7 @@ import {
   ownCredit,
   readCustomerLimit,
   settled,
+  type RecordAfter,
 } from './credit-exposure.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import {
@@ -36,7 +39,14 @@ import {
 
 const fromCents = (cents: bigint) => cents * CREDIT_CENT;
 
-/** The answer; `within` asks for the figures of a record that passes too. */
+export interface CreditAnswer {
+  readonly over: boolean;
+  readonly fact: FactAnswer;
+  /** It is over, and this person may not read by what. */
+  readonly unseen?: true;
+}
+/** The answer; `within` asks for the figures of a record that passes too,
+ * `after` for the record as a write that is prepared will leave it. */
 export async function creditLimitAnswer(
   {
     client,
@@ -46,17 +56,19 @@ export async function creditLimitAnswer(
     names,
   }: Asked<CompiledCreditLimit>,
   within = false,
-): Promise<{ readonly over: boolean; readonly fact: FactAnswer } | null> {
+  after: RecordAfter = {},
+  hold = rule.otherwise === 'refuse',
+): Promise<CreditAnswer | null> {
   const { subject } = given;
   const target = storage as unknown as StorageTargetPayloadV1;
   const scope = [given.view.tenantId, given.view.environmentId];
   const stop = (sentence: string) => ({ over: true, fact: hidden(sentence) });
   const record = () =>
-    ownAmount(client, target, rule, given.entityId, given.recordId);
+    ownAmount(client, target, rule, given.entityId, given.recordId, after);
   const { customer } = await record();
   if (customer === null)
     return stop(SAYS.noCustomer(subject, names.type(rule.customerEntityId)));
-  if (rule.otherwise === 'refuse') {
+  if (hold) {
     const { rows } = await client.query<{ held: boolean }>(
       'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS held',
       [customerCreditKey(scope, RECEIVABLES_CAPABILITY_ID, customer)],
@@ -67,7 +79,7 @@ export async function creditLimitAnswer(
         SAYS.busy(subject),
       );
   }
-  const { limit, currency } = await readCustomerLimit(
+  const { limit, currency, name } = await readCustomerLimit(
     client,
     target,
     rule,
@@ -114,7 +126,11 @@ export async function creditLimitAnswer(
     read,
     (value) =>
       JSON.stringify(value, (_key, one: unknown) =>
-        typeof one === 'bigint' ? String(one) : one,
+        typeof one === 'bigint'
+          ? String(one)
+          : one instanceof Map
+            ? [...one]
+            : one,
       ),
     () =>
       new ModuleRuntimeInterpreterError(
@@ -162,12 +178,13 @@ export async function creditLimitAnswer(
   const together = open + agreed + own.amount;
   const over = together > limit;
   if (!over && !within) return null;
-  if (!mayRead) return over ? stop(SAYS.hidden(subject)) : null;
+  if (!mayRead)
+    return over ? { ...stop(SAYS.hidden(subject)), unseen: true } : null;
   return {
     over,
     fact: tells(
       SAYS.figures(subject, {
-        customer: await names.title(rule.customerEntityId, customer),
+        customer: name,
         currency: currency!,
         open: amountText(open),
         agreed: amountText(agreed),
@@ -189,4 +206,28 @@ export async function creditLimitFact(
 ): Promise<FactAnswer | null> {
   const answer = await creditLimitAnswer(asked);
   return answer?.over ? answer.fact : null;
+}
+
+/** One name for the figures as they were shown. */
+export const figuresSeen = (answer: CreditAnswer | null): string =>
+  createHash('sha256')
+    .update(answer ? answer.fact.sentence : 'no limit')
+    .digest('hex');
+
+/**
+ * The yes that lets a record through is a yes to figures. They are read again
+ * under the customer's lock; if they are not the ones that were shown, or none
+ * were, the record is not moved. Returns why, or null.
+ */
+export async function throughRefusal(
+  asked: Asked<CompiledCreditLimit>,
+  seen: unknown,
+): Promise<string | null> {
+  const { subject } = asked.given;
+  const answer = await creditLimitAnswer(asked, true, {}, true);
+  if (answer?.unseen) return SAYS.unseen(subject);
+  if (typeof seen !== 'string') return SAYS.unreviewed(subject);
+  return seen === figuresSeen(answer)
+    ? null
+    : SAYS.changed(subject, answer?.fact.sentence ?? null);
 }

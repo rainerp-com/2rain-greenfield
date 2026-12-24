@@ -53,7 +53,6 @@ import {
 } from '../../canonical-model/src/credit-limit.js';
 import {
   applyCreditLimit,
-  creditLimitRoundabout,
   creditLimitSentence,
   CreditLimitRequirement,
 } from './credit-limit-draft.js';
@@ -1116,10 +1115,6 @@ export function moveConditionLines(from: Source, to: Source): string[] {
     one: { entityId: string; condition: MoveConditionDefinition },
     key: string,
   ) => {
-    if (one.condition.kind === 'creditLimit')
-      return one.condition.otherwise === 'refuse'
-        ? creditLimitRoundabout(source, one.entityId, one.condition)
-        : '';
     if (!('stays' in one.condition) || !one.condition.stays) return '';
     const [, end] = JSON.parse(key) as [string, string];
     const others = (
