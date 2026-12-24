@@ -35,3 +35,6 @@ Full text: claude/review-BATCH-266.
 5. **Git does not show this one:** 265's closed lists need an answer for your new fields. `share` and `kind=unusedTime` stand beside `perLinked` in STAFF_PARTS_CLOSED and in `staff_member_closed_part` (CLOSED: they need their own full review before a signed-in owner may set them up). `stays`, `textGiven`, the down-time and the charge-stop choices go into test/helpers/staff-kind-fields.json; anything that touches money, stock or bookings is closed there too.
 6. docs/execution/packets/BATCH-266.md (at most 80 lines), real results.
 Push `fix(BATCH-266): review points, code final` after 1 to 3, and `docs(BATCH-266): record BUILT` at the end. Points 1, 2 and 5 are looked at once more.
+
+## The database picture is in the wrong sort order (03:02Z), GitHub turns red on it
+In db/schema.snapshot.json the two `attest_booking_approval` stand the other way round than on GitHub's image (the overload with `released uuid` comes first). Cause: a cluster with another locale. Use `initdb --locale=en_US.utf8` (FIX-252.md, "database picture"), regenerate the picture as the last step and run check:schema. A merge of BATCH-264 brings its picture right; do not keep your own side. Four CI jobs fail otherwise.
