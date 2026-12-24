@@ -135,6 +135,7 @@ const KIND_EFFECTS: Readonly<
   declareKeptWhile: LIFECYCLE,
   declareClockStages: LIFECYCLE,
   declareTimeCorrections: PERMISSION,
+  declareDayClock: PERMISSION,
   declareKeptLinks: LIFECYCLE,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
@@ -221,6 +222,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareKeptWhile: 'Keeps what was agreed as it is',
   declareClockStages: 'Limits where a clock may start',
   declareTimeCorrections: 'Lets named people correct time',
+  declareDayClock: 'Adds a clock for the whole day',
   declareKeptLinks: 'Lets a record end while old ones keep it',
 };
 

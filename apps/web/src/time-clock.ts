@@ -15,6 +15,8 @@ export interface TimeClockOpenEntryView {
   readonly entityId: string;
   readonly recordId: string;
   readonly blockId: string;
+  /** CLOCK-FIX-1: the clock of the person's whole day, not of a job. */
+  readonly day?: boolean;
   readonly startedAt: string;
   readonly zone: string | null;
   readonly stale: boolean;
@@ -103,6 +105,16 @@ export interface MyTimeView {
   readonly archived: number;
   readonly hidden: number;
   readonly more: boolean;
+  /** CLOCK-FIX-1: the person's days, newest first; absent without any. */
+  readonly days?: readonly MyDayView[];
+}
+
+/** One day of a person: its clock, and how much of it was on jobs. */
+export interface MyDayView extends MyTimeRowView {
+  /** Up to now while the day still runs. */
+  readonly daySeconds: number;
+  /** Null: not worked out, because not every entry of it is known here. */
+  readonly jobSeconds: number | null;
 }
 
 /** "08:02" in the zone that dated the entry (UTC when none is known). */
@@ -176,6 +188,8 @@ export function timeClockSentence(
       const other = context.elsewhere;
       const where =
         other?.title ?? context.elsewhereFallback ?? 'another record';
+      if (other?.day)
+        return `The day of ${name} runs since ${wallTime(other.startedAt, other.zone)}, on ${where}. End it there first.`;
       return other
         ? `${name} is clocked in to ${where} since ${wallTime(other.startedAt, other.zone)}. Clock out there first.`
         : `${name} is clocked in to ${where}. Clock out there first.`;

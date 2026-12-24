@@ -51,7 +51,7 @@ import {
   TIME_LINE_TEXT_MINIMUM,
   timeDeclarationDigest,
 } from './time-billing.js';
-import { isTimeEntriesRead, timeClockEntities } from './time-clock.js';
+import { isTimeEntriesRead, jobTimeEntities } from './time-clock.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §2.1, §3 "Record
@@ -2092,7 +2092,7 @@ function timeProblem(
         isActive(r),
     );
   if (
-    !timeClockEntities(def).has(source.entityId) ||
+    !jobTimeEntities(def).has(source.entityId) ||
     !def.queries.some(
       (q) =>
         isTimeEntriesRead(q) &&

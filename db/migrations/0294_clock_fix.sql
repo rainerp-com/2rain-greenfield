@@ -270,7 +270,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   at_now := north_star_internal.time_now();
   RETURN jsonb_build_object(
     'name',(SELECT display_name FROM platform.staff_accounts WHERE (tenant_id,environment_id,principal_id)=(t,e,p)),
-    'flagOpenAfterHours',(rules->>'flagOpenAfterHours')::integer,
+    'flagOpenAfterHours',(rules->>'flagOpenAfterHours')::integer,'now',at_now,
     'entries',coalesce((SELECT jsonb_agg(jsonb_build_object('entryId',h.entry_id,'revision',h.revision,'entityId',h.entity_id,
         'recordId',h.record_id,'blockId',h.block_id,'companyId',h.company_id,'day',h.is_day,'startedAt',h.started_at,'zone',c.time_zone,
         'stale',rules IS NOT NULL AND at_now-h.started_at > make_interval(hours=>(rules->>'flagOpenAfterHours')::integer))
@@ -280,8 +280,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       LEFT JOIN platform.business_calendar_versions c ON (c.calendar_id,c.version)=(v.calendar_id,v.calendar_version)
       WHERE (h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')),'[]'::jsonb),
     'recent',coalesce((SELECT jsonb_agg(jsonb_build_object('entryId',m.entry_id,'entityId',m.entity_id,
-        'recordId',m.record_id,'companyId',m.company_id) ORDER BY m.started_at DESC,m.entry_id)
-      FROM (SELECT o.entry_id,o.entity_id,o.record_id,o.company_id,o.started_at FROM platform.time_entry_heads o
+        'recordId',m.record_id,'companyId',m.company_id,'day',m.is_day,'startedAt',m.started_at,'endedAt',m.ended_at)
+        ORDER BY m.started_at DESC,m.entry_id)
+      FROM (SELECT o.entry_id,o.entity_id,o.record_id,o.company_id,o.started_at,o.ended_at,o.is_day FROM platform.time_entry_heads o
         WHERE (o.tenant_id,o.environment_id,o.principal_id)=(t,e,p) AND o.state<>'void'
         ORDER BY o.started_at DESC,o.entry_id LIMIT 41) m),'[]'::jsonb)); END $$;
 

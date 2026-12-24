@@ -411,6 +411,8 @@ export interface TimeClockOpenEntry {
   readonly entityId: string;
   readonly recordId: string;
   readonly blockId: string;
+  /** CLOCK-FIX-1: the clock of the person's whole day, not of a job. */
+  readonly day?: boolean;
   readonly companyId: string | null;
   readonly startedAt: string;
   /** The zone of the company calendar that dated the entry. */
@@ -443,6 +445,66 @@ export interface MyTime {
   readonly hidden: number;
   /** Older entries exist beyond the latest ones looked at. */
   readonly more: boolean;
+  /** CLOCK-FIX-1: the viewer's days, newest first; absent without any. */
+  readonly days?: readonly MyDay[];
+}
+
+/** CLOCK-FIX-1: one day of the viewer, and how much of it was on jobs. */
+export interface MyDay extends MyTimeRow {
+  /** Up to now while the day still runs. */
+  readonly daySeconds: number;
+  /** Null: not worked out, because not every entry of it is known here. */
+  readonly jobSeconds: number | null;
+}
+
+/** Where one of the viewer's own latest entries sits, and when it ran. */
+interface OwnEntry {
+  readonly entryId: string;
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly companyId: string | null;
+  readonly day: boolean;
+  readonly startedAt: string;
+  readonly endedAt: string | null;
+}
+
+/**
+ * CLOCK-FIX-1: the days among a person's latest entries, each with the time of
+ * their jobs that falls inside it, so the rest is the day's time on no job. A
+ * day is one entry, not a date: a night shift stays whole. It is not worked
+ * out where an entry that may lie inside it is not the viewer's to read, or is
+ * older than what was looked at; the page says so.
+ */
+export function daysOf(
+  days: readonly MyTimeRow[],
+  entries: readonly OwnEntry[],
+  read: ReadonlySet<string>,
+  more: boolean,
+  now: string,
+): MyDay[] {
+  const jobs = entries
+    .filter((entry) => !entry.day)
+    .toSorted((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+  return days.map((day) => {
+    const from = Date.parse(day.startedAt);
+    const to = Math.max(from, Date.parse(day.endedAt ?? now));
+    let known = !more || jobs.some((job) => Date.parse(job.startedAt) <= from);
+    let covered = from;
+    let onJobs = 0;
+    for (const job of jobs) {
+      const start = Math.max(covered, Date.parse(job.startedAt));
+      const end = Math.min(to, Date.parse(job.endedAt ?? now));
+      if (end <= start) continue;
+      if (!read.has(job.entryId)) known = false;
+      onJobs += end - start;
+      covered = end;
+    }
+    return {
+      ...day,
+      daySeconds: Math.floor((to - from) / 1000),
+      jobSeconds: known ? Math.floor(onJobs / 1000) : null,
+    };
+  });
 }
 /** One less than the SQL limit: the extra key only says there are more. */
 const MY_TIME_ENTRIES = 40;
@@ -752,25 +814,19 @@ export function createTimeClockGateway(options: {
       };
     },
     async myTime(view) {
-      const recent = await withTrustedRequestRead(
+      const own = await withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) =>
           (
             await client.query<{
-              mine: {
-                recent: {
-                  entryId: string;
-                  entityId: string;
-                  recordId: string;
-                  companyId: string | null;
-                }[];
-              } | null;
+              mine: { recent: OwnEntry[]; now: string } | null;
             }>('SELECT platform.time_my_open_entries($1) AS mine', [
               view.release.releaseId,
             ])
-          ).rows[0]!.mine?.recent ?? [],
+          ).rows[0]!.mine,
       );
+      const recent = own?.recent ?? [];
       const latest = recent.slice(0, MY_TIME_ENTRIES);
       const places = new Map<
         string,
@@ -794,6 +850,7 @@ export function createTimeClockGateway(options: {
         (view.projections.query.payload as { queries?: TimeListQuery[] })
           .queries ?? [];
       let archived = 0;
+      const kept = new Set<string>();
       const rowsOf = async ({
         place,
         entryIds,
@@ -832,12 +889,14 @@ export function createTimeClockGateway(options: {
           const read = await ask(false);
           const record = read.records[0];
           if (read.outcome !== 'exact' || record?.recordId !== place.recordId) {
-            const kept = await ask(true);
+            const old = await ask(true);
             if (
-              kept.outcome === 'exact' &&
-              kept.records[0]?.recordId === place.recordId
-            )
+              old.outcome === 'exact' &&
+              old.records[0]?.recordId === place.recordId
+            ) {
               archived += entryIds.size;
+              for (const entryId of entryIds) kept.add(entryId);
+            }
             return [];
           }
           const listed = record.values[metric] as unknown as TimeEntryRow[];
@@ -877,13 +936,24 @@ export function createTimeClockGateway(options: {
         ))
           rows.push(...found);
       const order = new Map(latest.map((entry, at) => [entry.entryId, at]));
+      rows.sort((a, b) => order.get(a.entryId)! - order.get(b.entryId)!);
+      const more = recent.length > MY_TIME_ENTRIES;
+      const dayEntries = new Set(
+        latest.filter((entry) => entry.day).map((entry) => entry.entryId),
+      );
+      const days = daysOf(
+        rows.filter((row) => dayEntries.has(row.entryId)),
+        latest,
+        new Set([...rows.map((row) => row.entryId), ...kept]),
+        more,
+        own?.now ?? new Date().toISOString(),
+      );
       return {
-        rows: rows.toSorted(
-          (a, b) => order.get(a.entryId)! - order.get(b.entryId)!,
-        ),
+        rows: rows.filter((row) => !dayEntries.has(row.entryId)),
         archived,
         hidden: latest.length - rows.length - archived,
-        more: recent.length > MY_TIME_ENTRIES,
+        more,
+        ...(days.length > 0 && { days }),
       };
     },
     async ownClockOut(view, input) {

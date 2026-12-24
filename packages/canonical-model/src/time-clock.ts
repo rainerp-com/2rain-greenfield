@@ -4,6 +4,7 @@ import {
   registerEngineFactProvider,
   type EngineFactDeclaration,
 } from './engine-facts.js';
+import { lineParent } from './block-host.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 /**
@@ -60,6 +61,13 @@ const clockStageRule = z.strictObject({
 });
 export type ClockStageRule = z.infer<typeof clockStageRule>;
 
+/**
+ * CLOCK-FIX-1: the block clocks a person's whole day, beside the clock on a
+ * job. A day and a job may run at the same time, two of one sort never; a day
+ * is never a job's hours, so nothing bills, costs or totals it. Every
+ * operation of the block carries the mark, or none does.
+ */
+const dayMark = z.literal(true).optional();
 const clockBinding = z.strictObject({
   bindingVersion: z.literal(TIME_ENTRY_BINDING_VERSION),
   operation: z.enum(['clockIn', 'clockOut']),
@@ -71,6 +79,7 @@ const clockBinding = z.strictObject({
   recordReadPermission: id,
   /** CLOCK-FIX-1: only on Clock in; absent, a clock starts at every stage. */
   stages: z.array(clockStageRule).min(1).max(2).optional(),
+  day: dayMark,
 });
 /**
  * LABOUR-COST-2: "Add a pay rate" of one time block. It appends one dated
@@ -105,6 +114,7 @@ const correctBinding = z.strictObject({
   timeReadPermission: id,
   /** The record type sign-ins are linked to: whose time is added. */
   workerEntityId: id,
+  day: dayMark,
 });
 export const TimeClockOperationBinding = z.discriminatedUnion('operation', [
   clockBinding,
@@ -164,6 +174,7 @@ export const TIME_CLOCK_COMPILER_SENTENCES = {
   rates:
     'Pay rates need one Add a pay rate on a record type with time entries, under add and read permissions given by name only.',
   entries: 'The Time list of a record type must be the one Customize wrote.',
+  day: 'A clock for the whole day stands on a record type of its own, not on lines, and has no pay rates: the day is never the hours of a job.',
   correct:
     'Correct time needs one operation on a record type with time entries, under a permission of its own that is given by name only, and never through the owner’s seat.',
 } as const;
@@ -203,6 +214,20 @@ export function timeClockBindings(
       : [],
   );
 }
+
+/** The record types whose clock is a person's whole day. */
+export const dayClockEntities = (value: unknown): ReadonlySet<string> =>
+  new Set(
+    timeClockBindings(value).flatMap(({ binding }) =>
+      'day' in binding && binding.day ? [binding.entityId] : [],
+    ),
+  );
+
+/** The record types whose clocked time is work on that record. */
+export const jobTimeEntities = (value: unknown): ReadonlySet<string> => {
+  const days = dayClockEntities(value);
+  return new Set([...timeClockEntities(value)].filter((id) => !days.has(id)));
+};
 
 /** The record types that carry an active time block. */
 export function timeClockEntities(value: unknown): ReadonlySet<string> {
@@ -330,6 +355,7 @@ export function timeClockDeclarationProblem(
     string,
     Record<TimeClockOperationBinding['operation'], number> & {
       entityId: string;
+      day: boolean;
     }
   >();
   for (const op of operations) {
@@ -371,12 +397,19 @@ export function timeClockDeclarationProblem(
       return fail(op.operationId, block);
     const seen = blocks.get(b.blockId) ?? {
       entityId: b.entityId,
+      day: 'day' in b && b.day === true,
       clockIn: 0,
       clockOut: 0,
       setRate: 0,
       correct: 0,
     };
     if (seen.entityId !== b.entityId) return fail(b.blockId, block);
+    // One sort for the whole block; a day has no pay rates and is no line.
+    if (
+      seen.day !== ('day' in b && b.day === true) ||
+      (seen.day && lineParent(pkg as never, b.entityId))
+    )
+      return fail(op.operationId, TIME_CLOCK_COMPILER_SENTENCES.day);
     if (b.operation === 'setRate') {
       const rateProblem = setRateProblem(pkg, op, b);
       if (rateProblem) return fail(op.operationId, rateProblem);

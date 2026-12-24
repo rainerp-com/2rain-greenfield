@@ -12,7 +12,6 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
-import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import {
@@ -21,12 +20,12 @@ import {
   CORRECT_PERMISSION,
   correctionsRelease,
   CREDIT,
+  DAY,
 } from '../helpers/time-corrections-fixture.js';
-import { BILL, CALL, JOB, VISIT } from '../helpers/time-billing-fixture.js';
+import { CALL, JOB, VISIT } from '../helpers/time-billing-fixture.js';
 import { timeBillingWorld } from '../helpers/time-billing-world.js';
 import {
   headers,
-  op,
   outcome,
   SCOPE,
   type Person,
@@ -39,10 +38,19 @@ const shop = () =>
   (shared ??= (async () => {
     const s = await timeBillingWorld('clock-corrections', correctionsRelease());
     // The people were linked to their workers before the days used here.
-    await s.w.admin.query(
-      "UPDATE platform.staff_record_links SET linked_at='2024-01-01T00:00:00Z' WHERE tenant_id=$1 AND unlinked_at IS NULL",
-      [s.w.tenant],
-    );
+    // (A link is append-only, so the test turns its guard off once.)
+    const client = await s.w.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL session_replication_role='replica'");
+      await client.query(
+        "UPDATE platform.staff_record_links SET linked_at='2024-01-01T00:00:00Z' WHERE tenant_id=$1 AND unlinked_at IS NULL",
+        [s.w.tenant],
+      );
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
     return s;
   })());
 
@@ -870,6 +878,93 @@ test('the page: who may correct sees the way, reads old and new before the yes, 
   }
   await drop();
 });
-void PostgresCurrentPolicyGateway;
-void op;
-void BILL;
+
+test('a day clock beside the job clock: 8 h 30 min, 5 h 30 min on jobs, 3 h on no job', async () => {
+  const s = await shop();
+  const { w } = s;
+  const drop = await named(w, w.ana, [RIGHT(DAY), RIGHT(VISIT)]);
+  const { ben } = w;
+  const day = await s.made(DAY, { name: 'Monday' }, {});
+  const other = await s.made(DAY, { name: 'Another' }, {});
+  const visit = await s.visit('Of a day', '64');
+  const job = await s.job('Of a day');
+  // Edmonton is six hours behind UTC in May.
+  const at = (time: string) => w.clock(`2027-05-03T${time}:00Z`);
+  const out = async (type: string, recordId: string, entry: unknown) =>
+    w.clockOut(ben, type, recordId, String(entry), 1);
+  await at('14:00');
+  const mine = await Promise.all([
+    outcome(w.clockIn(ben, DAY, day)),
+    outcome(w.clockIn(ben, DAY, other)),
+  ]);
+  assert.deepEqual(
+    mine.sort(),
+    ['succeeded', 'timeClock.alreadyClockedIn'],
+    'one person runs two days at once',
+  );
+  const [open] = (await w.heads()).filter(
+    (head) => head.state === 'open' && head.is_day,
+  );
+  const onDay = String(open!.record_id);
+  await at('14:15');
+  const first = await w.clockIn(ben, VISIT, visit);
+  assert.equal(
+    await outcome(w.clockIn(ben, JOB, job)),
+    'timeClock.alreadyClockedIn',
+    'the day let a person work on two jobs at once',
+  );
+  await at('16:15');
+  await out(VISIT, visit, first.entryId);
+  assert.ok(
+    (await w.heads()).some(
+      (head) => head.entry_id === open!.entry_id && head.state === 'open',
+    ),
+    'clocking out of a job ended the day',
+  );
+  await at('17:00');
+  const second = await w.clockIn(ben, JOB, job);
+  await at('20:30');
+  await out(JOB, job, second.entryId);
+  await at('22:30');
+  await out(DAY, onDay, open!.entry_id);
+
+  // The hours and the bill of a job are the job's alone.
+  assert.deepEqual(await seconds(w, VISIT, visit), [7200]);
+  assert.deepEqual(await seconds(w, JOB, job), [12_600]);
+  const { documentId } = await s.press(VISIT, visit);
+  assert.deepEqual(await s.lines(documentId!), [
+    ['2 h at CAD 64.00 an hour, 3 May 2027', '128.00'],
+  ]);
+  const myTime = () =>
+    w.run(ben.actor, (view) => w.world.runtime.timeClock.myTime(view));
+  const one = (await myTime()).days!.find(
+    (row) => row.entryId === open!.entry_id,
+  )!;
+  assert.deepEqual([one.daySeconds, one.jobSeconds], [30_600, 19_800]);
+  assert.ok(
+    !(await myTime()).rows.some((row) => row.entryId === open!.entry_id),
+    'the day is listed among the time on jobs',
+  );
+
+  // Corrected, the day and the job are still apart: a day may lie over jobs,
+  // never over another day.
+  const put = (type: string, recordId: string, from: string, to: string) =>
+    outcome(
+      correct(w, w.ana, type, recordId, 'add', {
+        workerRecordId: ben.worker,
+        startedAt: local('2027-05-03', from),
+        endedAt: local('2027-05-03', to),
+      }),
+    );
+  assert.equal(
+    await put(DAY, onDay, '15:00', '16:00'),
+    'timeClock.overlapsOtherEntry',
+    'two days of one person overlap',
+  );
+  assert.equal(await put(VISIT, visit, '15:00', '16:00'), 'succeeded');
+  const now = (await myTime()).days!.find(
+    (row) => row.entryId === open!.entry_id,
+  )!;
+  assert.deepEqual([now.daySeconds, now.jobSeconds], [30_600, 23_400]);
+  await drop();
+});

@@ -138,9 +138,13 @@ export function clockInRules(definition: unknown): readonly {
 export const hasClockStages = (definition: unknown): boolean =>
   rows(definition, 'operations').some((operation) => {
     const clock = operation.timeClock as Json | undefined;
-    // Corrected time is told by the same reader: an older one would parse
-    // neither the operation nor a page that names it.
-    return clock?.stages !== undefined || clock?.operation === 'correct';
+    // Corrected time and the day clock are told by the same reader: an older
+    // one would parse neither the operation nor a page that names it.
+    return (
+      clock?.stages !== undefined ||
+      clock?.day !== undefined ||
+      clock?.operation === 'correct'
+    );
   });
 
 const either = (names: readonly string[]) =>

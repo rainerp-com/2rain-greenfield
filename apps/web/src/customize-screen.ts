@@ -2221,7 +2221,7 @@ export async function renderCustomizeScreen(
         // TIME-TOTALS-1: "Add a total" of the time clocked on a record type.
         if (submission.kind === 'addTimeTotal') {
           const offer = ((await loadTargets()).timeEntries ?? []).find(
-            (t) => t.entityId === submission.entityId && t.declared,
+            (t) => t.entityId === submission.entityId && t.declared && !t.day,
           );
           const count = submission.measure === 'entries';
           const places = Number(submission.scale ?? DEFAULT_TIME_TOTAL_SCALE);
@@ -6501,7 +6501,9 @@ const hostName = (type: {
  * the record and addable by a parent's total.
  */
 function timeTotalForm(targets: CustomizationTargets): string {
-  const offers = (targets.timeEntries ?? []).filter((t) => t.declared);
+  const offers = (targets.timeEntries ?? []).filter(
+    (t) => t.declared && !t.day,
+  );
   if (!offers.length) return '';
   return `<form method="post" data-customize-form="addTimeTotal"><fieldset class="panel"><legend>Add a total</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeTotal"><label>Of what <select name="entityId">${offers.map((t) => `<option value="${escapeHtml(t.entityId)}">Time clocked on this ${escapeHtml(hostName(t))}</option>`).join('')}</select></label><label>Name <input name="label" maxlength="80" required value="Actual hours"></label><label>Show <select name="measure"><option value="hours" selected>Hours</option><option value="entries">Number of entries</option></select></label><label>Decimal places (hours) <input name="scale" type="number" min="0" max="4" value="${String(DEFAULT_TIME_TOTAL_SCALE)}"></label><p class="hint">${escapeHtml(TIME_TOTAL_OPEN_NOTE)} People who cannot see a record's time see Hidden.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`;
 }

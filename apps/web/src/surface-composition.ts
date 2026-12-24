@@ -259,6 +259,7 @@ import {
   timeClockSentence,
   wallDay,
   wallTime,
+  type MyDayView,
   type MyTimeRowView,
   type MyTimeView,
   type TimeClockMineView,
@@ -1301,6 +1302,7 @@ export async function loadSurfaceComposition(
     data.timeClock = gateways.timeClock
       ? await gateways.timeClock
           .myOpenEntries(view as never)
+          .then((mine) => clocksOfThisSort(view, record.entityId, mine))
           .catch(() => 'failed' as const)
       : 'failed';
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
@@ -1824,6 +1826,30 @@ const usesViewerValues = (composition: SurfaceComposition) =>
         step.bindings.some((b) => b.value.source === 'viewer'),
       ),
   );
+/**
+ * CLOCK-FIX-1: a day and a job may run at once, so neither is in the way of
+ * the other: a page reads only the clocks of its own record type's sort.
+ */
+function clocksOfThisSort(
+  view: RequestRuntimeView,
+  entityId: string,
+  mine: TimeClockMineView,
+): TimeClockMineView {
+  const day = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).some(
+    (operation) =>
+      operation.lifecycle === 'active' &&
+      'timeClock' in operation &&
+      operation.timeClock?.operation === 'clockIn' &&
+      operation.timeClock.entityId === entityId &&
+      operation.timeClock.day === true,
+  );
+  return {
+    ...mine,
+    entries: mine.entries.filter((entry) => Boolean(entry.day) === day),
+  };
+}
 /**
  * TIME-CLOCK T7: "is the viewer clocked in here", resolved on the server
  * from the viewer's own clock. Generic: any record Task may read it.
@@ -8640,15 +8666,16 @@ export function renderTimeClockIndicator(
         Math.floor((now.getTime() - Date.parse(entry.startedAt)) / 1000),
       );
       const words = entry.stale
-        ? `Clocked in for ${duration(open)}. Forgot to clock out?`
-        : `Clocked in · ${where} · since ${wallTime(entry.startedAt, entry.zone)}`;
-      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}<button type="submit">Clock out</button></form></li>`;
+        ? entry.day
+          ? `Your day runs for ${duration(open)}. Forgot to end it?`
+          : `Clocked in for ${duration(open)}. Forgot to clock out?`
+        : `${entry.day ? 'Your day' : 'Clocked in'} · ${where} · since ${wallTime(entry.startedAt, entry.zone)}`;
+      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button></form></li>`;
     })
     .join('');
+  const jobs = mine.entries.filter((entry) => !entry.day).length;
   const heading =
-    mine.entries.length > 1
-      ? `<p>Clocked in to ${String(mine.entries.length)} records</p>`
-      : '';
+    jobs > 1 ? `<p>Clocked in to ${String(jobs)} records</p>` : '';
   return `<section class="time-clock-indicator" data-time-clock-indicator role="status" aria-label="Your clock">${heading}<ul>${rows}</ul></section>`;
 }
 
@@ -8717,6 +8744,33 @@ function timeEntryCells(row: TimeEntryRowView): string {
 }
 
 /**
+ * CLOCK-FIX-1: the viewer's days: from when to when, how much of each was on
+ * jobs, and how much on none. The two parts add up to the day, to the minute.
+ */
+function renderMyDays(
+  days: readonly MyDayView[],
+  hrefOf: (row: MyTimeRowView) => string | null,
+): string {
+  const minutes = (count: number) => duration(count * 60);
+  let unknown = false;
+  const body = days
+    .map((day) => {
+      const words = h(day.title ?? entityWords(day.entityId));
+      const href = hrefOf(day);
+      const whole = Math.floor(day.daySeconds / 60);
+      const jobs =
+        day.jobSeconds === null ? null : Math.floor(day.jobSeconds / 60);
+      unknown ||= jobs === null;
+      const ended = day.endedAt
+        ? `${wallTime(day.endedAt, day.zone)}${wallDay(day.endedAt, day.zone) !== wallDay(day.startedAt, day.zone) ? ' +1 day' : ''}`
+        : 'still running';
+      return `<tr data-my-day="${h(day.entryId)}"><td>${href ? `<a href="${h(href)}">${words}</a>` : words}</td><td>${h(day.workDay)}</td><td>${h(wallTime(day.startedAt, day.zone))}</td><td>${h(ended)}</td><td>${h(minutes(whole))}</td><td>${jobs === null ? 'Not worked out' : h(minutes(jobs))}</td><td>${jobs === null ? 'Not worked out' : h(minutes(whole - jobs))}</td><td>${h(day.marks.join(' · '))}</td></tr>`;
+    })
+    .join('');
+  return `<section class="panel time-entries" data-my-days><h2>Your days</h2><table><thead><tr><th scope="col">Record</th><th scope="col">Day</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Length</th><th scope="col">On jobs</th><th scope="col">On no job</th><th scope="col">Marks</th></tr></thead><tbody>${body}</tbody></table><p>On jobs counts only what lies inside the day. A day or a job that still runs counts up to now.</p>${unknown ? '<p>Not worked out: some time of that day is on a record whose time you may not see, or is older than your latest entries.</p>' : ''}</section>`;
+}
+
+/**
  * TIME-NOTES-1: My time, the viewer's own latest entries across records.
  * What is left out is said, so missing hours never look unrecorded.
  */
@@ -8745,13 +8799,16 @@ export function renderMyTimeEntries(
   const older = mine.more
     ? '<p>Only your latest entries are looked at here. Open a record to see its older time.</p>'
     : '';
+  const days = mine.days?.length ? renderMyDays(mine.days, hrefOf) : '';
   const table =
     mine.rows.length > 0
       ? `<table><thead><tr><th scope="col">Record</th>${TIME_ENTRY_HEADS}</tr></thead><tbody>${body}</tbody></table>`
       : mine.hidden + mine.archived === 0
-        ? '<p>You have not recorded any time yet.</p>'
+        ? days
+          ? '<p>You have not recorded any time on a job yet.</p>'
+          : '<p>You have not recorded any time yet.</p>'
         : '';
-  return `${open}${table}${archived}${hidden}${older}</section>`;
+  return `${days}${open}${table}${archived}${hidden}${older}</section>`;
 }
 
 const uncheckedNote = (onHand: StockNumbersAtPlace): string => {

@@ -14,7 +14,7 @@ import {
 } from '../../../canonical-model/src/document-generation.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { labourCostPeople } from './declare-labour-cost.js';
-import { catalogDefinition } from '../document-generation-draft.js';
+import { catalogDefinition } from '../catalog-definition.js';
 import { declareCorrectedTimeCredit } from './document-generation.js';
 import { linkTarget, recordComposition } from './editor.js';
 import {
@@ -229,6 +229,7 @@ export function applyTimeCorrections(
       recordReadPermission: block.recordReadPermission,
       timeReadPermission: (timeRead.permission as Json).targetId,
       workerEntityId: person.entityId,
+      ...(block.day === true && { day: true }),
     },
   });
   authored.operationRoleNarrowings = [

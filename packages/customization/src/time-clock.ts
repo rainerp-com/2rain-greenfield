@@ -10,6 +10,7 @@ import {
   blockHost,
   PROGRESS_HOST_SENTENCES,
   countingTypes,
+  dayClockEntities,
   canonicalize,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -222,6 +223,7 @@ const isCounted = (source: Catalog, entityId: string) =>
 
 /** Record types offered for "Add to this record type: Time entries". */
 export function timeEntriesTargets(source: Catalog) {
+  const days = dayClockEntities(source);
   return source.entities.flatMap((entity) => {
     const entityId = String(entity.entityId);
     const host = blockHost(source, entityId);
@@ -233,6 +235,8 @@ export function timeEntriesTargets(source: Catalog) {
         ...(host.parent && { lineOf: host.parent.label }),
         ...(isCounted(source, entityId) && { counted: true as const }),
         declared: hasBlock(source, entityId),
+        // CLOCK-FIX-1: a whole day's clock: nothing totals, bills or costs it.
+        ...(days.has(entityId) && { day: true as const }),
       },
     ];
   });
@@ -319,6 +323,11 @@ export interface TimeClockProblem {
   readonly words?: Readonly<Record<string, string>>;
 }
 
+const CLOCK_WORDS = {
+  job: { clockIn: 'Clock in', clockOut: 'Clock out' },
+  day: { clockIn: 'Start the day', clockOut: 'End the day' },
+} as const;
+
 const CAPABILITIES = [
   [TIME_CAPABILITY, 'recordMutation'],
   [TIME_ENTRIES_READ_CAPABILITY, 'read'],
@@ -328,6 +337,8 @@ export function applyTimeEntries(
   authored: Row,
   patch: TimeEntriesPatch,
   previous: readonly SingleCustomizationPatch[],
+  /** CLOCK-FIX-1: the clock of a person's whole day, never of a job. */
+  day = false,
 ): TimeClockProblem | null {
   const source = authored as unknown as Catalog;
   const { entityId, choices: c } = patch;
@@ -466,7 +477,7 @@ export function applyTimeEntries(
       // The gateway requires o1 of every registered capability effect.
       tier: 'o1',
       operationId: c.operationIds[operation],
-      label: operation === 'clockIn' ? 'Clock in' : 'Clock out',
+      label: CLOCK_WORDS[day ? 'day' : 'job'][operation],
       module,
       permission: ref('permissionReference', c.permissions.clock),
       readBack: ref('queryReference', ids.get),
@@ -482,6 +493,7 @@ export function applyTimeEntries(
         blockId: patch.blockId,
         entityId,
         recordReadPermission: ids.read,
+        ...(day && { day: true }),
       },
     });
   // §6.2: the two Tasks. No expectedRevision: clocking changes no record
@@ -490,11 +502,14 @@ export function applyTimeEntries(
     path: ['recordId'],
     value: { source: 'record', field: 'recordId' },
   };
+  const say = CLOCK_WORDS[day ? 'day' : 'job'];
   const myOpen = (field: string) => ({ source: 'timeClock', field });
   actions.push({
     actionId: c.taskIds.clockIn,
-    label: 'Clock in as ' + TIME_CLOCK_NAME_TOKEN,
-    description: 'Record that you start work on this ' + words.Type + ' now.',
+    label: say.clockIn + ' as ' + TIME_CLOCK_NAME_TOKEN,
+    description: day
+      ? 'Record that your day starts now.'
+      : 'Record that you start work on this ' + words.Type + ' now.',
     orderKey: nextOrder(actions),
     conditions: [
       { value: myOpen('myOpenEntryId'), operator: 'equals', compare: null },
@@ -510,8 +525,10 @@ export function applyTimeEntries(
   });
   actions.push({
     actionId: c.taskIds.clockOut,
-    label: 'Clock out as ' + TIME_CLOCK_NAME_TOKEN,
-    description: 'Record that you stop work on this ' + words.Type + ' now.',
+    label: say.clockOut + ' as ' + TIME_CLOCK_NAME_TOKEN,
+    description: day
+      ? 'Record that your day ends now.'
+      : 'Record that you stop work on this ' + words.Type + ' now.',
     orderKey: nextOrder(actions),
     conditions: [
       {
@@ -593,7 +610,16 @@ export function timeClockRulesSentence(rules: TimeClockRulesChoices): string {
 }
 
 /** The preview of a new block on `typeLabel` (§5.1, slice 1 only). */
-export function timeEntriesSentences(typeLabel: string): readonly string[] {
+export function timeEntriesSentences(
+  typeLabel: string,
+  day = false,
+): readonly string[] {
+  if (day)
+    return [
+      `Adds to the ${typeLabel} page: Start the day, End the day and a Time list. It is the clock of a person's whole day: it can run while they are clocked in on a job, and one person has one day at a time.`,
+      `The time of a day is never the hours of a job: it is not billed, costed or totalled. My time shows each person their own days: how long, how much of it on jobs and how much on no job.`,
+      `New permissions: Clock in on ${plural(typeLabel)}; See ${typeLabel} time. Roles with every permission receive them; no other role does.`,
+    ];
   return [
     `Adds to the ${typeLabel} page: Clock in, Clock out and a Time list.`,
     `New permissions: Clock in on ${plural(typeLabel)}; See ${typeLabel} time. Roles with every permission receive them; no other role does.`,
@@ -660,6 +686,7 @@ export function timeClockChangeSentences(
         String(
           to.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
         ),
+        binding.day === true,
       ),
     );
     const lines = onLines.find((one) => one.entityId === entityId);

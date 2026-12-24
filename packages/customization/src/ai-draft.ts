@@ -926,11 +926,11 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
         ]
       : []),
     // TIME-TOTALS-1 (A9): the existing time-entries catalog, no new one.
-    ...(targets.timeEntries?.some((offer) => offer.declared)
+    ...(targets.timeEntries?.some((offer) => offer.declared && !offer.day)
       ? [
           'Record types with clock-in time a total may add up (addDerivedValue total source { kind: "timeEntries" }: hours or a count of entries; open clocks are not counted):',
           ...targets.timeEntries
-            .filter((offer) => offer.declared)
+            .filter((offer) => offer.declared && !offer.day)
             .map((offer) => `- ${offer.entityId} — ${offer.label}`),
         ]
       : []),

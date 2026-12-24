@@ -6,7 +6,7 @@ import {
   normalizeApplicationPackage,
   TAX_CODE_PATTERN,
   TIME_LINE_TEXT_MINIMUM,
-  timeClockEntities,
+  jobTimeEntities,
   VersionedNormalizedApplicationPackageSchema,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
@@ -118,7 +118,7 @@ function member(
 }
 
 export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
-  const timed = timeClockEntities(source);
+  const timed = jobTimeEntities(source);
   if (!timed.size) return [];
   const def = definition(source);
   const bound = def && bindOpenItems(def);

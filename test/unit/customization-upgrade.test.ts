@@ -1759,6 +1759,16 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
+  declareDayClock: {
+    source: clockedRepairOrders,
+    conflict: retiredClockedRepairOrders,
+    change: {
+      kind: 'declareDayClock',
+      entity: id('entity.custom_repair_order'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
   declareTimeCorrections: {
     source: clockedRepairOrders,
     conflict: retiredClockedRepairOrders,
