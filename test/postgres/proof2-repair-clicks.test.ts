@@ -1,4 +1,4 @@
-// postgres-suite: postgres-997 (estimate 500 s)
+// postgres-suite: postgres-997 (estimate 325 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S1 h, S18, S21, S34 and S36 as they are clicked:
  * the owner is told of an invoice typed by hand before the yes, and a
@@ -44,10 +44,14 @@ test(
         const contact = o.record();
         await o.taskWindow('Add role', { Role: 'Worker' });
         let theirs: Page | undefined;
-        /** How many buttons or links of this name the technician's page has. */
-        const offered = async (name: string) =>
-          (await theirs!.getByRole('button', { name, exact: true }).count()) +
-          (await theirs!.getByRole('link', { name, exact: true }).count());
+        /** How many buttons or links say this on the technician's page, those
+         * behind its "More" menu too. */
+        const offered = (name: string) =>
+          theirs!
+            .locator('main')
+            .locator('button, a')
+            .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`, 'u') })
+            .count();
         const toni = await invitePerson(shop, {
           name: 'Toni Tech',
           role: WORKSHOP_TECHNICIAN.name,
@@ -86,8 +90,9 @@ test(
             await o.visit(other);
             await o.press('Clock in as Pilot owner');
             await o.press('Review Clock in as Pilot owner');
+            await o.press('Confirm Clock in as Pilot owner');
             assert.match(
-              await o.pressRefused('Confirm Clock in as Pilot owner'),
+              await o.text(),
               /is clocked in to Pump since .*\. Clock out there first\./u,
             );
             await day.clockOut(job);

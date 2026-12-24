@@ -1,4 +1,4 @@
-// postgres-suite: postgres-999 (estimate 700 s)
+// postgres-suite: postgres-999 (estimate 745 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S1 f and h, S2 c to e, S9, S12, S13, S15, S21
  * to S24, S28, S30, S31, S37 and S38: hours and their price, what is found out

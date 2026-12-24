@@ -96,7 +96,7 @@ Status: BUILDING
 | 37 a job closes when all is billed or dropped | passes by stages; the amount **fails** | refused, naming South and the extra; closes and reopens with the same amounts. Expected refused with South at 40 %, got closed once a person calls South billed; `proof2-make-contract` |
 | 38 cancelling a work order | reason, clock and parts pass; a charge **fails** | expected refused while its section has a charge, got cancelled; `proof2-make-build`, `proof2-make-contract` |
 | 39 back to a quote | work order and deposit pass; a charge **fails** | expected refused with 3,200.00 billed, got a quote again; `proof2-make-contract` |
-| 40 who may do what | @@ | `proof2-make-staff` |
+| 40 who may do what | passes | signed in: the office opens and changes jobs, has no "Bill up to", and bills and payments (deposits) by address answer "Company access required" or "Access denied"; the workshop opens its work order, clocks its task, and gets no job, section, bill or payment by address and no price; a role taken away ends at the next press ("Back to quote"), and the job stays agreed. Changing a pay rate was not tried; `proof2-make-staff` |
 | 41 units are made once | numbers pass; the unit records **fail** | without a number: INVENTORY_TRACKING_NUMBER_REQUIRED; a number used twice is refused; a third is refused. Expected two unit records from the finish, got none: a person makes them; `proof2-make-build` |
 
 ## SCENARIOS-REPAIR

@@ -19,6 +19,23 @@ import {
 const LINKS = ['Customer', 'Project', 'Section'];
 const DENIED = /Access denied|Company access required/u;
 
+/** A step that shows this person nothing: a refusal page, or a page that says
+ * that access is denied. */
+async function denied(who: OwnerClicks, step: () => Promise<unknown>) {
+  await who
+    .refused(async () => {
+      await step();
+    })
+    .catch((error: Error) => {
+      if (!/the step was not refused/u.test(error.message)) throw error;
+    });
+  assert.match(
+    await who.text(),
+    DENIED,
+    'a person reached what no role of theirs gives them',
+  );
+}
+
 export async function rolesDay(shop: Shop) {
   const { o, page, f } = shop;
   await o.sidebar('Companies');
@@ -110,10 +127,8 @@ export async function rolesDay(shop: Shop) {
   assert.match(await office.text(), /North/u);
   // It cannot bill, and opens neither bills nor payments by address.
   assert.ok(!(await office.offers('Bill up to')));
-  for (const address of [bills, payments]) {
-    await office.visit(address);
-    assert.match(await office.text(), DENIED);
-  }
+  for (const address of [bills, payments])
+    await denied(office, () => office.visit(address));
   // The workshop opens its work order, and no job and no price.
   await worker.visit(work);
   assert.match(await worker.text(), /W-1/u);
@@ -123,14 +138,13 @@ export async function rolesDay(shop: Shop) {
   await worker.visit(weld);
   await task(worker, 'Clock out as Wim Workshop');
   for (const address of [job, section, bills, payments]) {
-    await worker.visit(address);
-    assert.match(await worker.text(), DENIED, address);
+    await denied(worker, () => worker.visit(address));
     assert.doesNotMatch(await worker.text(), /8,?000/u);
   }
   shop.mark('what each may do');
 
   // Undo: the role taken away; the very next press is refused.
-  await office.visit(section);
+  await office.visit(job);
   await shop.unwatched(async () => {
     const { rows } = await f.pool.query<{ id: string }>(
       'SELECT principal_id::text AS id FROM platform.staff_accounts WHERE display_name=$1',
@@ -143,6 +157,7 @@ export async function rolesDay(shop: Shop) {
     });
     await o.home();
   });
-  await office.visit(job);
-  assert.match(await office.text(), DENIED);
+  await denied(office, () => office.press('Back to quote'));
+  await o.visit(job);
+  assert.match(await o.text(), /Gate is Agreed/u);
 }

@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "PROOF-2",
+  "entries": [
+    {
+      "name": "proof2-deposit-of-another-customer",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "Money: the security of one customer never pays the invoice of another (HIRE S35).",
+      "original": "        if (partyOf(target, row) !== counterparty)\n          return refused('openItem.counterpartyMismatch');\n        if (currencyOf(target, row) !== currencyOf(source, sourceRow))",
+      "replacement": "        if (currencyOf(target, row) !== currencyOf(source, sourceRow))",
+      "test": {
+        "files": ["test/postgres/proof2-hire-money.test.ts"],
+        "namePattern": "^hires, prices by kind and money$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/proof2-hire-money.test.ts",
+          "name": "S35 a deposit held, used, taken back and given back",
+          "expected": "the deposit of one customer paid the invoice of another"
+        }
+      ]
+    },
+    {
+      "name": "proof2-cart-carries-the-whole-job",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "claim": "Stock: each finished unit goes into stock at its share of what the job cost, never at all of it (MAKE 2).",
+      "original": "round(h.net*quantity/divisor) AS share",
+      "replacement": "round(h.net) AS share",
+      "test": {
+        "files": ["test/postgres/proof2-make-build.test.ts"],
+        "namePattern": "^a workshop that builds for stock and for its fleet$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/proof2-make-build.test.ts",
+          "name": "2 two carts without labour, 326.50 each, out on hire, and everything back; 41 numbers",
+          "expected": "one cart does not carry half of the cost"
+        }
+      ]
+    },
+    {
+      "name": "proof2-role-reaches-any-company-record",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "Rights: a person reads and presses only what a role of theirs gives them, also by address and after the role is taken away (MAKE 40).",
+      "original": "            : global ||\n              scope.legalEntityIds.every((id) => memberships.includes(id));",
+      "replacement": "            : true;",
+      "test": {
+        "files": ["test/postgres/proof2-make-staff.test.ts"],
+        "namePattern": "^40 the office and the workshop do what their roles say$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/proof2-make-staff.test.ts",
+          "name": "40 the office and the workshop do what their roles say",
+          "expected": "a person reached what no role of theirs gives them"
+        }
+      ]
+    }
+  ]
+}
