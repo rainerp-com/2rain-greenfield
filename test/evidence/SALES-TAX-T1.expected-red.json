@@ -213,8 +213,8 @@
       "name": "t1-void-frees",
       "claim": "A voided bill does not hold a name for ever.",
       "file": "db/migrations/0294_tax_settings.sql",
-      "original": "= (a.tenant_id, a.environment_id, a.assessment_id))\n$$;",
-      "replacement": "= (a.tenant_id, a.environment_id, a.record_id))\n$$;",
+      "original": "a.assessment_id))\n$",
+      "replacement": "a.record_id))\n$",
       "test": {
         "files": ["test/postgres/tax-settings.test.ts"]
       },
