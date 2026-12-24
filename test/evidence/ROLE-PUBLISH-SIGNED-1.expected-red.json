@@ -132,7 +132,7 @@
       "name": "role-draft-delegation-check-removed",
       "claim": "Review fix C1(b): the single draft-time delegation check, under the release lock, refuses a role naming a permission its author cannot delegate; nothing is saved.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "          if (change.kind === 'saveStaffRole') {\n            const missing = await undelegablePermission(\n              client,\n              context,\n              change.role.applicationPermissions,\n              change.role.sharedNames === true,\n            );\n            if (missing !== null) throw roleNotDelegable(missing);\n          }\n",
+      "original": "            const missing = await undelegablePermission(\n              client,\n              context,\n              change.role.applicationPermissions,\n              change.role.sharedNames === true,\n            );\n            if (missing !== null) throw roleNotDelegable(missing);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],

@@ -4182,11 +4182,6 @@ export class PostgresCustomizationService {
     return { prepared, preparationId };
   }
 
-  /**
-   * Submit an author's saved field to the existing staff decision inbox.
-   * The service verifies and stages storage. Only a separate decision can
-   * create an approval. Neither the candidate nor the diff comes from the host.
-   */
   /** ROLE-CHOICES-1: who holds an older version of a role that has more now. */
   async staffRoleWaiting(
     actor: TrustedRequestContext,
@@ -4214,6 +4209,11 @@ export class PostgresCustomizationService {
     }));
   }
 
+  /**
+   * Submit an author's saved field to the existing staff decision inbox.
+   * The service verifies and stages storage. Only a separate decision can
+   * create an approval. Neither the candidate nor the diff comes from the host.
+   */
   /**
    * ROLE-PUBLISH-SIGNED-1 (narrowing ruling): what the people who hold a
    * version of a role now would lose if `permissionIds` became its selection,

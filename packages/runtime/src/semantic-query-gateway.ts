@@ -66,7 +66,6 @@ import {
   QueryReadModelSchema,
   type QueryReadModel,
   sharedNameFieldIds,
-  isSharedRecordRead,
   sharedRecordFieldIds,
   namesField,
 } from '../../canonical-model/src/index.js';
@@ -2896,7 +2895,10 @@ function showsSharedRecord(
     decision.sharedRecord !== true ||
     definition.queryType === 'aggregate' ||
     definition.legalEntityScope !== undefined ||
-    !isSharedRecordRead(definition) ||
+    // The page of one record may be read with figures beside it (what a customer
+    // owes in every company). They are no field a tick shows, so they are cut
+    // like any other; a list made of figures stays closed.
+    (definition.readModel !== undefined && definition.queryType !== 'get') ||
     definition.tier !== 'q0' ||
     definition.lifecycle !== 'active' ||
     inspectPredicateForExecution(definition.filter).outcome !== 'accepted'

@@ -41,6 +41,7 @@ const PLAIN = {
       (label) =>
         !COST_READS.test(label) && !/^(?:item|location) read$/u.test(label),
     ),
+    'Put work lines back on Jobs',
     'Jobs work lines return read',
   ],
 };

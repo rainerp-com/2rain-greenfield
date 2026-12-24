@@ -169,17 +169,6 @@ const target = (value: Json) =>
   String((value as { targetId?: Json } | null | undefined)?.targetId ?? '');
 const live = (row: Record<string, Json>) => row.lifecycle !== 'retired';
 
-/**
- * A read of the record itself. The page of a customer reads, beside the
- * record, what they owe in every company: the record is shown, and those
- * figures are no field a tick shows, so they are cut like any other.
- */
-export const isSharedRecordRead = (definition: {
-  readonly readModel?: { readonly binding: string } | undefined;
-}): boolean =>
-  definition.readModel === undefined ||
-  definition.readModel.binding === 'northstar.sales:read_model.party_credit';
-
 /** True when any staff role of the package has a tick. */
 export function declaresRoleChoices(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
