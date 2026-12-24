@@ -41,6 +41,9 @@ const moment = () => {
     civil: `${at.toLocaleString('sv-SE', { timeZone: ZONE }).replace(' ', 'T')}.${String(at.getMilliseconds()).padStart(3, '0')}`,
   };
 };
+/** The time clock runs forward only, whichever company it is asked in. */
+let last = Date.now() - 20 * 86_400_000;
+
 export interface Part {
   readonly item: string;
   readonly needed: string;
@@ -124,7 +127,6 @@ export async function workshop(
     });
 
   const ana = known ?? (await w.seat('manager', 'Ana'));
-  let last = Date.now() - 20 * 86_400_000;
   const timeClock = (instant: number | null) =>
     pool.query(
       `CREATE OR REPLACE FUNCTION north_star_internal.time_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT ${instant === null ? 'clock_timestamp()' : `'${new Date(instant).toISOString()}'::timestamptz`} $$`,

@@ -533,7 +533,7 @@ test('hires of pumps that are stock', { timeout: 900_000 }, async (t) => {
     );
 
     await t.test(
-      'CANNOT BE SET UP S22, S23, S24, S26: no change of Customize makes a button that corrects a hand-over or a return, takes one back, or stops the rent while the pump is down',
+      'S22 to S26: a hire has a button that corrects, takes back or stops the rent only once its owner adds it (run in proof2-hire-stock)',
       () => {
         const made = (
           w.authored().operations as readonly {

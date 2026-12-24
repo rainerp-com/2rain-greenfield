@@ -22,7 +22,7 @@ test('repair jobs, stock and finishing', { timeout: 1_500_000 }, (t) =>
       await workshop(world.over(other), w.ana),
     );
     const before = await south();
-    assert.equal(before.shelf, '20 / 150.00');
+    assert.equal(before.books['1100'], '100.00');
     const say = (name: string, run: (shop: Workshop) => Promise<void>) =>
       t.test(name, () => run(w));
     await say('S14 other costs on the same invoice', days.fiveOnOne);

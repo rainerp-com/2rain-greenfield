@@ -34,6 +34,21 @@ test(
       async (shop) => {
         const { o, page } = shop;
         await openWorkshop(shop, [['Oil filter', '20', '7.5']]);
+        // Before the day's work: signing in is counted by address and minute.
+        await o.sidebar('Companies');
+        await o.open('DEFAULT');
+        const company = o.record();
+        await newParty(o, 'W-02', 'Toni Tech');
+        await o.sidebar('Customers and suppliers');
+        await o.open('Toni Tech');
+        const contact = o.record();
+        await o.taskWindow('Add role', { Role: 'Worker' });
+        const toni = await invitePerson(shop, {
+          name: 'Toni Tech',
+          role: WORKSHOP_TECHNICIAN.name,
+          company,
+          contact,
+        });
         const day = repairDay(shop, o, 'Pilot owner');
         const job = await day.job('Pump', [FILTER('3')]);
         const other = await day.job('Second', [FILTER('1')]);
@@ -63,31 +78,16 @@ test(
           async () => {
             await day.clockIn(job);
             await o.visit(other);
-            const said = await o.text();
-            console.log(
-              'CLOCK',
-              said.match(/.{120}[Cc]lock.{200}/gu)?.join('\n'),
-            );
+            await o.press('Clock in as Pilot owner');
+            console.log('CLOCK1', (await o.text()).slice(0, 1500));
+            await o.press('Review Clock in as Pilot owner').catch(() => null);
+            console.log('CLOCK2', (await o.text()).slice(0, 1500));
             await day.clockOut(job);
           },
         );
         await t.test(
           'S34, S36 a technician completes a job and finds no button that bills, reopens or cancels',
           async () => {
-            await o.sidebar('Companies');
-            await o.open('DEFAULT');
-            const company = o.record();
-            await newParty(o, 'W-02', 'Toni Tech');
-            await o.sidebar('Customers and suppliers');
-            await o.open('Toni Tech');
-            const contact = o.record();
-            await o.taskWindow('Add role', { Role: 'Worker' });
-            const toni = await invitePerson(shop, {
-              name: 'Toni Tech',
-              role: WORKSHOP_TECHNICIAN.name,
-              company,
-              contact,
-            });
             await toni.visit(other);
             console.log('TONI', (await toni.text()).slice(0, 2500));
             await move(toni, 'Complete');

@@ -324,10 +324,12 @@ export const STOCK_JOB_STEPS: readonly Step[] = [
   reason,
   tasks,
   outside,
-  guard(JOB, 'Close anyway', {
-    kind: 'textGiven',
-    field: field(`${JOB}_reason`),
-  }),
+  ...['Close anyway', 'Reopen'].map((action) =>
+    guard(JOB, action, {
+      kind: 'textGiven',
+      field: field(`${JOB}_reason`),
+    }),
+  ),
   guard(JOB, 'Close anyway', { kind: 'clocksStopped' }),
   guard(JOB, 'Complete', {
     kind: 'linkedHereIn',

@@ -245,9 +245,11 @@ export async function workBySection(o: Office) {
   for (const { recordId, values } of await o.worksOf('Lone '))
     made[String(values['northstar.app:field.custom_work_orders_name'])] = (
       await o.linesOf(WORK, recordId)
-    ).map((line) => taskCells(line.values));
+    )
+      .map((line) => taskCells(line.values))
+      .sort();
   assert.deepEqual(made, {
-    'Lone North': ['Weld 8.40 Ana Outside', 'Grind 1.25 Ben Fine'],
+    'Lone North': ['Grind 1.25 Ben Fine', 'Weld 8.40 Ana Outside'],
     'Lone South': ['Paint 3.00 Ana Grey'],
   });
   // Undo: cancelled with a reason, and the project is a quote again.

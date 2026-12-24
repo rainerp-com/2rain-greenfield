@@ -44,7 +44,7 @@ test('S31 selling a pump of the fleet', { timeout: 1_500_000 }, async (t) => {
     t,
     async (shop) => {
       const { o } = shop;
-      const company = await setUpCompany(shop, ['sale']);
+      const company = await setUpCompany(shop, ['sale', 'saleBack']);
       await newItem(o, { sku: 'PUMP', name: ITEM });
       for (const [number, name] of [
         ['S-01', 'Supplier A'],
@@ -61,7 +61,8 @@ test('S31 selling a pump of the fleet', { timeout: 1_500_000 }, async (t) => {
       /** What the books hold on an account, as the trial balance shows it. */
       const held = async (code: string) => {
         const row = (await trialBalance(o)).find(([one]) => one === code);
-        return Number(plain(row?.[2]) || 0) - Number(plain(row?.[3]) || 0);
+        const amount = (cell: unknown) => Number(plain(cell)) || 0;
+        return amount(row?.[2]) - amount(row?.[3]);
       };
       assert.equal(await stock(), '2 8000.00');
 
@@ -124,7 +125,6 @@ test('S31 selling a pump of the fleet', { timeout: 1_500_000 }, async (t) => {
       await task(o, 'Prepare return');
       await o.press('Open return');
       await o.press('Put back in stock');
-      console.log('RETURN', (await o.text()).slice(0, 1800));
       assert.equal(plain((await o.preview()).rows[0]!.at(-2)), '4000.00');
       await o.press('Confirm Put back in stock');
       await o.visit(bill);

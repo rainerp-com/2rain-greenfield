@@ -220,6 +220,10 @@ export async function finishing(w: W) {
   const running = await w.clockIn(id);
   await refused('close_anyway', /Someone is still clocked in on S34/u);
   await w.clockOut(id, running, 5);
+  // Reopen asks for a reason too.
+  await w.edit(JOB, id, { reason: null });
+  await refused('reopen', /“Reason” on S34 is empty/u);
+  await w.edit(JOB, id, { reason: 'enough' });
   await w.move(JOB, id, 'close_anyway');
   assert.equal(await w.state(JOB, id), 'closed_early');
   assert.match(
@@ -256,7 +260,7 @@ export async function cancelBilled(w: W) {
   const bill = (await w.button(id, COSTS)).documentId!;
   await w.issue(BILL, bill);
   assert.equal(await w.said(w.move(JOB, id, 'cancel')), 'done');
-  assert.equal(await w.state(BILL, bill), 'issued');
+  assert.equal(await w.state(BILL, bill), 'open', 'issued, and not void');
   assert.match(await w.said(w.button(id, COSTS)), /Cancelled/u);
   // A new job with nothing on it can be archived.
   const empty = await w.job('S36 empty', [], { open: false });
@@ -302,13 +306,19 @@ export async function draftBill(w: W) {
   assert.match(await w.said(w.button(id, w.TAKEN)), /Nothing new to bill/u);
 }
 
-/** S41: what the other company has, before and after all of this. */
+/**
+ * S41: what the other company has, before and after all of this. It holds no
+ * stock: the demo's host records stock for its first company only
+ * (`INVENTORY_POSTING_CONFIGURATION_UNDECLARED` for another one).
+ */
 export async function southfield(w: W) {
   const filter = await w.item('Filter of Southfield');
-  await w.buy(filter, '20', '7.5');
-  const { id } = await w.job('Southfield', [
-    { item: filter, needed: '3', price: '18' },
-  ]);
+  const { id } = await w.job(
+    'Southfield',
+    [{ item: filter, needed: '3', price: '18' }],
+    { open: false },
+  );
+  await w.clocked(id, 30);
   const bill = await w.create(
     BILL,
     { name: 'Southfield', currency: 'CAD' },
