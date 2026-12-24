@@ -6,6 +6,7 @@ import {
   changeIsOpen,
   namesUnavailable,
   openReviewKinds,
+  refusedWithoutNames,
   speakingPlainly,
   staffAssistantSetting,
   staffCustomizeSetting,
@@ -148,6 +149,36 @@ test('a type that may not be read answers like one that is not there', () => {
     asks({ kind: 'changeSet', patches: [{ kind: 'addField', entity }] });
   assert.equal(set('a:entity.shut'), true);
   assert.equal(set('a:entity.added_by_the_set'), false);
+});
+
+test('a refusal in words never names a record type the person may not read', () => {
+  const read = {
+    hidden: new Set(['a:entity.pay']),
+    hiddenLabels: ['Pay (net)'],
+  };
+  const answer = (message: string, more: object = {}) =>
+    refusedWithoutNames({ status: 'rejected', message, ...more }, read);
+  const general = {
+    status: 'refused',
+    code: 'CUSTOMIZE_CHANGE_DOES_NOT_FIT',
+    message:
+      'This change does not fit the rest of the application. Nothing was saved. Ask the owner to make it.',
+  };
+  // The sentence of a step: it names the other record as well.
+  assert.deepEqual(
+    answer('“Agree” on Orders also presses “Settle” on Pay (net).'),
+    general,
+  );
+  assert.deepEqual(
+    answer('It does not fit.', { issues: ['a:entity.pay is used'] }),
+    general,
+  );
+  for (const said of [
+    '“Agree” on Orders needs an approval.',
+    'Repay (network) is not Pay.',
+    'a:entity.pay_day is used',
+  ])
+    assert.deepEqual(answer(said), { status: 'rejected', message: said });
 });
 
 test('only a refusal written for the person reaches the page', async () => {

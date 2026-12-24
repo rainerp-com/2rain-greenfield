@@ -307,6 +307,8 @@ test('each never entry alone keeps its link from being offered (S2 review G5, R3
     'documentGenerations[].target.lines.backLinkRelationId',
     'openItems[].returned.lineRelationId',
     'openItems[].returned.returnRelationId',
+    // MAKE-STOCK-1: the lines the one own line is made on.
+    'documentGenerations[].target.ownLine.toRelationId',
     'documentGenerations[].target.perLine.relationId',
     'operations[].generationTarget.lines.relation',
     'operations[].opens.links[].relationId',

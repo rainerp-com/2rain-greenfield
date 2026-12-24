@@ -42,6 +42,7 @@ import {
   type DocumentStockLine,
 } from './document-stock.js';
 import type { BackPosition } from './document-stock-back-cost.js';
+import { readGatheredCost } from './document-stock-finish.js';
 
 type Row = { id: string; revision: string } & Record<string, string | null>;
 type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
@@ -49,6 +50,8 @@ type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
   facts: Record<string, FrozenCost | null>;
   stockJournal?: boolean;
   additions?: AddedCost[] | null;
+  /** MAKE-STOCK-1: what the person read of the order's cost. */
+  gathered?: string;
 };
 const required = (v: string | undefined | null) => v ?? unavailable();
 
@@ -343,7 +346,10 @@ export async function readStockCosts(
   proposed: CostMovement[],
   releaseId: string,
   lines: readonly DocumentStockLine[],
-  positions?: ReadonlyMap<string, BackPosition>,
+  positions: ReadonlyMap<string, BackPosition> | undefined,
+  /** The transaction the goods of a return came in with. */
+  original: string | undefined,
+  document: string,
 ) {
   const { snapshot, inputsForBook } = await readCostBook(
     client,
@@ -354,29 +360,67 @@ export async function readStockCosts(
     proposed[0]!,
     releaseId,
   );
+  const gathered = b.gathered
+    ? await readGatheredCost(
+        client,
+        b,
+        company,
+        releaseId,
+        proposed,
+        lines,
+        original,
+        document,
+      )
+    : undefined;
+  if (gathered) snapshot.gathered = gathered.digest;
+  // The cost of a finish comes off in the same transaction, right before its
+  // goods leave, as the ledger places it: they go at the nothing they came at.
+  if (gathered?.act === 'undo' && gathered.addition !== null) {
+    const { item, effectiveAt, recordedAt } = proposed[0]!;
+    const off = addedCostEntries([
+      {
+        id: `undo:${gathered.addition}`,
+        addition: gathered.addition,
+        movement: gathered.addition,
+        item,
+        effectiveAt,
+        recordedAt: new Date(Date.parse(recordedAt) - 1).toISOString(),
+        currency: required(gathered.currency),
+        minorScale: gathered.scale ?? 0,
+        minorDelta: `-${gathered.amount}`,
+      },
+    ]);
+    inputsForBook.history = [...inputsForBook.history, ...off.movements];
+    inputsForBook.facts = new Map([...inputsForBook.facts, ...off.facts]);
+  }
   // An incoming price is supplied by the receipt's own reviewed columns.
   // Never derive it from a previous average or a purchase order estimate.
   // The book snapshot is absent unless an enrolled company explicitly
   // enabled this operation on this release. Keep its flag in the digest.
-  const costs = b.price
-    ? freezeReceiptCosts(
-        inputsForBook,
-        proposed,
-        new Map(
-          lines.map((line) => [
-            line.id,
-            {
-              unitCost: required(line.unitCost),
-              currency: required(line.currency),
-            },
-          ]),
-        ),
-      )
-    : freezeStockCosts(inputsForBook, proposed, positions);
+  const finished = gathered?.act === 'finish' ? gathered : undefined;
+  const costs =
+    b.price || finished
+      ? freezeReceiptCosts(
+          inputsForBook,
+          proposed,
+          new Map(
+            lines.map((line) => [
+              line.id,
+              finished
+                ? { unitCost: '0', currency: finished.currency }
+                : {
+                    unitCost: required(line.unitCost),
+                    currency: required(line.currency),
+                  },
+            ]),
+          ),
+        )
+      : freezeStockCosts(inputsForBook, proposed, positions);
   return {
     ...boundCosts(snapshot, costs),
     // SUPPLIER-CREDIT-1: what stays, shown before a return is confirmed.
     left: positions ? stockLeft(inputsForBook, proposed, costs) : [],
+    ...(gathered && { gathered }),
   };
 }
 

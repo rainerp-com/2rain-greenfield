@@ -26,10 +26,47 @@ const interval = resource.extend({
   relationId: id,
   interval: CalendarSourceSchema.options[2],
 });
+const stateIds = z.array(id).max(64);
+/**
+ * SHOP-PLAN-1: the work of a type planned day by day on the one resource its
+ * link names, by `planWork`. It names fields, stages and links only; the
+ * hours of a day come from the resource type's booking plan (0197) and the
+ * hours done from the type's own clock, both read live.
+ */
+const planned = resource.extend({
+  kind: z.literal('plannedWork'),
+  version: z.literal(1),
+  relationId: id,
+  /** The released booking diary of the resource type (0110). */
+  windowQueryId: id,
+  neededFieldId: id,
+  /** A single link to the type itself: the work it waits for. */
+  afterRelationId: id.optional(),
+  earliestFieldId: id.optional(),
+  fixedFieldId: id.optional(),
+  dueFieldId: id.optional(),
+  /** A whole number; 1 goes first. */
+  priorityFieldId: id.optional(),
+  /** The date its age is counted from; the oldest goes first. */
+  sinceFieldId: id.optional(),
+  /** The resource's own hours a day, where they differ within the type. */
+  resourceHoursFieldId: id.optional(),
+  stages: z.strictObject({
+    machineId: id,
+    quoted: stateIds,
+    agreed: stateIds,
+    started: stateIds,
+    done: stateIds.min(1),
+  }),
+});
 export const TimelineBodySchema = CalendarBodySchema.omit({
   sources: true,
 }).extend({
-  sources: z.union([z.tuple([interval]), z.array(slot).min(1).max(20)]),
+  sources: z.union([
+    z.tuple([interval]),
+    z.tuple([planned]),
+    z.array(slot).min(1).max(20),
+  ]),
   axis: CalendarAxisSchema,
 });
 export const SurfaceTimelineSchema = z.strictObject({
@@ -41,3 +78,7 @@ export const SurfaceTimelineSchema = z.strictObject({
 export type SurfaceTimeline = z.infer<typeof SurfaceTimelineSchema>;
 export type TimelineBody = SurfaceTimeline['body'];
 export type TimelineSource = TimelineBody['sources'][number];
+export type PlannedWorkSource = Extract<
+  TimelineSource,
+  { kind: 'plannedWork' }
+>;

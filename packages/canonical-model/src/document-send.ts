@@ -14,6 +14,9 @@ import { z } from 'zod';
  */
 export const DOCUMENT_SEND_CAPABILITY =
   'northstar.openitem:capability.open_item_send';
+/** SEND-MAIL-1: a document put in the outbox after a person's yes. */
+export const DOCUMENT_EMAIL_CAPABILITY =
+  'northstar.openitem:capability.open_item_email';
 export const DOCUMENT_SEND_BINDING_VERSION = 'openItem.send/v1' as const;
 
 export type DocumentSendAction = 'sent' | 'notSent';
@@ -58,7 +61,7 @@ const HIDDEN =
   /[\p{Cc}\p{Cs}\p{Default_Ignorable_Code_Point}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 const JOINERS = /[\u200c\u200d]/gu;
 /** One line of plain text: nothing that could hide or reorder what it says. */
-const line = (maximum: number) =>
+export const oneLine = (maximum: number) =>
   z
     .string()
     .trim()
@@ -68,13 +71,23 @@ const line = (maximum: number) =>
       const seen = value.replace(JOINERS, '');
       return seen.trim() !== '' && !HIDDEN.test(seen);
     });
+/** Several lines of plain text, each held to the same rule as one line. */
+export const plainWords = (maximum: number) =>
+  z
+    .string()
+    .min(1)
+    .max(maximum)
+    .refine((value) => {
+      const seen = value.replace(JOINERS, '').replaceAll('\n', '');
+      return seen.trim() !== '' && !HIDDEN.test(seen);
+    });
 export const DOCUMENT_SEND_TO_MAXIMUM = 200;
 export const DOCUMENT_SEND_REASON_MAXIMUM = 500;
 
 export const DocumentSentArguments = z.strictObject({
   sentOn: z.iso.date(),
   way: z.enum(['email', 'post', 'byHand', 'other']),
-  sentTo: line(DOCUMENT_SEND_TO_MAXIMUM),
+  sentTo: oneLine(DOCUMENT_SEND_TO_MAXIMUM),
 });
 /**
  * Taking a send back names WHICH send, in the words the person reads before
@@ -82,7 +95,7 @@ export const DocumentSentArguments = z.strictObject({
  * document's lock, so nobody takes back a send they did not see.
  */
 export const DocumentNotSentArguments = z.strictObject({
-  reason: line(DOCUMENT_SEND_REASON_MAXIMUM),
+  reason: oneLine(DOCUMENT_SEND_REASON_MAXIMUM),
   sendNo: z.int().min(1).max(1_000_000),
   sentOn: z.iso.date(),
   way: z.enum(['email', 'post', 'byHand', 'other']),

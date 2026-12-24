@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import {
   active,
   RECORD_FACTS,
@@ -324,11 +325,13 @@ export function doneByOwnStep(
   condition: MoveConditionDefinition,
 ): boolean {
   if (condition.kind !== 'linkedIn') return false;
-  return rows(transition, 'linkedSteps').some((step) => {
+  return stepsOfMove(mergedSteps(revision), transition).some((step) => {
     if (
       step.operationKind !== 'move' ||
       // STEPS-1 (d): a step that may stay undone brings nothing about.
       step.whenRefused === 'goOn' ||
+      // COMPANY-RULES-1: nor does one a rule may answer no to.
+      step.rule !== undefined ||
       step.relationId !== condition.relationId
     )
       return false;

@@ -1,3 +1,8 @@
+import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
+import {
+  bindDocumentEmails,
+  declaresDocumentEmail,
+} from '../../canonical-model/src/document-email.js';
 import {
   bindDueAgain,
   declaresDueAgain,
@@ -32,6 +37,7 @@ import {
   DOCGEN_LINE_UNIT_SURFACE_READER,
   DOCGEN_LINE_LINK_SURFACE_READER,
   declaresGenerationLineLink,
+  DOCGEN_OWN_LINE_SURFACE_READER,
   DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   DOCGEN_TAKEN_SURFACE_READER,
@@ -1171,6 +1177,17 @@ export function lowerBaseProjectionPayloads(
       ),
     };
   }
+  // SEND-MAIL-1: what may be sent by email, resolved, rides the operation
+  // catalog: the operation is worked out from it, and the database reads it.
+  if (declaresDocumentEmail(verificationPackageRevision)) {
+    const catalog = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )!;
+    catalog.payload = {
+      ...(catalog.payload as object),
+      documentEmails: bindDocumentEmails(verificationPackageRevision),
+    };
+  }
   // SERVICE-DUE-1: the resolved readings and rules ride the surface manifest;
   // the operation catalog's floor asks for a runtime that keeps them.
   if (declaresDueAgain(verificationPackageRevision)) {
@@ -1232,6 +1249,12 @@ export function lowerBaseProjectionPayloads(
           (g) => g.target.kind === 'create' && g.target.lines?.unit,
         )
           ? DOCGEN_LINE_UNIT_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // MAKE-STOCK-1: one line made from the record itself.
+        generations.some(
+          (g) => g.target.kind === 'create' && g.target.ownLine !== undefined,
+        )
+          ? DOCGEN_OWN_LINE_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // SUPPLIER-CREDIT-1: each new line links to the line it came from.
         declaresGenerationLineLink(generations)
@@ -1804,7 +1827,7 @@ function operationCatalogPayload(
   const approvals = compiledApprovalBindings(packageRevision);
   // LINKED-STEP S1: a move's step travels in its compiled effect, and the
   // move's contract admits the one generated `linkedSteps` input key.
-  const linkedSteps = compiledLinkedSteps(packageRevision).moves;
+  const linkedSteps = compiledLinkedSteps(mergedSteps(packageRevision)).moves;
   const capabilityDeclarations =
     compiledCapabilityDeclarations(packageRevision);
   const progress = bindProgress(original);
@@ -3616,7 +3639,7 @@ function verificationPlanPayload(
   // returns no token. It never creates a booking, attests or hands over.
   // STEPS-1: once per move, however many steps it does.
   for (const [operationId, ends] of [
-    ...new Map(compiledLinkedSteps(packageRevision).endpoints),
+    ...new Map(compiledLinkedSteps(mergedSteps(packageRevision)).endpoints),
   ].sort(([left], [right]) => (left < right ? -1 : 1)))
     addScenario({
       entityId: ends.sourceEntityId,

@@ -36,6 +36,7 @@ const paths = Object.freeze({
   componentRegistry: 'apps/web/src/component-registry.ts',
   board: 'apps/web/src/board.ts',
   calendar: 'apps/web/src/calendar.ts',
+  workPlan: 'apps/web/src/work-plan.ts',
   mapView: 'apps/web/src/map-view.ts',
   controlSemantics: 'apps/web/src/control-semantics.ts',
   documentEditor: 'apps/web/src/document-editor.ts',
@@ -636,6 +637,9 @@ function scanForBypass(
     paths.mapView,
     paths.board,
     paths.calendar,
+    // SHOP-PLAN-1: the calendar's own part for a planned-work source, called
+    // by calendar.ts alone; no surface authority of its own.
+    paths.workPlan,
     paths.componentRegistry,
     paths.documentEditor,
     // The editor's own typed controls, consumed only by the generic editor.
@@ -666,6 +670,9 @@ function scanForBypass(
     // INVOICE-WORDS-1: the one words control those forms and Customize share.
     'apps/web/src/customize-line-words.ts',
     'apps/web/src/customize-collect-form.ts',
+    // SHOP-PLAN-1's work plan form, imported only by customize-screen.ts;
+    // same local-demo exception.
+    'apps/web/src/work-plan-form.ts',
     // POSTING-RULES-3's posting rule form, imported only by
     // customize-screen.ts; same local-demo exception (BATCH-249C).
     'apps/web/src/customize-posting-rule.ts',
@@ -683,6 +690,9 @@ function scanForBypass(
     paths.mapView,
     paths.board,
     paths.calendar,
+    // SHOP-PLAN-1: the calendar's own part for a planned-work source, called
+    // by calendar.ts alone; no surface authority of its own.
+    paths.workPlan,
     paths.componentRegistry,
     paths.documentEditor,
     paths.editorControls,
@@ -696,6 +706,9 @@ function scanForBypass(
     paths.mapView,
     paths.board,
     paths.calendar,
+    // SHOP-PLAN-1: the calendar's own part for a planned-work source, called
+    // by calendar.ts alone; no surface authority of its own.
+    paths.workPlan,
   ]);
   const structuralMarkup =
     /<\s*(?:html|body|head|header|footer|main|nav|aside|section|article|form|fieldset|legend|input|select|textarea|button|table|h[1-6])(?:\s|>)|createElement\(\s*['"](?:html|body|head|header|footer|main|nav|aside|section|article|form|fieldset|legend|input|select|textarea|button|table|h[1-6])['"]|(?:jsx|jsxs|jsxDEV)\(\s*['"](?:html|body|head|header|footer|main|nav|aside|section|article|form|fieldset|legend|input|select|textarea|button|table|h[1-6])['"]|data-surface-archetype\s*=|data-component\s*=/i;

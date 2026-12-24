@@ -2,6 +2,8 @@
 // revision selects the account List, its certified companies and its layout.
 export const STATEMENT_SURFACE_READER = 83;
 export const STATEMENT_ENTITY = 'northstar.documents:entity.customer_statement';
+/** An issued edition stands until a corrected one replaces it. */
+export const STATEMENT_ISSUED = 'northstar.documents:state.statement_issued';
 export const STATEMENT_HEADER = 'northstar.documents:query.statement_get';
 export const STATEMENT_CHILDREN = 'northstar.documents:query.statement_lines';
 export const STATEMENT_PARENT = 'northstar.documents:relation.statement_parent';

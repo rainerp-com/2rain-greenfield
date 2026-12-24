@@ -4,6 +4,7 @@ import {
   STOCK_PART_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
   STOCK_SEND_BACK_BINDING_VERSION,
+  STOCK_FINISH_BINDING_VERSION,
 } from '../../canonical-model/src/document-posting-schema.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import {
@@ -252,6 +253,39 @@ export function publishedPostingRoles(
         { slot: 'receiptClearing', postingSide: 'C' },
       ],
       currency: { kind: 'recordField', fieldId: block.roles.currency! },
+    };
+  // MAKE-STOCK-1: finished goods credit the accounts the cost stands on, and
+  // their undo is the mirror; neither touches goods received not billed.
+  const finish =
+    block.bindingVersion === STOCK_FINISH_BINDING_VERSION ||
+    ('receiveOperation' in block &&
+      catalog.operations.some(
+        (one) =>
+          isObject(one) &&
+          one.operationId === block.receiveOperation &&
+          isObject(one.documentPosting) &&
+          one.documentPosting.bindingVersion === STOCK_FINISH_BINDING_VERSION,
+      ));
+  if (finish)
+    return {
+      binding: block.bindingVersion,
+      effect: effect!,
+      routed: true,
+      slots: [
+        {
+          slot: 'inventoryAsset',
+          postingSide: effect === 'receive' ? 'D' : 'C',
+        },
+        // Enrolment requires the clearing account; a finish never posts it.
+        { slot: 'receiptClearing', postingSide: null },
+        // The accounts it credits are the ones the record's cost stands on,
+        // cost of sales or expense, so there is none to choose here.
+      ],
+      currency: {
+        kind: 'unavailable',
+        nextConnection:
+          'the currency the cost of the record stands in, read from the journal when it posts',
+      },
     };
   if (
     block.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION &&

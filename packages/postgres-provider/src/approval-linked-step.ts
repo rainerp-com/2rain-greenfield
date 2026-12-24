@@ -318,7 +318,8 @@ export async function approvalLinkedSteps(
       ...design,
       access,
       ...(access === 'read' ? { targetRecordId: source.target } : {}),
-      ...(access === 'read' && does !== 'other'
+      // No rule stands on an action that needs an approval (`asked`).
+      ...(access === 'read' && does !== 'other' && does !== 'asked'
         ? { does: takes ? ('takes' as const) : does }
         : {}),
     });

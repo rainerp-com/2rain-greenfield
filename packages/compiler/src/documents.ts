@@ -1,3 +1,7 @@
+import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
 import { lockedStatesOf } from '../../canonical-model/src/locked-stages.js';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
@@ -342,6 +346,7 @@ export function customerDecisionRefusal(
   const refuse =
     'A customer decision needs two different ordinary moves of this record type that leave the same state for states that are no longer editable: no approval block, review fields, guard rule, engine, posting or workflow trigger, and not a line table.';
   if (operationIds[0] === operationIds[1]) return refuse;
+  const design = mergedSteps(definition);
   // Orchestrator ruling 1 (fourth round): the contact writer (0127) moves the
   // record outside the posting kernel, so it may not take a posting rule's
   // step or touch its posted state (`postingRuleProblem` refuses the same).
@@ -361,7 +366,7 @@ export function customerDecisionRefusal(
     )
   )
     return refuse;
-  const machine = definition.stateMachines.find(
+  const machine = design.stateMachines.find(
     (m) => m.lifecycle === 'active' && m.entity.targetId === entityId,
   );
   if (!machine) return refuse;
@@ -409,7 +414,7 @@ export function customerDecisionRefusal(
       transition.argumentFields ||
       // LINKED-STEP-MOVE M10 (amendment 6): a move that does a linked step is
       // pressed by a person only; the Decide door runs no step.
-      transition.linkedSteps ||
+      stepsOfMove(design, transition).length > 0 ||
       // BOOKING-EDGES-1: the Decide door looks at no other record.
       transition.conditions ||
       !priorStateOnly(

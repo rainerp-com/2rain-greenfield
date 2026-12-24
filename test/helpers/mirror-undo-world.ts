@@ -50,7 +50,11 @@ const ana = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
 /** With a payment and a credit note of the invoice's own lines. `late`: parts
  * also come back while the job is closed. */
-export function undoRelease(late = false) {
+export function undoRelease(
+  late = false,
+  /** What this company added besides; nothing, as a rule. */
+  more: (before: Row) => Row = (before) => before,
+) {
   let before = postingBefore(
     [
       {
@@ -83,6 +87,7 @@ export function undoRelease(late = false) {
     authored.package = before.package;
     before = authored;
   }
+  before = more(before) as typeof before;
   return postingRelease(before, [dateInvoice(before)], (authored) => {
     const booked = withReceiptBooks(authored) as {
       operations: { operationId: string }[];
@@ -132,8 +137,12 @@ const words = (error: unknown): string => {
   return said.join(' < ');
 };
 
-export async function mirrorUndoWorld(name: string, late = false) {
-  const s = await stepPostingWorld(name, undoRelease(late));
+export async function mirrorUndoWorld(
+  name: string,
+  late = false,
+  more?: (before: Row) => Row,
+) {
+  const s = await stepPostingWorld(name, undoRelease(late, more));
   const { admin, company, world, table, relation } = s;
   await s.books();
   await s.costedStock();

@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "BATCH-267",
+  "entries": [
+    {
+      "name": "b267-refusal-names-hidden-type",
+      "claim": "Wider reading (join of PAIRS-FIX-1 with SIGNIN-PAGE-1): a refusal written in words never tells a signed-in author the name of a record type they may not read.",
+      "file": "apps/api/src/staff-customize.ts",
+      "original": "  return [...read.hidden, ...read.hiddenLabels].some(names)\n",
+      "replacement": "  return [...read.hidden].some(names)\n",
+      "test": {
+        "files": ["test/unit/staff-customize.test.ts"],
+        "namePattern": "a refusal in words never names a record type the person may not read"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "a refusal in words never names a record type the person may not read",
+          "expected": "also presses “Settle” on Pay"
+        }
+      ]
+    },
+    {
+      "name": "b267-finished-goods-wait-worker",
+      "claim": "Release that should be refused (MAKE-STOCK-1 with SIGNIN-KINDS-1): the worker refuses finished goods, and the two other stock parts of a ready form, that the owner has not opened. The test asks for each part by its name and stops at the first, an approval with stages.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "  onNoForm(change) || partsHeld(change).some((part) => !opened.has(part));\n",
+      "replacement": "  onNoForm(change) || partsHeld(change).some(() => opened.has('nobody'));\n",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
+        "namePattern": "finished goods are refused in words until the installer open"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "approvalStock"
+        }
+      ]
+    },
+    {
+      "name": "b267-finished-goods-wait-sql",
+      "claim": "Release that should be refused: the database refuses the same, and what no form writes. The test stops at the first of those, one press for each linked record; the drafted finished goods come after it.",
+      "file": "db/migrations/0289_staff_ready_form_parts.sql",
+      "original": "    AND NOT north_star_internal.staff_part_waits(t,e,change) AND CASE\n",
+      "replacement": "    AND CASE\n",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
+        "namePattern": "finished goods are refused in words until the installer open"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "perLinked"
+        }
+      ]
+    },
+    {
+      "name": "b267-rule-asks-its-own-button",
+      "claim": "Wrong amount (COMPANY-RULES-1 with MANY-MAKERS-1): a charge another button made from its own line table does not stand for the one the rule asks for.",
+      "file": "packages/postgres-provider/src/company-rule-raised.ts",
+      "original": "      operationId: button.operationId,\n      sourceTable,\n",
+      "replacement": "      operationId: button.operationId,\n      sourceTable: '',\n",
+      "test": {
+        "files": ["test/postgres/company-rule-two-buttons.test.ts"],
+        "namePattern": "a rule asks for its own button’s charge: the one another but"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-two-buttons.test.ts",
+          "name": "a rule asks for its own button’s charge: the one another button made neither stops it nor is named",
+          "expected": "still stands"
+        }
+      ]
+    },
+    {
+      "name": "b267-rule-on-stock-hand-over",
+      "claim": "Release that should be refused (COMPANY-RULES-1 with DELIVER-UNIT-1): a company rule cannot stand on an action whose own Hand over or Return moves a unit's stock.",
+      "file": "packages/canonical-model/src/company-rule.ts",
+      "original": "            )?.stock !== undefined,\n",
+      "replacement": "            )?.stock === null,\n",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"],
+        "namePattern": "a rule on an action that is a step"
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "a rule on an action that is a step, the first move of an opened record, or that posts is refused by its reason",
+          "expected": "a rule stands on an action that moves stock"
+        }
+      ]
+    },
+    {
+      "name": "b267-release-without-a-design-is-read",
+      "claim": "A stored release that holds no design is still read: it declares no step, and nothing stops on it.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "export function declaresLinkedSteps(design: MergedDesign): boolean {\n  const machines = (design as Partial<StepSource> | null)?.stateMachines;\n",
+      "replacement": "export function declaresLinkedSteps(design: MergedDesign): boolean {\n  const machines = (design as unknown as StepSource).stateMachines;\n",
+      "test": {
+        "files": ["test/unit/linked-step.test.ts"],
+        "namePattern": "a release that holds no design declares no step and is still read"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step.test.ts",
+          "name": "a release that holds no design declares no step and is still read",
+          "expected": "a release without a design cannot be read"
+        }
+      ]
+    }
+  ]
+}

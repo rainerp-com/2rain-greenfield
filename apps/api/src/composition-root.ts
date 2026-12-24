@@ -11,6 +11,7 @@ import {
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
+import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
 import { localDemoActor } from '../../../packages/runtime/src/local-demo-actor.js';
 import {
   canonicalAuthoredProjection,
@@ -30,6 +31,7 @@ import { registerDiscussionInboxWork } from '@north-star/postgres-provider/perso
 import { assertZoneDataCurrentAt } from '@north-star/postgres-provider/zone-data-guard';
 import { registerScheduledReversalWork } from '@north-star/postgres-provider/ledger-scheduled-reversals';
 import { registerSearchVocabularyWork } from '@north-star/postgres-provider/search-vocabulary';
+import { registerDocumentEmailWork } from '@north-star/postgres-provider/document-email';
 import { registerBookingDueWork } from '@north-star/postgres-provider/booking-capability-executor';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -312,6 +314,7 @@ export async function startComposedApplication(
             }),
           registerConfirmationGrantSweep,
           (pool) => registerSearchVocabularyWork(pool),
+          registerDocumentEmailWork(NO_MAIL_SERVICE),
         ],
         INVENTORY_WRITE_INVARIANTS,
       );
@@ -373,6 +376,11 @@ export async function startComposedApplication(
         returnCredit: runtime.returnCredit,
         chargesSoFar: runtime.chargesSoFar,
         documentSends: runtime.documentSends,
+        documentEmails: {
+          read: runtime.documentEmails,
+          reminders: runtime.documentReminders,
+          sender: NO_MAIL_SERVICE,
+        },
         recordInvoiced: runtime.recordInvoiced,
         raisedFrom: runtime.raisedFrom,
         unbilledLines: runtime.unbilledLines,

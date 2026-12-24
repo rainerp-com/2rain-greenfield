@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import type {
   PostingRuleDeclaration,
@@ -157,18 +158,11 @@ export function linkedStepBypassesRule(definition: {
     (definition as { postingRules?: readonly PostingRuleDeclaration[] })
       .postingRules ?? [];
   if (rules.length === 0) return undefined;
-  for (const machine of definition.stateMachines) {
+  const design = mergedSteps(definition);
+  for (const machine of design.stateMachines) {
     if (machine.lifecycle === 'retired') continue;
     for (const transition of machine.transitions) {
-      const steps = (
-        transition as {
-          readonly linkedSteps?: readonly {
-            readonly operationId?: string;
-            readonly operationKind?: string;
-          }[];
-        }
-      ).linkedSteps;
-      for (const step of steps ?? []) {
+      for (const step of stepsOfMove(design, transition)) {
         if (step.operationKind !== 'move' || !step.operationId) continue;
         for (const rule of rules) {
           const bypassed = customerDecisionBypassesRule(

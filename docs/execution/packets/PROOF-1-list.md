@@ -1,0 +1,81 @@
+# PROOF-1: what was run on a database, scenario by scenario
+
+Status: BUILT (first run of the three scenario files; what was not run is named as such)
+
+"Passes" means: run on PostgreSQL, set up only by drafts of Customize's own forms (saved, approved and made live; for the runs on the signed-in pages compiled as the installed application), and by the operations the pages press; every figure is the scenario's own. "Wrong today" is a test whose name starts with TODAY WRONG; it states today's answer and turns red when the cure is in. "Not run" means exactly that: nobody knows yet. Files: `test/postgres/proof-*.test.ts` and `test/unit/proof-refusals.test.ts`.
+
+## SCENARIOS-HIRE
+| No. | Result | Expected and got, or the refusal word for word |
+|---|---|---|
+| S1 cheapest combination | passes | all seven amounts; the draft removed and made again, once. A draft is removed line first ("record has active dependent records" otherwise) |
+| S2 when a day starts | passes | also both nights the clocks change. Back at 09:05: 180.00 |
+| S3 bills along the way | passes | 840.00, 840.00, 330.00 and 330.00, 330.00, 180.00; pressed twice, two people at once, void and bill again, and two people with a void between them. Note: drafts nobody issued are made again after the return, one period a press, so one press shows 330.00 where 660.00 stood |
+| S4 calendar month | passes | 660.00 and 180.00, void and again. The price form offers no calendar month; the rate plan form does |
+| S5 each customer's rhythm | cannot be set up | one time price per record type: "Hires's time is already billed by rate plan ...; a second time charge would bill the same days twice. Put both rates in one plan." |
+| S6 kept past the end | passes | 420.00; stock 2/1, then 3/0 |
+| S7 a price for each kind | part: own price and its end pass (240.00 against 270.00) | a price per kind of pump cannot be set up: same refusal as S5 |
+| S8 later price change | passes | 840.00 and 270.00 stay, new hire 300.00, back to 270.00. An issued line: `MODULE_POSTED_VALUE_FROZEN`. The hire's own start can still be typed over; the next charge then refuses in words |
+| S9 discount for one hire | **wrong today** | expected 510.00 and 600.00; got 510.00 and 510.00: a discount belongs to the customer |
+| S10 part of a period | 350.00, 450.00, 1,080.00 pass; **wrong today** | 8 days and 12 hours: expected 450.00, got 425.00 |
+| S11 month by calendar days | passes as a monthly amount | set up as a price per month for the time used, July is 940.00, expected 930.00, without a word |
+| S12 percentages | passes | 666.00 on three lines; 30.00; none; void and again |
+| S13 at the reached price | rent alone passes (840.00 on day 16, then 180.00) | with percentages it can be set up since FEE-28-1, whose own tests hold the amounts |
+| S14 no two hires at once | passes | the page names who has it. A hire that ends before it starts is saved and agreed; only its booking is refused. With a rule of the owner it is refused in his words |
+| S15 which pumps cannot be booked | passes | repair, lost, written off, on its way; also a late one |
+| S16 ready in time | **wrong today** | booking it for next week: expected accepted, got `booking.resourceBlocked` |
+| S17 how many of a kind are free | cannot be set up beside pumps booked by name | "Pumps is booked by named record; a type is booked either by class or by named record, not both." |
+| S18 changing the end | the booking's own end passes; **wrong today** | the hire has an end of its own: it can be typed past Cedar's booking, and no button of the page changes the booked hours |
+| S19 calling off | passes by hand | the unused delivery job stays planned until a person calls it off |
+| S20 hand-over and return | passes; **wrong today** when typed late | a hand-over typed after the agreed end can never be recorded: "This booking changed since you opened it. Check it and try again.", each time; later the page offers only a new hold |
+| S21 delivery job puts it out | can be set up since DELIVER-UNIT-1 | its own tests hand the unit over, with its stock |
+| S22, S23, S24, S26 corrections, never left, down time | cannot be set up | no change of Customize makes such a button; the engine has it (`correctActuals`, `pause`) |
+| S27 exchange | passes | 600.00 for one and for two exchanges, also with bills along the way; the exchange opens the check |
+| S28 check after the return | passes | with the owner's rules the damage note and the meter reading (or why there is none) are asked |
+| S29 closing | refused while out passes; **wrong today** | the hire of a lost pump cannot be closed: "Close cannot go ahead while this record has an open booking: Pump (in use). ..." |
+| S30 lost at the customer | passes, without the 4,500.00 charge | 270.00 to the return |
+| S35 deposit | paying from it passes | see SCENARIOS-MAKE 1; paying the rest back and the refusals were not run |
+| S37 billed ahead, back early | can be set up since CREDIT-AHEAD-1 | its own tests hold the amounts; the plan alone only asks for its source |
+| S43 customer on hold | passes; **wrong today** | a customer whose "On hold" box was never answered is refused as on hold too, expected agreed |
+| S44 deleting | refused each time | but never with the reason: "record has active dependent records", and for a booked one a bare provider failure |
+
+Not run: S25, S31, S32, S33, S34, S36, S38, S39, S40, S41, S42.
+
+## SCENARIOS-MAKE
+| No. | Result | Expected and got |
+|---|---|---|
+| 1 deposit used in step with each section | the money passes, by hand | 2,400.00, 3,600.00, 1,500.00 and 700.00 are owed, 1,700.00, 500.00 and 0.00 are left, income 10,700.00. No button works out a section's share: a person types it. Each use ends the hold on the whole deposit, so the rest has to be held again. Odd cents, two at once and the undo were not run |
+| 3, 4, 5, 6, 7, 8, 15, 18 | pass | every figure. 4 and 8 need two section types: "A total of a value that shows Sections's numbers can only be shown on Sections, over its own lines." |
+| 9 labour type ends | **wrong today** | archiving one that a quote uses: expected archived, got "record has active dependent records" |
+| 14 what was agreed is locked | price and new section refused; **wrong today** | an agreed section can still be removed: expected refused, got removed, and the agreed price falls from 10,000.00 to 0.00 |
+| 26 parts at real cost | passes with the hoses of REPAIR S2 and S30 | the same buttons; the clamps themselves were not run |
+| 33 charges reach one invoice, once | 3,900.00, 4,600.00, 4,600.00 again, void and once more: pass | cured by BILLED-CHARGE-1 (batch 264): a charge on an issued invoice cannot be changed; void or credit the invoice first |
+
+Not run: 2, 10 to 13, 16, 17, 19 to 25, 27 to 32, 34 to 41.
+
+## SCENARIOS-REPAIR (arrived 21:49)
+| No. | Result | Expected and got |
+|---|---|---|
+| S1 a job opened again is not billed twice | passes, steps 1 to 6 and the undo | 182.00, then 68.00, owed 250.00; stock and costs exact. After the void 68.00 again; with the 2 filters back only 32.00 |
+| S1 a, b, c, d, e | pass | 68.00 on a new line; 72.00; two windows at once: one draft of 68.00; nothing; the draft grows to 250.00 |
+| S1 f "Site visit" | cannot be set up on a job that bills what was taken | the line is billed by no button: "Visit on Pump f, 90.00, does not come from stock and is not billed by this button." A person types it on an invoice |
+| S1 g a charge collected, then edited or archived and restored | passes | since BILLED-CHARGE-1 (batch 264) the edit and the archiving are refused while the invoice is issued; after its void, archived and restored, it is billed once |
+| S2 a one hose came back | passes; the undo **wrong today** | credit 11.00, owed 236.00, once. Voiding that credit answers only "Save unavailable ... Reference: OPERATION_UNAVAILABLE"; it has to be released from its invoice first, and nothing says so |
+| S2 b one hose forgotten | passes | 11.00, owed 258.00, void and again |
+| S2 f a paid invoice is not voided | refused; **wrong today** | the same words without a reason, expected "a payment is applied" |
+| S11 an hour without a price | passes | refused and named; 64.00 once it has a price; the draft removed and made again |
+| S25 what an hour costs | passes | 60.00 + 33.00 = 93.00; an entry without a rate is named |
+| S30 parts come back at the cost they left at | first case passes | 14 / 70.00, job cost 12.00. A broken one to another place was not run |
+| S31 average to the cent | second case passes | 3.33, 6.67, 0.00, and 3 / 10.00 again |
+| S34 complete, close, reopen | passes with two rules the owner adds ("clocks stopped", "parts taken"); without them both go through | refused while somebody is clocked in, whether or not there is a rule on Close; Close refused while 1 filter is owed. Tasks, checklist, "Close anyway", roles and two at one moment were not run |
+| S36 cancelling | **wrong today** (marked as not built) | a job with 3 filters taken: expected refused, got cancelled. The review does say "Not billed yet: CAD 54.00 before tax." |
+| S37 when a job is billed | an open job, and 95.00 with 182.00 on one draft of 277.00: pass | a Cancelled job bills nothing. Draft, "Complete makes the draft" and the due date were not run |
+
+Not run: S1 h, S2 c, d, e, g, h, S3 to S10, S12 to S24, S26 to S29, S32, S33, S35, S38 to S41. Of these S2 c, d, e, g and h, S5, S8, S13, S14, S22, S24, S26, S33 and S38 are marked as not built yet in the file itself, in whole or in the main part.
+
+## Signed in as ordinary staff (`proof-hire-staff`)
+A clerk and a technician whose roles hold "party read", "item read", "location read", every right on hires and "Move Pumps stock with Pump", for this company.
+Works: agree, hold, confirm, generate charges (90.00), close; the technician finishes the check and frees the pump. Stopped:
+1. Customers, Items and Locations: "Access denied. Current policy does not allow this data to be shown."
+2. New hire: "Relation choices unavailable. The complete set of permitted target records could not be loaded for this relation." A clerk cannot write a hire at all.
+3. The hire, the pump and the invoice say "Customer not shown to you", "Stock item not shown to you"; the invoice list cannot be searched.
+4. Hand over and Return stop at the last step: "You cannot see the item or the places this moves stock between, so it cannot be confirmed here. Ask whoever manages roles."

@@ -77,6 +77,7 @@ import {
 } from './line-totals-schema.js';
 import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
+import { documentEmailSchemas } from './document-email-schema.js';
 import { dueAgainSchemas } from './due-again-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
@@ -3599,6 +3600,8 @@ const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 const dueAgain = dueAgainSchemas(CanonicalIdSchema);
+// SEND-MAIL-1: which documents can be sent by email.
+const documentEmails = documentEmailSchemas(CanonicalIdSchema);
 // POSTING-RULES-1: universal posting rules for owner-built documents.
 const postingRules = postingRuleSchemas(CanonicalIdSchema);
 
@@ -4100,6 +4103,7 @@ const v6NormalizedShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,
   staffRoles,
@@ -4289,6 +4293,7 @@ const v6AuthoredShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,
   staffRoles,

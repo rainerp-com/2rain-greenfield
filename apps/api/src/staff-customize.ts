@@ -296,6 +296,40 @@ const MADE_IN_FORMS: ReadonlySet<string> = new Set([
 const MADE_ELSEWHERE =
   'This change was made with a form of its own. Open that form in Customize on a record to send it for review.';
 
+type NotDrafted = Exclude<DraftOutcome, { status: 'drafted' }>;
+/**
+ * BATCH-267: a refusal is written with the names of the record types it is
+ * about (PAIRS-FIX-1). One that names a type this person may not read, by its
+ * label or an ID, reaches them as one general sentence and nothing else.
+ */
+export function refusedWithoutNames(
+  outcome: NotDrafted,
+  read: {
+    readonly hidden: ReadonlySet<string>;
+    readonly hiddenLabels: readonly string[];
+  },
+): NotDrafted {
+  const said = JSON.stringify(outcome).toLowerCase();
+  const names = (text: string) => {
+    const escaped = JSON.stringify(text)
+      .slice(1, -1)
+      .toLowerCase()
+      .replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
+    return new RegExp(
+      String.raw`(?<![\p{L}\p{N}_])${escaped}(?![\p{L}\p{N}_])`,
+      'u',
+    ).test(said);
+  };
+  return [...read.hidden, ...read.hiddenLabels].some(names)
+    ? {
+        status: 'refused',
+        code: 'CUSTOMIZE_CHANGE_DOES_NOT_FIT',
+        message:
+          'This change does not fit the rest of the application. Nothing was saved. Ask the owner to make it.',
+      }
+    : outcome;
+}
+
 /**
  * A provider's failure reads as one plain sentence; its own words, which may
  * carry anything, never reach the page. A call the company's spending limit
@@ -423,6 +457,9 @@ export function staffCustomize(
         definition,
         policyEpoch: found.policyEpoch,
         hidden: hiddenIds(definition, hidden),
+        hiddenLabels: definition.entities
+          .filter(({ entityId }) => hidden.has(entityId))
+          .map(({ label }) => String(label)),
         entities: new Set<string>(
           definition.entities.map(({ entityId }) => entityId),
         ),
@@ -524,7 +561,8 @@ export function staffCustomize(
     >(
       outcome: T | Exclude<DraftOutcome, { status: 'drafted' }>,
     ) => {
-      if (outcome.status !== 'drafted') return outcome;
+      if (outcome.status !== 'drafted')
+        return refusedWithoutNames(outcome, read);
       const { patchId } = outcome;
       const row = await saved(patchId);
       const withheld = row?.open

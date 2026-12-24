@@ -10,6 +10,8 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { documentEmailKind } from './declare-document-email.js';
+import { workPlanKind } from './add-work-plan.js';
 import { meterReadingKind } from './add-meter-reading.js';
 import { dueKind } from './declare-due.js';
 import { stockCostsKind } from './declare-stock-costs.js';
@@ -19,6 +21,8 @@ import { permissionByNameKind } from './declare-permission-by-name.js';
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { documentEmailKind } from './declare-document-email.js';
+export { workPlanKind } from './add-work-plan.js';
 export { meterReadingKind } from './add-meter-reading.js';
 export { dueKind } from './declare-due.js';
 export { stockCostsKind } from './declare-stock-costs.js';
@@ -40,6 +44,8 @@ export const CHANGE_KINDS = Object.freeze([
   meterReadingKind,
   dueKind,
   bookingSet,
+  documentEmailKind,
+  workPlanKind,
   stockCostsKind,
 ] as const);
 

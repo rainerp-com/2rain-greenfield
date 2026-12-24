@@ -93,6 +93,8 @@ import type { Pool, PoolClient } from 'pg';
 
 import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
 import { stockCostSentence } from '../../canonical-model/src/stock-cost.js';
+import { lockFinishedRecord } from './document-stock-finish.js';
+import { stockFinishSentence } from '../../canonical-model/src/stock-finish.js';
 import {
   canonicalStockTrackingNumber,
   STOCK_TRACKING_NUMBER_MAX_LENGTH,
@@ -2531,6 +2533,14 @@ export class PostgresInventoryPostingService {
             incoming.request.image.lines.map((line) => line.id),
           )
         : null;
+      if (isDocumentPosting(posting))
+        await lockFinishedRecord(
+          client,
+          posting.binding,
+          context,
+          posting.request.company,
+          posting.request.image.lines,
+        );
       const trackingModes = await assertPostingMasters(
         client,
         this.registration.storageTarget,
@@ -2561,6 +2571,8 @@ export class PostgresInventoryPostingService {
           posting.request.releaseId,
           posting.request.image.lines,
           posting.request.image.part?.positions,
+          posting.request.image.original?.transaction,
+          posting.request.recordId,
         );
         if (locked.digest !== posting.request.image.costDigest) return stale();
         costPlan = canonicalize(locked.costs);
@@ -3650,7 +3662,9 @@ function validateRegistration(
                 )
               ? DOCUMENT_TRANSFER_DEPENDENCY_ROOT
               : registration.storageTarget.documentStock?.operations.some(
-                    (o) => o.block.bindingVersion === 'documentStock/v5',
+                    (o) =>
+                      o.block.bindingVersion === 'documentStock/v5' ||
+                      o.block.bindingVersion === 'documentStock/v9',
                   )
                 ? DOCUMENT_PRICED_RECEIVE_DEPENDENCY_ROOT
                 : registration.storageTarget.documentStock?.operations.some(
@@ -13365,7 +13379,8 @@ export function translateInventoryPostingError(error: unknown): unknown {
       ? // FREIGHT-COST-1: names the bill and the day its cost counts from.
         named.startsWith('stockCost.beforeCost: ')
         ? stockCostSentence(named)
-        : STOCK_BOOKS_REFUSALS[named]
+        : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
+          (stockFinishSentence(named) ?? STOCK_BOOKS_REFUSALS[named])
       : undefined;
   if (booksRefusal)
     return postingError(

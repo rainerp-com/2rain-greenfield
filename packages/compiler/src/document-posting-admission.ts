@@ -616,7 +616,8 @@ export function documentPostingReleaseProblem(
           reason: 'dependencies',
         };
     }
-    if (o.block.costing === 'actual') {
+    // MAKE-STOCK-1: finished goods state no price; the ledger works it out.
+    if (o.block.costing === 'actual' && !('gathers' in o.block)) {
       for (const id of [o.block.roles.unitCost, o.block.roles.currency]) {
         const field = revision.fields.find((f) => f.fieldId === id);
         const owner = field?.entity.targetId;

@@ -1,3 +1,7 @@
+import {
+  DOCUMENT_EMAIL_OPERATION_READER,
+  declaresDocumentEmail,
+} from './document-email.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
 import { declaresChargeStages } from './charge-stages.js';
 import {
@@ -47,6 +51,7 @@ import {
   STOCK_TRANSFER_BINDING_VERSION,
   STOCK_PART_RETURN_BINDING_VERSION,
   STOCK_SEND_BACK_BINDING_VERSION,
+  STOCK_FINISH_BINDING_VERSION,
 } from './document-posting-schema.js';
 import {
   CARRY_IN_OPERATION_READER,
@@ -140,6 +145,11 @@ import {
   LINE_PRICING_OPERATION_READER,
 } from './line-pricing.js';
 import {
+  COMPANY_RULE_OPERATION_READER,
+  declaresCompanyRule,
+} from './company-rule.js';
+import { mergedSteps } from './merged-steps.js';
+import {
   declaresApprovedLinkedStep,
   declaresKeptLink,
   declaresLinkedMove,
@@ -185,6 +195,7 @@ import {
   STOCK_NUMBER_OPERATION_READER,
   INVENTORY_SEND_BACK_ENGINE,
   STOCK_SEND_BACK_OPERATION_READER,
+  STOCK_FINISH_OPERATION_READER,
 } from './inventory-document-posting.js';
 import {
   declaresStockCostObject,
@@ -254,6 +265,10 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
       bindingVersion: STOCK_PART_RETURN_BINDING_VERSION,
     },
     INVENTORY_SEND_BACK_ENGINE,
+    {
+      ...INVENTORY_DOCUMENT_POSTING_ENGINE,
+      bindingVersion: STOCK_FINISH_BINDING_VERSION,
+    },
   ]);
 
 /** LOT-SERIAL-2: whether any stock document names a lot or serial number. */
@@ -273,6 +288,7 @@ export function postingOperationReaderFloors(
   revision: unknown,
   concurrentFloor = 0,
 ): readonly number[] {
+  const design = mergedSteps(revision);
   const floors = openItemPostingReaderFloors(revision, concurrentFloor);
   const declared = documentPostingCatalogTerms(revision).flatMap(([, block]) =>
     typeof block === 'object' && block && 'bindingVersion' in block
@@ -280,23 +296,26 @@ export function postingOperationReaderFloors(
         ? [COST_OBJECT_OPERATION_READER]
         : block.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION
           ? [LEDGER_DIMENSION_OPERATION_READER]
-          : block.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION
-            ? [STOCK_SEND_BACK_OPERATION_READER]
-            : block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION
-              ? [STOCK_PART_RETURN_OPERATION_READER]
-              : block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION
-                ? [STOCK_TRANSFER_OPERATION_READER]
-                : block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION
-                  ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
-                  : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
-                    ? [STOCK_RECEIVE_OPERATION_READER]
-                    : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
-                      ? [STOCK_VALUED_OPERATION_READER]
-                      : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
-                        ? [STOCK_RETURN_OPERATION_READER]
-                        : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
-                          ? [STOCK_ISSUE_OPERATION_READER]
-                          : []
+          : block.bindingVersion === STOCK_FINISH_BINDING_VERSION
+            ? [STOCK_FINISH_OPERATION_READER]
+            : block.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION
+              ? [STOCK_SEND_BACK_OPERATION_READER]
+              : block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION
+                ? [STOCK_PART_RETURN_OPERATION_READER]
+                : block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION
+                  ? [STOCK_TRANSFER_OPERATION_READER]
+                  : block.bindingVersion ===
+                      STOCK_PRICED_RECEIVE_BINDING_VERSION
+                    ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
+                    : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
+                      ? [STOCK_RECEIVE_OPERATION_READER]
+                      : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+                        ? [STOCK_VALUED_OPERATION_READER]
+                        : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+                          ? [STOCK_RETURN_OPERATION_READER]
+                          : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+                            ? [STOCK_ISSUE_OPERATION_READER]
+                            : []
       : [],
   );
   // LOT-SERIAL-2: a stock line that names its lot or serial number.
@@ -352,28 +371,30 @@ export function postingOperationReaderFloors(
   // FREIGHT-COST-1: a runtime below rung 180 does not know a cost added to stock.
   if (hasStockCosts(revision)) declared.push(STOCK_COST_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
-  if (declaresLinkedSteps(revision))
-    declared.push(LINKED_STEP_OPERATION_READER);
+  if (declaresLinkedSteps(design)) declared.push(LINKED_STEP_OPERATION_READER);
   // LINKED-STEP-MOVE: a runtime below rung 127 would read a move step as a
   // hand-over.
-  if (declaresLinkedMove(revision))
+  if (declaresLinkedMove(design))
     declared.push(LINKED_STEP_MOVE_OPERATION_READER);
   // ONE-DOOR-1: a runtime below rung 173 knows no approval that covers a step.
-  if (declaresApprovedLinkedStep(revision))
+  if (declaresApprovedLinkedStep(design))
     declared.push(LINKED_STEP_APPROVAL_OPERATION_READER);
   // BOOKING-EDGES-1: a runtime below rung 187 would let go of a kept record.
-  if (declaresKeptLink(revision))
+  if (declaresKeptLink(design))
     declared.push(LINKED_STEP_KEEPS_OPERATION_READER);
   // STEPS-1: a runtime below rung 191 reads one step of a list.
-  if (declaresStepList(revision))
+  if (declaresStepList(design))
     declared.push(LINKED_STEP_LIST_OPERATION_READER);
   // STEPS-2: a runtime below rung 193 knows no step that sets a field.
-  if (declaresFieldStep(revision))
+  if (declaresFieldStep(design))
     declared.push(LINKED_STEP_FIELD_OPERATION_READER);
   // DELIVER-UNIT-1: a runtime below rung 197 would hand a unit over without
   // its stock.
-  if (declaresStockStep(revision))
+  if (declaresStockStep(design))
     declared.push(LINKED_STEP_STOCK_OPERATION_READER);
+  // COMPANY-RULES-1: a runtime below rung 208 would run a rule's steps without
+  // asking the rule.
+  if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);
@@ -397,7 +418,7 @@ export function postingOperationReaderFloors(
   if (declaresLinkReads(revision) || declaresStoredTotalReads(revision))
     declared.push(LINK_READ_OPERATION_READER);
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
-  if (declaresLinkedReturn(revision))
+  if (declaresLinkedReturn(design))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);
   // BOM-2: a runtime below rung 116 would ignore append and round up.
   if (declaresLineFillOptions(revision))
@@ -475,6 +496,9 @@ export function postingOperationReaderFloors(
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);
+  // SEND-MAIL-1: a runtime below this rung does not know the catalog key.
+  if (declaresDocumentEmail(revision))
+    declared.push(DOCUMENT_EMAIL_OPERATION_READER);
   // DEFERRED-REVENUE-1: a runtime below rung 133 would credit a line to be
   // recognized over time straight to its income role.
   if (declaresRecognition(revision))

@@ -16,7 +16,13 @@ import {
   type CustomizationPatch,
   type SingleCustomizationPatch,
 } from './patch.js';
+import { plainWords } from './refused-words.js';
 import { approvalSentences, type DiffDefinition } from './render.js';
+import {
+  lineStockChangeSentences,
+  lineStockEditTargets,
+  type LineStockEditTarget,
+} from './line-stock-edit-draft.js';
 
 /**
  * APPROVAL-FORM-1: the approval of one move of a record type, as the person
@@ -33,6 +39,26 @@ export interface MoveApprovalChoice {
   /** The staff role that approves; absent: anyone who may approve. */
   readonly roleKey?: string;
   readonly requesterMayDecide: boolean;
+  /**
+   * PAIRS-FIX-1: the stages in which Take works, by label, and those of them
+   * a record reaches without the approval in which it may work all the same.
+   * Asked only when the record takes stock and the approval does not fit the
+   * answer it has now (`moveApprovalStockQuestion`).
+   */
+  readonly stock?: {
+    readonly takeIn: readonly string[];
+    readonly early: readonly string[];
+  };
+}
+
+/** The one question an approval on a record that takes stock leaves open. */
+export interface MoveApprovalStockQuestion {
+  readonly label: string;
+  readonly stages: readonly {
+    readonly label: string;
+    /** Every way into it crosses the approval. */
+    readonly approved: boolean;
+  }[];
 }
 
 export interface MoveApprovalTarget {
@@ -238,17 +264,77 @@ export function savedMoveApproval(
   change: unknown,
 ): MoveApprovalChoice | undefined {
   const parsed = parseCustomizationPatch(change);
-  if (parsed.status !== 'parsed' || parsed.patch.kind !== 'requireApproval')
-    return undefined;
-  const { patch } = parsed;
+  if (parsed.status !== 'parsed') return undefined;
+  const members =
+    parsed.patch.kind === 'changeSet' ? parsed.patch.patches : [parsed.patch];
+  const [patch, takes, ...more] = members;
+  if (patch?.kind !== 'requireApproval' || more.length) return undefined;
   // Edits, and values the asker enters for review, are not on this form.
   if (patch.action === undefined || patch.argumentFields) return undefined;
+  if (
+    takes &&
+    (takes.kind !== 'extendLifecycle' ||
+      takes.entity !== patch.entity ||
+      !takes.stock?.takeIn ||
+      takes.stock.moves)
+  )
+    return undefined;
   return {
     entity: patch.entity,
     action: patch.action,
     required: patch.required !== false,
     ...(patch.approver && { roleKey: patch.approver.roleKey }),
     requesterMayDecide: patch.requesterMayDecide === true,
+    ...(takes?.kind === 'extendLifecycle' && {
+      stock: {
+        takeIn: takes.stock!.takeIn!,
+        early: takes.stock!.beforeApproval?.take ?? [],
+      },
+    }),
+  };
+}
+
+/** The one lines table of a record that takes stock, with this approval on. */
+function stockUnder(
+  authored: Readonly<Json>,
+  choice: MoveApprovalChoice,
+): { readonly takes: LineStockEditTarget; readonly open: boolean } | undefined {
+  const { entity, action, required, requesterMayDecide } = choice;
+  const parsed = parseCustomizationPatch(
+    draftMoveApproval({ entity, action, required, requesterMayDecide }),
+  );
+  if (!required || parsed.status !== 'parsed') return undefined;
+  const applied = applyCustomizationPatches(authored, [parsed.patch]);
+  if (applied.status !== 'applied') return undefined;
+  const takes = lineStockEditTargets(applied.authored).filter(
+    (t) => t.recordType === entity,
+  );
+  return takes.length === 1
+    ? {
+        takes: takes[0]!,
+        open: lineStockApprovalProblem(applied.authored, entity) !== undefined,
+      }
+    : undefined;
+}
+
+/**
+ * PAIRS-FIX-1: in which stages Take works, asked where the approval is set.
+ * Undefined when nothing is open: the record takes no stock, or its answer
+ * already fits the approval.
+ */
+export function moveApprovalStockQuestion(
+  authored: Readonly<Json>,
+  choice: MoveApprovalChoice,
+): MoveApprovalStockQuestion | undefined {
+  const under = stockUnder(authored, choice);
+  if (!under?.open) return undefined;
+  const { label, states } = under.takes;
+  return {
+    label,
+    stages: states.map((state) => ({
+      label: state.label,
+      approved: state.approved,
+    })),
   };
 }
 
@@ -268,7 +354,54 @@ export function composeMoveApproval(
     field: 'move' | 'approver',
     message: string,
   ): MoveApprovalOutcome => ({ status: 'refused', field, message });
-  const parsed = parseCustomizationPatch(draftMoveApproval(choice));
+  let draft = draftMoveApproval(choice);
+  if (choice.stock) {
+    // The review of both together reads no named role (0287): one step more.
+    if (choice.roleKey !== undefined)
+      return refused(
+        'approver',
+        'Put the approval on first, for anyone who may approve it, together with the stages where Take works. Name the role in the next change.',
+      );
+    const under = stockUnder(authored, choice);
+    if (under && !under.open)
+      return refused(
+        'move',
+        `${under.takes.label} already says in which stages Take works, and that fits this approval. Leave those answers out; they are changed under “How ${under.takes.label} holds stock”.`,
+      );
+    const target = under?.takes;
+    if (!target)
+      return refused(
+        'move',
+        'Say in which stages Take works only for a record that takes stock.',
+      );
+    if (!choice.stock.takeIn.length)
+      return refused(
+        'move',
+        `Choose at least one stage of ${target.label} in which Take works.`,
+      );
+    const { hold } = target.beforeApproval;
+    // One change: both go live, or neither does.
+    draft = {
+      kind: 'changeSet',
+      patches: [
+        draft,
+        {
+          kind: 'extendLifecycle',
+          entity: choice.entity,
+          states: [],
+          transitions: [],
+          stock: {
+            lines: target.lines,
+            takeIn: choice.stock.takeIn,
+            ...((choice.stock.early.length || hold.length) && {
+              beforeApproval: { take: choice.stock.early, hold },
+            }),
+          },
+        },
+      ],
+    };
+  }
+  const parsed = parseCustomizationPatch(draft);
   const stored =
     parsed.status === 'parsed' ? savedMoveApproval(parsed.patch) : undefined;
   if (parsed.status !== 'parsed' || !stored)
@@ -299,14 +432,21 @@ export function composeMoveApproval(
     | { readonly to: VersionedNormalizedApplicationPackage }
     | { readonly message: string } => {
     const applied = applyCustomizationPatches(authored, [patch]);
-    if (applied.status !== 'applied') return { message: applied.message };
+    if (applied.status !== 'applied')
+      return { message: plainWords(applied.message, { definition }) };
     const to = normalizeApplicationPackage(
       applied.authored as Parameters<typeof normalizeApplicationPackage>[0],
     );
     const problem =
       moveApprovalProblem(to) ??
       (saving ? newNamedApproverProblem(definition, to) : null);
-    if (problem) return { message: problem.rule };
+    if (problem)
+      return {
+        message: plainWords(problem.rule, {
+          definition: to,
+          subject: problem.subject,
+        }),
+      };
     // TOTALS-KEPT-1: said here in words, where compile answers with a code.
     const stock = lineStockApprovalProblem(to, choice.entity);
     return stock ? { message: stock } : { to };
@@ -337,10 +477,14 @@ export function composeMoveApproval(
     status: 'proposed',
     change: parsed.patch,
     stored,
-    sentences: approvalSentences(
-      definition as unknown as DiffDefinition,
-      result.to as unknown as DiffDefinition,
-    ),
+    sentences: [
+      ...approvalSentences(
+        definition as unknown as DiffDefinition,
+        result.to as unknown as DiffDefinition,
+      ),
+      // PAIRS-FIX-1: what the approver reads about Take, in the same words.
+      ...(choice.stock ? lineStockChangeSentences(definition, result.to) : []),
+    ],
   };
 }
 

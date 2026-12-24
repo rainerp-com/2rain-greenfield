@@ -1505,7 +1505,9 @@ export async function runBuildCase(
     }
     // SERVICE-DUE-1: one reading or one rule, exactly as asked, and live.
     if (
-      (expect.outcome === 'meterReading' || expect.outcome === 'dueAgain') &&
+      (expect.outcome === 'meterReading' ||
+        expect.outcome === 'dueAgain' ||
+        expect.outcome === 'documentEmail') &&
       result.activated
     ) {
       const problem = dueDraftProblem(expect, accepted);

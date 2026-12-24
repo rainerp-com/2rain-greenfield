@@ -192,6 +192,23 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'the line structure a generation writes (X5 generation)',
   },
+  // MAKE-STOCK-1: the one line a Raise makes from the record itself.
+  'documentGenerations[].target.ownLine.toRelationId': {
+    class: 'never',
+    reason: 'the line structure a generation writes (MAKE-STOCK-1)',
+  },
+  'documentGenerations[].target.ownLine.map[].from': {
+    class: 'emit',
+    reason: 'copied once when the button is pressed; not recomputed',
+  },
+  'documentGenerations[].target.ownLine.map[].to': {
+    class: 'emit',
+    reason: 'copied once when the button is pressed; not recomputed',
+  },
+  'documentGenerations[].target.ownLine.unit.itemRelationId': {
+    class: 'emit',
+    reason: 'read once when the button is pressed; not recomputed',
+  },
   // X5-DOCGEN-3: the per-line table a Raise reads, and the line table a
   // first-party module admits a Raise to write.
   'documentGenerations[].target.perLine.relationId': {
@@ -307,6 +324,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'readings are read live; setting the link checks them again',
   },
+  // SEND-MAIL-1: read when the email is prepared and again when handed over.
+  'documentEmails[].customerRelationId': {
+    class: 'emit',
+    reason: 'the customer is read live; a change stops a waiting email',
+  },
   'dueRules[].aboutRelationId': {
     class: 'emit',
     reason: 'the record it is about, and its meter, are read live',
@@ -363,6 +385,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason: 'staff account link eligibility is decided when a link is made',
   },
   // Pages, lists and pickers read the column live (note §4, "Emit, no action").
+  'surfaces[].calendarResourceRows.body.sources[].afterRelationId': {
+    class: 'emit',
+    reason:
+      'what work waits for is read live each time a work plan is worked out; nothing is stored',
+  },
   'surfaces[].composition.actions[].inputs[].eligibility.relationId': {
     class: 'emit',
     reason: 'picker eligibility, read live',

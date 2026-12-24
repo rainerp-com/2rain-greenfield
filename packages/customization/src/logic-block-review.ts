@@ -1,7 +1,8 @@
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
-import type {
-  LogicBlockDefinition,
-  LogicBlockPort,
+import {
+  isCompanyRule,
+  type LogicBlockDefinition,
+  type LogicBlockPort,
 } from '../../canonical-model/src/logic-block.js';
 
 /**
@@ -32,7 +33,7 @@ function port(entry: LogicBlockPort): string {
  * line: every description and code line carries a quote prefix, and any
  * control or text-direction character is shown as its code point.
  */
-function visible(text: string): string {
+export function visible(text: string): string {
   return text.replace(
     /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu,
     (character) =>
@@ -62,8 +63,7 @@ export function logicBlockSummary(
   labels: LogicBlockLabels = () => undefined,
 ): string[] {
   return [
-    'Described by its author as:',
-    ...block.description.split('\n').map((line) => `  > ${visible(line)}`),
+    ...describedLines(block),
     `Reads only: ${block.inputs.map(port).join('; ')}.`,
     `Returns: ${block.outputs.map(port).join('; ')}.`,
     ...(block.uses ?? []).flatMap((use) => [
@@ -88,16 +88,28 @@ export function logicBlockSummary(
       (example) =>
         `Example “${visible(example.label)}”: ${values(example.input)} gives ${values(example.output)}.`,
     ),
-    'Code:',
-    ...block.body.split('\n').map((line) => `  | ${visible(line)}`),
+    ...codeLines(block),
   ];
 }
 
+export const describedLines = (block: LogicBlockDefinition): string[] => [
+  'Described by its author as:',
+  ...block.description.split('\n').map((line) => `  > ${visible(line)}`),
+];
+export const codeLines = (block: LogicBlockDefinition): string[] => [
+  'Code:',
+  ...block.body.split('\n').map((line) => `  | ${visible(line)}`),
+];
+
+/** The calculations alone; a company rule is `companyRuleReviewLines`' to say. */
 export function logicBlockReviewLines(
-  from: readonly LogicBlockDefinition[] | undefined,
-  to: readonly LogicBlockDefinition[] | undefined,
+  fromBlocks: readonly LogicBlockDefinition[] | undefined,
+  toBlocks: readonly LogicBlockDefinition[] | undefined,
   labels: LogicBlockLabels = () => undefined,
 ): string[] {
+  const calculation = (block: LogicBlockDefinition) => !isCompanyRule(block);
+  const from = fromBlocks?.filter(calculation);
+  const to = toBlocks?.filter(calculation);
   const lines: string[] = [];
   for (const block of to ?? []) {
     const previous = from?.find(

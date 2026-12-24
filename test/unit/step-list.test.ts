@@ -4,6 +4,7 @@
  * the approver of the design and the assistant read.
  */
 import assert from 'node:assert/strict';
+import { mergedSteps } from '../../packages/canonical-model/src/merged-steps.js';
 import { test } from 'node:test';
 
 import {
@@ -76,9 +77,9 @@ test('a list keeps the owner’s order, its first step keeps its ID, and rides r
     'an older runtime would read a design with a list',
   );
   assert.ok(stepListRelease());
-  assert.equal(declaresStepList(authored), true);
+  assert.equal(declaresStepList(mergedSteps(authored)), true);
   assert.equal(
-    declaresStepList(linkedStepAuthored()),
+    declaresStepList(mergedSteps(linkedStepAuthored())),
     false,
     'one step stored as before asks for nothing new',
   );

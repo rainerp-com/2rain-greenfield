@@ -5,7 +5,7 @@
     {
       "name": "kinds-empty-is-today",
       "claim": "Release that should be refused, nothing changes while off: with an empty table the database admits exactly the single kinds a review admitted before.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0289_staff_ready_form_parts.sql",
       "original": "    ELSE north_star_internal.staff_member_opened(north_star_internal.staff_open_change_kinds(t,e),change) END, false)",
       "replacement": "    ELSE true END, false)",
       "test": {
@@ -23,9 +23,9 @@
     {
       "name": "kinds-empty-sets-are-today",
       "claim": "Release that should be refused, nothing changes while off: with an empty table a set holds only the kinds the ready forms write.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
-      "original": "        OR north_star_internal.staff_change_opened(t,e,change))\n",
-      "replacement": "        OR true)\n",
+      "file": "db/migrations/0289_staff_ready_form_parts.sql",
+      "original": "        OR north_star_internal.staff_change_opened(t,e,change)\n",
+      "replacement": "        OR true\n",
       "test": {
         "files": ["test/postgres/staff-open-kinds.test.ts"],
         "namePattern": "which changes may be sent for review is one list that only the installer writes"
@@ -365,7 +365,7 @@
     {
       "name": "kinds-mixed-set",
       "claim": "Release that should be refused (review S1): the database refuses a set that mixes an opened kind with one only the forms may write.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0289_staff_ready_form_parts.sql",
       "original": "          WHERE NOT north_star_internal.staff_form_set_member(member))\n",
       "replacement": "          WHERE NOT north_star_internal.staff_form_set_member(member) AND NOT north_star_internal.staff_change_opened(t,e,member))\n",
       "test": {

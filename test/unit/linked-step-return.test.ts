@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { mergedSteps } from '../../packages/canonical-model/src/merged-steps.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   linkedStepLine,
@@ -89,14 +90,14 @@ test('S2: addLinkedStep takes Return on the same member; the move compiles its s
     },
   ]);
   // A runtime at rung 103 reads Hand over only; a Return step asks for 108.
-  assert.ok(declaresLinkedReturn(d));
+  assert.ok(declaresLinkedReturn(mergedSteps(d)));
   assert.ok(
     postingOperationReaderFloors(d).every(
       (floor) => floor >= LINKED_STEP_RETURN_OPERATION_READER,
     ),
   );
   const handOverOnly = linkedStepAuthored();
-  assert.equal(declaresLinkedReturn(handOverOnly), false);
+  assert.equal(declaresLinkedReturn(mergedSteps(handOverOnly)), false);
   assert.ok(LINKED_STEP_RETURN_OPERATION_READER > LINKED_STEP_OPERATION_READER);
 });
 
