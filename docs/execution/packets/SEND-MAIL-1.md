@@ -1,6 +1,7 @@
 # SEND-MAIL-1 — A document goes to the customer by email, after a person's yes
 
-Status: IN REVIEW (code final next; gates and controls still running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Tier Critical (leaves the company, personal data, migration `0272_document_emails`, operation reader 203). Branch `packet/SEND-MAIL-1` from `origin/packet/BATCH-263` `088454c48`. No real email is sent: the only sender is a stand-in without network, key or dependency.
 
 ## What exists now
@@ -30,13 +31,17 @@ Address, subject and words: the outbox `document_emails` (kept as long as the do
 Two need a word. Change 10: ADR-0088 has a dated amendment. Change 11: senders that accept, die or answer late live under `test/` only; the two servers name the stand-in in code and no setting chooses another. Rulings: one yes is one document, so ticking several reminders together is **not** built.
 
 ## Code review
-Round 1 (`980500e0c`, REVISE): a reminder that never went counted as sent; a bare button on every record page; an ordinary email with `{owed}` went out after the payment. Round 2 (`872071dde`, REVISE): a yes on a page read before the first email went. All repaired as ruled, each with a control; the smaller points too.
+Round 1 (`980500e0c`, REVISE): a reminder that never went counted as sent; a bare button on every record page; an ordinary email with `{owed}` went out after the payment. Round 2 (`872071dde`, REVISE): a yes on a page read before the first email went. Round 3 (`64bfcd11a`): ACCEPT; after it only the style line and a control's entry changed. All repaired as ruled, each with a control; the smaller points too.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
-@@GATES@@
+- Typecheck, eslint and prettier on touched files, architecture boundaries (1455 files), `regen-shared --check`, production build: clean. App and demo release checks: current; no file of either release changed.
+- Whole run on `da96145af`, 506 files: architecture 420 tests pass, unit 4416, compiler 244, integration 454, agent 109; 28 PostgreSQL files 245, among them the owner's clicks (sale, rental) and the staff servers.
+- Two reds were mine (`work-log-web`, the recorded page bytes): one line in the shared stylesheet. Taken back in `c436217f2`; both green again, and the three email files with it (13, 9 and 9 pass).
+- Red on this base and not mine: `semantic-gateways` (19), `surface-data-binding` 50, `standing-authority` 13 (`stock_cost_additions`). All green in a trial merge with a newer BATCH-263 (being repeated on `0e71c4137`), where the only conflict is the generated `CLASSIFIED` count.
+- Red from the sandbox (no Docker, runs as root): `dependency-boundaries` 17 to 19, `repository-hygiene` 9, `test-lock-observability` 8 and 20.
 
 ## Controls (`test/evidence/SEND-MAIL-1.expected-red.json`)
-@@CONTROLS@@
+All 20 red for the named reason and restored, on `64bfcd11a` or later: email-handed-over-again, -approved-by-a-machine, -of-another-company, -second-unseen, -earlier-went-unseen, -of-a-voided-document, -to-an-old-address, -through-another-service, -stand-in-says-sent, -error-text-in-the-log, -old-amount-approved, -old-amount-sent, -of-a-paid-amount, -without-its-passkey, -bare-button, -address-list; reminder-of-an-old-amount, -sent-twice, -used-up-by-nothing; statement-already-replaced. `CI-EVIDENCE-DOWNLOADS-1` is pointed at digits 3 and 4, because shard 302 made 33 downloads for digit 2 and that one is split in two.
 
 ## Test it yourself
 1. Customize, "Send by email": choose the invoice, its PDF, the customer, the field with the address, write a subject and words with `{number}` and `{customer}`. Approve and activate.
@@ -59,3 +64,7 @@ Which mail service. May several reminders go out on one yes.
 - The built-in customer invoice has no "Send by email": its Issue is not the shared one.
 - A PDF cannot be made when a field it prints is empty; the page says so.
 - The assistant cannot prepare an email. Words are plain text. One address, no copy to others.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "SEND-MAIL-1", "base": "088454c48549dfc1430d2dbb2cf1700dbc8aaee7", "head": "c436217f2c8bba12a5f6e81f5654b137806c7347", "changedPaths": [".github/workflows/ci.yml", "apps/api/src/composition-root.ts", "apps/api/src/erp-capabilities.ts", "apps/api/src/pilot-composition-root.ts", "apps/api/src/staff-identity.ts", "apps/api/src/staff-sweeps.ts", "apps/web/src/component-registry.ts", "apps/web/src/customize-screen.ts", "apps/web/src/document-email.ts", "apps/web/src/document-send.ts", "apps/web/src/surface-contract.ts", "apps/web/src/surface-runtime.ts", "db/migrations/0272_document_emails.sql", "db/schema.snapshot.json", "package.json", "packages/canonical-model/src/capability-inserts.ts", "packages/canonical-model/src/customer-statement.ts", "packages/canonical-model/src/document-email-schema.ts", "packages/canonical-model/src/document-email.ts", "packages/canonical-model/src/document-posting-engines.ts", "packages/canonical-model/src/document-send.ts", "packages/canonical-model/src/index.ts", "packages/canonical-model/src/link-set-dependents.ts", "packages/canonical-model/src/normalize.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/canonical-model/src/schemas.ts", "packages/compiler/src/compiler.ts", "packages/compiler/src/projections.ts", "packages/customization/src/apply/declare-document-email.ts", "packages/customization/src/apply/shared.ts", "packages/customization/src/change-kinds/builder.ts", "packages/customization/src/change-kinds/declare-document-email.ts", "packages/customization/src/change-kinds/descriptor.ts", "packages/customization/src/change-kinds/index.ts", "packages/customization/src/change-member.ts", "packages/customization/src/document-email-offers.ts", "packages/customization/src/patch.ts", "packages/customization/src/render.ts", "packages/customization/src/targets.ts", "packages/postgres-provider/package.json", "packages/postgres-provider/src/composed-application-runtime.ts", "packages/postgres-provider/src/document-email.ts", "packages/postgres-provider/src/document-send.ts", "packages/runtime/src/document-email-operations.ts", "packages/runtime/src/document-send-operations.ts", "packages/runtime/src/mail-sender.ts", "packages/runtime/src/refusal-sentences.ts", "packages/runtime/src/semantic-operation-gateway.ts", "scripts/run-matrix.sh", "test/agent/build-eval-cases.ts", "test/agent/build-eval.ts", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/architecture/tenant-completeness.manifest.json", "test/evidence/CI-EVIDENCE-DOWNLOADS-1.expected-red.json", "test/evidence/SEND-MAIL-1.expected-red.json", "test/fixtures/g2/language-conformance/decisions/SEND-MAIL-1.json", "test/helpers/block-pairs.ts", "test/helpers/document-email-changes.ts", "test/helpers/document-email-fixture.ts", "test/helpers/document-email-signer.ts", "test/helpers/document-email-world.ts", "test/helpers/reachability-producers.ts", "test/postgres/document-email-kinds.test.ts", "test/postgres/document-email-reminders.test.ts", "test/postgres/document-emails.test.ts", "test/unit/ai-builder-parity.test.ts", "test/unit/customization-ai-draft-gates.test.ts", "test/unit/customization-upgrade.test.ts", "test/unit/declare-document-email-customize.test.ts", "test/unit/handyman-discovery.test.ts", "test/unit/learn-tour.test.ts", "test/unit/line-host.test.ts", "test/unit/merge-points-at.test.ts"], "symbols": []}
+```
