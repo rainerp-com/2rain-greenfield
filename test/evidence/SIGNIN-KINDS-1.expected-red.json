@@ -376,7 +376,7 @@
         {
           "file": "test/postgres/staff-open-kinds.test.ts",
           "name": "which changes may be sent for review is one list that only the installer writes",
-          "expected": "a set with a member that is not open is reviewable"
+          "expected": "a set that mixes an opened kind with a form kind"
         }
       ]
     },
@@ -395,6 +395,42 @@
           "file": "test/postgres/staff-open-kinds.test.ts",
           "name": "which changes may be sent for review is one list that only the installer writes",
           "expected": "the table does not say which login opened the kind"
+        }
+      ]
+    },
+    {
+      "name": "kinds-way-round-approved-edits",
+      "claim": "Wider authority (review round 2): an action round a live approval of edits needs an author with the owner seat, in the database.",
+      "file": "db/migrations/0272_staff_change_admissions.sql",
+      "original": "             OR EXISTS (SELECT FROM jsonb_array_elements(coalesce(platform.document_app(t,e,live)->'operations','[]')) operation\n",
+      "replacement": "             OR false AND EXISTS (SELECT FROM jsonb_array_elements(coalesce(platform.document_app(t,e,live)->'operations','[]')) operation\n",
+      "test": {
+        "files": ["test/postgres/staff-open-sets.test.ts"],
+        "namePattern": "a set of opened kinds is prepared as drafted and goes live after a second person’s yes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-sets.test.ts",
+          "name": "a set of opened kinds is prepared as drafted and goes live after a second person’s yes",
+          "expected": "an action round a live approval of edits"
+        }
+      ]
+    },
+    {
+      "name": "kinds-way-round-approved-edits-worker",
+      "claim": "Wider authority (review round 2): the worker sees an approval of edits by itself.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "changeApproval?.whileIn.map(({ targetId }) => targetId) ?? [],",
+      "replacement": "changeApproval?.whileIn.map(() => '') ?? [],",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "what may get round a live approval is told from what cannot"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "what may get round a live approval is told from what cannot",
+          "expected": "quote"
         }
       ]
     }

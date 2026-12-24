@@ -72,6 +72,29 @@ test('every field of every kind that may ever open has an answer, open or closed
   }
 });
 
+test('the walk reads a second object that looks like the first and differs further down', () => {
+  // The parts of a parsed schema that the walk reads.
+  const schema = (def: object) => ({ _zod: { def } });
+  const object = (shape: object) => schema({ type: 'object', shape });
+  const inner = (more: object) =>
+    object({ rule: object({ name: schema({ type: 'string' }), ...more }) });
+  assert.deepEqual(
+    patchFieldNames(
+      object({
+        kind: schema({ type: 'literal', values: ['sample'] }),
+        first: inner({}),
+        second: schema({
+          type: 'array',
+          element: inner({
+            paysOut: schema({ type: 'enum', entries: { now: 'now' } }),
+          }),
+        }),
+      }),
+    ).get('sample'),
+    ['first', 'name', 'paysOut', 'paysOut=now', 'rule', 'second'],
+  );
+});
+
 test('the worker and SQL close the same parts, at any depth and for every one of them', () => {
   const sql = readFileSync(MIGRATION, 'utf8');
   const listed = [
@@ -107,10 +130,20 @@ test('the worker and SQL close the same parts, at any depth and for every one of
 
 test('what may get round a live approval is told from what cannot', () => {
   const live = {
-    entities: [{ entityId: 'hire' }, { entityId: 'visit' }],
+    entities: [
+      { entityId: 'hire' },
+      { entityId: 'visit' },
+      { entityId: 'quote' },
+    ],
+    operations: [{}, { changeApproval: { whileIn: [{ targetId: 'sent' }] } }],
     stateMachines: [
       { entity: { targetId: 'hire' }, transitions: [{}, { approval: {} }] },
       { entity: { targetId: 'visit' }, transitions: [{}] },
+      {
+        entity: { targetId: 'quote' },
+        states: [{ stateId: 'open' }, { stateId: 'sent' }],
+        transitions: [{}],
+      },
     ],
   };
   const extend = (entity: string) => ({ kind: 'extendLifecycle', entity });
@@ -123,6 +156,8 @@ test('what may get round a live approval is told from what cannot', () => {
   for (const [change, asks] of [
     [extend('hire'), true],
     [extend('visit'), false],
+    // An approval of edits, not of an action.
+    [extend('quote'), true],
     [set({ kind: 'addField' }, extend('hire')), true],
     [set(approval('hire', { required: false })), true],
     [set(approval('hire', { approver: {} })), true],

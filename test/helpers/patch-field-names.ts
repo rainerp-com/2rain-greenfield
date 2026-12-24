@@ -33,11 +33,20 @@ const PLAIN = new Set([
   'transform',
 ]);
 
+/** What was read already: a schema, and for a lazy one under which field. */
+type Seen = Map<unknown, Set<string>>;
+const firstTime = (seen: Seen, schema: unknown, field = ''): boolean => {
+  const fields = seen.get(schema) ?? new Set();
+  if (fields.has(field)) return false;
+  seen.set(schema, fields.add(field));
+  return true;
+};
+
 function collect(
   schema: unknown,
   field: string,
   names: Set<string>,
-  seen: Set<unknown>,
+  seen: Seen,
 ): void {
   const d = definitionOf(schema);
   const go = (next: unknown) => collect(next, field, names, seen);
@@ -45,20 +54,13 @@ function collect(
   if (PLAIN.has(d.type)) return;
   switch (d.type) {
     case 'object': {
-      const shape = Object.entries(d.shape as Record<string, unknown>);
-      const fixed = (part: unknown): string => {
-        const inner = definitionOf(part);
-        return INNER.has(inner.type)
-          ? fixed(inner.innerType)
-          : inner.type === 'literal'
-            ? String(inner.values)
-            : inner.type;
-      };
-      // The same object met again (an expression inside an expression).
-      const key = shape.map(([k, v]) => k + ':' + fixed(v)).join();
-      if (seen.has(key)) return;
-      seen.add(key);
-      for (const [name, part] of shape) {
+      // What an object holds does not depend on where it stands, so the very
+      // same schema is read once. Never by its outline: two that look alike
+      // may differ further down.
+      if (!firstTime(seen, schema)) return;
+      for (const [name, part] of Object.entries(
+        d.shape as Record<string, unknown>,
+      )) {
         names.add(name);
         collect(part, name, names, seen);
       }
@@ -82,9 +84,10 @@ function collect(
       go(d.right);
       return;
     case 'lazy':
-      if (seen.has(schema)) return;
-      seen.add(schema);
-      return go((d.getter as () => unknown)());
+      // Once per field that holds it (a fixed value below it is named after
+      // that field); Zod keeps what the getter made, so this ends.
+      if (!firstTime(seen, schema, field)) return;
+      return go((schema as { _zod: { innerType: unknown } })._zod.innerType);
     case 'record':
       names.add(field + '{}');
       return go(d.valueType);
@@ -103,7 +106,9 @@ function collect(
 }
 
 /** The field names of every kind, sorted. */
-export function patchFieldNames(): ReadonlyMap<string, readonly string[]> {
+export function patchFieldNames(
+  changes: unknown = CustomizationPatchSchema,
+): ReadonlyMap<string, readonly string[]> {
   const members = new Map<string, unknown[]>();
   const kinds = (schema: unknown): void => {
     const d = definitionOf(schema);
@@ -114,11 +119,11 @@ export function patchFieldNames(): ReadonlyMap<string, readonly string[]> {
       members.set(kind!, [...(members.get(kind!) ?? []), schema]);
     } else kinds(d.innerType ?? d.in);
   };
-  kinds(CustomizationPatchSchema);
+  kinds(changes);
   return new Map(
     [...members].map(([kind, schemas]) => {
       const names = new Set<string>();
-      const seen = new Set<unknown>();
+      const seen: Seen = new Map();
       for (const schema of schemas) collect(schema, '', names, seen);
       for (const own of ['kind', 'schemaVersion', 'kind=' + kind])
         names.delete(own);

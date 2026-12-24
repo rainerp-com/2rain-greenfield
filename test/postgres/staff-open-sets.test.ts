@@ -269,6 +269,57 @@ test('a set of opened kinds is prepared as drafted and goes live after a second 
           'OWNER_SEAT_REQUIRED',
         );
       }
+      // An approval of edits, in place of the one on an action: no signed-in
+      // company can make one today, so the live design is given one here.
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SET LOCAL session_replication_role = 'replica'");
+        const design = `(SELECT r.app_package_revision_id FROM platform.tenant_releases r WHERE (r.tenant_id,r.environment_id,r.release_id)=($1,$2,$3))`;
+        const at = [...scope, (await base()).releaseId];
+        const {
+          rows: [stored],
+        } = await client.query<{ app: string }>(
+          `SELECT convert_from(desired_state,'UTF8') AS app FROM platform.app_package_revisions WHERE tenant_id=$1 AND revision_id=${design}`,
+          at,
+        );
+        const app = JSON.parse(stored!.app) as {
+          operations: Record<string, unknown>[];
+          stateMachines: {
+            entity: { targetId: string };
+            states: { stateId: string }[];
+            transitions: Record<string, unknown>[];
+          }[];
+        };
+        const machine = app.stateMachines.find(
+          ({ entity }) => entity.targetId === ON.entity,
+        )!;
+        const asked = async () => {
+          await client.query(
+            `UPDATE platform.app_package_revisions SET desired_state=convert_to($4,'UTF8') WHERE tenant_id=$1 AND revision_id=${design}`,
+            [...at, JSON.stringify(app)],
+          );
+          return (
+            await client.query<{ kept: boolean }>(
+              `SELECT north_star_internal.staff_approvals_kept($1,$2,$3,$4::jsonb,$5) AS kept`,
+              [...at, JSON.stringify(round('Done now')), author.principalId],
+            )
+          ).rows[0]!.kept;
+        };
+        for (const move of machine.transitions) delete move.approval;
+        assert.equal(await asked(), true, 'no approval left on the type');
+        app.operations[0]!.changeApproval = {
+          whileIn: [{ targetId: machine.states[1]!.stateId }],
+        };
+        assert.equal(
+          await asked(),
+          false,
+          'an action round a live approval of edits',
+        );
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
       assert.equal(
         await kept(
           { ...round('Done now'), entity: ns + 'entity.purchase_order' },

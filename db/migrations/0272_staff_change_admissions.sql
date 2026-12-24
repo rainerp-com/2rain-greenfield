@@ -158,8 +158,8 @@ $$;
 -- holding the owner seat: false says it would. Two ways round are asked:
 -- 0235's rule for every `requireApproval` of a set (taking it off, or naming who
 -- approves; the single change keeps its own clause), and `extendLifecycle`,
--- alone or in a set, on a record type where any action needs an approval: a new
--- action could reach the same stage without it, in one step or through a new
+-- alone or in a set, on a record type where any action, or an edit in some
+-- stage, needs an approval: a new action could reach the same stage without it, in one step or through a new
 -- stage, and an opened stage lets an approved record be edited. A type the set
 -- itself creates has no approval to loosen (the booked record form may name who
 -- approves on it, as before).
@@ -176,9 +176,14 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
            WHERE entity->>'entityId'=member->>'entity'))
       WHEN 'extendLifecycle' THEN EXISTS (
         SELECT FROM jsonb_array_elements(coalesce(platform.document_app(t,e,live)->'stateMachines','[]')) machine
-         CROSS JOIN LATERAL jsonb_array_elements(coalesce(machine->'transitions','[]')) move
          WHERE (member->>'entity' IS NULL OR machine->'entity'->>'targetId'=member->>'entity')
-           AND jsonb_typeof(move->'approval')='object')
+           AND (EXISTS (SELECT FROM jsonb_array_elements(coalesce(machine->'transitions','[]')) move
+               WHERE jsonb_typeof(move->'approval')='object')
+             -- An edit of the record or its lines that waits for a decision
+             -- while the record is in one of this machine's stages.
+             OR EXISTS (SELECT FROM jsonb_array_elements(coalesce(platform.document_app(t,e,live)->'operations','[]')) operation
+                CROSS JOIN LATERAL jsonb_array_elements(coalesce(operation->'changeApproval'->'whileIn','[]')) stage
+                JOIN LATERAL jsonb_array_elements(coalesce(machine->'states','[]')) own ON own->>'stateId'=stage->>'targetId')))
       ELSE false END)
     OR platform.staff_has_role(t,e,author,'staff-owner')
 $$;

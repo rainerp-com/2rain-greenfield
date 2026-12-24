@@ -239,8 +239,9 @@ export const reviewableWithoutStorage = (
 
 /**
  * Whether a change may loosen an approval that is live: `extendLifecycle`, on
- * a record type where any action needs an approval (a new action could reach the
- * same stage without it), and inside a set an approval taken off or given to a
+ * a record type where any action needs an approval, or an edit of the record or
+ * its lines does in some stage (a new action could reach the same stage, or
+ * leave that one, without it), and inside a set an approval taken off or given to a
  * named approver. Its author then needs the owner seat; `staff_approvals_kept`
  * asks the same in the database.
  */
@@ -250,17 +251,35 @@ export function mayLoosenApproval(
     readonly entities: readonly { readonly entityId: string }[];
     readonly stateMachines?: readonly {
       readonly entity: { readonly targetId: string };
+      readonly states?: readonly { readonly stateId: string }[];
       readonly transitions: readonly { readonly approval?: unknown }[];
     }[];
+    readonly operations?: readonly object[];
   },
 ): boolean {
+  // The stages in which an edit waits for a decision (of the record or a line).
+  const editsNeedApproval = new Set(
+    (live.operations ?? []).flatMap(
+      (operation) =>
+        (
+          operation as {
+            readonly changeApproval?: {
+              readonly whileIn: readonly { readonly targetId: string }[];
+            };
+          }
+        ).changeApproval?.whileIn.map(({ targetId }) => targetId) ?? [],
+    ),
+  );
   return (change.kind === 'changeSet' ? change.patches : [change]).some(
     (member) =>
       member.kind === 'extendLifecycle'
         ? (live.stateMachines ?? []).some(
-            ({ entity, transitions }) =>
+            ({ entity, states, transitions }) =>
               entity.targetId === member.entity &&
-              transitions.some(({ approval }) => !!approval),
+              (transitions.some(({ approval }) => !!approval) ||
+                (states ?? []).some(({ stateId }) =>
+                  editsNeedApproval.has(stateId),
+                )),
           )
         : change.kind === 'changeSet' &&
           member.kind === 'requireApproval' &&

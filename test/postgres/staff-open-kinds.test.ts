@@ -476,6 +476,24 @@ test('which changes may be sent for review is one list that only the installer w
           'a kind opened for one customer is open for another',
         );
 
+      // Some of each: an opened kind beside one only the forms may write.
+      for (const [change, admitted] of [
+        [set(VIEW), true],
+        [set(NOTE), true],
+        [set(VIEW, NOTE), false],
+        [set(VIEW, { kind: 'declareCustomerLink' }), false],
+        [set(VIEW, { kind: 'declareOpenItemPosting' }), false],
+      ] as const)
+        assert.equal(
+          await one<boolean>(
+            `north_star_internal.staff_change_admitted($1,$2,'visualBuilder',$3::jsonb)`,
+            [...scope, JSON.stringify(change)],
+          ),
+          admitted,
+          'a set that mixes an opened kind with a form kind: ' +
+            JSON.stringify(change),
+        );
+
       await send(view);
       const [ready] = await review.prepareRequested();
       assert.equal(ready?.status, 'PREPARED', JSON.stringify(ready));
@@ -486,10 +504,6 @@ test('which changes may be sent for review is one list that only the installer w
         { kind: 'addMetricCard' },
         set(VIEW, { kind: 'addMetricCard' }),
         set(VIEW, role),
-        // Some of each: an opened kind beside one only the forms may write.
-        set(VIEW, { kind: 'declareCustomerLink' }),
-        set(VIEW, { kind: 'declareOpenItemPosting' }),
-        set(VIEW, NOTE),
       ])
         assert.equal(
           await termsFor(view, other),
