@@ -599,8 +599,11 @@ export async function worldOn(
   // Every part leaves the shelf at 10.00.
   for (let lot = 0; lot < 1; lot += 1) await receive(part, shelf, ['5', '15']);
 
+  // The company's own day: by UTC a bill of the evening is dated tomorrow.
   const day = (shift = 0) =>
-    new Date(Date.now() + shift * 86_400_000).toISOString().slice(0, 10);
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Edmonton' }).format(
+      new Date(Date.now() + shift * 86_400_000),
+    );
   const civil = (shift: number) => ({
     schemaVersion: 'northstar.date-time-value/v1',
     civil: `${day(shift)}T09:00`,
@@ -1061,5 +1064,5 @@ export async function worldOn(
       },
     },
   ];
-  return { time, world, admin, start, figures, actions, table };
+  return { time, world, admin, start, figures, actions, table, issueDraft };
 }

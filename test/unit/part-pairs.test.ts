@@ -52,7 +52,14 @@ test('every two parts have an answer, whichever comes first', () => {
 test('two parts that go together are found when they stop', () => {
   // The control takes the connection between these two away.
   assert.equal(
-    setSays(['stage.plain', 'count.delivered', 'view.metric', 'raise.once']),
+    setSays([
+      'stage.plain',
+      'count.delivered',
+      'view.metric',
+      'raise.once',
+      'books.bill',
+      'raise.bill',
+    ]),
     null,
   );
 });
@@ -82,4 +89,56 @@ test('each refusal still says what the list says', async (t) => {
       );
     });
   }
+});
+
+/**
+ * PAIRS-FIX-1: a refusal is a sentence somebody without the code can act on.
+ * It says what to do, and holds no rule code, ID or word of the engines.
+ */
+test('every refusal of the list is in plain words and says what to do', () => {
+  const engine =
+    /northstar\.|undefined|NOT OFFERED|BILLING_|\b[a-z]+\.[a-zA-Z]+\b|capability|posting seat|transition|\bguard\b|\bbind\b|binding|predicate|operand|component|lifecycle block|unique ID|declares?\b/iu;
+  const act =
+    /\b(?:take|choose|leave|let|set|put|use|give|add|remove|keep|bill|credit|total|first|change|name|say|say|call|retire|press)\b/iu;
+  const words = (says: string) => says.replace(/^[A-Z][A-Z_]+: /u, '');
+  assert.deepEqual(
+    RATCHET.refused
+      .map((one) => ({ ...one, says: words(one.says) }))
+      .filter(({ says }) => engine.test(says) || !act.test(says))
+      .map(({ first, second, says }) => `${first}, then ${second}: ${says}`),
+    [],
+  );
+});
+
+/** Refused in one order only, and the reason a person gives for it. */
+const ONE_WAY: readonly (readonly [RegExp, string])[] = [
+  [
+    /a rule covers every action there is when it is made/u,
+    'A rule that waits is made over the actions there are. A new one would walk around it, so it is refused; made first, it is covered.',
+  ],
+  [
+    /and the customer signature “[^”]+”: take one|^CUSTOMIZE_SIGNATURE_CONFLICT: The signature “[^”]+” was ended/u,
+    'A signature that was ended leaves the record free. One that stands does not.',
+  ],
+  [
+    /^A list of steps hands over or takes back first/u,
+    'A list of steps has one order, and the sentence says how to reach it.',
+  ],
+  [
+    /^CUSTOMIZE_LINE_STOCK_INVALID: These lines already take stock/u,
+    'The change must repeat what the lines do already; the form does.',
+  ],
+];
+test('what works in one order is refused in the other only for a named reason', () => {
+  const refused = new Set(RATCHET.refused.map((r) => key(r.first, r.second)));
+  const unnamed = RATCHET.refused.filter(
+    ({ first, second, says }) =>
+      typeof orderOf(partOf(second), partOf(first)) !== 'string' &&
+      !refused.has(key(second, first)) &&
+      !ONE_WAY.some(([reason]) => reason.test(says)),
+  );
+  assert.deepEqual(
+    unnamed.map((r) => `${r.first}, then ${r.second}: ${r.says}`),
+    [],
+  );
 });

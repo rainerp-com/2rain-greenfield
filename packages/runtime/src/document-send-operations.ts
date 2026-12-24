@@ -73,7 +73,7 @@ function linkedType(
 export async function mayReadAddressee(
   view: RequestRuntimeView,
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
-  send: DocumentSendOperationBinding,
+  send: Pick<DocumentSendOperationBinding, 'counterpartyEntityId'>,
   companies: readonly string[],
 ): Promise<boolean> {
   const party = send.counterpartyEntityId;

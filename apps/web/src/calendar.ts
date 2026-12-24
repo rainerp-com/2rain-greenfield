@@ -22,6 +22,7 @@ import type { SurfaceRuntimeGateways } from './surface-runtime.js';
 import { surfaceHref } from './component-registry.js';
 import { readDeclaredListState } from './list-declaration.js';
 import { escapeHtml as h } from './html.js';
+import { workPlanSlots } from './work-plan.js';
 
 export async function calendarSlots(
   view: RequestRuntimeView,
@@ -217,6 +218,16 @@ async function resourceRowSlots(
   if (!company) throw new Error('Choose a working company.');
   const declaration = surface.calendarResourceRows!,
     body = declaration.body;
+  if (body.sources[0]?.kind === 'plannedWork')
+    return workPlanSlots(
+      view,
+      surface,
+      surfaces,
+      url,
+      scope,
+      company,
+      gateways,
+    );
   const owner = surfaces.find(
     (s) => s.lifecycle === 'active' && s.surfaceId === body.listSurfaceId,
   );

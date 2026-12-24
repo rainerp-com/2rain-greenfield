@@ -15,6 +15,8 @@ import {
   compileCustomizationCandidate,
   createChainApplier,
   pinCompiledPostings,
+  plainWords,
+  refusedWords,
   type ChainApplier,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
@@ -123,21 +125,14 @@ const crashed = (error: unknown) =>
 export const normalized = (authored: Row) =>
   normalizeApplicationPackage(structuredClone(authored) as never);
 
-/** The sentences of a refused application, or the error's own text. */
-const ruleOf = (error: unknown): string => {
+/** What the person reads of a refused application, or the error's own text. */
+const ruleOf = (error: unknown, definition: unknown): string => {
   const { diagnostics } = error as { diagnostics?: readonly Row[] };
-  return diagnostics?.length
-    ? sentences(diagnostics)
-    : `${(error as Error).constructor.name}: ${textOf(error)}`;
+  return (
+    refusedWords(diagnostics ?? [], definition) ??
+    `${(error as Error).constructor.name}: ${textOf(error)}`
+  );
 };
-const sentences = (diagnostics: readonly unknown[]) =>
-  diagnostics
-    .slice(0, 2)
-    .map((one) => {
-      const d = one as Row;
-      return `${String(d.code ?? '')}: ${String(d.rule ?? d.message ?? '')}`;
-    })
-    .join(' | ');
 
 type Applied =
   | { readonly authored: Row; readonly chain: readonly CustomizationPatch[] }
@@ -165,8 +160,8 @@ export function applyOn(
         : {
             said:
               result.status === 'refused'
-                ? `${result.code}: ${result.message}`
-                : `UNSUPPORTED: ${result.message}`,
+                ? `${result.code}: ${plainWords(result.message, { definition: companyAuthored() })}`
+                : plainWords(result.message),
           };
     } catch (error) {
       return {
@@ -188,7 +183,7 @@ export function applyOn(
     pinned = pinCompiledPostings(change, normalized(once.authored) as never);
   } catch (error) {
     // The application as a whole is refused before it is compiled.
-    return { said: ruleOf(error) };
+    return { said: ruleOf(error, once.authored) };
   }
   return pinned ? attempt(pinned) : { said: 'NOT PINNED' };
 }
@@ -275,9 +270,8 @@ export function compiles(
       sandbox: IN_PROCESS,
     });
     if (result.status === 'compiled') return null;
-    if (result.status === 'rejected') {
-      return { said: sentences(result.diagnostics) || result.message };
-    }
+    // PAIRS-FIX-1: the message is what the person is shown.
+    if (result.status === 'rejected') return { said: result.message };
     return { said: JSON.stringify(result).slice(0, 400) };
   } catch (error) {
     return {

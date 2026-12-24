@@ -1,5 +1,26 @@
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
+import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
+import {
+  TIME_ENTRIES_READ_CAPABILITY,
+  WORK_PLAN_MAXIMUM,
+  bookingRolesOf,
+  derivedStateFieldId,
+  resourcePlanOf,
+  workDayAfter,
+  workPlansOf,
+  type WorkPhase,
+  type WorkPlanPage,
+} from '@north-star/canonical-model';
+import {
+  planAroundDiary,
+  planToday,
+  withoutPlan,
+  type BookedSpan,
+  type DiaryPage,
+  type TimeOffRow,
+  type WorkRow,
+} from './work-plan-read.js';
 import { standingAuthorityOf } from '@north-star/runtime';
 import {
   bookedDateRefusal,
@@ -511,6 +532,18 @@ import {
 } from './logic-block-binding.js';
 import { evaluateApprovedLogicBlock } from './logic-block-runtime.js';
 import {
+  COMPANY_RULE_SENTENCES,
+  ruledSteps,
+  withSteps,
+  type AskedRules,
+} from '../../runtime/src/company-rules.js';
+import {
+  askRules,
+  readRules,
+  requireSameRuleInputs,
+  rulesOnMove,
+} from './company-rule-press.js';
+import {
   logicBlockCycleProblems,
   logicBlockSetClassification,
   logicBlockTargetProblem,
@@ -518,6 +551,7 @@ import {
   type LogicBlockDefinition,
 } from '@north-star/canonical-model';
 import {
+  checkRaisedBefore,
   LinkedStepRefusalError,
   checkActionStep,
   checkReviewedRevisions,
@@ -746,6 +780,9 @@ export interface RaisedCreateLines {
         readonly lineEntityId: string;
         readonly parentRelationId: string;
         readonly lineNumberFieldId?: string | undefined;
+        /** MAKE-STOCK-1: rules of the line may read what it links to, as when
+         * the person adds the line. Only a line made from the record itself. */
+        readonly readsLinks?: true;
       }
     | undefined;
   readonly rows: readonly {
@@ -1527,6 +1564,16 @@ export class PostgresModuleRuntimeInterpreter
                     )
                   ).rows[0];
             if (!cal) throw new Error('calendar.undeclared');
+            if (timeline.body.sources[0]?.kind === 'plannedWork')
+              return readWorkPlan(
+                client,
+                storage,
+                req,
+                snapshot,
+                ask,
+                timeline,
+                cal,
+              );
             return withModuleRuntimeRole(client, () =>
               readRelatedTimeline(
                 client,
@@ -2219,6 +2266,51 @@ export class PostgresModuleRuntimeInterpreter
   } satisfies OpenedRecordHost);
 
   /**
+   * COMPANY-RULES-1: one short read of the pressed record, then the rules, with
+   * nothing held. The record is this customer's (the tenant wall) and of the
+   * company the page is in, or there is nothing to ask about.
+   */
+  async askCompanyRules(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['askCompanyRules']>
+    >[0],
+  ): Promise<AskedRules | null> {
+    if (this.#documentNumbers === 'verificationSentinel') return null;
+    const { effect } = request.definition;
+    const read = await withRecordWrite(
+      this.pool,
+      request.context,
+      async (client) => {
+        const storage = await this.#loadPinnedStorageTarget(client, request);
+        const entity = requiredEntity(storage, effect.entity.targetId);
+        const rules = rulesOnMove(
+          storage.logicBlockDefinition,
+          entity.entityId,
+          effect.transition.targetId,
+        );
+        const record = await withModuleRuntimeRole(client, () =>
+          loadRawRecord(
+            client,
+            entity,
+            request.recordId,
+            false,
+            [],
+            false,
+            request.company,
+          ),
+        );
+        if (!record || !rules.length)
+          throw new LinkedStepRefusalError(
+            'unavailable',
+            effect.linkedSteps![0]!.stepId,
+          );
+        return readRules(rules, record);
+      },
+    );
+    return askRules(read, { tenant: request.context.tenantId });
+  }
+
+  /**
    * LINKED-STEP S1 (note §3.1): read-only review of a move's linked step --
    * A's revision and link, and the live booking in the step's role on B.
    */
@@ -2698,6 +2790,30 @@ export class PostgresModuleRuntimeInterpreter
             ? parsedInput.systemInput.value
             : null,
         );
+    // MAKE-STOCK-1: a rule of a raised line that reads a record the line links
+    // to is decided as when a person adds the line: with that person's own
+    // reads, in the record's company, at this write's policy.
+    const raisedLineCreate = raised?.lines?.readsLinks
+      ? parsePinnedOperationCatalog(
+          request.view.projections.operation.payload,
+        ).find(
+          (op) =>
+            op.effect.kind === 'createRecordEffect' &&
+            op.effect.entity.targetId === raised.lines!.lineEntityId,
+        )
+      : undefined;
+    const raisedLineReads = raisedLineCreate
+      ? await this.#authorizeValidationReads(
+          {
+            ...request,
+            definition: raisedLineCreate as RegisteredRecordOperationDefinition,
+          },
+          parsedInput,
+          typeof parsedInput.systemInput?.value === 'string'
+            ? parsedInput.systemInput.value
+            : null,
+        )
+      : new Set<string>();
     const actor = await this.actorIssuer.issue(request.context);
     const creating =
       request.definition.effect.kind === 'createRecordEffect' &&
@@ -2741,7 +2857,7 @@ export class PostgresModuleRuntimeInterpreter
     let writeSource: (() => Promise<SemanticRecordDto>) | undefined;
     // LINKED-STEP S1 (A2): verify the reviewed token here, then attest each
     // hand-over through the issuer login, before A's transaction.
-    const linkedDefinition = declaresLinkedStep(request.definition)
+    let linkedDefinition = declaresLinkedStep(request.definition)
       ? request.definition
       : null;
     // DELIVER-UNIT-1: what the stock kernel compares its release with, and what
@@ -2778,6 +2894,17 @@ export class PostgresModuleRuntimeInterpreter
             : null,
         )
       : null;
+    // COMPANY-RULES-1: from here on the action is the one the person said yes
+    // to, without the steps its rules did not ask for: the locks, the writer
+    // and what follows the move all read one list.
+    const pressed = linkedDefinition;
+    if (linkedDefinition && linkedPlan?.left?.length) {
+      const does = new Set(linkedPlan.steps.map((one) => one.compiled.stepId));
+      linkedDefinition = withSteps(linkedDefinition, ({ stepId }) =>
+        does.has(stepId),
+      );
+      request = Object.freeze({ ...request, definition: linkedDefinition });
+    }
     // STEPS-1 (c): the gateway runs the engine actions in the transaction of
     // the whole list. Without one they would be left out in silence.
     const ownAttempt = recordWriterAttempt(this.pool, request.context);
@@ -2813,12 +2940,14 @@ export class PostgresModuleRuntimeInterpreter
               this.#workflowRunId,
             );
           if (
-            authorizedValidationReads.size &&
+            (authorizedValidationReads.size || raisedLineReads.size) &&
             this.#documentNumbers !== 'verificationSentinel' &&
             (await lockedPolicyVersion(client, request)) !==
               request.policyVersion
-          )
+          ) {
             authorizedValidationReads.clear();
+            raisedLineReads.clear();
+          }
           if (readsAggregates)
             aggregatePolicyCurrent =
               this.#documentNumbers === 'verificationSentinel' ||
@@ -3299,7 +3428,7 @@ export class PostgresModuleRuntimeInterpreter
                       line,
                       derivedLine.input,
                       verifier,
-                      new Set(),
+                      raisedLineReads,
                       this.#boundWriteInvariants(currentStorage),
                     );
                     refuseDerivedOverflow(
@@ -3564,6 +3693,34 @@ export class PostgresModuleRuntimeInterpreter
             const underModule = <T>(run: () => Promise<T>) =>
               withModuleRuntimeRole(client, run);
             const moved = movedCompanies.get(request) ?? null;
+            if (linkedPlan.read && pressed) {
+              const stored = await underModule(() =>
+                loadRawRecord(
+                  client,
+                  currentEntity,
+                  parsedInput.recordId,
+                  false,
+                  [],
+                ),
+              );
+              requireSameRuleInputs(
+                rulesOnMove(
+                  currentStorage.logicBlockDefinition,
+                  currentEntity.entityId,
+                  pressed.effect.transition.targetId,
+                ),
+                linkedPlan.read,
+                stored?.values ?? {},
+              );
+              await checkRaisedBefore(
+                client,
+                currentStorage,
+                request.view,
+                linkedPlan,
+                { recordId: parsedInput.recordId, company: moved },
+                underModule,
+              );
+            }
             // STEPS-1 (c): before any step writes, each record an engine
             // action will draft from is the one that was reviewed.
             for (const { compiled, reviewed } of linkedPlan.steps)
@@ -3629,10 +3786,13 @@ export class PostgresModuleRuntimeInterpreter
             );
             accepted = {
               ...accepted,
-              command: withActionStepChanges(
-                withLinkedMoveChanges(
-                  withLinkedStepChanges(accepted.command, runs),
-                  moves,
+              command: withRuleChanges(
+                withActionStepChanges(
+                  withLinkedMoveChanges(
+                    withLinkedStepChanges(accepted.command, runs),
+                    moves,
+                  ),
+                  linkedPlan,
                 ),
                 linkedPlan,
               ),
@@ -3746,7 +3906,7 @@ export class PostgresModuleRuntimeInterpreter
                   ],
                 );
               }
-            : linkedPlan
+            : linkedPlan?.steps.length
               ? async (client) => {
                   const live = await this.#lockStepList(
                     client,
@@ -3946,10 +4106,23 @@ export class PostgresModuleRuntimeInterpreter
       .catch((error: unknown) => {
         // STEPS-1 (b): another person's press won; a page never shows the
         // database's own words for that.
-        if (linkedPlan && lockConflict(error))
+        const [first] = linkedPlan
+          ? [...linkedPlan.steps, ...(linkedPlan.left ?? [])]
+          : [];
+        if (first && lockConflict(error))
+          throw new LinkedStepRefusalError('tryAgain', first.compiled.stepId);
+        // COMPANY-RULES-1: the rule answered about the record as it was.
+        if (
+          first &&
+          linkedPlan?.read &&
+          error instanceof ModuleRuntimeInterpreterError &&
+          error.code === 'MODULE_REVISION_CONFLICT'
+        )
           throw new LinkedStepRefusalError(
-            'tryAgain',
-            linkedPlan.steps[0]!.compiled.stepId,
+            'stale',
+            first.compiled.stepId,
+            null,
+            { message: COMPANY_RULE_SENTENCES.changed },
           );
         // Workflow keeps its own refusal code for the same fence.
         throw error instanceof BusinessWriteFenceError
@@ -10219,6 +10392,45 @@ function withActionStepChanges(
   });
 }
 
+/**
+ * COMPANY-RULES-1: A's change document says of each rule's step that was not
+ * done why: the rule did not ask for it, it could not be worked out and the
+ * person went on without it, or the record made earlier still stands.
+ */
+function withRuleChanges(
+  command: AcceptedMutationCommand,
+  plan: LinkedStepPlan,
+): AcceptedMutationCommand {
+  const { left } = plan;
+  if (!left?.length) return command;
+  return Object.freeze({
+    ...command,
+    change: Object.freeze({
+      ...command.change,
+      changes: Object.freeze([
+        ...command.change.changes,
+        ...left.map(({ compiled, told }): BusinessFieldChangeInput =>
+          Object.freeze({
+            classification: 'INTERNAL',
+            fieldId: auditFieldId(compiled.stepId),
+            newState: valueState({
+              outcome:
+                told.expect === 'notProposed' && told.failed
+                  ? 'ruleFailed'
+                  : told.expect,
+              rule: compiled.rule!.logicBlockId,
+              ...(told.expect === 'raisedBefore'
+                ? { raisedRecordId: told.raisedRecordId }
+                : {}),
+            }),
+            oldState: Object.freeze({ state: 'ABSENT' }),
+          }),
+        ),
+      ]),
+    }),
+  });
+}
+
 function acceptedCommand(
   request: SemanticOperationExecutionRequest,
   preparation: MutationPreparation,
@@ -13701,6 +13913,513 @@ async function listRecords(
     values,
   );
   return rows.rows.map((row) => rawRecord(entity, row));
+}
+
+/** Resources without work are listed up to this many rows in all. */
+const LISTED_RESOURCES = 40;
+/** Days off read for one plan, at most; more is refused, never cut. */
+const TIME_OFF_ROWS = 20_000;
+/** Records outside the plan are counted up to this many, then "more than". */
+const COUNTED_OUTSIDE = 10_000;
+
+/**
+ * SHOP-PLAN-1: the open work of every type planned on this resource type,
+ * placed day by day, all under one snapshot. One statement for each record
+ * type reads the work, one the resources, one their days off; one call asks
+ * the clock for the hours done, under the reader's own Time permission; and
+ * the released booking diary says what is booked and what is down.
+ *
+ * Every open record on a resource takes its hours, also one of another
+ * company, outside the List's filter or of another type: `visible` marks the
+ * reader's own, and only those leave this read by name (workPlanPage).
+ */
+async function readWorkPlan(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  req: SemanticQueryExecutionRequest,
+  snapshot: ReadSnapshotHandle | null,
+  ask: TimelinePageInput,
+  timeline: SurfaceTimeline,
+  cal: { zone: string; boundary: string; id: string; version: number },
+): Promise<SemanticQueryResultEnvelope> {
+  const source = timeline.body.sources[0];
+  if (source?.kind !== 'plannedWork' || req.list || req.companyListScope)
+    throw new Error('Invalid work plan view.');
+  const manifest = req.view.projections.surface.payload as {
+    surfaces?: readonly unknown[];
+  };
+  const catalog = req.view.projections.operation.payload as {
+    operations?: readonly unknown[];
+  };
+  const capacity = resourcePlanOf(catalog.operations, source.resourceEntityId);
+  if (!capacity?.calendar) throw new Error('Work plan hours unavailable.');
+  const plans = workPlansOf(manifest.surfaces).filter(
+    (p) => p.source.resourceEntityId === source.resourceEntityId,
+  );
+  const now = Date.now();
+  const quotedLeftOut = ask.withoutQuoted === true;
+  const resource = requiredEntity(storage, source.resourceEntityId);
+  const columnOf = (entity: StorageEntity, fieldId: string) => {
+    const column = entity.columns.find((c) => c.canonicalFieldId === fieldId);
+    if (!column) throw new Error('Work plan field unavailable: ' + fieldId);
+    return quoted(column.physicalName);
+  };
+  const text = (entity: StorageEntity, fieldId: string | undefined) =>
+    fieldId ? columnOf(entity, fieldId) + '::text' : 'NULL::text';
+  const linkOf = (entity: StorageEntity, relationId: string | undefined) =>
+    relationId
+      ? quoted(relationTargetPlans(storage, entity, [relationId])[0]!.column) +
+        '::text'
+      : 'NULL::text';
+
+  const read = await withModuleRuntimeRole(client, async () => {
+    const own = requiredEntity(storage, timeline.body.entityId);
+    const scope = await verifyLegalEntityReadScope(
+      client,
+      snapshot,
+      storage,
+      req.legalEntityReadScope,
+      [own, resource],
+    );
+    const work: (Omit<WorkRow, 'clocked' | 'diary' | 'inCompany'> & {
+      readonly entityId: string;
+      readonly storedId: string;
+      readonly company: string | null;
+    })[] = [];
+    const finished = new Set<string>();
+    let outside = 0;
+    for (const { body, source: plan } of plans) {
+      const entity = requiredEntity(storage, body.entityId);
+      const mine = body.entityId === timeline.body.entityId;
+      // Two types may hold one record ID: another type's work is told apart.
+      const key = (id: string) => (mine ? id : body.entityId + ' ' + id);
+      const phases = new Map<string, WorkPhase>([
+        ...(quotedLeftOut
+          ? []
+          : plan.stages.quoted.map((s) => [s, 'quoted'] as const)),
+        ...plan.stages.agreed.map((s) => [s, 'agreed'] as const),
+        ...plan.stages.started.map((s) => [s, 'started'] as const),
+      ]);
+      const state = columnOf(
+        entity,
+        derivedStateFieldId(plan.stages.machineId),
+      );
+      const pk = quoted(entity.recordIdentity.column);
+      const values: unknown[] = [];
+      const visible: string[] = mine ? ['true'] : ['false'];
+      if (mine) {
+        appendLegalEntityReadScopePredicate(entity, scope, values, visible);
+        appendQueryFilterPredicates(
+          entity,
+          req.filterPlans,
+          values,
+          visible,
+          undefined,
+          req.parameterValues,
+        );
+      }
+      const company = legalEntityReadScopeRequirement(entity);
+      const found = await client.query<{
+        id: string;
+        state: string;
+        resource: string | null;
+        after: string | null;
+        needed: string | null;
+        earliest: string | null;
+        fixed: string | null;
+        due: string | null;
+        priority: string | null;
+        since: string | null;
+        label: string | null;
+        company: string | null;
+        visible: boolean | null;
+      }>(
+        `SELECT ${pk}::text AS id, ${state}::text AS state,
+                ${linkOf(entity, plan.relationId)} AS resource,
+                ${linkOf(entity, plan.afterRelationId)} AS after,
+                ${text(entity, plan.neededFieldId)} AS needed,
+                ${text(entity, plan.earliestFieldId)} AS earliest,
+                ${text(entity, plan.fixedFieldId)} AS fixed,
+                ${text(entity, plan.dueFieldId)} AS due,
+                ${text(entity, plan.priorityFieldId)} AS priority,
+                ${text(entity, plan.sinceFieldId)} AS since,
+                ${text(entity, body.title.fieldId)} AS label,
+                ${company ? quoted(company.column) + '::text' : 'NULL::text'} AS company,
+                (${visible.join(' AND ')}) AS visible
+           FROM north_star_module.${quoted(entity.physicalTableName)}
+          WHERE ${archivePredicate(entity, false).join(' AND ')}
+            AND ${state}::text = ANY(${parameter(values, [...phases.keys()])}::text[])
+          ORDER BY ${pk} LIMIT ${parameter(values, WORK_PLAN_MAXIMUM + 1 - work.length)}`,
+        values,
+      );
+      for (const r of found.rows)
+        work.push({
+          recordId: key(r.id),
+          storedId: r.id,
+          entityId: entity.entityId,
+          company: r.company,
+          phase: phases.get(r.state)!,
+          resourceId: r.resource,
+          needed: r.needed,
+          afterId: r.after === null ? null : key(r.after),
+          earliest: r.earliest,
+          fixed: r.fixed,
+          due: r.due,
+          priority: r.priority === null ? null : Number(r.priority),
+          since: r.since,
+          label: r.label ?? r.id,
+          visible: r.visible === true,
+        });
+      if (work.length > WORK_PLAN_MAXIMUM) return null;
+      if (mine) {
+        // Records in a stage nobody gave a meaning, also one added later.
+        const params: unknown[] = [];
+        const readable = archivePredicate(entity, false);
+        appendLegalEntityReadScopePredicate(entity, scope, params, readable);
+        appendQueryFilterPredicates(
+          entity,
+          req.filterPlans,
+          params,
+          readable,
+          undefined,
+          req.parameterValues,
+        );
+        const known = parameter(params, Object.values(plan.stages).flat());
+        outside = Number(
+          (
+            await client.query<{ n: string }>(
+              `SELECT count(*)::text AS n FROM (
+                 SELECT 1 FROM north_star_module.${quoted(entity.physicalTableName)}
+                  WHERE ${readable.join(' AND ')}
+                    AND (${state}::text = ANY(${known}::text[])) IS NOT TRUE
+                  LIMIT ${String(COUNTED_OUTSIDE + 1)}) x`,
+              params,
+            )
+          ).rows[0]!.n,
+        );
+      }
+      // Awaited work that is not open: done lets the waiting work go on.
+      const open = new Set(found.rows.map((r) => r.id));
+      const awaited = [
+        ...new Set(
+          found.rows.flatMap((r) =>
+            r.after !== null && !open.has(r.after) ? [r.after] : [],
+          ),
+        ),
+      ];
+      if (awaited.length)
+        for (const r of (
+          await client.query<{ id: string }>(
+            `SELECT ${pk}::text AS id
+               FROM north_star_module.${quoted(entity.physicalTableName)}
+              WHERE ${pk} = ANY($1::uuid[]) AND ${state}::text = ANY($2::text[])`,
+            [awaited, plan.stages.done],
+          )
+        ).rows)
+          finished.add(key(r.id));
+    }
+    // Only resources the reader may read: work on any other is not planned.
+    const params: unknown[] = [];
+    const seen = archivePredicate(resource, false);
+    appendLegalEntityReadScopePredicate(resource, scope, params, seen);
+    const rpk = quoted(resource.recordIdentity.column);
+    const used = [
+      ...new Set(work.flatMap((w) => (w.resourceId ? [w.resourceId] : []))),
+    ];
+    const isUsed = `${rpk} = ANY(${parameter(params, used)}::uuid[])`;
+    const listed = Math.max(LISTED_RESOURCES, used.length);
+    const resources = (
+      await client.query<{
+        id: string;
+        label: string | null;
+        at_once: string | null;
+        hours: string | null;
+        used: boolean;
+        n: string;
+      }>(
+        `SELECT ${rpk}::text AS id,
+                ${text(resource, source.resourceTitle.fieldId)} AS label,
+                ${text(resource, capacity.capacityFieldId)} AS at_once,
+                ${text(resource, source.resourceHoursFieldId)} AS hours,
+                ${isUsed} AS used, count(*) OVER ()::text AS n
+           FROM north_star_module.${quoted(resource.physicalTableName)}
+          WHERE ${seen.join(' AND ')}
+          ORDER BY used DESC, label, id LIMIT ${parameter(params, listed)}`,
+        params,
+      )
+    ).rows;
+    let timeOff: TimeOffRow[] = [];
+    if (capacity.timeOff && resources.length) {
+      const spec = capacity.timeOff;
+      const entity = requiredEntity(storage, spec.entityId);
+      const link = quoted(
+        relationTargetPlans(storage, entity, [spec.relationId])[0]!.column,
+      );
+      const [a, b] = [spec.fromFieldId, spec.toFieldId].map((f) =>
+        columnOf(entity, f),
+      );
+      const rows = (
+        await client.query<{ id: string; from: string; to: string | null }>(
+          `SELECT ${link}::text AS id, ${a!}::text AS from, ${b!}::text AS to
+             FROM north_star_module.${quoted(entity.physicalTableName)}
+            WHERE ${archivePredicate(entity, false).join(' AND ')}
+              AND ${link} = ANY($1::uuid[]) AND ${a!} IS NOT NULL
+              AND greatest(${a!}::date, ${b!}::date) >= $2::date
+            LIMIT ${String(TIME_OFF_ROWS + 1)}`,
+          [resources.map((r) => r.id), planToday(cal.zone, now)],
+        )
+      ).rows;
+      if (rows.length > TIME_OFF_ROWS) return null;
+      timeOff = rows.map((r) => ({ resourceId: r.id, from: r.from, to: r.to }));
+    }
+    return {
+      work,
+      finished,
+      timeOff,
+      outside: {
+        count: Math.min(outside, COUNTED_OUTSIDE),
+        more: outside > COUNTED_OUTSIDE,
+      },
+      unlisted: Number(resources[0]?.n ?? 0) - resources.length,
+      resources: resources.map((r) => ({
+        recordId: r.id,
+        label: r.label ?? r.id,
+        atOnce: r.at_once,
+        hours: r.hours,
+      })),
+    };
+  });
+
+  const answer = (plan: WorkPlanPage): SemanticQueryResultEnvelope => {
+    const days = Math.max(1, plan.days.length);
+    const date = plan.days[0] ?? plan.today;
+    const at = (day: string) =>
+      new Date(
+        calendarWindow('day', day, cal.zone, '00:00:00', now).startInstant,
+      ).toISOString();
+    return {
+      ...queryResult(req.definition.queryId, 'exact', [], null),
+      timelinePage: {
+        rows: [],
+        cursor: null,
+        restart: false,
+        partial: false,
+        continuation: false,
+        zone: cal.zone,
+        boundary: '00:00:00',
+        date,
+        start: at(date),
+        end: at(workDayAfter(date, days)),
+        previous: workDayAfter(date, -days),
+        nextDate: workDayAfter(date, days),
+        calendarId: cal.id,
+        calendarVersion: cal.version,
+        readInstant: new Date(now).toISOString(),
+        plan,
+      },
+    };
+  };
+  const without = (reason: NonNullable<WorkPlanPage['noPlan']>) =>
+    answer(withoutPlan(cal.zone, now, quotedLeftOut, reason));
+  if (!read) return without('tooMuchWork');
+
+  // The hours done, one call per type, each record in its own company. A
+  // record whose time the reader may not see is not answered for.
+  const clocked = new Map<string, number>();
+  const timed = new Set<string>();
+  const queries = req.view.projections.query.payload as {
+    queries?: readonly Record<string, unknown>[];
+  };
+  for (const { body } of plans) {
+    const time = queries.queries?.find(
+      (q) =>
+        q.lifecycle === 'active' &&
+        q.queryType === 'get' &&
+        q.sourceEntityId === body.entityId &&
+        (q.readModel as { capability?: { targetId?: string } } | undefined)
+          ?.capability?.targetId === TIME_ENTRIES_READ_CAPABILITY,
+    );
+    if (!time) continue;
+    timed.add(body.entityId);
+    const asked = read.work.filter(
+      (w) => w.entityId === body.entityId && w.company !== null,
+    );
+    if (!asked.length) continue;
+    const { rows } = await unmemoised(client).query<{
+      record: string;
+      seconds: string;
+    }>(
+      `SELECT record::text, seconds::text
+         FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[])`,
+      [
+        req.view.release.releaseId,
+        time.permissionId,
+        body.entityId,
+        asked.map((w) => w.storedId),
+        asked.map((w) => w.company),
+        asked.map(() => true),
+      ],
+    );
+    for (const row of rows)
+      clocked.set(
+        body.entityId + ' ' + row.record,
+        Math.floor(Number(row.seconds)),
+      );
+  }
+  // Each plan's own diary names the bookings its own records made; the first
+  // is this page's, and its joined stretches say when anything else is booked.
+  const roles = bookingRolesOf(catalog.operations, source.resourceEntityId);
+  const ownerOf = (queryId: string) => {
+    const named = (id: unknown) =>
+      queries.queries?.find((q) => q.queryId === id);
+    const model = named(queryId)?.readModel as
+      { queries?: { owner?: { targetId?: string } } } | undefined;
+    return named(model?.queries?.owner?.targetId)?.sourceEntityId;
+  };
+  const diaries = [
+    source.windowQueryId,
+    ...plans.map((p) => p.source.windowQueryId),
+  ]
+    .filter((id, at, all) => all.indexOf(id) === at)
+    .map((windowQueryId) => ({
+      windowQueryId,
+      ownerEntity: ownerOf(windowQueryId),
+    }));
+  const works = new Set(read.work.map((w) => w.recordId));
+  const diaryOf = (entityId: string) => {
+    const windowQueryId = plans.find((p) => p.body.entityId === entityId)!
+      .source.windowQueryId;
+    return diaries.findIndex((d) => d.windowQueryId === windowQueryId);
+  };
+  const result = await planAroundDiary(
+    {
+      zone: cal.zone,
+      now,
+      from: ask.date,
+      shown: ask.days ?? 14,
+      calendar: capacity.calendar,
+      work: read.work.map((w) => ({
+        ...w,
+        clocked:
+          clocked.get(w.entityId + ' ' + w.storedId) ??
+          (timed.has(w.entityId) ? null : 0),
+        diary: diaryOf(w.entityId),
+        inCompany: w.company === ask.company,
+      })),
+      finished: read.finished,
+      resources: read.resources,
+      timeOff: read.timeOff,
+      clocked: timed.has(timeline.body.entityId),
+      quotedLeftOut,
+      unlisted: read.unlisted,
+      outside: read.outside,
+    },
+    async ({ diary, resourceIds, date, days, cursor }): Promise<DiaryPage> => {
+      const { windowQueryId, ownerEntity } = diaries[diary]!;
+      const slotIds = roles
+        .filter((r) => r.ownerEntity === ownerEntity)
+        .map((r) => r.slotId)
+        .slice(0, 20);
+      if (!slotIds.length || !req.readDiary) return 'hidden';
+      // A refusal is an SQL error: without the savepoint it would end the
+      // snapshot this page and the next part of the diary are read in.
+      const direct = unmemoised(client);
+      await direct.query('SAVEPOINT work_plan_diary');
+      let answer: DiaryAnswer | null = null;
+      try {
+        answer = await req.readDiary({
+          windowQueryId,
+          company: ask.company,
+          resourceIds,
+          slotIds,
+          date,
+          days,
+          cursor,
+        });
+      } finally {
+        if (!answer)
+          await direct.query('ROLLBACK TO SAVEPOINT work_plan_diary');
+        await direct.query('RELEASE SAVEPOINT work_plan_diary');
+      }
+      if (!answer) return 'hidden';
+      const { page, named } = answer;
+      if (page.partial) return 'cut';
+      if (page.restart) return 'changed';
+      if (page.resources.length !== resourceIds.length) return 'hidden';
+      return {
+        named,
+        cursor: page.cursor,
+        down: page.resources.flatMap((r) =>
+          r.capacity === 'blocked' ? [r.recordId] : [],
+        ),
+        spans: page.segments.flatMap(
+          (s): (BookedSpan & { resourceId: string })[] => {
+            if (s.kind === 'interval') return [];
+            const own =
+              s.kind !== 'booking'
+                ? null
+                : ownerEntity === timeline.body.entityId
+                  ? s.ownerId
+                  : String(ownerEntity) + ' ' + s.ownerId;
+            const work = own !== null && works.has(own) ? own : null;
+            const [from, until] =
+              s.kind === 'booking'
+                ? [s.occupiedStart, s.occupiedEnd]
+                : [s.start, s.end];
+            if (from === null) return [];
+            return [
+              {
+                resourceId: s.recordId,
+                from: Date.parse(from),
+                until: until === null ? null : Date.parse(until),
+                whole: s.kind === 'busy',
+                work,
+                diary,
+                owner: diary === 0 ? own : null,
+              },
+            ];
+          },
+        ),
+      };
+    },
+    (recordIds) =>
+      withModuleRuntimeRole(client, async () => {
+        const entity = requiredEntity(storage, timeline.body.entityId);
+        const pk = quoted(entity.recordIdentity.column);
+        const values: unknown[] = [];
+        const readable = archivePredicate(entity, false);
+        appendLegalEntityReadScopePredicate(
+          entity,
+          await verifyLegalEntityReadScope(
+            client,
+            snapshot,
+            storage,
+            req.legalEntityReadScope,
+            [entity],
+          ),
+          values,
+          readable,
+        );
+        appendQueryFilterPredicates(
+          entity,
+          req.filterPlans,
+          values,
+          readable,
+          undefined,
+          req.parameterValues,
+        );
+        const { rows } = await client.query<{ id: string; label: string }>(
+          `SELECT ${pk}::text AS id,
+                  coalesce(${text(entity, timeline.body.title.fieldId)}, ${pk}::text) AS label
+             FROM north_star_module.${quoted(entity.physicalTableName)}
+            WHERE ${readable.join(' AND ')}
+              AND ${pk} = ANY(${parameter(values, [...recordIds])}::uuid[])`,
+          values,
+        );
+        return new Map(rows.map((r) => [r.id, r.label]));
+      }),
+  );
+  return typeof result === 'string' ? without(result) : answer(result);
 }
 
 async function readRelatedTimeline(
@@ -19939,7 +20658,14 @@ export function parseMutationInput(
         civilInputs,
       );
     case 'transitionStateEffect': {
-      assertAllowedKeys(input, contract.closedArgumentKeys);
+      assertAllowedKeys(input, [
+        ...contract.closedArgumentKeys,
+        // COMPANY-RULES-1: what the rules of this action read.
+        ...(definition.effect.kind === 'transitionStateEffect' &&
+        ruledSteps(definition.effect.linkedSteps).length
+          ? ['ruleInputs']
+          : []),
+      ]);
       const args =
         input.arguments === undefined
           ? {}

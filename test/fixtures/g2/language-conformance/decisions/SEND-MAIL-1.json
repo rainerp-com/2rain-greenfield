@@ -1,0 +1,13 @@
+{
+  "packet": "SEND-MAIL-1",
+  "rationale": {
+    "unobserved": "SEND-MAIL-1 adds documentEmails (which documents can be sent to their customer by email after a person's yes, with which PDF and starting words, and the days of reminders). No first-party package declares it, so the coverage packages do not observe it. bindDocumentEmails is its one check, called by Customize apply and the compiler; test/unit/declare-document-email-customize.test.ts observes every option and each refusal, and test/postgres/document-email*.test.ts what it does on PostgreSQL. Reviewed with the packet; observe it here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentEmails.$presence",
+    "authoredLanguage:$.documentEmails[].addressFieldId.$presence",
+    "authoredLanguage:$.documentEmails[].customerRelationId.$presence",
+    "authoredLanguage:$.documentEmails[].final.$presence",
+    "authoredLanguage:$.documentEmails[].reminders.$presence"
+  ]
+}

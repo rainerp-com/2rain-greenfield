@@ -541,7 +541,7 @@ DECLARE
   IF NOT EXISTS (SELECT FROM platform.booking_commitments saved WHERE saved IS NOT DISTINCT FROM f)
     THEN RAISE EXCEPTION 'booking.evidenceMismatch'; END IF;
   RETURN f; END $$;
--- 0286 whole: a role that moves stock may correct its use when its correction moves stock too.
+-- 0292 whole: a role that moves stock may correct its use when its correction moves stock too.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_apply(r uuid, expected_fence bigint, action text, key uuid, input jsonb, actor jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -963,7 +963,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
           AND op#>>'{booking,slotId}'=f.slot_id AND op#>>'{booking,ownerEntity}'=own.entity_id)
 $$;
 
--- 0286 whole, plus these.
+-- 0292 whole, plus these.
 CREATE OR REPLACE FUNCTION platform.booking_owner_live(r uuid,fence_number bigint,qid text,id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE own platform.booking_owner_cursors; bookings jsonb; exchanged jsonb; lapsed jsonb; down jsonb; corrections jsonb; stock jsonb; undone jsonb; corrected jsonb; zone text; as_of timestamptz:=statement_timestamp(); BEGIN
@@ -1098,7 +1098,8 @@ REVOKE ALL ON FUNCTION north_star_internal.linked_step_taken_back(platform.linke
 
 -- BATCH-268: two new parts of a booking role, closed for a signed-in owner until a full review
 -- of their own: hours that are changed, and a hand-over or return that is put right
--- (STAFF_PARTS_CLOSED holds the same). 0285's body, its last text, with these two rows.
+-- (STAFF_PARTS_CLOSED holds the same), and prices that differ by what is billed (0290). 0291's
+-- body, its last text, with these rows.
 -- CREATE OR REPLACE keeps the grants.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -1130,7 +1131,37 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('declareLineStock','$.**.beforeApproval'),
       ('declarePreparedBills','$.**.prepare'),
       ('addRatePlanVersion','$.**.prepared'),
+      ('addRatePlanVersion','$.**.pricedBy'),
+      ('addRatePlanVersion','$.**.gaps'),
+      ('bindRatePlan','$.**.pricedBy'),
+      ('bindRatePlan','$.**.gaps'),
       ('addBookingSlotTasks','$.**.corrections'),
       ('addBookingSlotTasks','$.**.dates')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
+$$;
+
+-- BATCH-268: 0289's body, with what this batch adds. Two money parts of the price rule form wait
+-- for a name of their own, as the stock parts do:
+--   pricedBy  prices that differ by the record, its type or the customer (0290)
+--   fillGaps  a price that was left out comes from the price for everyone
+-- A price rule without them stays as it was. CREATE OR REPLACE keeps the grants.
+CREATE OR REPLACE FUNCTION north_star_internal.staff_part_waits(t uuid,e uuid,change jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (SELECT jsonb_path_exists(change,'$.**.gathers')
+        OR jsonb_path_exists(change,'$.**.ownLine') AS makes) held
+    CROSS JOIN LATERAL (VALUES ('finishedGoods',held.makes),
+      ('goodsBack',NOT held.makes AND jsonb_path_exists(change,'$.**.sendStockBack')),
+      ('approvalStock',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "extendLifecycle").stock')),
+      ('pricedBy',jsonb_path_exists(change,'$.**.pricedBy')),
+      ('fillGaps',jsonb_path_exists(change,'$.**.gaps'))) part(name,stands)
+    WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
+    -- Parts of kinds the forms use that no form writes (0277, 0283): one press
+    -- for each linked record, shares, a credit for unused time, time that is not
+    -- charged; BATCH-268: booked hours that change, a hand-over or return put right, a rule that
+    -- prepares its own drafts. No name opens them inside a set.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareDocumentGeneration").**
+      ? (exists(@.perLinked) || exists(@.share) || @.kind == "unusedTime")')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
+      ? (exists(@.downTime) || exists(@.chargeStop) || exists(@.corrections) || exists(@.dates))')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')
 $$;

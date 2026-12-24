@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
   BILLING_UNUSED_TIME_SURFACE_READER,
@@ -17,6 +18,7 @@ import {
   blockHost,
   lineParent,
   LINE_TIME_TOTAL_NOTE,
+  WORK_PLAN_READER,
   LINE_TIME_TOTAL_QUERY_READER,
   normalizeApplicationPackage,
   timeClockEngineFacts,
@@ -189,9 +191,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   );
   // Above every family's number of its day, so no older runtime knows it; what
   // joined later (STEPS-2, PAUSE-RENT-1, FEE-28-1, DELIVER-UNIT-1,
-  // EVERY-LINKED-1, MANY-MAKERS-1, CREDIT-AHEAD-1, FORM-GAPS-1, REPEAT-BILL-1,
-  // PRICE-KIND-1, HIRE-RIGHT-1, JOB-RIGHT-1, HIRE-CORRECT-1 with one number for
-  // the page and the operation it presses) stands above it, and no two of a
+  // EVERY-LINKED-1, MANY-MAKERS-1, CREDIT-AHEAD-1, FORM-GAPS-1, MAKE-STOCK-1,
+  // SEND-MAIL-1, SHOP-PLAN-1, COMPANY-RULES-1, REPEAT-BILL-1, PRICE-KIND-1,
+  // HIRE-RIGHT-1, JOB-RIGHT-1, HIRE-CORRECT-1 with one number for the page and
+  // the operation it presses) stands above it, and no two of a
   // family share one.
   assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
   const joined = [
@@ -206,11 +209,17 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     STAYS_FINISHED_OPERATION_READER,
     199,
     BILLING_UNUSED_TIME_SURFACE_READER,
+    201,
+    // MAKE-STOCK-1 and FORM-GAPS-1: one number in two families.
+    202,
     GIVEN_TEXT_OPERATION_READER,
+    203,
     204,
     205,
     205,
     206,
+    WORK_PLAN_READER,
+    COMPANY_RULE_OPERATION_READER,
     215,
     217,
     218,

@@ -562,7 +562,8 @@ export function dateTimeConsumerRefusal(
       if (
         path === 'operations.documentPosting.roles.effectiveAt' &&
         (((ancestors.at(-2)?.bindingVersion === 'documentStock/v4' ||
-          ancestors.at(-2)?.bindingVersion === 'documentStock/v5') &&
+          ancestors.at(-2)?.bindingVersion === 'documentStock/v5' ||
+          ancestors.at(-2)?.bindingVersion === 'documentStock/v9') &&
           ancestors.at(-2)?.effect === 'receive') ||
           // SUPPLIER-CREDIT-1: goods sent back leave at the confirmed instant.
           ancestors.at(-2)?.bindingVersion === 'documentStock/v8')

@@ -103,7 +103,11 @@ import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js'
 import { keptTotalProblem } from '../../canonical-model/src/kept-records.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import { mutualWaits } from '../../canonical-model/src/record-hold.js';
-import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
+import {
+  removeCompanyRule,
+  saveLogicBlock,
+  saveWorkflow,
+} from './apply/workflow.js';
 import {
   applyDescribed,
   describedBoardSupersession,
@@ -614,6 +618,8 @@ export function applyOne(
       return saveWorkflow(authored, patch);
     case 'saveLogicBlock':
       return saveLogicBlock(authored, patch);
+    case 'removeCompanyRule':
+      return removeCompanyRule(authored, patch);
     case 'addDocumentField':
     case 'addUploadCategory':
       return addDocumentDeclaration(authored, patch);

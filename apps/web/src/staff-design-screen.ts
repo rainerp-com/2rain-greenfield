@@ -50,7 +50,13 @@ export interface StaffDesignOffers {
     readonly roleKey: string;
     readonly label: string;
   }[];
-  readonly rules: readonly PriceRuleTarget[];
+  readonly rules: readonly (PriceRuleTarget & {
+    /** Why a part of the form is not offered here, in the server's words. */
+    readonly closed?: {
+      readonly pricedBy?: string;
+      readonly fillGaps?: string;
+    };
+  })[];
 }
 
 type Notice = { readonly status: 'notSent'; readonly message: string };

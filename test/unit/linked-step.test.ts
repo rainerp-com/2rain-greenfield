@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { mergedSteps } from '../../packages/canonical-model/src/merged-steps.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   linkedStepLine,
@@ -86,7 +87,7 @@ test('addLinkedStep declares one step on the action, and remove: true takes it o
       whenLinkEmpty: 'stop',
     },
   ]);
-  assert.ok(declaresLinkedSteps(d));
+  assert.ok(declaresLinkedSteps(mergedSteps(d)));
   const base = linkedStepBase();
   const { before, step } = linkedStepChain(base);
   const twice = applyCustomizationPatches(base, [...before, step, step]);
@@ -396,12 +397,12 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
     ],
   };
   assert.equal(
-    compiledLinkedSteps(source).problem?.rule,
+    compiledLinkedSteps(mergedSteps(source)).problem?.rule,
     'Two record types cannot step into each other.',
   );
   // One direction alone binds.
   const one = { ...source, stateMachines: [source.stateMachines[0]!] };
-  assert.equal(compiledLinkedSteps(one).problem, null);
+  assert.equal(compiledLinkedSteps(mergedSteps(one)).problem, null);
   // Storage rules: one company through the link, and disjoint ownership trees.
   const entity = (
     entityId: string,
@@ -433,7 +434,7 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   const ab = relation(`${NS}:relation.ab`, `${NS}:entity.a`, `${NS}:entity.b`);
   assert.equal(
     linkedStepProblem(
-      one,
+      mergedSteps(one),
       storage(
         [
           entity(`${NS}:entity.a`),
@@ -466,7 +467,7 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   ];
   assert.equal(
     linkedStepProblem(
-      withArgument,
+      mergedSteps(withArgument),
       storage(
         [
           entity(`${NS}:entity.a`, true, columnFor('note')),
@@ -481,7 +482,7 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   );
   assert.equal(
     linkedStepProblem(
-      withArgument,
+      mergedSteps(withArgument),
       storage(
         [
           entity(`${NS}:entity.a`, true, columnFor('x')),
@@ -495,7 +496,7 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   );
   assert.equal(
     linkedStepProblem(
-      one,
+      mergedSteps(one),
       storage(
         [entity(`${NS}:entity.a`), entity(`${NS}:entity.b`, false)],
         [ab],
@@ -505,7 +506,7 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   );
   assert.equal(
     linkedStepProblem(
-      one,
+      mergedSteps(one),
       storage(
         [
           entity(`${NS}:entity.a`),
@@ -527,7 +528,7 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   );
   assert.equal(
     linkedStepProblem(
-      one,
+      mergedSteps(one),
       storage(
         [
           entity(`${NS}:entity.a`),

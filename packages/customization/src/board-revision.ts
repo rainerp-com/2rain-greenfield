@@ -599,7 +599,8 @@ export function supersededBoardRevisions(
           (m.kind === 'addMapViewRevision' ||
             m.kind === 'addCalendarViewRevision' ||
             m.kind === 'addCalendarResourceRowsRevision' ||
-            m.kind === 'addTimelineViewRevision'));
+            m.kind === 'addTimelineViewRevision' ||
+            m.kind === 'addWorkPlan'));
       if (!matches || !m.revisionId) continue;
       latest.set(
         String(kind === 'addBoardViewRevision' ? m.surfaceId : m.body?.formId),

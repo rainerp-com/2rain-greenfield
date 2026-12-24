@@ -190,6 +190,8 @@ function buildGeneration(
     },
   };
   delete operation.precondition;
+  // PAIRS-FIX-1: Edit's own approval stays on Edit; it is about edits.
+  delete operation.changeApproval;
   rows(work, 'operations').push(operation);
   const requirements = (work.capabilityRequirements ??= []) as Json[];
   if (!requirements.some((c) => c.capabilityId === DOCGEN_CAPABILITY))
@@ -241,6 +243,19 @@ function buildGeneration(
                 neededFieldId: target.lines.short.needed,
                 haveFieldId: target.lines.short.have,
                 toFieldId: target.lines.short.into,
+              },
+            }),
+          },
+        }),
+        ...(target.ownLine && {
+          ownLine: {
+            toRelationId: target.ownLine.to,
+            map: target.ownLine.map,
+            ...(target.ownLine.unit && {
+              unit: {
+                toFieldId: target.ownLine.unit.into,
+                itemRelationId: target.ownLine.unit.item,
+                baseUnitFieldId: `${patch.source.split(':')[0]!}:field.item_base_unit`,
               },
             }),
           },

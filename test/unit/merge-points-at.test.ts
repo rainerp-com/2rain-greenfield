@@ -77,7 +77,7 @@ const HISTORY: Answers = {
     open_item_carry_ins open_item_issued_numbers
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
     open_item_target_sources stock_clearing_entitlements
-    stock_cost_additions
+    stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
   'what happened to a booking, a link, a clock or a record; nobody acts on it again':
     words(`
@@ -98,6 +98,10 @@ const HISTORY: Answers = {
     communication_participants communication_record_links
     communication_threads document_blobs document_upload_staging
     document_versions personal_inbox`),
+  'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
+    words(`
+    document_email_events document_email_queue document_email_signatures
+    document_emails`),
   'its document is asked: while it is not finished it blocks': words(`
     card_collections progress_allocations signature_obligations
     signature_outcomes`),
@@ -331,6 +335,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   connectorBindings: 'asked: the record a system keeps',
   documentFields: 'files stay with the record they are on',
   documentCategories: 'files stay with the record they are on',
+  documentEmails:
+    'an email stays with its document; one that waits is stopped by name',
   documentTemplateRevisions: 'words of a document, no record',
   documentTemplatePointers: 'words of a document, no record',
   mapPlacements: 'an address stays with the record it is of',

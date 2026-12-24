@@ -1,4 +1,5 @@
 import { compiledMoveConditions, linkedStatesOf } from './move-condition.js';
+import { mergedSteps, stepsOfMove, type MergedDesign } from './merged-steps.js';
 import type { RingHold } from './record-wait-states.js';
 import {
   manyWaitProblem,
@@ -20,14 +21,19 @@ export interface StepEdge {
   readonly to: string;
   /** The owner's word on a step between two stages that stop bookings. */
   readonly keeps?: boolean | undefined;
+  /** COMPANY-RULES-1: a company rule asks for the step. */
+  readonly asked?: boolean | undefined;
 }
 
 /**
  * `keeps`: after the step this record has the other one: it takes it out of
  * the stages that can be booked, or the owner said it still has it. `lets`:
  * it has it no longer. `other`: the step has nothing to do with bookings.
+ * `asked` (COMPANY-RULES-1): a rule's step around those stages. It never takes
+ * the other one and lets go of it as `lets` does; but it is exactly its own
+ * move, or already done, and never anything else (`stepOutcome`).
  */
-export type StepDoes = 'keeps' | 'lets' | 'other';
+export type StepDoes = 'keeps' | 'lets' | 'asked' | 'other';
 export function stepDoes(
   step: StepEdge,
   /** The record's own move cancels it: whatever it does, it lets go. */
@@ -35,6 +41,8 @@ export function stepDoes(
   stopped: ReadonlySet<string>,
 ): StepDoes {
   if (!stopped.has(step.from) && !stopped.has(step.to)) return 'other';
+  // The database reads who has a record from the actions' own steps.
+  if (step.asked) return 'asked';
   return stopped.has(step.to) &&
     !cancels &&
     (!stopped.has(step.from) || step.keeps === true)
@@ -89,6 +97,10 @@ export function stepOutcome(
   const at =
     state === from ? 'move' : state === to ? 'alreadyMoved' : 'wrongState';
   if (does === 'other' || state === null) return at;
+  // What a rule asks for happens as the approver read it, or the whole press is
+  // refused: never “finish all the same”, never another way there, and never
+  // on a record that another one still has.
+  if (does === 'asked') return at === 'move' && others ? 'held' : at;
   if (does === 'keeps') {
     if (has) return at === 'wrongState' && stopped.has(state) ? 'goesOn' : at;
     // Two jobs on one machine is real; taking it a second time is not.
@@ -204,7 +216,8 @@ interface Type {
   readonly name: (stateId: string) => string;
 }
 
-function typeOf(revision: unknown, machine: Json): Type {
+function typeOf(design: MergedDesign, machine: Json): Type {
+  const revision: unknown = design;
   const entityId = target(machine.entity);
   const operations = rows(revision, 'operations').filter(live);
   const moves = rows(machine, 'transitions').map((transition): Move => {
@@ -238,7 +251,7 @@ function typeOf(revision: unknown, machine: Json): Type {
       const shape = linkedStatesOf(rule.predicate);
       if (shape) add(shape.relationId, { states: shape.stateIds, guard: true });
     }
-    const steps = rows(transition, 'linkedSteps').flatMap((one): RingStep[] => {
+    const steps = stepsOfMove(design, transition).flatMap((one): RingStep[] => {
       const moved = operations.find((op) => op.operationId === one.operationId);
       return one.operationKind === 'move' && moved
         ? [
@@ -246,7 +259,11 @@ function typeOf(revision: unknown, machine: Json): Type {
               relationId: String(one.relationId),
               move: target((moved.effect as Json).transition),
               ...(one.keeps === true ? { keeps: true as const } : {}),
-              ...(one.whenRefused === 'goOn' ? { goesOn: true as const } : {}),
+              // COMPANY-RULES-1: a rule may answer no, and the action goes on.
+              ...(one.whenRefused === 'goOn' || one.rule
+                ? { goesOn: true as const }
+                : {}),
+              ...(one.rule ? { asked: true as const } : {}),
             },
           ]
         : [];
@@ -352,14 +369,15 @@ function waitsOf(
   readonly many: WaitProblem | null | typeof TOO_MANY_WAITS;
 } {
   const found: MutualWait[] = [];
-  const machines = rows(revision, 'stateMachines').filter(live);
+  const design = mergedSteps(revision);
+  const machines = rows(design, 'stateMachines').filter(live);
   const relations = rows(revision, 'relations').filter(live);
   const types = new Map<string, Type>();
   const type = (entityId: string) => {
     const known = types.get(entityId);
     const machine = machines.find((m) => target(m.entity) === entityId);
     if (known || !machine) return known;
-    const read = typeOf(revision, machine);
+    const read = typeOf(design, machine);
     types.set(entityId, read);
     return read;
   };
@@ -419,7 +437,12 @@ function waitsOf(
         opened: opened.has(`${own.entityId} ${link}`),
         does: (move, step, edge) =>
           stepDoes(
-            { from: edge.from, to: edge.to, keeps: step.keeps },
+            {
+              from: edge.from,
+              to: edge.to,
+              keeps: step.keeps,
+              asked: step.asked,
+            },
             move.cancels === true,
             blocked,
           ),
@@ -448,7 +471,12 @@ function pairProblem(
   const moves = a.moves.filter((move) => !move.retired);
   const does = (move: Move, step: Move) =>
     stepDoes(
-      { from: step.from, to: step.to, keeps: overLink(move)?.keeps },
+      {
+        from: step.from,
+        to: step.to,
+        keeps: overLink(move)?.keeps,
+        asked: overLink(move)?.asked,
+      },
       move.cancels,
       blocked,
     );
@@ -476,6 +504,9 @@ function pairProblem(
         found.push({ move, pair: [move.to, y, has && !move.cancels] });
         continue;
       }
+      // COMPANY-RULES-1: the rule may answer no; nothing is moved or let go.
+      const asked = overLink(move)?.asked === true;
+      if (asked) found.push({ move, pair: [move.to, y, has && !move.cancels] });
       const it = does(move, step);
       const outcome = stepOutcome(it, step, blocked, {
         state: y,
@@ -489,7 +520,7 @@ function pairProblem(
       ) {
         // STEPS-1: the action goes on without a step that may stay undone. It
         // takes nothing then, and lets go of what it lets go of.
-        if (overLink(move)?.goesOn)
+        if (overLink(move)?.goesOn && !asked)
           found.push({ move, pair: [move.to, y, it === 'keeps' && has] });
         continue;
       }

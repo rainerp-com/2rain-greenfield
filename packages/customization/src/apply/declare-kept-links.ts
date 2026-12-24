@@ -38,7 +38,7 @@ export function applyKeptLinks(
   );
   if (patch.links.some((link) => !offered.includes(link)))
     return refuse(
-      `One of these links cannot stay when a ${type} record is archived: a posting, a stock slip, a count, a linked step or a rule on an action rests on it, or it names no ${type} record.`,
+      `One of these links cannot stay when a ${type} record is archived: a posting, a stock slip, a count, a linked step or a rule on an action rests on it, or it names no ${type} record. Leave that link out, or take off first what rests on it.`,
     );
   const links = offered.filter((link) => patch.links.includes(link));
   const had =

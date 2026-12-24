@@ -17,6 +17,7 @@ import {
   assertOwnApprovals,
   clickFormDesign,
   clickRecordDesign,
+  openBuilder,
   openDecisionsFromCustomize,
   waitUntilLive,
 } from '../helpers/owner-clicks-designs.js';
@@ -26,6 +27,7 @@ import {
 } from '../helpers/owner-clicks-rental-designs.js';
 import { chargesOf } from '../helpers/owner-clicks-rental-reads.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { setStaffPart } from '../helpers/staff-parts.js';
 import {
   launchStaffBrowser,
   ownerPageFor,
@@ -132,6 +134,19 @@ test('PRICE-KIND-1: an owner sets the prices of a size, leaves the day price out
           [RATES, () => clickFormDesign(o, RATES)],
         ] as const;
         for (const [design, click] of designs) {
+          // BATCH-268: prices that can differ are a money part of their own,
+          // which the installer opens by name, with a ruling.
+          if (design === RATES) {
+            await openBuilder(o);
+            await o.reveal(RATES.section);
+            const closed = await o.text();
+            assert.match(
+              closed,
+              /Prices that can differ, for one record, type or customer: It decides about money, so it is not open here yet\./u,
+            );
+            assert.ok(!closed.includes('Its prices are'), closed);
+            await setStaffPart(f, 'open-kinds', 'pricedBy');
+          }
           const title = await click();
           await openDecisionsFromCustomize(o, title);
           await approveOnDecisions(page, title, true);

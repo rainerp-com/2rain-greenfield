@@ -198,7 +198,7 @@
     {
       "name": "rb1-run-enters-a-price",
       "claim": "The database refuses a run that enters a price (silent harm: prices changed by nobody).",
-      "file": "db/migrations/0285_prepared_bills.sql",
+      "file": "db/migrations/0291_prepared_bills.sql",
       "original": "THEN RAISE EXCEPTION 'standing.needsAPerson'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {
@@ -215,7 +215,7 @@
     {
       "name": "rb1-run-in-another-company",
       "claim": "A run answers for its one company (silent harm: another company’s charges read and drafted).",
-      "file": "db/migrations/0285_prepared_bills.sql",
+      "file": "db/migrations/0291_prepared_bills.sql",
       "original": "      WHERE a.company_id=company AND x->>'operation' IS NULL\n",
       "replacement": "      WHERE x->>'operation' IS NULL\n",
       "test": {
@@ -232,7 +232,7 @@
     {
       "name": "rb1-prices-lost-in-sql",
       "claim": "The database leaves the same word out of the plan a price stands for (silent harm: every published price refused after the change).",
-      "file": "db/migrations/0285_prepared_bills.sql",
+      "file": "db/migrations/0291_prepared_bills.sql",
       "original": " #- '{bindings,drafts,prepared}'",
       "replacement": "",
       "test": {
@@ -281,7 +281,7 @@
     {
       "name": "rb1-drafts-read-by-anybody",
       "claim": "Only somebody who may read the prices here reads the prepared drafts (harm: customers’ amounts shown to anybody signed in).",
-      "file": "db/migrations/0285_prepared_bills.sql",
+      "file": "db/migrations/0291_prepared_bills.sql",
       "original": "  IF NOT north_star_internal.prepared_bills_readable(released, company, generate) THEN RAISE insufficient_privilege; END IF;\n  IF lim IS NULL",
       "replacement": "  IF lim IS NULL",
       "test": {

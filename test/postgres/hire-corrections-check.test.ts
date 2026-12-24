@@ -1,4 +1,4 @@
-// postgres-suite: postgres-326 (estimate 170 s)
+// postgres-suite: postgres-349 (estimate 170 s)
 /**
  * HIRE-CORRECT-1, slice 2, with GREEN-TAG-1: a return that opened a record
  * about the unit is taken back only once that record is cancelled, and the

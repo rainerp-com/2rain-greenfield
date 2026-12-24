@@ -1,4 +1,9 @@
 import { keptRecordsProblem } from '../../canonical-model/src/kept-records.js';
+import { companyRuleProblem } from '../../canonical-model/src/company-rule.js';
+import {
+  mergedSteps,
+  type MergedDesign,
+} from '../../canonical-model/src/merged-steps.js';
 import { moveApprovalProblem } from './move-approvals.js';
 import {
   CAPABILITY_MOVE_OPERATION_READER,
@@ -53,6 +58,7 @@ import {
 import {
   LINE_STOCK_APPROVAL,
   LINE_STOCK_APPROVAL_ALTERNATIVE,
+  lineStockApprovalProblemOf,
   LINE_STOCK_CANCEL_KEEPS,
   LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
   LINE_STOCK_SECOND_HOLD,
@@ -136,6 +142,7 @@ import {
 } from './conformance.js';
 import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
+import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -791,6 +798,23 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // SEND-MAIL-1: the same check Customize apply calls.
+  const emailProblem = documentEmailProblem(packageRevision);
+  if (emailProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.documentEmails',
+            emailProblem.subject,
+          ),
+          rule: emailProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
   const documents = compileDocuments(packageRevision);
   if (documents && 'message' in documents) {
     return failure(
@@ -1050,6 +1074,24 @@ function compileApplicationInternal(
   }
   // X30-APPROVAL-BLOCK (X5): an approval binds, and no uncovered writer
   // moves the approved lifecycle.
+  // COMPANY-RULES-1: a rule stands only on an action it goes with. Asked before
+  // the other checks, so that the owner reads the rule's own sentence.
+  const ruleProblem = companyRuleProblem(packageRevision);
+  if (ruleProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.logicBlocks.uses.proposes',
+            ruleProblem.subject,
+          ),
+          rule: ruleProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
   const approvalProblem = moveApprovalProblem(packageRevision);
   if (approvalProblem)
     return failure(
@@ -1689,7 +1731,7 @@ export function expectedActiveReleaseFrom(
 function decodeNormalizedPackage(bytes: Uint8Array):
   | {
       normalizedDefinitionDigest: string;
-      packageRevision: VersionedNormalizedApplicationPackage;
+      packageRevision: MergedDesign<VersionedNormalizedApplicationPackage>;
     }
   | { diagnostics: CompilerDiagnostic[] } {
   try {
@@ -1711,7 +1753,9 @@ function decodeNormalizedPackage(bytes: Uint8Array):
     }
     return {
       normalizedDefinitionDigest: canonical.contentHash,
-      packageRevision,
+      // COMPANY-RULES-1: joined once, first; every check and projection below
+      // works on the actions' whole lists. The definition's bytes stay as stored.
+      packageRevision: mergedSteps(packageRevision),
     };
   } catch (error) {
     if (error instanceof CanonicalModelError) {
@@ -3321,7 +3365,12 @@ function verifyCompleteness(
         acceptedAlternative: LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
       }),
       ...(documentPostingProblem?.reason === LINE_STOCK_APPROVAL && {
-        acceptedAlternative: LINE_STOCK_APPROVAL_ALTERNATIVE,
+        // PAIRS-FIX-1: in words, with the names, for whoever typed it.
+        acceptedAlternative:
+          lineStockApprovalProblemOf(
+            packageRevision,
+            documentPostingProblem.operationId,
+          ) ?? LINE_STOCK_APPROVAL_ALTERNATIVE,
       }),
     });
   }

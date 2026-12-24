@@ -184,6 +184,10 @@ export const reachabilityProducers = [
     'test/unit/part-pairs-2.test.ts',
     'test/unit/part-pairs-5.test.ts',
     'test/unit/kept-records.test.ts',
+    'test/unit/company-rule.test.ts',
+    'test/unit/declare-document-email-customize.test.ts',
+    'test/unit/pairs-fix.test.ts',
+    'test/unit/work-plan.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -326,6 +330,10 @@ export const reachabilityProducers = [
     'test/unit/proof-refusals.test.ts',
     'test/unit/part-pairs-3.test.ts',
     'test/unit/part-pairs-6.test.ts',
+    'test/unit/company-rule-press.test.ts',
+    'test/unit/customization-work-plan.test.ts',
+    'test/unit/finished-goods.test.ts',
+    'test/unit/work-plan-read.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

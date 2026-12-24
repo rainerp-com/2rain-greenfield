@@ -23,6 +23,7 @@ import {
   compiledApprovalBindings,
 } from '../../canonical-model/src/move-approval.js';
 import { compiledLinkedSteps } from '../../canonical-model/src/linked-step.js';
+import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
 import { bindLineTotals } from '../../canonical-model/src/line-totals.js';
 import { quantityEntriesFor } from '../../canonical-model/src/quantity-entry.js';
 import { bindOpenItems } from '../../canonical-model/src/open-item.js';
@@ -69,6 +70,9 @@ function readPermission(
  * READ-RIGHT-1: asked of the query that reads the type, never of another
  * query it has, such as its bookings.
  */
+/** What `compiledLinkedSteps` reads of a design. */
+type MoveSource = Parameters<typeof compiledLinkedSteps>[0];
+
 function approverReads(
   revision: VersionedNormalizedApplicationPackage,
   subject: string,
@@ -78,7 +82,7 @@ function approverReads(
     entityId,
     ...(
       compiledLinkedSteps(
-        revision as unknown as Parameters<typeof compiledLinkedSteps>[0],
+        mergedSteps(revision as unknown as MoveSource),
       ).moves.get(subject) ?? []
     ).map(({ targetEntityId }) => targetEntityId),
   ].map((id) => ({ id, permissionId: readPermission(revision, id) }));
@@ -277,7 +281,7 @@ function earlierReads(
     gets[0]) as Query | undefined;
   const linked =
     compiledLinkedSteps(
-      revision as unknown as Parameters<typeof compiledLinkedSteps>[0],
+      mergedSteps(revision as unknown as MoveSource),
     ).moves.get(subject) ?? [];
   return [
     view?.permission?.targetId,

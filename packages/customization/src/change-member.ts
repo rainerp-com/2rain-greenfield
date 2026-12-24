@@ -90,6 +90,7 @@ const KIND_EFFECTS: Readonly<
   addCalendarViewRevision: NONE,
   addCalendarResourceRowsRevision: NONE,
   addTimelineViewRevision: NONE,
+  addWorkPlan: NONE,
   declareBookingSet: NONE,
   addRecordTemplateBindingRevision: NONE,
   addReportRevision: NONE,
@@ -124,6 +125,8 @@ const KIND_EFFECTS: Readonly<
   // SERVICE-DUE-1: a check on readings, and what is shown as due.
   addMeterReading: NONE,
   declareDue: NONE,
+  // SEND-MAIL-1: a document may leave the company, as with a customer link.
+  declareDocumentEmail: PRICE,
   // FREIGHT-COST-1: two permissions given by name only, and a new posting.
   declareStockCosts: POSTING,
   // REPEAT-BILL-1: when an invoice is drafted, never an amount.
@@ -134,6 +137,8 @@ const KIND_EFFECTS: Readonly<
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
+  // COMPANY-RULES-1: the action does less from then on.
+  removeCompanyRule: LIFECYCLE,
   // A set's effects are its members' own.
   changeSet: NONE,
 };
@@ -175,6 +180,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   addCalendarViewRevision: 'Changes a calendar view',
   addCalendarResourceRowsRevision: 'Changes calendar rows',
   addTimelineViewRevision: 'Changes a timeline view',
+  addWorkPlan: 'Plans work day by day',
   declareBookingSet: 'Books a set of resources together',
   addRecordTemplateBindingRevision: 'Binds a record template',
   addReportRevision: 'Changes a report',
@@ -208,6 +214,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   addMeterReading: 'Reads a meter',
   declareDue: 'Says when it is due again',
   declarePreparedBills: 'Says when invoices are prepared',
+  declareDocumentEmail: 'Sends a document by email',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
   declareKeptWhile: 'Keeps what was agreed as it is',
   declareKeptLinks: 'Lets a record end while old ones keep it',
@@ -241,6 +248,7 @@ const REFUSED_IN_SETS: Readonly<Record<string, string>> = {
   addValidation: 'Adds a validation',
   narrowPermission: 'Restricts an action to a role',
   unNarrowPermission: 'Lifts an action restriction',
+  removeCompanyRule: 'Takes off a company rule',
 };
 
 /**

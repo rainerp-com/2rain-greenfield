@@ -58,7 +58,8 @@ export interface LogicBlockBound {
   readonly fields: ReadonlyMap<string, LogicBlockFieldShape>;
 }
 
-/** The approved blocks used on `entityId`, in definition (ID) order. */
+/** The approved calculations used on `entityId`, in definition (ID) order. A
+ * company rule is none of them: it never runs on a save (COMPANY-RULES-1). */
 export function logicBlocksUsedOn(
   definition: LogicBlockDefinitionSlice,
   entityId: string,
@@ -74,7 +75,8 @@ export function logicBlocksUsedOn(
   const bound: LogicBlockBound[] = [];
   for (const block of definition.logicBlocks ?? [])
     for (const use of block.uses ?? [])
-      if (use.entityId === entityId) bound.push({ block, use, fields });
+      if (use.entityId === entityId && !use.proposes)
+        bound.push({ block, use, fields });
   return bound;
 }
 
@@ -87,7 +89,7 @@ const CANONICAL_DECIMAL = /^(-?)(0|[1-9]\d*)(?:\.(\d*[1-9]))?$/u;
 const STORED_DECIMAL = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?$/u;
 
 /** A stored field value as the block's port reads it, or why it cannot. */
-function readPort(
+export function readPort(
   port: LogicBlockPort,
   field: LogicBlockFieldShape,
   value: unknown,

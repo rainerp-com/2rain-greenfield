@@ -36,19 +36,23 @@ import {
   draftMapRevision,
   draftOpenedRecord,
   draftPriceRule,
+  priceRuleTargets,
   draftResourceEligibility,
   draftResourceRowsRevision,
   draftResourceStatusChange,
   draftSettlement,
+  LINE_CREDIT_LEFT_OUT,
   draftSlotExchange,
   draftSlotPeriod,
   draftSlotStock,
   draftTimeBilling,
   draftTimelineViewFromInput,
   draftWorkLog,
+  draftWorkPlan,
   editStageTargets,
   lineBillingKey,
   lineBillingTargets,
+  type LineBillingTarget,
   linkedStepTargets,
   mapTargets,
   openedRecordTargets,
@@ -58,6 +62,7 @@ import {
   takenBillingTargets,
   timeBillingTargets,
   timeEntriesChange,
+  workPlanOffers,
   CustomizationPatchSchema,
   preparePatchForRecording,
   type CustomizationPatch,
@@ -1150,6 +1155,9 @@ part(
   makesJob({ perLine: { relation: relation(`${LINES}_parent`) } }),
   { slot: 'makesJob' },
 );
+/** The form asks for the account only where the lines of a bill choose it. */
+const accountOf = (offer: LineBillingTarget) =>
+  offer.roles?.find((r) => r.id.endsWith('other_income'))?.id;
 part(
   'raise.bill',
   'An order bills its lines',
@@ -1165,6 +1173,11 @@ part(
       offers,
       lineBillingKey(only(offers, 'billing the lines of an order')),
       'Bill lines',
+      {},
+      undefined,
+      undefined,
+      undefined,
+      accountOf(offers[0]!),
     ).member;
   },
   { needs: ['posting'], slot: 'billsLines' },
@@ -1183,6 +1196,9 @@ part(
       'Bill what was taken',
       {},
       field(`${LINES}_amount`),
+      undefined,
+      undefined,
+      accountOf(offers[0]!),
     ).member;
   },
   { needs: ['posting', 'stock'], slot: 'billsLines' },
@@ -1204,6 +1220,9 @@ part(
       ).id,
       rounding: 'exact',
       detail: 'entry',
+      ...(offer.roles && {
+        roleId: offer.roles.find((r) => r.id.endsWith('other_income'))!.id,
+      }),
     });
   },
   { needs: ['posting', 'clock'] },
@@ -1228,6 +1247,8 @@ part(
           earned: field(`${JOB}_day`),
           quantity: { fieldId: field(`${JOB}_count`) },
           price: { fieldId: field(`${JOB}_rate`) },
+          ...(collectTargets(authored).find((t) => t.invoice === entity(BILL))
+            ?.roles && { roleId: role('other_income') }),
         },
       ],
     }),
@@ -1255,6 +1276,18 @@ part(
 );
 
 // ---- Price rules ----------------------------------------------------------------
+/** As the form does: one entry for each account a bill line may choose. */
+const accountAsked = (authored: Row) => {
+  const roleId = priceRuleTargets(
+    authored,
+    new Set(rowsOf(authored, 'entities').map((e) => String(e.entityId))),
+  )
+    .find((t) => t.record === entity(ORDER))
+    ?.invoices.find(
+      (i) => i.target === entity(BILL) && i.roleId?.endsWith('other_income'),
+    )?.roleId;
+  return roleId === undefined ? {} : { roleId };
+};
 const priced =
   (name: string, unit: string, more: Row = {}, slot = false) =>
   (authored: Row) =>
@@ -1270,7 +1303,10 @@ const priced =
       end: field(`${ORDER}_ends_at`),
       zone: 'America/Edmonton',
       ...(slot && { slot: slotOf(slotStockTargets(authored)).slotId }),
-      invoice: { target: entity(BILL) },
+      invoice: {
+        target: entity(BILL),
+        ...accountAsked(authored),
+      },
       ...more,
     } as never);
 const PRICE = ['addRatePlanVersion', 'bindRatePlan'];
@@ -1299,6 +1335,17 @@ part(
   PRICE,
   priced('Delivery fee', 'atStart'),
   { needs: ['posting'] },
+);
+part(
+  'price.prepared',
+  'Drafts of the invoices of an order are prepared when they are due',
+  'declarePreparedBills',
+  {
+    kind: 'declarePreparedBills',
+    entity: entity(ORDER),
+    prepare: 'whenDue',
+  },
+  { needs: ['timePrice'] },
 );
 
 // ---- Money owed, books, tax -------------------------------------------------------
@@ -1396,7 +1443,13 @@ const settles = (label: string, more: Row) => (authored: Row) => {
     target: entity(BILL),
     ...more,
   } as never);
-  if (!change) throw new Error(`NOT OFFERED: ${label} for bills`);
+  // The form offers other accounts, and says why its lines are no choice.
+  if (!change)
+    throw new Error(
+      more.creditRole === CREDIT_INVOICE_LINES
+        ? LINE_CREDIT_LEFT_OUT
+        : `NOT OFFERED: ${label} for bills`,
+    );
   return change;
 };
 const SETTLE = [
@@ -1563,6 +1616,23 @@ part(
     pageNumbers: true,
   },
   { slot: 'paper' },
+);
+// SEND-MAIL-1: a person reads the email and says yes; nothing goes by itself.
+part(
+  'paper.email',
+  'An agreed order is sent to its customer by email',
+  'declareDocumentEmail',
+  {
+    kind: 'declareDocumentEmail',
+    entity: entity(ORDER),
+    template: TEMPLATE.templateId,
+    customer: relation(`${ORDER}_customer`),
+    finalAction: action(ORDER, 'agree'),
+    stages: [state(`${ORDER}_agreed`)],
+    subject: 'Order {number}',
+    words: 'Hello {customer}, your order {number} is attached.',
+  },
+  { needs: ['stages', 'paper'] },
 );
 part(
   'paper.signature',
@@ -1992,6 +2062,27 @@ part(
   },
   { needs: ['address'] },
 );
+// SHOP-PLAN-1: jobs on the unit they name, in the unit's working hours.
+part(
+  'view.plan',
+  'Jobs are planned day by day on their unit',
+  'addWorkPlan',
+  (authored: Row) =>
+    draftWorkPlan(workPlanOffers(authored as never), {
+      kind: 'addWorkPlan',
+      label: 'Job plan',
+      entity: entity(JOB),
+      relationId: relation(`${JOB}_unit`),
+      neededFieldId: field(`${JOB}_rate`),
+      dueFieldId: field(`${JOB}_day`),
+      stages: {
+        agreed: [state(`${JOB}_open`)],
+        started: [state(`${JOB}_under_way`)],
+        done: [state(`${JOB}_finished`)],
+      },
+    }),
+  { needs: ['booking.hours'] },
+);
 const reporting = (authored: Row) =>
   only(
     reportTargets(normal(authored) as never).filter(
@@ -2090,11 +2181,17 @@ const operationWhere = (
       what,
     ).operationId,
   );
-const bookingOp = (authored: Row, verb: string) =>
-  operationWhere(authored, `${verb} of the unit`, (op) => {
+const bookingOp = (authored: Row, verb: string) => {
+  // The form lists no such step and says why, for a unit that is only planned.
+  const why = linkedStepTargets(authored)
+    .find((t) => t.entityId === entity(JOB))
+    ?.leftOut?.find((one) => one.booking)?.why;
+  if (why) throw new Error(why);
+  return operationWhere(authored, `${verb} of the unit`, (op) => {
     const b = op.booking as Row | undefined;
     return b?.operation === verb && b.ownerEntity === entity(ORDER);
   });
+};
 const clockOp = (authored: Row, verb: string) =>
   operationWhere(authored, `${verb} on jobs`, (op) => {
     const c = op.timeClock as Row | undefined;
@@ -2264,6 +2361,8 @@ export const NO_PART: Readonly<Record<string, string>> = {
   addPresentationRevision: 'colours and widths of a list',
   addRecordTemplateBindingRevision: 'suggested values of a form',
   unNarrowPermission: 'takes role.narrow off',
+  removeCompanyRule:
+    'takes a company rule off, which no owner puts on: only our own setup does',
   declareDocumentMatch:
     'needs an order, a delivery and a supplier bill of its own; not tried here',
 };

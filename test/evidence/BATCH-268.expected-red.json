@@ -9,7 +9,9 @@
       "original": "        ? pricedInside(declared, w, until, since)\n",
       "replacement": "        ? undefined\n",
       "test": {
-        "files": ["test/unit/batch-268-join.test.ts"]
+        "files": [
+          "test/unit/batch-268-join.test.ts"
+        ]
       },
       "kills": [
         {
@@ -31,7 +33,9 @@
       "original": "        net: had.net.plus(now.net.minus(was.net).times(quantity)),\n",
       "replacement": "        net: had.net.plus(now.net.minus(was.net)),\n",
       "test": {
-        "files": ["test/unit/batch-268-join.test.ts"]
+        "files": [
+          "test/unit/batch-268-join.test.ts"
+        ]
       },
       "kills": [
         {
@@ -58,7 +62,9 @@
       "original": "      pricesOf(w.start),\n      ...changes.filter((at) => w.start < at && at < w.end),\n",
       "replacement": "      pricesOf(w.start),\n",
       "test": {
-        "files": ["test/unit/batch-268-join.test.ts"]
+        "files": [
+          "test/unit/batch-268-join.test.ts"
+        ]
       },
       "kills": [
         {
@@ -75,8 +81,9 @@
       "original": "                      ...(supply.plan.bindings?.pricedBy\n",
       "replacement": "                      ...(supply.plan.bindings?.pricedBy && !supply\n",
       "test": {
-        "files": ["test/postgres/batch-268-prepared-price.test.ts"],
-        "namePattern": "^(?:a draft the run prepared is not issued once another price is agreed on its record)$"
+        "files": [
+          "test/postgres/batch-268-prepared-price.test.ts"
+        ]
       },
       "kills": [
         {
@@ -93,8 +100,9 @@
       "original": "                ...(r.current.agreed === undefined ? [] : [r.current.agreed]),\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/batch-268-prepared-price.test.ts"],
-        "namePattern": "^(?:the next run makes that draft again, though its amount is the same)$"
+        "files": [
+          "test/postgres/batch-268-prepared-price.test.ts"
+        ]
       },
       "kills": [
         {
@@ -111,8 +119,9 @@
       "original": "  'customerGroup',\n  'record',\n",
       "replacement": "  'customerGroup',\n",
       "test": {
-        "files": ["test/postgres/batch-268-prepared-price.test.ts"],
-        "namePattern": "^(?:ten per cent off agreed after the first invoice: the run goes on by itself, 330\\.00, 297\\.00, 162\\.00 and nothing)$"
+        "files": [
+          "test/postgres/batch-268-prepared-price.test.ts"
+        ]
       },
       "kills": [
         {
@@ -125,11 +134,13 @@
     {
       "name": "batch-268-prepared-closed-for-staff",
       "claim": "A signed-in owner cannot open invoices that prepare themselves before their own review (silent harm: a new right to something that runs with nobody watching).",
-      "file": "db/migrations/0287_booking_corrections.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "      ('declarePreparedBills','$.**.prepare'),\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "files": [
+          "test/unit/staff-review-kinds.test.ts"
+        ],
         "namePattern": "^the worker and SQL close the same parts, at any depth and for every one of them$"
       },
       "kills": [
@@ -147,8 +158,9 @@
       "original": "    .filter((line) => line.issued && !line.undone)\n",
       "replacement": "    .filter((line) => line.issued)\n",
       "test": {
-        "files": ["test/postgres/batch-268-corrected.test.ts"],
-        "namePattern": "^(?:an invoice for two, credited, its hand-over taken back: one unit out for 5 of the same days is 150\\.00)$"
+        "files": [
+          "test/postgres/batch-268-corrected.test.ts"
+        ]
       },
       "kills": [
         {
@@ -165,8 +177,9 @@
       "original": "              lines: stored.lines.map((line) => ({\n",
       "replacement": "              lines: stored.lines.slice(0, 0).map((line) => ({\n",
       "test": {
-        "files": ["test/postgres/batch-268-corrected.test.ts"],
-        "namePattern": "^(?:an invoice for two, one from day 8, the return corrected from day 10 to day 9: Generate and the plan both say 480\\.00)$"
+        "files": [
+          "test/postgres/batch-268-corrected.test.ts"
+        ]
       },
       "kills": [
         {
@@ -183,8 +196,9 @@
       "original": "    return byHandOf(charge) || isDue(charge) ?",
       "replacement": "    return isDue(charge) ?",
       "test": {
-        "files": ["test/postgres/batch-268-corrected.test.ts"],
-        "namePattern": "^(?:back earlier than was billed: the daily run bills nothing and names what a person has to credit, until it is given)$"
+        "files": [
+          "test/postgres/batch-268-corrected.test.ts"
+        ]
       },
       "kills": [
         {
@@ -201,8 +215,9 @@
       "original": "    if (back <= 0n || !ofEarlierBooking(line, told?.again)) return [];\n",
       "replacement": "    if (back > 0n || !ofEarlierBooking(line, told?.again)) return [];\n",
       "test": {
-        "files": ["test/postgres/batch-268-corrected.test.ts"],
-        "namePattern": "^(?:a goodwill credit before the take-back: 30\\.00 is charged again, and the amount is said before the yes, once|a draft made by itself says beside its amount what was credited and is charged again)$"
+        "files": [
+          "test/postgres/batch-268-corrected.test.ts"
+        ]
       },
       "kills": [
         {
@@ -224,7 +239,9 @@
       "original": "      return object(choices.exchange) || object(choices.stock);\n",
       "replacement": "      return object(choices);\n",
       "test": {
-        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "files": [
+          "test/unit/staff-review-kinds.test.ts"
+        ],
         "namePattern": "^a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review$"
       },
       "kills": [
@@ -238,11 +255,13 @@
     {
       "name": "batch-268-corrections-closed-for-staff",
       "claim": "A signed-in owner cannot open the correction of hand-overs before its own review (a wider right over stock and money).",
-      "file": "db/migrations/0287_booking_corrections.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "      ('addBookingSlotTasks','$.**.corrections'),\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "files": [
+          "test/unit/staff-review-kinds.test.ts"
+        ],
         "namePattern": "^the worker and SQL close the same parts, at any depth and for every one of them$"
       },
       "kills": [
@@ -260,8 +279,9 @@
       "original": "  if (charge?.status === 'charge' && !isDue(charge)) return [];\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/batch-268-corrected.test.ts"],
-        "namePattern": "^(?:back earlier than was billed: the daily run bills nothing and names what a person has to credit, until it is given)$"
+        "files": [
+          "test/postgres/batch-268-corrected.test.ts"
+        ]
       },
       "kills": [
         {
@@ -278,14 +298,75 @@
       "original": "            one.left.some(([start, end]) => from < end && start < to),\n",
       "replacement": "            one.left.some(([start, end]) => from < end && start < Infinity) || to > 0,\n",
       "test": {
-        "files": ["test/postgres/batch-268-corrected.test.ts"],
-        "namePattern": "^(?:a goodwill credit before the take-back: 30\\.00 is charged again, and the amount is said before the yes, once)$"
+        "files": [
+          "test/postgres/batch-268-corrected.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/batch-268-corrected.test.ts",
           "name": "a goodwill credit before the take-back: 30.00 is charged again, and the amount is said before the yes, once",
           "expected": "a credit that is charged again already is said on a later bill"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-price-kind-open-for-staff",
+      "claim": "A signed-in owner has prices that differ only after a named ruling.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    ...(carries(change, 'pricedBy') ? ['pricedBy' as const] : []),\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/unit/staff-review-kinds.test.ts"
+        ],
+        "namePattern": "^prices that differ wait for a name of their own in a price rule set, and what no form writes for none$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "prices that differ wait for a name of their own in a price rule set, and what no form writes for none",
+          "expected": "prices that differ are taken unopened"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-gaps-open-for-staff",
+      "claim": "Filling a price that was left out waits for a name of its own.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    ...(carries(change, 'gaps') ? ['fillGaps' as const] : []),\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/unit/staff-review-kinds.test.ts"
+        ],
+        "namePattern": "^prices that differ wait for a name of their own in a price rule set, and what no form writes for none$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "prices that differ wait for a name of their own in a price rule set, and what no form writes for none",
+          "expected": "a left-out price is filled unopened"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-price-kind-open-in-sql",
+      "claim": "The database asks for the same name.",
+      "file": "db/migrations/0293_booking_corrections.sql",
+      "original": "      ('pricedBy',jsonb_path_exists(change,'$.**.pricedBy')),\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/postgres/staff-finished-goods-closed.test.ts"
+        ],
+        "namePattern": "^finished goods are refused in words until the installer opens them by name, with a ruling$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "fillGaps"
         }
       ]
     }

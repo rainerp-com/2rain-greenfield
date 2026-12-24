@@ -24,7 +24,7 @@ interface BookedDates {
    * together, where the owner chose it. */
   readonly change?: string | undefined;
 }
-/** One live booking of a record, as `booking_record_hours` (0286) reads it. */
+/** One live booking of a record, as `booking_record_hours` (0292) reads it. */
 export interface RecordHours {
   readonly slotId: string;
   /** `noShow`: over without a hand-over, which may still be typed in. */

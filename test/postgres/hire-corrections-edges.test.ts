@@ -1,4 +1,4 @@
-// postgres-suite: postgres-324 (estimate 200 s)
+// postgres-suite: postgres-351 (estimate 200 s)
 /**
  * HIRE-CORRECT-1, slice 2, at the edges: an exchanged unit, books that are
  * closed, a door that forgets the stock, another company, and stock that is no

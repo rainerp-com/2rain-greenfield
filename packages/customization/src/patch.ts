@@ -39,6 +39,8 @@ import { BookingSetPatch } from './booking-set.js';
 import { PreparedBillsPatch } from './change-kinds/declare-prepared-bills.js';
 import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
 import { KeptLinksPatch } from './change-kinds/declare-kept-links.js';
+import { DocumentEmailPatch } from './change-kinds/declare-document-email.js';
+import { WorkPlanPatch } from './work-plan-revision.js';
 import { MeterReadingPatch } from './change-kinds/add-meter-reading.js';
 import { DuePatch } from './change-kinds/declare-due.js';
 import { StockCostsPatch } from './change-kinds/declare-stock-costs.js';
@@ -150,6 +152,18 @@ const declareLifecycle = z.strictObject({
       currency: canonicalId.optional(),
       /** LOT-SERIAL-2: the line's text field for a lot or serial number. */
       trackingNumber: canonicalId.optional(),
+      /** MAKE-STOCK-1: the goods were made on the record `costObject` names,
+       * and take their cost from it: its link to what it makes, and how many. */
+      gathers: z
+        .strictObject({
+          item: canonicalId,
+          quantity: canonicalId,
+          /** The document's own number: for how many the cost so far was. */
+          usedFor: canonicalId,
+          /** The "Add cost to stock" whose right a finish asks for too. */
+          addCost: canonicalId,
+        })
+        .optional(),
       /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity, unit and
        * price per that unit here; quantity, unit and unitCost above become
        * the stock figures only the conversion writes. */
@@ -164,6 +178,11 @@ const declareLifecycle = z.strictObject({
     .refine(
       (roles) =>
         (roles.unitCost === undefined) === (roles.currency === undefined),
+    )
+    .refine(
+      (roles) =>
+        roles.gathers === undefined ||
+        (roles.unitCost === undefined && roles.enteredUnits === undefined),
     )
     .refine(
       (roles) =>
@@ -754,6 +773,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BookingSetPatch,
   KeptWhilePatch,
   KeptLinksPatch,
+  DocumentEmailPatch,
+  WorkPlanPatch,
   StockCostsPatch,
   PreparedBillsPatch,
   TemplateBindingPatchSchema,
@@ -887,6 +908,12 @@ const singlePatchKinds = [
   z.strictObject({
     kind: z.literal('saveLogicBlock'),
     block: LogicBlockDefinitionSchema,
+  }),
+  // COMPANY-RULES-1: takes one company rule off, and with it the steps it may
+  // propose. What it asked for before stays as it is.
+  z.strictObject({
+    kind: z.literal('removeCompanyRule'),
+    logicBlockId: LogicBlockDefinitionSchema.shape.logicBlockId,
   }),
   // CROSS-RECORD-RULES S1: a move that waits for a linked record (its own draft).
   GuardMovePatch,
@@ -1109,6 +1136,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'saveStaffRole',
   'saveWorkflow',
   'saveLogicBlock',
+  'removeCompanyRule',
   'changeSet',
 ] as const satisfies readonly CustomizationPatchKind[]);
 

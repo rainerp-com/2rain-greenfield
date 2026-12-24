@@ -87,7 +87,7 @@ export const BOOKING_PLAN_OPERATION_READER = 132;
  * send the booking alone, which the pairing check refuses at commit. */
 export const BOOKING_EXCHANGE_OPERATION_READER = 163;
 /** HIRE-RIGHT-1: a blocking status that lets a later booking be made
- * (`resourceBlocks.later`) needs migration 0286; an older runtime would go on
+ * (`resourceBlocks.later`) needs migration 0292; an older runtime would go on
  * refusing it without a word of why. */
 export const BOOKING_LATER_OPERATION_READER = 215;
 /** HIRE-CORRECT-1: a correction of a hand-over or return that also corrects

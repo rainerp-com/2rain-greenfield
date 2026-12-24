@@ -41,7 +41,7 @@
     {
       "name": "line-host-counted-once",
       "claim": "An entry belongs to the type it was clocked on: time on the record is never counted again as time on a line.",
-      "file": "db/migrations/0161_time_seconds_for_records.sql",
+      "file": "db/migrations/0285_time_seconds_by_company.sql",
       "original": "ON (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(t,e,entity,allowed.record_id)",
       "replacement": "ON (h.tenant_id,h.environment_id,h.record_id)=(t,e,allowed.record_id)",
       "test": {
@@ -59,8 +59,8 @@
     {
       "name": "line-host-time-right",
       "claim": "Without the right to the lines' time the record's total is Hidden whole, decided in the database too.",
-      "file": "db/migrations/0161_time_seconds_for_records.sql",
-      "original": "       WHERE north_star_internal.time_holds(t,e,p,asked.company_id,permission,entity)",
+      "file": "db/migrations/0285_time_seconds_by_company.sql",
+      "original": "       WHERE north_star_internal.time_holds(t,e,p,c.company_id,permission,entity)",
       "replacement": "       WHERE true",
       "test": {
         "files": ["test/postgres/line-host.test.ts"],

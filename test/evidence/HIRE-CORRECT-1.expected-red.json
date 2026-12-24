@@ -149,7 +149,7 @@
     {
       "name": "hc1-stock-alone",
       "claim": "No door puts a booking right without its stock: at commit stock must say of the unit what its use says.",
-      "file": "db/migrations/0287_booking_corrections.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "IF NOT north_star_internal.booking_stock_true(NEW.tenant_id",
       "replacement": "IF false AND NOT north_star_internal.booking_stock_true(NEW.tenant_id",
       "test": {
@@ -321,7 +321,7 @@
     {
       "name": "hc1-down-time-ended",
       "claim": "A return that never happened ended no down time: 210.00 and not 300.00.",
-      "file": "db/migrations/0287_booking_corrections.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "          prev_ev.effective_end:=NULL; PERFORM north_star_internal.booking_write_evidence(f,prev_ev,decision); END LOOP;",
       "replacement": "          PERFORM north_star_internal.booking_write_evidence(f,prev_ev,decision); END LOOP;",
       "test": {
@@ -338,7 +338,7 @@
     {
       "name": "hc1-return-aged-by-hand-over",
       "claim": "How long ago a return may be put right counts from the return.",
-      "file": "db/migrations/0287_booking_corrections.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "THEN coalesce(ev.effective_end,ev.effective_start) ELSE",
       "replacement": "THEN ev.effective_start ELSE",
       "test": {
@@ -414,7 +414,7 @@
     {
       "name": "hc1-down-time-by-revision",
       "claim": "Down time is found by the event that ended it with the use, also after the hand-over was corrected.",
-      "file": "db/migrations/0287_booking_corrections.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "AND effective_end=ev.effective_end AND north_star_internal.booking_ended_with_use(p) LOOP",
       "replacement": "AND effective_end=ev.effective_end AND booking_revision=ev.booking_revision LOOP",
       "test": {
@@ -585,7 +585,7 @@
     {
       "name": "hc1-stop-not-planned-again",
       "claim": "A planned stop of the charge that a return took off is planned again once that return is taken back.",
-      "file": "db/migrations/0287_booking_corrections.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "FOR prev_ev IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE north_star_internal.booking_stop_passed(p) LOOP",
       "replacement": "FOR prev_ev IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE false AND north_star_internal.booking_stop_passed(p) LOOP",
       "test": {
@@ -603,7 +603,7 @@
     {
       "name": "hc1-stop-end-not-moved",
       "claim": "A corrected return moves the end of a stop of the charge with it.",
-      "file": "db/migrations/0287_booking_corrections.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "FOR matched IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE north_star_internal.booking_stop_passed(p)",
       "replacement": "FOR matched IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE false AND north_star_internal.booking_stop_passed(p)",
       "test": {
@@ -686,7 +686,7 @@
         {
           "file": "test/postgres/hire-corrections-delivered.test.ts",
           "name": "delivered by mistake and taken back: the next delivery and its pickup move the unit once each, and stock says what the hire says",
-          "expected": "left stock|did not leave|refused|unavailable|rejected|succeeded|handOver"
+          "expected": "INVENTORY_POSTING_IDEMPOTENCY_CONFLICT"
         }
       ]
     }

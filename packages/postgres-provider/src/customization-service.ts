@@ -1,3 +1,4 @@
+import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   leadWithVerificationSentence,
@@ -37,6 +38,7 @@ import {
   readyFormMember,
   mayLoosenApproval,
   openedKinds,
+  partWaits,
   reviewableWithoutStorage,
   staffReviewAdmits,
   type OpenedKinds,
@@ -662,6 +664,10 @@ const STAFF_REVIEW_DETAIL_SENTENCES: Readonly<Record<string, string>> =
 export function labelKeyTwoStepsSentence(label: string): string {
   return `"${label}" was used before with another type, so it is saved under a new internal name that the other parts of this change cannot use yet. Choose another name, or make the change in two steps: add "${label}" on its own first, then the rest.`;
 }
+
+/** BATCH-267: the author's line of a change whose kind was closed again. */
+export const STAFF_CHANGE_CLOSED_AGAIN =
+  'This kind of change was closed again while it waited, so nobody can approve it and it does not go live. Ask whoever set this system up to open it, or withdraw it.';
 
 export function staffReviewRequestSentence(
   status: StaffReviewRequestStatus,
@@ -3286,6 +3292,19 @@ export class PostgresCustomizationService {
         status: 'unsupported' as const,
       });
     }
+    // COMPANY-RULES-1: until slice 3 only code of the platform team runs as a
+    // rule, so neither the assistant nor a signed-in person drafts one, or
+    // takes one off (slice 4). Their review lists stay closed as well.
+    if (
+      touchesCompanyRule(parsed.patch) &&
+      (channel === 'conversationalAi' || (actor && isStaffRequest(actor)))
+    )
+      return Object.freeze({
+        status: 'unsupported' as const,
+        missingCapability: 'company rules here',
+        message:
+          'A company rule cannot be written or taken off here yet. Ask whoever runs your application.',
+      });
     // APPROVAL-FORM-2 (S2): the default of an approval is never stored.
     parsed = { ...parsed, patch: recordedApprovals(parsed.patch) };
     const context = await this.#context(actor);
@@ -4314,9 +4333,10 @@ export class PostgresCustomizationService {
   }
 
   /** SIGNIN-KINDS-1: the kinds opened for this customer beside what the ready
-   * forms send, through SQL; the Customize page (SIGNIN-PAGE-1) reads it too. */
+   * forms send, through SQL; the Customize page (SIGNIN-PAGE-1) reads it too,
+   * in the page's own read snapshot when one is held. */
   async staffOpenedKinds(actor: TrustedRequestContext): Promise<OpenedKinds> {
-    const rows = await withTrustedRequestTransaction(
+    const rows = await withTrustedRequestRead(
       this.connection.runtimePool,
       actor,
       (client) =>
@@ -4396,15 +4416,17 @@ export class PostgresCustomizationService {
         const { rows } = await client.query<{
           patch_id: string;
           patch_kind: string;
+          channel: string;
           payload: Buffer;
         }>(
-          `SELECT patch_id, patch_kind, payload FROM platform.customization_patches
+          `SELECT patch_id, patch_kind, channel, payload FROM platform.customization_patches
             WHERE tenant_id=$1 AND environment_id=$2 AND authored_by=$3
               AND channel IN ('visualBuilder','conversationalAi')
             ORDER BY created_at DESC, patch_id LIMIT 12`,
           [actor.tenantId, actor.environmentId, actor.principalId],
         );
         const lines: StaffReviewRequestLine[] = [];
+        let opened: OpenedKinds | undefined;
         for (const row of rows) {
           const [found] =
             (await callStaffReviewFunction<{
@@ -4462,6 +4484,26 @@ export class PostgresCustomizationService {
                   )
                 ).rows[0]?.reason
               : undefined;
+          // BATCH-267: closed again while it waited: nobody is shown it, and
+          // it does not go live; the line gives that reason.
+          let closed = false;
+          if (
+            !live &&
+            notLive === undefined &&
+            ['PREPARED', 'APPROVED'].includes(status.status)
+          ) {
+            opened ??= openedKinds(
+              (
+                await callStaffReviewFunction<{
+                  staff_review_open_kinds: string[];
+                }>(client, actor, 'staff_review_open_kinds', [])
+              )?.[0]?.staff_review_open_kinds,
+            );
+            const record = { channel: row.channel, kind: row.patch_kind };
+            closed =
+              !staffReviewAdmits(record, opened) ||
+              partWaits(JSON.parse(row.payload.toString('utf8')), opened);
+          }
           lines.push({
             patchId: row.patch_id,
             label: staffReviewLabel(row.patch_kind, row.payload),
@@ -4479,7 +4521,9 @@ export class PostgresCustomizationService {
                 : 'Live: approved and made live by the staff worker.'
               : notLive !== undefined
                 ? `Approved, but it did not go live: ${notLive}`
-                : staffReviewRequestSentence(status),
+                : closed
+                  ? STAFF_CHANGE_CLOSED_AGAIN
+                  : staffReviewRequestSentence(status),
           });
           if (lines.length === 5) break;
         }
@@ -4789,24 +4833,34 @@ export class PostgresCustomizationService {
         record.payloadDigest
       )
         return 'NOT_REPRODUCIBLE';
+      // BATCH-267: a stock part, on whichever form it stands.
+      if (partWaits(stored, opened)) return 'KIND_NOT_ADMITTED';
       const authored = canonicalAuthoredProjection(parentDefinition);
       const candidateDefinition = parseNormalizedApplicationPackageJson(
         candidate.normalizedDefinitionBytes,
       );
+      // PAIRS-FIX-1: an approval with the stages where Take works. The
+      // database asks the owner seat where the type has an approval already.
+      const approvalWithStock =
+        stored.kind === 'changeSet' &&
+        matchesMoveApproval(parentDefinition, authored, stored);
       // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
       // every other change set keeps the linked-document replay. Their
       // members carry server-assigned IDs, so the replay is their check.
       const readyForm =
         stored.kind === 'changeSet' &&
-        // BATCH-268: what the database refuses in such a set is refused here.
-        stored.patches.every(readyFormMember) &&
-        (matchesCustomerCreditRefund(authored, stored) ||
-          // RENTAL-FORMS-1: the booked record and price rule forms.
-          matchesBookedRecord(authored, stored) ||
-          matchesPriceRule(authored, stored) ||
-          // BUILDER-EXISTING-1: boxes added to a type that already exists.
-          savedRecordAdditions(authored, stored) !== undefined ||
-          matchesLinkedDocument(authored, stored));
+        // PAIRS-FIX-1: its stages of Take are no form's member; the database
+        // admits the pair by its own shape, once `approvalStock` is open.
+        (approvalWithStock ||
+          // BATCH-268: what the database refuses in such a set is refused here.
+          (stored.patches.every(readyFormMember) &&
+            (matchesCustomerCreditRefund(authored, stored) ||
+              // RENTAL-FORMS-1: the booked record and price rule forms.
+              matchesBookedRecord(authored, stored) ||
+              matchesPriceRule(authored, stored) ||
+              // BUILDER-EXISTING-1: boxes added to a type that already exists.
+              savedRecordAdditions(authored, stored) !== undefined ||
+              matchesLinkedDocument(authored, stored))));
       if (!readyForm) {
         // SIGNIN-KINDS-1 (S2): any other set, or a kind that is not on the
         // list by itself, only when every kind in it is open for this
@@ -4876,7 +4930,11 @@ export class PostgresCustomizationService {
       // ROLE-PUBLISH-SIGNED-1, APPROVAL-FORM-2: a named list, never "any
       // change that happens to need no storage".
       const withoutStorage = storageElements(candidate.compiled).length === 0;
-      if (withoutStorage && !reviewableWithoutStorage(stored, opened))
+      if (
+        withoutStorage &&
+        !approvalWithStock &&
+        !reviewableWithoutStorage(stored, opened)
+      )
         return 'KIND_NOT_ADMITTED';
       const identity = await this.#identity(context, record.resultingReleaseId);
       // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): every refusal the
@@ -7564,6 +7622,11 @@ function memberNamed(outcome: {
       };
 }
 
+/** COMPANY-RULES-1: a change that writes a company rule or takes one off. */
+const touchesCompanyRule = (patch: CustomizationPatch): boolean =>
+  patch.kind === 'removeCompanyRule' ||
+  (patch.kind === 'saveLogicBlock' && isCompanyRule(patch.block));
+
 function patchDisplayLabel(patch: CustomizationPatch): string | null {
   if (patch.kind === 'addPopupActionRevision') return patch.label.text;
   if (patch.kind === 'addRatePlanVersion')
@@ -7581,6 +7644,8 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
       return patch.rule.message;
     case 'saveWorkflow':
       return patch.workflow.workflowId;
+    case 'removeCompanyRule':
+      return patch.logicBlockId;
     case 'addRecordType':
     case 'declareDocumentGeneration':
     case 'addLink':

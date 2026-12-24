@@ -9,7 +9,7 @@ import {
   TimeClockRulesSchema,
   blockHost,
   PROGRESS_HOST_SENTENCES,
-  progressTypes,
+  countingTypes,
   canonicalize,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -216,9 +216,9 @@ function hasBlock(source: Catalog, entityId: string) {
   );
 }
 
-/** Whether other records count this type's quantities (`progressTypes`). */
+/** Whether this type counts another record's quantities (`countingTypes`). */
 const isCounted = (source: Catalog, entityId: string) =>
-  progressTypes(source as never).has(entityId);
+  countingTypes(source as never).has(entityId);
 
 /** Record types offered for "Add to this record type: Time entries". */
 export function timeEntriesTargets(source: Catalog) {

@@ -13,6 +13,8 @@ import { bookingSet } from './booking-set.js';
 import { preparedBillsKind } from './declare-prepared-bills.js';
 import { keptWhileKind } from './declare-kept-while.js';
 import { keptLinksKind } from './declare-kept-links.js';
+import { documentEmailKind } from './declare-document-email.js';
+import { workPlanKind } from './add-work-plan.js';
 import { meterReadingKind } from './add-meter-reading.js';
 import { dueKind } from './declare-due.js';
 import { stockCostsKind } from './declare-stock-costs.js';
@@ -25,6 +27,8 @@ export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
 export { preparedBillsKind } from './declare-prepared-bills.js';
 export { keptWhileKind } from './declare-kept-while.js';
 export { keptLinksKind } from './declare-kept-links.js';
+export { documentEmailKind } from './declare-document-email.js';
+export { workPlanKind } from './add-work-plan.js';
 export { meterReadingKind } from './add-meter-reading.js';
 export { dueKind } from './declare-due.js';
 export { stockCostsKind } from './declare-stock-costs.js';
@@ -48,6 +52,8 @@ export const CHANGE_KINDS = Object.freeze([
   bookingSet,
   keptWhileKind,
   keptLinksKind,
+  documentEmailKind,
+  workPlanKind,
   stockCostsKind,
   preparedBillsKind,
 ] as const);

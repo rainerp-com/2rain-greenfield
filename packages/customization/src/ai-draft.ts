@@ -1,3 +1,4 @@
+import { workPlanChoices } from './work-plan-revision.js';
 import { draftedRecordFact, offeredRecordFacts } from './record-fact-draft.js';
 import { draftCustomerLinkFromInput } from './customer-link.js';
 import { changeKindDescriptor } from './change-kinds/index.js';
@@ -407,6 +408,11 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               ...(offer.goodsBack?.state === 'offered' && {
                 goodsBack: 'offered',
               }),
+              ...(offer.finishedGoods?.state === 'offered' && {
+                finishedGoods: offer.finishedGoods.choices.length
+                  ? offer.finishedGoods.choices
+                  : 'offered',
+              }),
               ...(offer.invoice.state === 'offered' && {
                 invoice: offer.invoice.choices.map(
                   ({ amount, amountLabel, customer, customerLabel }) => ({
@@ -740,6 +746,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               ...((t.taken?.totals.length ?? 0) > 1 && {
                 billTotal: t.taken!.totals,
               }),
+              ...(t.roles && { billRole: t.roles }),
             }),
           ),
         ]
@@ -806,6 +813,39 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for putting right what was recorded of one (addBookingSlotTasks with action allowCorrections or stopCorrections): whether it can be corrected today (allowed), how many days back (days), the right it asks (right), whether it moves stock (movesStock), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotCorrections.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.workPlans?.length
+      ? [
+          'Record types for a work plan (addWorkPlan), with the links, fields and stages it may name, whether a link’s machine or person has working hours, and its existing plan:',
+          ...targets.workPlans.map((o) =>
+            JSON.stringify({
+              entity: o.entityId,
+              label: o.label,
+              links: o.links.map(
+                ({ id, label, resourceLabel, hasHours, hours }) => ({
+                  id,
+                  label,
+                  resourceLabel,
+                  hasHours,
+                  hours,
+                }),
+              ),
+              neededFields: o.hours,
+              dates: o.dates,
+              wholeNumbers: o.numbers,
+              waitsFor: o.waits,
+              stages: o.stages,
+              plan: o.plan
+                ? {
+                    surface: o.plan.surfaceId,
+                    label: o.plan.label,
+                    lifecycle: o.plan.lifecycle,
+                    choices: workPlanChoices(o.plan.body),
+                  }
+                : null,
+            }),
+          ),
         ]
       : []),
     ...(targets.bookingSlotDownTime?.length
@@ -1500,6 +1540,7 @@ function recordAdditionChoices(
         offer.orderedOn,
         offer.invoice,
         offer.goodsBack,
+        offer.finishedGoods,
       ].some((box) => box?.state === 'offered')
       ? [offer]
       : [];
@@ -3116,7 +3157,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use only kind, target, timeEntries, recordCost, partReturns, returnCredit, orderedOn, goodsBack and invoice, as described.',
+        'selection: use only kind, target, timeEntries, recordCost, partReturns, returnCredit, orderedOn, goodsBack, finishedGoods and invoice, as described.',
       );
     const { kind: _kind, target, ...boxes } = request.data;
     void _kind;

@@ -7,7 +7,7 @@
 --      its work is leased. An entry that names an operation answers only for that
 --      operation, so publishing a price is never answered here.
 --      The read of a record's own bookings asks the same rule. Entering a price refuses
---      a run by name (`billing_publish` is 0284's, with that one refusal more).
+--      a run by name (`billing_publish` is 0290's, with that one refusal more).
 --   2. `prepared` is left out of the plan a price is published for: the same prices
 --      stand whoever presses Generate charges.
 --   3. Three reads: the day a prepared draft is dated, the drafts a run made, and what a

@@ -573,6 +573,8 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declarePreparedBills | yes (schema) | yes | - |
 | declareKeptWhile | yes (schema) | yes | - |
 | declareKeptLinks | yes (schema) | yes | - |
+| declareDocumentEmail | yes (schema) | yes | - |
+| addWorkPlan | yes (schema) | yes | - |
 | addMeterReading | yes (schema) | yes | - |
 | declareDue | yes (schema) | yes | - |
 | declareStockCosts | yes (schema) | yes | - |
@@ -601,7 +603,8 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | unNarrowPermission | yes (schema) | no | - |
 | saveStaffRole | yes (schema) | no | - |
 | saveWorkflow | yes (schema) | no | - |
-| saveLogicBlock | yes (schema) | no | - |
+| saveLogicBlock | yes (schema; a calculation only) | no | - |
+| removeCompanyRule | no | - | 2026-12-23 COMPANY-RULES-1 slice 4 |
 | changeSet | yes (schema) | no | - |
 
 ## F. What is missing to meet the owner's ask (measured, not designed)

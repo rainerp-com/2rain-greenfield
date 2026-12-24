@@ -47,6 +47,7 @@ export const STAFF_KINDS_NEVER_OPENED: readonly string[] = Object.freeze([
   // Automations and calculations.
   'saveWorkflow',
   'saveLogicBlock',
+  'removeCompanyRule',
   // Posting rules and tax.
   'addPostingRule',
   'endPostingRule',
@@ -106,8 +107,9 @@ const EVERYDAY_KINDS = [
  * Owner's Q3: money, stock and booking parts, each opened only after a full
  * review of its own. None is done yet, so the command refuses them; the slice
  * that reviews one moves it to the list above. Also here: a step an action also
- * does (it may hand over a booking or draft an invoice) and the two map kinds
- * (the page asks an outside map service).
+ * does (it may hand over a booking or draft an invoice), the two map kinds
+ * (the page asks an outside map service), "Send by email" (it reaches somebody
+ * outside the company) and the work plan (it reads the booking diary).
  */
 export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'addBookingSlotTasks',
@@ -115,11 +117,13 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'addMapPlacement',
   'addMapViewRevision',
   'addRatePlanVersion',
+  'addWorkPlan',
   'bindRatePlan',
   'declareBookableResource',
   'declareBookingClass',
   'declareBookingSet',
   'declareBookingSlot',
+  'declareDocumentEmail',
   'declareDocumentGeneration',
   'declareDocumentMatch',
   'declareItemFlow',
@@ -186,12 +190,93 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
     // REPEAT-BILL-1: drafts made with nobody pressing.
     declarePreparedBills: ['prepare'],
-    addRatePlanVersion: ['prepared'],
+    // PRICE-KIND-1: prices that differ by what is billed.
+    addRatePlanVersion: ['prepared', 'pricedBy', 'gaps'],
+    bindRatePlan: ['pricedBy', 'gaps'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
     addBookingSlotTasks: ['corrections', 'dates'],
   },
 });
+
+/**
+ * BATCH-267: the stock parts that stand on a ready form. The forms' shapes are
+ * admitted without the list, so each of these is closed like the kinds of Q3
+ * (owner, 2026-12-23: money, stock and bookings one by one) and opened by its
+ * own name, with the same command, table and ruling; `staff_part_waits`
+ * (migration 0289) asks the same.
+ *   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1)
+ *   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
+ *   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
+ * and BATCH-268, money, asked by the same function (migration 0293):
+ *   pricedBy       prices that differ by the record, its type or the customer
+ *   fillGaps       a price that was left out comes from the price for everyone
+ */
+export const STAFF_PARTS_OPENABLE = Object.freeze([
+  'finishedGoods',
+  'goodsBack',
+  'approvalStock',
+  'pricedBy',
+  'fillGaps',
+] as const);
+export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
+
+const partsHeld = (change: unknown): readonly StaffPart[] => {
+  const makes = carries(change, 'gathers') || carries(change, 'ownLine');
+  const members = (change as { patches?: unknown }).patches;
+  return [
+    ...(makes ? ['finishedGoods' as const] : []),
+    // Finished goods bring the document that takes them out again.
+    ...(!makes && carries(change, 'sendStockBack')
+      ? ['goodsBack' as const]
+      : []),
+    ...(Array.isArray(members) &&
+    members.some(
+      (one: { kind?: unknown; stock?: unknown }) =>
+        one.kind === 'extendLifecycle' && one.stock !== undefined,
+    )
+      ? ['approvalStock' as const]
+      : []),
+    ...(carries(change, 'pricedBy') ? ['pricedBy' as const] : []),
+    ...(carries(change, 'gaps') ? ['fillGaps' as const] : []),
+  ];
+};
+
+/**
+ * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
+ * BATCH-268): one press for each linked record, a line billed in shares, a
+ * credit for unused time, time that is not charged, booked hours that change, a
+ * hand-over put right, a rule that prepares its own drafts. No name opens them
+ * inside a set.
+ */
+const onNoForm = (change: unknown): boolean => {
+  const { patches } = change as { patches?: unknown };
+  return (
+    Array.isArray(patches) &&
+    patches.some(
+      (one: { kind?: unknown }) =>
+        (one.kind === 'declareDocumentGeneration' &&
+          ['perLinked', 'share', 'kind=unusedTime'].some((part) =>
+            carries(one, part),
+          )) ||
+        (one.kind === 'addBookingSlotTasks' &&
+          ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
+            carries(one, part),
+          )) ||
+        (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')),
+    )
+  );
+};
+
+/** Whether a change holds a part that waits for a yes nobody gave here. */
+export const partWaits = (change: unknown, opened: OpenedKinds): boolean =>
+  onNoForm(change) || partsHeld(change).some((part) => !opened.has(part));
+
+/** Said in place of the part on its form while it is closed. */
+export const STAFF_PART_CLOSED =
+  'It decides about stock, so it is not open here yet. The owner can ask whoever set this system up to open it.';
+export const STAFF_PRICE_PART_CLOSED =
+  'It decides about money, so it is not open here yet. The owner can ask whoever set this system up to open it.';
 
 /** The kinds opened for this customer, as the database's reader returned them. */
 export type OpenedKinds = ReadonlySet<string>;

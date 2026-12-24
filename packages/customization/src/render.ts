@@ -1,4 +1,9 @@
 import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
+import {
+  mergedSteps,
+  stepsOfMove,
+  type RuleOfStep,
+} from '../../canonical-model/src/merged-steps.js';
 import { orderedOnSentence } from './ordered-on-words.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
@@ -125,6 +130,7 @@ import type {
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
+import { companyRuleReviewLines } from './company-rule-review.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
@@ -153,6 +159,7 @@ import { stockActionStopSentences } from './stock-action-meaning.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
+import { documentEmailChangeSentences } from './document-email-offers.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import { timeClockChangeSentences } from './time-clock.js';
@@ -171,6 +178,7 @@ import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
+import { workPlanSentences } from './work-plan-revision.js';
 import {
   timelineLinkLabel,
   timelineNotShown,
@@ -417,7 +425,10 @@ export function renderReleaseDiff(input: {
   /** A rollback reads its forward diff backwards. */
   readonly direction?: 'forward' | 'reverse';
 }): RenderedReleaseDiff {
-  const { diff, from, to } = input;
+  // COMPANY-RULES-1: the approver reads each action's whole list.
+  const { diff } = input;
+  const from = mergedSteps(input.from);
+  const to = mergedSteps(input.to);
   const reverse = input.direction === 'reverse';
   const added = (kind: string) =>
     diff.changes.filter(
@@ -783,6 +794,12 @@ export function renderReleaseDiff(input: {
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   // BOOKING-SLOT-UI slice 3: when each booking role may be booked.
   for (const sentence of bookingStatesChangeSentences(from, to))
+    lines.push(sentence);
+  // SEND-MAIL-1: which documents may leave the company by email.
+  for (const sentence of documentEmailChangeSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
     lines.push(sentence);
   // SERVICE-DUE-1: meter readings and what is due again.
   for (const sentence of dueAgainChangeSentences(
@@ -1420,6 +1437,7 @@ export function renderReleaseDiff(input: {
         to.entities.find(({ entityId }) => entityId === id)?.label;
       return typeof label === 'string' ? label : undefined;
     }),
+    ...companyRuleReviewLines(from, to),
   );
   for (const s of to.surfaces) {
     const measure = s.measure as MeasureRevision | undefined;
@@ -1512,6 +1530,22 @@ export function renderReleaseDiff(input: {
           ? `Removes the timeline “${name}”. The ${owner} records stay.`
           : `${before ? 'Changes' : 'Adds'} the timeline “${name}” to ${owner}: one row per ${rowType}, by the link “${linkName}”, each ${owner} a bar from ${field(related.interval.start.fieldId)} to ${field(related.interval.end.fieldId)}${related.interval.endConvention === 'inclusiveCivil' ? ' (inclusive)' : ''}. Key facts: ${rows.body.facts.map((f) => field(f.fieldId)).join(', ') || 'none'}. ${timelineNotShown(linkName)} It adds no permissions; a person sees only the records they may already read.`,
       );
+    } else if (
+      rows?.body.sources[0]?.kind === 'plannedWork' &&
+      before?.revisionId !== rows.revisionId
+    ) {
+      // SHOP-PLAN-1: every choice of a work plan, for the approver.
+      const owner = entityLabel(to, rows.body.entityId);
+      const name = String(s.label);
+      if (s.lifecycle === 'retired')
+        lines.push(
+          `Removes the work plan “${name}”. The ${owner} records stay as they are.`,
+        );
+      else
+        lines.push(
+          `${before ? 'Changes' : 'Adds'} the work plan “${name}” of ${owner}.`,
+          ...workPlanSentences(to as never, rows.body),
+        );
     } else if (rows && before?.revisionId !== rows.revisionId) {
       const owner = entityLabel(to, rows.body.entityId);
       const name = String(s.label);
@@ -3228,14 +3262,13 @@ function reopenedEndSentences(
   to: DiffDefinition,
   entityLabel: (entityId: string) => string,
 ): string[] {
+  const design = mergedSteps(to);
   const machines = (of: DiffDefinition) => (of.stateMachines ?? []) as Json[];
   const moves = (machine: Json) => (machine.transitions ?? []) as Json[];
   const stage = (ref: unknown) => String((ref as Json).targetId);
   const entityOf = (machine: Json) => stage(machine.entity);
   const canHave = (machine: Json) =>
-    moves(machine).some(
-      (move) => ((move.linkedSteps ?? []) as Json[]).length > 0,
-    ) ||
+    moves(machine).some((move) => stepsOfMove(design, move).length > 0) ||
     ((to.operations ?? []) as Json[]).some(
       (op) =>
         op.lifecycle !== 'retired' &&
@@ -3521,16 +3554,23 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     whenRefused?: 'goOn';
     setField?: StepFieldValue;
     madeBy?: string;
+    rule?: RuleOfStep;
   };
-  const stepsOf = (definition: DiffDefinition) => {
+  const stepsOf = (stored: DiffDefinition) => {
+    const definition = mergedSteps(stored);
     const found = new Map<
       string,
-      { step: Step; machine: Json; transition: Json }
+      { step: Step; machine: Json; transition: Json; list: readonly Step[] }
     >();
     for (const machine of (definition.stateMachines ?? []) as Json[])
-      for (const transition of (machine.transitions ?? []) as Json[])
-        for (const step of (transition.linkedSteps ?? []) as Step[])
-          found.set(step.stepId, { step, machine, transition });
+      for (const transition of (machine.transitions ?? []) as Json[]) {
+        const list = stepsOfMove(
+          definition,
+          transition,
+        ) as unknown as readonly Step[];
+        for (const step of list)
+          found.set(step.stepId, { step, machine, transition, list });
+      }
     return found;
   };
   const before = stepsOf(from);
@@ -3555,7 +3595,7 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
   /** `“Send out” on the Visit its “Visit” link names`. */
   const does = (definition: DiffDefinition, step: Step, own: unknown) => {
     // STEPS-2: on what another step of the same list makes.
-    const list = stepsOf(definition).get(step.stepId)?.transition.linkedSteps;
+    const list = stepsOf(definition).get(step.stepId)?.list;
     if (step.madeBy)
       return storedStepPlace(
         definition,
@@ -3640,6 +3680,8 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
   const labelOfStep = (definition: DiffDefinition, step: Step) =>
     String(operationOfStep(definition, step)?.label ?? 'this step');
   for (const [stepId, { step, machine, transition }] of after) {
+    // COMPANY-RULES-1: said with its rule, never as what the action does.
+    if (step.rule) continue;
     const was = before.get(stepId);
     if (was && same(was.step, step)) {
       // Review N1: the step stands, but the move it does now waits (or no
@@ -3763,7 +3805,7 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     );
   }
   for (const [stepId, { step, machine, transition }] of before) {
-    if (after.has(stepId)) continue;
+    if (after.has(stepId) || step.rule) continue;
     if (step.operationKind === 'move') {
       lines.push(
         `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also moves the linked record.`,
@@ -3780,6 +3822,36 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     );
   }
   return lines;
+}
+
+/** MAKE-STOCK-1: what the approver reads of goods that go in at a record's cost. */
+function finishChangeSentence(to: DiffDefinition, operation: Json): string {
+  const block = operation.documentPosting as Json;
+  const gathers = block.gathers as Json;
+  const label = (key: 'fields' | 'entities', id: string, of: unknown) =>
+    String(
+      ((to as unknown as Record<string, Json[] | undefined>)[key] ?? []).find(
+        (row) => row[id] === of,
+      )?.label ?? of,
+    );
+  const link = (id: unknown) =>
+    (to.relations ?? []).find((r) => r.relationId === id) as Json | undefined;
+  const record = label(
+    'entities',
+    'entityId',
+    (link((block.roles as Json).costObject)?.targetEntity as Json | undefined)
+      ?.targetId,
+  );
+  const document = label('entities', 'entityId', (block.header as Json).entity);
+  const bill = (to.operations ?? []).find(
+    (o) => o.operationId === gathers.addCost,
+  ) as Json | undefined;
+  const costs = label(
+    'entities',
+    'entityId',
+    (bill?.stockCost as Json | undefined)?.entityId,
+  );
+  return `On "${document}", a person confirms "${String(operation.label)}" to put what one "${record}" made into stock at what it cost: parts taken from stock for it, less what was put back, and supplier bill lines that name it. Nothing else counts, and hours of own staff are not in it. The page shows the amount first; the yes holds for that amount only. When some are finished and others are not, they take a share by "${label('fields', 'fieldId', gathers.quantity)}", and the last take the rest. Confirmation debits inventory and credits the cost of sales and expense accounts the cost stands on; no new account, no bill. It asks for two rights: this one, and "Add ${costs} costs to stock". With stock accounting, an administrator must enable it once; without it, and in closed books, it is refused.`;
 }
 
 function lineStockDraftOf(
@@ -4047,6 +4119,16 @@ function lineStockSentences(
       );
       continue;
     }
+    // MAKE-STOCK-1: finished goods go in at what a record cost.
+    if (
+      block?.bindingVersion === 'documentStock/v9' &&
+      !(from.operations ?? []).some(
+        (o) => o.operationId === operation.operationId,
+      )
+    ) {
+      out.push(finishChangeSentence(to, operation));
+      continue;
+    }
     if (
       block?.bindingVersion === 'documentStock/v8' &&
       !(from.operations ?? []).some(
@@ -4071,6 +4153,12 @@ function lineStockSentences(
         continue;
       }
       const arrival = blockOf(block.receiveOperation);
+      if (arrival?.bindingVersion === 'documentStock/v9') {
+        out.push(
+          `A person confirms "${String(operation.label)}" on "${document}" to take all goods of one "${named((arrival.header as Json | undefined)?.entity)}" out of stock again: the exact mirror of its entry, on the same accounts and the same record. Refused once stock of that item left, while such goods are somewhere else, and in closed books. It asks for the same two rights as putting them in.${byName}`,
+        );
+        continue;
+      }
       out.push(
         `A person confirms "${String(operation.label)}" on "${document}" to send goods of one "${named((arrival?.header as Json | undefined)?.entity)}" back to the supplier: the lines chosen, never more than is left of each, at the cost they were received at. With stock accounting, an administrator must enable this action once. Confirmation credits inventory and debits the liability for goods received but not yet billed. Goods the supplier has already billed then wait for the supplier's credit, and that bill can no longer be voided. It creates no credit and changes no bill. Closed books refuse it.${byName}`,
       );
@@ -4772,6 +4860,9 @@ function documentGenerationSentence(
         : `draft ${entity(target.entityId)}, which then goes through its own review and approval`
     }` +
     (copies.length ? `, copying ${and(copies)}` : '') +
+    (target.ownLine
+      ? `, with one line made from it (copying ${and(target.ownLine.map.map((m) => named(m.from)))}${target.ownLine.unit ? `, counted in the unit of its ${linkLabel(target.ownLine.unit.itemRelationId)}` : ''}), which can be changed before anything is confirmed`
+      : '') +
     (target.lines
       ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines${
           // DOCUMENT-FROM-SOURCE-1: only the lines short of what they need.

@@ -144,6 +144,8 @@ test('a block runs only in the record save, before the write: never in the posti
   // SANDBOXED-LOGIC-2: the only callers of the block runtime outside the
   // block engine are the record save hook; a posted amount is the stored,
   // validated value the kernel reads, never a block's live output.
+  // COMPANY-RULES-1: and the file that asks a company rule for a person's
+  // press, which is handed values and reaches no database, gateway or kernel.
   const callers = execFileSync(
     'git',
     [
@@ -162,8 +164,27 @@ test('a block runs only in the record save, before the write: never in the posti
     .filter((file) => !ALLOWED_FILES.has(file));
   assert.deepEqual(
     callers,
-    ['packages/postgres-provider/src/module-runtime-interpreter.ts'],
+    [
+      'packages/postgres-provider/src/company-rule-press.ts',
+      'packages/postgres-provider/src/module-runtime-interpreter.ts',
+    ],
     'a logic block runs outside the record save',
+  );
+  assert.deepEqual(
+    [
+      ...new Set(
+        specifiers('packages/postgres-provider/src/company-rule-press.ts'),
+      ),
+    ].sort(),
+    [
+      '../../canonical-model/src/linked-step.js',
+      '../../runtime/src/company-rules.js',
+      './logic-block-binding.js',
+      './logic-block-runtime.js',
+      '@north-star/canonical-model',
+      'node:crypto',
+    ],
+    'the file that asks a company rule reaches more than the rule',
   );
   for (const file of [
     'packages/postgres-provider/src/inventory-posting-service.ts',

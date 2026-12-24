@@ -1370,3 +1370,16 @@ export const RESOURCE_TIMELINE_STYLES = `
 .timeline-track{display:none}
 .timeline-row li{padding:.4rem 0}}
 `;
+
+/** SHOP-PLAN-1: only a work plan's page loads these. */
+export const WORK_PLAN_STYLES = `
+.work-plan section{margin-top:1.25rem}
+.work-plan table{border-collapse:collapse;max-width:100%}
+.work-plan th,.work-plan td{text-align:left;vertical-align:top;padding:.45rem 1rem .45rem 0;border-top:1px solid var(--rule)}
+.work-plan p{margin:.25rem 0}
+@media(max-width:900px){.work-plan table,.work-plan tbody,.work-plan tr,.work-plan td{display:block}
+.work-plan thead{display:none}
+.work-plan tr{border-top:1px solid var(--rule);padding:.5rem 0}
+.work-plan td{border:0;padding:.1rem 0;overflow-wrap:anywhere}
+.work-plan td::before{content:attr(data-label) ": ";font-weight:600}}
+`;

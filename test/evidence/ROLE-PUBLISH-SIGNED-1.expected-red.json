@@ -96,7 +96,7 @@
       "name": "storage-change-prepared-without-storage",
       "claim": "Review fix S1: the service prepares a storage-bearing staff change with its storage; only a composed role whose release has no module storage uses the no-storage preparation.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      const withoutStorage = storageElements(candidate.compiled).length === 0;\n      if (withoutStorage && !reviewableWithoutStorage(stored, opened))\n        return 'KIND_NOT_ADMITTED';\n",
+      "original": "      const withoutStorage = storageElements(candidate.compiled).length === 0;\n      if (\n        withoutStorage &&\n        !approvalWithStock &&\n        !reviewableWithoutStorage(stored, opened)\n      )\n        return 'KIND_NOT_ADMITTED';\n",
       "replacement": "      const withoutStorage = true;\n",
       "test": {
         "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],

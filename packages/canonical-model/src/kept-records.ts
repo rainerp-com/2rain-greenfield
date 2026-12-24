@@ -567,7 +567,7 @@ export function keptRecordsProblem(
     if ((keeps.afterArchive ?? []).some((one) => !ending.has(one)))
       return {
         subject,
-        rule: 'a link stays after an archive only where it is an optional or required reference from a record type the owner built, to one that is not booked, and no posting, stock slip, count, linked step or rule on an action rests on it',
+        rule: 'a link stays after an archive only where it is an optional or required reference from a record type the owner built, to one that is not booked, and no posting, stock slip, count, linked step or rule on an action rests on it. Leave the link out, or take off first what rests on it',
       };
   }
   return keptTotalProblem(revision);

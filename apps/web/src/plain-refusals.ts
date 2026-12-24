@@ -1,4 +1,5 @@
 import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
+import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
 import { supplyRefusalSentence } from '../../../packages/runtime/src/refusal-sentences.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 
@@ -110,6 +111,9 @@ export function plainRefusalSentence(error: unknown): string | null {
   // FREIGHT-COST-1: a bill whose cost is in stock is not voided first.
   if (error instanceof Error && error.message === 'stockCost.sourceInUse')
     return stockCostSentence(error.message);
+  // MAKE-STOCK-1: a cost that finished goods took is not taken back first.
+  if (error instanceof Error && error.message === 'stockFinish.costInStock')
+    return stockFinishSentence(error.message);
   if (
     !(error instanceof Error) ||
     !('code' in error) ||
