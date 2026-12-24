@@ -580,8 +580,19 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
           '14 days are 336 hours: days 13, 14 and 15, over the clock change of spring',
           async () => {
             await clock(null);
-            // Edmonton goes from UTC-7 to UTC-6 on 14 March 2027, inside these
-            // 14 days, and the database reckons in that time zone.
+            // Toronto goes from UTC-5 to UTC-4 on 14 March 2027, inside these
+            // 14 days, and the database reckons in that time zone. (Alberta
+            // no longer changes its clocks.)
+            const { rows: walls } = await f.pool.query<{ wall: string }>(
+              `SELECT to_char(($1::timestamptz+make_interval(hours=>h)) AT TIME ZONE 'America/Toronto','HH24:MI') AS wall
+              FROM unnest(ARRAY[0,336]) h`,
+              ['2027-03-10T10:00:00-05:00'],
+            );
+            assert.deepEqual(
+              walls.map((row) => row.wall),
+              ['10:00', '11:00'],
+              'the clocks do not change inside these 14 days',
+            );
             const zone = async (name: string | null) => {
               for (const sign of [
                 'contact_staff_commit(uuid,uuid,bytea,jsonb,bytea,text,timestamptz,uuid)',
@@ -591,12 +602,12 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
                     (name ? `SET timezone TO '${name}'` : 'RESET timezone'),
                 );
             };
-            const sentAt = Date.parse('2027-03-10T10:00:00-07:00');
+            const sentAt = Date.parse('2027-03-10T10:00:00-05:00');
             const early = await estimate('Day 13'),
               last = await estimate('Day 14'),
               kept = await estimate('Opened, not answered'),
               late = await estimate('Never opened');
-            await zone('America/Edmonton');
+            await zone('America/Toronto');
             await clock(sentAt);
             const links: Sent[] = [];
             try {
