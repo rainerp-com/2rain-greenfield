@@ -522,5 +522,12 @@ in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held o
 - **On and off are not equal.** Putting an approval on only limits people. Taking it off, or naming who
   approves, can give people more to do, so its author must hold the owner seat now, asked in
   `staff_release_terms` when the design is reviewed, signed and applied.
+- SIGNIN-KINDS-1 (2026-12-23, owner: "Build meanwhile; switch nothing on until I say yes"): the kinds
+  a staff review admits, with storage or without, are one list read by the worker and by the
+  database (`staff_change_admitted`): what the ready forms write, plus the rows of
+  `staff_change_admissions`, a table that is empty after an install and that only the installer's
+  `staff open-kinds` writes, per customer and naming the ruling. Inside a set, taking a live approval
+  off or naming who approves asks the owner seat too. A kind closed later stops a prepared or an
+  approved change that is not live yet.
 - **Unchanged.** Who approves a design (another person, or the sole owner under 0209), who decides a
   record (0222), every permission, grant, limit and timeout.

@@ -1,0 +1,47 @@
+# SIGNIN-KINDS-1 — Which changes a signed-in person may send for review: one empty list, two walls
+
+Status: BUILDING (controls and older journeys still running)
+Branch `packet/SIGNIN-KINDS-1` from `packet/BATCH-263` `088454c48`. Critical: permissions, one migration. No workflow dispatched, no PR, no model call.
+**Owner's limit:** "Build meanwhile; switch nothing on until I say yes." After this merge a signed-in company can do what it could do before: the table is empty, and nothing but the installer's command writes it.
+
+## Start (what exists, what was missing, the slice)
+- Exists: the worker's TypeScript list of four kinds and five form matchers; SQL looked at the kind only for changes WITHOUT storage.
+- Missing: a way to open one kind for one customer; any SQL check of a change WITH storage; the owner-seat rule inside a set; a check of a set no ready form writes.
+- Slice: S1 (table, two readers, command, SQL wall, owner seat in sets), then S2 (a stored set is drafted once more and compared).
+
+## Claims
+1. **Empty means today.** `staff_change_admitted` (migration 0272) answers for all 75 kinds, alone and in a set, exactly the list written out by hand in the test. The worker's list is unchanged.
+2. **Two walls, one list.** The worker and the ERP (`staff-review-kinds.ts`) and SQL read the same rows. SQL asks before storage is staged, when the review is inserted, when it is shown, when it is signed, and the worker asks SQL again at go-live.
+3. **Only the installer opens.** `staff open-kinds --ruling "<whose yes>" <kind>...` refuses without a ruling, for an unknown kind and for a closed kind, and prints what it opened. No service login can read or write the table; it is append-only, per customer and environment. `close-kinds` is the way back.
+4. **The owner's Q4 stays closed even to the command**, in the command, in a table constraint and in the SQL reader: posting rules, tax, customer links and signatures, the rest of access, calculations, automations (also a button that starts a workflow). A new kind is on neither list until somebody decides; a unit test asks for it.
+5. **Inside a set** an approval has the exact shape of the single change, and taking a live one off, or naming who approves, needs an author with the owner seat. A type the set itself creates has no approval to loosen, so the booked record form works as before for every author.
+6. **S2.** A set no form writes is prepared only when every kind in it is open; the worker removes the IDs the server derives, runs every draft-time check again as its author, records it again and compares the bytes. A hand-written ID, a sharing report or a staff role in a set is refused.
+
+## Where the design was wrong [I]
+- Its base list lacked five things the ready forms do send: `setTimeClockRules`, `addDocumentTemplateRevision`, `declareCustomerLink`, and `addBookingSlotTasks` in two shapes (exchange; hand-over moves stock). `owner-clicks-booked-stages` went red on the last one before it was added.
+- "Asked when applied" is not go-live: once an approval is stored, `staff_release_terms` is not asked again. The go-live check of claim 2 is new.
+- Derived IDs do replay to the same bytes: proved for the four kinds that carry them, and on PostgreSQL for three (not `bindRatePlan`, see Gaps).
+
+## Decisions I made (one line each)
+- The migration is 0272, not 0282: the loader refuses a gap. The integrator renumbers. No reader rung taken.
+- Two new functions are executable: `staff_review_open_kinds` (ERP login, only behind a verified staff session) and `staff_worker_open_kinds` (worker login). They return kind names only.
+- The page with the owner's question rows is not in the repository, so I read Q1 to Q4 from the brief. In doubt a kind is closed: `declareOpenItemPosting`, `amendSignatureConsent`, `retireSignatureSlot`. The ready forms still use the first.
+- Q3 kinds (money, stock, booking) can be opened; the command prints "only after its own full review" beside each. It does not check that the review happened.
+
+## Gaps
+1. Residual, not new: the worker's publishing login owns the schema and could write the table.
+2. `bindRatePlan` in an opened set is proved by unit test only; no set of posting members can be opened (`declareOpenItemPosting` is closed).
+3. `extendLifecycle` and `declareLifecycle` could add a way round an approval without touching it; settle that in the review before opening them (S4).
+4. Decisions words per kind belong to S4. SIGNIN-PAGE-1 reads the list through `staffOpenedKinds(actor)`.
+5. COMPANY-RULES-1 slice 4: take `saveLogicBlock` off `staff_kind_never_opened` and `STAFF_KINDS_NEVER_OPENED`, and put its one shape in `staff_member_opened`.
+
+## Controls (`test/evidence/SIGNIN-KINDS-1.expected-red.json`)
+@@CONTROLS@@
+
+## Gates
+@@GATES@@
+
+## Test it yourself
+1. On an installed sign-in deployment run `staff open-kinds saveListView`: it refuses and asks for the ruling. With `addPostingRule` and a ruling it says the kind stays closed.
+2. Sign in as the owner, open Customize on a Location and send a new field for review: it works as before.
+3. Run `staff open-kinds --ruling "my yes, today" saveListView`: it prints what it opened. `staff close-kinds` with the same words closes it again.

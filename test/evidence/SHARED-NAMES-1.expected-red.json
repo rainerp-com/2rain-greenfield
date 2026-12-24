@@ -181,7 +181,7 @@
     },
     {
       "name": "shared-names-author-rule",
-      "file": "db/migrations/0240_shared_names.sql",
+      "file": "db/migrations/0272_staff_change_admissions.sql",
       "claim": "A reviewer is shown the role only while its author may read everywhere what it names, or sees those names through a marked role: one company's rights without the mark do not reach.",
       "original": "                -- SHARED-NAMES-1: a role that sees shared names is written only\n                -- by a person who may read everywhere what it names, or who\n                -- holds it in a role that sees those names too.\n                AND (x.terms->0->'change'->'role'->'sharedNames' IS DISTINCT FROM 'true'::jsonb\n                  OR m.legal_entity_id IS NULL\n                  OR north_star_internal.staff_role_sees_shared_names(t,e,r.role_id))))))))\n",
       "replacement": "                -- SHARED-NAMES-1: a role that sees shared names is written only\n                -- by a person who may read everywhere what it names, or who\n                -- holds it in a role that sees those names too.\n                AND (x.terms->0->'change'->'role'->'sharedNames' IS DISTINCT FROM 'true'::jsonb\n                  OR m.legal_entity_id IS NULL\n                  OR true)))))))\n",
@@ -199,7 +199,7 @@
     },
     {
       "name": "shared-names-author-rule-at-request",
-      "file": "db/migrations/0240_shared_names.sql",
+      "file": "db/migrations/0272_staff_change_admissions.sql",
       "claim": "The same rule when the review is asked for.",
       "original": "              -- SHARED-NAMES-1: the same rule staff_release_terms asks.\n              AND (convert_from(k.payload,'UTF8')::jsonb->'role'->'sharedNames' IS DISTINCT FROM 'true'::jsonb\n                OR m.legal_entity_id IS NULL\n                OR north_star_internal.staff_role_sees_shared_names(t,e,r.role_id)))))\n",
       "replacement": "              -- SHARED-NAMES-1: the same rule staff_release_terms asks.\n              AND (convert_from(k.payload,'UTF8')::jsonb->'role'->'sharedNames' IS DISTINCT FROM 'true'::jsonb\n                OR m.legal_entity_id IS NULL\n                OR true))))\n",
@@ -217,7 +217,7 @@
     },
     {
       "name": "shared-names-holder-count",
-      "file": "db/migrations/0240_shared_names.sql",
+      "file": "db/migrations/0272_staff_change_admissions.sql",
       "claim": "The reviewer of a change that takes the box off is told how many people lose the names.",
       "original": "AND x.terms->0->'change'->'role'->'sharedNames' IS DISTINCT FROM 'true'::jsonb))",
       "replacement": "AND false))",

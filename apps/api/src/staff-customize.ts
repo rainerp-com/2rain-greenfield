@@ -9,7 +9,6 @@ import {
   type DraftingModel,
 } from '../../../packages/customization/src/index.js';
 import {
-  STAFF_REVIEWABLE,
   type DraftOutcome,
   type PatchRecord,
   type PostgresCustomizationService,
@@ -25,6 +24,11 @@ import {
   type CustomizeReviewOffer,
   type CustomizeScreenService,
 } from '../../web/src/customize-screen.js';
+import {
+  everyKindOpened,
+  STAFF_REVIEWABLE,
+  type OpenedKinds,
+} from '../../../packages/postgres-provider/src/staff-review-kinds.js';
 import { recordReadQuery } from '../../../packages/canonical-model/src/record-read-query.js';
 import { PINNED_STAFF_DEFINITION_SQL } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import type { goLiveProbe } from '../../../packages/postgres-provider/src/go-live-probe.js';
@@ -86,6 +90,8 @@ export interface StaffCustomizeSource {
     | Exclude<DraftOutcome, { status: 'drafted' }>
   >;
   readonly draftFromRequest: PostgresCustomizationService['draftFromRequest'];
+  /** The kinds the installer opened, read for this person. */
+  readonly staffOpenedKinds: PostgresCustomizationService['staffOpenedKinds'];
 }
 
 /** What a signed-in person may draft and send, by who wrote the change. */
@@ -99,23 +105,25 @@ export interface OpenReviewKinds {
 }
 
 /**
- * The one reader of the open kinds. Today's four, taken from the list the
- * staff worker itself admits by. The fourth, `changeSet`, is admitted there
- * only in the exact shapes of the ready forms, which this page does not make:
- * so no kind may be a member of a set here. A staff role stays with its own
- * form, which counts who would lose something. SIGNIN-KINDS-1 replaces the body
- * of this function with its table and nothing else on the page changes.
+ * The one reader of the open kinds: what a staff review admits with nothing
+ * opened, and what the installer opened for this customer (`staffOpenedKinds`,
+ * SIGNIN-KINDS-1; empty until then). A set is admitted beside those only in
+ * the exact shapes of the ready forms, which this page does not make: so no
+ * kind may be a member of a set here. A staff role stays with its own form,
+ * which counts who would lose something.
  */
-export function openReviewKinds(): Promise<OpenReviewKinds> {
+export function openReviewKinds(
+  opened: OpenedKinds = new Set(),
+): OpenReviewKinds {
   const alone = (channel: string) =>
-    (STAFF_REVIEWABLE[channel] ?? []).filter(
+    [...new Set([...(STAFF_REVIEWABLE[channel] ?? []), ...opened])].filter(
       (kind) => kind !== 'changeSet' && kind !== 'saveStaffRole',
     );
-  return Promise.resolve({
+  return {
     byPerson: alone('visualBuilder'),
     byAssistant: alone('conversationalAi'),
     inSet: [],
-  });
+  };
 }
 
 /** One sentence for a type that is not there and one that may not be read. */
@@ -163,13 +171,16 @@ export function changeIsOpen(
   open: OpenReviewKinds,
   writer: 'byPerson' | 'byAssistant',
 ): boolean {
-  if (change.kind !== 'changeSet') return open[writer].includes(change.kind);
+  // One question for both lists: a button that starts a workflow is an
+  // automation and stays closed with every other opened button.
+  if (change.kind !== 'changeSet')
+    return everyKindOpened(change, new Set(open[writer]));
   // Sharing rewrites a set's members after this check, so it is not open. (A
   // role, a workflow or a calculation is never a member: the set's own shape.)
   return (
     change.reuse === undefined &&
     change.reuseReport === undefined &&
-    change.patches.every(({ kind }) => open.inSet.includes(kind))
+    everyKindOpened(change, new Set(open.inSet))
   );
 }
 
@@ -409,7 +420,9 @@ export function staffCustomize(
       };
     });
     if (!read) return null;
-    const open = await (options.openKinds ?? openReviewKinds)(person);
+    const open = options.openKinds
+      ? await options.openKinds(person)
+      : openReviewKinds(await source.staffOpenedKinds(person));
     const generation = {
       policyEpoch: read.policyEpoch,
       pointerId: view.pointer.pointerId,

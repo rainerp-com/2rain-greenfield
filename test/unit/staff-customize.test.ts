@@ -53,8 +53,8 @@ test('every setting is off when absent and an unknown value stops the start', ()
   assert.throws(() => staffAssistantSetting('all', true));
 });
 
-test("the open kinds are today's, and a set is never open on this page", async () => {
-  const open = await openReviewKinds();
+test("the open kinds are today's, and a set is never open on this page", () => {
+  const open = openReviewKinds();
   assert.deepEqual(open, {
     byPerson: ['addField', 'requireApproval'],
     byAssistant: ['requireApproval'],
@@ -80,6 +80,26 @@ test("the open kinds are today's, and a set is never open on this page", async (
     ),
     false,
   );
+});
+
+test('what the installer opened is added, and an automation stays closed', () => {
+  const open = openReviewKinds(new Set(['addPopupActionRevision', 'addField']));
+  assert.deepEqual(open, {
+    byPerson: ['addField', 'requireApproval', 'addPopupActionRevision'],
+    byAssistant: ['requireApproval', 'addPopupActionRevision', 'addField'],
+    inSet: [],
+  });
+  const button = (kind: string) =>
+    changeIsOpen(
+      {
+        kind: 'addPopupActionRevision',
+        target: { kind },
+      } as unknown as CustomizationPatch,
+      open,
+      'byPerson',
+    );
+  assert.equal(button('operation'), true);
+  assert.equal(button('workflowStart'), false);
 });
 
 test('no migration, starter or release switches the page or a kind on', () => {

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openReviewKinds } from '../../apps/api/src/staff-customize.js';
+import { runStaffKindsCommand } from '../../apps/api/src/staff-open-kinds.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import type { DraftingModel } from '../../packages/customization/src/index.js';
 import {
@@ -251,7 +252,52 @@ test('the signed-in Customize page drafts and sends as the person, and has no ap
         /data-review-request="PREPARED"/u,
       );
 
-      // 7. The right to change the application ends: the page is gone.
+      // 7. The installer's command opens a kind: its form is there, and the
+      // change passes the page, the worker and SQL. Closed again: refused.
+      const kinds = (mode: 'open-kinds' | 'close-kinds') =>
+        runStaffKindsCommand(
+          mode,
+          f.realm,
+          ['--ruling', "test ruling: the owner's yes, Q1", 'arrangeLayout'],
+          () => Promise.resolve(f.review!.databaseUrl('postgres')),
+          () => undefined,
+        );
+      const listPage = PAGE + '=&arrange=' + ns + 'surface.location_list';
+      assert.match((await owner.open(listPage)).html, REFUSED);
+      await kinds('open-kinds');
+      assert.match(
+        (await owner.open()).html,
+        /data-customize-form="arrangeLayout"/u,
+        'an opened kind has no form',
+      );
+      const columns = await owner.open(listPage);
+      const arrange = {
+        ...Object.fromEntries(
+          [
+            ...columns.html.matchAll(
+              /<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/gu,
+            ),
+          ].map((match) => [match[1]!, match[2]!]),
+        ),
+        column_1_label: 'Depot',
+      };
+      const arranged = await owner.post(arrange);
+      assert.match(arranged.html, /data-customize-result="drafted"/u);
+      const went = await owner.post({
+        action: 'sendReview',
+        reviewToken: field(arranged.html, 'reviewToken'),
+      });
+      assert.match(went.html, /data-customize-result="sent"/u, went.html);
+      assert.equal((await requested(f)).at(-1)!.status, 'PREPARED');
+      await kinds('close-kinds');
+      assert.match(
+        (await owner.post({ ...arrange, column_1_label: 'Site' })).html,
+        REFUSED,
+        'a kind closed again was drafted',
+      );
+      assert.equal((await saved(f)).length, 2);
+
+      // 8. The right to change the application ends: the page is gone.
       await withoutSeatAuthor(f);
       const ended = await owner.open();
       assert.equal(ended.status, 403, 'the page was served without the right');
@@ -261,7 +307,7 @@ test('the signed-in Customize page drafts and sends as the person, and has no ap
         field_1_label: 'Too late',
       });
       assert.equal(late.status, 403);
-      assert.equal((await saved(f)).length, 1);
+      assert.equal((await saved(f)).length, 2);
     },
     { drafts: true, customize: {} },
   );
@@ -335,7 +381,7 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
     action: 'Release order',
   };
   let model = describing([approval], turns);
-  let open = await openReviewKinds();
+  let open = openReviewKinds();
   await withStaffBrowser(
     async (f) => {
       const handle = await ownerSession(f);
@@ -470,7 +516,7 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
       });
       assert.match(unsent.html, /data-customize-result="refused"/u);
       assert.equal((await requested(f)).length, 1);
-      open = await openReviewKinds();
+      open = openReviewKinds();
 
       // Saved, and its send token read, while its type could still be read.
       const early = await owner.post(NEW_FIELD);
@@ -536,7 +582,7 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
         'the assistant drafted on a type the person may not read',
       );
       assert.doesNotMatch(named.html, /Location/u);
-      open = await openReviewKinds();
+      open = openReviewKinds();
       const list = (await owner.open()).html;
       for (const { patch } of rowsBefore.slice(1))
         assert.ok(!list.includes(patch), 'a change on that type is listed');
