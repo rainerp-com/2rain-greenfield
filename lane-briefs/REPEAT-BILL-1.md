@@ -26,3 +26,11 @@ T1. A test that issues two invoices with one yes, one of them refused: the other
 T2. "Never twice" gets its own controls: one for the lock, one for the request key.
 Then the eight small notes (sentences that are not quite true), gates, controls red and restored, digests, and the record with real results. Take the next free migration number at your head; the join renumbers. FEE-28-1 is accepted: read its billing changes, do not merge it.
 Push fix(REPEAT-BILL-1): round 1, code final.
+
+## RULING after code review round 2 (REVISE at 09a8d28f2), 24 December
+Read the review again: origin/claude/review-REPEAT-BILL-1. B1, T1 and T2 are closed.
+M1. DECIDED: (b). Units ADDED to a hire count from THEIR OWN first day, in the cheapest combination too: 100 a day, 400 a week, 1,000 for 28 days, one unit invoiced for three weeks, then 3 units: week 4 bills 800.00 for the two new units and 0.00 for the first one, and the line says which units and since when. Units taken away: the ones that stay keep their count; nothing already billed is given back by itself, the page says so. The day of the change is the one a person states or, without one, the first day not yet invoiced; it is recorded.
+If this is more than a day's work or touches the kernel: do NOT build it here. Then every way (the run, "Prepare what is due" AND Generate charges) stops in words for exactly this case, a changed quantity under a price that combines days, weeks and 28 days, and names the way that works today: a hire of its own for the added units. Never 0.00 without a word, never too much. Say in the record which of the two you did. A plain price per month, 28 days or quarter stays as it is now.
+R1. The record is brought to this commit: 19 or more controls, gates, digests, no "the run stops in words" where it no longer does.
+N7: a record moved to an unbilled stage is named. The three small new notes as far as they are words.
+One control for M1. Push fix(REPEAT-BILL-1): round 2, code final.
