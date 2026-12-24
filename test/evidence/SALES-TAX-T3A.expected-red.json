@@ -42,7 +42,7 @@
         {
           "file": "test/postgres/sales-tax-credit-parts.test.ts",
           "name": "a tax given back beyond its share is not taken back again",
-          "expected": "document_tax_recoverable_range"
+          "expected": "document_tax_assessments_tax_total_check"
         }
       ]
     },
