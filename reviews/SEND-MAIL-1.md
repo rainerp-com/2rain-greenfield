@@ -1,29 +1,23 @@
-Verdict: REVISE
-872071dde7ac56d7e367105222518fa2dd28926a
+Verdict: ACCEPT
+054b45217c8bef9260fdd89a5fd5331385d72df2
 
-Code review, round 2: only `980500e0c..872071dde`, against round 1 and the ruling. By reading; nothing was run. `M` = db/migrations/0272_document_emails.sql.
-The three blockers of round 1 are repaired. The question asked of this round has one gap left, and it is small.
+Code review, round 3: only `872071dde..054b45217` (code final is `64bfcd11a`; after it only the record changed), against the one repair left open. By reading; nothing was run. The earlier rounds are in this branch's history.
 
-## Can an email with an unknown outcome go out twice?
-**By itself: no.** Event 1 stays and exists once; the next step writes `unknown`, puts the queue at `infinity` and returns no message. An error inside a step undoes that step with its "handing over", and the sender was not called; an error after it finds event 1 and can only end as unknown. An answer that cannot be written leaves it unknown. A late answer writes the outcome, never a new mail.
-**As a reminder: no.** Unknown uses up its day; the list does not offer it and M refuses it. On the next chosen day it is a new reminder, and both pages say "An earlier email of this document may have gone".
-**By the ordinary "Send by email": the person is told, except in this case.**
+## The repair
+**Closed.** The yes now also binds how many earlier emails went or may have gone (`handing`, `sent`, `unknown`). It is compared on the review page, in `document_email_apply` behind the document's lock, and once more at the handing over (`earlierWent`).
+By hand, a quote: Ann's email 1 is not signed. Bob's review: `earlier` 1, `earlierGone` 0, and the page says an earlier one waits for a passkey and his yes replaces it. Ann signs; her mail is sent or unknown: gone = 1. Bob's yes: 1 <> 0, refused with `openItem.emailEarlier`, no second row. He reads again, is told, and may then decide.
+Both pages name an earlier email that was sent, may have gone or waits for a passkey. A reminder refused because an earlier one is unknown says so.
 
-## Must be repaired
-**A second yes on a page read before the first email went (where people sign in).**
-An email that waits for its passkey is not in the queue, so a second person may open the review; that page says nothing about it. The yes then binds only HOW MANY emails there were (`earlier`), not what became of them.
-Example, a quote: Ann says yes (email 1, not signed). Bob opens the review: `earlier` = 1, no notice. Ann signs, the worker hands it over and dies: unknown. Bob presses "Yes, send it" on his open page: the count is still 1, nothing is waiting, no send is recorded, so M accepts email 2. He signs it (the terms he signs do not name email 1 either) and the customer may get the quote twice. Nobody told Bob. For a quote or a statement the same happens when email 1 was plainly `sent`, because those have no "marked as sent" row; an invoice is saved by `standingSend` only when it was `sent`, not when it is unknown. One person with two tabs can do it too. This hole was there in round 1 and I missed it.
-Repair: let the yes also bind how many earlier emails went or may have gone (last event `handing`, `sent` or `unknown`), compare it in `document_email_apply` behind the document's lock, and refuse with the existing `openItem.emailEarlier`. On both pages also say that an earlier one waits for a passkey (this yes replaces it) and, for a document without a "sent" row, that an earlier one was sent. Test: two reviews open in signed-in mode, first signed and lost, second yes refused; the same with `sent` on a quote. One control.
+## Did it open anything new? No.
+- **Twice:** an email never counts itself, because it has no event before its own handing over. Two emails of one document are handed over behind the same document lock, so the second sees the first. A late "sent" after unknown leaves the count as it was, and the person had been told it may have gone. A late "not sent" lowers it, which refuses an open page or changes nothing at the handing over.
+- **Without a yes:** no new way into the outbox or the queue; the new functions only read and have no EXECUTE for a login.
+- **An address nobody read:** address, subject, words and their digest are untouched. The new notice shows an earlier address only to somebody who may see the customer.
+- One more reason to stop, none to send. A next chosen reminder day after an unknown one is still allowed, with the notice.
 
-## Round 1, looked at again
-- **B1 repaired.** Counts only handing, sent, unknown, waiting or still signable. Stopped, refused and not signed in time come back with the true reason on the list. The signature is now taken behind the document's lock and checks again that it was not replaced; that also closes a race between two yeses.
-- **B2 repaired.** Same exclusion as "Mark as sent"; tests on draft, issued, voided, quote, customer and account page.
-- **B3 repaired.** Any yes whose starting words name `{owed}` binds the amount, M refuses one that leaves it out, and the handing over compares it. 500.00 approved, 500.00 paid: `amountChanged`, nothing goes. A plain invoice email still goes after a payment.
-- **Small points repaired:** no total, only what this person may read; an error puts one message off five minutes and logs a code only; a test holds the one sender; the comment at the top of M is true.
-- The three new controls are genuine, each kill is the right one, and each mutated text I counted in M stands there once.
+## Tests and control
+Sent, unknown and the handing over are each tested. The new control removes exactly the comparison, and its kill is the right one. The kill taken out of `one reminder for each day` belonged to another protection, which keeps its own control.
 
-## Open, no code
-- `@@GATES@@` and `@@CONTROLS@@` still stand in the packet record. The ruling asked for real results; they have to be there before the join.
-- Smaller: a reminder refused because an earlier one is unknown says "paid, reminded or changed". Say that it may have gone, and that "Send by email" on the document is the way to decide.
+## Condition before the join, no code
+`@@GATES@@` and `@@CONTROLS@@` still stand in the packet record ("results still running"). Real results have to replace them, and every control has to be red for its named reason. If one is not, this verdict does not cover the repair.
 
-Join notes as in round 1 (`CLASSIFIED` is now 1829; the last tree I read has reader 203 and migration 0272).
+Join notes: migration 0272 and reader 203 are provisional; `CLASSIFIED` is now 1830; the others are as in round 1. Open for the owner: which mail service, and several reminders on one yes.
