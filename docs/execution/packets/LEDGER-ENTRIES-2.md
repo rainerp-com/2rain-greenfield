@@ -44,7 +44,7 @@ In the sandbox, Node 22.22.2, PostgreSQL 16 with `en_US.UTF-8`: typecheck, eslin
 - An app that has not added it: nothing in the compiler, Customize, the canonical model or the pages changed; `check:app-release` finds the shipped release byte for byte the same.
 - Controls: all 29 of this packet and the five re-pointed ones red and restored. Six ran through `check-expected-red --run`; the other 28 had their mutant half run in separate worktrees against one green run, with the exact set of failures compared.
 - One architecture test fails here and on the base alike: "matrix lock and legacy-process waits fail busy at their bounded deadline" (`repository-hygiene`).
-- Not verified: no GitHub run; the peak size of the test database was not measured; a merge of parts before the undo is tested with a stand-in for the merge lookup, not with a real merge.
+- Not verified: no GitHub run; the peak size of the test database was not measured; a merge of parts before the undo was tested with a stand-in for the merge lookup; BATCH-264 adds one undo after a real merge (U12).
 
 ## Test it yourself
 There is no button yet. `node --import tsx --test test/postgres/mirror-undo.test.ts` runs the example with every figure in about three minutes.

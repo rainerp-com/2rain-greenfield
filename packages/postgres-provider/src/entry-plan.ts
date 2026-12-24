@@ -16,10 +16,16 @@
  *  4. reads its lines again;
  *  5. plans; and
  *  6. posts through the calls that post one of the two alone.
- * After the plan no row of a record, a stock item, a period, a number series or
- * the books is left to wait for. What is left is the one key every stock
- * movement of the environment takes (0020), whose holder has its own rows
- * already. A list of steps does all this in `#lockStepList`, with
+ * After the plan no stock item, period, number series or books row is left to
+ * wait for, and no row of a record but one: a stale line that the list takes
+ * off the open draft. Who edits that very line holds it and then wants the
+ * draft (ADR-0094 point 9), so the database ends one of the two; nothing is
+ * written and the person tries again, as beside Bill by hand. What is left
+ * besides are keys: the one every stock movement of the environment takes
+ * (0020), whose holder has its own rows already, and the one of each source
+ * line billed whole (0262). Issue by hand takes that one for a line billed by
+ * what was taken, and for one that stood on two bills before 0275; beside it
+ * too the database ends one of the two. A list of steps does all this in `#lockStepList`, with
  * `listEntries` and `namedRecords`, which know lists.
  */
 import type { PoolClient } from 'pg';
@@ -146,7 +152,12 @@ export async function planJournalEntries(
  *  5. calls the ordinary operations, each with its own review and yes: Void of
  *     the invoice, then the put-back, whose time is the moment of the press.
  * What it forgot of 1 to 3 is asked for here and never waited for: "try again"
- * when somebody has it. `slips` are stock transactions, not records:
+ * when somebody has it. With fewer than two entries to undo (an invoice issued
+ * at zero, a slip still held, one of the two undone already) there is no pair:
+ * nothing is checked or held here, and each undo does what its own button does.
+ * So where the account of the cost is not active the invoice is voided and the
+ * put-back is held. A caller that forgot this door is refused by the old guard,
+ * inside the put-back as INVENTORY_POSTING_STORAGE_REJECTED. `slips` are stock transactions, not records:
  * `transaction_id` of the slip's `platform.inventory_movement_facts`, by
  * `source_record_id`. After the call the transaction writes the undos it named
  * and no other entry. A list of steps does not get here: it has no step that
