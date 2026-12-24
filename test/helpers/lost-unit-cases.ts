@@ -55,7 +55,13 @@ export const LOST_CASES: readonly LostCase[] = [
       const reviewed = await w.review(REPORT, rental, w.lostOn(w.day(-3)));
       const said = w.said(reviewed);
       assert.ok(reviewed.grant, said);
-      assert.match(said, new RegExp(`The booking ends on ${w.day(-3)}`, 'u'));
+      assert.match(
+        said,
+        new RegExp(
+          `The booking ends on ${w.day(-3)}, and time is charged until the end of that day, 24:00`,
+          'u',
+        ),
+      );
       assert.match(
         said,
         new RegExp(
@@ -219,6 +225,10 @@ export const LOST_CASES: readonly LostCase[] = [
       const known = ids(await w.bills());
       const reviewed = await w.review(REPORT, rental, w.lostOn(w.day(0)));
       assert.ok(reviewed.grant, w.said(reviewed));
+      assert.match(
+        w.said(reviewed),
+        /time is charged until \d\d:\d\d of that day, now/u,
+      );
       const total = /Total CAD ([0-9]+[.][0-9]{2})/u.exec(w.said(reviewed))![1];
       await w.daysBack(-70 / 86_400, async () => {
         const done = await w.confirm(REPORT, reviewed);

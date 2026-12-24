@@ -13,7 +13,7 @@ New steps, for every design (Customize, assistant, page): end the booking of wha
 
 ## Decisions, one line each
 
-- The time ends with the last moment of the loss day in the booking's calendar; reported on the day itself, it ends now.
+- The time ends with the last moment of the loss day in the booking's calendar; reported on the day itself, it ends now (settled 21). The page says until which hour before the yes.
 - A loss is the booking engine's own Return with `records: losses`, under the role's right to return; the undo asks the same right, not the right to correct. No new right, account or tax rule.
 - The undo presses the ordinary Void, Put back and moves, each with its own right and checks; a missing right refuses all of it.
 - What relies on the invoice is named with its number: money used on it, credits of its lines, and rent credited since on an earlier invoice.
@@ -23,7 +23,7 @@ New steps, for every design (Customize, assistant, page): end the booking of wha
 - Where Generate charges is limited to stages, the stage of an action that generates them joins; taking the step off removes it.
 - No minimum term, time or amount of a price rule runs past a loss (settled 20); the page says so before the yes.
 - One of several booked units lost: a price by its hand-over stops; one by the dates of the record goes on until the last is lost, and the page says so.
-- Reported for today, the loss is at the moment the person read, also when they confirm later.
+- That moment is the one the person read, also when they confirm a little later.
 - An undo refuses when the press did more than the steps of today's design.
 - A price of 0.00 bills nothing; the rent is invoiced alone. No price refuses and says where to fill it in.
 

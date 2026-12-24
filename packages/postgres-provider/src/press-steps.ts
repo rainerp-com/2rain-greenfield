@@ -136,6 +136,13 @@ const civil = (instant: string, zone: string) =>
     month: '2-digit',
     day: '2-digit',
   }).format(new Date(instant));
+const hour = (instant: string, zone: string) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(instant));
 
 const catalogOf = (view: RequestRuntimeView) =>
   parsePinnedOperationCatalog(view.projections.operation.payload);
@@ -290,7 +297,7 @@ async function endLost(
     }),
     moment: at,
     notes: [
-      `${namedRecord(loss.unit)} is out since ${out}. The booking ends on ${day}, and time is charged up to and with that day.`,
+      `${namedRecord(loss.unit)} is out since ${out}. The booking ends on ${day}, and time is charged until ${day === today && civil(at, loss.zone) === day ? `${hour(at, loss.zone)} of that day, now` : 'the end of that day, 24:00'}.`,
       ...(loss.alone
         ? []
         : [
