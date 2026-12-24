@@ -3168,6 +3168,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       binding.item,
       header.row,
       header.lineRows,
+      prepared.company,
     );
     // CREDIT-AHEAD-1: its dates stand; whether somebody else gave the same
     // time back since is asked under the lock of the invoice.
@@ -3275,6 +3276,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     binding: OpenItemTypeBinding,
     header: Row,
     lines: readonly { record_id: string; revision: string }[],
+    company: string,
   ): Promise<string[]> {
     const rows = await client.query<{
       line_id: string;
@@ -3416,6 +3418,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // after the records, and held from here on, so a correction waits.
     const movedTime = await linesOfMovedTime(
       client,
+      request.view,
+      company,
       rows.rows.filter((row) => live.has(row.line_id)),
     );
     for (const row of rows.rows)

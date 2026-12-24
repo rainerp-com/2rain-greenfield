@@ -560,7 +560,11 @@ export interface TimeClockGateway {
       readonly recordId: string;
       readonly companyId: string | null;
     },
-  ): Promise<readonly CorrectedEntry[] | null>;
+  ): Promise<{
+    /** The zone added time is read in now. */
+    readonly zone: string | null;
+    readonly corrected: readonly CorrectedEntry[];
+  } | null>;
   /**
    * LABOUR-COST-2: the pay rates of the record's company, or null when the
    * viewer may not read them. SQL decides (labour's own gate) and reads the
@@ -754,8 +758,10 @@ export function createTimeClockGateway(options: {
         trustedContextForRequestRuntimeView(view),
         async (client) =>
           (
-            await client.query<{ corrected: CorrectedEntry[] }>(
-              'SELECT platform.time_corrections_for_record($1,$2,$3,$4,$5) AS corrected',
+            await client.query<{
+              answer: { zone: string | null; corrected: CorrectedEntry[] };
+            }>(
+              'SELECT platform.time_corrections_for_record($1,$2,$3,$4,$5) AS answer',
               [
                 view.release.releaseId,
                 permissionId,
@@ -764,7 +770,7 @@ export function createTimeClockGateway(options: {
                 input.companyId,
               ],
             )
-          ).rows[0]!.corrected,
+          ).rows[0]!.answer,
       ).catch((error: unknown) => {
         if (error instanceof Error && error.message === 'timeClock.readRefused')
           return null;

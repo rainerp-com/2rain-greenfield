@@ -59,7 +59,10 @@ export interface TimeClockPageGateway {
       readonly recordId: string;
       readonly companyId: string | null;
     },
-  ): Promise<readonly CorrectedEntryView[] | null>;
+  ): Promise<{
+    readonly zone: string | null;
+    readonly corrected: readonly CorrectedEntryView[];
+  } | null>;
   ownClockOut(
     view: never,
     input: { readonly entryId: string; readonly entryRevision: number },
@@ -224,7 +227,7 @@ export function timeClockSentence(
     case 'timeClock.overlapsOtherEntry':
       return 'That would overlap other time of the same person, clocked here or on another record. Look at their time of that day first.';
     case 'timeClock.booksClosed':
-      return 'The books of that month are closed, so its time and its cost stay as they are.';
+      return 'The books of that month are closed, so its time and its cost stay as they are. A clock still running there is stopped by its own person.';
     case 'timeClock.nothingChanged':
       return 'Nothing would change: the entry has these times already.';
     case 'timeClock.entryRemoved':

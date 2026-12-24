@@ -144,7 +144,10 @@ DECLARE
     IF head.state='void' THEN RAISE EXCEPTION 'timeClock.entryRemoved'; END IF;
     IF head.revision<>(input->>'entryRevision')::integer THEN RAISE EXCEPTION 'timeClock.entryChanged'; END IF;
     SELECT * INTO STRICT was FROM platform.time_entry_revisions WHERE (tenant_id,environment_id,entry_id,revision)=(t,e,head.entry_id,head.revision);
-    worker_entity := was.worker_entity_id; worker_record := was.worker_record_id; END IF;
+    worker_entity := was.worker_entity_id; worker_record := was.worker_record_id;
+    -- The page showed the entry's own wall clock, whatever zone the company has moved to since.
+    SELECT v.time_zone INTO STRICT zone FROM platform.business_calendar_versions v
+      WHERE (v.calendar_id,v.version)=(was.calendar_id,was.calendar_version); END IF;
   IF act='remove' THEN
     IF head.state='open' THEN RAISE EXCEPTION 'timeClock.stillRunning'; END IF;
     begins := was.started_at; ends := was.started_at; day := was.work_day;
@@ -198,13 +201,15 @@ DECLARE
 REVOKE ALL ON FUNCTION north_star_internal.time_correct(uuid,uuid,uuid,uuid,jsonb,text,uuid,jsonb,jsonb) FROM PUBLIC;
 
 -- What was put right on one record, every revision of each such entry, to whoever may see its time:
--- the gate of time_entries_for_record and its record and company, nothing else.
+-- the gate of time_entries_for_record and its record and company, nothing else. With it the zone in
+-- which added time is read now, so the page can name it.
 CREATE FUNCTION platform.time_corrections_for_record(r uuid,permission text,entity text,record uuid,company uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; BEGIN
   IF p IS NULL OR r IS NULL OR NOT north_star_internal.time_holds(t,e,p,company,permission,entity) THEN RAISE EXCEPTION 'timeClock.readRefused'; END IF;
-  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('entryId',h.entry_id,'removed',h.state='void','personName',a.display_name,
+  RETURN jsonb_build_object('zone',(SELECT cal.time_zone FROM north_star_internal.business_calendar_at(t,e,company,north_star_internal.time_now()) cal),
+    'corrected',coalesce((SELECT jsonb_agg(jsonb_build_object('entryId',h.entry_id,'removed',h.state='void','personName',a.display_name,
       'revisions',(SELECT jsonb_agg(jsonb_build_object('revision',v.revision,'cause',v.cause,'startedAt',v.started_at,'endedAt',v.ended_at,
             'seconds',v.seconds,'reason',v.reason,'by',w.display_name,'at',v.recorded_at,'zone',c.time_zone) ORDER BY v.revision)
           FROM platform.time_entry_revisions v
@@ -215,7 +220,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     JOIN platform.staff_accounts a ON (a.tenant_id,a.environment_id,a.principal_id)=(h.tenant_id,h.environment_id,h.principal_id)
     WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(t,e,entity,record) AND h.company_id IS NOT DISTINCT FROM company
       AND EXISTS (SELECT FROM platform.time_entry_revisions x WHERE (x.tenant_id,x.environment_id,x.entry_id)=(t,e,h.entry_id)
-        AND x.cause IN ('correct','add','void'))),'[]'::jsonb); END $$;
+        AND x.cause IN ('correct','add','void'))),'[]'::jsonb)); END $$;
 REVOKE ALL ON FUNCTION platform.time_corrections_for_record(uuid,text,text,uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.time_corrections_for_record(uuid,text,text,uuid,uuid) TO north_star_runtime;
 

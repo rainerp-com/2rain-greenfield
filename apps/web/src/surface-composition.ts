@@ -462,6 +462,8 @@ export interface CompositionData {
     /** CLOCK-FIX-1: the page that corrects an entry, for who may. */
     readonly correct?: string;
     readonly corrected?: readonly CorrectedEntryView[];
+    /** The zone in which added time is read now. */
+    readonly zone?: string;
   };
   /**
    * LABOUR-COST-2: the pay rates of the record's company. Present only for a
@@ -2061,11 +2063,14 @@ async function loadCorrections(
   scope: string | null,
   gateways: CompositionGateways,
 ): Promise<
-  Pick<NonNullable<CompositionData['timeEntries']>, 'correct' | 'corrected'>
+  Pick<
+    NonNullable<CompositionData['timeEntries']>,
+    'correct' | 'corrected' | 'zone'
+  >
 > {
   const operation = correctTimeOperation(view, record.entityId);
   if (!operation) return {};
-  const corrected = await gateways.timeClock
+  const put = await gateways.timeClock
     ?.corrections?.(view as never, {
       entityId: record.entityId,
       recordId: record.recordId,
@@ -2081,7 +2086,8 @@ async function loadCorrections(
     ...(scope && { company: scope }),
   }).toString();
   return {
-    ...(corrected?.length && { corrected }),
+    ...(put?.corrected.length && { corrected: put.corrected }),
+    ...(put?.zone && { zone: put.zone }),
     ...(eligible === 'eligible' && { correct: `/?${query}` }),
   };
 }
@@ -5898,9 +5904,7 @@ async function submitTaskStage(
       .join('');
   // CLOCK-FIX-1: Add time states times of the company's wall clock.
   const stating = statesTime(view, current.action);
-  const statedZone = current.data.timeEntries?.rows?.find(
-    (row) => row.zone,
-  )?.zone;
+  const statedZone = current.data.timeEntries?.zone;
   const previewInputs = (figures = true) =>
     current.action.presentation?.task && current.prepared?.presentation
       ? renderTaskConfirmation(
@@ -5948,6 +5952,23 @@ async function submitTaskStage(
     return taskDocument(() =>
       compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
     );
+  if (stating && submission.taskStage === 'confirm' && !current.confirmed) {
+    // The hours are the company's wall clock: another zone since the person
+    // looked would store other hours than they confirm.
+    const { zone } = await loadCorrections(
+      view,
+      current.data.record,
+      current.data.scope,
+      gateways,
+    );
+    if (zone !== statedZone) {
+      current.prepared = null;
+      return taskDocument(
+        () =>
+          `<div role="alert" data-time-zone-changed><p>${h(`The company’s time zone is ${zone ?? 'not set'} now. Nothing was recorded. Open Add time again and look at the times.`)}</p></div>${back}`,
+      );
+    }
+  }
   let error = '';
   // Problems with the entered values, named beside each input.
   const fieldErrors = new Map<string, string>();

@@ -324,7 +324,7 @@ async function asDrafted(
     ))
       if (!same) moved.add(lineId);
   // CLOCK-FIX-1: and clocked time that was corrected since.
-  for (const lineId of await linesOfMovedTime(client, drafted))
+  for (const lineId of await linesOfMovedTime(client, view, company, drafted))
     moved.add(lineId);
   return rows.map((row) => {
     const same =

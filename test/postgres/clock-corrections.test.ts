@@ -22,7 +22,7 @@ import {
   CREDIT,
   DAY,
 } from '../helpers/time-corrections-fixture.js';
-import { CALL, JOB, VISIT } from '../helpers/time-billing-fixture.js';
+import { BILL, CALL, JOB, VISIT } from '../helpers/time-billing-fixture.js';
 import { timeBillingWorld } from '../helpers/time-billing-world.js';
 import { named } from '../helpers/time-correctors.js';
 import {
@@ -109,6 +109,31 @@ const correct = async (
   assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
   return done.capabilityResult as Record<string, unknown>;
 };
+/** 2:00 invoiced as 128.00, corrected to 2:30 and its 32.00 drafted. */
+async function twoInvoices(s: Shop, name: string, day: string) {
+  const { w } = s;
+  const visit = await s.visit(name, '64');
+  const entryId = await s.clocked(w.ben, VISIT, visit, `${day}T16:00:00Z`, 120);
+  const first = (await s.press(VISIT, visit)).documentId!;
+  assert.equal((await s.issue(first, '128')).outcome, 'succeeded');
+  const to = (time: string, revision: number) =>
+    correct(w, w.ana, VISIT, visit, 'correct', {
+      entryId,
+      entryRevision: revision,
+      startedAt: local(day, '09:00'),
+      endedAt: local(day, time),
+    });
+  await to('11:30', 2);
+  return { visit, entryId, first, to };
+}
+const amounts = async (s: Shop, invoice: string) =>
+  (await s.lines(invoice)).map(([, amount]) => amount);
+const voided = async (s: Shop, invoice: string) =>
+  s.invoke(`${BILL}_action_void`, {
+    recordId: invoice,
+    expectedRevision: await s.revisionOf(BILL, invoice),
+    arguments: {},
+  });
 const DENIED = /not permitted|denied|refused|not allowed|endpointUnavailable/iu;
 /** The company's wall clock is Denver's: 16:00Z is 09:00 in winter. */
 const local = (day: string, time: string) => `${day}T${time}`;
@@ -162,41 +187,40 @@ test('nobody corrects time without being named for it: not a role with everythin
   const seat = await named(w, ana, [RIGHT(VISIT)], null, 'staff-owner');
   assert.match(await ask(ana), DENIED, 'the owner’s seat corrects time');
   // The database refuses by itself, past the gateway.
-  const { rows: epochs } = await w.admin.query<{ v: string }>(
-    'SELECT policy_version::text AS v FROM platform.current_policy_epochs WHERE (tenant_id,environment_id)=($1,$2)',
-    [w.tenant, w.environment],
-  );
-  const policyVersion = `northstar.current-policy/${epochs[0]!.v}`;
-  const direct = await w.asRuntimeWrite('manager', async (client, view) => {
-    const { rows } = await client.query<{ done: { refused?: string } }>(
-      'SELECT platform.time_apply($1,$2,$3,$4,$5,$6) AS done',
-      [
-        view.release.releaseId,
-        view.pointer.fence,
-        `${NS}:operation.${CORRECT(VISIT)}`,
-        randomUUID(),
-        {
-          recordId: one,
-          act: 'remove',
-          entryId,
-          entryRevision: 2,
-          reason: 'Direct',
-        },
-        {
-          executionPrincipal: { kind: 'HUMAN', principalId: ana.principal },
-          requestId: view.requestId,
-          channel: 'UI',
-          policyVersion,
-        },
-      ],
+  const direct = async (why: string) => {
+    const { rows: epochs } = await w.admin.query<{ v: string }>(
+      'SELECT policy_version::text AS v FROM platform.current_policy_epochs WHERE (tenant_id,environment_id)=($1,$2)',
+      [w.tenant, w.environment],
     );
-    return rows[0]!.done;
-  });
-  assert.equal(
-    direct.refused,
-    'timeClock.endpointUnavailable',
-    'the database wrote a correction by the owner’s seat',
-  );
+    const done = await w.asRuntimeWrite('manager', async (client, view) => {
+      const { rows } = await client.query<{ done: { refused?: string } }>(
+        'SELECT platform.time_apply($1,$2,$3,$4,$5,$6) AS done',
+        [
+          view.release.releaseId,
+          view.pointer.fence,
+          `${NS}:operation.${CORRECT(VISIT)}`,
+          randomUUID(),
+          {
+            recordId: one,
+            act: 'remove',
+            entryId,
+            entryRevision: (await w.entries('manager', VISIT, one))[0]!
+              .revision,
+            reason: 'Direct',
+          },
+          {
+            executionPrincipal: { kind: 'HUMAN', principalId: ana.principal },
+            requestId: view.requestId,
+            channel: 'UI',
+            policyVersion: `northstar.current-policy/${epochs[0]!.v}`,
+          },
+        ],
+      );
+      return rows[0]!.done;
+    });
+    assert.equal(done.refused, 'timeClock.endpointUnavailable', why);
+  };
+  await direct('the database wrote a correction by the owner’s seat');
   await seat();
 
   // Named on visits, in this company: there, and nowhere else.
@@ -254,6 +278,7 @@ test('nobody corrects time without being named for it: not a role with everythin
     DENIED,
     'a right that was taken away still works',
   );
+  await direct('the database wrote a correction for a right taken away');
   assert.deepEqual(await seconds(w, VISIT, one), [5400]);
 });
 
@@ -299,16 +324,24 @@ test('2:00 at 64.00 becomes 1:30: the draft says it is out of date and is made a
   await drop();
 });
 
-/** The credit the button drafts on a visit: its line and amount. */
-async function credited(s: Shop, visit: string) {
+/** The credits the button drafts on a visit: one for each invoice. */
+async function creditedAll(s: Shop, visit: string) {
   const result = await s.w.invoke('manager', BACK, {
     recordId: visit,
     expectedRevision: await s.revisionOf(VISIT, visit),
   });
   assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
-  const [credit] = (result.capabilityResult as { drafted: string[] }).drafted;
-  return { credit: credit!, lines: await s.lines(credit!, CREDIT) };
+  const { drafted } = result.capabilityResult as { drafted: string[] };
+  const all = await Promise.all(
+    drafted.map(async (credit) => ({
+      credit,
+      lines: await s.lines(credit, CREDIT),
+    })),
+  );
+  return all.sort((a, b) => Number(a.lines[0]![1]) - Number(b.lines[0]![1]));
 }
+const credited = async (s: Shop, visit: string) =>
+  (await creditedAll(s, visit))[0]!;
 const noCredit = async (s: Shop, visit: string) => {
   const said = await outcome(credited(s, visit));
   assert.notEqual(said, 'succeeded', 'the same time was given back twice');
@@ -404,7 +437,18 @@ test('an issued invoice stays: 32.00 is given back once, and what comes back lat
     [],
     'a removed entry still counts',
   );
-  assert.equal((await credited(s, visit)).lines[0]![1], '112.00');
+  // Each invoice gives back what is left of it, and both credits go out.
+  const back = await creditedAll(s, visit);
+  assert.deepEqual(
+    back.map((one) => one.lines[0]![1]),
+    ['16.00', '96.00'],
+    'more is taken back than is left on an invoice line',
+  );
+  for (const [at, total] of ['16', '96'].entries()) {
+    const out = await s.issue(back[at]!.credit, total, CREDIT);
+    assert.equal(out.outcome, 'succeeded', JSON.stringify(out));
+  }
+  assert.match(await noCredit(s, visit), /nothing to credit/u);
   await drop();
 });
 
@@ -446,6 +490,210 @@ test('a credit somebody gave by hand lessens what is given back and is never bil
     '12.00',
     'what was credited by hand is given back again',
   );
+  await drop();
+});
+
+test('a voided invoice makes due what it billed, and nothing else', async () => {
+  const s = await shop();
+  const { w } = s;
+  const drop = await named(w, w.ana, [RIGHT(VISIT)]);
+  // The first is voided: its 128.00 is due again, the 32.00 stands.
+  const a = await twoInvoices(s, 'First voided', '2025-06-02');
+  const more = (await s.press(VISIT, a.visit)).documentId!;
+  assert.deepEqual(await amounts(s, more), ['32.00']);
+  assert.equal((await s.issue(more, '32')).outcome, 'succeeded');
+  await voided(s, a.first);
+  assert.match(
+    await outcome(s.press(VISIT, a.visit)),
+    /^succeeded$/u,
+    'hours of a voided invoice are lost',
+  );
+  const [again] = (
+    await s.w.admin.query<{ id: string }>(
+      `SELECT item_id::text AS id FROM platform.open_item_supplied_lines
+      WHERE supply_key LIKE '%' || $1 || '%' AND issued_at IS NULL AND released_at IS NULL`,
+      [a.visit],
+    )
+  ).rows;
+  assert.deepEqual(await amounts(s, again!.id), ['128.00']);
+  // The second is voided while that waits: the draft says it is out of date.
+  await voided(s, more);
+  assert.match(
+    await outcome(s.issue(again!.id, '128')),
+    /^openItem\.lineSourceChanged$/u,
+    'a difference went out though its invoices changed',
+  );
+  // Nothing stands any more: 2:30 is billed whole, once.
+  const whole = (await s.press(VISIT, a.visit)).documentId!;
+  assert.deepEqual(await amounts(s, whole), ['160.00']);
+  assert.equal((await s.issue(whole, '160')).outcome, 'succeeded');
+  assert.match(await noted(s, VISIT, a.visit), /No new time to bill/u);
+
+  // The second alone is voided: 32.00 again.
+  const b = await twoInvoices(s, 'Second voided', '2025-06-03');
+  const second = (await s.press(VISIT, b.visit)).documentId!;
+  assert.equal((await s.issue(second, '32')).outcome, 'succeeded');
+  await voided(s, second);
+  assert.deepEqual(
+    await amounts(s, (await s.press(VISIT, b.visit)).documentId!),
+    ['32.00'],
+  );
+
+  // The first is voided while the difference is a draft: it cannot go out,
+  // and the next press bills all of it.
+  const c = await twoInvoices(s, 'Voided beside a draft', '2025-06-04');
+  const draft = (await s.press(VISIT, c.visit)).documentId!;
+  await voided(s, c.first);
+  assert.match(
+    await outcome(s.issue(draft, '32')),
+    /^openItem\.lineSourceChanged$/u,
+    'a difference to a voided invoice was issued',
+  );
+  assert.deepEqual(
+    await amounts(s, (await s.press(VISIT, c.visit)).documentId!),
+    ['160.00'],
+  );
+
+  // Two differences, the older voided: its number is not taken twice.
+  const d = await twoInvoices(s, 'Two differences', '2025-06-05');
+  const one = (await s.press(VISIT, d.visit)).documentId!;
+  assert.equal((await s.issue(one, '32')).outcome, 'succeeded');
+  await d.to('12:00', 3);
+  const two = (await s.press(VISIT, d.visit)).documentId!;
+  assert.equal((await s.issue(two, '32')).outcome, 'succeeded');
+  await voided(s, one);
+  const said = await outcome(s.press(VISIT, d.visit));
+  assert.equal(said, 'succeeded', 'the voided difference cannot be billed');
+  await drop();
+});
+
+test('credits by hand on either invoice count, and each line gives back what is left of it', async () => {
+  const s = await shop();
+  const { w } = s;
+  const drop = await named(w, w.ana, [RIGHT(VISIT)]);
+  const { visit, entryId, to } = await twoInvoices(
+    s,
+    'Hand on the second',
+    '2025-06-09',
+  );
+  await to('12:00', 3);
+  const more = (await s.press(VISIT, visit)).documentId!;
+  assert.deepEqual(await amounts(s, more), ['64.00']);
+  assert.equal((await s.issue(more, '64')).outcome, 'succeeded');
+  const [line] = await s.lineRecords(more);
+  const hand = await s.made(
+    CREDIT,
+    { name: 'By hand', currency: 'CAD', document_date: '2026-12-24' },
+    { customer: s.customer, invoice: more },
+  );
+  await s.made(
+    `${CREDIT}_lines`,
+    { line_number: '1', amount: '10' },
+    { parent: hand, invoice_line: line!.recordId },
+  );
+  assert.equal((await s.issue(hand, '10', CREDIT)).outcome, 'succeeded');
+  await correct(w, w.ana, VISIT, visit, 'remove', {
+    entryId,
+    entryRevision: 4,
+  });
+  const back = await creditedAll(s, visit);
+  assert.deepEqual(
+    back.map((one) => one.lines[0]![1]),
+    ['54.00', '128.00'],
+    'a credit by hand on the second invoice was not counted',
+  );
+  for (const [at, total] of ['54', '128'].entries())
+    assert.equal(
+      (await s.issue(back[at]!.credit, total, CREDIT)).outcome,
+      'succeeded',
+    );
+  assert.match(await noCredit(s, visit), /nothing to credit/u);
+  await drop();
+});
+
+test('a difference is owed by whom the time was invoiced to, in that currency', async () => {
+  const s = await shop();
+  const { w } = s;
+  const drop = await named(w, w.ana, [RIGHT(VISIT)]);
+  const other = await s.made('party', { number: 'C-88', name: 'Account B' });
+  const change = async (visit: string, more: object) =>
+    s.invoke(`${VISIT}_update`, {
+      recordId: visit,
+      expectedRevision: await s.revisionOf(VISIT, visit),
+      patch: {},
+      ...more,
+    });
+  const a = await twoInvoices(s, 'New customer', '2025-06-10');
+  await change(a.visit, {
+    relationPatch: { [`${NS}:relation.${VISIT}_customer`]: other },
+  });
+  assert.match(
+    await outcome(s.press(VISIT, a.visit)),
+    /Time of 10 Jun 2025 was invoiced to Account A in CAD and is 2 h 30 min now: CAD 32\.00 more is due from them\. New customer names another customer now, so it is not put on this bill\. Bill CAD 32\.00 to them by hand\./u,
+    'the difference of one customer went to another',
+  );
+  const b = await twoInvoices(s, 'New currency', '2025-06-11');
+  await change(b.visit, {
+    patch: { [`${NS}:field.${VISIT}_currency`]: 'USD' },
+  });
+  assert.match(
+    await outcome(s.press(VISIT, b.visit)),
+    /CAD 32\.00 more is due from them\. New currency names another currency now/u,
+    'a difference in one currency was billed in another',
+  );
+  await drop();
+});
+
+test('a correction keeps the hours the person saw when the company has moved to another zone', async () => {
+  const s = await shop();
+  const { w } = s;
+  const drop = await named(w, w.ana, [RIGHT(VISIT)]);
+  const visit = await s.visit('Zone', '64');
+  const entryId = await s.clocked(
+    w.ben,
+    VISIT,
+    visit,
+    '2025-07-07T15:00:00Z',
+    120,
+  );
+  const zone = (name: string | null) =>
+    name
+      ? w.admin.query(
+          `INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary)
+           SELECT tenant_id,calendar_id,2,'2025-08-01T00:00:00Z',$3,'00:00' FROM platform.business_calendars WHERE (tenant_id,company_id)=($1,$2)`,
+          [w.tenant, COMPANY, name],
+        )
+      : Promise.resolve();
+  await zone('America/Chicago');
+  try {
+    await correct(w, w.ana, VISIT, visit, 'correct', {
+      entryId,
+      entryRevision: 2,
+      startedAt: local('2025-07-07', '09:00'),
+      endedAt: local('2025-07-07', '10:30'),
+    });
+    const [row] = await w.entries('manager', VISIT, visit);
+    assert.deepEqual(
+      [row!.startedAt, row!.endedAt].map((at) =>
+        new Date(String(at)).toISOString(),
+      ),
+      ['2025-07-07T15:00:00.000Z', '2025-07-07T16:30:00.000Z'],
+      'other hours were stored than the person confirmed',
+    );
+  } finally {
+    const client = await w.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL session_replication_role='replica'");
+      await client.query(
+        'DELETE FROM platform.business_calendar_versions WHERE version=2 AND tenant_id=$1',
+        [w.tenant],
+      );
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+  }
   await drop();
 });
 
@@ -556,6 +804,7 @@ test('what cannot be recorded is refused, and writes nothing', async () => {
       endedAt: '2026-03-08T04:00',
     }),
     'timeClock.statedTimeInvalid',
+    'a time that does not exist was recorded',
   );
   assert.equal(
     await ask('add', {
@@ -564,6 +813,7 @@ test('what cannot be recorded is refused, and writes nothing', async () => {
       endedAt: '2026-11-01T04:00',
     }),
     'timeClock.statedTimeTwice',
+    'a time that comes twice was guessed',
   );
   assert.equal(
     await ask('add', {

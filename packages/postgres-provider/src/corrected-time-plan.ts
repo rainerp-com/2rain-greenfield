@@ -20,7 +20,8 @@ import { TIME_ENTRIES_READ_BINDING } from '../../canonical-model/src/time-clock.
 import {
   timeBackKey,
   timeCents,
-  timeDifference,
+  settleTime,
+  stands,
   type BilledTimeTerms,
 } from '../../canonical-model/src/time-corrected.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
@@ -107,6 +108,118 @@ export const nowOf = (
     now: current.get(entryId),
     seconds: current.get(entryId)?.seconds ?? 0,
   }));
+
+/** One supplied line of a record's time, as the open-item core keeps it. */
+export interface TimeLineRow {
+  readonly line_id: string;
+  readonly item_id: string;
+  readonly supply_key: string;
+  readonly counterparty_id: string;
+  readonly currency: string;
+  readonly sources: readonly TimeSource[];
+}
+
+/** The live lines that billed the same time: the one that billed it first, or
+ * those that billed what a correction added to it, oldest first. The line that
+ * billed it first names them also once its invoice was voided. */
+export interface TimeChain {
+  readonly baseId: string;
+  /** None on lines billed before their terms were kept. */
+  readonly terms: BilledTimeTerms | null;
+  readonly entries: Readonly<Record<string, BilledEntryKept>>;
+  readonly lines: readonly {
+    readonly lineId: string;
+    readonly itemId: string;
+    readonly cents: bigint;
+    readonly entries: Readonly<Record<string, BilledEntryKept>>;
+  }[];
+  readonly partyId: string;
+  readonly currency: string;
+  /** The number of the next line that bills a difference: after the highest
+   * live one, never the count of them, so a voided one's is not taken twice. */
+  readonly next: number;
+}
+
+/** From the issued, unreleased lines of one record's time. */
+export function timeChains(rows: readonly TimeLineRow[]): TimeChain[] {
+  const chains = new Map<string, (TimeLineRow & { number: number })[]>();
+  for (const row of rows) {
+    const [source] = row.sources;
+    const number =
+      source?.corrects === undefined
+        ? -1
+        : Number((JSON.parse(row.supply_key) as unknown[]).at(-1));
+    const baseId = source?.corrects ?? row.line_id;
+    chains.set(baseId, [...(chains.get(baseId) ?? []), { ...row, number }]);
+  }
+  return [...chains].map(([baseId, unordered]) => {
+    const of = unordered.toSorted((a, b) => a.number - b.number);
+    const { rate, rounding, cents } = of[0]!.sources[0] ?? {};
+    return {
+      baseId,
+      terms:
+        rate === undefined || rounding === undefined || cents === undefined
+          ? null
+          : { rate, rounding },
+      entries: Object.assign(
+        {},
+        ...of.map((row) => row.sources[0]?.entries ?? {}),
+      ) as Record<string, BilledEntryKept>,
+      lines: of.map((row) => ({
+        lineId: row.line_id,
+        itemId: row.item_id,
+        cents: BigInt(row.sources[0]?.cents ?? '0'),
+        entries: row.sources[0]?.entries ?? {},
+      })),
+      partyId: of[0]!.counterparty_id,
+      currency: of[0]!.currency,
+      next: of.at(-1)!.number + 1,
+    };
+  });
+}
+
+/** What stood for a chain's time, credits of the button taken off. */
+export const chainStands = (
+  chain: TimeChain,
+  backs: Awaited<ReturnType<typeof timeBackLines>>,
+) =>
+  stands(
+    chain.lines.map((line) => ({
+      cents: line.cents,
+      back: backOf(backs, line.lineId),
+    })),
+  );
+/** What the button's issued credits gave back of one line. */
+export const backOf = (
+  backs: Awaited<ReturnType<typeof timeBackLines>>,
+  lineId: string,
+) =>
+  backs.reduce(
+    (sum, one) =>
+      one.issued && one.invoiceLineId === lineId ? sum + one.cents : sum,
+    0n,
+  );
+
+/** The issued, unreleased lines of one record's clocked time. */
+export const standingTimeLines = async (
+  client: PoolClient,
+  company: string,
+  entityId: string,
+  blockId: string,
+  recordId: string,
+) =>
+  (
+    await client.query<TimeLineRow>(
+      `SELECT line_id::text, item_id::text, supply_key, counterparty_id::text, currency, sources
+         FROM platform.open_item_supplied_by_key_prefix($1,$2,$3)
+        WHERE issued AND NOT released`,
+      [
+        DOCGEN_CAPABILITY,
+        company,
+        timeSupplyKeyPrefix(entityId, blockId, recordId),
+      ],
+    )
+  ).rows;
 
 /** The credits the button for corrected time made for one record. */
 export async function timeBackLines(
@@ -215,34 +328,10 @@ export async function planCorrectedTime(
   };
   if (!head) return nothing;
   const about = [invoice.entityId, invoice.lines.entityId];
-  const { rows: supplied } = await client.query<{
-    line_id: string;
-    item_id: string;
-    sources: readonly TimeSource[];
-  }>(
-    `SELECT line_id::text, item_id::text, sources
-       FROM platform.open_item_supplied_by_key_prefix($1,$2,$3)
-      WHERE issued AND NOT released`,
-    [
-      DOCGEN_CAPABILITY,
-      company,
-      timeSupplyKeyPrefix(source, time.blockId, recordId),
-    ],
-  );
-  const lines = supplied.flatMap(({ line_id, item_id, sources: [first] }) =>
-    first?.entries && first.cents !== undefined
-      ? [
-          {
-            lineId: line_id,
-            invoiceId: item_id,
-            ...first,
-            entries: first.entries,
-          },
-        ]
-      : [],
-  );
-  const base = lines.filter((line) => line.corrects === undefined);
-  if (!base.length) return nothing;
+  const chains = timeChains(
+    await standingTimeLines(client, company, source, time.blockId, recordId),
+  ).filter((chain) => chain.terms !== null);
+  if (!chains.length) return nothing;
   const current = await client
     .query<{ entries: readonly ClockedNow[] }>(
       'SELECT platform.time_entries_for_record($1,$2,$3,$4,$5) AS entries',
@@ -273,45 +362,10 @@ export async function planCorrectedTime(
   return withModuleRuntimeRole(client, async () => {
     const standing = await lineCredits(
       r,
-      base.map((line) => line.lineId),
+      chains.flatMap((chain) => chain.lines.map((line) => line.lineId)),
     );
     const mine = new Set(own.map((one) => one.creditLineId));
     const live = new Set(standing.map((one) => one.lineId));
-    const sum = (all: readonly { readonly cents: bigint }[]) =>
-      all.reduce((total, one) => total + one.cents, 0n);
-    const found = base.flatMap((line) => {
-      const now = nowOf(line.entries, current);
-      const owed = timeCents(
-        now.map((one) => one.seconds),
-        line,
-      );
-      if (owed === undefined) return [];
-      const other = sum(
-        standing.filter(
-          (one) =>
-            one.invoiceLineId === line.lineId &&
-            !one.draft &&
-            !mine.has(one.lineId),
-        ),
-      );
-      const settled = {
-        billed: BigInt(line.cents!),
-        owed,
-        more: sum(
-          lines.flatMap((one) =>
-            one.corrects === line.lineId ? [{ cents: BigInt(one.cents!) }] : [],
-          ),
-        ),
-        back: sum(
-          own.filter((one) => one.issued && one.invoiceLineId === line.lineId),
-        ),
-      };
-      const whole = timeDifference({ ...settled, other: 0n }).toBack;
-      const { toBack } = timeDifference({ ...settled, other });
-      return whole > 0n ? [{ line, now, toBack, given: whole - toBack }] : [];
-    });
-    if (!found.length) return nothing;
-    const due = found.filter((one) => one.toBack > 0n);
     const invoices = await r.rows(
       invoice.entityId,
       {
@@ -322,18 +376,77 @@ export async function planCorrectedTime(
         currency: invoice.currencyFieldId,
       },
       () => 'record_id = ANY($4::uuid[]) AND archived_at IS NULL',
-      [[...new Set(found.map((one) => one.line.invoiceId))]],
+      [
+        [
+          ...new Set(
+            chains.flatMap((chain) => chain.lines.map((one) => one.itemId)),
+          ),
+        ],
+      ],
       'ORDER BY 1',
     );
-    const words = (one: (typeof found)[number]) => {
-      const days = [...new Set(one.now.map(({ billed }) => billed.day))].sort();
+    const onType = new Set(
+      invoices.flatMap((row) =>
+        invoice.live.includes(row.state ?? '') && row.party ? [row.id!] : [],
+      ),
+    );
+    /** Billed on another type of invoice, which this button cannot credit. */
+    let elsewhere = 0n;
+    const found = chains.flatMap((chain) => {
+      const now = nowOf(chain.entries, current);
+      const owed = timeCents(
+        now.map((one) => one.seconds),
+        chain.terms!,
+      );
+      if (owed === undefined) return [];
+      const settled = settleTime(
+        owed,
+        chain.lines.map((line) => ({
+          lineId: line.lineId,
+          cents: line.cents,
+          back: backOf(own, line.lineId),
+          other: standing.reduce(
+            (sum, one) =>
+              one.invoiceLineId === line.lineId &&
+              !one.draft &&
+              !mine.has(one.lineId)
+                ? sum + one.cents
+                : sum,
+            0n,
+          ),
+        })),
+      );
+      return settled.before > 0n
+        ? [
+            {
+              chain,
+              now,
+              given: settled.before - settled.toBack,
+              takes: settled.takes.flatMap(({ lineId, cents }) => {
+                const line = chain.lines.find((one) => one.lineId === lineId)!;
+                if (onType.has(line.itemId))
+                  return [{ line, toBack: cents, chain, now }];
+                elsewhere += cents;
+                return [];
+              }),
+            },
+          ]
+        : [];
+    });
+    if (!found.length) return nothing;
+    const due = found.flatMap((one) => one.takes);
+    const words = ({ chain, now }: (typeof due)[number]) => {
+      // As the newest of these lines billed it.
+      const last = chain.lines.at(-1)!.entries;
+      const of = now.filter((one) => one.entryId in last);
+      const days = of.map(({ billed }) => billed.day);
       const seconds = (of: readonly number[]) =>
         durationWords(of.reduce((total, s) => total + s, 0));
-      return `Corrected time of ${daysWords(days)}: ${seconds(one.now.map(({ billed }) => billed.seconds))} was invoiced, it is ${seconds(one.now.map((x) => x.seconds))}`;
+      return `Corrected time of ${daysWords(days)}: ${seconds(of.map(({ entryId }) => last[entryId]!.seconds))} was invoiced, it is ${seconds(of.map((x) => x.seconds))}`;
     };
     const drafts: CreditDraft[] = invoices.flatMap((row) => {
-      const of = due.filter((one) => one.line.invoiceId === row.id);
-      return of.length && invoice.live.includes(row.state ?? '') && row.party
+      const of = due.filter((one) => one.line.itemId === row.id);
+      return of.length && row.party
         ? [
             {
               invoiceId: row.id!,
@@ -359,6 +472,13 @@ export async function planCorrectedTime(
         said(
           [...about, credit.entityId, credit.lines.entityId],
           `${currency ?? ''} ${centsText(given)} was credited on these invoice lines by hand already and is taken off.`.trim(),
+        ),
+      );
+    if (elsewhere > 0n)
+      notes.push(
+        said(
+          about,
+          `${currency ?? ''} ${centsText(elsewhere)} was billed on another type of invoice and is not credited here. Credit it by hand there.`.trim(),
         ),
       );
     const used = await usedOnInvoices(
@@ -460,33 +580,63 @@ export async function planCorrectedTime(
   });
 }
 
-/** Which of these supplied lines billed time that is no longer as it was. The
- * entries stay locked, so a correction comes before this or after it. */
+/** Which of these supplied lines billed time that is no longer as it was, or a
+ * difference to lines that no longer stand as they did. The entries stay
+ * locked, so a correction comes before this or after it. */
 export async function linesOfMovedTime(
   client: PoolClient,
+  view: Pick<RequestRuntimeView, 'projections'>,
+  company: string,
   rows: readonly {
     readonly line_id: string;
     readonly sources: readonly object[];
   }[],
 ): Promise<ReadonlySet<string>> {
-  const billed = new Map<string, readonly (readonly [string, string])[]>();
-  for (const row of rows) {
-    const entries = row.sources.flatMap((source) =>
-      Object.entries((source as TimeSource).entries ?? {}).map(
+  const billed = rows.flatMap((row) => {
+    const sources = row.sources as readonly TimeSource[];
+    const entries = sources.flatMap((source) =>
+      Object.entries(source.entries ?? {}).map(
         ([entryId, { revision }]) => [entryId, String(revision)] as const,
       ),
     );
-    if (entries.length) billed.set(row.line_id, entries);
-  }
-  if (!billed.size) return new Set();
+    return entries.length
+      ? [{ lineId: row.line_id, source: sources[0]!, entries }]
+      : [];
+  });
+  if (!billed.length) return new Set();
   const { rows: asked } = await client.query<{ moved: readonly string[] }>(
     'SELECT platform.time_entries_moved($1::jsonb) AS moved',
-    [JSON.stringify(Object.fromEntries([...billed.values()].flat()))],
+    [JSON.stringify(Object.fromEntries(billed.flatMap((one) => one.entries)))],
   );
   const moved = new Set(asked[0]!.moved);
-  return new Set(
-    [...billed].flatMap(([lineId, entries]) =>
+  const gone = new Set(
+    billed.flatMap(({ lineId, entries }) =>
       entries.some(([entryId]) => moved.has(entryId)) ? [lineId] : [],
     ),
   );
+  for (const { lineId, source } of billed) {
+    if (source.stands === undefined || gone.has(lineId)) continue;
+    const { entityId, recordId } = source;
+    const time = entityId ? clockedTimeOf(view, entityId) : undefined;
+    const chain =
+      time && recordId
+        ? timeChains(
+            await standingTimeLines(
+              client,
+              company,
+              entityId!,
+              time.blockId,
+              recordId,
+            ),
+          ).find((one) => one.baseId === source.corrects)
+        : undefined;
+    const now =
+      chain &&
+      chainStands(
+        chain,
+        await timeBackLines(client, company, entityId!, recordId!),
+      );
+    if (now?.toString() !== source.stands) gone.add(lineId);
+  }
+  return gone;
 }

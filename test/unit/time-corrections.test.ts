@@ -15,8 +15,8 @@ import {
 } from '../../packages/canonical-model/src/clock-stages.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
+  settleTime,
   timeCents,
-  timeDifference,
 } from '../../packages/canonical-model/src/time-corrected.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { timeCorrectionsKind } from '../../packages/customization/src/change-kinds/index.js';
@@ -202,6 +202,7 @@ test('the approver reads the right by its name, who will hold it, and what follo
     'not a role with all permissions, and the owner does not hold it either',
     'can correct, add and remove time entries of Visits, in the companies they hold it in, each time with a reason',
     'It gives no pay rates, costs, invoices or approvals, and nothing on another record type.',
+    'Today nobody can give a role to themselves, so an owner who is alone cannot correct time yet.',
     'An issued invoice never changes',
     'Draft a credit for corrected time',
     'Nothing is issued, refunded or used by itself.',
@@ -274,18 +275,41 @@ test('what a correction owes, to the cent, and once', () => {
     3_200n,
   );
   assert.equal(timeCents([7200], {}), undefined);
-  const settle = (owed: bigint, more = 0n, back = 0n, other = 0n) =>
-    timeDifference({ billed: 12_800n, owed, more, back, other });
-  assert.deepEqual(settle(12_800n), { toBill: 0n, toBack: 0n });
-  assert.deepEqual(settle(9_600n), { toBill: 0n, toBack: 3_200n });
-  assert.deepEqual(settle(9_600n, 0n, 3_200n), { toBill: 0n, toBack: 0n });
+  // [billed, given back by the button, credited by hand], oldest line first.
+  const settle = (owed: bigint, ...lines: [bigint, bigint?, bigint?][]) => {
+    const { toBill, takes } = settleTime(
+      owed,
+      lines.map(([cents, back = 0n, other = 0n], at) => ({
+        lineId: 'ABC'[at]!,
+        cents,
+        back,
+        other,
+      })),
+    );
+    return [toBill, takes.map((one) => [one.lineId, one.cents])];
+  };
+  assert.deepEqual(settle(12_800n, [12_800n]), [0n, []]);
+  assert.deepEqual(settle(9_600n, [12_800n]), [0n, [['A', 3_200n]]]);
+  assert.deepEqual(settle(9_600n, [12_800n, 3_200n]), [0n, []]);
   // Given back 32.00, then 1:45 instead of 1:30: 16.00 more, once.
-  assert.deepEqual(settle(11_200n, 0n, 3_200n), { toBill: 1_600n, toBack: 0n });
-  assert.deepEqual(settle(11_200n, 1_600n, 3_200n), { toBill: 0n, toBack: 0n });
+  assert.deepEqual(settle(11_200n, [12_800n, 3_200n]), [1_600n, []]);
+  assert.deepEqual(settle(11_200n, [12_800n, 3_200n], [1_600n]), [0n, []]);
+  // Then removed: 112.00, from each line no more than is left of it.
+  assert.deepEqual(settle(0n, [12_800n, 3_200n], [1_600n]), [
+    0n,
+    [
+      ['B', 1_600n],
+      ['A', 9_600n],
+    ],
+  ]);
+  // 2:30 billed as 128.00 and 32.00. Without the first 128.00 is due again,
+  // without the second 32.00.
+  assert.deepEqual(settle(16_000n, [3_200n]), [12_800n, []]);
+  assert.deepEqual(settle(16_000n, [12_800n]), [3_200n, []]);
   // 20.00 of goodwill lessens what goes back and is never billed again.
-  assert.deepEqual(settle(9_600n, 0n, 0n, 2_000n), {
-    toBill: 0n,
-    toBack: 1_200n,
-  });
-  assert.deepEqual(settle(12_800n, 0n, 0n, 2_000n), { toBill: 0n, toBack: 0n });
+  assert.deepEqual(settle(9_600n, [12_800n, 0n, 2_000n]), [
+    0n,
+    [['A', 1_200n]],
+  ]);
+  assert.deepEqual(settle(12_800n, [12_800n, 0n, 2_000n]), [0n, []]);
 });
