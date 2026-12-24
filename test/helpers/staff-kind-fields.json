@@ -59,7 +59,7 @@
   "declareStockCosts": "entity",
   "declareStructure": "batch child currency explode isDefault item itemField label leaf lineField lines makes quantity recordType rollUp",
   "extendLifecycle": "action beforeApproval does does=holds does=leaves does=releases editableIn entity from hold label lines meanings moves role role=attention role=blocked role=inProgress role=success states take takeIn to transitions",
-  "guardMove": "action agreed amount answers atZero count customer entity field kind=clocksStopped kind=countedInFull kind=linesIn kind=linkedHereIn kind=linkedIn kind=notBooked kind=partsBack kind=partsBilled kind=partsTaken kind=textGiven letThrough limit lines link message otherwise otherwise=refuse otherwise=warn reason requires states stays when whenEmpty whenEmpty=allow whenNone whenNone=allow",
+  "guardMove": "action agreed amount answers atZero count customer entity field kind=clocksStopped kind=countedInFull kind=linesIn kind=linkedHereIn kind=linkedIn kind=notBooked kind=partsBack kind=partsBilled kind=partsTaken kind=textGiven letThrough limit lines link message otherwise otherwise=refuse otherwise=warn reason requires states stays when whenEmpty whenEmpty=allow whenNone whenNone=allow zeroStands",
   "limitBookingStates": "choices release revision slotId stateField states",
   "requireApproval": "action approver entity kind=role requesterMayDecide required roleKey",
   "retireDocumentTemplate": "previousRevisionId templateId",

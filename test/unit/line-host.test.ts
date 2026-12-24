@@ -16,7 +16,10 @@ import {
   BOOKING_LATER_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
 } from '../../packages/canonical-model/src/booking.js';
-import { GIVEN_TEXT_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
+import {
+  CREDIT_LIMIT_OPERATION_READER,
+  GIVEN_TEXT_OPERATION_READER,
+} from '../../packages/canonical-model/src/move-condition.js';
 import {
   blockHost,
   lineParent,
@@ -197,7 +200,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // EVERY-LINKED-1, MANY-MAKERS-1, CREDIT-AHEAD-1, FORM-GAPS-1, MAKE-STOCK-1,
   // SEND-MAIL-1, SHOP-PLAN-1, COMPANY-RULES-1, REPEAT-BILL-1, PRICE-KIND-1,
   // HIRE-RIGHT-1, JOB-RIGHT-1, HIRE-CORRECT-1 with one number for the page and
-  // the operation it presses) stands above it, and no two of a
+  // the operation it presses, CREDIT-LIMIT-2) stands above it, and no two of a
   // family share one.
   assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
   const joined = [
@@ -226,6 +229,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BOOKING_LATER_OPERATION_READER,
     217,
     218,
+    CREDIT_LIMIT_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
