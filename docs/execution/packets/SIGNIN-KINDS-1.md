@@ -14,7 +14,7 @@ Branch `packet/SIGNIN-KINDS-1` from `packet/BATCH-263` `088454c48`. Critical: pe
 1. **Empty means today.** `staff_change_admitted` (migration 0277) answers for all 75 kinds, alone and in a set, exactly the list written out by hand in the test. The worker's list is unchanged.
 2. **Two walls, one list.** The worker and the ERP (`staff-review-kinds.ts`) and SQL read the same rows. SQL asks before storage is staged, when the review is inserted, when it is shown, when it is signed, and the worker asks SQL again at go-live.
 3. **Only the installer opens.** `staff open-kinds --ruling "<whose yes>" <kind>...` refuses without a ruling, for an unknown kind and for a closed kind, and prints what it opened. No service login can read or write the table; it is append-only, per customer and environment. `close-kinds` is the way back.
-4. **The owner's Q4 stays closed even to the command**, in the command, in a table constraint and in the SQL reader: posting rules, tax, customer links and signatures, the rest of access, calculations, automations (also a button that starts a workflow). A new kind is on neither list until somebody decides; a unit test asks for it.
+4. **The owner's Q4 stays closed even to the command**, in the command, in a trigger on the table and in the SQL reader: posting rules, tax, customer links and signatures, the rest of access, calculations, automations (also a button that starts a workflow). A new kind is on none of the lists, and a new field inside a kind has no answer, until somebody decides; a unit test asks for both. Parts of an openable kind stay closed in both walls whatever is opened (customer links, tax codes, signature boxes, received or returned stock, priced lines, one press that makes a document for each of many records).
 5. **Inside a set** an approval has the exact shape of the single change, and taking a live one off, or naming who approves, needs an author with the owner seat. A type the set itself creates has no approval to loosen, so the booked record form works as before for every author.
 6. **S2.** A set no form writes is prepared only when every kind in it is open; the worker removes the IDs the server derives, runs every draft-time check again as its author, records it again and compares the bytes. A hand-written ID, a sharing report or a staff role in a set is refused.
 
@@ -27,7 +27,7 @@ Branch `packet/SIGNIN-KINDS-1` from `packet/BATCH-263` `088454c48`. Critical: pe
 - The migration is 0277 (numbered at the join, BATCH-265). No reader rung taken.
 - Two new functions are executable: `staff_review_open_kinds` (ERP login, only behind a verified staff session) and `staff_worker_open_kinds` (worker login). They return kind names only.
 - The page with the owner's question rows is not in the repository, so I read Q1 to Q4 from the brief. In doubt a kind is closed: `declareOpenItemPosting`, `amendSignatureConsent`, `retireSignatureSlot`. The ready forms still use the first.
-- Q3 kinds (money, stock, booking) can be opened; the command prints "only after its own full review" beside each. It does not check that the review happened.
+- Q3 kinds (money, stock, booking) cannot be opened: the command refuses each until its own full review is done and the slice that did it moves the kind to the open list. Signature boxes stay closed too, stricter than the owner's answer: a later step.
 
 ## Gaps
 1. Residual, not new: the worker's publishing login owns the schema and could write the table.

@@ -65,7 +65,7 @@ Tip with SIGNIN-KINDS-1 round 1: unit tests of both lanes, `tsc`, expected-red v
 - Edits in shared files: one block each in `staff-main.ts`, `pilot-composition-root.ts`, `app-server.ts`; a link in `component-registry.ts`; an optional scope on `draftFromRequest`; an optional kind list in `ai-draft.ts`.
 
 ## Follow-ups
-0. Review round 2: requests on changes older than the newest 50 are not shown on this page (N1). At the join with SIGNIN-KEY-1: `describe` passes the person, and its spending stop must get through `plainlyFailing` and `speakingPlainly`.
-1. No monthly spending limit yet (A0): leave `changes` off until it is there.
+0. Review round 2: requests on changes older than the newest 50 are not shown on this page (N1).
+1. Done at the join (BATCH-265): each call of "Describe a change" is counted for the signed-in person against the company's monthly limit (SIGNIN-KEY-1); without a limit none is made and the page says why; the reviewer reads that the assistant helped.
 2. The existing Builder shows Withdraw for a request; the new page only shows where it stands.
 3. The sentence about roles and approvals points to the Builder in words, not by a link.
