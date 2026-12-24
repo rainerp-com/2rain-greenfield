@@ -18,3 +18,11 @@ One question went to the owner: does an invoice for time billed ahead count as i
 - Then everything that is right under all three answers: changes 1 to 8 of claude/review-CREDIT-AHEAD-1. It serves a return entered late, and any issued invoice whose time was not used. For an invoice still a draft, the page says that Generate makes it smaller and nothing is credited.
 - Change 3: days between the agreed start and a late hand-over stay charged, as today; never given back by accident.
 - The record says plainly what works only after answer (a). You join LAST of the three (FEE-28-1, PAUSE-RENT-1, you) and own the one answer to "does a credit count as billed".
+
+## RULING after code review round 1 (REVISE at 64aa296b3), 24 December
+Read the whole review: origin/claude/review-CREDIT-AHEAD-1.
+B1. The button's draft is asked again at Issue, inside the same transaction, as RETURN-CREDIT-1 does (`#returnedQuantity` in `#issue`): if somebody credited the same time meanwhile, Issue is refused in words with what is still due (336.00 due, 300.00 credited by hand: at most 36.00). Two people issuing at once; a hand credit after the draft and voided again.
+B2. A hand credit counts whole for the time it gives back, also when it is larger than its own line: 336.00 credited on the rent line leaves nothing to credit, and the sentence names 336.00. The rest of a credit never goes to a charge it was not for without saying so.
+One control for each, and PostgreSQL tests for a swap and for two issued invoices in one press. LOCKS: one order for this button and RETURN-CREDIT-1's; name it in the record. The record and the approver's sentence say that such a credit is dated on the day of the press or later. The record brought up to date with real results.
+PAUSE-RENT-1 was sent back too: when it says round 1, code final, merge it, and FEE-28-1 at e2ea586cf or later.
+Push fix(CREDIT-AHEAD-1): round 1, code final.
