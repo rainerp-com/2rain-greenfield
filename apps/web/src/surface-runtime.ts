@@ -1,3 +1,10 @@
+import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
+import {
+  hasOwnRecords,
+  keptFromRoles,
+  roleHiddenFieldIds,
+} from '../../../packages/runtime/src/role-reads.js';
+import { ownStart } from './own-record-words.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
@@ -1632,6 +1639,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               requestUrl,
               'http://surface-runtime.local',
             ).searchParams.has('record'),
+            requestUrl,
           ),
         );
   // BATCH-249D: a record page's unfinished Tasks, first in its snapshot.
@@ -5948,7 +5956,7 @@ async function listTotals(
   // One read a row: a total this list does not show is not worked out for it.
   const onlyTotals = totalsRead(get?.queryType === 'get' ? get : {}, fields);
   return {
-    totals: await readListTotals({
+    totals: await totalsForRole(view, {
       fields,
       records,
       // Clocked time is allowed or withheld record by record.
@@ -5985,6 +5993,17 @@ async function listTotals(
       text: (record, field) =>
         displayFieldValue(view, record, field, record.values[field]!),
     }),
+  };
+}
+
+/** READ-SCOPE-1: with the totals that are missing because of the role. */
+async function totalsForRole(
+  view: RuntimeViewContract.RequestRuntimeView,
+  asked: Parameters<typeof readListTotals>[0],
+): Promise<ListTotals> {
+  return {
+    ...(await readListTotals(asked)),
+    keptFromRole: keptFromRoles(view),
   };
 }
 
@@ -7590,6 +7609,7 @@ async function submitSurfaceRuntimeIntentInContext(
         new URL(requestUrl, 'http://surface-runtime.local').searchParams.has(
           'record',
         ),
+      requestUrl,
     ),
   );
   if (selection.selected.archetype === 'builder')
@@ -10252,7 +10272,7 @@ function renderSelectedSurface(
     (data.status === 'READY' && data.readyToCheck
       ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToCheck)}">Ready to check</a></p>`
       : '');
-  const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${bookedDatesNote(view, selected)}${billing}
+  const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
       ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.chargeSoFar ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
@@ -10306,6 +10326,45 @@ function renderSelectedSurface(
   });
 }
 
+/** A link's name, as a list's column or a form's field shows it. */
+function linkName(
+  surfaces: readonly CompiledSurfaceDefinition[],
+  relationId: string,
+): string {
+  for (const { list, documentEditor } of surfaces) {
+    const found =
+      documentEditor?.headerRelations?.find(
+        ({ fieldId }) => fieldId === relationId,
+      ) ?? list?.columns.find(({ field }) => field === relationId);
+    if (found) return found.label;
+  }
+  return 'the person';
+}
+
+/** READ-SCOPE-1: said on a new record's form, before anything is saved. */
+const ownStartNote = ({
+  ownStart: start,
+}: CompiledSurfaceDefinition): string =>
+  start
+    ? `<p role="note" data-own-records>${escapeHtml(start.sentence)}</p>`
+    : '';
+
+/** The company a page is about; none when its address does not say. */
+function companiesOfPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  selected: CompiledSurfaceDefinition,
+  requestUrl: string,
+): readonly string[] {
+  try {
+    return legalEntitySelectionForSurface(
+      readCompiledSurfaceDataBinding(view, selected),
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    );
+  } catch {
+    return [];
+  }
+}
+
 /**
  * COST-HIDDEN-1: the selected page as this person sees it. A form keeps every
  * field for a new record, whose figures the person types; for a stored one a
@@ -10313,19 +10372,58 @@ function renderSelectedSurface(
  */
 async function withoutWithheldFields(
   view: RuntimeViewContract.RequestRuntimeView,
-  gateway: Partial<Pick<SemanticQueryGateway, 'previewWithheldFields'>>,
+  gateway: Partial<
+    Pick<SemanticQueryGateway, 'previewWithheldFields' | 'previewOwnStart'>
+  >,
   selection: SelectedSurface,
   stored: boolean,
+  requestUrl: string,
 ): Promise<SelectedSurface> {
   const { selected } = selection;
-  if (selected.surfaceRole === 'form' && !stored) return selection;
+  // READ-SCOPE-1: a field hidden from the person's role is on no form at all,
+  // because nobody may fill in what they are not shown.
+  const fresh = selected.surfaceRole === 'form' && !stored;
+  const forRole = roleHiddenFieldIds(view);
+  const restricted = hasOwnRecords(view);
+  if (fresh && forRole.size === 0 && !restricted) return selection;
   // Advisory: the read decides again, and withholds.
-  const hidden = await gateway
-    .previewWithheldFields?.(view, selected.dataSourceQueryId)
-    .catch(() => null);
-  if (!hidden?.size) return selection;
-  const shown = surfaceWithoutFields(selected, hidden);
-  return { ...selection, selected: shownInsteadOf(selected, shown) };
+  const companies =
+    forRole.size || restricted
+      ? companiesOfPage(view, selected, requestUrl)
+      : [];
+  // A document's form holds its lines as well: their own hidden fields too.
+  const lines = selected.documentEditor?.lineQueryId;
+  const withheld = new Set<string>();
+  for (const queryId of [
+    selected.dataSourceQueryId,
+    ...(lines && forRole.size ? [lines] : []),
+  ])
+    for (const id of (await gateway
+      .previewWithheldFields?.(view, queryId, companies)
+      .catch(() => null)) ?? [])
+      withheld.add(id);
+  const hidden = fresh
+    ? new Set([...withheld].filter((id) => forRole.has(id)))
+    : withheld;
+  const start =
+    fresh && restricted
+      ? await ownStart(
+          view,
+          gateway,
+          selected.dataSourceQueryId,
+          companies,
+          (id) => linkName(selection.surfaces, id),
+        )
+      : null;
+  if (!hidden.size && !start) return selection;
+  const shown = hidden.size ? surfaceWithoutFields(selected, hidden) : selected;
+  return {
+    ...selection,
+    selected: shownInsteadOf(
+      selected,
+      start ? { ...shown, ownStart: start } : shown,
+    ),
+  };
 }
 
 /**
@@ -10427,11 +10525,25 @@ function withheldFieldsNote(
   view: RuntimeViewContract.RequestRuntimeView,
   { withheldFieldIds }: CompiledSurfaceDefinition,
 ): string {
-  return withheldFieldIds?.length
-    ? `<p class="muted" role="note" data-withheld-fields>${escapeHtml(
-        `${withheldFieldIds.map(pageFieldLabels(view)).join(', ')}: ${NAME_NOT_SHOWN}.`,
-      )}</p>`
-    : '';
+  if (!withheldFieldIds?.length) return '';
+  // READ-SCOPE-1: what the company keeps from the role is said as such.
+  const forRole = keptFromRoles(view);
+  const said = (ids: readonly string[], words: string) =>
+    ids.length
+      ? [`${ids.map(pageFieldLabels(view)).join(', ')}: ${words}.`]
+      : [];
+  return `<p class="muted" role="note" data-withheld-fields>${escapeHtml(
+    [
+      ...said(
+        withheldFieldIds.filter((id) => !forRole.has(id)),
+        NAME_NOT_SHOWN,
+      ),
+      ...said(
+        withheldFieldIds.filter((id) => forRole.has(id)),
+        NOT_SHOWN_FOR_ROLE,
+      ),
+    ].join(' '),
+  )}</p>`;
 }
 
 function recordTaskRegion(body: string): string {
@@ -11118,6 +11230,10 @@ async function loadRelationPickers(
         options: enumeration.options,
         relationId: relation.relationId,
         required: relation.required,
+        ...(selection.selected.ownStart?.recordId &&
+          selection.selected.ownStart.relationIds.includes(
+            relation.relationId,
+          ) && { startsAs: selection.selected.ownStart.recordId }),
       }),
     );
   }

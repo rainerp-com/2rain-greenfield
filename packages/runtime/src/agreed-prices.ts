@@ -205,6 +205,8 @@ export async function fieldsWithheldFrom(
   view: RequestRuntimeView,
   named: unknown,
   startsPriceOf?: string,
+  /** READ-SCOPE-1: the companies the read is about. */
+  companies: readonly string[] = [],
 ): Promise<ReadonlySet<string>> {
   const hidden = new Set<string>();
   const costs = itemCostFieldIds(view);
@@ -217,7 +219,7 @@ export async function fieldsWithheldFrom(
   if (namesField(named, prices) && !(await mayReadAgreedPrices(policy, view)))
     prices.forEach((id) => hidden.add(id));
   // READ-SCOPE-1: what the company hides from a role of this person.
-  for (const id of await fieldsHiddenFromRoles(policy, view, named))
+  for (const id of await fieldsHiddenFromRoles(policy, view, named, companies))
     hidden.add(id);
   return hidden;
 }
@@ -234,6 +236,8 @@ export async function readBackWithoutGuardedFields<
   policy: CurrentPolicyGateway,
   view: RequestRuntimeView,
   result: T,
+  /** READ-SCOPE-1: the companies of the record it wrote. */
+  companies: () => Promise<readonly string[]> = async () => [],
 ): Promise<T> {
   const { readBack } = result;
   if (!readBack) return result;
@@ -241,9 +245,9 @@ export async function readBackWithoutGuardedFields<
     (fieldId) => fieldId in readBack.values,
   );
   if (named.length === 0) return result;
-  const hidden = await fieldsWithheldFrom(policy, view, named).catch(
-    () => new Set(named),
-  );
+  const hidden = await companies()
+    .then((ids) => fieldsWithheldFrom(policy, view, named, undefined, ids))
+    .catch(() => new Set(named));
   const held = new Set(named.filter((fieldId) => hidden.has(fieldId)));
   return held.size === 0
     ? result

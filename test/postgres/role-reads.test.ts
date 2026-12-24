@@ -22,6 +22,7 @@ import {
   PRICE,
   relation,
   TASK,
+  TECHNICIAN,
   VISIT,
 } from '../helpers/role-reads-fixture.js';
 import { names, roleReadsWorld } from '../helpers/role-reads-world.js';
@@ -41,6 +42,13 @@ async function shop() {
     });
   const loader = await machineOf('Loader', '731.25', '900');
   const pump = await machineOf('Pump', '40.5', '100');
+  const abroad = await w.made(
+    MACHINE,
+    { name: 'Crane', purchase_price: '12', sell_price: '30' },
+    {},
+    w.ana,
+    w.companyB,
+  );
   const job = async (name: string, value: string, worker?: string) => {
     const id = await w.made(
       JOB,
@@ -58,7 +66,7 @@ async function shop() {
   const mine = await job('Alpha', '10', w.ben.worker);
   const hers = await job('Bravo', '200', w.ana.worker);
   const nobodys = await job('Charlie', '3000');
-  return { ...w, loader, pump, machine: loader, mine, hers, nobodys };
+  return { ...w, loader, pump, abroad, machine: loader, mine, hers, nobodys };
 }
 
 test('the field and what is worked out from it are absent and named, on the record and in every list', async () => {
@@ -336,22 +344,37 @@ test('a record made for somebody else is not read back, and a person linked to n
   assert.equal((await w.list(w.ben, JOB)).records.length, 0);
   assert.equal(await w.get(w.ben, JOB, w.mine), null);
 });
-test('it follows the role, live, and a second role does not open it', async () => {
+test('it follows the role, live; a second role lifts it where both are held, and nowhere else', async () => {
   const w = await world();
+  const price = async (company: string = COMPANY) =>
+    (await w.get(
+      w.ben,
+      MACHINE,
+      company === COMPANY ? w.pump : w.abroad,
+      company,
+    ))!.values[PRICE];
   await w.roleKey(w.ben, null);
+  assert.equal(Number(await price()), 40.5);
+  await w.roleKey(w.ben, TECHNICIAN);
+  assert.equal(await price(), undefined);
+
+  // A technician here, and in the other company also something else.
+  await w.alsoHolds(w.ben, 'foreman', w.companyB);
+  assert.equal(await price(), undefined);
+  assert.equal(Number(await price(w.companyB)), 12);
+  const abroad = await w.list(w.ben, MACHINE, { search: '12' }, w.companyB);
+  assert.equal(abroad.records.length, 1);
+
+  // The same second role in this company as well: rights add up.
+  await w.alsoHolds(w.ben, 'foreman', COMPANY);
+  assert.equal(Number(await price()), 40.5);
   assert.equal(
-    Number((await w.get(w.ben, MACHINE, w.pump))!.values[PRICE]),
-    40.5,
+    (
+      await w.act(w.ben, MACHINE, 'update', w.pump, {
+        patch: { [PRICE]: '41' },
+      })
+    ).outcome,
+    'succeeded',
   );
-  await w.roleKey(w.ben, 'technician');
-  // The person also gets Ana's role, which sees everything.
-  await w.admin.query(
-    `INSERT INTO platform.current_policy_memberships
-       (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
-     SELECT tenant_id, environment_id, gen_random_uuid(), $3, role_id, legal_entity_id
-       FROM platform.current_policy_memberships
-      WHERE tenant_id = $1 AND environment_id = $2 AND principal_id = $4 AND revoked_at IS NULL`,
-    [w.tenant, w.environment, w.ben.principal, w.ana.principal],
-  );
-  assert.equal(PRICE in (await w.get(w.ben, MACHINE, w.pump))!.values, false);
+  assert.equal((await w.list(w.ben, JOB)).records.length > 1, true);
 });

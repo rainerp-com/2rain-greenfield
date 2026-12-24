@@ -44,6 +44,31 @@ export async function roleReadsWorld(
       [...at, who.principal, key],
     );
   await roleKey(w.ben, TECHNICIAN);
+  /** One more role with all that Ana may, held in one company alone. */
+  const alsoHolds = async (who: Person, key: string, company: string) => {
+    const { rows } = await w.admin.query<{ role_id: string }>(
+      `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
+       SELECT $1, $2, id, 'staff-business:' || $3 || ':' || id::text FROM (SELECT gen_random_uuid() AS id) made
+       RETURNING role_id`,
+      [...at, key],
+    );
+    const role = rows[0]!.role_id;
+    await w.admin.query(
+      `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+       SELECT DISTINCT g.tenant_id, g.environment_id, $3::uuid, g.permission_id, g.resource_id
+         FROM platform.current_policy_permission_grants g
+         JOIN platform.current_policy_memberships m USING (tenant_id, environment_id, role_id)
+        WHERE tenant_id = $1 AND environment_id = $2 AND m.principal_id = $4
+          AND m.revoked_at IS NULL AND g.revoked_at IS NULL`,
+      [...at, role, w.ana.principal],
+    );
+    await w.admin.query(
+      `INSERT INTO platform.current_policy_memberships
+         (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+       VALUES ($1, $2, gen_random_uuid(), $3, $4, $5)`,
+      [...at, who.principal, role, company],
+    );
+  };
 
   const invoke = (
     who: Person,
@@ -56,11 +81,12 @@ export async function roleReadsWorld(
     values: Record<string, unknown>,
     links: Record<string, string> = {},
     who: Person = w.ana,
+    company: string = COMPANY,
   ) => {
     const recordId = randomUUID();
     const result = await invoke(who, `${local}_create`, {
       recordId,
-      legalEntityId: COMPANY,
+      legalEntityId: company,
       values: Object.fromEntries(
         Object.entries(values).map(([k, v]) => [field(`${local}_${k}`), v]),
       ),
@@ -87,16 +113,18 @@ export async function roleReadsWorld(
     who: Person,
     local: string,
     recordId: string,
+    company: string = COMPANY,
   ): Promise<SemanticRecordDto | null> =>
-    (await ask(who, `${local}_get`, { recordId, [SCOPE(local)]: COMPANY }))
+    (await ask(who, `${local}_get`, { recordId, [SCOPE(local)]: company }))
       .records[0] ?? null;
   const list = (
     who: Person,
     local: string,
     more: Record<string, unknown> = {},
+    company: string = COMPANY,
   ) =>
     ask(who, `${local}_list`, {
-      [`${NS}:parameter.${local}_list_legal_entity_scope`]: COMPANY,
+      [`${NS}:parameter.${local}_list_legal_entity_scope`]: company,
       includeArchived: false,
       list: {
         cursor: null,
@@ -130,7 +158,18 @@ export async function roleReadsWorld(
       },
       key,
     );
-  return { ...w, roleKey, made, ask, get, list, said, act, invokeAs: invoke };
+  return {
+    ...w,
+    roleKey,
+    alsoHolds,
+    made,
+    ask,
+    get,
+    list,
+    said,
+    act,
+    invokeAs: invoke,
+  };
 }
 export const names = (result: SemanticQueryResultEnvelope, local: string) =>
   result.records.map((one) => one.values[field(`${local}_name`)]).sort();

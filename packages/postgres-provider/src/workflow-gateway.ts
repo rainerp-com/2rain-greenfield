@@ -185,7 +185,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         );
         // SHARED-NAMES-1: a workflow reads whole records or nothing. The shared
         // names of its own role are never an answer to it.
-        const { decision, decisionVersion, policyVersion, heldRoleKeys } =
+        const { decision, decisionVersion, policyVersion, heldRoleGroups } =
           await current.authorize(request);
         const actorDecision = { decision, decisionVersion, policyVersion };
         if (
@@ -205,9 +205,9 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
           ...actorDecision,
           // READ-SCOPE-1: a workflow is kept from what its own roles are kept
           // from, and from what the person who approved it is.
-          ...(heldRoleKeys &&
-            human.heldRoleKeys && {
-              heldRoleKeys: [...heldRoleKeys, ...human.heldRoleKeys],
+          ...(heldRoleGroups &&
+            human.heldRoleGroups && {
+              heldRoleGroups: [...heldRoleGroups, ...human.heldRoleGroups],
             }),
           decision:
             human.decision === 'ALLOW' &&

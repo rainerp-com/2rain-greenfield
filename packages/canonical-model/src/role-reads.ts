@@ -12,7 +12,12 @@ import type { RoleReadDeclaration } from './role-reads-schema.js';
  * - `withheld`: the query gateway takes the field out for this reader, and the
  *   page leaves it out (`withheld-fields.ts`);
  * - `follows`: a value is worked out from it, so that value is hidden too;
- * - anything else would still show it, so the change is refused, in words. A
+ * - anything else would still show it, so the change is refused, in words.
+ *   Among these is all that leaves by itself: a paper sent by email
+ *   (`documentEmails`), a link sent to a customer (`customerLinks`), an
+ *   automatic step (`workflows`), a reminder of what is due (`dueRules`), a
+ *   printed paper and its file (`documentTemplateRevisions`). A list's
+ *   download, and the assistant, read through the same gateway as a page. A
  *   kind of declaration added later is refused here until somebody rules on it.
  */
 type Json = Readonly<Record<string, unknown>>;
@@ -474,9 +479,25 @@ function hidingProblem(
           ? 'it'
           : `“${names.get(id) ?? id}”, which is worked out from it`;
       return refused(
-        `${partName(definition, mention)} would still show ${from}, or tell something of it. Take it out there first.`,
+        `${partName(definition, mention)} would still show ${from}, or tell something of it. Take it out of that part first, or leave “${label}” visible.`,
       );
     }
+  // An automatic step works with rights of its own and may write what it read
+  // anywhere, or send it: one that may read the record is refused beside it.
+  const shows = new Set(
+    rowsOf(definition, 'queries')
+      .filter(
+        (query) => active(query) && target(query.sourceEntity) === entityId,
+      )
+      .map((query) => String(query.queryId)),
+  );
+  const automatic = mentions(definition, shows).find(
+    ({ section }) => section === 'workflows',
+  );
+  if (automatic)
+    return refused(
+      `${partName(definition, automatic)} may read it and pass it on. Take that step off first, or leave “${label}” visible.`,
+    );
   const field = rowsOf(definition, 'fields').find(
     (row) => row.fieldId === fieldId,
   );
@@ -493,24 +514,21 @@ function hidingProblem(
   );
   if (field?.presence === 'required' && adds)
     return refused(
-      `it must be filled in when a record is added, and this role may add one. Make it optional, or take that right from the role, first.`,
+      `it must be filled in when a record is added, and this role may add one. Make it optional, take that right from the role, or leave it visible.`,
     );
   return null;
 }
 
-/** What the running application needs of the entries; null without any. */
+/**
+ * What one role is kept from on one record type. The running application has
+ * one of these for every type an entry reaches: the type it names, its line
+ * tables, and any other type that holds a value worked out from a hidden one.
+ */
 export interface CompiledRoleRead {
   readonly roleKey: string;
+  readonly entityId: string;
   readonly hiddenFieldIds: readonly string[];
-  readonly own: {
-    readonly entityId: string;
-    readonly relationId: string;
-    /** Its line tables: a line is the person's when its record is. */
-    readonly lines: readonly {
-      readonly entityId: string;
-      readonly parentRelationId: string;
-    }[];
-  } | null;
+  readonly own: OwnRecordsPlan | null;
 }
 
 /** One type of which this person reads only their own records. */
@@ -522,6 +540,9 @@ export interface OwnRecordsPlan {
   /** For a line: the link to the record it belongs to. */
   readonly parentRelationId?: string;
 }
+
+/** What stands for a figure the company keeps from the person's role. */
+export const NOT_SHOWN_FOR_ROLE = 'not shown for your role';
 
 /** What stands where a link leads to a record that is not the person's own. */
 export const NOT_VISIBLE_TO_YOU = 'not visible to you';
@@ -550,23 +571,63 @@ export function compiledRoleReads(
 ): readonly CompiledRoleRead[] | null {
   const declared = roleReadsOf(definition);
   if (declared.length === 0) return null;
-  return declared.map((entry) => ({
-    roleKey: entry.roleKey,
-    hiddenFieldIds: [
-      ...hiddenWith(definition, entry.hiddenFieldIds ?? []),
-    ].sort(),
-    own:
-      entry.ownRelationId === undefined
-        ? null
-        : {
-            entityId: entry.entityId,
-            relationId: entry.ownRelationId,
-            lines: lineTypesOf(definition, entry.entityId),
-          },
-  }));
+  const typeOf = new Map(
+    [
+      ...rowsOf(definition, 'fields'),
+      ...WORKED_OUT.flatMap((section) => rowsOf(definition, section)),
+    ].map((row) => [
+      String(row.fieldId),
+      target(row.entity) || String(row.entityId),
+    ]),
+  );
+  const reached = new Map<
+    string,
+    {
+      roleKey: string;
+      entityId: string;
+      hidden: Set<string>;
+      own: OwnRecordsPlan | null;
+    }
+  >();
+  const at = (roleKey: string, entityId: string) => {
+    const key = `${roleKey} ${entityId}`;
+    const found = reached.get(key) ?? {
+      roleKey,
+      entityId,
+      hidden: new Set<string>(),
+      own: null,
+    };
+    reached.set(key, found);
+    return found;
+  };
+  for (const { roleKey, entityId, hiddenFieldIds, ownRelationId } of declared) {
+    for (const id of hiddenWith(definition, hiddenFieldIds ?? []))
+      at(roleKey, typeOf.get(id) ?? entityId).hidden.add(id);
+    if (ownRelationId === undefined) continue;
+    const plan = { kind: 'ownRecordsPlan' as const, relationId: ownRelationId };
+    at(roleKey, entityId).own = { ...plan, entityId };
+    for (const line of lineTypesOf(definition, entityId))
+      at(roleKey, line.entityId).own = { ...plan, ...line };
+  }
+  return [...reached.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([, { hidden, ...one }]) => ({
+      ...one,
+      hiddenFieldIds: [...hidden].sort(),
+    }));
 }
 
-/** Asked of the policy: which roles does this person hold? It allows nothing. */
+/** A live role that lets the person read a type, and where they hold it. */
+export interface HeldRole {
+  readonly roleKey: string;
+  /** Null: in every company. */
+  readonly legalEntityId: string | null;
+}
+
+/**
+ * Asked of the policy under a type's own read permission: which live roles let
+ * this person read it, and in which companies? It allows nothing.
+ */
 export const ROLE_READS_POLICY_INPUT_KIND =
   'registeredRoleReadsPolicyInput' as const;
 

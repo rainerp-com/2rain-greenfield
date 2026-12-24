@@ -543,6 +543,8 @@ export interface OpenItemDetailExecution {
   remaining: () => number;
 }
 export interface SemanticQueryExecutor {
+  /** READ-SCOPE-1: the record the signed-in person's account is linked to. */
+  linkedRecord?(context: TrustedRequestContext): Promise<string | null>;
   executeOpenItemDetail?(
     request: OpenItemDetailExecution,
   ): Promise<OpenItemAccountsResult>;
@@ -897,9 +899,12 @@ export class SemanticQueryGateway {
       return;
     const group = map.data.body.group;
     if (group?.fieldType !== 'relation') return;
-    const target = await this.#dependentAsRead(view, group.queryId, [
-      group.titleFieldId,
-    ]);
+    const target = await this.#dependentAsRead(
+      view,
+      group.queryId,
+      [group.titleFieldId],
+      company,
+    );
     if (
       !target ||
       target.queryType !== 'list' ||
@@ -913,7 +918,9 @@ export class SemanticQueryGateway {
     )
       return;
     if (
-      (await ownRecordsFor(this.currentPolicy, view)).has(target.sourceEntityId)
+      (await ownRecordsFor(this.currentPolicy, view, [company])).has(
+        target.sourceEntityId,
+      )
     )
       return;
     const scope = target.legalEntityScope;
@@ -1017,7 +1024,13 @@ export class SemanticQueryGateway {
     if (!this.executor?.executeGrouped) return null;
     // COST-HIDDEN-1: a report that reads an item's standard cost or an agreed
     // price, in a column, a sum, a group or a filter, is withheld whole.
-    if ((await fieldsWithheldFrom(this.currentPolicy, view, report)).size)
+    if (
+      (
+        await fieldsWithheldFrom(this.currentPolicy, view, report, undefined, [
+          company,
+        ])
+      ).size
+    )
       return null;
     const collection = reportCollection(report);
     const list = registeredQueryFromPinnedView(view, collection.queryId);
@@ -1030,7 +1043,7 @@ export class SemanticQueryGateway {
       return null;
     // READ-SCOPE-1: a report over records of which the person sees only their
     // own is withheld whole, never worked out from a part.
-    const own = await ownRecordsFor(this.currentPolicy, view);
+    const own = await ownRecordsFor(this.currentPolicy, view, [company]);
     if (
       [
         collection.entityId,
@@ -1292,7 +1305,7 @@ export class SemanticQueryGateway {
   ) {
     let partyCompanyIds: readonly string[] | null = null;
     let maximumFacts: number = REPORT_READER_POLICY.facts;
-    const restricted = await ownRecordsFor(this.currentPolicy, view);
+    const restricted = await ownRecordsFor(this.currentPolicy, view, [company]);
     if (inputs.some(({ entityId }) => restricted.has(entityId))) return null;
     for (const input of inputs) {
       const list = registeredQueryFromPinnedView(view, input.queryId);
@@ -1737,11 +1750,17 @@ export class SemanticQueryGateway {
     // person who may not read what items cost, the standard costs leave the
     // query itself, so nothing below can read, search, sort, filter, match or
     // add them up; the answer names them as withheld.
+    const companies = companiesAsked(
+      definition,
+      request.arguments,
+      executionContext,
+    );
     const hidden = await this.#withheldFields(
       view,
       definition,
       request.arguments,
       executionContext.itemCostStartsPriceOf,
+      companies,
     );
     const withheldFields = answeredFields(view, definition, hidden);
     if (hidden.size) {
@@ -1762,7 +1781,7 @@ export class SemanticQueryGateway {
     // unsupported-filter query answer `unsupported` to a malformed operand,
     // which breaks ADR-0031's typed-omission probe: verification would read
     // that envelope as "the query is fine".
-    const own = await ownRecordsFor(this.currentPolicy, view);
+    const own = await ownRecordsFor(this.currentPolicy, view, companies);
     const ownPlans = own.get(definition.sourceEntityId) ?? [];
     /** This read, or one it is made of, is of a type cut to own records. */
     const readsOwnOnly =
@@ -2183,7 +2202,12 @@ export class SemanticQueryGateway {
             : [intervalSource.relationId],
         ],
       ] as const) {
-        const dep = await this.#dependentAsRead(view, queryId, fieldIds);
+        const dep = await this.#dependentAsRead(
+          view,
+          queryId,
+          fieldIds,
+          timelineAsk.company,
+        );
         if (
           !dep ||
           own.has(dep.sourceEntityId) ||
@@ -2219,6 +2243,7 @@ export class SemanticQueryGateway {
           view,
           definition.readModel!.queries[key]!.targetId,
           fields,
+          windowAsk.company,
         );
         if (
           !dep ||
@@ -2379,12 +2404,14 @@ export class SemanticQueryGateway {
     definition: RegisteredSemanticQueryDefinition,
     argumentsValue: ImmutableJsonValue,
     startsPriceOf?: string,
+    companies: readonly string[] = [],
   ): Promise<ReadonlySet<string>> {
     return fieldsWithheldFrom(
       this.currentPolicy,
       view,
       [definition, argumentsValue],
       startsPriceOf,
+      companies,
     );
   }
 
@@ -2399,14 +2426,17 @@ export class SemanticQueryGateway {
     view: IssuedRequestRuntimeView,
     queryId: string,
     fieldIds: readonly string[],
+    company: string,
   ): Promise<RegisteredQueryDefinition | undefined> {
     const dependent = registeredQueryFromPinnedView(view, queryId);
     if (!dependent) return dependent;
-    const hidden = await fieldsWithheldFrom(this.currentPolicy, view, [
-      fieldIds,
-      dependent.filter,
-      dependent.filterPlan ?? null,
-    ]);
+    const hidden = await fieldsWithheldFrom(
+      this.currentPolicy,
+      view,
+      [fieldIds, dependent.filter, dependent.filterPlan ?? null],
+      undefined,
+      [company],
+    );
     return hidden.size
       ? dependentQueryWithoutFields(view, queryId, hidden)
       : dependent;
@@ -2420,6 +2450,8 @@ export class SemanticQueryGateway {
   async previewWithheldFields(
     view: IssuedRequestRuntimeView,
     queryId: string,
+    /** READ-SCOPE-1: the companies the page is about. */
+    companies: readonly string[] = [],
   ): Promise<ReadonlySet<string>> {
     assertRequestRuntimeView(view);
     const definition = registeredSemanticQueryFromPinnedView(view, queryId);
@@ -2427,7 +2459,7 @@ export class SemanticQueryGateway {
     return answeredFields(
       view,
       definition,
-      await this.#withheldFields(view, definition, null),
+      await this.#withheldFields(view, definition, null, undefined, companies),
     );
   }
 
@@ -2439,15 +2471,47 @@ export class SemanticQueryGateway {
   async previewOwnRecordsOnly(
     view: IssuedRequestRuntimeView,
     queryId: string,
+    companies: readonly string[] = [],
   ): Promise<boolean> {
     assertRequestRuntimeView(view);
     const definition = registeredSemanticQueryFromPinnedView(view, queryId);
     return (
       definition !== undefined &&
-      (await ownRecordsFor(this.currentPolicy, view)).has(
+      (await ownRecordsFor(this.currentPolicy, view, companies)).has(
         definition.sourceEntityId,
       )
     );
+  }
+
+  /**
+   * READ-SCOPE-1: for a person who sees only their own records of this type:
+   * the link that must name them, and the record they are (null: their
+   * sign-in is linked to nobody). A new record's page starts with it.
+   */
+  async previewOwnStart(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    companies: readonly string[] = [],
+  ): Promise<{
+    readonly relationIds: readonly string[];
+    readonly recordId: string | null;
+  } | null> {
+    assertRequestRuntimeView(view);
+    const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+    const plans =
+      definition &&
+      (await ownRecordsFor(this.currentPolicy, view, companies)).get(
+        definition.sourceEntityId,
+      );
+    if (!plans || plans.some((plan) => plan.parentRelationId !== undefined))
+      return null;
+    return {
+      relationIds: plans.map((plan) => plan.relationId),
+      recordId:
+        (await this.executor?.linkedRecord?.(
+          trustedContextForRequestRuntimeView(view),
+        )) ?? null,
+    };
   }
 
   async #recordDenied(
@@ -2465,6 +2529,30 @@ export class SemanticQueryGateway {
       }),
     );
   }
+}
+
+/**
+ * READ-SCOPE-1: the companies a read is about: the scope it runs under and
+ * nothing else a request may say. Empty for a record of every company, and
+ * for a selection that is refused further down.
+ */
+function companiesAsked(
+  definition: RegisteredSemanticQueryDefinition,
+  argumentsValue: ImmutableJsonValue,
+  { legalEntityReadScope }: SemanticQueryExecutionContext,
+): readonly string[] {
+  if (legalEntityReadScope) return legalEntityReadScope.legalEntityIds;
+  const args = isRecord(argumentsValue) ? argumentsValue : {};
+  const pageCompany = (page: unknown, key: string) =>
+    isRecord(page) ? page[key] : undefined;
+  const scope = definition.legalEntityScope;
+  const asked: unknown = scope
+    ? args[scope.operand.parameterId]
+    : (pageCompany(args.timelinePage, 'company') ??
+      pageCompany(args.resourceWindow, 'company') ??
+      pageCompany(args.mapPage, 'companyId'));
+  const ids: readonly unknown[] = Array.isArray(asked) ? asked : [asked];
+  return ids.every((id) => typeof id === 'string') ? (ids as string[]) : [];
 }
 
 /** At most this many relations a single get may be asked to state. */

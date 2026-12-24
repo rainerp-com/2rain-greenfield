@@ -605,6 +605,13 @@ async function editorResponse(
       ).map((value) => row(value));
     else buffer.lines.push(await newRow(definition.lineFields));
     await fillForRecord(buffer);
+    // READ-SCOPE-1: a person who sees only their own records starts a new one
+    // with themselves; they may choose somebody else, and the page says what
+    // that means.
+    if (!current && surface.ownStart?.recordId)
+      for (const { fieldId } of definition.headerRelations ?? [])
+        if (surface.ownStart.relationIds.includes(fieldId))
+          buffer.header.values[fieldId] ??= surface.ownStart.recordId;
     buffers.set(buffer.id, buffer);
   }
   /** PART-FOR-JOB-1: what this order, as it will be saved, orders beyond what

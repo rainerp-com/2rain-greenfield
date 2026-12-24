@@ -48,8 +48,7 @@ export function roleReadLines(from: unknown, to: unknown): string[] {
     const fieldBefore = labelOf(from, 'fields', 'fieldId');
     const newly = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
       [...a].filter((id) => !b.has(id));
-    const everyone =
-      'This holds for everybody who has this role, in every company and also when they have another role as well, as soon as it goes live. Nobody has to be given the role again.';
+    const everyone = `This holds in the companies where somebody has this role, as soon as it goes live. Nobody has to be given the role again. Rights add up: somebody who has a second role there that reads ${type} without this restriction goes on seeing it (a foreman who is also a technician sees everything the foreman sees).`;
     const lines: string[] = [];
     const hidden = newly(now.chosen, was.chosen);
     const follows = newly(now.follows, was.follows).filter(

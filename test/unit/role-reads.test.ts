@@ -19,6 +19,7 @@ import {
   roleReadsKind,
   roleReadsOffers,
 } from '../../packages/customization/src/change-kinds/declare-role-reads.js';
+import { everyHeldRoleKept } from '../../packages/runtime/src/role-reads.js';
 import { roleReadLines } from '../../packages/customization/src/role-read-words.js';
 import {
   entity,
@@ -55,8 +56,9 @@ test('what is worked out from a hidden field is hidden with it', () => {
   assert.deepEqual(compiledRoleReads(normal(authored)), [
     {
       roleKey: 'technician',
-      hiddenFieldIds: [MARGIN, PRICE],
+      entityId: entity(MACHINE),
       own: null,
+      hiddenFieldIds: [MARGIN, PRICE],
     },
   ]);
 });
@@ -64,13 +66,19 @@ test('what is worked out from a hidden field is hidden with it', () => {
 test('own records take the lines of the record with them', () => {
   const { authored, said } = shop(ownJobs);
   assert.equal(said, null);
-  assert.deepEqual(compiledRoleReads(normal(authored))![0]!.own, {
-    entityId: entity(JOB),
-    relationId: relation(`${JOB}_technician`),
-    lines: [
-      { entityId: entity(TASK), parentRelationId: relation(`${TASK}_parent`) },
+  const link = relation(`${JOB}_technician`);
+  assert.deepEqual(
+    compiledRoleReads(normal(authored))!.map(({ own }) => own),
+    [
+      { kind: 'ownRecordsPlan', relationId: link, entityId: entity(JOB) },
+      {
+        kind: 'ownRecordsPlan',
+        relationId: link,
+        entityId: entity(TASK),
+        parentRelationId: relation(`${TASK}_parent`),
+      },
     ],
-  });
+  );
 });
 
 test('a role with every permission, a built-in field and a link to no person are refused in words', () => {
@@ -181,6 +189,54 @@ test('a part of a kind nobody has ruled on counts as one that shows it', () => {
   );
 });
 
+test('an automatic step that may read the record is refused beside a hidden field', () => {
+  const { authored } = shop(hide(MACHINE, PRICE));
+  const workflow = {
+    workflowId: 'tell-somebody',
+    grants: {
+      operations: [],
+      queries: [`northstar.app:query.${MACHINE}_get`],
+    },
+  };
+  assert.match(
+    roleReadsProblem({ ...authored, workflows: [workflow] })!.rule,
+    /“Purchase price” cannot be hidden from “Technician”: an automatic step may read it and pass it on\. Take that step off first, or leave “Purchase price” visible/u,
+  );
+});
+
+test('rights add up, company by company; what is not known counts as kept', () => {
+  const role = (roleKey: string, legalEntityId: string | null) => ({
+    roleKey: `staff-business:${roleKey}:0b0f1c1e-1111-4111-8111-111111111111`,
+    legalEntityId,
+  });
+  const [one, two] = ['company-1', 'company-2'];
+  const kept = (
+    groups: Parameters<typeof everyHeldRoleKept>[0],
+    ...at: string[]
+  ) => everyHeldRoleKept(groups, at, (key) => key === 'technician');
+  const both = [role('technician', two), role('manager', one)];
+  assert.equal(kept([both], two), true, 'a technician where they are one');
+  assert.equal(kept([both], one), false, 'a manager where they are one');
+  assert.equal(kept([both], one, two), true, 'both at once: the stricter');
+  assert.equal(kept([both]), true, 'no company named: the stricter');
+  assert.equal(
+    kept([[...both, role('foreman', two)]], two),
+    false,
+    'a second role in the same company lifts it',
+  );
+  assert.equal(
+    kept([[role('technician', null), role('foreman', two)]], one),
+    true,
+  );
+  assert.equal(kept([[]], one), true, 'no role that reads it');
+  // An AI employee: its own role and the person's must both be free of it.
+  assert.equal(
+    kept([[role('manager', one)], [role('technician', one)]], one),
+    true,
+  );
+  assert.equal(kept([], one), false, 'the verifier is nobody');
+});
+
 test('the approver reads who no longer sees what, and when it is given back', () => {
   const plain = shop().authored;
   const kept = shop(hide(MACHINE, PRICE), ownJobs).authored;
@@ -188,7 +244,7 @@ test('the approver reads who no longer sees what, and when it is given back', ()
   assert.equal(more.length, 0);
   assert.equal(
     hidden,
-    'Access change: “Technician” no longer sees “Purchase price” of Machines, nor what is worked out from it: “Margin”. It is gone from pages, lists, search, reports, exports and the assistant, and people with this role cannot fill it in or change it. This holds for everybody who has this role, in every company and also when they have another role as well, as soon as it goes live. Nobody has to be given the role again. Papers and files made earlier stay as they are.',
+    'Access change: “Technician” no longer sees “Purchase price” of Machines, nor what is worked out from it: “Margin”. It is gone from pages, lists, search, reports, exports and the assistant, and people with this role cannot fill it in or change it. This holds in the companies where somebody has this role, as soon as it goes live. Nobody has to be given the role again. Rights add up: somebody who has a second role there that reads Machines without this restriction goes on seeing it (a foreman who is also a technician sees everything the foreman sees). Papers and files made earlier stay as they are.',
   );
   assert.match(
     own!,

@@ -2630,6 +2630,42 @@ export class PostgresModuleRuntimeInterpreter
   }
 
   /** STEPS-2, S1: what this record's own presses posted and still stands. */
+  async linkedRecord(
+    context: SemanticOperationExecutionRequest['context'],
+  ): Promise<string | null> {
+    return withRecordRead(this.pool, context, async (client) => {
+      const { rows } = await client.query<{ record_id: string }>(
+        'SELECT record_id FROM north_star_internal.staff_linked_record_read()',
+      );
+      return rows[0]?.record_id ?? null;
+    });
+  }
+
+  async recordCompanies(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['recordCompanies']>
+    >[0],
+  ): Promise<readonly string[]> {
+    if (!UUID_TEXT.test(request.recordId)) return [];
+    return withRecordRead(this.pool, request.context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const entity = requiredEntity(storage, request.entityId);
+      const owner = entity.legalEntity;
+      if (!owner) return [];
+      return withModuleRuntimeRole(client, async () => {
+        const { rows } = await client.query<{ company: string }>(
+          `SELECT ${quoted(owner.column)}::text AS company
+             FROM north_star_module.${quoted(entity.physicalTableName)}
+            WHERE tenant_id = north_star_internal.trusted_tenant_id()
+              AND environment_id = north_star_internal.trusted_environment_id()
+              AND ${quoted(entity.recordIdentity.column)} = $1::uuid`,
+          [request.recordId.toLowerCase()],
+        );
+        return rows.map(({ company }) => company);
+      });
+    });
+  }
+
   /** READ-SCOPE-1: decided by the very condition a read is put under. */
   async ownsRecords(request: OwnedRecordsRequest): Promise<boolean> {
     return withRecordRead(this.pool, request.context, async (client) => {
@@ -2650,12 +2686,15 @@ export class PostgresModuleRuntimeInterpreter
             values,
             predicates,
           );
-          const { rows } = await client.query(
-            `SELECT 1 FROM north_star_module.${quoted(entity.physicalTableName)}
-              WHERE ${predicates.join(' AND ')} LIMIT 1`,
+          // One ID can stand in two companies: then both must be theirs.
+          const at = predicates.slice(0, 3).join(' AND ');
+          const { rows } = await client.query<{ own: boolean | null }>(
+            `SELECT bool_and(${predicates.slice(3).join(' AND ')}) AS own
+               FROM north_star_module.${quoted(entity.physicalTableName)}
+              WHERE ${at}`,
             values,
           );
-          if (rows.length === 0) return false;
+          if (rows[0]?.own !== true) return false;
         }
         return true;
       });

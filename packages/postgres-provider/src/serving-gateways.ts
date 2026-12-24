@@ -946,6 +946,12 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).previewOwnRecordsOnly(...args);
   }
 
+  override async previewOwnStart(
+    ...args: Parameters<SemanticQueryGateway['previewOwnStart']>
+  ): ReturnType<SemanticQueryGateway['previewOwnStart']> {
+    return (await this.#gateway(args[0])).previewOwnStart(...args);
+  }
+
   override async previewEligibility(
     ...args: Parameters<SemanticQueryGateway['previewEligibility']>
   ): ReturnType<SemanticQueryGateway['previewEligibility']> {

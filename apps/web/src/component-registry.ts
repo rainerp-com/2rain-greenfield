@@ -1,3 +1,4 @@
+import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
 import {
   journalReversalWords,
@@ -384,6 +385,8 @@ export interface SurfaceRelationPicker {
   readonly options: readonly SurfaceRelationPickerOption[];
   readonly relationId: string;
   readonly required: boolean;
+  /** READ-SCOPE-1: chosen when the form opens; the person may change it. */
+  readonly startsAs?: string;
 }
 
 export type SurfaceRelationPickerState =
@@ -6574,7 +6577,7 @@ function renderRelationPicker(
   const proposed =
     context.feedback && 'validation' in context.feedback
       ? context.feedback.validation.proposedRelations?.[picker.relationId]
-      : undefined;
+      : picker.startsAs;
   const first = picker.required
     ? `<option value="">Choose ${escapeHtml(label)}</option>`
     : '<option value="">None</option>';
@@ -8249,6 +8252,8 @@ export function withRunningCharges(
 export interface ListTotals {
   /** Totals the viewer may see on no row: their columns are left out. */
   readonly hidden: ReadonlySet<string>;
+  /** READ-SCOPE-1: those the company keeps from a role say so. */
+  readonly keptFromRole?: ReadonlySet<string>;
   readonly rows: ReadonlyMap<
     string,
     Readonly<Record<string, string | { readonly missing: string }>>
@@ -8314,7 +8319,21 @@ export function withListTotals(
       return typeof text === 'object' ? text.missing : null;
     },
     note: left.length
-      ? `<p class="muted" data-list-totals-hidden>${escapeHtml(`${left.map((c) => c.label).join(', ')}: ${NAME_NOT_SHOWN}.`)}</p>`
+      ? `<p class="muted" data-list-totals-hidden>${escapeHtml(
+          [false, true]
+            .flatMap((forRole) => {
+              const named = left.filter(
+                (c) =>
+                  (totals?.keptFromRole?.has(c.field) ?? false) === forRole,
+              );
+              return named.length
+                ? [
+                    `${named.map((c) => c.label).join(', ')}: ${forRole ? NOT_SHOWN_FOR_ROLE : NAME_NOT_SHOWN}.`,
+                  ]
+                : [];
+            })
+            .join(' '),
+        )}</p>`
       : '',
   };
 }

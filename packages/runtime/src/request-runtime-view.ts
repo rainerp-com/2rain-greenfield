@@ -1,3 +1,4 @@
+import type { HeldRole } from '../../canonical-model/src/role-reads.js';
 import { recordWriterHost } from './record-writer-host.js';
 import {
   AGENT_READER_MAXIMUM,
@@ -385,10 +386,12 @@ export interface CurrentPolicyDecision {
    */
   readonly heldLegalEntityIds?: readonly string[];
   /**
-   * READ-SCOPE-1: the live roles of the person, by their stored keys. Only an
-   * answer to `ROLE_READS_POLICY_INPUT_KIND` carries it; it allows nothing.
+   * READ-SCOPE-1: the live roles that hold this permission, by their stored
+   * keys and companies; an AI employee, scheduled work and a workflow come as
+   * one group for each of whose rights it has. Only an answer to
+   * `ROLE_READS_POLICY_INPUT_KIND` carries it; it allows nothing.
    */
-  readonly heldRoleKeys?: readonly string[];
+  readonly heldRoleGroups?: readonly (readonly HeldRole[])[];
 }
 
 /**

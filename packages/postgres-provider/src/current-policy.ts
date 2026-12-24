@@ -449,27 +449,25 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               ),
             }
           : {};
-      // READ-SCOPE-1: which roles the person holds. Every role carries the
-      // right to ask at all (0192, `staff_selected_grants`), so the rows of
-      // that right are the person's roles; an AI employee and scheduled work
-      // are held to the person's roles as well as their own.
+      // READ-SCOPE-1: which live roles hold this read, and where. An AI
+      // employee and scheduled work read what both sides may, so each side is
+      // a group of its own.
       const askedOfRoles =
         isRecord(input) && input.kind === ROLE_READS_POLICY_INPUT_KIND;
-      const rolesIn = (...sets: readonly (readonly GrantRow[])[]) =>
+      const rolesIn = (...groups: readonly (readonly GrantRow[])[]) =>
         askedOfRoles
           ? {
-              heldRoleKeys: Object.freeze(
-                [
-                  ...new Set(
-                    sets.flatMap((rows) =>
-                      rows.flatMap(({ grant_role_id, role_key }) =>
-                        grant_role_id !== null && role_key !== null
-                          ? [role_key]
-                          : [],
-                      ),
+              heldRoleGroups: Object.freeze(
+                groups.map((rows) =>
+                  Object.freeze(
+                    liveRows(rows).map((row) =>
+                      Object.freeze({
+                        roleKey: row.role_key ?? '',
+                        legalEntityId: row.legal_entity_id,
+                      }),
                     ),
                   ),
-                ].sort(),
+                ),
               ),
             }
           : {};
@@ -598,7 +596,10 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           decisionVersion: CURRENT_POLICY_DECISION_VERSION,
           policyVersion: version,
           ...(allowed ? {} : heldIn(held ? [company] : [])),
-          ...rolesIn(result.rows, rows),
+          ...rolesIn(
+            rows,
+            ...(rows.some((row) => row.executor_is_ai) ? [result.rows] : []),
+          ),
         });
       }
       const global = memberships.includes(null);
