@@ -24,7 +24,7 @@ Branch `packet/SIGNIN-PAGE-1` from `origin/packet/BATCH-263` `088454c48`. Slices
 
 ## The list of open kinds (for SIGNIN-KINDS-1)
 - One function, `openReviewKinds` in `apps/api/src/staff-customize.ts`, asked once per request with the person. It answers today's four from the worker's own `STAFF_REVIEWABLE`: a person may draft `addField` and `requireApproval`; the assistant the last one. `saveStaffRole` stays with its own form. The fourth, `changeSet`, passes the worker only in the ready forms' shapes, which this page does not make, so no kind may be in a set here yet.
-- **Take `b9cfb4fca` for batch 265 (accepted), not the tip.** The tip also holds a merge of SIGNIN-KINDS-1 `3f15f4dc0` (`b3ad5b891`), made when that lane said code final and before its review sent it back. There the page reads `staffOpenedKinds` for the person, asks `everyKindOpened` (a button that starts a workflow stays closed) and keeps sets closed. It is to be merged again at that lane's round 1, code final, and that join read again.
+- **`b9cfb4fca` is the accepted code (batch 265).** The tip also holds SIGNIN-KINDS-1's accepted round 1 (`867f54507`, and through it batch 263 `044fefa81`). There the page reads `staffOpenedKinds` for the person and asks `everyKindOpened`, so a closed part of an open kind (tax, customer links, workflow buttons, stock in a lifecycle) is refused here too; sets stay closed. That join has not been read by a reviewer.
 - The form table is `SIGNED_IN_FORMS`: fields, list columns, saved list views, metric cards, reports. A kind opened without a row there is accepted but has no form; S4 adds the row with its two cases.
 
 ## [I] points of the design, checked
@@ -43,7 +43,7 @@ Accepted code (`b9cfb4fca`; its product code is `b52c4c58c` with one comment mov
 - The one red, `owner-clicks-merge-customer`, is not this packet's: it fails the same way on the untouched base `088454c48` and passes on `044fefa81`, where batch 263 corrected the test's expected words (`invoice.called`).
 - Unit core, all three parts: 1302/1302, 1288/1288 and part 3 1404 green plus `language-conformance-ledger` 24/24 on its own; that file was killed for memory while the three parts ran at once here.
 - `tsc` 0 errors, eslint on touched files, `regen-shared --check`, shard packing, expected-red validate.
-Tip with SIGNIN-KINDS-1 merged: `staff-customize-page` 3/3 (now also a kind opened by the installer's command, sent, prepared, and refused once closed), `owner-clicks-customize` 1/1, `staff-open-kinds` 1/1, its unit tests, `tsc`, eslint. The older files were not run again on the tip.
+Tip with SIGNIN-KINDS-1 round 1: unit tests of both lanes, `tsc`, expected-red validate (6306) green; PostgreSQL results pending (still running). The controls and the older files were not run again on the tip.
 
 ## Seen, not chased
 - An approval of Sales order "Confirm order" is refused by the compiler (`COMPILER_PERMISSION_EVALUATOR_UNBOUND`); "Release order" of a purchase order works. The refusal comes from the shared draft step, so the approval form should meet it too (not run there).
