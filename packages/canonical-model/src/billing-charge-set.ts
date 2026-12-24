@@ -79,6 +79,10 @@ export interface BillingSourceFence {
    * price is reached. Its periods are shorter than those of the same rule
    * without that. Kept with the line, never compared. */
   readonly reached?: true | undefined;
+  /** PRICE-KIND-1: the price last agreed on the record, or taken back, when it
+   * was worked out (`newestOnRecord`). A draft from before a later one is
+   * stale: it was made at another price. Absent without any. */
+  readonly agreed?: string | undefined;
 }
 
 /** A start live lines were counted from, and how far time was billed on it. */
@@ -136,6 +140,7 @@ export function sameFence(a: BillingSourceFence, b: BillingSourceFence) {
     a.recordId === b.recordId &&
     a.revision === b.revision &&
     a.cursor === b.cursor &&
+    (a.agreed ?? null) === (b.agreed ?? null) &&
     (a.parent?.recordId ?? null) === (b.parent?.recordId ?? null) &&
     (a.parent?.revision ?? null) === (b.parent?.revision ?? null)
   );
@@ -961,10 +966,19 @@ export function usablePins(
   current: BillingSourceFence,
   tables: BillingQuoteEvidence['tables'],
 ): BillingCoverage['termPins'] {
-  if (liveCoverage(coverage, current).live.length) return coverage.termPins;
-  // PRICE-KIND-1: nor may a pin outlive a price agreed on the record since, or
+  const { live } = liveCoverage(coverage, current);
+  // PRICE-KIND-1: a pin holds a price for time an issued line bills. One only
+  // a draft left behind never outlives a price agreed on the record since, or
   // one that was agreed and taken back: a person chose otherwise.
+  const agreed = tables.some((t) => t.selector.kind === 'record');
+  if (live.length && !agreed) return coverage.termPins;
+  const issuedThrough = Math.max(
+    ...live.flatMap((line) =>
+      line.issued ? [Date.parse(line.periodEnd)] : [],
+    ),
+  );
   return coverage.termPins.filter((pin) => {
+    if (Date.parse(pin.opening) < issuedThrough) return true;
     const held = pinnedTables(tables, pin.version);
     if (
       !held ||

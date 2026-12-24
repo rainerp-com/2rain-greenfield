@@ -264,46 +264,74 @@ export function pinnedTables<T extends PublishedTable>(
   return table && fill && !more.length ? { table, fill } : null;
 }
 
-/** The sets published on one record, the one that holds last first: by the
- * moment they count from, then by when they were published. */
-const recordSets = (tables: readonly PublishedTable[]) =>
+/** Of the sets published on a record the one that counts at an instant: the
+ * newest agreement that names it, whatever day an older one counts from. One
+ * taken back names its days too, and then none counts. */
+const standingAt = (
+  tables: readonly PublishedTable[],
+  at: number,
+  publishedThrough = Infinity,
+) =>
+  tables
+    .filter(
+      (t) =>
+        t.selector.kind === 'record' &&
+        instant(t.publishedAt) <= publishedThrough &&
+        instant(t.effectiveFrom) <= at &&
+        (!t.effectiveEnd || at < instant(t.effectiveEnd)),
+    )
+    .sort(
+      (a, b) =>
+        instant(b.publishedAt) - instant(a.publishedAt) ||
+        instant(b.effectiveFrom) - instant(a.effectiveFrom),
+    )[0];
+/** The price agreed on a record at an instant, or null: none was, or it was
+ * taken back. */
+export function agreedOnRecord(
+  tables: readonly PublishedTable[],
+  at: number,
+  publishedThrough?: number,
+): PublishedTable | null {
+  const head = standingAt(tables, at, publishedThrough);
+  return head && !head.takenBack ? head : null;
+}
+/** The moments after `opening` from which another agreed price counts on the
+ * record, or none does any more. */
+export function agreedChanges(
+  tables: readonly PublishedTable[],
+  opening: number,
+  publishedThrough?: number,
+): readonly number[] {
+  const moments = tables
+    .filter((t) => t.selector.kind === 'record')
+    .flatMap((t) => [
+      instant(t.effectiveFrom),
+      ...(t.effectiveEnd ? [instant(t.effectiveEnd)] : []),
+    ])
+    .filter((at) => at > opening)
+    .sort((a, b) => a - b);
+  const standing = (at: number) =>
+    agreedOnRecord(tables, at, publishedThrough)?.version;
+  let before = standing(opening);
+  return moments.filter((at) => {
+    const now = standing(at);
+    const changed = now !== before;
+    before = now;
+    return changed;
+  });
+}
+/** What was published last on the record, one taken back included: a draft
+ * worked out before it holds other prices. */
+export const newestOnRecord = (
+  tables: readonly PublishedTable[],
+): PublishedTable | undefined =>
   tables
     .filter((t) => t.selector.kind === 'record')
     .sort(
       (a, b) =>
-        instant(b.effectiveFrom) - instant(a.effectiveFrom) ||
-        instant(b.publishedAt) - instant(a.publishedAt),
-    );
-/** The price agreed on a record at an instant, or null: none was, or it was
- * taken back by then. */
-export function agreedOnRecord(
-  tables: readonly PublishedTable[],
-  at: number,
-): PublishedTable | null {
-  const head = recordSets(tables).find((t) => instant(t.effectiveFrom) <= at);
-  return head && !head.takenBack ? head : null;
-}
-/** The moments after `opening` from which a price agreed on the record counts,
- * or no longer does. Time before them is billed at what it was billed at. */
-export const agreedSince = (
-  tables: readonly PublishedTable[],
-  thing: PricedThing | undefined,
-  opening: number,
-  publishedThrough: number,
-): readonly number[] =>
-  [
-    ...new Set(
-      recordSets(tables)
-        .filter(
-          (t) =>
-            t.selector.kind === 'record' &&
-            t.selector.recordId === thing?.recordId &&
-            instant(t.publishedAt) <= publishedThrough &&
-            instant(t.effectiveFrom) > opening,
-        )
-        .map((t) => instant(t.effectiveFrom)),
-    ),
-  ].sort((a, b) => a - b);
+        instant(b.publishedAt) - instant(a.publishedAt) ||
+        (a.version < b.version ? 1 : -1),
+    )[0];
 /** Whether a record's price was agreed for another thing than it has now. */
 const agreedForAnother = (
   { agreedFor }: PublishedTable,
@@ -316,14 +344,63 @@ const agreedForAnother = (
 export const AGREED_FOR_ANOTHER =
   'The agreed price was for something else than the record has';
 
-export function selectTable(
+/** Two prices of equal standing: neither is taken, and both are named. */
+export class AmbiguousPrices extends Error {
+  constructor(readonly tables: readonly PublishedTable[]) {
+    super('Ambiguous rate table selection');
+  }
+}
+
+/**
+ * The prices from the moment another agreed price counts, inside a period that
+ * opened at `opening`: that price, or when it was taken back what applies to
+ * the period without one.
+ */
+export function selectSince(
   tables: readonly PublishedTable[],
+  since: number,
+  ...[customer, assignments, opening, publishedThrough, thing]: [
+    customer: string,
+    assignments: readonly ListAssignment[],
+    opening: number,
+    publishedThrough: number,
+    thing?: PricedThing,
+  ]
+): SelectedPrices {
+  const agreed = agreedOnRecord(tables, since, publishedThrough);
+  const chosen = selectTable(
+    [
+      ...tables.filter((t) => t.selector.kind !== 'record'),
+      ...(agreed
+        ? [{ ...agreed, effectiveFrom: new Date(opening).toISOString() }]
+        : []),
+    ],
+    customer,
+    assignments,
+    opening,
+    publishedThrough,
+    thing,
+  );
+  return agreed ? { ...chosen, table: agreed } : chosen;
+}
+
+export function selectTable(
+  published: readonly PublishedTable[],
   customer: string,
   assignments: readonly ListAssignment[],
   opening: number,
   publishedThrough: number,
   thing?: PricedThing,
 ): SelectedPrices {
+  // Of the record's own prices only the one that counts then.
+  const agreed = agreedOnRecord(
+    published.filter((t) => isFor(t.selector, customer, thing)),
+    opening,
+    publishedThrough,
+  );
+  const tables = published.filter(
+    (t) => t.selector.kind !== 'record' || t === agreed,
+  );
   if (thing?.frozenAt !== undefined) {
     const { frozenAt, ...rest } = thing;
     const then = <T extends { publishedAt: string }>(rows: readonly T[]) =>
@@ -364,7 +441,7 @@ export function selectTable(
   for (const t of [...series.values()].flat()) {
     if (t.effectiveEnd && instant(t.effectiveEnd) <= opening) continue;
     const s = t.selector;
-    if (!isFor(s, customer, thing) || t.takenBack) continue;
+    if (!isFor(s, customer, thing)) continue;
     const matches =
       s.kind === 'priceList' || s.kind === 'listGroup'
         ? (assignmentHeads.get(s.listId) ?? []).filter(
@@ -392,8 +469,8 @@ export function selectTable(
         best.push(candidate);
     }
   }
-  if (best.length !== 1)
-    throw new Error(best.length ? 'Ambiguous rate table selection' : MISSING);
+  if (!best.length) throw new Error(MISSING);
+  if (best.length > 1) throw new AmbiguousPrices(best.map((b) => b.table));
   const [chosen] = best;
   // Never another price instead: the person agrees it again, or takes it back.
   if (agreedForAnother(chosen!.table, thing))

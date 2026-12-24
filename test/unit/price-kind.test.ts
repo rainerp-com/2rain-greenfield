@@ -432,15 +432,23 @@ test('agreed once a week is billed: it counts from there, and taken back from it
   assert.equal(cents([kind, agreed], 15), '95000');
   const both = quote(rule, [kind, agreed], 15, undefined, then);
   assert.deepEqual(both.priceSources![0]!.selector, record);
+  // One stretch, counted from the start; its words add up to the cent.
   assert.deepEqual(
-    both.timeWindows!.map((w) => w.from),
+    both.timeWindows!.map((w) => [w.from, w.agreed]),
     [
-      { at: START, kind: 'agreedStart' },
-      { at: on(7), kind: 'agreedSince' },
+      [
+        { at: START, kind: 'agreedStart' },
+        {
+          since: on(7),
+          beforeCents: '30000',
+          chargedCents: '60000',
+          comesToCents: '95000',
+        },
+      ],
     ],
   );
   replayBillingQuote(JSON.parse(JSON.stringify(both)));
-  // Taken back from day 14 on: the kind's price again, a stretch of its own.
+  // Taken back from day 14 on: the kind's price again, less its two weeks.
   const back = set(
     rule,
     record,
@@ -452,7 +460,7 @@ test('agreed once a week is billed: it counts from there, and taken back from it
     },
   );
   assert.equal(cents([kind, agreed, back], 14), '90000');
-  assert.equal(cents([kind, agreed, back], 16), '150000', '600 + 300 + 600');
+  assert.equal(cents([kind, agreed, back], 16), '120000', '900 + 1500 - 1200');
 });
 
 test('the prices found at the hand-over stay; what is published later is for others', () => {
@@ -666,4 +674,213 @@ test('a rule without the choice quotes what it quoted before this packet, byte f
     canonicalizeAndHash({ lines, terms, planDigest }).contentHash,
     '73febde833a162b89159fe79369d073c05eae3f1b7533439813b333bec9830ec',
   );
+});
+
+const RECORD = { kind: 'record', recordId: 'record-1' } as const;
+const on = (days: number) =>
+  new Date(Date.parse(START) + days * DAY).toISOString();
+/** Ten per cent off 90, 330 and 840. */
+const TENTH = { day: '81.00', week: '297.00', fourWeek: '756.00' };
+/** A price agreed on the record, or taken back, from a day, published then. */
+const agreedFrom = (
+  rule: ReturnType<typeof planned>,
+  days: number | null,
+  values: Values,
+  published: number,
+  more: Partial<BillingRateTable> = {},
+) =>
+  set(rule, RECORD, values, {
+    effectiveFrom: days === null ? '2000-01-01T00:00:00.000Z' : on(days),
+    publishedAt: on(published),
+    ...more,
+  });
+
+test('a discount agreed in mid-hire: days and weeks never start counting again', () => {
+  const rule = planned();
+  const kind = set(rule, { kind: 'group', groupId: 'large' }, SMALL);
+  const tenth = agreedFrom(rule, 7, TENTH, 7.5);
+  const all = (tables: readonly Set[], days: number) =>
+    amount(rule, tables, days);
+  assert.equal(all([kind], 28), '84000');
+  assert.equal(
+    all([kind, tenth], 28),
+    '78900',
+    '330.00 and 756.00 less 297.00, never 1,086.00',
+  );
+  // Back to the first price from day 15: 330 + 297 + (840 - 660).
+  const back = agreedFrom(rule, 14, TENTH, 14.5, { takenBack: true });
+  assert.equal(all([kind, tenth, back], 28), '80700');
+  // A higher price: 330 + (1000 - 400).
+  const higher = agreedFrom(
+    rule,
+    7,
+    { day: '100', week: '400', fourWeek: '1000' },
+    7.5,
+  );
+  assert.equal(all([kind, higher], 28), '93000');
+  // One that only lowers the day never costs a week in days besides.
+  const days = agreedFrom(
+    rule,
+    4,
+    { day: '10', week: '330', fourWeek: '840' },
+    4.5,
+  );
+  const held = quote(rule, [kind, days], 7);
+  assert.equal(held.lines[0]!.entitlementCents, '33000');
+  assert.equal(held.timeWindows![0]!.agreed!.held, true);
+});
+
+test('any agreed prices: what is billed stays, and a lower price never costs more', () => {
+  const rule = planned();
+  // A fixed seed: the same thousand hires on every run.
+  let seed = 20261224;
+  const random = (below: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return Math.floor((seed / 2147483648) * below);
+  };
+  const some = (upTo: Values = {}): Values =>
+    Object.fromEntries(
+      (['day', 'week', 'fourWeek'] as const).map((unit, k) => [
+        unit,
+        (
+          1 +
+          random(Number(upTo[unit] ?? [120, 700, 2400][k]) - 1) +
+          random(100) / 100
+        ).toFixed(2),
+      ]),
+    );
+  /** The same days at one set of prices, as if there were no other. */
+  const alone = (values: Values, days: number) =>
+    BigInt(
+      amount(
+        rule,
+        [set(rule, { kind: 'group', groupId: 'large' }, values)],
+        days,
+      ),
+    );
+  const isLower = (now: Values, was: Values) =>
+    (['day', 'week', 'fourWeek'] as const).every(
+      (unit) => Number(now[unit]) <= Number(was[unit]),
+    );
+  for (let round = 0; round < 120; round += 1) {
+    const first = some();
+    const second = round % 2 ? some(first) : some();
+    const third = round % 3 ? some(second) : first;
+    const [from, again] = [1 + random(20), 22 + random(12)];
+    const days = again + 1 + random(20);
+    const sets = [
+      set(rule, { kind: 'group', groupId: 'large' }, first),
+      agreedFrom(rule, from, second, from),
+      agreedFrom(rule, again, third, again),
+    ];
+    const comes = (until: number, k = 2): bigint => {
+      if (!k) return alone(first, until);
+      const [values, was, at] =
+        k === 1 ? [second, first, from] : [third, second, again];
+      if (until <= at) return comes(until, k - 1);
+      const more = alone(values, until) - alone(values, at);
+      const now = comes(at, k - 1) + (more > 0n ? more : 0n);
+      const without = comes(until, k - 1);
+      return isLower(values, was) && without < now ? without : now;
+    };
+    const said = JSON.stringify({ first, second, third, from, again, days });
+    for (const until of [from, again, days])
+      assert.equal(
+        BigInt(amount(rule, sets, until)),
+        comes(until),
+        `${said} until ${String(until)}`,
+      );
+    if (isLower(second, first))
+      assert.ok(
+        BigInt(amount(rule, sets.slice(0, 2), days)) <= alone(first, days),
+        `a lower price cost more: ${said}`,
+      );
+  }
+});
+
+test('the newest agreement counts for the days it names; one taken back leaves the others', () => {
+  const rule = planned();
+  const kind = set(rule, { kind: 'group', groupId: 'large' }, SMALL);
+  // Agreed from day 29 while four weeks were billed; that bill was voided,
+  // and a fifth less was agreed for the whole record.
+  const later = agreedFrom(rule, 28, TENTH, 28.5);
+  const fifth = { day: '72.00', week: '264.00', fourWeek: '672.00' };
+  const whole = agreedFrom(rule, null, fifth, 29);
+  assert.equal(amount(rule, [kind, later], 56), '159600', '840 + 1512 - 756');
+  assert.equal(
+    amount(rule, [kind, later, whole], 56),
+    '134400',
+    'an older agreement beat the newest one',
+  );
+  // Only the one from day 29 is taken back.
+  const end = agreedFrom(rule, 28, TENTH, 30, { takenBack: true });
+  assert.equal(amount(rule, [kind, later, end], 56), '168000');
+  // The one for the days before is, and that from day 29 stays.
+  const before = agreedFrom(rule, null, fifth, 28.2);
+  const ended = agreedFrom(rule, null, fifth, 31, {
+    takenBack: true,
+    effectiveEnd: on(28),
+  });
+  assert.equal(
+    amount(rule, [kind, before, later, ended], 56),
+    '159600',
+    'taking one back took the other with it',
+  );
+});
+
+test('a rule priced period by period: the agreed price counts from the day that was said', () => {
+  const plan = pricePlan({
+    name: 'Rates',
+    unit: 'day',
+    schedule: 'days7',
+    currency: 'CAD',
+  });
+  const rule = compileRatePlan(
+    BillingPlanSchema.parse({ ...plan, bindings: bindings() }),
+  );
+  const daily = (price: string) => ({ [rule.plan.slots[0]!.id]: price });
+  const kind = set(rule, { kind: 'group', groupId: 'large' }, daily('90'));
+  const agreed = agreedFrom(rule, 7, daily('50'), 7.5);
+  assert.notEqual(rule.plan.pricingWindow, 'serviceTerm');
+  assert.equal(amount(rule, [kind, agreed], 14), '98000', '630.00 and 350.00');
+  // The next month opens at the agreed price; taken back, at the kind's.
+  assert.equal(amount(rule, [kind, agreed], 40), '228000', '630 + 33 x 50');
+  const back = agreedFrom(rule, 14, daily('50'), 14.5, { takenBack: true });
+  assert.equal(amount(rule, [kind, agreed, back], 40), '332000');
+});
+
+test('a percentage agreed later follows its new rate from its day', () => {
+  const plain = drafted();
+  const timing = { when: 'arrears' } as const;
+  const rule = compileRatePlan(
+    BillingPlanSchema.parse({
+      ...drafted(),
+      bindings: bindings(),
+      slots: [...plain.slots, { id: 'fee', kind: 'percentage', scale: 2 }],
+      components: [
+        ...plain.components.map((c) => ({ ...c, timing })),
+        {
+          id: 'service',
+          kind: 'percentage',
+          base: { componentId: 'rates', stage: 'net' },
+          stage: 'afterCapBeforeTax',
+          rate: 'fee',
+          taxClassification: 'service',
+        },
+      ],
+    }),
+  );
+  const fee = (tables: readonly Set[], days: number) =>
+    quote(rule, tables, days).lines.find((l) => l.componentId === 'service')!
+      .entitlementCents;
+  const kind = set(rule, { kind: 'group', groupId: 'large' }, {
+    ...SMALL,
+    fee: '12',
+  } as Values);
+  const free = agreedFrom(rule, 7, { ...SMALL, fee: '0' } as Values, 7.5);
+  assert.equal(fee([kind], 28), '10080');
+  assert.equal(fee([kind, free], 28), '3960', '12% of the billed 330.00 only');
+  // 12% of 330.00 and 5% of 756.00 less 297.00.
+  const less = agreedFrom(rule, 7, { ...TENTH, fee: '5' } as Values, 7.5);
+  assert.equal(fee([kind, less], 28), '6255');
 });

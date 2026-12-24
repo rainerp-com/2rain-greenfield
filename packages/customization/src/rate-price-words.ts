@@ -96,7 +96,16 @@ export interface RatedTime {
   /** The moment one continuous stretch was counted from (`serviceTerm`). */
   readonly from?: {
     readonly at: string;
-    readonly kind: 'agreedStart' | 'handOver' | 'firstCharged' | 'agreedSince';
+    readonly kind: 'agreedStart' | 'handOver' | 'firstCharged';
+  };
+  /** PRICE-KIND-1: another agreed price counts from inside this window; the
+   * blocks are all of its time at that price. */
+  readonly agreed?: {
+    readonly since: string;
+    readonly beforeCents: string;
+    readonly chargedCents: string;
+    readonly comesToCents: string;
+    readonly held?: true;
   };
   /** The period of a bill made before its end, and since when its price
    * could no longer change. */
@@ -155,8 +164,6 @@ const COUNTED_FROM = {
   agreedStart: 'the agreed start on ',
   handOver: 'the hand-over on ',
   firstCharged: '',
-  // PRICE-KIND-1: a price agreed on the record once a part was billed.
-  agreedSince: 'the first time not billed yet, ',
 } as const;
 function windowWords(
   window: RatedTime,
@@ -170,9 +177,9 @@ function windowWords(
         `${count > 1 ? `${String(count)} x ` : ''}${RATE_NAMES[period]} ${rate}`,
     )
     .join(' + ');
-  const { instead } = window;
+  const { instead, agreed } = window;
   const dearer =
-    why && instead && BigInt(instead.cents) > BigInt(window.cents)
+    why && !agreed && instead && BigInt(instead.cents) > BigInt(window.cents)
       ? `, cheaper than ${blockGroups(instead.blocks)
           .map(({ count, rate }) => `${String(count)} x ${rate}`)
           .join(' + ')}`
@@ -182,7 +189,14 @@ function windowWords(
     from && zone
       ? `, counted from ${COUNTED_FROM[from.kind]}${reading(zone, true)(from.at)}`
       : '';
-  return `${lengthWords(window, monthly)}${counted}: ${used}${dearer}`;
+  // PRICE-KIND-1: every amount this window comes to can be added up from it.
+  const cents = (amount: string) => centsWords(BigInt(amount));
+  const since = agreed
+    ? agreed.held
+      ? ` (at most ${cents(agreed.comesToCents)} in all, as at the prices before)`
+      : ` (${cents(agreed.beforeCents)} of it for the time before ${zone ? reading(zone)(agreed.since) : agreed.since.slice(0, 10)}, which was charged ${cents(agreed.chargedCents)}: ${cents(agreed.comesToCents)} in all)`
+    : '';
+  return `${lengthWords(window, monthly)}${counted}: ${used}${dearer}${since}`;
 }
 
 const wallDay = (instant: string, zone: string) =>
@@ -287,6 +301,7 @@ export function timeChargeWords(
   // shorter ones. It took over only when the bills before are the engine's
   // own price of the time before, worked out without that rate.
   const without =
+    !last.agreed &&
     last.instead &&
     last.billed &&
     before === earlier + BigInt(last.billed.cents) * units &&
