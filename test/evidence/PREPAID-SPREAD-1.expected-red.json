@@ -82,7 +82,7 @@
     },
     {
       "name": "prepaid-rest-twice",
-      "claim": "An early end books only the months that are not booked. Counting the booked ones too is refused by the order of a month's postings, never booked a second time.",
+      "claim": "An early end books only the months that are not booked. Counting a booked month as well never books it twice: it reads as a month still open and is refused before the yes, and behind that a month's postings alternate (revrec-recognized-twice).",
       "file": "db/migrations/0294_prepaid_costs.sql",
       "original": "AND p.state = 0 AND s.amount_minor > 0",
       "replacement": "AND s.amount_minor > 0",
@@ -93,7 +93,7 @@
         {
           "file": "test/postgres/prepaid-costs.test.ts",
           "name": "ending early books the rest once, and taking that back brings the months back",
-          "expected": "recognition\\.|Expected values"
+          "expected": "is not booked yet\\. Book the months that are due first"
         }
       ]
     },
