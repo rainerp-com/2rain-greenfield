@@ -265,6 +265,96 @@ export async function corrected(
     }),
   );
 }
+/** The company collects this tax, at five per cent. */
+export async function taxed(w: ProofWorld, code: string) {
+  const { tenantId, environmentId } = await w.app.runtime.entry.run(
+    PERSON(),
+    (view) =>
+      Promise.resolve({
+        tenantId: view.tenantId,
+        environmentId: view.environmentId,
+      }),
+  );
+  const receipt = async (action: string) => {
+    const id = randomUUID();
+    await w.pool.query(
+      `INSERT INTO platform.tax_catalog_receipts(tenant_id,environment_id,receipt_id,principal_id,action,digest,details)
+       VALUES ($1,$2,$3,$4,$5,repeat('c',64),'{}')`,
+      [tenantId, environmentId, id, randomUUID(), action],
+    );
+    return id;
+  };
+  await w.pool.query('SELECT north_star_internal.tax_put_code($1,$2,$3,$4)', [
+    tenantId,
+    environmentId,
+    JSON.stringify({
+      code,
+      label: `${code} (fixture)`,
+      active: true,
+      version: {
+        effectiveFrom: '2020-01-01',
+        components: [
+          {
+            componentId: 'ca.gst',
+            jurisdictionId: 'ca',
+            label: 'ca.gst',
+            ratePercent: '5',
+            recoverablePercent: '0',
+          },
+        ],
+      },
+    }),
+    await receipt('putCode'),
+  ]);
+  await w.pool.query(
+    `INSERT INTO platform.tax_registrations(tenant_id,environment_id,registration_id,company_id,jurisdiction_id,
+       registration_number,effective_from,receipt_id) VALUES ($1,$2,gen_random_uuid(),$3,'ca','RT-0001','2020-01-01',$4)`,
+    [tenantId, environmentId, COMPANY, await receipt('putRegistration')],
+  );
+}
+/** A report that stands alone, without the ended booking, the slip and the
+ * invoice: what the database says of it at the commit. */
+export async function halfReport(
+  w: ProofWorld,
+  hire: {
+    readonly booking: () => { bookingId: string; revision: number } | undefined;
+  },
+  lostOn: string,
+): Promise<string> {
+  const view = await w.app.runtime.entry.run(PERSON(), (own) =>
+    Promise.resolve({
+      tenantId: own.tenantId,
+      environmentId: own.environmentId,
+      principalId: own.principalId,
+      releaseId: own.release.releaseId,
+    }),
+  );
+  const { bookingId, revision } = hire.booking()!;
+  const db = await w.pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query(
+      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+      [view.tenantId, view.environmentId, view.principalId],
+    );
+    await db.query('SELECT platform.loss_begin($1,$2,$3,$4,$5,$6,$7)', [
+      view.releaseId,
+      randomUUID(),
+      REPORT.entityId,
+      REPORT.slotId,
+      bookingId,
+      revision,
+      lostOn,
+    ]);
+    await db.query('COMMIT');
+    return 'done';
+  } catch (error) {
+    await db.query('ROLLBACK');
+    return (error as Error).message;
+  } finally {
+    db.release();
+  }
+}
 /** Money of the customer held against a hire. */
 export async function heldFor(
   w: ProofWorld,

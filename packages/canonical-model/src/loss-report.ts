@@ -288,8 +288,7 @@ export function lossReportFit(
     | undefined;
   const posting = rows(definition, 'openItemPostings').find(
     (one) => one.openItemEntityId === document,
-  ) as unknown as
-    { counterRole?: { lineRoleFieldId?: string } } | undefined;
+  ) as unknown as { counterRole?: { lineRoleFieldId?: string } } | undefined;
   const lines = relations.find((r) => r.relationId === item?.lines?.relationId);
   const lineType = lines && target(lines.sourceEntity);
   const invoice = {

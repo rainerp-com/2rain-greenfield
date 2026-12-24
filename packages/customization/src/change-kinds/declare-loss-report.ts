@@ -108,12 +108,11 @@ export function lossReportOffers(
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
-const choices =
-  (of: 'customers' | 'prices' | 'roles') => (offer: unknown) =>
-    (offer as LossReportOffer)[of].map(({ id, label }) => ({
-      value: id,
-      label,
-    }));
+const choices = (of: 'customers' | 'prices' | 'roles') => (offer: unknown) =>
+  (offer as LossReportOffer)[of].map(({ id, label }) => ({
+    value: id,
+    label,
+  }));
 
 /** CHANGE-KIND-SCAFFOLD-1 descriptor: one schema for the form and the drafter. */
 export const lossReportKind = defineChangeKind({

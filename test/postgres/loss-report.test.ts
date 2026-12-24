@@ -12,10 +12,12 @@ import { randomUUID } from 'node:crypto';
 import {
   HIRE,
   INVOICE,
+  LINES,
   LOSS_STEPS,
   PUMP,
   day,
   field,
+  halfReport,
   handedOver,
   ledger,
   lossCompany,
@@ -23,7 +25,8 @@ import {
   present,
 } from '../helpers/loss-report-world.js';
 import { refusal } from '../helpers/proof-hire-stock.js';
-import { withProofWorld } from '../helpers/proof-world.js';
+import { relation, withProofWorld } from '../helpers/proof-world.js';
+import { COMPANY } from '../agent/agent-world.js';
 
 test('a hired pump is reported lost and the report is undone, to the cent', async (t) => {
   await withProofWorld('loss-report', LOSS_STEPS, async (w) => {
@@ -78,6 +81,31 @@ test('a hired pump is reported lost and the report is undone, to the cent', asyn
         /handed over on .* cannot have been lost before/u,
       );
     });
+
+    await t.test(
+      'no other door adds a line to an agreed hire, or half a report',
+      async () => {
+        const line = {
+          recordId: randomUUID(),
+          legalEntityId: COMPANY,
+          values: {
+            [field(`${LINES}_quantity`)]: '1',
+            [field(`${LINES}_line_number`)]: '1',
+          },
+          relations: {
+            [relation(`${LINES}_parent`)]: h.id,
+            [relation(`${LINES}_item`)]: s.item,
+            [relation(`${LINES}_place`)]: s.out,
+          },
+        };
+        assert.match(
+          await w.tried(`${LINES}_create`, line),
+          /precondition|PRECONDITION/u,
+          'the lines of an agreed hire are open to anybody',
+        );
+        assert.match(await halfReport(w, h, day(-1)), /loss\.bookingApart/u);
+      },
+    );
 
     const key = randomUUID();
     const done = await p.report(h.id, day(-1), key);

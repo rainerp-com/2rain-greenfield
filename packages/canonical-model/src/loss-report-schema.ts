@@ -24,4 +24,3 @@ type Schemas = ReturnType<typeof lossReportSchemas>;
 export type LossReportDefinition = NonNullable<
   z.infer<Schemas['lossReports']>
 >[number];
-

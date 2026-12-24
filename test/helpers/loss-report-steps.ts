@@ -187,6 +187,42 @@ const otherRule = (
 });
 const ruled = (steps: readonly Step[], rule: Step) =>
   steps.map((step) => (step.name === rule.name ? rule : step));
+/** Rent that carries a tax code on each of its lines. */
+export const TAX = 'TEST-GST';
+const taxedRule: Step = {
+  name: 'The price rule',
+  draft: (authored) => {
+    const plain = otherRule('end', 'actualEnd').draft(authored) as unknown as {
+      patches: { kind: string; drafts?: object }[];
+    };
+    return {
+      ...plain,
+      patches: plain.patches.flatMap((patch) =>
+        patch.kind === 'bindRatePlan'
+          ? [
+              {
+                kind: 'declareDocumentTax',
+                schemaVersion: 'v6',
+                entity: entity(INVOICE),
+              },
+              {
+                ...patch,
+                drafts: {
+                  ...patch.drafts,
+                  lines: [{ componentId: 'hire_rate', taxCode: { code: TAX } }],
+                },
+              },
+            ]
+          : [patch],
+      ),
+    };
+  },
+};
+/** Without credit notes, whose lines would need a tax point of their own. */
+export const TAXED_STEPS = ruled(
+  LOSS_STEPS.filter((step) => step.name !== 'Hire credit'),
+  taxedRule,
+);
 /** A hand-over or a return can be put right, and a payment can be held against a
  * hire: neither may stand in the way of a loss report. */
 const besides: readonly Step[] = [

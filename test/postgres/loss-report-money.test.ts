@@ -68,6 +68,29 @@ test('a loss report and the money around it', async (t) => {
       },
     );
     await t.test(
+      'a figure that moved after it was read is read again',
+      async () => {
+        const h = await handedOver(w, s, customer, s.p2, -2, 4);
+        const read = await p.read(h.id, day(-1));
+        const before = await ledger(w);
+        await w.edit(PUMP, s.p2, { replacement_price: '2500' });
+        const pressed = await p.again(
+          h.id,
+          day(-1),
+          read.confirmation,
+          randomUUID(),
+        );
+        assert.match(
+          (pressed.kind === 'refused' && pressed.message) || '',
+          /Something changed since you read it/u,
+        );
+        assert.deepEqual(await ledger(w), before);
+        await w.edit(PUMP, s.p2, { replacement_price: '2000' });
+        await present(w);
+        await h.back();
+      },
+    );
+    await t.test(
       'closed books refuse the press and the undo in words',
       async () => {
         const h = await handedOver(w, two, customer, two.p1, -2, 4);
