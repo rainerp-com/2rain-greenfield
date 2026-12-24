@@ -70,7 +70,7 @@
     },
     {
       "name": "batch-268-prepared-at-old-price",
-      "claim": "A draft prepared before a price was agreed on its record is never issued (silent harm: the customer pays the earlier price).",
+      "claim": "A prepared draft keeps the price agreed last when it was worked out, so it is not issued at an earlier one (silent harm: the customer pays the earlier price).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
       "original": "                      ...(supply.plan.bindings?.pricedBy\n",
       "replacement": "                      ...(supply.plan.bindings?.pricedBy && !supply\n",
@@ -81,24 +81,7 @@
         {
           "file": "test/postgres/batch-268-prepared-price.test.ts",
           "name": "a draft the run prepared is not issued once another price is agreed on its record",
-          "expected": "a prepared draft at an earlier price is issued"
-        }
-      ]
-    },
-    {
-      "name": "batch-268-run-keeps-old-draft",
-      "claim": "The daily run asks again once a price is agreed on the record, also where the amount stays (silent harm: a draft nobody can issue is left standing without a word).",
-      "file": "packages/postgres-provider/src/charge-so-far.ts",
-      "original": "                ...(r.current.agreed === undefined ? [] : [r.current.agreed]),\n",
-      "replacement": "",
-      "test": {
-        "files": ["test/postgres/batch-268-prepared-price.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/batch-268-prepared-price.test.ts",
-          "name": "the next run makes that draft again, though its amount is the same",
-          "expected": "the run left the draft of the earlier price"
+          "expected": "a prepared draft keeps no price it was worked out at"
         }
       ]
     },

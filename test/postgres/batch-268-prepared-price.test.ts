@@ -129,6 +129,18 @@ test(
               let old: () => Promise<void> = () => Promise.resolve();
               await agreedSince(async (on) => {
                 old = await on.issuing();
+                // Agreeing also moves the record on, which refuses the draft by
+                // itself; the line keeps the price's own fence all the same.
+                const [line] = await p.standing(on.recordId);
+                const { rows } = await pool.query<{ fences: unknown }>(
+                  'SELECT use_fences AS fences FROM platform.open_item_supplied_lines WHERE line_id=$1',
+                  [line!.line],
+                );
+                assert.match(
+                  JSON.stringify(rows[0]?.fences),
+                  /northstar\.billing:agreed-price/u,
+                  'a prepared draft keeps no price it was worked out at',
+                );
               });
               await assert.rejects(
                 old,
@@ -167,9 +179,8 @@ test(
               for (const week of [2, 3, 4]) {
                 await on.elapsed(7 * week * DAY + HOUR);
                 const item = await run(on);
-                assert.notEqual(
-                  item?.state,
-                  'refused',
+                assert.ok(
+                  item && !['refused', 'failed'].includes(item.state),
                   `a price agreed on the record stops the run: ${JSON.stringify(item)}`,
                 );
               }
