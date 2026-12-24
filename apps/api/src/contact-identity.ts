@@ -468,7 +468,7 @@ export class ContactIdentity {
         'UPDATE platform.contact_ceremonies SET consumed_at=platform.staff_observed_time() WHERE browser_digest=$1 AND consumed_at IS NULL',
         [digest(flow)],
       );
-      await c.query(
+      const prompted = await c.query(
         `INSERT INTO platform.contact_ceremonies(tenant_id,environment_id,browser_digest,challenge,enrollment_digest,grant_id,
         restore_generation,issued_at,expires_at) SELECT $1,$2,$3,$4,$5,$6,$7,n,n+interval '5 minutes' FROM platform.staff_observed_time() n`,
         [
@@ -481,6 +481,9 @@ export class ContactIdentity {
           this.realm.generation,
         ],
       );
+      // LINK-DAYS-1: a link over 24 hours that is withdrawn, answered,
+      // overtaken or past its time starts no prompt; it answers like an unknown one.
+      check(prompted.rowCount === 1);
       return options;
     });
   }

@@ -158,7 +158,9 @@ import { createHash } from 'node:crypto';
 
 import { canonicalize } from '@north-star/canonical-model';
 import {
+  CUSTOMER_LINK_DAYS_SURFACE_READER,
   CUSTOMER_LINK_SURFACE_READER,
+  staysOpenForDays,
   CUSTOMER_UPLOAD_SURFACE_READER,
   customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
@@ -1163,6 +1165,10 @@ function definitionFromSnapshotRows(
         )) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           SIGNATURE_SURFACE_READER) ||
+      // LINK-DAYS-1: a link that lasts for days needs its own reader.
+      (parsed.data.customerLinks?.some(staysOpenForDays) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          CUSTOMER_LINK_DAYS_SURFACE_READER) ||
       // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the retired-slot reader.
       (parsed.data.fields.some(
         (field) => field.type === 'signature' && field.lifecycle === 'retired',

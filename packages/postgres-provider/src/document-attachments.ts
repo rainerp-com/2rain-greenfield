@@ -11,6 +11,7 @@ import {
   documentAttachPermission,
   documentAttachOperation,
   documentGenerateOperation,
+  staysOpenForDays,
 } from '../../canonical-model/src/documents.js';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
 import { DocumentsProjectionSchema } from '../../canonical-model/src/schemas.js';
@@ -18,6 +19,7 @@ import {
   DocumentRequestError,
   type DocumentGateway,
   type ContactRecordAccess,
+  type EndedCustomerLink,
   type RecordSignatures,
   type DocumentDeadline,
   DOCUMENT_PAGE_SIZE,
@@ -269,6 +271,34 @@ export class PostgresDocumentGateway implements DocumentGateway {
           ...(notices.length && { notices }),
         };
       },
+    );
+  }
+
+  /**
+   * LINK-DAYS-1: asked only where the live design has such a link. The
+   * function itself asks, for each record, whether this person may send it.
+   */
+  async contactLinksEnded(
+    view: RequestRuntimeView,
+    { companyId, entityId }: { companyId: string; entityId: string },
+  ): Promise<readonly EndedCustomerLink[]> {
+    if (
+      !uuid.test(companyId) ||
+      !documentDefinition(view)?.customerLinks?.some(
+        (link) => link.entityId === entityId && staysOpenForDays(link),
+      )
+    )
+      return [];
+    return withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (c) =>
+        (
+          await c.query<EndedCustomerLink>(
+            'SELECT record_id AS "recordId",record_label AS record,recipient,definition_id AS "definitionId",label,version_id AS "versionId" FROM platform.contact_links_ended($1,$2) ORDER BY record_label,label',
+            [companyId, entityId],
+          )
+        ).rows,
     );
   }
 

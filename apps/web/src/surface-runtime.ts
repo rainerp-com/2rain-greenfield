@@ -469,6 +469,7 @@ import {
   documentDeadline,
   DocumentRequestError,
   type ContactRecordAccess,
+  type EndedCustomerLink,
   type DocumentGateway,
   type RecordSignatures,
   type StatementEdition,
@@ -2509,6 +2510,49 @@ async function renderSurfaceRuntimeWithDataInContext(
       declaredList.now,
     );
   }
+  if (declaredList && url.searchParams.get(LINKS_TO_SEND) === '1') {
+    const links = await linksToSend(view, gateways, binding, url);
+    if (!links)
+      return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+    const { selected, surfaces, navigation } = selection;
+    const context = { view, legalEntitySelection: [links.company] };
+    const detail = surfaces.find(
+      (surface) =>
+        surface.surfaceRole === 'record' &&
+        surface.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
+    );
+    return {
+      statusCode: 200,
+      html: shellDocument(
+        view,
+        surfaces,
+        navigation,
+        selected,
+        renderLinksToSend(links.ended, {
+          record: (recordId) =>
+            detail
+              ? surfaceHref(detail, recordId, false, context)
+              : surfaceHref(selected, undefined, false, context),
+          send: (link) =>
+            links.staffOrigin +
+            '/customer-links#' +
+            new URLSearchParams({
+              company: links.company,
+              record: link.recordId,
+              definition: link.definitionId,
+              action: 'issue',
+              version: link.versionId,
+            }).toString(),
+          list: {
+            href: surfaceHref(selected, undefined, false, context),
+            label: selected.label,
+          },
+        }),
+        workspaceContext,
+      ),
+    };
+  }
   if (declaredList && url.searchParams.get(READY_TO_CHECK) === '1')
     return readyToCheck(
       view,
@@ -2631,6 +2675,20 @@ async function renderSurfaceRuntimeWithDataInContext(
             1,
           ),
         };
+      if (
+        data.status === 'READY' &&
+        selection.selected.surfaceRole === 'list'
+      ) {
+        const links = await linksToSend(view, gateways, binding, url);
+        if (links?.ended.length)
+          data = {
+            ...data,
+            linksToSend: {
+              count: links.ended.length,
+              href: `${surfaceHref(selection.selected, undefined, false, { view, legalEntitySelection: [links.company] })}&${LINKS_TO_SEND}=1`,
+            },
+          };
+      }
     } else {
       const result = await gateways.queryGateway.invoke(view, request);
       data = dataState(result);
@@ -6272,6 +6330,62 @@ async function readyRoute(
         [generate],
         company,
       )) === 'eligible',
+  };
+}
+
+/**
+ * LINK-DAYS-1, "Links to send again": beside the list of a record type whose
+ * customers may answer for days, every link a published change ended before the
+ * customer answered. Nothing is sent by itself: each button opens the staff
+ * page for that one link, filled in, where the sender confirms it.
+ */
+const LINKS_TO_SEND = 'linksEnded';
+const LINKS_TO_SEND_TITLE = 'Links to send again';
+
+function renderLinksToSend(
+  links: readonly EndedCustomerLink[],
+  at: {
+    readonly record: (recordId: string) => string;
+    readonly send: (link: EndedCustomerLink & { versionId: string }) => string;
+    readonly list: { readonly href: string; readonly label: string };
+  },
+): string {
+  const row = (link: EndedCustomerLink) =>
+    `<li><a href="${escapeHtml(at.record(link.recordId))}">${escapeHtml(link.record)}</a> · ${escapeHtml(link.recipient)} · ${escapeHtml(link.label)} ${
+      link.versionId
+        ? `<a class="secondary-action" href="${escapeHtml(at.send({ ...link, versionId: link.versionId }))}">Send a new link</a>`
+        : 'It has changed since. Open it, make the document again, then send that.'
+    }</li>`;
+  return `<section class="panel"><h1>${LINKS_TO_SEND_TITLE}</h1>${
+    links.length
+      ? `<p>A change that went live ended these links before the customer answered. The customer gets nothing until you hand over the new link.</p><ul>${links.map(row).join('')}</ul>`
+      : '<p>No link has to be sent again.</p>'
+  }<p><a href="${escapeHtml(at.list.href)}">Back to ${escapeHtml(at.list.label)}</a></p></section>`;
+}
+
+/** LINK-DAYS-1: null where this list, company or installation has none. */
+async function linksToSend(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+) {
+  const companies = legalEntitySelectionForSurface(binding, url);
+  const staffOrigin = gateways.contactStaffOrigin;
+  if (
+    companies.length !== 1 ||
+    !staffOrigin ||
+    !gateways.documents?.contactLinksEnded
+  )
+    return null;
+  const company = companies[0]!;
+  return {
+    company,
+    staffOrigin,
+    ended: await gateways.documents.contactLinksEnded(view, {
+      companyId: company,
+      entityId: binding.query.sourceEntityId,
+    }),
   };
 }
 
@@ -10278,6 +10392,9 @@ function renderSelectedSurface(
       : '') +
     (data.status === 'READY' && data.readyToCheck
       ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToCheck)}">Ready to check</a></p>`
+      : '') +
+    (data.status === 'READY' && data.linksToSend
+      ? `<p><a class="secondary-action" href="${escapeHtml(data.linksToSend.href)}">${LINKS_TO_SEND_TITLE} (${String(data.linksToSend.count)})</a></p>`
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">

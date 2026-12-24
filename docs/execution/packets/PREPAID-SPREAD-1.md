@@ -17,8 +17,8 @@ Branch `packet/PREPAID-SPREAD-1` from `origin/main` 28e63b0b0. Critical: money, 
 
 ## How
 Income's engine (0198), not a second one: same tables, run, reversal, digest, right and Close guard. A row whose role is an expense is a cost, and its two sides are turned round. An early end keeps no state: it is a run that names one bill.
-- Migration **0294** here, because the stream must have no gap; 0299 was reserved for me. The integrator renumbers. One new column (`ends_record_id`), no table. `ledger_recognition_review` has one more argument and the same one EXECUTE as before. No role, permission, account kind or wider grant.
-- Reader **219**, only for a release with the choice. Shard 356. Both provisional.
+- Migration **0294** (kept at the join in BATCH-269). One new column (`ends_record_id`), no table. `ledger_recognition_review` has one more argument and the same one EXECUTE as before. No role, permission, account kind or wider grant.
+- Reader **219**, only for a release with the choice.
 - Closed in the real sign-in, in the worker and in the database (`staff_part_waits`): no form writes it, and no name opens it.
 
 ## Found on the way, older than this packet, and mended
@@ -39,7 +39,7 @@ Income's engine (0198), not a second one: same tables, run, reversal, digest, ri
 
 ## Controls
 `test/evidence/PREPAID-SPREAD-1.expected-red.json`: nine, each red for its declared reason and restored: `prepaid-months-sum`, `-void-under-months`, `-voided-month-due`, `-month-before-its-day`, `-rest-twice`, `-closed-in-words`, `-open-in-sign-in`, `-open-in-sql`, `-older-reader`.
-Re-pointed to 0294, because it restates their functions: six `revrec-*` of DEFERRED-REVENUE-1 and `batch-268-price-kind-open-in-sql`: all seven red and restored.
+Re-pointed to 0294, because it restates their functions: six `revrec-*` of DEFERRED-REVENUE-1 and `batch-268-price-kind-open-in-sql`: all seven red and restored. At the join `staff_part_waits` moved on to 0295, and with it that last one and `prepaid-open-in-sql`.
 Without a control of its own: that another company cannot end this bill (tested; two checks hold it, so removing one alone shows nothing).
 
 ## Gates

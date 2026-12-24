@@ -753,6 +753,8 @@ export type SurfaceDataRenderState =
       readonly readyToBill?: string;
       /** REPEAT-BILL-1: "Ready to check" of an invoice type. */
       readonly readyToCheck?: string;
+      /** LINK-DAYS-1: customer links a published change ended. */
+      readonly linksToSend?: { readonly count: number; readonly href: string };
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;

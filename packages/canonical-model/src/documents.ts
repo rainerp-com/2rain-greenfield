@@ -4,6 +4,43 @@ export const CUSTOMER_DECISION_SURFACE_READER = 85;
 // X14 slice 2: Submit files links and customer upload categories. Rung 86
 // (orchestrator ruling; X17-DISPATCH-S2 moves to 87).
 export const CUSTOMER_UPLOAD_SURFACE_READER = 86;
+// LINK-DAYS-1: a link that asks for a yes or no and stays open for days.
+export const CUSTOMER_LINK_DAYS_SURFACE_READER = 220;
+/** What every customer link may last at most, in hours. */
+export const CUSTOMER_LINK_HOURS = 24;
+/** What a link that asks to approve or decline may last at most, in days. */
+export const CUSTOMER_LINK_DAYS = 14;
+/** Said by the form, the assistant's builder and the compiler alike. */
+export const LINK_DAYS_REFUSAL =
+  'Only a link that asks the customer to approve or decline can stay open for days. A link to read, to send files or to sign lasts at most 24 hours.';
+/** The open links to customers, and how many of them stay open for days. */
+export interface OpenCustomerLinks {
+  readonly links: number;
+  readonly ofDays: number;
+}
+/** What the approver of any change reads while customers hold open links;
+ * null when they could not be counted. The list is named only to a company
+ * that has such links. */
+export const customerLinksEndSentence = (
+  open: OpenCustomerLinks | null,
+): string => {
+  if (open?.links === 0) return '';
+  const ends =
+    open === null
+      ? 'Open links to customers, if there are any, end'
+      : open.links === 1
+        ? '1 open link to customers ends'
+        : `${String(open.links)} open links to customers end`;
+  return `${ends} when this goes live. Nothing is sent by itself.${
+    open?.ofDays
+      ? ' Those that were open for days then stand under “Links to send again” on their list.'
+      : ''
+  }`;
+};
+/** Elapsed hours, never calendar days: a day with a clock change is not 24. */
+export const staysOpenForDays = (link: {
+  readonly maximumLifetimeHours: number;
+}): boolean => link.maximumLifetimeHours > CUSTOMER_LINK_HOURS;
 /** An older reader would treat a customer category or file request as unknown. */
 export function customerUploads(documents: {
   readonly categories?: readonly { readonly visibility: string }[];

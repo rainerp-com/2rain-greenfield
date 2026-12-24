@@ -1,3 +1,4 @@
+import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -247,7 +248,7 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
  * BATCH-268): one press for each linked record, a line billed in shares, a
  * credit for unused time, time that is not charged, booked hours that change, a
  * hand-over put right, a rule that prepares its own drafts, a bill's cost spread
- * over months. No name opens them
+ * over months, a customer link that stays open for days. No name opens them
  * inside a set.
  */
 const onNoForm = (change: unknown): boolean => {
@@ -266,7 +267,12 @@ const onNoForm = (change: unknown): boolean => {
           )) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         // PREPAID-SPREAD-1: costs that are booked over months.
-        (one.kind === 'declareOpenItemPosting' && carries(one, 'spreadCosts')),
+        (one.kind === 'declareOpenItemPosting' && carries(one, 'spreadCosts')) ||
+        // LINK-DAYS-1: a customer link that stays open for days.
+        (one.kind === 'declareCustomerLink' &&
+          Number(
+            (one as { maximumLifetimeHours?: unknown }).maximumLifetimeHours,
+          ) > CUSTOMER_LINK_HOURS),
     )
   );
 };
