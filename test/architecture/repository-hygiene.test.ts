@@ -475,7 +475,12 @@ const suiteDefinitions = [
     ],
     // CI-SPEED-4: one ci.yml `unit` matrix job runs each part; every file
     // runs in exactly one, and test:unit:core runs them all in order.
-    parts: ['test:unit:core:1', 'test:unit:core:2', 'test:unit:core:3'],
+    parts: [
+      'test:unit:core:1',
+      'test:unit:core:2',
+      'test:unit:core:3',
+      'test:unit:core:4',
+    ],
     script: 'test:unit:core',
   },
   {
@@ -1226,6 +1231,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:unit:core:1',
     'corepack pnpm test:unit:core:2',
     'corepack pnpm test:unit:core:3',
+    'corepack pnpm test:unit:core:4',
     'corepack pnpm test:unit:compile-perf',
     'corepack pnpm test:unit:walkthroughs',
     'corepack pnpm test:compiler',
