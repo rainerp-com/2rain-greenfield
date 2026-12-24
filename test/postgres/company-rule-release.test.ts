@@ -4,9 +4,9 @@
  * off and puts it on again, beside customer B in one database. B's release,
  * every artifact digest of it, its definition's bytes and its live pointer stay
  * what they were. A's release with a rule passes the release check, in which
- * the rule would propose nothing. Until the press can ask a rule (slice 2), an
- * action with a rule offers no yes and does nothing; an ordinary save never
- * meets the rule.
+ * the rule would propose nothing. An action with a rule is done only with the
+ * yes of its review; an ordinary save never meets the rule. The press itself is
+ * `company-rule-press.test.ts`.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -15,7 +15,6 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import { RULE_NOT_ASKED } from '../../packages/postgres-provider/src/linked-step-runner.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   cleaningRule,
@@ -130,10 +129,6 @@ test(
           );
           assert.match(
             drafted.renderedDiff,
-            /This version cannot ask the rule yet: while the rule is on, nobody can do “Returned” on a Hire/u,
-          );
-          assert.match(
-            drafted.renderedDiff,
             /Example “250 hours”: Hours used 250: nothing to add\./u,
           );
           const ruled = await a.stored();
@@ -157,37 +152,7 @@ test(
             { loader: loader.recordId },
           );
           await world.create('custom_hire', { name: 'No hours yet' });
-          // The press: no yes while the rule cannot be asked, and no change.
-          const press = () =>
-            a.app.runtime.entry.run(MANAGER, (view) =>
-              a.app.runtime.operationGateway.prepareMoveReview(
-                view,
-                a.app.runtime.operationMediation.issueInvocation(view, 'UI'),
-                RETURNED_OP,
-                hire.recordId,
-                COMPANY,
-              ),
-            );
-          const asked = await press();
-          assert.equal(
-            asked.grant,
-            undefined,
-            'an action with a rule offered a yes although nobody asked the rule',
-          );
-          assert.equal(asked.review.linkedSteps, undefined);
-          assert.deepEqual(
-            [
-              asked.review.moveLines?.map(({ outcome, message }) => [
-                outcome,
-                message,
-              ]),
-              asked.review.actionLines?.map(({ outcome, refusal }) => [
-                outcome,
-                (refusal as Error).message,
-              ]),
-            ],
-            [[['rule', RULE_NOT_ASKED]], [['rule', RULE_NOT_ASKED]]],
-          );
+          // Never without the review: an ordinary grant is refused.
           await assert.rejects(
             world.invoke('custom_hire_action_returned', {
               recordId: hire.recordId,
