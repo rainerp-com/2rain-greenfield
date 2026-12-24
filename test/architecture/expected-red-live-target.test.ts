@@ -847,6 +847,7 @@ const PINNED_UNCLASSIFIED = [
   'sched4a-worker-cannot-read', // GRANT (0144 schedule inbox reads and mark to the staff runtime only)
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
   'supplier-return-grant-row-implied', // INSERT seed (0234 capability_engine_grants; no later migration rewrites the row)
+  't1-rights-no-wider', // INSERT seed (0294 capability_engine_grants; no later migration rewrites the rows)
   'tasks-survive-runtime-login-logs-no-parameters', // ALTER ROLE ... SET (0213 runtime log_parameter_max_length; nothing later resets it)
   'tax-forced-rls', // DO-block dynamic SQL (0072)
   'tax-function-execute', // DO-block dynamic SQL (0072)

@@ -23,13 +23,13 @@
 
 CREATE TABLE platform.tax_places (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
-  place_id text NOT NULL CHECK (place_id ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
+  jurisdiction_id text NOT NULL CHECK (jurisdiction_id ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
   label text NOT NULL CHECK (length(btrim(label)) BETWEEN 1 AND 120),
-  PRIMARY KEY (tenant_id, environment_id, place_id),
+  PRIMARY KEY (tenant_id, environment_id, jurisdiction_id),
   FOREIGN KEY (tenant_id, environment_id) REFERENCES platform.environments (tenant_id, id)
 );
 CREATE UNIQUE INDEX tax_places_one_name ON platform.tax_places (tenant_id, environment_id, lower(btrim(label)));
-INSERT INTO platform.tax_places(tenant_id, environment_id, place_id, label)
+INSERT INTO platform.tax_places(tenant_id, environment_id, jurisdiction_id, label)
   SELECT used.tenant_id, used.environment_id, j.jurisdiction_id, j.label
     FROM (SELECT tenant_id, environment_id, jurisdiction_id FROM platform.tax_components
           UNION SELECT tenant_id, environment_id, jurisdiction_id FROM platform.tax_registrations) used
@@ -44,11 +44,11 @@ ALTER TABLE platform.document_tax_component_totals DROP CONSTRAINT document_tax_
 
 CREATE FUNCTION north_star_internal.tax_place_known() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  INSERT INTO platform.tax_places(tenant_id, environment_id, place_id, label)
+  INSERT INTO platform.tax_places(tenant_id, environment_id, jurisdiction_id, label)
     SELECT NEW.tenant_id, NEW.environment_id, j.jurisdiction_id, j.label FROM platform.tax_jurisdictions j
       WHERE j.jurisdiction_id = NEW.jurisdiction_id ON CONFLICT DO NOTHING;
   IF NOT EXISTS (SELECT FROM platform.tax_places p
-      WHERE (p.tenant_id, p.environment_id, p.place_id) = (NEW.tenant_id, NEW.environment_id, NEW.jurisdiction_id))
+      WHERE (p.tenant_id, p.environment_id, p.jurisdiction_id) = (NEW.tenant_id, NEW.environment_id, NEW.jurisdiction_id))
     THEN RAISE EXCEPTION 'tax.placeUnknown'; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER tax_components_place_known BEFORE INSERT ON platform.tax_components
@@ -81,7 +81,7 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ DECLARE billed date
   IF to_jsonb(NEW) - 'label' <> to_jsonb(OLD) - 'label' OR NEW.label = OLD.label THEN
     RAISE EXCEPTION 'tax.appendOnly' USING ERRCODE = '55000'; END IF;
   IF TG_TABLE_NAME = 'tax_places' THEN
-    billed := north_star_internal.tax_live_bill(OLD.tenant_id, OLD.environment_id, NULL, NULL, OLD.place_id);
+    billed := north_star_internal.tax_live_bill(OLD.tenant_id, OLD.environment_id, NULL, NULL, OLD.jurisdiction_id);
     IF billed IS NOT NULL THEN RAISE EXCEPTION 'tax.placeOnBill' USING DETAIL = billed::text; END IF;
   ELSE
     billed := north_star_internal.tax_live_bill(OLD.tenant_id, OLD.environment_id, OLD.component_id, NULL, NULL);
@@ -193,12 +193,12 @@ DECLARE chosen text; BEGIN
       PERFORM 1 FROM platform.tax_catalog_codes c WHERE (c.tenant_id, c.environment_id) = (t, e)
         ORDER BY c.code_id FOR UPDATE;
       UPDATE platform.tax_places p SET label = btrim(proposal->>'label')
-        WHERE (p.tenant_id, p.environment_id, p.place_id) = (t, e, proposal->>'placeId')
-          AND p.label <> btrim(proposal->>'label') RETURNING p.place_id INTO chosen;
+        WHERE (p.tenant_id, p.environment_id, p.jurisdiction_id) = (t, e, proposal->>'placeId')
+          AND p.label <> btrim(proposal->>'label') RETURNING p.jurisdiction_id INTO chosen;
       IF chosen IS NULL THEN RAISE EXCEPTION 'tax.nothingToCorrect'; END IF;
     ELSE
-      INSERT INTO platform.tax_places(tenant_id, environment_id, place_id, label)
-        VALUES (t, e, 'place-' || gen_random_uuid()::text, btrim(proposal->>'label')) RETURNING place_id INTO chosen; END IF;
+      INSERT INTO platform.tax_places(tenant_id, environment_id, jurisdiction_id, label)
+        VALUES (t, e, 'place-' || gen_random_uuid()::text, btrim(proposal->>'label')) RETURNING jurisdiction_id INTO chosen; END IF;
   EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'tax.placeNameTaken'; END;
   RETURN jsonb_build_object('placeId', chosen); END $$;
 
@@ -243,7 +243,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     WHEN requested_action = 'putCode' THEN (SELECT jsonb_build_object('label', c.label, 'active', c.active, 'version', c.latest_version)
       FROM platform.tax_catalog_codes c WHERE (c.tenant_id, c.environment_id, c.code) = (t, e, proposal->>'code'))
     WHEN requested_action = 'putPlace' THEN (SELECT jsonb_build_object('label', p.label)
-      FROM platform.tax_places p WHERE (p.tenant_id, p.environment_id, p.place_id) = (t, e, proposal->>'placeId'))
+      FROM platform.tax_places p WHERE (p.tenant_id, p.environment_id, p.jurisdiction_id) = (t, e, proposal->>'placeId'))
     WHEN requested_action = 'nameTax' THEN (SELECT jsonb_build_object('label', k.label)
       FROM platform.tax_components k WHERE (k.tenant_id, k.environment_id, k.component_id) = (t, e, proposal->>'componentId'))
     WHEN proposal ? 'registrationId' THEN (SELECT jsonb_build_object('registrationNumber', g.registration_number, 'effectiveTo', g.effective_to)
@@ -534,8 +534,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      OR NOT north_star_internal.tax_granted(company, 'northstar.tax:permission.registration_read', 'company') THEN
     RAISE EXCEPTION 'tax.readUnavailable' USING ERRCODE = '42501'; END IF;
   RETURN jsonb_build_object('companyId', company,
-    'places', (SELECT coalesce(jsonb_agg(jsonb_build_object('placeId', p.place_id, 'label', p.label)
-        ORDER BY p.label, p.place_id), '[]'::jsonb)
+    'places', (SELECT coalesce(jsonb_agg(jsonb_build_object('placeId', p.jurisdiction_id, 'label', p.label)
+        ORDER BY p.label, p.jurisdiction_id), '[]'::jsonb)
       FROM platform.tax_places p WHERE (p.tenant_id, p.environment_id) = (t, e)),
     'taxes', (SELECT coalesce(jsonb_agg(jsonb_build_object('componentId', k.component_id, 'label', k.label,
         'placeId', k.jurisdiction_id) ORDER BY k.label, k.component_id), '[]'::jsonb)

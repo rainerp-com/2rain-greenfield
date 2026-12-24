@@ -196,7 +196,7 @@
       "name": "t1-place-on-bill",
       "claim": "A place on a live bill is never renamed.",
       "file": "db/migrations/0294_tax_settings.sql",
-      "original": "billed := north_star_internal.tax_live_bill(OLD.tenant_id, OLD.environment_id, NULL, NULL, OLD.place_id);",
+      "original": "billed := north_star_internal.tax_live_bill(OLD.tenant_id, OLD.environment_id, NULL, NULL, OLD.jurisdiction_id);",
       "replacement": "billed := NULL;",
       "test": {
         "files": ["test/postgres/tax-settings.test.ts"]

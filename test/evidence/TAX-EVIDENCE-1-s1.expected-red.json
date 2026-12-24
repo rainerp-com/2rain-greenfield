@@ -50,6 +50,11 @@
           "file": "test/postgres/tax-catalog.test.ts",
           "name": "the codes read on a day give the version in force that day",
           "expected": "a later version answered for an earlier day"
+        },
+        {
+          "file": "test/postgres/tax-catalog.test.ts",
+          "name": "a version entered again for the same day, or for an earlier one, counts from its day on",
+          "expected": "the newest version did not count from its day on"
         }
       ]
     },
