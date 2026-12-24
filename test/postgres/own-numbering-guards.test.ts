@@ -29,6 +29,34 @@ import { field, N, words } from '../helpers/proof-world.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 
 const NUMBER = field(`${JOBS}_job_number`);
+/** Shared by every company, so no company's row makes two people wait for each
+ * other; and called by a field that was there, so no unique key helps either. */
+const DEPOTS = 'custom_depots';
+const DEPOT_STEPS = [
+  {
+    name: 'Depots, shared by every company',
+    draft: () => ({
+      kind: 'addRecordType',
+      label: 'Depots',
+      companyOwnership: 'tenantShared',
+      fields: [
+        { label: 'Depot number', type: 'text', required: true },
+        { label: 'Place', type: 'text', required: false },
+      ],
+    }),
+  },
+  {
+    name: 'Depots are numbered',
+    draft: () => ({
+      kind: 'declareNumbering',
+      entity: `${N}entity.${DEPOTS}`,
+      numberField: field(`${DEPOTS}_depot_number`),
+      prefix: 'D',
+      start: '0011',
+      earlier: 'keep',
+    }),
+  },
+];
 
 test(
   'numbers that would be wrong in silence',
@@ -43,6 +71,7 @@ test(
               ...NUMBER_SETUP,
               NUMBERED.jobs,
               NUMBERED.agreements,
+              ...DEPOT_STEPS,
             ]).changes.map(({ patch }) => patch),
           ),
           databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
@@ -67,13 +96,13 @@ test(
           };
           const make = async (
             type: string,
-            of: string,
+            of: string | null,
             values: Record<string, string>,
           ) => {
             const recordId = randomUUID();
             const done = await world.invoke(`${type}_create`, {
               recordId,
-              legalEntityId: of,
+              ...(of === null ? {} : { legalEntityId: of }),
               values: Object.fromEntries(
                 Object.entries(values).map(([k, v]) => [
                   field(`${type}_${k}`),
@@ -123,6 +152,25 @@ test(
               assert.deepEqual(
                 given.toSorted(),
                 Array.from({ length: 12 }, (_, at) => `A-0${String(151 + at)}`),
+                'two people of one company got one number',
+              );
+            },
+          );
+
+          await t.test(
+            'twelve people at once in a type every company shares: twelve numbers, with nothing but the lock',
+            async () => {
+              const given = await Promise.all(
+                Array.from(
+                  { length: 12 },
+                  async (_, at) =>
+                    (await make(DEPOTS, null, { place: `Yard ${String(at)}` }))
+                      .values[field(`${DEPOTS}_depot_number`)],
+                ),
+              );
+              assert.deepEqual(
+                given.toSorted(),
+                Array.from({ length: 12 }, (_, at) => `D-00${String(11 + at)}`),
                 'two people got one number',
               );
             },
@@ -193,7 +241,8 @@ test(
               ).rows;
               const number = columns.find(
                 ({ name }) => row![name] === 'J-0101',
-              )!;
+              );
+              assert.ok(number, 'a new company did not start at J-0101');
               // As they were before the type was numbered, and 200 more.
               await pool.query(
                 `UPDATE north_star_module."${table}" SET "${number.name}" = NULL WHERE legal_entity_id = $1`,

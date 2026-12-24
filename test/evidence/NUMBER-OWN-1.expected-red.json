@@ -84,12 +84,17 @@
           "file": "test/postgres/own-numbering-guards.test.ts",
           "name": "two companies count apart",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/own-numbering-guards.test.ts",
+          "name": "old records get theirs oldest first, over two presses, and the last press says there are none left",
+          "expected": "a new company did not start at J-0101"
         }
       ]
     },
     {
       "name": "no1-two-at-once",
-      "claim": "Many people at once never get one number twice, also where no unique key helps. The mutant does not wait for the series’ lock.",
+      "claim": "Many people at once never get one number twice in a type every company shares, where neither a unique key nor the company’s row helps. The mutant does not wait for the series’ lock.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "`SELECT pg_advisory_xact_lock(hashtextextended(\n         north_star_internal.trusted_tenant_id()::text || ':' ||\n         north_star_internal.trusted_environment_id()::text || ':' || $1, 0))`",
       "replacement": "`SELECT pg_try_advisory_xact_lock(hashtextextended(\n         north_star_internal.trusted_tenant_id()::text || ':' ||\n         north_star_internal.trusted_environment_id()::text || ':' || $1, 0))`",
@@ -99,7 +104,7 @@
       "kills": [
         {
           "file": "test/postgres/own-numbering-guards.test.ts",
-          "name": "twelve people at once get twelve numbers, with no unique key to help",
+          "name": "twelve people at once in a type every company shares: twelve numbers, with nothing but the lock",
           "expected": "two people got one number"
         }
       ]
