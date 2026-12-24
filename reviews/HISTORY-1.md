@@ -1,65 +1,64 @@
-Verdict: REVISE
-42a09ea5a70bfb821a87bebe8bc8df6a621e535b
+Verdict: ACCEPT
+5e35235915553e1a4e9232c039142c825e74e27f
 
-Read against its base 28e63b0b0, reading only; nothing was run. Full tier. No later commit was on the branch.
+Round 2. Read: the whole diff since 42a09ea5a, reading only; nothing was run. Two later commits (ca2225487, 5122ade25) change only the packet's record: a note on CREDIT-LIMIT-2. The code is the same.
 
-**In short.** No figure, name or field was found that reaches a person who may not read it today: every value goes through the person's own registered read, and costs, agreed prices and what is worked out from them are already absent there. What fails is the truth of the list: four cases where it says something false or passes over a change. All four are small to fix.
-"R" below is `packages/postgres-provider/src/record-changes-read.ts`.
+**In short.** All four blocking points of round 1 are done, each with a test and a control. No new way was found by which a person sees a value, name or note they may not read. What is left is small: one test to add (N1), a few sentences, and the points for the join.
+"R" is `packages/postgres-provider/src/record-changes-read.ts` at 5e3523591.
 
-## Blocking
+## Round 2: the blocking points
+- **B1 "left out" always on: done.** The link of a line to its own record is known (`parents`, `change-history.ts` `typeOf`) and passed over (R:203-207, 308-313). The notes are compared for a person with all rights (`change-history.test.ts`, the line test). Control `history-nothing-left-out-not-said`.
+- **B2 stock postings: done.** One row, "Handed over", "Returned" or "Posted", with person and time (R:619-652, 396-406); `state` is a stage only where the posting names the field. Postings of built-in documents were filed under another type name and are now found (R:595-609); I compared that list with the names the posting service writes (`inventory-posting-service.ts`:12444-12450): receipt, supplier return, count, shipment, adjustment and transfer are all covered. PostgreSQL tests for a unit with stages, a receipt, a shipment, an adjustment and a count. Three controls.
+- **B3 text as text: done** (R:129-147; `compare` from the field's type). Control `history-text-is-text`.
+- **B4 typed before it was calculated: done** (R:263, 376, 558-591). Each change is judged by the release that made it. Control `history-typed-before-it-was-worked-out`.
 
-**B1. "Something is left out" stands on every record that ever got a line, for everybody, the owner included.** R:234-238, with `change-history.ts`:92-96.
-- A created line's document names all its links (`createChanges`, module-runtime-interpreter.ts:21392), also the one to its own record: `northstar.app.relation.custom_order_lines_parent`. `typeOf` leaves that link out of `fields`, so it is no known field; its name holds `.relation.`, so `hidden = true`.
-- Example: Anna, with every right, adds the line "Rope, 2 at 7.00" to an order. The page says "Something is left out: a change of a field or a line that you may not see, or that this app no longer has." Nothing is. The same on an item that got an alias.
-- Harm: the sentence this packet exists for means nothing on any document with lines, and a person really missing a cost cannot tell.
-- Not seen because the test "a line added, changed and removed" compares only the cells, not the notes; the test without a line does compare them.
-- Fix: know the parent link and pass over it. Test: after a line is added, changed and removed, a person with all rights reads `notes` equal to `[]`; one control.
+## Round 2: the smaller points of round 1
+1. Speed: **done.** Lines come from the person's own list, a hundred to a read, 2,000 at most (R:702-770). I compared the fields and the right of all 15 built-in line types: each has a list that qualifies, so none falls back to one read for each line. The false sentence is gone.
+2. Second index: **done**, gone. 3. Order: **done**, `stored_order`; see N2.
+4. Each line judged by itself: **done** (R:816), control `history-each-line-judged`.
+5. Action without a label: **done** (R:466-474). 6. "No change is recorded" beside "left out": **done**.
+7. and 8. **Not taken; neither makes a sentence on the page false.** "Name not known" is true. "Archived" is true of a merged record, it only says too little. "Automatic" is true of who did the step, but keeps back that a person approved it (`approving_human_id`). An owner may rely on that, so 7 is the first follow-up.
+9. Long link names: **done**, only the links the list shows are asked for (R:1025-1045).
+10. The names function and the company of the documents: **done** by a truer sentence in the record.
+11. A field taken off the page is still listed: **half done.** It stands in the record under "For the owner", but not in the sentence the approver reads (`declare-change-history.ts`:56).
 
-**B2. A stock posting is told wrongly: a person's step reads "Not recorded", or as a stage that never existed.** R:154.
-The posting service writes a field `state` in words of its own (`inventory-posting-service.ts`:12491-12502): `draft` to `posted`, and for a booked unit `reviewed` to `posted`. The reader takes `state` for the type's own stage.
-- (a) *A unit that is stock and has stages*: "Fleet units" in `test/helpers/three-in-one-setup.ts`:242-268, stages Available / In repair, stock linked at :460. Ben hands the unit over. Its stage did not change. The page lists "After ...: Not recorded, State, 'a choice this app no longer has' to 'Available'" and "Ben, State, 'a choice this app no longer has' to 'a choice this app no longer has'"; and, if a stage was changed earlier, a third false row "Not recorded, Available to 'a choice this app no longer has'". Two or three false rows for each Hand over and Return; the Hand over itself is not named.
-- (b) *A built-in goods receipt* (shipment and stock count: the same shape). They have no state machine but a choice field `goods_receipt_state`, so `state` is ignored. The action stored is the capability's ID, no operation, so `actionLabel` finds nothing and no row is made. The create document says Draft, the record now says Posted: the page reads "After 3 March 10:00, Not recorded, State, Draft to Posted". Ben posted it; his name and the time are in the change document of that very record, which the query fetches on purpose (R:474-475).
-- This breaks claim 1's promise (who, when) and "complete from the first day for everything that goes through its actions". The limit in the record speaks of values that have **no** document; here there is one.
-- Fix: take `state` as the stage only when both its values are stages (or map the built-in choice field); else tell the posting as an action, with words when the ID has no label. Tests: a fleet unit handed over and returned; a posted goods receipt. One control each.
+## New points, none blocking
+**N1. Before the join: one test for a rule that was taken off.** Take a price calculated from a cost, 64.00 to 72.00; then the owner takes the rule off. The price is now an ordinary field that a person without the cost right may read. Only `workedOutFields` (R:558-591) keeps the old row out, by finding the rule in the *old* release. By reading it is right: I looked at a shipped compiled release, and the operation catalogue has the shape the query asks for. But no test shows it finds anything. In the one PostgreSQL test the old release has no rule, so an empty answer passes too, and the control changes only the caller. If it ever returned nothing, 64.00 and 72.00 would be shown as typed by a person. Test: rule on, cost changed, rule off, read as somebody without the cost right: neither number, and the note "Values worked out from others". Control: another path in the query.
 
-**B3. A real change of a text is passed over in silence.** R:85-100, used at 264 and 294.
-Two values that look like decimals are compared without trailing zeros, whatever the field is. A drawing revision (text) goes from "1.10" to "1.1", or an account code from "100.10" to "100.1": no row, no note, not even the action. The list claims never to pass over a change.
-Fix: compare that way only for number, money and quantity fields (`HistoryField` must carry it); text by its bytes. Test: text "1.10" to "1.1" is a row, money "85.00" to "85.0" is none.
+**N2. Old rows and `stored_order`.** The migration says documents stored before it "get the order they stand in". That is the order on disk, not always the order of storing: PostgreSQL can put a small later row in free space on an earlier page. Two old changes of one record could then change places and give an invented "Not recorded" row. No customer has a database yet, and on a new one the table is empty, so this harms nobody now. Say it truly in 0294 and in the record, or number old rows by `recorded_at`. New rows are right in the writers I read: the general one, the posting service and the SQL decisions of customers all store the document while the record is locked. The bookings' own writers (0053, 0059, 0133, 0134, 0220) I did not follow to the end.
+- `BY DEFAULT` lets the serving login give a number of its own; `ALWAYS` would not. No writer names the column. `ALWAYS` is the safer word.
 
-**B4. When a field becomes a calculated one, the changes people typed before disappear, with a false reason.** R:295-298 and 362-375.
-"Worked out" is judged by today's release for every old document. Customize lets an owner turn a typed field into a calculated one (`apply/derived-value.ts`:135-160). Example: Anna types 85.00 to 90.00 on 3 March; on 10 March the owner makes Price "cost x 1.6". From then on Anna's row is gone and the page says "Values worked out from others changed with them and are not listed." Nothing worked it out; a person typed it. With (B1) and (B2) this is the case the brief names: "history of a field whose rule was changed since".
-Fix: judge by the release that wrote the document (`release_id` is on it), or show the row when that cannot be known. Test: type, make it calculated, read.
+**N3. The plan with 300 lines.** The test's title says "through the index there was", but only the plan of ONE record is checked; the plan for 301 is printed. The record says so honestly; let the title say it too.
 
-## Not blocking, worth doing in the same round
-1. **Speed, and a false sentence in the record** ("One read for each changed line on the page, 25 at most at first"). One edit of a header that recalculates its lines names every line in one document (`line.<id>.`, interpreter 8200). Up to 1,000 lines may stand on a record; R:554-571 then reads each through the gateway, four at a time, although worked-out values are not listed at all. At the 40 to 55 ms a read measured in COST-HIDDEN-1, 300 lines are some 3 to 4 seconds on each opening. Read only lines that will have a row, and put a ceiling on it.
-2. **The index already existed.** 0097 made `trust_business_change_documents_record_revision_idx` on (tenant, environment, record_type, record_id, revision). The sentences in 0294 ("until now only the merges among them had an index") and in the record ("Missing: an index by record") are wrong, and every accepted change now writes one index more. Drop it, or say with a measurement why it is needed.
-3. **Order.** `recorded_at` comes from two clocks: the database's for edits, the application's (cut to milliseconds) for postings. An edit at .1236 and a posting after it at .123 change places, and the walk back then invents "Not recorded" rows. For one record the document's `revision` is the better order wherever the writer counts the record's own revisions; check that for units.
-4. A line whose own read is refused still has its values shown: `readable` comes from the first line alone and `now` just becomes null (R:460-461, 569-599). No case today; see READ-SCOPE-1. The read is already made: leave the line out and say so.
-5. An action without a label is not told and not said to be missing: 161 of the 195 built-in operations have none. Claim 3 ("named by the action alone") holds only for labelled ones.
-6. "No change is recorded." stands beside "Something is left out" when all changes are hidden: a contradiction.
-7. "Automatic" also when a person approved the workflow's step (`approving_human_id` is not read). A customer who decided by a link reads "Name not known".
-8. A merged record says "Archived", not that it was merged.
-9. A link whose stored name is longer than 120 signs reads "a record you cannot open" though the person can open it (R:610 does not know the digests).
-10. `record_change_people` checks the right in the company named, not that the documents given belong to that company; claim 4 reads as if it did. Only the runtime login can call it, with documents it has just read, so nothing leaks today. One more condition or a truer sentence.
-11. The list also shows a field the company took off the page but left readable. That is the record's stated rule (claim 2), but an owner may not expect it: say it to the approver.
+**N4.** The approver's sentence should add: "also a field that was taken off the page but may still be read".
 
-## Checked and found right
-- Rights: a field withheld for a cost or an agreed price, a calculated one made from it, and a total, are absent from the answer and not only from the page (`withheldFieldIds`; the values carried along for the currency are filtered too). Links are named by the person's own read. Without the read of the record, or in another company, nothing is given, also no name.
-- 0294: owner and grants as in 0290 and 0291, fixed search path, revoked from PUBLIC, one EXECUTE; tenant and environment from the trusted setting; no table grant. Row security covers both queries.
-- A person without the cost right is told that something is left out, not which field, when or by whom. That tells no more than the page's own line, which names the withheld costs already.
-- A field or choice gone after a rollback is left out and said, or read as "a choice this app no longer has". A removed person keeps the name as long as the staff account stands.
-- Company B: the release, the prompt and the approver's text have unmoved digests; the three moved ones match the four added lines. The kind is closed in the real sign-in.
+## Asked for and found right
+- **Withheld costs and prices.** Every value, also those carried along for the currency, passes the person's own read: `withheldFieldIds` works on list rows as on a single record (`item-costs.ts`:249-280). The carried values never leave the server; only words do. A posting's figures are never told (R:311, 313).
+- **A price after its rule was taken off.** The rows from the time of the rule are left out (N1). The first typed change after it shows the last calculated price as "from"; the page showed that price to the same person the moment the rule went, so nothing new is told.
+- **Another company.** 0294: only the serving login may call it; tenant and environment come from the trusted setting; it asks the type's own read right. Somebody the reader shares no company with gives no name, only the company. A colleague who left, or moved, keeps the name, because ended roles count for them but not for the reader. The owner is known to all. A person of no company at all reads "Name not known".
+- What it does tell: the **name of a company** the reader may have no right to open ("Somebody at Second company"). That is the ruling, and the approver reads it.
+- **The unit's step** cannot break the read: `invocation_id` is unique in `inventory_document_grants` (0099:16).
+- **Two changes at once:** the lock on the record orders them; neither clock decides. Test and control.
+- **300 lines:** 3 reads for the lines and 1 for the record, counted in the test.
+- **Older tests and controls: none weaker.** `change-history.test.ts` asks more than before. `history-lines-need-their-right` was moved to the refusal in the new list read and reds the same test. `history-unrecorded-change-said` follows the new text. The changes in `ci.yml` only place one more shard.
+- The names of the ten new controls each stand for a line that exists once and removes what they claim. The Customize form is clicked.
 
-## Controls
-All seven name a line that stands once and remove what they claim. Missing: one that goes red when "left out" is said although nothing is (B1), and those of B2 to B4. The guard in `g16-linked-reads-s2` checks where the text stands, not what it does; the control beside it is the real proof.
+## For the join
+- **LOOKUP-KEEP-1** (reader 211). (1) Its two evidence fields must be in `withheldFieldIds` for whoever may not read their source, **also after the rule is taken off**: the history shows every old value, not only the last. Test here: evidence "20.00 plus 60 %", rule off, a reader without the cost: neither a row nor a number. (2) Its filled-in values are `resolvedValues`, not `derivedFields`, so `workedOutFields` does not know them: they read as if the person typed them. Say "filled in from ...", or list it as a limit. (3) A selling price from a cost, 32.00 to 48.00: "left out", no evidence.
+- **CREDIT-LIMIT-2's `limitsEmptiedOf`.** The place named in the record is right: `recordChangesRead`, where `documents` is made from `shownRows` (R:907-923), never the finished list. There the reader's right to the limit is asked and no second "Not recorded" row stands beside it.
+  - As it is, the function gives only a time and a sentence. The line needs the field and the release as well: the SQL function `credit_limit_emptied_for` returns `limit_field_id` and `release_id`; pass them on.
+  - **Do not print its sentence by itself:** the function asks no right, and the sentence says that the limit was 0. For somebody who may not read the limit it must be only "left out".
+  - Put the line in by its time; leave it out when it is older than the last one shown and there are older ones. Test: 0.00 to empty once, by which change, and nothing for a reader without the field.
+- **READ-SCOPE-1.** (1) `changeHistories` on its closed list, proved: hide a price from a role, change 85.00 to 90.00, neither number may come. (2) "Only own records": the lines are now judged one by one, so this is ready; add a test with two lines, one of them not one's own. (3) `readableOf` always counts links as readable (R:771-778): a link hidden from a role must go there. (4) A price worked out from the hidden field under an earlier rule: see N1.
+- **Migration number.** 0294 is taken many times; BATCH-269 has 0294 to 0296. 0297 is reserved: rename the file, and also its name in the control `history-another-company-not-named`, in `history-names-ask-the-right` and in the record. `credit_limit_starts` needs its own number after that.
+- **Reader.** 219 is not free: BATCH-269 uses 219 and 220, CREDIT-LIMIT-2 has 221, ROLE-CHOICES-1 and READ-SCOPE-1 also wrote 219. Give `CHANGE_HISTORY_OPERATION_READER` a new number and change `line-host.test.ts`.
+- **Shards.** RUN-FASTER-1 changed the shard plan on main (b2e761bc9); 356 and 357 also meet LOOKUP-KEEP-1. Make `ci.yml`, `package.json` and `run-matrix.sh` anew with the script, not by hand. The count 1999 in `expected-red-live-target`, `part-pairs.json`, the three pins and the schema picture move too.
 
 ## For the owner
-On a customer or an item shared by several companies, a colleague's name from company B is read by people of company A. The approver's text says "with the names of the people", not this. Recommended: yes, but say it.
-
-## What the integrator must check
-- **LOOKUP-KEEP-1.** (1) The two evidence fields must be in `withheldFieldIds` for a person without the cost right: they may appear neither as rows nor in `fromValues`/`toValues`. (2) Its rule can be taken off while evidence and values stay. The withholding must outlive the rule: the history shows **every** old value, not only the last one. (3) A value that was filled in is no `derivedFields` entry, so it is listed as if the person typed it; say "filled in from ...". (4) A selling price from cost: 32.00 to 48.00 with the cost hidden must say "left out" and give no evidence.
-- **READ-SCOPE-1.** (1) `changeHistories` belongs on its closed list as "withheld when read", proved: hide a price from a role, change 85.00 to 90.00, neither number may come. (2) "Only own records" can make the lines of one record differ: item 4 above becomes blocking then. (3) `readableOf` always counts links as readable (R:426); that is right only while links cannot be hidden. (4) A figure stored before the hiding, and one worked out from the hidden field by an **earlier** rule, must go too: the withholding knows only the rules of the running release.
-- **Numbers.** Migration 0294 to 0297. Shard 356 clashes with LOOKUP-KEEP-1 (356 to 359). Reader 219, the count 1998 in `expected-red-live-target`, `part-pairs.json`, the three pins and the numbered `files[n]` in `g16-linked-reads-s2` will all move. `history-names-ask-the-right` names the migration's file.
+Whoever may open a record reads which colleague changed it; of somebody in another company only the company's name. Recommended: yes.
 
 ## Not verified
-Nothing was run: B1 to B4 follow from the code, step by step; B1 and B3 were also checked with the two expressions alone. Full CI, a timing with hundreds of lines, the Customize form in a browser, and the design under the production database owner are not checked.
+Nothing was run by me: the lane's own results are its claim. Full CI, the plan on a large table, a corrected hand-over or an exchange on PostgreSQL, and the design under the production database owner are open, as the record says.
+
+## Round 1 (42a09ea5a, REVISE), for the file
+B1 "left out" on every record with a line. B2 a stock posting told as a stage or as "Not recorded". B3 text "1.10" to "1.1" passed over. B4 typed changes gone once a field was calculated. The full text is in this branch's first commit, 6cacfc1f6.
