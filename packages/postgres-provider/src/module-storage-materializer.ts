@@ -1689,6 +1689,7 @@ async function applyDdlElement(
                   targetEntity.physicalTableName,
                   relation.foreignKey.targetColumns,
                 ],
+                relation.relationColumn.physicalName,
                 add,
               )
             : add();
@@ -2683,14 +2684,23 @@ const readByMaterializer = (entity: StorageEntityTarget): boolean =>
  * first table and nothing of the second, so any stored link looked broken and
  * the change could not go live. The definer probe asks the same question of
  * every row, under the locks the caller holds, and refuses as PostgreSQL does;
- * then the tenant scope is off for this one statement.
+ * then the tenant scope is off for this one statement. Without a stored link
+ * there is nothing to mistake, and the statement runs as it always did.
  */
 async function withLinksProbed(
   client: PoolClient,
   source: readonly [table: string, columns: readonly string[]],
   target: readonly [table: string, columns: readonly string[]],
+  link: string,
   add: () => Promise<unknown>,
 ): Promise<void> {
+  const stored = await client.query<{ any: boolean }>(
+    `SELECT EXISTS (SELECT FROM north_star_module.${quoted(source[0])} WHERE ${quoted(link)} IS NOT NULL) AS any`,
+  );
+  if (stored.rows[0]?.any === false) {
+    await add();
+    return;
+  }
   const probe = await client.query<{ unmatched: boolean }>(
     'SELECT north_star_internal.module_links_unmatched($1,$2,$3,$4) AS unmatched',
     [...source, ...target],

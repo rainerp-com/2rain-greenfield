@@ -414,7 +414,7 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; m p
 -- The mirror, before the goods leave the books: they then leave at the nothing they came in at.
 CREATE FUNCTION north_star_internal.stock_finish_unbook(a platform.inventory_document_grants) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; plan jsonb; legs jsonb; goods record; id uuid:=gen_random_uuid(); entry uuid; at timestamptz; BEGIN
+DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; plan jsonb; legs jsonb; place record; id uuid:=gen_random_uuid(); entry uuid; at timestamptz; BEGIN
   IF NOT north_star_internal.stock_finish_may(c,a.release_id,north_star_internal.stock_finish_of(a.release_id,a.operation_id)) THEN RAISE EXCEPTION 'stockFinish.costRight'; END IF;
   plan:=north_star_internal.stock_finish_undo_plan(c,(a.reviewed->>'originalTransaction')::uuid,
     (SELECT -sum(m.quantity_delta) FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,a.transaction_id)),
@@ -435,15 +435,15 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; pla
     VALUES(t,e,c,id,(plan->>'addition')::uuid,a.release_id,a.operation_id,a.source_entity_id,a.source_record_id,plan->>'currency',(plan->>'scale')::smallint,
       -(plan->>'amount')::bigint,'gathered',entry,(plan->>'date')::date,a.principal_id,a.invocation_id,at);
   -- The cost goes out before the goods do: a moment without goods and with a value locks the item for good. Its place
-  -- is right before this undo's own goods, after everything the item's book holds before them.
-  SELECT m.item_id,m.effective_at,m.recorded_at-interval '1 millisecond' AS recorded_at INTO STRICT goods FROM platform.inventory_movement_facts m
+  -- is right before this undo's own goods, and after everything else of the item: a fact in that very millisecond counts too.
+  SELECT m.item_id,m.effective_at,m.recorded_at-interval '1 millisecond' AS recorded_at INTO STRICT place FROM platform.inventory_movement_facts m
     WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,a.transaction_id);
-  IF EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(t,e,c,goods.item_id)
-        AND m.transaction_id<>a.transaction_id AND (m.effective_at,m.recorded_at)>=(goods.effective_at,goods.recorded_at))
-    OR EXISTS (SELECT FROM platform.stock_cost_shares s WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id)=(t,e,c,goods.item_id)
-        AND (s.effective_at,s.recorded_at)>=(goods.effective_at,goods.recorded_at)) THEN RAISE EXCEPTION 'stockFinish.undoMoment'; END IF;
+  IF EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(t,e,c,place.item_id)
+        AND m.transaction_id<>a.transaction_id AND (m.effective_at,m.recorded_at)>=(place.effective_at,place.recorded_at))
+    OR EXISTS (SELECT FROM platform.stock_cost_shares s WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id)=(t,e,c,place.item_id)
+        AND (s.effective_at,s.recorded_at)>=(place.effective_at,place.recorded_at)) THEN RAISE EXCEPTION 'stockFinish.undoMoment'; END IF;
   INSERT INTO platform.stock_cost_shares(tenant_id,environment_id,company_id,addition_id,movement_id,item_id,share_minor,stocked_minor,effective_at,recorded_at)
-    SELECT t,e,c,id,s.movement_id,s.item_id,-s.share_minor,-s.stocked_minor,goods.effective_at,goods.recorded_at
+    SELECT t,e,c,id,s.movement_id,s.item_id,-s.share_minor,-s.stocked_minor,place.effective_at,place.recorded_at
       FROM platform.stock_cost_shares s WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,(plan->>'addition')::uuid);
   INSERT INTO platform.stock_finish_sources(tenant_id,environment_id,company_id,addition_id,position,account_id,role_id,members,amount_minor)
     SELECT t,e,c,id,s.position,s.account_id,s.role_id,s.members,-s.amount_minor FROM platform.stock_finish_sources s
