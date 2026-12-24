@@ -11,7 +11,8 @@ import { lostWorld, type LostWorld } from '../helpers/lost-unit-world.js';
 let opened: Promise<LostWorld> | undefined;
 const world = () =>
   (opened ??= lostWorld('lost-unit').then(async (w) => {
-    await w.receive(['9400']);
+    // Two cases leave theirs lost.
+    await w.receive(['9400', '9400']);
     return w;
   }));
 // The worlds themselves are closed by the helper that opened them.
