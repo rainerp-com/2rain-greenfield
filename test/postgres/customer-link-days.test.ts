@@ -544,7 +544,11 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
             // Day 13: the first page is closed, the same invitation from the
             // customer's own messages opens again with the same passkey.
             await clock(MORNING + 12 * DAY);
-            assert.equal((await page.reload())?.status(), 403);
+            assert.equal(
+              (await page.reload())?.status(),
+              403,
+              'the page of the first day is still open',
+            );
             await page.goto('about:blank');
             await page.goto(sent.url);
             await press();
@@ -588,7 +592,11 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               templateId,
             );
             const second = await send(first, versionId);
-            assert.equal((await page.reload())?.status(), 403);
+            assert.equal(
+              (await page.reload())?.status(),
+              403,
+              'the earlier link is still open',
+            );
             await page.goto(second.url);
             await press();
             await review();
