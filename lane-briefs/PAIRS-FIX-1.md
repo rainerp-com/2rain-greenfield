@@ -13,3 +13,11 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(PAIRS-FIX-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration the next free number without a gap only if needed; a reader from 215 on only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(PAIRS-FIX-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## RULING on your design (0763cad14), 24 December: GO
+1. The named list in 3, on the ORDER side only, is the right line. A capability nobody named stays refused, with a test that adds an invented one.
+2. Failing closed is enough for an older runtime; say it in the record and in the approver's text of that change only if it matters to them. No rung.
+3. For 1: a stage that means the end (closed, called off) does not silently allow Take: do what the other order does today, byte for byte, and if that allows Take in such a stage, name it in the record as an open point instead of changing it here.
+4. For 5: the two members go in one change set, both or neither, and the approver reads both.
+5. Sentences: none names a record type, field or figure the reader may not see.
+Go on building; push fix(PAIRS-FIX-1): code final when done.
