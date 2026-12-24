@@ -60,23 +60,24 @@ export function applyNumbering(
   const start = Number(patch.start);
   if (start < 1)
     return refuse('The first number is 1 or higher, for example 0001.');
-  if (patch.field !== undefined && patch.label !== undefined)
+  if (patch.numberField !== undefined && patch.label !== undefined)
     return refuse(
       'Choose a field the number stands in or name a new one, not both.',
     );
   let field: Json;
   if (numbered) {
     if (
-      (patch.field !== undefined && patch.field !== numbered.fieldId) ||
+      (patch.numberField !== undefined &&
+        patch.numberField !== numbered.fieldId) ||
       (patch.label !== undefined && patch.label.trim() !== numbered.label)
     )
       return refuse(
         `${type} is already numbered in “${String(numbered.label)}”. Change its letters or first number there, or take the numbering off first.`,
       );
     field = numbered;
-  } else if (patch.field !== undefined) {
+  } else if (patch.numberField !== undefined) {
     const found = numberingFields(authored, patch.entity).find(
-      (f) => f.fieldId === patch.field,
+      (f) => f.fieldId === patch.numberField,
     );
     if (!found)
       return refuse(

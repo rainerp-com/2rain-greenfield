@@ -1938,6 +1938,35 @@ part(
   { needs: ['reading'] },
 );
 
+// ---- Numbers ------------------------------------------------------------------------------
+part(
+  'number.new',
+  'Units number themselves, old ones too',
+  'declareNumbering',
+  {
+    kind: 'declareNumbering',
+    entity: entity(UNIT),
+    label: 'Unit number',
+    prefix: 'U',
+    start: '0101',
+    earlier: 'inOrder',
+  },
+);
+part(
+  'number.name',
+  'Jobs are called by a number of their own',
+  'declareNumbering',
+  {
+    kind: 'declareNumbering',
+    entity: entity(JOB),
+    label: 'Job number',
+    prefix: 'J',
+    start: '0101',
+    earlier: 'inOrder',
+    name: 'yes',
+  },
+);
+
 // ---- Roles --------------------------------------------------------------------------------
 part(
   'role.new',

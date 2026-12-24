@@ -285,6 +285,11 @@ test('a column the program numbers itself is said to be left out, not ignored', 
       { header: 'Title', sample: 'Gate', choice: null },
     ],
   } as const;
+  const target = {
+    label: 'Import jobs',
+    ownership: 'entityOwned',
+    fields: [],
+  } as unknown as Parameters<typeof renderRecordImportSlot>[0];
   const page = renderRecordImportSlot(target, 'North', state, 'scanInput', [
     'Job number',
   ]);

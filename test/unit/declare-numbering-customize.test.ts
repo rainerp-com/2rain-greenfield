@@ -120,7 +120,7 @@ test('a field people typed in keeps its shape, and a shared type has one series'
   const typed = {
     kind: 'declareNumbering',
     entity: EXAMPLE,
-    field: OLD,
+    numberField: OLD,
     prefix: 'J',
     start: '1',
   };
@@ -167,9 +167,12 @@ test('it refuses in words what it cannot do', () => {
     /Give the letters the number starts with and the first number/u,
   );
   assert.match(one({ start: '0000' }), /The first number is 1 or higher/u);
-  assert.match(one({ field: OLD }), /or name a new one, not both/u);
+  assert.match(one({ numberField: OLD }), /or name a new one, not both/u);
   assert.match(
-    one({ label: undefined, field: 'northstar.app:field.custom_example_gone' }),
+    one({
+      label: undefined,
+      numberField: 'northstar.app:field.custom_example_gone',
+    }),
     /Choose one of the listed text fields of Example/u,
   );
   assert.match(
@@ -192,7 +195,11 @@ test('it refuses in words what it cannot do', () => {
     /already numbered by itself from EX-0101/u,
   );
   assert.match(
-    sentence([recordType, member, { ...member, label: undefined, field: OLD }]),
+    sentence([
+      recordType,
+      member,
+      { ...member, label: undefined, numberField: OLD },
+    ]),
     /already numbered in “Example number”/u,
   );
   for (const prefix of ['j', '1A', 'V', 'TOOLONGXX'])
@@ -250,7 +257,7 @@ test('lines and a field that a button fills are not numbered', () => {
     sentence([
       recordType,
       ...button,
-      { ...member, label: undefined, name: undefined, field: OLD },
+      { ...member, label: undefined, name: undefined, numberField: OLD },
     ]),
     /“Make example” fills “Old number”, so the number cannot stand there/u,
   );
@@ -278,7 +285,7 @@ test('the approver reads which numbers come, what old records get, and what taki
         label: undefined,
         name: undefined,
         earlier: 'keep',
-        field: OLD,
+        numberField: OLD,
       },
     ],
   );
@@ -372,7 +379,7 @@ test('declareNumbering: the builder form and the AI drafter propose the same mem
       start: '0101',
       earlier: 'inOrder',
       name: 'yes',
-      field: '',
+      numberField: '',
       remove: '',
     },
   );

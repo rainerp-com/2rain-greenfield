@@ -71,14 +71,14 @@ export const NUMBERED = {
   }),
   jobsAgain: step('Jobs are numbered again', {
     entity: entity(JOBS),
-    field: field(`${JOBS}_job_number`),
+    numberField: field(`${JOBS}_job_number`),
     prefix: 'J',
     start: '0201',
     earlier: 'inOrder',
   }),
   agreements: step('Agreements are numbered', {
     entity: entity(AGREEMENTS),
-    field: field(`${AGREEMENTS}_agreement_number`),
+    numberField: field(`${AGREEMENTS}_agreement_number`),
     prefix: 'A',
     start: '0151',
     earlier: 'keep',

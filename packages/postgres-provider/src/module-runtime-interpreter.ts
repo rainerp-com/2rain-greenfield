@@ -11222,8 +11222,13 @@ export async function nextNumberNow(
   const column = entity.columns.find(
     (candidate) => candidate.canonicalFieldId === field.fieldId,
   )!;
+  // An owner's own series has an index on the typed text, so that is folded
+  // here; the first-party series read the stored fold, as they always did.
+  const text = field.scope
+    ? `north_star_module.${unicodeCaseFoldFunctionName}(${quoted(column.physicalName)}::text)`
+    : foldedColumnSql(entity, column);
   const highest = await client.query<{ highest: string | null }>(
-    `SELECT max(((regexp_match(${foldedColumnSql(entity, column)}, $1))[1])::numeric)::text AS highest
+    `SELECT max(((regexp_match(${text}, $1))[1])::numeric)::text AS highest
          FROM north_star_module.${quoted(entity.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()${

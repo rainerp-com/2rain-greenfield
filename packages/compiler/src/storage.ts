@@ -3,6 +3,7 @@ import {
   orderReceiptOrigins,
 } from '../../canonical-model/src/order-action.js';
 import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
+import { ownNumberingOf } from '../../canonical-model/src/field-numbering.js';
 import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
 import {
   stockSendBackMembers,
@@ -1124,6 +1125,21 @@ export function lowerStorageTargetV1(
         reportKeys.set(columns.join('/'), columns);
       if ('companyAccessIndex' in entity && entity.companyAccessIndex)
         retainReportKey([...businessKeyScopeColumns, 'record_id']);
+      // NUMBER-OWN-1: the next number is found under a lock everybody who
+      // makes such a record waits for, so it reads its own series alone.
+      for (const field of fieldsByEntity.get(entity.entityId) ?? []) {
+        const numbering = ownNumberingOf(field);
+        const column = columns.find(
+          (c) => c.canonicalFieldId === field.fieldId,
+        );
+        if (numbering && column)
+          retainReportKey([
+            ...(numbering.scope === 'legalEntity'
+              ? businessKeyScopeColumns
+              : ['tenant_id', 'environment_id']),
+            column.physicalName,
+          ]);
+      }
       for (const rule of resolvedValues ?? []) {
         if (!rule.selectionPolicy) continue;
         const rows = rule.tiers.rows;

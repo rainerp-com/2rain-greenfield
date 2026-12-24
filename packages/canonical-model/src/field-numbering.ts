@@ -1,4 +1,7 @@
-import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import type {
+  FieldNumbering,
+  VersionedNormalizedApplicationPackage,
+} from './schemas.js';
 import { CanonicalModelError, diagnostic } from './diagnostics.js';
 import { uniqueScope } from './unique-scope.js';
 
@@ -9,19 +12,19 @@ import { uniqueScope } from './unique-scope.js';
  */
 export const OWN_NUMBERING_OPERATION_READER = 210;
 
+/** A field's create-time number of an owner's own type, or undefined. */
+export function ownNumberingOf(field: unknown): FieldNumbering | undefined {
+  const { numbering } = field as { readonly numbering?: FieldNumbering };
+  return numbering?.scope !== undefined && numbering.assignOn === undefined
+    ? numbering
+    : undefined;
+}
+
 /** Whether a design numbers records an owner built when they are created. */
 export function declaresOwnNumbering(revision: unknown): boolean {
   const fields = (revision as { readonly fields?: readonly unknown[] } | null)
     ?.fields;
-  return (fields ?? []).some((field) => {
-    const { numbering } = field as {
-      readonly numbering?: {
-        readonly assignOn?: unknown;
-        readonly scope?: unknown;
-      };
-    };
-    return numbering?.scope !== undefined && numbering.assignOn === undefined;
-  });
+  return (fields ?? []).some((field) => ownNumberingOf(field) !== undefined);
 }
 
 /**
