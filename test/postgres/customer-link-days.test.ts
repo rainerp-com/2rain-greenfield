@@ -1,4 +1,4 @@
-// postgres-suite: postgres-356 (estimate 420 s)
+// postgres-suite: postgres-356 (estimate 480 s)
 /**
  * LINK-DAYS-1. A company chooses by clicking that the link which asks its
  * customer to approve or decline stays open for 14 days. The clock is moved in
@@ -109,6 +109,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
         const field = (name: string) => id(`field.${TYPE}_${name}`);
         const lineField = (name: string) => id(`field.${LINES}_${name}`);
 
+        const templateId = id('template.custom_repair_estimate_sheet');
         // The company's own estimate: priced lines, a customer, two answers.
         await f.live({
           kind: 'changeSet',
@@ -144,56 +145,55 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               recipientScope: 'tenantShared',
               required: false,
             },
-          ],
-        });
-        await f.live({
-          kind: 'declareLifecycle',
-          entity: id('entity.' + TYPE),
-          initial: 'Waiting',
-          states: [
-            { label: 'Waiting' },
-            { label: 'Approved', role: 'success' },
-            { label: 'Declined', role: 'blocked' },
-          ],
-          transitions: [
-            { label: 'Approve', from: 'Waiting', to: 'Approved' },
-            { label: 'Decline', from: 'Waiting', to: 'Declined' },
-          ],
-        });
-        const templateId = id('template.custom_repair_estimate_sheet');
-        await f.live({
-          kind: 'addDocumentTemplateRevision',
-          schemaVersion: 'northstar.document-template-revision/v1',
-          templateId,
-          revisionId: id('revision.custom_repair_estimate_sheet_1'),
-          previousRevisionId: null,
-          entityId: id('entity.' + TYPE),
-          label: 'Estimate for approval',
-          documentKind: 'quote',
-          headerQueryId: id(`query.${TYPE}_get`),
-          identityFieldId: field('name'),
-          currencyFieldId: field('currency'),
-          format: {
-            locale: 'en-CA',
-            timeZone: 'America/Edmonton',
-            currency: 'CAD',
-            dateStyle: 'medium',
-            numberGrouping: true,
-            pageSize: 'LETTER',
-          },
-          layout: [
-            { kind: 'heading', text: 'Estimate' },
-            { kind: 'field', label: 'Estimate', fieldId: field('name') },
             {
-              kind: 'table',
-              label: 'Work',
-              queryId: id(`query.${LINES}_list`),
-              parentRelationId: id(`relation.${LINES}_parent`),
-              currencyFieldId: null,
-              columns: [{ fieldId: lineField('amount'), label: 'Amount' }],
+              kind: 'declareLifecycle',
+              entity: id('entity.' + TYPE),
+              initial: 'Waiting',
+              states: [
+                { label: 'Waiting' },
+                { label: 'Approved', role: 'success' },
+                { label: 'Declined', role: 'blocked' },
+              ],
+              transitions: [
+                { label: 'Approve', from: 'Waiting', to: 'Approved' },
+                { label: 'Decline', from: 'Waiting', to: 'Declined' },
+              ],
+            },
+            {
+              kind: 'addDocumentTemplateRevision',
+              schemaVersion: 'northstar.document-template-revision/v1',
+              templateId,
+              revisionId: id('revision.custom_repair_estimate_sheet_1'),
+              previousRevisionId: null,
+              entityId: id('entity.' + TYPE),
+              label: 'Estimate for approval',
+              documentKind: 'quote',
+              headerQueryId: id(`query.${TYPE}_get`),
+              identityFieldId: field('name'),
+              currencyFieldId: field('currency'),
+              format: {
+                locale: 'en-CA',
+                timeZone: 'America/Edmonton',
+                currency: 'CAD',
+                dateStyle: 'medium',
+                numberGrouping: true,
+                pageSize: 'LETTER',
+              },
+              layout: [
+                { kind: 'heading', text: 'Estimate' },
+                { kind: 'field', label: 'Estimate', fieldId: field('name') },
+                {
+                  kind: 'table',
+                  label: 'Work',
+                  queryId: id(`query.${LINES}_list`),
+                  parentRelationId: id(`relation.${LINES}_parent`),
+                  currencyFieldId: null,
+                  columns: [{ fieldId: lineField('amount'), label: 'Amount' }],
+                },
+              ],
+              pageNumbers: true,
             },
           ],
-          pageNumbers: true,
         });
 
         let definition = '';
