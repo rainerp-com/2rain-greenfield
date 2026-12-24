@@ -165,6 +165,11 @@
         },
         {
           "file": "test/postgres/billed-shares.test.ts",
+          "name": "the rest of a line stays in its currency and with its customer",
+          "expected": "the rest is told in another currency or not at all"
+        },
+        {
+          "file": "test/postgres/billed-shares.test.ts",
           "name": "who may not read the bills is told no figure",
           "expected": "a figure was told to somebody who may not read the bills"
         }

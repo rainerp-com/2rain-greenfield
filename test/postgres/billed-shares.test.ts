@@ -345,10 +345,11 @@ test(
                 await page(p.id),
                 /FN-\d+ bills 40 %, CAD 4,000\.00\.\s*This record is in USD now\./u,
               );
-              assert.deepEqual(await left(p.id), {
-                status: 'open',
-                amount: 'CAD 6000.00',
-              });
+              assert.deepEqual(
+                await left(p.id),
+                { status: 'open', amount: 'CAD 6000.00' },
+                'the rest is told in another currency or not at all',
+              );
               await reheaded(p.id, { currency: 'CAD' });
               const other = await customer('Another');
               await reheaded(p.id, { client: other });

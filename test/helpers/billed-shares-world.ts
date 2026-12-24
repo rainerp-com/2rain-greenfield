@@ -269,7 +269,8 @@ export async function sharesWorld(
       });
       assert.equal(done.outcome, 'succeeded');
     },
-    /** FIXTURE: the document that a merge of `one` into `other` leaves. */
+    /** FIXTURE: what a merge of `one` into `other` leaves: its document, and
+     * the record archived at the revision that wrote it. */
     pretendMerged: async (one: string, other: string) => {
       const writing = await pool.connect();
       try {
@@ -287,6 +288,10 @@ export async function sharesWorld(
           [one, other],
         );
         assert.equal(written.rowCount, 1);
+        await writing.query(
+          `UPDATE ${table(b.client)} SET archived_at = now(), revision = revision + 1 WHERE record_id = $1`,
+          [one],
+        );
         await writing.query('COMMIT');
       } finally {
         writing.release();
