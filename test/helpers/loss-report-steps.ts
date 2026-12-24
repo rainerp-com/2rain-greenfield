@@ -289,26 +289,50 @@ const atLeastFiveDays = (step: Step): Step => ({
     };
   },
 });
-/** Billed by the dates agreed on the hire and nothing of its booked role, for at
- * least the price of five days. */
-const datesOnly = otherRule('end', null);
-export const DATES_STEPS = ruled(still, {
-  ...datesOnly,
+/** A price rule whose one time price is changed. */
+const timePrice = (step: Step, change: object): Step => ({
+  ...step,
   draft: (authored) => {
-    const drafted = structuredClone(datesOnly.draft(authored));
+    const drafted = structuredClone(step.draft(authored));
     let found = 0;
     const visit = (value: unknown): void => {
       if (!value || typeof value !== 'object') return;
       const one = value as { kind?: string; rates?: object };
       if (one.kind === 'time' && one.rates) {
         found++;
-        Object.assign(one, { minimumDuration: { period: 'day', count: 5 } });
+        Object.assign(one, change);
       }
       Object.values(value).forEach(visit);
     };
     visit(drafted);
     if (found !== 1) throw new Error(`${String(found)} time prices`);
     return drafted;
+  },
+});
+/** Billed by the dates agreed on the hire and nothing of its booked role, for at
+ * least the price of five days. */
+export const DATES_STEPS = ruled(
+  still,
+  timePrice(otherRule('end', null), {
+    minimumDuration: { period: 'day', count: 5 },
+  }),
+);
+/** Billed for every seven days in advance. */
+const sevenDays = otherRule('days7', 'actualEnd');
+export const AHEAD_STEPS = ruled(still, {
+  ...sevenDays,
+  draft: (authored) => {
+    const drafted = sevenDays.draft(authored) as unknown as {
+      patches: { kind: string }[];
+    };
+    return {
+      ...drafted,
+      patches: drafted.patches.map((patch) =>
+        patch.kind === 'bindRatePlan'
+          ? { ...patch, timing: { hire_rate: { when: 'advance' } } }
+          : patch,
+      ),
+    };
   },
 });
 /** Charged until the agreed end; only the people in one role report a loss. */

@@ -43,6 +43,7 @@ import {
   openedOccurrences,
   owedAdvanceOccurrences,
   pricingWindows,
+  termEnd,
   type Occurrence,
 } from './occurrences.js';
 import { periodUsage, readingSegments } from './meter-readings.js';
@@ -517,23 +518,34 @@ function ratedWindow(
 }
 /** Several rates under the cheapest combination and no other term: only then
  * do the blocks alone account for the amount. */
-/** The components as they are charged: without their minimums where a loss report
- * ended the time (`withoutMinimum`). The plan and its digest stay the plan's. */
+/** The components as they are charged: where a loss report ended the time
+ * (`withoutMinimum`), without each minimum that had not run out by then. One of
+ * every pricing window stays here: only the window of the loss is without it
+ * (`floorIn`). The plan and its digest stay the plan's. */
 export const chargedComponents = (
   plan: Pick<BillingPlan, 'components'>,
-  evidence: Pick<BillingQuoteEvidence, 'withoutMinimum'>,
-): BillingPlan['components'] =>
-  evidence.withoutMinimum
-    ? plan.components.map((c) => {
-        const own = { ...c };
-        if (own.kind === 'fixed') delete own.minimumTerm;
-        if (own.kind === 'time') {
-          delete own.minimumMoney;
-          delete own.minimumDuration;
-        }
-        return own;
-      })
-    : plan.components;
+  evidence: Pick<
+    BillingQuoteEvidence,
+    'withoutMinimum' | 'serviceEnd' | 'anchor' | 'zone'
+  >,
+): BillingPlan['components'] => {
+  const { withoutMinimum, serviceEnd } = evidence;
+  if (!withoutMinimum) return plan.components;
+  const calendar = new BillingCalendar(instant(evidence.anchor), evidence.zone);
+  const ranOut = (term: Parameters<typeof termEnd>[1]) =>
+    serviceEnd !== null && termEnd(calendar, term) <= instant(serviceEnd);
+  return plan.components.map((c) => {
+    const own = { ...c };
+    if (own.kind === 'fixed' && own.minimumTerm && !ranOut(own.minimumTerm))
+      delete own.minimumTerm;
+    if (own.kind === 'time' && own.minimumScope !== 'perPricingWindow') {
+      delete own.minimumMoney;
+      if (own.minimumDuration && !ranOut(own.minimumDuration))
+        delete own.minimumDuration;
+    }
+    return own;
+  });
+};
 const choosesRates = (c: TimeComponent) =>
   Object.keys(c.rates).length > 1 &&
   (c.combination?.rule ?? 'bestPrice') === 'bestPrice' &&
@@ -741,6 +753,27 @@ function calculate(
       )
     : [];
   const windows = windowsThrough(through);
+  /** The least amount of one pricing window. A window that a loss cut short has
+   * none (`withoutMinimum`); one that had ended before it keeps its own. */
+  const floorIn = (
+    w: (typeof windows)[number],
+    c: TimeComponent,
+    values: Readonly<Record<string, string>>,
+    spent: Parameters<typeof durationFloor>[6],
+  ): Fraction =>
+    e.withoutMinimum &&
+    c.minimumScope === 'perPricingWindow' &&
+    (term || serviceEnd === null || w.fullEnd > serviceEnd)
+      ? zero
+      : durationFloor(
+          rating,
+          w.day,
+          term ? null : w.next,
+          w.monthDays,
+          c,
+          values,
+          spent,
+        );
   // The prices of the window: those of its opening, or those that already
   // billed a part of it, also when a correction moved the opening since.
   if (e.pricedAt && plan.pricingWindow !== 'serviceTerm')
@@ -1217,15 +1250,7 @@ function calculate(
           : w.monthDays;
         const floor =
           segments.length && c.minimumScope === 'perPricingWindow'
-            ? durationFloor(
-                rating,
-                w.day,
-                term ? null : w.next,
-                w.monthDays,
-                c,
-                values,
-                { remaining: 100000 },
-              )
+            ? floorIn(w, c, values, { remaining: 100000 })
             : zero;
         const cover = segments.length
           ? priceCover(segments, lengths, c, values, { remaining: 100000 })
@@ -1413,15 +1438,7 @@ function calculate(
       const floor: Fraction =
         c.minimumScope === 'perEnrollment' && first
           ? zero
-          : durationFloor(
-              rating,
-              w.day,
-              term ? null : w.next,
-              w.monthDays,
-              c,
-              values,
-              spent,
-            );
+          : floorIn(w, c, values, spent);
       first ??= {
         floor: cap ? floor.min(cap) : floor,
         keep,
@@ -1607,15 +1624,7 @@ function calculate(
         const floor: Fraction =
           c.minimumScope === 'perEnrollment' && enrollmentFloor !== null
             ? zero
-            : durationFloor(
-                rating,
-                w.day,
-                term ? null : w.next,
-                w.monthDays,
-                c,
-                values,
-                budget,
-              );
+            : floorIn(w, c, values, budget);
         const keep = kept(c, values);
         if (enrollmentFloor === null) {
           enrollmentFloor = cap ? floor.min(cap) : floor;

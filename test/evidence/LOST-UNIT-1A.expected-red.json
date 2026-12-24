@@ -1,0 +1,474 @@
+{
+  "version": 1,
+  "packet": "LOST-UNIT-1A",
+  "entries": [
+    {
+      "name": "lost1a-rent-past-loss",
+      "claim": "Rent stops at the loss, whatever end was agreed (silent harm: the customer is billed for time after the unit was lost).",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "    ? ended.endedAt\n    : agreed;",
+      "replacement": "    ? agreed\n    : agreed;",
+      "test": {
+        "files": ["test/postgres/loss-report-dates.test.ts"],
+        "namePattern": "a loss on a hire billed by its agreed dates"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-dates.test.ts",
+          "name": "a draft past the loss is drafted again",
+          "expected": "'800\\.00'"
+        },
+        {
+          "file": "test/postgres/loss-report-dates.test.ts",
+          "name": "a minimum counts again after the undo",
+          "expected": "'300\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-loss-day-charged",
+      "claim": "The loss date itself is charged when it is reported later (silent harm: one day of rent is given away).",
+      "file": "db/migrations/0294_loss_reports.sql",
+      "original": "least(at,(day+1)::timestamp AT TIME ZONE zone",
+      "replacement": "least(at,day::timestamp AT TIME ZONE zone",
+      "test": {
+        "files": ["test/postgres/loss-report.test.ts"],
+        "namePattern": "a hired pump is reported lost and the report is undone, to the cent"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report.test.ts",
+          "name": "the figures are read first, and reading changes nothing",
+          "expected": "'400\\.00'"
+        },
+        {
+          "file": "test/postgres/loss-report.test.ts",
+          "name": "all three are done, and nobody else is touched",
+          "expected": "'2400\\.00'"
+        },
+        {
+          "file": "test/postgres/loss-report.test.ts",
+          "name": "the same press again makes nothing twice",
+          "expected": "'400\\.00'"
+        },
+        {
+          "file": "test/postgres/loss-report.test.ts",
+          "name": "the hire goes on: reported again, or returned",
+          "expected": "'2400\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-minimum-charged",
+      "claim": "No minimum term or minimum charge runs past the loss (silent harm: 300.00 too much on a hire of two days).",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "        ...(ended && { withoutMinimum: true }),",
+      "replacement": "        ...(ended && {}),",
+      "test": {
+        "files": ["test/postgres/loss-report-dates.test.ts"],
+        "namePattern": "a loss on a hire billed by its agreed dates"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-dates.test.ts",
+          "name": "a draft past the loss is drafted again",
+          "expected": "'500\\.00'"
+        },
+        {
+          "file": "test/postgres/loss-report-dates.test.ts",
+          "name": "a minimum counts again after the undo",
+          "expected": "'500\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-draft-past-loss",
+      "claim": "A draft from before the loss is stale, also under a rule that bills the agreed dates (silent harm: 500.00 of rent after the loss is issued).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "    (a.lost ?? null) === (b.lost ?? null) &&",
+      "replacement": "    (a.lost ?? null) !== undefined &&",
+      "test": {
+        "files": ["test/postgres/loss-report-dates.test.ts"],
+        "namePattern": "a loss on a hire billed by its agreed dates"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-dates.test.ts",
+          "name": "a draft past the loss is drafted again",
+          "expected": "'800\\.00'"
+        },
+        {
+          "file": "test/postgres/loss-report-dates.test.ts",
+          "name": "a minimum counts again after the undo",
+          "expected": "'500\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-overbilled-named",
+      "claim": "Rent already invoiced past the loss is named with its amount before the yes (silent harm: nobody credits it).",
+      "file": "packages/postgres-provider/src/loss-report.ts",
+      "original": "          over && past.length ? await billedPast(",
+      "replacement": "          over && past.length < 0 ? await billedPast(",
+      "test": {
+        "files": ["test/postgres/loss-report-billed.test.ts"],
+        "namePattern": "rent billed before the loss was known"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-billed.test.ts",
+          "name": "on an issued invoice: named, never netted",
+          "expected": "reading 'invoices'"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-empty-price",
+      "claim": "An empty replacement price is refused; only 0.00 is a price of nothing (silent harm: a lost unit is billed at nothing).",
+      "file": "packages/postgres-provider/src/loss-report.ts",
+      "original": "        unit.cells[0] ??\n        refuse(",
+      "replacement": "        (unit.cells[0] ?? '0.00') ||\n        refuse(",
+      "test": {
+        "files": ["test/postgres/loss-report-money.test.ts"],
+        "namePattern": "a loss report and the money around it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-money.test.ts",
+          "name": "an empty price is refused, and 0 is a price",
+          "expected": "is empty on P-1"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-read-again",
+      "claim": "A figure that moved after it was read stops the press (silent harm: a person says yes to one amount and another is issued).",
+      "file": "packages/postgres-provider/src/loss-report.ts",
+      "original": "      if (told !== undefined && told !== digest) return refuse(CHANGED);\n      return { figures, digest, lossId",
+      "replacement": "      if (told === null) return refuse(CHANGED);\n      return { figures, digest, lossId",
+      "test": {
+        "files": ["test/postgres/loss-report-money.test.ts"],
+        "namePattern": "a loss report and the money around it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-money.test.ts",
+          "name": "a figure that moved after it was read is read again",
+          "expected": "Something changed since you read it"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-a-minute-later",
+      "claim": "Loss of today: a minute between reading and yes changes nothing while the amounts stand.",
+      "file": "packages/postgres-provider/src/loss-report.ts",
+      "original": "        until: null,",
+      "replacement": "        until: figures.until,",
+      "test": {
+        "files": ["test/postgres/loss-report-money.test.ts"],
+        "namePattern": "a loss report and the money around it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-money.test.ts",
+          "name": "lost today: a minute later the yes stands",
+          "expected": "Something changed since you read it"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-every-right",
+      "claim": "The press needs every right it uses, asked before any figure is read (silent harm: rights are bypassed and the cost is shown).",
+      "file": "packages/postgres-provider/src/loss-report.ts",
+      "original": "    if (!lacking.length) return;",
+      "replacement": "    if (lacking.length >= 0) return;",
+      "test": {
+        "files": ["test/postgres/loss-report-people.test.ts"],
+        "namePattern": "a loss report asks for every right it uses"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-people.test.ts",
+          "name": "without custom_hires_update nothing is read or done",
+          "expected": "may not use \\.\\*Return"
+        },
+        {
+          "file": "test/postgres/loss-report-people.test.ts",
+          "name": "without custom_hires_lines_stock_slip_take nothing is read or done",
+          "expected": "may not use \\.\\*Take"
+        },
+        {
+          "file": "test/postgres/loss-report-people.test.ts",
+          "name": "without custom_hires_lines_stock_draft nothing is read or done",
+          "expected": "may not use \\.\\*Take lines from stock"
+        },
+        {
+          "file": "test/postgres/loss-report-people.test.ts",
+          "name": "without custom_hires_lines_create nothing is read or done",
+          "expected": "may not use \\.\\*lines"
+        },
+        {
+          "file": "test/postgres/loss-report-people.test.ts",
+          "name": "without custom_hires_billing_generate nothing is read or done",
+          "expected": "may not use \\.\\*Generate charges"
+        },
+        {
+          "file": "test/postgres/loss-report-people.test.ts",
+          "name": "without custom_hire_invoice_create nothing is read or done",
+          "expected": "'preview'"
+        },
+        {
+          "file": "test/postgres/loss-report-people.test.ts",
+          "name": "without custom_hire_invoice_action_issue nothing is read or done",
+          "expected": "may not use \\.\\*Issue"
+        },
+        {
+          "file": "test/postgres/loss-report-people.test.ts",
+          "name": "without sight of what stock costs",
+          "expected": "every record the cost of this stock"
+        },
+        {
+          "file": "test/postgres/loss-report-people.test.ts",
+          "name": "a colleague who may is named",
+          "expected": "Robin Example can confirm it"
+        },
+        {
+          "file": "test/postgres/loss-report-people.test.ts",
+          "name": "whoever cannot undo is told before the yes",
+          "expected": "Robin Example can confirm it"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-cost-sight",
+      "claim": "A person who may not read what stock costs is refused in words that name who may.",
+      "file": "packages/postgres-provider/src/loss-report.ts",
+      "original": "[...new Set([...used.map((op) => op.permissionId), ...reads])]",
+      "replacement": "[...new Set(used.map((op) => op.permissionId))]",
+      "test": {
+        "files": ["test/postgres/loss-report-people.test.ts"],
+        "namePattern": "a loss report asks for every right it uses"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-people.test.ts",
+          "name": "without sight of what stock costs",
+          "expected": "every record the cost of this stock"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-chosen-role",
+      "claim": "Only the role the owner chose may press it.",
+      "file": "db/migrations/0294_loss_reports.sql",
+      "original": "  SELECT role IS NULL OR EXISTS",
+      "replacement": "  SELECT role IS NOT NULL OR role IS NULL OR EXISTS",
+      "test": {
+        "files": ["test/postgres/loss-report-plain.test.ts"],
+        "namePattern": "a loss where hand-overs move no stock, priced until the agreed end"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-plain.test.ts",
+          "name": "the owner lets one role press it, and nobody else does",
+          "expected": "you are not in that role"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-lost-is-blocked",
+      "claim": "A lost unit cannot be booked or handed out from any door (silent harm: a unit that is gone is promised to a customer).",
+      "file": "db/migrations/0294_loss_reports.sql",
+      "original": "=(t,e,entity,id)\n    AND l.undone_at IS NULL)",
+      "replacement": "=(t,e,entity,id)\n    AND l.undone_at IS NULL AND l.loss_id IS NULL)",
+      "test": {
+        "files": ["test/postgres/loss-report.test.ts"],
+        "namePattern": "a hired pump is reported lost and the report is undone, to the cent"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report.test.ts",
+          "name": "the hire is over and the pump is not to be had",
+          "expected": "unitLost"
+        },
+        {
+          "file": "test/postgres/loss-report.test.ts",
+          "name": "the hire goes on: reported again, or returned",
+          "expected": "booking\\.noLongerAvailable"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-later-named",
+      "claim": "A later booking of the lost unit is named before the yes.",
+      "file": "packages/postgres-provider/src/loss-report.ts",
+      "original": "        later: await laterOf(view, standing.waiting),",
+      "replacement": "        later: await laterOf(view, []),",
+      "test": {
+        "files": ["test/postgres/loss-report.test.ts"],
+        "namePattern": "a hired pump is reported lost and the report is undone, to the cent"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report.test.ts",
+          "name": "the figures are read first, and reading changes nothing",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-half-report",
+      "claim": "No report stands without its ended booking (silent harm: a unit reads as lost while its rent runs on).",
+      "file": "db/migrations/0294_loss_reports.sql",
+      "original": "date_trunc('milliseconds',h.effective_at)=l.ended_at) THEN RAISE EXCEPTION 'loss.bookingApart'; END IF;",
+      "replacement": "date_trunc('milliseconds',h.effective_at)=l.ended_at) THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/loss-report.test.ts"],
+        "namePattern": "a hired pump is reported lost and the report is undone, to the cent"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report.test.ts",
+          "name": "no other door adds a line to an agreed hire, or half a report",
+          "expected": "loss\\\\\\.bookingApart"
+        },
+        {
+          "file": "test/postgres/loss-report.test.ts",
+          "name": "a hired pump is reported lost and the report is undone, to the cent",
+          "expected": "Something changed since you read it"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-locked-lines",
+      "claim": "Only the one line of the report passes the closed lines of an agreed record; every other door stays shut.",
+      "file": "packages/postgres-provider/src/loss-report-line.ts",
+      "original": "  return line?.relationId === relationId && line.parentId === parentId;",
+      "replacement": "  return line?.relationId !== relationId || line.parentId === parentId;",
+      "test": {
+        "files": ["test/postgres/loss-report.test.ts"],
+        "namePattern": "a hired pump is reported lost and the report is undone, to the cent"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report.test.ts",
+          "name": "no other door adds a line to an agreed hire, or half a report",
+          "expected": "open to anybody"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-put-right-refused",
+      "claim": "While the report stands its hand-over and return are not put right (silent harm: the billed time moves under an issued invoice).",
+      "file": "db/migrations/0294_loss_reports.sql",
+      "original": "        AND l.ended_revision<>NEW.booking_revision)",
+      "replacement": "        AND l.loss_id IS NULL AND l.ended_revision<>NEW.booking_revision)",
+      "test": {
+        "files": ["test/postgres/loss-report-billed.test.ts"],
+        "namePattern": "rent billed before the loss was known"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-billed.test.ts",
+          "name": "a hand-over is not put right while the report stands, and a deposit stays",
+          "expected": "reportedLost"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-undo-after-credit",
+      "claim": "A credit given since the loss holds the undo (silent harm: that time would be owed again and nobody would bill it).",
+      "file": "packages/postgres-provider/src/loss-report.ts",
+      "original": "    if (given.length) {",
+      "replacement": "    if (given.length < 0) {",
+      "test": {
+        "files": ["test/postgres/loss-report-billed.test.ts"],
+        "namePattern": "rent billed before the loss was known"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-billed.test.ts",
+          "name": "on an issued invoice: named, never netted",
+          "expected": "credits CAD 200"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-undo-after-payment",
+      "claim": "A payment on the invoice holds the undo, and is named.",
+      "file": "packages/postgres-provider/src/loss-report.ts",
+      "original": "    if (names.length)\n      return refuse(",
+      "replacement": "    if (names.length < 0)\n      return refuse(",
+      "test": {
+        "files": ["test/postgres/loss-report-money.test.ts"],
+        "namePattern": "a loss report and the money around it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-money.test.ts",
+          "name": "a payment or a credit on the invoice holds the undo",
+          "expected": "CAD 50\\\\\\.00"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-price-tax",
+      "claim": "The replacement price carries the tax code of the rent (silent harm: tax is not collected on it).",
+      "file": "packages/postgres-provider/src/loss-report.ts",
+      "original": "    if (taxCodeFieldId && code) {",
+      "replacement": "    if (taxCodeFieldId && code === '') {",
+      "test": {
+        "files": ["test/postgres/loss-report-unbooked.test.ts"],
+        "namePattern": "a loss in a company without stock in its books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-unbooked.test.ts",
+          "name": "no entry for the cost, the invoice all the same",
+          "expected": "No account is set up for the tax"
+        },
+        {
+          "file": "test/postgres/loss-report-unbooked.test.ts",
+          "name": "a pump whose cost nobody recorded leaves stock there all the same",
+          "expected": "was refused for a reason this page cannot name"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-ended-minimum-stays",
+      "claim": "A minimum of a period that had ended before the loss stays owed; only that of the period of the loss does not apply (silent harm: 30.00 owed is given away).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "serviceEnd === null || w.fullEnd > serviceEnd)",
+      "replacement": "serviceEnd === null || w.fullEnd > anchor)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "LOST-UNIT-1A: a minimum of a period that ended before the loss stays owed"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "LOST-UNIT-1A: a minimum of a period that ended before the loss stays owed",
+          "expected": "'4000'"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-closed-in-sign-in",
+      "claim": "The change that offers this stays closed in the real sign-in until a review of its own.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "  'declareLossReport',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/declare-loss-report-customize.test.ts"],
+        "namePattern": "it stays closed for a signed-in owner until a review of its own"
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-loss-report-customize.test.ts",
+          "name": "it stays closed for a signed-in owner until a review of its own",
+          "expected": "falsy value"
+        }
+      ]
+    }
+  ]
+}

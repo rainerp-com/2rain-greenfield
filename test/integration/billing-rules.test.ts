@@ -1730,6 +1730,64 @@ test('LOST-UNIT-1A: no minimum runs past the time a loss ended', () => {
       ['rent', july, '11129'],
     ],
   );
+  // Billed in advance until the return, with a term of three months: of the
+  // cycle the loss cut short only its part, as that fee splits a started one.
+  const byUse = advancePlan({ source: 'use', components: [termFee(advance)] });
+  assert.deepEqual(
+    reviewLines(
+      reviewArrearsCharges(
+        compileRatePlan(byUse).plan,
+        {
+          ...e1Evidence(byUse, '2027-07-12T19:00:00.000Z', e1Return),
+          withoutMinimum: true,
+        },
+        {
+          snapshot: e1Snapshot(e1Return, '2027-07-12T19:00:00.000Z'),
+          subjectId: subject,
+          owner,
+        },
+      ),
+    ),
+    [
+      ['rent', e1Start, '21000'],
+      ['rent', july, '11129'],
+    ],
+  );
+});
+test('LOST-UNIT-1A: a minimum of a period that ended before the loss stays owed', () => {
+  // One day used in each of two windows of a month, 50.00 at least in each.
+  const comes = (scope: string, lost: boolean) => {
+    const priced = timePlan(
+      { minimumMoney: 'min', minimumScope: scope },
+      { day: 'd' },
+    );
+    const slots = [...priced.slots, { ...priced.slots[0]!, id: 'min' }];
+    const plan = { ...priced, slots };
+    const e = evidence(plan, 33, { d: '20', min: '50' });
+    e.pauses = [{ id: 'pause', revision: '1', start: roll(1), end: roll(32) }];
+    return quoteBillingService(plan, {
+      ...e,
+      ...(lost && { withoutMinimum: true as const }),
+    }).lines.map((l) => l.differenceCents);
+  };
+  assert.deepEqual(comes('perPricingWindow', false), ['10000']);
+  assert.deepEqual(comes('perPricingWindow', true), ['7000']);
+  assert.deepEqual(comes('perEnrollment', false), ['5000']);
+  assert.deepEqual(comes('perEnrollment', true), ['4000']);
+  // A least time that had run out before the loss is owed, one that had not is not.
+  const least = (days: number) => {
+    const plan = timePlan(
+      { minimumDuration: { period: 'day', count: days } },
+      { day: 'd' },
+    );
+    const e = evidence(plan, 10, { d: '20' });
+    e.pauses = [{ id: 'pause', revision: '1', start: roll(1), end: roll(9) }];
+    return quoteBillingService(plan, { ...e, withoutMinimum: true }).lines.map(
+      (l) => l.differenceCents,
+    );
+  };
+  assert.deepEqual(least(5), ['10000']);
+  assert.deepEqual(least(12), ['4000']);
 });
 
 // E1m: E1 with a three-month minimum term (ends Sep 10).
