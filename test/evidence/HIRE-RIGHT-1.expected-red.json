@@ -283,7 +283,7 @@
         {
           "file": "test/postgres/hire-right-delivery.test.ts",
           "name": "out 3 days and 1 down: 180.00, after the clock settled it",
-          "expected": "noBooking"
+          "expected": "'planned' !== 'done'"
         },
         {
           "file": "test/postgres/hire-right-delivery.test.ts",
