@@ -1,7 +1,7 @@
 # DELIVER-UNIT-1 — a linked step hands over or takes back a unit whose stock moves
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by BATCH-266; its record says what the full CI showed)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51518494159
 Lane 2026-12-23, `packet/DELIVER-UNIT-1` from `packet/BATCH-263` 088454c48, with LEDGER-ENTRIES-1 merged in. Tier: Critical (stock, bookings). Reader 197, migration 0281 (0273 in its lane). No permission, grant, role, change kind or setting is added.
 
 ## What it does
