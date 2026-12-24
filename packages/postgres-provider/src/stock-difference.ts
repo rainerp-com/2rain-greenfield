@@ -25,6 +25,7 @@ import {
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import { approvalRequired } from './document-stock.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { getOf } from './line-stock-position-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { stockInBooks } from './record-merge-carry.js';
 import { reservedFor, reservedForWords } from './reserved-unit-refusal.js';
@@ -439,7 +440,7 @@ export const productNames =
     try {
       const read = await context.queryGateway.invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: `${ns}:query.item_get`,
+        queryId: getOf(`${ns}:entity.item`),
         arguments: { recordId: itemId, includeArchived: true },
       });
       const name = read.records[0]?.values[`${ns}:field.item_name`];

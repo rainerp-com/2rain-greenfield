@@ -770,14 +770,14 @@ DECLARE books platform.ledger_companies; day date; BEGIN
   IF day<=books.closed_through THEN RAISE EXCEPTION 'stockDifference.closed: % %',day,books.closed_through; END IF;
   RETURN day; END $$;
 
--- The operation is this release's own, of the posting capability and this type of document, and the person
+-- The operation is this release's own, bound to no other stock rule, for this type of document, and the person
 -- holds its permission and the one that reads the document back (0104 asks the same of a bound route).
 CREATE FUNCTION north_star_internal.stock_difference_permitted(r uuid,operation text,entity text,c uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(r,
       'northstar.compiler:projection-family.operation-catalog')->'operations') op
     WHERE op->>'operationId'=operation AND op->>'lifecycle'='active' AND op->>'confirmation'='humanRequired'
-      AND op#>>'{effect,capability,targetId}'='northstar.inventory:capability.posting' AND NOT op ? 'documentPosting'
+      AND op#>>'{effect,capability,targetId}' IS NOT NULL AND NOT op ? 'documentPosting' AND NOT op ? 'stockBinding'
       AND north_star_internal.stock_route_permitted(r,jsonb_set(op,'{stockBinding}',jsonb_build_object('familyId',entity)),c))
 $$;
 
@@ -865,7 +865,7 @@ CREATE FUNCTION platform.stock_finish_difference(g uuid,inv uuid,tx uuid) RETURN
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   a platform.inventory_legacy_grants; storage jsonb; ent jsonb; cols jsonb; row_image jsonb; image jsonb; line jsonb; source_key text;
-  header_table text; source_live boolean; n integer:=0; BEGIN
+  header_table text; capability text:=current_setting('north_star.creation_action',true); source_live boolean; n integer:=0; BEGIN
   SELECT approval.* INTO a FROM platform.inventory_legacy_grants approval JOIN platform.active_release_pointers p
     USING (tenant_id,environment_id,release_id,fence)
     WHERE (approval.tenant_id,approval.environment_id,approval.grant_id,approval.principal_id)=
@@ -875,7 +875,9 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   image:=a.reviewed;
   IF image->>'policyVersion' IS DISTINCT FROM 'northstar.current-policy/'||platform.lock_current_policy_epoch(t,e)
     OR image->>'effect' IS NULL OR image->>'effect' NOT IN ('count','correction','adjustment') OR (image->>'transaction')::uuid IS DISTINCT FROM tx
-    OR current_setting('north_star.creation_action',true) IS DISTINCT FROM 'northstar.inventory:capability.posting'
+    OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(a.release_id,
+      'northstar.compiler:projection-family.operation-catalog')->'operations') op WHERE op->>'operationId'=a.operation_id
+        AND op#>>'{effect,capability,targetId}'=capability)
     OR jsonb_typeof(image->'lines') IS DISTINCT FROM 'object'
     OR NOT north_star_internal.stock_difference_permitted(a.release_id,a.operation_id,image->>'entity',a.company_id)
     THEN RAISE EXCEPTION 'stockAccounting.approvalRequired'; END IF;
@@ -890,7 +892,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   SELECT v INTO STRICT ent FROM jsonb_array_elements(storage->'entities') v WHERE v ? 'factStorage';
   cols:=ent#>'{factStorage,fieldColumns}';
   INSERT INTO platform.inventory_legacy_posts(tenant_id,environment_id,company_id,transaction_id,movement_table,action_id,grant_id,invocation_id)
-    VALUES(t,e,a.company_id,tx,ent->>'physicalTableName','northstar.inventory:capability.posting',g,inv);
+    VALUES(t,e,a.company_id,tx,ent->>'physicalTableName',capability,g,inv);
   FOR row_image IN EXECUTE format('SELECT to_jsonb(m) FROM north_star_module.%I m WHERE
     (tenant_id,environment_id,legal_entity_id) = ($1,$2,$3) AND %I=$4',ent->>'physicalTableName',image->>'transactionColumn')
     USING t,e,a.company_id,tx LOOP

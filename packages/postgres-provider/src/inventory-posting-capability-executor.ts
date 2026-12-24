@@ -465,24 +465,25 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     // COUNT-BOOKS-1: scrap, damage or something found, in the books.
     const difference =
       command.kind === 'adjustment' ? this.#adjusted(draft) : null;
-    const posted =
+    const post = async () =>
       command.kind === 'transfer'
-        ? await this.#posting.postTransfer(
+        ? this.#posting.postTransfer(
             request.context,
             actor,
             command.command,
             request.view.pointer,
             legacyStockApproval(this.context, request),
           )
-        : await this.#posting
-            .postAdjustment(
-              request.context,
-              actor,
-              command.command,
-              request.view.pointer,
-              await this.#approval(request, difference!),
-            )
-            .catch(this.#refusedDifference(request, difference!));
+        : this.#posting.postAdjustment(
+            request.context,
+            actor,
+            command.command,
+            request.view.pointer,
+            await this.#approval(request, difference!),
+          );
+    const posted = await (difference
+      ? post().catch(this.#refusedDifference(request, difference))
+      : post());
     let readBack;
     try {
       readBack = await this.context.queryGateway.invoke(request.view, {

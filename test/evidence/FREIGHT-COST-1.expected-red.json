@@ -194,7 +194,7 @@
     {
       "name": "late-cost-relief-carries",
       "claim": "A take after the cost relieves its part of the added cents.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0294_stock_differences.sql",
       "original": "FROM platform.stock_cost_shares s JOIN demand d ON d.item_id=s.item_id",
       "replacement": "FROM platform.stock_cost_shares s JOIN demand d ON d.item_id=s.item_id AND false",
       "test": {

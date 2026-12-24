@@ -179,9 +179,9 @@
     {
       "name": "merge-cost-shown-too-widely",
       "claim": "What a merge moved may have cost something a person may not read: it is valued only for one who may read every action behind it. The mutant shows it to anyone who may read one.",
-      "file": "db/migrations/0258_merged_stock.sql",
-      "original": "      CASE WHEN m.effect IN ('mergeOut','mergeIn') THEN every_action\n",
-      "replacement": "      CASE WHEN m.effect IN ('mergeOut','mergeIn') THEN true\n",
+      "file": "db/migrations/0294_stock_differences.sql",
+      "original": "      CASE WHEN m.effect IN ('mergeOut','mergeIn','count','correction','adjustment') THEN every_action",
+      "replacement": "      CASE WHEN m.effect IN ('mergeOut','mergeIn','count','correction','adjustment') THEN true",
       "test": {
         "files": ["test/postgres/merge-stock.test.ts"]
       },
@@ -762,9 +762,9 @@
     {
       "name": "merge-live-clause-lost",
       "claim": "A function the merge states again keeps every clause of its last live body. The mutant loses what goods sent back to a supplier added to the check of stock against the books.",
-      "file": "db/migrations/0258_merged_stock.sql",
-      "original": "    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn') OR EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)\n",
-      "replacement": "    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn')\n",
+      "file": "db/migrations/0294_stock_differences.sql",
+      "original": "    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn','count','correction','adjustment') OR EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)",
+      "replacement": "    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn','count','correction','adjustment')",
       "test": {
         "files": ["test/unit/merge-live-bodies.test.ts"]
       },

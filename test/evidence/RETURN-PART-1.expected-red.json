@@ -154,7 +154,7 @@
     {
       "name": "return-part-receipt-in-use",
       "claim": "The receipt under parts still out cannot be reversed because one part came back.",
-      "file": "db/migrations/0258_merged_stock.sql",
+      "file": "db/migrations/0294_stock_differences.sql",
       "original": "          AND coalesce((SELECT sum(back.quantity_delta) FROM platform.inventory_movement_facts back\n            WHERE (back.tenant_id,back.environment_id,back.company_id,back.reversal_of_movement_id)=(t,e,c,m.movement_id)),0)<-m.quantity_delta)))",
       "replacement": "          AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts back\n            WHERE (back.tenant_id,back.environment_id,back.company_id,back.reversal_of_movement_id)=(t,e,c,m.movement_id)))))",
       "test": {

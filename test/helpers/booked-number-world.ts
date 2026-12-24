@@ -59,7 +59,14 @@ function toolSuitsVisit(booking: CustomizationPatch): CustomizationPatch {
 export async function withBookedNumbers(
   slug: string,
   work: (w: Awaited<ReturnType<typeof bookedNumberWorld>>) => Promise<void>,
-  { rule = false }: { readonly rule?: boolean } = {},
+  {
+    rule = false,
+    member,
+  }: {
+    readonly rule?: boolean;
+    /** COUNT-BOOKS-1: more keys on the parts a repair order takes. */
+    readonly member?: Record<string, unknown>;
+  } = {},
 ) {
   await withEphemeralPostgres(
     slug,
@@ -74,6 +81,7 @@ export async function withBookedNumbers(
       assert.ok(booking);
       const line = await prepareLineStockWorld(connection, pool, slug, {
         before: rule ? [booking, toolSuitsVisit(booking)] : [booking],
+        ...(member && { member }),
       });
       try {
         await work(await bookedNumberWorld(line, pool));
