@@ -1,7 +1,7 @@
 # FORM-GAPS-1 — billing by calendar month on the price form, and a reason that belongs to its own action
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by BATCH-266; its record says what the full CI showed)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51518494159
 Lane 2026-12-23, `packet/FORM-GAPS-1` from `packet/BATCH-263` 088454c48. No migration, permission, grant, account, tax choice or dependency. One reader rung, 202 (provisional).
 
 ## What was missing, and why

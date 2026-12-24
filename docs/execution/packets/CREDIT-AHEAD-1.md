@@ -1,7 +1,7 @@
 # CREDIT-AHEAD-1 — Money back for time billed ahead and not used
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by BATCH-266; its record says what the full CI showed)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51518494159
 Branch `packet/CREDIT-AHEAD-1` from `packet/BATCH-263` 088454c48, with `packet/FEE-28-1` 25cdc30fa and `packet/PAUSE-RENT-1` 98d46c49d (both accepted) merged. Product code final and accepted: cc5d2df6d; head daa47d6a5 adds tests and PAUSE-RENT-1's last two fixes. Critical: money. No migration of its own, table, grant, ledger account, tax rule or AI exception. Surface reader **200**. Released from the hold by the owner on 2026-12-23, for exactly this gap.
 Used by at least two trades: equipment or vehicle hire billed 28 days ahead; storage, rooms or desks billed a month ahead. No trade word is in the code.
 

@@ -1,7 +1,7 @@
 # BATCH-266 — a delivery that hands over the unit with its stock, a line billed in shares, time that is not charged, billing by calendar month, money back for time billed ahead
 
-Status: BUILT (all five pieces joined; what ran in the lane stands under Gates, full CI rides the pull request)
-CI tier: pending full
+Status: BUILT (all five pieces joined; first full CI on 4d1e237a9: 265 jobs green, eight red, 86 cut off, each red explained under Gates; the final head's own full run must be green before the queue)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51518494159
 Branch `packet/BATCH-266` from `origin/packet/BATCH-264` `a98fe7c5d`, merged again at `46d269e2a` and `e25d9fb3e`, and with `origin/packet/BATCH-265` `0697430fc` and `d965ace17` (its final record). Integrator lane: no new feature. Critical by content: money that is billed and credited, bookings and stock, who may finish a record, three download steps in one workflow file.
 
 ## Merges, each its own commit
@@ -38,6 +38,7 @@ Branch `packet/BATCH-266` from `origin/packet/BATCH-264` `a98fe7c5d`, merged aga
 
 ## Gates
 PostgreSQL 16, Node 22.22.2, the machine's Chromium. The orchestrator stopped the long local gates (04:00Z); the pull request's full run does them again.
+- **First full run on GitHub** (51518494159, 4d1e237a9). Two reds were real and are cured: a comment in the gateway named what lies under it (`semantic-gateways`), and `many-makers-clicks` expected one billing choice where billing in shares now adds a second. The other files went red while the clock passed 06:00Z, midnight in Edmonton: `owner-clicks-bill-at-cap`, a long rental's bill, `owner-clicks-rate-card`, the undo in one press, and the credit files read "today" before it and after it. That is read from the times and the dates in their messages; the final head's run, on one day, has to prove it.
 - **On the tree with 265** (`7db9abaa1`; after it only records), passed/failed: `credit-ahead-press` 10/0, `collected-while-down` 1/0, `delivered-down-billed` 3/0, `pause-rent-readings` 3/0, `pause-rent-clicks` 5/0, `staff-open-kinds` 1/0, `staff-open-sets` 1/0, `delivered-unit-clicks` 1/0, `billed-charge` 10/0, `billed-shares-money` 1/0, `docgen-bill` 21/0, `merge-owed` 6/0. Architecture, the whole folder: 40 of 43 files green, `module-press-law` among them; red only six cases of this sandbox (`dependency-boundaries` 17 to 19 and `repository-hygiene` 9 need a real Docker, `test-lock-observability` 8 and 20 fail for user root; all six are red in the lanes' records and on older trees too). `compile-perf-combined` 5/0. 16 unit files that pin counts, lists or words: all green. Typecheck, the production build, `check:schema`, `regen-shared --check`, expected-red `validate` (6,556), `git diff --check`: clean.
 - **After the review points, before 265** (`eac0a22d6`): `delivered-unit` 24/0, `delivered-unit-invoice` 3/0, `collected-unit-due` 1/0, `booking-times` 5/0; just before it `pause-rent-page` 6/0, `delivered-unit-page` 7/0. Unit files in the order of their names, as far as they got: 87 green, none red.
 - **All five pieces joined** (`d4c3587a7`): `charges-together` 6/0, `record-stays` 12/0, `credit-ahead-by-hand` 7/0, `-periods` 5/0, `-issue` 1/0, `-rollback` 2/0, `charge-stop-early` 9/0, `given-text` 7/0, `calendar-month-bills` 5/0, `pause-rent` 1/0, `-safe` 6/0, `-percentages` 3/0, `-credit` 4/0, `owner-clicks-calendar-month` 1/0; `credit-ahead-amounts` 9/0 with the last piece.

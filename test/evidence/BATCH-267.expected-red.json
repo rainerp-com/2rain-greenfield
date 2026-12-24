@@ -22,7 +22,7 @@
     },
     {
       "name": "b267-finished-goods-wait-worker",
-      "claim": "Release that should be refused (MAKE-STOCK-1 with SIGNIN-KINDS-1): the worker refuses finished goods that the owner has not opened, on whichever form they stand.",
+      "claim": "Release that should be refused (MAKE-STOCK-1 with SIGNIN-KINDS-1): the worker refuses finished goods, and the two other stock parts of a ready form, that the owner has not opened. The test asks for each part by its name and stops at the first, an approval with stages.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
       "original": "  onNoForm(change) || partsHeld(change).some((part) => !opened.has(part));\n",
       "replacement": "  onNoForm(change) || partsHeld(change).some(() => opened.has('nobody'));\n",
@@ -34,13 +34,13 @@
         {
           "file": "test/postgres/staff-finished-goods-closed.test.ts",
           "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
-          "expected": "the worker prepared finished goods that nobody opened"
+          "expected": "approvalStock"
         }
       ]
     },
     {
       "name": "b267-finished-goods-wait-sql",
-      "claim": "Release that should be refused: the database refuses the same, and stops a prepared change once the part is closed again.",
+      "claim": "Release that should be refused: the database refuses the same, and what no form writes. The test stops at the first of those, one press for each linked record; the drafted finished goods come after it.",
       "file": "db/migrations/0289_staff_ready_form_parts.sql",
       "original": "    AND NOT north_star_internal.staff_part_waits(t,e,change) AND CASE\n",
       "replacement": "    AND CASE\n",
@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/staff-finished-goods-closed.test.ts",
           "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
-          "expected": "the database admits finished goods that nobody opened"
+          "expected": "perLinked"
         }
       ]
     },

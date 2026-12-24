@@ -176,8 +176,9 @@ test('the signed-in chat: only what the person may read, a press before every ch
         [second],
       );
 
-      // 3. A change that could be undone still waits for a press; a No and a
-      // wrong press change nothing.
+      // 3. A change waits for a press; a No and a wrong press change nothing.
+      // (Undo is not promised here; test/agent/assistant-endpoint.test.ts has
+      // the change that can be undone and waits all the same.)
       await setLimit(f, 1_000_000_000);
       script.say(look, rename('Assistant yard'), () => ({
         text: 'Not renamed.',

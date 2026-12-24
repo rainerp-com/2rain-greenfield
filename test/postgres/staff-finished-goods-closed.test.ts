@@ -90,40 +90,6 @@ test('finished goods are refused in words until the installer opens them by name
           )
         ).rows[0]!.admitted;
 
-      const closed = await drafted('Frames');
-      assert.equal(
-        await wall(closed),
-        false,
-        'the database admits finished goods that nobody opened',
-      );
-      await review.drafting.requestStaffReview(closed, owner, base);
-      assert.deepEqual(
-        (await review.prepareRequested()).map(({ code }) => code),
-        ['KIND_NOT_ADMITTED'],
-        'the worker prepared finished goods that nobody opened',
-      );
-      const line = (
-        (await review.drafting.staffReviewRequestLines(owner)) ?? []
-      ).find(({ patchId }) => patchId === closed);
-      assert.match(
-        String(line?.sentence),
-        /this kind of change cannot be reviewed this way yet/u,
-      );
-
-      await command('open-kinds');
-      const open = await drafted('Gates');
-      assert.equal(await wall(open), true);
-      // This finished app was installed in one go, on which no storage can be
-      // prepared; `owner-clicks-finish` takes such a change live, and closes
-      // the part while it waits. Here: the kind is no longer what refuses it.
-      await review.drafting.requestStaffReview(open, owner, base);
-      assert.deepEqual(
-        (await review.prepareRequested()).map(({ code }) => code),
-        ['STORAGE_REFUSED'],
-      );
-      await command('close-kinds');
-      assert.equal(await wall(open), false);
-
       // Every stock part by its own name, and by no other.
       const held = {
         finishedGoods: {
@@ -182,6 +148,40 @@ test('finished goods are refused in words until the installer opens them by name
         );
         assert.equal(rows[0]!.admitted, false, name);
       }
+
+      const closed = await drafted('Frames');
+      assert.equal(
+        await wall(closed),
+        false,
+        'the database admits finished goods that nobody opened',
+      );
+      await review.drafting.requestStaffReview(closed, owner, base);
+      assert.deepEqual(
+        (await review.prepareRequested()).map(({ code }) => code),
+        ['KIND_NOT_ADMITTED'],
+        'the worker prepared finished goods that nobody opened',
+      );
+      const line = (
+        (await review.drafting.staffReviewRequestLines(owner)) ?? []
+      ).find(({ patchId }) => patchId === closed);
+      assert.match(
+        String(line?.sentence),
+        /this kind of change cannot be reviewed this way yet/u,
+      );
+
+      await command('open-kinds');
+      const open = await drafted('Gates');
+      assert.equal(await wall(open), true);
+      // This finished app was installed in one go, on which no storage can be
+      // prepared; `owner-clicks-finish` takes such a change live, and closes
+      // the part while it waits. Here: the kind is no longer what refuses it.
+      await review.drafting.requestStaffReview(open, owner, base);
+      assert.deepEqual(
+        (await review.prepareRequested()).map(({ code }) => code),
+        ['STORAGE_REFUSED'],
+      );
+      await command('close-kinds');
+      assert.equal(await wall(open), false);
     },
     {
       drafts: true,
