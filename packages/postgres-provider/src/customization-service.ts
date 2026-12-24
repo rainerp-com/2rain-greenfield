@@ -4701,6 +4701,13 @@ export class PostgresCustomizationService {
         record.payloadDigest
       )
         return 'NOT_REPRODUCIBLE';
+      const approvalWithStock =
+        stored.kind === 'changeSet' &&
+        matchesMoveApproval(
+          parentDefinition,
+          canonicalAuthoredProjection(parentDefinition),
+          stored,
+        );
       if (stored.kind === 'changeSet') {
         // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
         // every other change set keeps the linked-document replay. Their
@@ -4713,6 +4720,8 @@ export class PostgresCustomizationService {
           !matchesPriceRule(authored, stored) &&
           // BUILDER-EXISTING-1: boxes added to a type that already exists.
           !savedRecordAdditions(authored, stored) &&
+          // PAIRS-FIX-1: an approval with the stages where Take works.
+          !approvalWithStock &&
           !matchesLinkedDocument(authored, stored)
         )
           return 'KIND_NOT_ADMITTED';
@@ -4756,7 +4765,11 @@ export class PostgresCustomizationService {
       // ROLE-PUBLISH-SIGNED-1, APPROVAL-FORM-2: a named list, never "any
       // change that happens to need no storage".
       const withoutStorage = storageElements(candidate.compiled).length === 0;
-      if (withoutStorage && !WITHOUT_STORAGE_REVIEWABLE.includes(record.kind))
+      if (
+        withoutStorage &&
+        !approvalWithStock &&
+        !WITHOUT_STORAGE_REVIEWABLE.includes(record.kind)
+      )
         return 'KIND_NOT_ADMITTED';
       const identity = await this.#identity(context, record.resultingReleaseId);
       // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): every refusal the

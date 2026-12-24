@@ -1,3 +1,4 @@
+import { refusedWords } from './refused-words.js';
 import {
   replayCustomizationPatches,
   type ReplayFailure,
@@ -227,7 +228,9 @@ export function compileCustomizationCandidate(input: {
   if (result.status !== 'compiled') {
     return Object.freeze({
       diagnostics: result.diagnostics,
-      message: 'the compiler refused the customized application',
+      message:
+        refusedWords(result.diagnostics) ??
+        'the compiler refused the customized application',
       status: 'rejected' as const,
     });
   }
@@ -312,7 +315,9 @@ function rejected(error: unknown): CustomizationCompileFailure {
       : [];
   return Object.freeze({
     diagnostics,
-    message: error instanceof Error ? error.message : String(error),
+    message:
+      refusedWords(diagnostics) ??
+      (error instanceof Error ? error.message : String(error)),
     status: 'rejected' as const,
   });
 }

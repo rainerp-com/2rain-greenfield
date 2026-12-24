@@ -5,6 +5,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { approvalForm } from '../../apps/web/src/component-registry.js';
+import {
+  previewApproval,
+  type StaffApprovalScreen,
+} from '../../apps/web/src/staff-approval-screen.js';
+import {
+  composeMoveApproval,
+  matchesMoveApproval,
+  moveApprovalStockQuestion,
+  moveApprovalTargets,
+  savedMoveApproval,
+  type MoveApprovalChoice,
+} from '../../packages/customization/src/index.js';
 import {
   differences,
   normalized,
@@ -71,4 +84,108 @@ test('edits need approval first, a price afterwards: Edit alone keeps it, and pr
   assert.equal(priced.length, 3);
   for (const action of priced)
     assert.deepEqual(action.precondition, precondition);
+});
+
+// ---- an approval on an order that takes stock: the one missing question ----
+const approvalOn = (first: string, second: string) => {
+  const authored = made(first, second);
+  const definition = normalized(authored);
+  const choice: MoveApprovalChoice = {
+    entity: 'northstar.app:entity.custom_orders',
+    action: 'Agree',
+    required: true,
+    requesterMayDecide: false,
+  };
+  return { authored, definition, choice };
+};
+const compose = (
+  { authored, definition, choice }: ReturnType<typeof approvalOn>,
+  more: Partial<MoveApprovalChoice> = {},
+) => composeMoveApproval(definition as never, authored, { ...choice, ...more });
+
+test('an approval on an order that takes stock asks in which stages Take works, and answers it in one change', () => {
+  const at = approvalOn('stock.lines', 'stage.plain');
+  const refused = compose(at);
+  assert.equal(refused.status, 'refused');
+  const stockQuestion = moveApprovalStockQuestion(at.authored, at.choice);
+  assert.deepEqual(stockQuestion, {
+    label: 'Orders',
+    stages: [
+      { label: 'Draft', approved: false },
+      { label: 'Agreed', approved: true },
+      { label: 'Done', approved: true },
+      { label: 'Cancelled', approved: false },
+    ],
+  });
+
+  // The page asks with nothing chosen, and posts what is chosen.
+  const screen: StaffApprovalScreen = {
+    types: moveApprovalTargets(at.definition as never),
+    roles: [],
+    request: at.choice,
+    refusal: refused as never,
+    ...(stockQuestion && { stockQuestion }),
+  };
+  const html = approvalForm('base', screen);
+  const asked = [
+    ...html.matchAll(
+      /<select name="(previewApprovalTake\d+)" required>(.*?)<\/select>/gu,
+    ),
+  ];
+  assert.equal(asked.length, 4);
+  for (const [, , options] of asked) assert.doesNotMatch(options!, /selected/u);
+  const posted = previewApproval({
+    previewBase: 'base',
+    previewLabel: 'Approval of a move',
+    previewApprovalMove: `${at.choice.entity}|Agree`,
+    previewApprovalNeed: 'yes',
+    previewApprovalRole: '',
+    previewApprovalTake1: 'no|Draft',
+    previewApprovalTake2: 'yes|Agreed',
+    previewApprovalTake3: 'no|Done',
+    previewApprovalTake4: 'no|Cancelled',
+  });
+  assert.deepEqual(posted, {
+    ...at.choice,
+    stock: { takeIn: ['Agreed'], early: [] },
+  });
+
+  const both = compose(at, posted as MoveApprovalChoice);
+  assert.ok(both.status === 'proposed', JSON.stringify(both));
+  assert.ok(both.change.kind === 'changeSet');
+  assert.deepEqual(
+    both.change.patches.map(({ kind }) => kind),
+    ['requireApproval', 'extendLifecycle'],
+  );
+  assert.deepEqual(savedMoveApproval(both.change), posted);
+  assert.ok(
+    matchesMoveApproval(at.definition as never, at.authored, both.change),
+  );
+  const read = both.sentences.join(' ');
+  assert.match(read, /Agree.* now needs an approval/u);
+  assert.match(read, /Take works at: every step → Agreed\./u);
+});
+
+test('Take before the approval is never allowed without being said', () => {
+  const at = approvalOn('stock.lines', 'stage.plain');
+  const early = compose(at, { stock: { takeIn: ['Draft'], early: [] } });
+  assert.ok(early.status === 'refused');
+  assert.match(early.message, /Take at Draft could run before the approval/u);
+  const said = compose(at, { stock: { takeIn: ['Draft'], early: ['Draft'] } });
+  assert.ok(said.status === 'proposed', JSON.stringify(said));
+  assert.match(
+    said.sentences.join(' '),
+    /Take before the approval at: no step → Draft\./u,
+  );
+  const none = compose(at, { stock: { takeIn: [], early: [] } });
+  assert.ok(none.status === 'refused');
+  assert.match(none.message, /Choose at least one stage of Orders/u);
+});
+
+test('an order whose stock setting already fits the approval is not asked', () => {
+  const at = approvalOn('stage.plain', 'stock.stage');
+  assert.equal(moveApprovalStockQuestion(at.authored, at.choice), undefined);
+  const alone = compose(at);
+  assert.ok(alone.status === 'proposed');
+  assert.equal(alone.change.kind, 'requireApproval');
 });

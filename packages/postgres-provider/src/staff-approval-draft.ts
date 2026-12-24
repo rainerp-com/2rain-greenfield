@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
   composeMoveApproval,
+  moveApprovalStockQuestion,
   moveApprovalTargets,
   releaseAuthored,
   savedMoveApproval,
@@ -162,6 +163,11 @@ export function staffApprovalDraft(
         .find((choice) => choice !== undefined && offered(choice));
       return { status: 'ready' as const, ...offer, ...(saved && { saved }) };
     }
+    // PAIRS-FIX-1: the one question left open is asked on this form.
+    const stockQuestion = offered(request)
+      ? moveApprovalStockQuestion(releaseAuthored(definition), request)
+      : undefined;
+    const asked = stockQuestion && { stockQuestion };
     const composed = offered(request)
       ? composeMoveApproval(definition, releaseAuthored(definition), request)
       : {
@@ -173,6 +179,7 @@ export function staffApprovalDraft(
       return {
         status: 'invalid' as const,
         ...offer,
+        ...asked,
         refusal: { field: composed.field, message: composed.message },
       };
     const generation = {
@@ -209,6 +216,7 @@ export function staffApprovalDraft(
     return {
       status: 'preview' as const,
       ...offer,
+      ...asked,
       stored: composed.stored,
       sentences: composed.sentences,
       draft: {

@@ -3997,7 +3997,14 @@ function renderDraft(
           : `<p data-customize-refused-member="${String(outcome.memberIndex)}">Change ${String(outcome.memberIndex + 1)} of the set${outcome.memberTitle ? ` (${escapeHtml(outcome.memberTitle)})` : ''} was refused, so none of the set was drafted. Edit or remove that change and draft the set again.</p>`
       }<p data-customize-refusal="${escapeHtml(outcome.code ?? outcome.missingCapability ?? outcome.status)}">${escapeHtml(outcome.message)}</p>${
         outcome.issues && outcome.issues.length > 0
-          ? `<ul>${outcome.issues.map((issue) => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>`
+          ? ((list) =>
+              // PAIRS-FIX-1: a compiler refusal is said above; its record is
+              // for support.
+              outcome.status === 'rejected'
+                ? `<details><summary>Technical details</summary>${list}</details>`
+                : list)(
+              `<ul>${outcome.issues.map((issue) => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>`,
+            )
           : ''
       }<p>Nothing was recorded.</p>${backLink()}`,
       'data-customize-result="refused"',
