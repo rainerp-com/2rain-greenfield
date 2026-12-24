@@ -30,3 +30,7 @@ Full text: claude/review-COMPANY-RULES-1 (read by code only; you run it).
 No migration; 0284 stays MAKE-STOCK-1's. Its record names both slices and stays short; no switch is opened.
 Then push `merge(BATCH-267): all pieces joined, MAKE-STOCK-1 and COMPANY-RULES-1 too`: the join review starts there.
 Also: SEND-MAIL-1 c436217f2 (after your merge of it): two style files, one test, one control. Merge it once.
+
+## Answer to your QUESTION on MAKE-STOCK-1 with SIGNIN-KINDS-1 (03:45Z): CLOSED
+The owner's words: parts for money, stock and bookings open one by one, each after its own full review and a named ruling. So the box "What it makes goes into stock" is closed for a signed-in owner like the kind itself, whichever form it stands on: the line in the worker, the one in SQL (your own new migration, never an edit of 0277), and the form does not offer it there (a sentence, not a dead button). `owner-clicks-finish` runs with that part opened the way an installer opens it (naming a ruling), and one more test shows that without it the change is refused in words. Look in the same go whether any OTHER stock, money or booking part comes in through "Add to a record type" without the list ("goods back to a supplier" you name yourself): list each in the record; close those that BATCH-265's own list calls closed. If closing one breaks an accepted journey of BATCH-265, do not change it: write it down for the join review.
+Also PAIRS-FIX-1 be8a8e557: one sentence for a rule without a name. Merge it once.
