@@ -591,16 +591,27 @@ test(
                   'a closed store reviewed a workflow step',
                 );
                 assert.equal(await settle(steps.yes.run), 'WAITING');
-                assert.deepEqual(
-                  (
-                    await pool.query(
-                      'SELECT id FROM north_star_internal.staff_workflow_choices($1,$2)',
-                      [tenantId, environmentId],
-                    )
-                  ).rows,
-                  [],
-                  'a closed store still counted its waiting steps',
-                );
+                // Even if this person could decide everything.
+                const client = await pool.connect();
+                try {
+                  await client.query('BEGIN');
+                  await client.query(`
+                    CREATE OR REPLACE FUNCTION north_star_internal.staff_workflow_decider_holds(t uuid,e uuid,p uuid,release uuid,operation_id text,inputs jsonb)
+                    RETURNS boolean LANGUAGE sql AS 'SELECT true'`);
+                  assert.deepEqual(
+                    (
+                      await client.query(
+                        'SELECT id FROM north_star_internal.staff_workflow_choices($1,$2,$3)',
+                        [tenantId, environmentId, principal],
+                      )
+                    ).rows,
+                    [],
+                    'a closed store still counted its waiting steps',
+                  );
+                } finally {
+                  await client.query('ROLLBACK');
+                  client.release();
+                }
               },
             );
             await t.test(
@@ -737,9 +748,9 @@ test(
                     [tenantId, environmentId],
                   );
                   await client.query(`
-                    CREATE OR REPLACE FUNCTION north_star_internal.staff_workflow_choices(t uuid,e uuid)
-                    RETURNS TABLE (id uuid,company uuid,created_at timestamptz) LANGUAGE sql AS $$
-                      SELECT gen_random_uuid(),'${COMPANY}'::uuid,now() FROM generate_series(1,100) $$;
+                    CREATE OR REPLACE FUNCTION north_star_internal.staff_workflow_choices(t uuid,e uuid,p uuid)
+                    RETURNS TABLE (id uuid,company uuid,created_at timestamptz,waits boolean) LANGUAGE sql AS $$
+                      SELECT gen_random_uuid(),'${COMPANY}'::uuid,now(),false FROM generate_series(1,100) $$;
                     CREATE FUNCTION north_star_internal.fixture_choices(t uuid,e uuid)
                     RETURNS TABLE (id uuid,company uuid,created_at timestamptz) LANGUAGE sql AS $$
                       SELECT '${other}'::uuid,'${COMPANY}'::uuid,now()-interval '1 day' $$;
@@ -754,6 +765,67 @@ test(
                   assert.ok(
                     rows.some(({ target }) => target === other),
                     'waiting steps pushed another decision off the list',
+                  );
+                } finally {
+                  await client.query('ROLLBACK');
+                  client.release();
+                }
+              },
+            );
+            await t.test(
+              'the waiting steps of another company never hide one of mine',
+              async () => {
+                const client = await pool.connect();
+                try {
+                  await client.query('BEGIN');
+                  await client.query(
+                    `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)`,
+                    [tenantId, environmentId],
+                  );
+                  // Seventy newer waiting steps of the South clinic.
+                  await client.query(
+                    "SET LOCAL session_replication_role='replica'",
+                  );
+                  await client.query(
+                    'CREATE TEMP TABLE copied ON COMMIT DROP AS SELECT gen_random_uuid() AS run,gen_random_uuid() AS instance FROM generate_series(1,70)',
+                  );
+                  for (const [table, patch] of [
+                    [
+                      'workflow_instances',
+                      `'instance_id',copied.instance,'event_id',gen_random_uuid(),
+                        'creation_occurrence_id',CASE WHEN row.creation_occurrence_id IS NOT NULL THEN gen_random_uuid() END`,
+                    ],
+                    [
+                      'workflow_runs',
+                      `'instance_id',copied.instance,'run_id',copied.run,'created_at',now()+interval '1 hour'`,
+                    ],
+                    ['workflow_pending_approvals', `'run_id',copied.run`],
+                  ])
+                    await client.query(
+                      `INSERT INTO platform.${table!}
+                       SELECT (jsonb_populate_record(row,jsonb_build_object(${patch!}))).*
+                         FROM platform.${table!} row CROSS JOIN copied
+                        WHERE ${table === 'workflow_instances' ? 'row.instance_id=(SELECT instance_id FROM platform.workflow_runs WHERE run_id=$1)' : 'row.run_id=$1'}`,
+                      [steps.south.run],
+                    );
+                  await client.query(
+                    "SET LOCAL session_replication_role='origin'",
+                  );
+                  assert.equal(
+                    (
+                      await client.query(
+                        "SELECT FROM platform.workflow_runs WHERE status='WAITING' AND created_at>now()",
+                      )
+                    ).rowCount,
+                    70,
+                  );
+                  const { rows } = await client.query<{ target: string }>(
+                    "SELECT target FROM platform.staff_review_choices($1,$2,$3) WHERE kind='workflow'",
+                    [tenantId, environmentId, digest(a.handle)],
+                  );
+                  assert.ok(
+                    rows.some(({ target }) => target === steps.yes.run),
+                    'the steps of another company hid one of mine',
                   );
                 } finally {
                   await client.query('ROLLBACK');
@@ -848,6 +920,19 @@ test(
                       'decision requires a separate approver',
                       'a refused yes left no reason',
                     );
+                    // Still on the starter's list, and it says who decides.
+                    const told = (await a.identity.choices(a.handle)).filter(
+                      ({ target }) =>
+                        [steps.mineToo.run, steps.chained.run].includes(target),
+                    );
+                    assert.deepEqual(
+                      told.map(({ label }) => label),
+                      Array(2).fill(
+                        'Create a follow-up · your own entry started this, so it waits for another approver; you can only decline it',
+                      ),
+                      'the starter is not told that another person decides',
+                    );
+                    await review(choice(steps.mineToo.run, 'decline'));
                     for (const step of [steps.mineToo, steps.chained])
                       await assert.rejects(
                         review(choice(step.run)),

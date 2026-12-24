@@ -352,6 +352,40 @@
           "expected": "a release approval was stored without a proof"
         }
       ]
+    },
+    {
+      "name": "workflow-yes-other-company-hides-nothing",
+      "claim": "The list counts what the person may decide in their own company; another company's waiting steps take no place in it.",
+      "file": "db/migrations/0276_staff_workflow_decisions.sql",
+      "original": "WHERE north_star_internal.staff_workflow_decider_holds(t,e,p,asked.release_id,asked.operation_id,asked.place)",
+      "replacement": "WHERE true",
+      "test": {
+        "files": ["test/postgres/staff-workflow-decision.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "the waiting steps of another company never hide one of mine",
+          "expected": "the steps of another company hid one of mine"
+        }
+      ]
+    },
+    {
+      "name": "workflow-yes-starter-is-told",
+      "claim": "A starter whose step a second person decides still sees it, and reads who decides.",
+      "file": "db/migrations/0276_staff_workflow_decisions.sql",
+      "original": "CASE WHEN w.waits THEN 'decline' ELSE 'approve' END",
+      "replacement": "'approve'",
+      "test": {
+        "files": ["test/postgres/staff-workflow-decision.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "one’s own entry: as soon as another person can say yes, they must",
+          "expected": "the starter is not told that another person decides"
+        }
+      ]
     }
   ]
 }

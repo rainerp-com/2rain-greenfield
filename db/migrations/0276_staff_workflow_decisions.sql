@@ -167,40 +167,68 @@ DECLARE step jsonb := facts#>'{targets,0}'; BEGIN
     THEN RAISE EXCEPTION 'reviewed workflow step is unavailable'; END IF;
   RETURN 'complete'; END $$;
 
-CREATE FUNCTION north_star_internal.staff_workflow_choices(t uuid,e uuid)
-RETURNS TABLE (id uuid,company uuid,created_at timestamptz) LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT r.run_id,i.legal_entity_id,r.created_at FROM north_star_internal.staff_workflow_decision_openings o
+-- What this person may decide, each company's steps on their own: the limit comes
+-- after the question who may decide, so no other company's runs take a place. The
+-- question depends on the operation and the company only (a create), so it is
+-- asked once for each pair. `waits`: their own entry, while someone else decides.
+CREATE FUNCTION north_star_internal.staff_workflow_choices(t uuid,e uuid,p uuid)
+RETURNS TABLE (id uuid,company uuid,created_at timestamptz,waits boolean) LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH waiting AS MATERIALIZED (
+    SELECT r.run_id,i.legal_entity_id AS company,r.created_at,r.release_id,plan.body#>>'{request,operationId}' AS operation_id,
+        CASE WHEN plan.body#>'{request,input}' ? 'legalEntityId'
+          THEN jsonb_build_object('legalEntityId',plan.body#>'{request,input,legalEntityId}') ELSE '{}' END AS place
+      FROM north_star_internal.staff_workflow_decision_openings o
     JOIN platform.workflow_runs r USING (tenant_id,environment_id)
     JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
     JOIN platform.workflow_pending_approvals a ON (a.tenant_id,a.environment_id,a.run_id,a.fence)
       =(r.tenant_id,r.environment_id,r.run_id,r.execution_fence) AND a.status='PENDING'
-   WHERE (o.tenant_id,o.environment_id)=(t,e) AND r.status='WAITING'
-   ORDER BY r.created_at DESC,r.run_id LIMIT 64
+    CROSS JOIN LATERAL (SELECT convert_from(a.plan,'UTF8')::jsonb AS body) plan
+     WHERE (o.tenant_id,o.environment_id)=(t,e) AND r.status='WAITING' AND plan.body->>'companyId'=i.legal_entity_id::text
+  ), step AS MATERIALIZED (
+    SELECT asked.*,EXISTS (SELECT FROM north_star_internal.staff_workflow_deciders(
+        t,e,asked.release_id,asked.operation_id,asked.place,NULL) d WHERE d.principal_id<>p) AS others
+      FROM (SELECT DISTINCT release_id,operation_id,place FROM waiting) asked
+     WHERE north_star_internal.staff_workflow_decider_holds(t,e,p,asked.release_id,asked.operation_id,asked.place)
+  ), mine AS (
+    SELECT w.run_id,w.company,w.created_at,CASE WHEN step.others
+        THEN EXISTS (SELECT FROM north_star_internal.staff_workflow_starters(t,e,w.run_id) s WHERE s=p) ELSE false END AS waits
+      FROM waiting w JOIN step USING (release_id,operation_id,place)
+  )
+  SELECT ranked.run_id,ranked.company,ranked.created_at,ranked.waits FROM (
+    SELECT mine.*,row_number() OVER (PARTITION BY mine.waits ORDER BY mine.created_at DESC,mine.run_id) AS nth FROM mine) ranked
+   WHERE ranked.nth<=64
 $$;
 
 -- 0208's text. Waiting steps come after every other pending decision, in 16
--- places of their own, counted by what this person may decide.
+-- places of their own, counted by what this person may decide. A step of one's
+-- own entry that a second person decides is told in 16 further places: the
+-- starter may only decline it.
 CREATE OR REPLACE FUNCTION platform.staff_review_choices(t uuid,e uuid,identity_key bytea)
 RETURNS TABLE (kind text,target uuid,company uuid,label text) LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,pg_temp AS $$
-DECLARE s platform.staff_sessions; choice record; facts jsonb; steps integer := 0; BEGIN
+DECLARE s platform.staff_sessions; choice record; facts jsonb; steps integer := 0; told integer := 0; BEGIN
   s := north_star_internal.staff_decision_session(t,e,identity_key);
   FOR choice IN
-    WITH c AS (SELECT * FROM north_star_internal.staff_decision_candidates(t,e))
+    WITH c AS (SELECT * FROM north_star_internal.staff_decision_candidates(t,e)
+      UNION ALL SELECT 'workflow',w.id,w.company,w.created_at,CASE WHEN w.waits THEN 'decline' ELSE 'approve' END
+        FROM north_star_internal.staff_workflow_choices(t,e,s.principal_id) w)
     SELECT x.* FROM (
       (SELECT c.* FROM c WHERE c.kind NOT IN ('approver','workflow') ORDER BY c.created_at DESC,c.id,c.kind LIMIT 64)
       UNION ALL
       (SELECT c.* FROM c WHERE c.kind='workflow')
       UNION ALL
       (SELECT c.* FROM c WHERE c.kind='approver' ORDER BY c.created_at DESC,c.id LIMIT 52)) x
-    ORDER BY x.kind='approver',x.kind='workflow',x.created_at DESC,x.id,x.kind
+    ORDER BY x.kind='approver',x.kind='workflow',x.kind='workflow' AND x.answer='decline',x.created_at DESC,x.id,x.kind
   LOOP
-    CONTINUE WHEN choice.kind='workflow' AND steps>=16; BEGIN
+    CONTINUE WHEN choice.kind='workflow' AND CASE choice.answer WHEN 'decline' THEN told ELSE steps END>=16; BEGIN
     facts := north_star_internal.staff_decision_terms(t,e,s.principal_id,choice.company,choice.kind,ARRAY[choice.id],choice.answer);
     kind := choice.kind; target := choice.id; company := choice.company;
     label := left(coalesce(facts #>> '{targets,0,label}',facts #>> '{targets,0,diff}',facts #>> '{targets,0,workflow}'),160);
+    IF choice.kind='workflow' AND choice.answer='decline' THEN
+      label := left(label,60)||' · your own entry started this, so it waits for another approver; you can only decline it';
+      told := told+1;
+    ELSIF choice.kind='workflow' THEN steps := steps+1; END IF;
     RETURN NEXT;
-    IF choice.kind='workflow' THEN steps := steps+1; END IF;
   EXCEPTION WHEN raise_exception THEN NULL; END; END LOOP; END $$;
 
 -- 0209's text. A yes that no longer applies is recorded as not applied, with its
@@ -279,10 +307,11 @@ DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identit
     INTO verifier_action USING proof,facts;
   RETURN facts || jsonb_build_object('verifierAction',verifier_action); END $$;
 
+-- No choices reader: this one's list depends on the person (staff_review_choices).
 INSERT INTO platform.staff_decision_kinds(kind,outcomes,company_mode,max_targets,authority_function,label,display_order,
-  terms_reader,consume_function,choices_reader)
+  terms_reader,consume_function)
 VALUES ('workflow','{approve,decline}','required',1,'staff_platform_approver_authority','Decide a workflow step',8,
-  'staff_workflow_target','staff_consume_workflow','staff_workflow_choices');
+  'staff_workflow_target','staff_consume_workflow');
 
 -- In a signed-in store a decided step names the proof consumed in the same
 -- transaction, whoever writes it, and is never decided again.
@@ -385,5 +414,5 @@ REVOKE ALL ON FUNCTION north_star_internal.workflow_release_projection(uuid,uuid
   north_star_internal.staff_workflow_deciders(uuid,uuid,uuid,text,jsonb,uuid),north_star_internal.staff_workflow_starters(uuid,uuid,uuid),
   north_star_internal.staff_workflow_target(uuid,uuid,uuid,uuid,text,text,uuid),
   north_star_internal.staff_consume_workflow(platform.staff_decision_proofs,jsonb),
-  north_star_internal.staff_workflow_choices(uuid,uuid),north_star_internal.staff_bind_workflow_decision(),
+  north_star_internal.staff_workflow_choices(uuid,uuid,uuid),north_star_internal.staff_bind_workflow_decision(),
   north_star_internal.staff_workflow_step_stands(uuid,uuid,uuid,uuid,bigint,uuid) FROM PUBLIC;
