@@ -1,6 +1,5 @@
 import { instant, type Span } from './calendar.js';
 import { decimal, type Fraction, zero } from './fraction.js';
-import type { BillingQuoteEvidence } from '../../../canonical-model/src/billing-evidence.js';
 
 /** One stream's cumulative readings, ordered: consecutive readings form
  * segments, and each segment's increase belongs to at most one meter period
@@ -94,46 +93,4 @@ export function periodUsage(
     usage = usage.plus(b.value.minus(a.value));
   }
   return usage;
-}
-
-/**
- * PAUSE-RENT-1: the starts and ends of pauses at which a meter has no reading,
- * where a period of it is `pending`. A pause tells its hours apart only there:
- * without them the hours of the whole period are left out.
- */
-export function unreadPauseEdges(
-  plan: {
-    readonly components: readonly {
-      readonly kind: string;
-      readonly streamId?: string;
-    }[];
-  },
-  {
-    pauses,
-    meterReadings = [],
-  }: Pick<BillingQuoteEvidence, 'pauses' | 'meterReadings'>,
-  pending: readonly { readonly start: string; readonly end: string }[],
-): string[] {
-  const at = Date.parse;
-  const streams = plan.components.flatMap((c) =>
-    c.kind === 'meter' && c.streamId !== undefined ? [c.streamId] : [],
-  );
-  const edges = pauses
-    .filter((pause) =>
-      pending.some(
-        (period) =>
-          at(pause.start) < at(period.end) &&
-          (pause.end === null || at(period.start) < at(pause.end)),
-      ),
-    )
-    .flatMap((pause) => [pause.start, ...(pause.end ? [pause.end] : [])])
-    .filter((edge) =>
-      streams.some(
-        (stream) =>
-          !meterReadings.some(
-            (r) => r.streamId === stream && at(r.at) === at(edge),
-          ),
-      ),
-    );
-  return [...new Set(edges)].sort((a, b) => at(a) - at(b));
 }

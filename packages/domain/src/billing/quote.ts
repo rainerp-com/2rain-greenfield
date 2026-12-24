@@ -45,15 +45,12 @@ import {
   pricingWindows,
   type Occurrence,
 } from './occurrences.js';
-import {
-  periodUsage,
-  readingSegments,
-  unreadPauseEdges,
-} from './meter-readings.js';
+import { periodUsage, readingSegments } from './meter-readings.js';
 import { committedIntervalId } from './service-use.js';
 import {
   issuedChargesUnmatched,
   pauseNeedsReadings,
+  unreadPauseEdges,
 } from '../../../canonical-model/src/billing-refusals.js';
 import {
   compileRatePlan,

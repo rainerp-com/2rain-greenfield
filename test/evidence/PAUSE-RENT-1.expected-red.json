@@ -279,6 +279,11 @@
         },
         {
           "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "still out: the first press on day 46 bills the second 1,000.00 and 120.00, once",
+          "expected": "booking\\.stopInvoiced"
+        },
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
           "name": "started again on the day it stopped: all 40 days, 1,800.00 and 216.00",
           "expected": "booking\\.stopInvoiced"
         },
@@ -318,6 +323,11 @@
           "file": "test/postgres/charge-stop-early.test.ts",
           "name": "billed on day 17, stopped on day 18, kept from day 20, back on day 40: 38 days, 1,700.00 and 204.00",
           "expected": "1120"
+        },
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "still out: the first press on day 46 bills the second 1,000.00 and 120.00, once",
+          "expected": "Nothing new to charge"
         },
         {
           "file": "test/postgres/charge-stop-early.test.ts",
@@ -372,6 +382,23 @@
           "file": "test/postgres/pause-rent-readings.test.ts",
           "name": "refused until both readings are there, naming the ones that are missing; then billed on",
           "expected": "Billed 80\\.00 more"
+        }
+      ]
+    },
+    {
+      "name": "pr1-second-early-bill-hidden",
+      "claim": "After a pause that follows an early bill, one press bills the period now running once its price is reached. Without it the page says that nothing is due while 1,120.00 is.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "      if (ahead?.quote && addsToBills(ahead.quote)) {",
+      "replacement": "      if (ahead?.quote && !addsToBills(ahead.quote)) {",
+      "test": {
+        "files": ["test/postgres/charge-stop-early.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "still out: the first press on day 46 bills the second 1,000.00 and 120.00, once",
+          "expected": "Nothing new to charge"
         }
       ]
     }
