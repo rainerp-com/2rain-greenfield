@@ -143,6 +143,21 @@ Give the separate activation verifier service account its own `STAFF_ACTIVATION_
 
 Retry writes the operator decision and journal entry and restores the run to its approved fence in one transaction. The scheduler stays disabled outside the local demo. When a worker later steps a run, it checks committed effect receipts before dispatch. Provider enablement and outward-send confirmation await CONNECT-1’s canonical pending records and writers.
 
+### Which changes a signed-in person may send for review
+
+A new installation sends for review only what the ready forms make: a field, a staff role, the approval of a move, and the sets those forms write. Every other kind of change is closed, by the staff worker and by the database, until the installer opens it for this customer. Nothing else can open one: no setting, migration, starter or release.
+
+```bash
+corepack pnpm --filter @north-star/api staff open-kinds --ruling "<whose yes, where it is written, and when>" saveListView addMetricCard
+corepack pnpm --filter @north-star/api staff close-kinds --ruling "<why, and when>" saveListView
+```
+
+Run it with the realm settings and `STAFF_INSTALLER_DATABASE_URL`, outside the internet-facing account. It refuses without a ruling, refuses a kind it does not know, refuses the kinds the owner keeps closed (posting rules, tax, customer links and their signatures, the rest of access, calculations and automations) and refuses each money, stock, booking or map kind until that kind has had a full review of its own. A kind that is open still refuses a change that holds one of those powers: ending customer links, a tax code, stock that moves, an action that posts. An action added to a record type that has an approval needs an author in the owner seat.
+
+It prints what it opened, the database login that did it, and everything that is open afterwards. **The ruling is typed, not verified:** anybody with the installer's login can type one. Each opening and closing stays on record with its login and time.
+
+Closing a kind also stops changes of that kind that are waiting for a decision, or approved and not live yet. A go-live that has already passed its check still completes. Storage that was prepared for a waiting change stays reserved, and blocks other storage reviews, until its author withdraws it or it runs out after 23 hours. Opening the kind again lets an approval that has not run out go live without a new signature.
+
 ## Customer updates
 
 The contact origin serves a single issued PDF. Set `CONTACT_ORIGIN` to its fixed HTTPS origin and `CONTACT_RP_ID` to its permanent registrable domain. Use a domain separate from the staff RP. Generate a random UUID for `CONTACT_RESTORE_GENERATION` and store it in deployment configuration outside the database backup. The installer runs `corepack pnpm --filter @north-star/api staff contact-provision` against the installed staff realm.

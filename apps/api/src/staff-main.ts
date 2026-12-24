@@ -166,6 +166,14 @@ async function main() {
     return;
   }
   check(!process.env.NORTH_STAR_LOCAL_DEMO_IDENTITY);
+  if (mode === 'open-kinds' || mode === 'close-kinds') {
+    // SIGNIN-KINDS-1: the installer opens change kinds, naming the ruling.
+    const { runStaffKindsCommand } = await import('./staff-open-kinds.js');
+    await runStaffKindsCommand(mode, realm, process.argv.slice(3), () =>
+      databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+    );
+    return;
+  }
   if (mode === 'decisions' || mode === 'activate') {
     const pool = new pg.Pool({
       connectionString: await databaseSetting('STAFF_ACTIVATION_DATABASE_URL'),

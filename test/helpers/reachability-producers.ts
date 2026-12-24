@@ -170,6 +170,7 @@ export const reachabilityProducers = [
     'test/unit/steps-that-stay.test.ts',
     'test/unit/step-field.test.ts',
     'test/unit/step-posting.test.ts',
+    'test/unit/stored-set-replay.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -431,6 +432,7 @@ export const reachabilityProducers = [
     'test/unit/many-makers.test.ts',
     'test/unit/billed-charge.test.ts',
     'test/unit/reached-percentages.test.ts',
+    'test/unit/staff-review-kinds.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

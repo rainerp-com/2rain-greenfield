@@ -32,6 +32,14 @@ import { verifiedGenerationsSql } from './verified-release-generation.js';
 import { workerLogDetail } from './worker-log-detail.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { consumeStaffConfirmation } from './staff-refund-draft.js';
+import {
+  everyKindOpened,
+  mayLoosenApproval,
+  openedKinds,
+  reviewableWithoutStorage,
+  staffReviewAdmits,
+  type OpenedKinds,
+} from './staff-review-kinds.js';
 import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
 
 import { RECEIPT_POSTED_EVENT } from '../../domain/src/purchasing/receipt-posted-event.js';
@@ -66,11 +74,13 @@ import {
   matchesCustomerCreditRefund,
   matchesBookedRecord,
   matchesLinkedDocument,
+  authoredFromStored,
   matchesMoveApproval,
   olderApprovalSpelling,
   recordedApprovals,
   storedAs,
   matchesPriceRule,
+  recordsAsStored,
   savedRecordAdditions,
   preparePatchForRecording,
   pinCompiledPostings,
@@ -528,6 +538,7 @@ export const STAFF_REVIEW_REFUSAL_CODES = Object.freeze([
   'ANOTHER_REVIEW_PENDING',
   'ROLE_NOT_DELEGABLE',
   'POSTING_CONFLICT',
+  'OWNER_SEAT_REQUIRED',
   'INTERNAL',
 ] as const);
 export type StaffReviewRefusalCode =
@@ -546,31 +557,6 @@ export const STAFF_REVIEW_REQUESTS_PER_TENANT = 10;
 /** Requests one worker pass prepares at most (review R5). */
 export const STAFF_REVIEW_REQUESTS_PER_PASS = 2;
 export { STAFF_REVIEW_REQUEST_CHANNEL } from './staff-worker-wake.js';
-
-/** The kinds a staff review admits today, by channel (vertical A). */
-const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
-  Object.freeze({
-    visualBuilder: Object.freeze([
-      'addField',
-      'changeSet',
-      'saveStaffRole',
-      'requireApproval',
-    ]),
-    conversationalAi: Object.freeze([
-      'changeSet',
-      'saveStaffRole',
-      'requireApproval',
-    ]),
-  });
-
-/**
- * APPROVAL-FORM-2: the only kinds a staff review admits without storage; the
- * database's `staff_reviewable_without_storage` holds the same list and shape.
- */
-const WITHOUT_STORAGE_REVIEWABLE: readonly string[] = Object.freeze([
-  'saveStaffRole',
-  'requireApproval',
-]);
 
 export interface StaffReviewRequestStatus {
   readonly status:
@@ -641,6 +627,8 @@ const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
     "another change's storage is waiting for a decision, and only one can be prepared at a time; send it again once that one is decided",
   ROLE_NOT_DELEGABLE: 'you can no longer give every permission this role names',
   POSTING_CONFLICT: 'its postings no longer match the application',
+  OWNER_SEAT_REQUIRED:
+    'it could get round an approval that is in use now, so only a person in the owner seat may send it; ask the owner to make this change',
   INTERNAL:
     'an internal check stopped it three times; the details are in the staff worker log',
 });
@@ -4165,8 +4153,12 @@ export class PostgresCustomizationService {
     });
     // The kinds vertical A admits; a patch saved through another channel (a
     // guided AI draft) is requested only with a screen's fresh confirmation.
+    // SIGNIN-KINDS-1: any other kind only once it is opened in the database.
     if (
-      !STAFF_REVIEWABLE[record.channel]?.includes(record.kind) ||
+      !(
+        staffReviewAdmits(record, openedKinds(null)) ||
+        staffReviewAdmits(record, await this.staffOpenedKinds(actor))
+      ) ||
       (record.channel !== 'visualBuilder' && !confirmed)
     )
       throw unavailable();
@@ -4250,6 +4242,25 @@ export class PostgresCustomizationService {
     return (await this.#storageReviewWithheld(actor, record))
       ? STAFF_STORAGE_REVIEWS_OFF
       : null;
+  }
+
+  /** SIGNIN-KINDS-1: the kinds opened for this customer beside what the ready
+   * forms send, through SQL; the Customize page (SIGNIN-PAGE-1) reads it too. */
+  async staffOpenedKinds(actor: TrustedRequestContext): Promise<OpenedKinds> {
+    const rows = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      actor,
+      (client) =>
+        callStaffReviewFunction<{ staff_review_open_kinds: string[] }>(
+          client,
+          actor,
+          'staff_review_open_kinds',
+          [],
+        ),
+    ).catch((error: unknown) => {
+      throw staffReviewSqlRefusal(error);
+    });
+    return openedKinds(rows?.[0]?.staff_review_open_kinds);
   }
 
   /** Ruling 4: the one test of "storage reviews are off for this change". */
@@ -4667,8 +4678,13 @@ export class PostgresCustomizationService {
     return this.#locked(async (admin, context, active) => {
       if (!matchesStaffPreview(active, base)) return 'STALE';
       const record = await this.#patch(author, request.patch_id);
-      if (!STAFF_REVIEWABLE[record.channel]?.includes(record.kind))
-        return 'KIND_NOT_ADMITTED';
+      // SIGNIN-KINDS-1: read now, on the worker's own login.
+      const [listed] = await call<{ kinds: string[] }>(
+        'SELECT platform.staff_worker_open_kinds($1,$2) AS kinds',
+        [],
+      );
+      const opened = openedKinds(listed?.kinds);
+      if (!staffReviewAdmits(record, opened)) return 'KIND_NOT_ADMITTED';
       if (
         record.parentRevisionId !== active.revisionId ||
         record.resultingReleaseId === active.releaseId
@@ -4701,39 +4717,69 @@ export class PostgresCustomizationService {
         record.payloadDigest
       )
         return 'NOT_REPRODUCIBLE';
-      if (stored.kind === 'changeSet') {
-        // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
-        // every other change set keeps the linked-document replay. Their
-        // members carry server-assigned IDs, so the replay is their check.
-        const authored = canonicalAuthoredProjection(parentDefinition);
-        if (
-          !matchesCustomerCreditRefund(authored, stored) &&
+      const authored = canonicalAuthoredProjection(parentDefinition);
+      const candidateDefinition = parseNormalizedApplicationPackageJson(
+        candidate.normalizedDefinitionBytes,
+      );
+      // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
+      // every other change set keeps the linked-document replay. Their
+      // members carry server-assigned IDs, so the replay is their check.
+      const readyForm =
+        stored.kind === 'changeSet' &&
+        (matchesCustomerCreditRefund(authored, stored) ||
           // RENTAL-FORMS-1: the booked record and price rule forms.
-          !matchesBookedRecord(authored, stored) &&
-          !matchesPriceRule(authored, stored) &&
+          matchesBookedRecord(authored, stored) ||
+          matchesPriceRule(authored, stored) ||
           // BUILDER-EXISTING-1: boxes added to a type that already exists.
-          !savedRecordAdditions(authored, stored) &&
-          !matchesLinkedDocument(authored, stored)
+          savedRecordAdditions(authored, stored) !== undefined ||
+          matchesLinkedDocument(authored, stored));
+      if (!readyForm) {
+        // SIGNIN-KINDS-1 (S2): any other set, or a kind that is not on the
+        // list by itself, only when every kind in it is open for this
+        // customer, and a named approver may read what they approve, as the
+        // draft asked.
+        if (
+          (stored.kind === 'changeSet' ||
+            !staffReviewAdmits(record, openedKinds(null))) &&
+          (!everyKindOpened(stored, opened) ||
+            newNamedApproverProblem(parentDefinition, candidateDefinition))
         )
           return 'KIND_NOT_ADMITTED';
-      } else {
+        // SIGNIN-KINDS-1: what may loosen a live approval is the owner's.
+        if (
+          mayLoosenApproval(stored, parentDefinition) &&
+          !(
+            await admin.query<{ held: boolean }>(
+              `SELECT platform.staff_has_role($1,$2,$3,'staff-owner') AS held`,
+              [context.tenantId, context.environmentId, author.principalId],
+            )
+          ).rows[0]?.held
+        )
+          return 'OWNER_SEAT_REQUIRED';
         // APPROVAL-FORM-2: an approval is exactly what the form would build
         // from the live design now: a move it offers, no entered values.
         if (
           stored.kind === 'requireApproval' &&
-          !matchesMoveApproval(
-            parentDefinition,
-            canonicalAuthoredProjection(parentDefinition),
-            stored,
-          )
+          !matchesMoveApproval(parentDefinition, authored, stored)
         )
           return 'KIND_NOT_ADMITTED';
-        const admitted = await this.#admitChange(author, active, stored);
+        // SIGNIN-KINDS-1 (S2): drafted once more without the IDs the server
+        // derives, then recorded and pinned as a draft is.
+        const again = authoredFromStored(stored);
+        if (!again) return 'KIND_NOT_ADMITTED';
+        const admitted = await this.#admitChange(author, active, again);
         if (admitted.status !== 'admitted') return 'KIND_NOT_ADMITTED';
         // STAFF-APPROVAL-MERGE-1: admission may rebuild a change (a
         // calculation carries its sandbox build); the stored bytes must be
         // exactly what admission would record.
-        if (canonicalize(admitted.change) !== canonicalize(stored))
+        if (
+          !recordsAsStored(
+            admitted.change,
+            stored,
+            parentDefinition,
+            candidateDefinition,
+          )
+        )
           return 'NOT_REPRODUCIBLE';
       }
       // A composed role's delegation is checked by the inserting SQL
@@ -4756,7 +4802,7 @@ export class PostgresCustomizationService {
       // ROLE-PUBLISH-SIGNED-1, APPROVAL-FORM-2: a named list, never "any
       // change that happens to need no storage".
       const withoutStorage = storageElements(candidate.compiled).length === 0;
-      if (withoutStorage && !WITHOUT_STORAGE_REVIEWABLE.includes(record.kind))
+      if (withoutStorage && !reviewableWithoutStorage(stored, opened))
         return 'KIND_NOT_ADMITTED';
       const identity = await this.#identity(context, record.resultingReleaseId);
       // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): every refusal the
@@ -5881,6 +5927,23 @@ export class PostgresCustomizationService {
           'CUSTOMIZE_NOT_APPROVED',
           'this change has no current approval; approve it first',
         );
+      }
+      // SIGNIN-KINDS-1: a kind closed after it was approved does not go live.
+      if (!upgrade) {
+        const { rows } = await admin.query<{ closed: boolean }>(
+          `SELECT NOT north_star_internal.staff_change_admitted(k.tenant_id,k.environment_id,k.channel,
+                    convert_from(k.payload,'UTF8')::jsonb) AS closed
+             FROM platform.release_activation_preparations p
+             JOIN platform.customization_patches k ON (k.tenant_id,k.environment_id,k.patch_id)
+               =(p.tenant_id,p.environment_id,p.staff_review_patch_id)
+            WHERE (p.tenant_id,p.environment_id,p.preparation_id)=($1,$2,$3)`,
+          [context.tenantId, context.environmentId, approved.preparation_id],
+        );
+        if (rows[0]?.closed)
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_NOT_APPROVED',
+            'this kind of change was closed for staff review after it was approved',
+          );
       }
       await this.#assertUpgradeBase(context, upgrade);
       // The persisted candidate may have been approved by a previous host.

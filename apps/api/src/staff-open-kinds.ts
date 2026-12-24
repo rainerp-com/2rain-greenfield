@@ -1,0 +1,154 @@
+import pg from 'pg';
+import { CUSTOMIZATION_PATCH_KINDS } from '../../../packages/customization/src/patch.js';
+import { changeMemberTitle } from '../../../packages/customization/src/change-member.js';
+import {
+  STAFF_KINDS_AFTER_OWN_REVIEW,
+  STAFF_KINDS_OPENABLE,
+} from '../../../packages/postgres-provider/src/staff-review-kinds.js';
+import type { StaffRealm } from './staff-protocol.js';
+import { StaffServicesRefusal } from './staff-services.js';
+
+/**
+ * SIGNIN-KINDS-1: `staff open-kinds --ruling "<whose yes, and when>" <kind>...`
+ * and `staff close-kinds`, run by the installer on its own login. The only
+ * writer of `staff_change_admissions`: nothing in a migration, a starter or a
+ * release writes it, and without a named ruling the command refuses.
+ */
+export interface StaffKindsRequest {
+  readonly kinds: readonly string[];
+  readonly ruling: string;
+}
+
+/** Kinds a set never holds, so the shared titles do not name them. */
+const ALONE_TITLES: Readonly<Record<string, string>> = {
+  addLayoutRevision: 'Changes the layout of a page',
+  addPopupActionRevision: 'Puts an action on a list or page',
+  addPresentationRevision: 'Changes how a page is shown',
+};
+export const kindTitle = (kind: string): string =>
+  ALONE_TITLES[kind] ?? changeMemberTitle({ kind });
+
+const refuse = (sentence: string): never => {
+  throw new StaffServicesRefusal(sentence);
+};
+
+export function staffKindsRequest(
+  mode: 'open-kinds' | 'close-kinds',
+  args: readonly string[],
+): StaffKindsRequest {
+  const at = args.indexOf('--ruling');
+  const ruling = at < 0 ? '' : (args[at + 1] ?? '').trim();
+  if (ruling.length < 8 || ruling.length > 500 || ruling.startsWith('--'))
+    return refuse(
+      `staff ${mode} needs the owner's ruling by name: --ruling "<whose yes, where it is written, and when>" (8 to 500 characters). Nothing was changed.`,
+    );
+  const kinds = args.filter((_, index) => index !== at && index !== at + 1);
+  if (!kinds.length)
+    return refuse(
+      `staff ${mode} needs at least one change kind. Nothing was changed.`,
+    );
+  if (new Set(kinds).size !== kinds.length)
+    return refuse('A change kind is named twice. Nothing was changed.');
+  for (const kind of kinds) {
+    if (!(CUSTOMIZATION_PATCH_KINDS as readonly string[]).includes(kind))
+      return refuse(
+        `"${kind}" is not a change kind of this version. Nothing was changed.`,
+      );
+    // Closing is never refused for what a kind is.
+    if (mode === 'close-kinds') continue;
+    if (STAFF_KINDS_AFTER_OWN_REVIEW.includes(kind))
+      return refuse(
+        `"${kind}" can be opened only after its own full review, which is not done. Nothing was changed.`,
+      );
+    if (!STAFF_KINDS_OPENABLE.includes(kind))
+      return refuse(
+        `"${kind}" stays closed: this command cannot open it. Nothing was changed.`,
+      );
+  }
+  return { kinds, ruling };
+}
+
+/** Writes the rows in one transaction and returns what is open afterwards. */
+export async function recordStaffKinds(
+  pool: pg.Pool,
+  realm: Pick<StaffRealm, 'tenantId' | 'environmentId'>,
+  opened: boolean,
+  { kinds, ruling }: StaffKindsRequest,
+): Promise<{
+  readonly changed: readonly string[];
+  readonly login: string;
+  readonly open: readonly string[];
+}> {
+  const scope = [realm.tenantId, realm.environmentId];
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const installed = await client.query(
+      `SELECT FROM platform.staff_relying_parties
+        WHERE (tenant_id,environment_id)=($1,$2) FOR UPDATE`,
+      scope,
+    );
+    if (installed.rowCount !== 1)
+      refuse('No staff sign-in is installed here. Nothing was changed.');
+    const openNow = async () =>
+      (
+        await client.query<{ kinds: string[] }>(
+          'SELECT north_star_internal.staff_open_change_kinds($1,$2) AS kinds',
+          scope,
+        )
+      ).rows[0]!.kinds;
+    const before = await openNow();
+    const changed = kinds.filter((kind) => before.includes(kind) !== opened);
+    await client.query(
+      `INSERT INTO north_star_internal.staff_change_admissions
+         (tenant_id,environment_id,change_kind,opened,ruling)
+       SELECT $1,$2,kind,$3,$4 FROM unnest($5::text[]) kind`,
+      [...scope, opened, ruling, changed],
+    );
+    const open = await openNow();
+    const { rows } = await client.query<{ login: string }>(
+      'SELECT session_user::text AS login',
+    );
+    await client.query('COMMIT');
+    return { changed, open, login: rows[0]!.login };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function runStaffKindsCommand(
+  mode: 'open-kinds' | 'close-kinds',
+  realm: StaffRealm,
+  args: readonly string[],
+  databaseUrl: () => Promise<string>,
+  write: (text: string) => unknown = (text) => process.stdout.write(text),
+): Promise<void> {
+  const request = staffKindsRequest(mode, args);
+  const pool = new pg.Pool({ connectionString: await databaseUrl(), max: 1 });
+  try {
+    const { changed, open, login } = await recordStaffKinds(
+      pool,
+      realm,
+      mode === 'open-kinds',
+      request,
+    );
+    const word = mode === 'open-kinds' ? 'Opened' : 'Closed';
+    write(
+      [
+        changed.length
+          ? `${word} for staff review at ${realm.erpOrigin}, by the ruling "${request.ruling}" (typed, not verified), database login ${login}:`
+          : `Nothing changed: every kind named was already ${word.toLowerCase()}.`,
+        ...changed.map((kind) => `  ${kind}: ${kindTitle(kind)}`),
+        open.length
+          ? `Open now, beside what the ready forms send: ${open.join(', ')}`
+          : 'Open now: nothing beside what the ready forms send.',
+        '',
+      ].join('\n'),
+    );
+  } finally {
+    await pool.end();
+  }
+}
