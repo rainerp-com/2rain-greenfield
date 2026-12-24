@@ -1167,31 +1167,43 @@ export async function reviewChargeBinding(
   const correction = await afterCorrections();
   /** What was credited for a hand-over that was taken back is charged again with
    * the one that stands. A goodwill credit among it cannot be told apart, so the
-   * amount is said: on every draft of that charge until an invoice for the
-   * hand-over that stands is issued, and again when that one is voided. It goes
-   * by the bill: the charges count one sum, so no day tells where it is in it. */
-  const undone = stored.lines.flatMap((line) => {
+   * amount is said on every draft of that charge, until an invoice that counted
+   * the credit is issued, and again when that one is voided. Each bill keeps the
+   * sum it counted (`credited`), so no day, clock or order of papers is asked. */
+  const undone = new Map<string, { back: bigint; billed: bigint }>();
+  for (const line of stored.lines) {
     const back = credits.get(line.lineId)?.own ?? 0n;
-    return back > 0n &&
-      ofEarlierBooking(line, told?.again) &&
-      !stored.lines.some(
-        (later) =>
-          later.issued &&
-          !later.released &&
-          !ofEarlierBooking(later, told?.again) &&
-          later.componentId === line.componentId,
-      )
-      ? [{ ...line, back }]
-      : [];
-  });
+    if (back <= 0n || !ofEarlierBooking(line, told?.again)) continue;
+    const had = undone.get(line.componentId) ?? { back: 0n, billed: 0n };
+    undone.set(line.componentId, {
+      back: had.back + back,
+      billed: had.billed + BigInt(line.cents),
+    });
+  }
+  /** What of it no issued invoice took up yet. */
+  const notTakenUp = (componentId: string): bigint => {
+    const taken = stored.lines.reduce((most, line) => {
+      const counted = BigInt(line.fence.credited ?? '0');
+      return line.issued &&
+        !line.released &&
+        line.componentId === componentId &&
+        counted > most
+        ? counted
+        : most;
+    }, 0n);
+    const left = (undone.get(componentId)?.back ?? 0n) - taken;
+    return left > 0n ? left : 0n;
+  };
   const chargedAgain = (
     lines: readonly Pick<BillingCoverageLine, 'componentId'>[],
   ): string | undefined => {
-    const again = undone.filter((one) =>
-      lines.some((line) => line.componentId === one.componentId),
+    const again = [...undone].filter(
+      ([componentId]) =>
+        notTakenUp(componentId) > 0n &&
+        lines.some((line) => line.componentId === componentId),
     );
     return again.length
-      ? `${money(again.reduce((sum, one) => sum + one.back, 0n))} of the ${money(sumOf(again))} billed for the hand-over that was taken back was credited, so that time is charged again. If any of it was goodwill, change the amount on the draft.`
+      ? `${money(again.reduce((sum, [id]) => sum + notTakenUp(id), 0n))} of the ${money(again.reduce((sum, [, one]) => sum + one.billed, 0n))} billed for the hand-over that was taken back was credited, so that time is charged again. If any of it was goodwill, change the amount on the draft.`
       : undefined;
   };
   /** HIRE-CORRECT-1: what is left for a person to do after the corrections of
@@ -1403,6 +1415,10 @@ export async function reviewChargeBinding(
       due,
       closed,
       set,
+      /** What of each part a credit gave back and this charge asks again. */
+      credited: new Map(
+        [...undone].map(([id, { back }]) => [id, String(back)] as const),
+      ),
       reasons: reasonsWith(sources.page),
       // The line is stored and goes to the customer.
       lineReasons: reasonsWith(sources.line),
@@ -1946,9 +1962,10 @@ function lineFence(
     reviewed,
     coverage,
     set,
+    credited,
   }: Pick<
     ReviewedBinding,
-    'plan' | 'due' | 'current' | 'reviewed' | 'coverage' | 'set'
+    'plan' | 'due' | 'current' | 'reviewed' | 'coverage' | 'set' | 'credited'
   >,
   componentId: string,
 ): BillingSourceFence {
@@ -1964,6 +1981,7 @@ function lineFence(
           set.status === 'draft' ? set.lines : [],
           anchor,
         )),
+    ...(credited.has(componentId) && { credited: credited.get(componentId)! }),
   };
   const pricedAt =
     plan.components.find((c) => c.id === componentId)?.kind === 'time'
@@ -2830,6 +2848,7 @@ function generateExecutor(
                 lines,
                 reviewed,
                 reviewStatus,
+                credited,
               } = supply;
               return {
                 chargeSetId: randomUUID(),
@@ -2861,7 +2880,7 @@ function generateExecutor(
                   taxClassification: line.taxClassification,
                   fence: {
                     ...lineFence(
-                      { plan, due, current, reviewed, coverage, set },
+                      { plan, due, current, reviewed, coverage, set, credited },
                       line.componentId,
                     ),
                     quantity,

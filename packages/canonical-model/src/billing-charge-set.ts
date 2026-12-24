@@ -91,6 +91,11 @@ export interface BillingSourceFence {
    * (`reachedPercentages`); absent without any. Kept with the line, never
    * compared. */
   readonly percentages?: readonly string[] | undefined;
+  /** BATCH-268: the cents credited on invoices of a hand-over that was taken
+   * back, which its charge counted as not billed and so asked again. It tells
+   * which of those credits a bill took up, with no clock and no order. Kept with
+   * the line, never compared; absent without any. */
+  readonly credited?: string | undefined;
 }
 
 /** A start live lines were counted from, and how far time was billed on it. */

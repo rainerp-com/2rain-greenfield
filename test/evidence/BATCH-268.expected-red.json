@@ -282,8 +282,8 @@
       "name": "batch-268-goodwill-unsaid",
       "claim": "A goodwill credit given before the take-back is charged again; its amount is said on every way the draft is made.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "    return back > 0n &&\n",
-      "replacement": "    return back < 0n &&\n",
+      "original": "    const left = (undone.get(componentId)?.back ?? 0n) - taken;\n",
+      "replacement": "    const left = 0n * taken;\n",
       "test": {
         "files": ["test/postgres/batch-268-corrected.test.ts"]
       },
@@ -307,6 +307,11 @@
           "file": "test/postgres/batch-268-corrected.test.ts",
           "name": "a draft made by itself says beside its amount what was credited and is charged again",
           "expected": "CAD 30.00 of the CAD 210.00"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a goodwill credit given after the first new bill is said on the next one, and not after it",
+          "expected": "CAD 30.00 of the CAD 210.00"
         }
       ]
     },
@@ -314,8 +319,8 @@
       "name": "batch-268-goodwill-on-later-bills",
       "claim": "What was credited and is charged again is said until an invoice took it up, not on every later bill (silent harm: 30.00 taken off a second time).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "          later.issued &&\n          !later.released &&\n          !ofEarlierBooking(later, told?.again) &&\n",
-      "replacement": "          false &&\n",
+      "original": "      const counted = BigInt(line.fence.credited ?? '0');\n",
+      "replacement": "      const counted = 0n * BigInt(line.fence.credited ?? '0');\n",
       "test": {
         "files": ["test/postgres/batch-268-corrected.test.ts"]
       },
@@ -329,6 +334,11 @@
           "file": "test/postgres/batch-268-corrected.test.ts",
           "name": "really out three days earlier: the bill of 240.00 says the goodwill, the next bill does not, and voided it is said again",
           "expected": "a bill after the one that charged it again says it a second time"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a goodwill credit given after the first new bill is said on the next one, and not after it",
+          "expected": "a goodwill credit that a bill took up is said again"
         }
       ]
     },
@@ -336,8 +346,8 @@
       "name": "batch-268-goodwill-after-a-void",
       "claim": "An invoice that was voided took nothing up: the goodwill is said again.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "          later.issued &&\n          !later.released &&\n          !ofEarlierBooking(later, told?.again) &&\n",
-      "replacement": "          later.issued &&\n          !ofEarlierBooking(later, told?.again) &&\n",
+      "original": "        !line.released &&\n        line.componentId === componentId &&\n        counted > most\n",
+      "replacement": "        line.componentId === componentId &&\n        counted > most\n",
       "test": {
         "files": ["test/postgres/batch-268-corrected.test.ts"]
       },
@@ -402,6 +412,40 @@
           "file": "test/unit/batch-268-join.test.ts",
           "name": "what is left to do by hand and cannot be worked out just now stays, without an amount",
           "expected": "a credit that is still owed leaves the list"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-goodwill-after-the-bill",
+      "claim": "A bill takes up only the credits it counted: one given after it is said on the next (silent harm: 30.00 given and charged again without a word).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "        counted > most\n        ? counted\n",
+      "replacement": "        !ofEarlierBooking(line, told?.again)\n        ? 10n ** 12n\n",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a goodwill credit given after the first new bill is said on the next one, and not after it",
+          "expected": "CAD 30.00 of the CAD 210.00"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-price-kind-on-the-form",
+      "claim": "The signed-in form draws no choice of prices that differ before a named ruling.",
+      "file": "packages/postgres-provider/src/staff-design-draft.ts",
+      "original": "        if (!opened?.has('pricedBy'))\n",
+      "replacement": "        if (!opened)\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-price-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-price-kind.test.ts",
+          "name": "PRICE-KIND-1: an owner sets the prices of a size, leaves the day price out and bills a week, by clicking",
+          "expected": "Prices that can differ"
         }
       ]
     }

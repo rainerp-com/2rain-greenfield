@@ -305,6 +305,38 @@ test(
         );
 
         await t.test(
+          'a goodwill credit given after the first new bill is said on the next one, and not after it',
+          async () => {
+            const { party, on, line } = await week('Goodwill later', false);
+            await done((await put(on, 'never')).press());
+            await step(on, TOOLS, 'start', at(5));
+            await on.elapsed(14 * DAY + HOUR);
+            // Nine days are 270.00, and the 210.00 stand.
+            assert.doesNotMatch(await on.generate(), AGAIN_WORDS);
+            const billOf = async (amount: string) =>
+              (await ready.standing(on)).filter((l) => l.cents === amount)[0]!;
+            await books.issue(await billOf('6000'), '2026-05-18', '60');
+            await (await books.credit(party, line, '30', '2026-05-18')).issue();
+            await on.elapsed(21 * DAY + HOUR);
+            // Sixteen days are 480.00, and 180.00 + 60.00 stand.
+            says(await on.generate(), AGAIN);
+            await books.issue(await billOf('24000'), '2026-05-25', '240');
+            await on.elapsed(28 * DAY + HOUR);
+            assert.doesNotMatch(
+              await on.generate(),
+              AGAIN_WORDS,
+              'a goodwill credit that a bill took up is said again',
+            );
+            assert.deepEqual((await cents(on)).sort(), [
+              '21000',
+              '21000',
+              '24000',
+              '6000',
+            ]);
+          },
+        );
+
+        await t.test(
           'really out three days earlier: the bill of 240.00 says the goodwill, the next bill does not, and voided it is said again',
           async () => {
             const { on } = await goodwill('Out earlier', EARLY);
