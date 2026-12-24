@@ -1,4 +1,4 @@
-// postgres-suite: postgres-sales
+// postgres-suite: postgres-362 (estimate 124 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

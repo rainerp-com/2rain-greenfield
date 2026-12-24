@@ -638,6 +638,11 @@ export const reachabilityProducers = [
     'apps/web/playwright.inventory.config.ts',
   ),
   playwrightProducer(
+    'browser-stock',
+    'test:browser:stock',
+    'apps/web/playwright.stock.config.ts',
+  ),
+  playwrightProducer(
     'browser-surfaces',
     'test:browser:surfaces',
     'apps/web/playwright.surfaces.config.ts',

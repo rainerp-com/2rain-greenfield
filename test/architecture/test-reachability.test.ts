@@ -1065,11 +1065,22 @@ test('the Playwright producers run every browser spec in exactly one job and rep
     /(?:inventory|item-stock)[^/]*\.spec\.ts$/u.test(spec),
   );
   assert.ok(inventory.length > 0, 'no inventory spec was found');
+  // RUN-FASTER-1: these four take half of what the inventory job took.
+  const stock = new Set([
+    'inventory-replenishment.spec.ts',
+    'inventory-valuation.spec.ts',
+    'inventory-warehouse-mode.spec.ts',
+    'item-stock.spec.ts',
+  ]);
+  assert.equal(
+    inventory.filter((spec) => stock.has(basename(spec))).length,
+    stock.size,
+  );
   for (const spec of inventory) {
     assert.deepEqual(
       selectedBy.get(spec),
-      ['browser-inventory'],
-      `${relative(process.cwd(), spec)} would not run in the inventory job`,
+      [stock.has(basename(spec)) ? 'browser-stock' : 'browser-inventory'],
+      `${relative(process.cwd(), spec)} would not run in its inventory job`,
     );
   }
   // BATCH-258: these four take half of what the operations job took.
