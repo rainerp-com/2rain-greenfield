@@ -247,6 +247,18 @@ export function stepActionLine(
       return `This will also make a ${made ?? 'record'} from ${target} (${step}).${notes}`;
     case 'billLines':
       return `This will also bill the lines of ${target} onto a draft ${made ?? 'invoice'} (${step}).${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
+    // LOST-UNIT-1B: what each of these does is said by its notes, worked out
+    // on this record.
+    case 'billTime':
+      return `This will also draft every charge of ${target} that is due (${step}).${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
+    case 'endLost':
+      return `This will also end the booking, because what it has booked is lost.${notes}`;
+    case 'moveBooked':
+      return `This will also do ${step} on what is booked.${notes}`;
+    case 'addLine':
+      return `This will also add a line for it to ${target}.${notes}`;
+    case 'takeBack':
+      return `This takes back, all of it or none:${notes}`;
     case 'clockIn':
       return `This will also clock you in on ${target} when you confirm.`;
     case 'clockOut':

@@ -101,6 +101,16 @@ const MAKES: Readonly<Record<StepActionKind, (who: string) => string>> = {
   makeRecord: () => 'It makes the new record as that button does.',
   billLines: (who) =>
     `It bills the lines onto a draft invoice; this step does not issue it. When there is nothing new to bill, nothing of the action happens: a ${who} that was already billed by hand cannot be moved by it, and needs another action without this step.`,
+  billTime: () =>
+    'It drafts every charge that is due by then, as Generate charges does, onto a draft invoice; this step does not issue it. What is on a draft or an issued invoice already is not charged again. When more was billed than is owed, the person reads which invoice and how much before they confirm; nothing is credited by itself.',
+  endLost: (who) =>
+    `The booking of the ${who} ends on the day the action asks for, because the one it has booked is lost: what is charged by its use stops with that day, which is still charged. A day before that one went out, or one to come, is refused. Where its hand-over moved stock, a step of the same action must take it out of stock from the place it stands at, or nothing is done. Later bookings of it are named before the person confirms; they keep their hours and stage and are marked as needing another one.`,
+  moveBooked: () =>
+    'It moves the one the record has booked, as that button does on its own page, with the same checks and the same right.',
+  addLine: () =>
+    'It adds one line to the record, filled as chosen here, with the same checks and right as adding it by hand. A field of the booked one that is empty stops the action, and the page says which to fill in; 0.00 is a value.',
+  takeBack: () =>
+    'It takes back, all of it or none, what the last press of that action did: an issued invoice is made void and keeps its number, what left stock comes back at exactly the cost it left at, both dated the day of this press, a booking that ended goes on, what was moved moves back, and a line that was added is taken off. Each asks the right of its own button. If something relies on it since, such as a payment or a credit, it is refused and named.',
   clockIn: () =>
     'It clocks in the person who confirms, and never anybody else.',
   clockOut: () =>

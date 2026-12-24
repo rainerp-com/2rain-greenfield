@@ -680,7 +680,7 @@ export async function namesOfLines(
 }
 
 /** The label a page shows for a field, when one does. */
-function fieldLabel(surfacePayload: unknown, fieldId: string): string {
+export function fieldLabel(surfacePayload: unknown, fieldId: string): string {
   const find = (value: unknown): string | undefined => {
     if (!value || typeof value !== 'object') return undefined;
     if (!Array.isArray(value)) {

@@ -586,10 +586,20 @@ import {
 import { documentSendOf } from '../../runtime/src/document-send-operations.js';
 import { carryFault } from '../../runtime/src/operation-fault.js';
 import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
+import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
+import {
+  bookedByList,
+  planTakeBack,
+  pressedBefore,
+  pressStep,
+  takeBackPlan,
+  type PressStepRead,
+} from './press-steps.js';
 import { readStepDraft, stepRevision } from './step-draft.js';
 import {
   listEntries,
   lockOpenDrafts,
+  mirrorRefusalSentence,
   namedRecords,
   planJournalEntries,
 } from './entry-plan.js';
@@ -608,6 +618,8 @@ import {
 import { undoneStepNotes, undoneStepValue } from './step-notes.js';
 import type {
   LinkedMoveTarget,
+  PressStepAnswer,
+  TakeBackPlan,
   StepDraft,
 } from '../../runtime/src/semantic-operation-gateway.js';
 
@@ -1386,6 +1398,114 @@ export class PostgresModuleRuntimeInterpreter
     );
   }
 
+  #pressRead<T>(
+    request: {
+      readonly view: Parameters<
+        NonNullable<SemanticOperationExecutor['pressStep']>
+      >[0]['view'];
+      readonly context: TrustedRequestContext;
+    },
+    work: (read: PressStepRead) => Promise<T>,
+  ): Promise<T> {
+    return withRecordWrite(this.pool, request.context, async (client) =>
+      work({
+        client,
+        storage: await this.#loadPinnedStorageTarget(client, request),
+        view: request.view,
+        scope: request.context,
+        under: (run) => withModuleRuntimeRole(client, run),
+      }),
+    );
+  }
+  async #pressCompany(
+    read: PressStepRead,
+    step: CompiledLinkedStep,
+    entityId: string,
+    recordId: string,
+  ): Promise<string> {
+    const own = await read.under(() =>
+      readActionTarget(
+        read.client,
+        read.storage,
+        { stepId: step.stepId, targetEntityId: entityId },
+        recordId,
+      ),
+    );
+    if (!own?.company)
+      throw new LinkedStepRefusalError('unavailable', step.stepId);
+    return own.company;
+  }
+  #pressedType(
+    view: Parameters<
+      NonNullable<SemanticOperationExecutor['pressStep']>
+    >[0]['view'],
+    operationId: string,
+  ): string {
+    const effect = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find((op) => op.operationId === operationId)?.effect;
+    if (effect?.kind !== 'transitionStateEffect')
+      throw new LinkedStepRefusalError('refused', operationId);
+    return effect.entity.targetId;
+  }
+
+  /** LOST-UNIT-1B: `press-steps.ts`, in the list's own transaction. */
+  async pressStep(
+    request: Parameters<NonNullable<SemanticOperationExecutor['pressStep']>>[0],
+  ): Promise<PressStepAnswer | null> {
+    return this.#pressRead(request, async (read) =>
+      (await pressedBefore(read, request.press))
+        ? null
+        : pressStep(read, request.step, {
+            recordId: request.recordId,
+            company: await this.#pressCompany(
+              read,
+              request.step,
+              this.#pressedType(request.view, request.press.operationId),
+              request.recordId,
+            ),
+            requestKey: request.requestKey,
+            given: request.given,
+          }),
+    );
+  }
+  async takeBackPlan(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['takeBackPlan']>
+    >[0],
+  ): Promise<TakeBackPlan | null> {
+    const entityId = this.#pressedType(request.view, request.press.operationId);
+    return this.#pressRead(request, async (read) =>
+      (await pressedBefore(read, request.press))
+        ? null
+        : takeBackPlan(
+            read,
+            request.step.undoes!,
+            { entityId, recordId: request.recordId },
+            await this.#pressCompany(
+              read,
+              request.step,
+              entityId,
+              request.recordId,
+            ),
+          ),
+    );
+  }
+  planTakeBack(
+    view: Parameters<
+      NonNullable<SemanticOperationExecutor['pressStep']>
+    >[0]['view'],
+    context: TrustedRequestContext,
+    plan: TakeBackPlan,
+  ): Promise<void> {
+    return this.#pressRead({ view, context }, (read) =>
+      planTakeBack(read, plan.company, plan),
+    );
+  }
+  takeBackRefusal(error: unknown): string | null {
+    return mirrorRefusalSentence(error);
+  }
+
   /** STEPS-1 (c): what an engine action of the list drafted, in its transaction. */
   async readStepDraft(
     request: Parameters<
@@ -1414,6 +1534,7 @@ export class PostgresModuleRuntimeInterpreter
           result: request.result,
           posted: request.posted,
           entityId: step.targetEntityId,
+          makes: step.makes,
         },
         (run) => withModuleRuntimeRole(client, run),
       ),
@@ -3724,7 +3845,11 @@ export class PostgresModuleRuntimeInterpreter
             // STEPS-1 (c): before any step writes, each record an engine
             // action will draft from is the one that was reviewed.
             for (const { compiled, reviewed } of linkedPlan.steps)
-              if (isReviewedLinkedAction(reviewed) && !compiled.madeBy)
+              if (
+                isReviewedLinkedAction(reviewed) &&
+                !compiled.madeBy &&
+                (!compiled.acts || compiled.acts === 'billTime')
+              )
                 await checkActionStep(
                   client,
                   currentStorage,
@@ -4243,6 +4368,21 @@ export class PostgresModuleRuntimeInterpreter
     >[],
   ): Promise<void> {
     const storage = await this.#loadPinnedStorageTarget(client, request);
+    // LOST-UNIT-1B: what a line the list adds will take out of stock.
+    const booked = await this.#bookedByList(client, request, steps, recordId);
+    const lost = booked.of.flatMap(({ itemId, locationId }) =>
+      itemId && locationId && booked.company
+        ? [
+            {
+              tenantId: request.context.tenantId,
+              environmentId: request.context.environmentId,
+              legalEntityId: booked.company,
+              itemId,
+              locationId,
+            },
+          ]
+        : [],
+    );
     await withModuleRuntimeRole(client, async () => {
       // DELIVER-UNIT-1: and the stock of each unit the list hands over or takes
       // back, which its posting locks before anything else by hand.
@@ -4280,11 +4420,64 @@ export class PostgresModuleRuntimeInterpreter
         request.context,
         // STEPS-2 (b): and those of the lines whose slip the list takes.
         slipsTaken(steps),
-        own?.company
-          ? stepStockIdentities(request.context, own.company, steps)
-          : [],
+        [
+          ...(own?.company
+            ? stepStockIdentities(request.context, own.company, steps)
+            : []),
+          ...lost,
+        ],
       );
     });
+  }
+
+  /** LOST-UNIT-1B: the booked ones the list's steps act on (`bookedByList`). */
+  async #bookedByList(
+    client: PoolClient,
+    request: Pick<
+      SemanticOperationExecutionRequest,
+      'view' | 'context' | 'definition'
+    >,
+    steps: readonly { readonly compiled: CompiledLinkedStep }[],
+    recordId: string,
+  ): Promise<{
+    readonly company?: string;
+    readonly of: Awaited<ReturnType<typeof bookedByList>>;
+  }> {
+    const own = steps.filter(({ compiled }) => compiled.acts);
+    if (!own.length) return { of: [] };
+    const storage = await this.#loadPinnedStorageTarget(client, request);
+    const under = <T>(run: () => Promise<T>) =>
+      withModuleRuntimeRole(client, run);
+    const company = (
+      await under(() =>
+        readActionTarget(
+          client,
+          storage,
+          {
+            stepId: own[0]!.compiled.stepId,
+            targetEntityId: request.definition.effect.entity.targetId,
+          },
+          recordId,
+        ),
+      )
+    )?.company;
+    return company
+      ? {
+          company,
+          of: await bookedByList(
+            {
+              client,
+              storage,
+              view: request.view,
+              scope: request.context,
+              under,
+            },
+            own.map(({ compiled }) => compiled),
+            recordId,
+            company,
+          ),
+        }
+      : { of: [] };
   }
 
   /**
@@ -4340,6 +4533,17 @@ export class PostgresModuleRuntimeInterpreter
           ),
         ),
       );
+    // LOST-UNIT-1B: the diary of each booked one, before its record, as the
+    // booking engine takes them.
+    const booked = (await this.#bookedByList(client, request, all, recordId))
+      .of;
+    for (const { unit } of [...booked].sort((a, b) =>
+      a.unit.recordId < b.unit.recordId ? -1 : 1,
+    ))
+      await client.query('SELECT platform.lock_record_allocations($1,$2)', [
+        unit.entityId,
+        unit.recordId,
+      ]);
     const records = await stepLockRecords(
       client,
       request.view.release.releaseId,
@@ -4382,6 +4586,18 @@ export class PostgresModuleRuntimeInterpreter
     const others = [
       ...[...drafted, ...(await under(named))].filter((one) => !isItem(one)),
       ...(entries ? plannedUnitStock(storage, all).places : []),
+      ...booked.flatMap(({ locationId }) =>
+        locationId
+          ? [
+              {
+                entityId: storage.entities.find(({ entityId }) =>
+                  entityId.endsWith(':entity.location'),
+                )!.entityId,
+                recordId: locationId,
+              },
+            ]
+          : [],
+      ),
     ];
     const revision = await under(async () => {
       await lockStepRecords(
@@ -4390,6 +4606,7 @@ export class PostgresModuleRuntimeInterpreter
         request.context,
         [
           ...records,
+          ...booked.map(({ unit }) => unit),
           ...(await billedLineRecords(
             client,
             storage,
@@ -4450,6 +4667,7 @@ export class PostgresModuleRuntimeInterpreter
             .filter(isItem)
             .map(({ recordId: id }) => id),
           ...plannedUnitStock(storage, all).items,
+          ...booked.flatMap(({ itemId }) => (itemId ? [itemId] : [])),
         ],
       });
     }

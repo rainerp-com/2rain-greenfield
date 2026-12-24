@@ -125,6 +125,14 @@ export {
   type SlotStockTarget,
 } from './booking-slot-stock.js';
 export {
+  draftSlotLosses,
+  slotLossesIds,
+  slotLossesMember,
+  slotLossesSentence,
+  slotLossesTargets,
+  type SlotLossesTarget,
+} from './booking-slot-losses.js';
+export {
   SLOT_CORRECTIONS_SENTENCES,
   draftSlotCorrections,
   slotCorrectionsIds,

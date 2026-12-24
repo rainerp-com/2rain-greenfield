@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { billStagesOf, chosenBillStages } from './bill-stages.js';
+import { chargeStagesOf } from './charge-stages.js';
 import {
   stepsOfMove,
   type MergedDesign,
@@ -91,10 +92,21 @@ export const LINKED_STEP_FIELD_OPERATION_READER = 193;
  */
 export const LINKED_STEP_STOCK_OPERATION_READER = 197;
 
-/** How many steps one action does at most: STEPS-1 allowed four. STEPS-2: a
- * whole job is set, taken, billed, issued and told to a linked record. */
-export const LINKED_STEP_LIMIT = 6;
+/**
+ * LOST-UNIT-1B: a step acts on the one the record has booked, ends its booking
+ * as lost, generates its charges, adds a line, may find nothing to do, or takes
+ * an earlier press back. A runtime below this rung knows none of them, so a
+ * release declaring one is refused below it. Operation family; provisional,
+ * renumbered at merge.
+ */
+export const LINKED_STEP_PRESS_OPERATION_READER = 220;
+
+/** How many steps one action does at most: STEPS-1 allowed four, STEPS-2 six.
+ * LOST-UNIT-1B: ten, for a unit that is ended, moved, taken out at cost, and
+ * billed with its rent on one dated and issued invoice. */
+export const LINKED_STEP_LIMIT = 10;
 const STEPS_1_LIMIT = 4;
+const STEPS_2_LIMIT = 6;
 
 /** The one refusal code family a step raises (`linkedStep.<reason>`). */
 export const LINKED_STEP_REFUSALS = [
@@ -160,6 +172,65 @@ export const StepFieldValue = z.strictObject({
 });
 export type StepFieldValue = z.infer<typeof StepFieldValue>;
 
+/**
+ * LOST-UNIT-1B: what one column of a line a step adds is filled with: a value
+ * the owner chose, a field or a link of the one the record has booked, one
+ * piece where that one is in stock (else none), or the place it stands at: where
+ * its hand-over took it, or, when none moved stock, the place its own link names.
+ */
+export const StepLineValue = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('fixed'),
+    value: z.union([z.string().min(1).max(240), z.boolean()]),
+  }),
+  z.strictObject({ kind: z.literal('bookedField'), fieldId: id }),
+  z.strictObject({ kind: z.literal('bookedLink'), relationId: id }),
+  z.strictObject({ kind: z.literal('pieceInStock') }),
+  z.strictObject({ kind: z.literal('placeItStands'), relationId: id }),
+]);
+export type StepLineValue = z.infer<typeof StepLineValue>;
+/** The columns and links of the line, each by its ID. */
+export const StepLine = z.strictObject({
+  /** The role whose booked one the line is about. */
+  slotId: id,
+  values: z.record(id, StepLineValue),
+  relations: z.record(id, StepLineValue),
+  /** The link of the line to its record, and its number. */
+  parentRelationId: id,
+  numberFieldId: id.optional(),
+});
+export type StepLine = z.infer<typeof StepLine>;
+
+/** LOST-UNIT-1B: how a step finds what it acts on, or when. */
+const pressParts = {
+  /** The step acts on the one the record has booked in this role. */
+  booked: id.optional(),
+  /** `endLost`: the date field of the record that says on which day. */
+  onDay: id.optional(),
+  /** `addLine`: what the line is filled with. */
+  addLine: StepLine.optional(),
+  /** On a step that makes a slip or drafts charges: with nothing to do it is
+   * passed over, and so is the step that would post what it makes. */
+  whenNothing: z.literal('goOn').optional(),
+  /** `takeBack`: the action of this record whose last press is taken back. */
+  undoes: id.optional(),
+} as const;
+type PressParts = {
+  readonly booked?: string | undefined;
+  readonly onDay?: string | undefined;
+  readonly addLine?: StepLine | undefined;
+  readonly whenNothing?: 'goOn' | undefined;
+  readonly undoes?: string | undefined;
+};
+const PRESS_PARTS = Object.keys(pressParts) as (keyof PressParts)[];
+/** The parts a step has, in one order, for the compiled step. */
+const pressPartsOf = (step: PressParts): PressParts =>
+  Object.fromEntries(
+    PRESS_PARTS.flatMap((part) =>
+      step[part] === undefined ? [] : [[part, step[part]]],
+    ),
+  );
+
 /** The authored step, on a state-machine transition (S1: at most one). */
 export const LinkedStepDefinition = z.strictObject({
   kind: z.literal('linkedStep'),
@@ -202,6 +273,7 @@ export const LinkedStepDefinition = z.strictObject({
    * this list whose slip or invoice it takes or issues. It follows no link.
    */
   madeBy: id.optional(),
+  ...pressParts,
 });
 export type LinkedStepDefinition = z.infer<typeof LinkedStepDefinition>;
 
@@ -237,6 +309,13 @@ export const CompiledLinkedStep = z.strictObject({
   setField: StepFieldValue.optional(),
   /** STEPS-2 (b), (c): present only on a step that posts what a step made. */
   madeBy: id.optional(),
+  ...pressParts,
+  /** LOST-UNIT-1B (rung 220): which of its kinds the step is, and what type of
+   * record it drafts, since a catalog alone does not say so. */
+  acts: z
+    .enum(['billTime', 'endLost', 'moveBooked', 'addLine', 'takeBack'])
+    .optional(),
+  makes: id.optional(),
   /** STEPS-2 (c): present only on a step that issues: what the review tells of
    * the invoice beside its total. */
   tells: IssuedFacts.optional(),
@@ -531,6 +610,31 @@ export const declaresFieldStep = (design: MergedDesign): boolean =>
       ),
   );
 
+const BILLING_GENERATE = 'northstar.billing:capability.generate';
+/** LOST-UNIT-1B: does any active move do one of its steps, or more steps than
+ * an older runtime reads? */
+export function declaresPressStep(design: MergedDesign): boolean {
+  const source = design as Partial<StepSource> | null;
+  const own = new Set(
+    (Array.isArray(source?.operations) ? source.operations : [])
+      .filter(
+        ({ effect, booking }) =>
+          effect?.capability?.targetId === BILLING_GENERATE ||
+          (record(booking) && booking.records === 'losses'),
+      )
+      .map(({ operationId }) => operationId),
+  );
+  return activeLists(design).some(
+    ({ steps }) =>
+      steps.length > STEPS_2_LIMIT ||
+      steps.some(
+        (step) =>
+          own.has(step.operationId) ||
+          PRESS_PARTS.some((part) => step[part] !== undefined),
+      ),
+  );
+}
+
 /** ONE-DOOR-1 (b): does any active move need an approval and do a step? */
 export const declaresApprovedLinkedStep = (design: MergedDesign): boolean =>
   activeLists(design).some(
@@ -611,6 +715,8 @@ export function linkableBooking(operation: {
     !record(b) ||
     b.bindingVersion !== 'booking.fulfilment/v1' ||
     (b.operation !== 'start' && b.operation !== 'return') ||
+    // LOST-UNIT-1B: that is no Return; a step of its own does it (`endLost`).
+    b.records !== undefined ||
     (b.kind !== 'unit' && b.kind !== 'pool') ||
     typeof b.ownerEntity !== 'string' ||
     typeof b.resourceEntity !== 'string' ||
@@ -886,6 +992,8 @@ export function linkableAction(
   },
   operationId: string,
   targetEntityId: string,
+  /** LOST-UNIT-1B: the step itself, where an operation is a step only so. */
+  step?: PressParts,
 ): {
   readonly kind: StepActionKind | null;
   readonly problem: string | null;
@@ -912,6 +1020,43 @@ export function linkableAction(
         };
       }
     | undefined;
+  const effect = operation?.effect as
+    | {
+        readonly kind: string;
+        readonly entity?: Ref;
+        readonly transition?: Ref;
+        readonly capability?: Ref;
+      }
+    | undefined;
+  if (step?.undoes !== undefined)
+    return effect?.kind === 'transitionStateEffect' &&
+      effect.transition?.targetId === step.undoes
+      ? { kind: 'takeBack', problem: null }
+      : null;
+  if (step?.addLine !== undefined)
+    return effect?.kind === 'createRecordEffect' &&
+      effect.entity?.targetId === targetEntityId
+      ? { kind: 'addLine', problem: null }
+      : null;
+  if (step?.booked !== undefined)
+    return effect?.kind === 'transitionStateEffect'
+      ? { kind: 'moveBooked', problem: null }
+      : null;
+  const booking = (operation as { readonly booking?: unknown } | undefined)
+    ?.booking;
+  if (record(booking) && booking.records === 'losses')
+    return booking.operation === 'return' &&
+      booking.ownerEntity === targetEntityId
+      ? { kind: 'endLost', problem: null }
+      : null;
+  if (effect?.capability?.targetId === BILLING_GENERATE) {
+    const plan = ratePlansOf(revision).find(
+      (one) => one.generateOperationId === operationId,
+    );
+    return plan?.billedEntityId === targetEntityId
+      ? { kind: 'billTime', problem: null, ...chargedIn(operation) }
+      : null;
+  }
   // STEPS-2 (a): the type's own Edit, for the one field the step names.
   if (operation?.effect.kind === 'updateRecordEffect')
     return (operation.effect as { readonly entity?: Ref }).entity?.targetId ===
@@ -1004,6 +1149,50 @@ export function linkableAction(
   }
 }
 
+/** LOST-UNIT-1B: the stages Generate charges works in, from its own condition. */
+function chargedIn(operation: unknown): { readonly stateIds?: string[] } {
+  const stages = chargeStagesOf(
+    (operation as { readonly precondition?: unknown }).precondition,
+  );
+  return stages ? { stateIds: [...stages.states] } : {};
+}
+
+/** LOST-UNIT-1B: of each bound rate plan: what drafts its charges, of which
+ * record type, onto which type of invoice. */
+export function ratePlansOf(revision: unknown): readonly {
+  readonly generateOperationId: string;
+  readonly billedEntityId: string;
+  readonly documentEntityId: string;
+}[] {
+  const source = revision as {
+    readonly billingPlans?: readonly {
+      readonly bindings?: {
+        readonly evidenceQueryId?: string;
+        readonly drafts?: {
+          readonly generateOperationId?: string;
+          readonly documentEntityId?: string;
+        };
+      };
+    }[];
+    readonly queries?: readonly {
+      readonly queryId: string;
+      readonly sourceEntity?: Ref;
+      readonly sourceEntityId?: string;
+    }[];
+  } | null;
+  return (source?.billingPlans ?? []).flatMap(({ bindings }) => {
+    const query = source?.queries?.find(
+      ({ queryId }) => queryId === bindings?.evidenceQueryId,
+    );
+    const billedEntityId =
+      query?.sourceEntity?.targetId ?? query?.sourceEntityId;
+    const { generateOperationId, documentEntityId } = bindings?.drafts ?? {};
+    return generateOperationId && documentEntityId && billedEntityId
+      ? [{ generateOperationId, billedEntityId, documentEntityId }]
+      : [];
+  });
+}
+
 interface MadeType {
   /** The operation that makes it. */
   readonly operationId: string;
@@ -1063,6 +1252,15 @@ export function madeTypes(revision: unknown): readonly MadeType[] {
       entityId:
         target.kind === 'create' ? target.entityId : target.documentEntityId,
     })),
+    ...new Map(
+      ratePlansOf(revision).map((plan) => [
+        plan.generateOperationId,
+        {
+          operationId: plan.generateOperationId,
+          entityId: plan.documentEntityId,
+        },
+      ]),
+    ).values(),
   ];
 }
 
@@ -1333,6 +1531,11 @@ export function stepListProblem(
       if (link !== undefined) written.add(link);
       continue;
     }
+    if (acts === 'endLost') {
+      if (begun)
+        return 'A list of steps ends the booking of a lost one first, before the action and every step but the fields it sets.';
+      continue;
+    }
     begun = true;
     if (link !== undefined && written.has(link)) {
       // Both are bound to the record as it was reviewed (0062).
@@ -1443,6 +1646,26 @@ const setsMadeField = (
   );
 };
 
+/** LOST-UNIT-1B: what a record type books, one named unit at a time, in a role
+ * that can be lost. */
+export function bookedEntityOf(
+  revision: unknown,
+  ownEntityId: string,
+  slotId: string,
+): string | undefined {
+  const { operations } = revision as Pick<StepSource, 'operations'>;
+  for (const { booking, lifecycle } of operations)
+    if (
+      lifecycle !== 'retired' &&
+      record(booking) &&
+      booking.records === 'losses' &&
+      booking.slotId === slotId &&
+      booking.ownerEntity === ownEntityId
+    )
+      return String(booking.resourceEntity);
+  return undefined;
+}
+
 /** STEPS-2: the record type a step acts on: the linked one, the action's own,
  * or what the step it names makes. */
 export function stepTargetOf(
@@ -1451,9 +1674,21 @@ export function stepTargetOf(
   step: {
     readonly relationId?: string | undefined;
     readonly madeBy?: string | undefined;
-  },
+    readonly operationId?: string | undefined;
+  } & PressParts,
   list: readonly { readonly stepId: string; readonly operationId: string }[],
 ): string | undefined {
+  if (step.booked !== undefined)
+    return bookedEntityOf(revision, ownEntityId, step.booked);
+  if (step.addLine !== undefined)
+    return (
+      revision as { readonly relations: StepSource['relations'] }
+    ).relations.find(
+      ({ relationId, ownership, targetEntity }) =>
+        relationId === step.addLine!.parentRelationId &&
+        ownership === 'parentScopedChild' &&
+        targetEntity.targetId === ownEntityId,
+    )?.sourceEntity.targetId;
   if (step.madeBy !== undefined) {
     const maker = list.find(({ stepId }) => stepId === step.madeBy);
     return madeTypes(revision).find(
@@ -1468,6 +1703,99 @@ export function stepTargetOf(
         .targetId;
 }
 
+/** LOST-UNIT-1B: what the compiled step says of itself (`acts`, `makes`). */
+function pressFactsOf(
+  revision: MergedDesign<StepSource>,
+  step: LinkedStepDefinition,
+  target: string,
+): Pick<CompiledLinkedStep, 'acts' | 'makes'> {
+  if (stepFamily(step) !== 'action' || step.madeBy !== undefined) return {};
+  const kind = linkableAction(revision, step.operationId, target, step)?.kind;
+  switch (kind) {
+    case 'billTime': {
+      const makes = madeTypes(revision).find(
+        ({ operationId }) => operationId === step.operationId,
+      )?.entityId;
+      return { acts: kind, ...(makes ? { makes } : {}) };
+    }
+    case 'endLost':
+    case 'moveBooked':
+    case 'addLine':
+    case 'takeBack':
+      return { acts: kind };
+    default:
+      return {};
+  }
+}
+
+/** LOST-UNIT-1B: what is wrong with a step of its kinds, or undefined. */
+function pressStepProblem(
+  revision: MergedDesign<StepSource>,
+  transition: StepSource['stateMachines'][number]['transitions'][number],
+  step: LinkedStepDefinition,
+  kind: StepActionKind | null | undefined,
+  target: string,
+): string | undefined {
+  const fields = (
+    revision as unknown as {
+      readonly fields?: readonly {
+        readonly fieldId: string;
+        readonly lifecycle?: string;
+        readonly entity?: Ref;
+        readonly fieldType?: { readonly kind: string };
+      }[];
+    }
+  ).fields;
+  if ((step.onDay !== undefined) !== (kind === 'endLost'))
+    return 'A step that ends a booking because the booked one is lost names the date of the record that says when, and no other step does.';
+  if (
+    step.onDay !== undefined &&
+    (!fields?.some(
+      ({ fieldId, entity, fieldType, lifecycle }) =>
+        fieldId === step.onDay &&
+        lifecycle !== 'retired' &&
+        entity?.targetId === target &&
+        fieldType?.kind === 'dateFieldType',
+    ) ||
+      !transition.argumentFields?.some(
+        ({ targetId }) => targetId === step.onDay,
+      ))
+  )
+    return 'The day a booked one was lost is a date of the record that the action asks for.';
+  if (
+    step.whenNothing !== undefined &&
+    kind !== 'makeSlip' &&
+    kind !== 'billTime'
+  )
+    return 'Only a step that makes a slip or drafts charges may find nothing to do.';
+  if (
+    kind === 'takeBack' &&
+    !revision.stateMachines.some(
+      (machine) =>
+        machine.lifecycle !== 'retired' &&
+        machine.entity.targetId === target &&
+        machine.transitions.some(
+          (one) =>
+            one.transitionId === step.undoes &&
+            one.toState?.targetId === transition.fromState?.targetId &&
+            one.fromState?.targetId === transition.toState?.targetId &&
+            stepsOfMove(revision, one).length > 0 &&
+            stepsOfMove(revision, one).every(({ undoes }) => !undoes),
+        ),
+    )
+  )
+    return 'An action takes back an action of the same record that does steps, and leads back to where that one began.';
+  if (kind === 'moveBooked') {
+    const move = linkableMove(revision, step.operationId, target);
+    if (!move)
+      return 'A step moves the booked one by a move of its own that a person confirms.';
+    if (move.problem) return move.problem;
+    if (move.needsApproval)
+      return 'A step cannot move the booked one by a move that needs an approval.';
+  }
+  return undefined;
+}
+
 /** What each declared step may say by itself, before its operation is known. */
 function declaredStepRule(steps: readonly MergedStep[]): string | undefined {
   for (const step of steps) {
@@ -1478,6 +1806,15 @@ function declaredStepRule(steps: readonly MergedStep[]): string | undefined {
       return 'Only a move of a linked record may stay undone when it is refused.';
     if (step.setField !== undefined && family !== 'action')
       return 'Only a step that edits a record sets a field.';
+    if (
+      PRESS_PARTS.some((part) => step[part] !== undefined) &&
+      (family !== 'action' ||
+        step.relationId !== undefined ||
+        step.madeBy !== undefined)
+    )
+      return 'Only a step on the record itself, or on the one it has booked, says that one, a day, a line or an action to take back.';
+    if (step.undoes !== undefined && steps.length > 1)
+      return 'An action that takes back what another action did does nothing else.';
     if (
       step.madeBy !== undefined &&
       (family !== 'action' || step.relationId !== undefined)
@@ -1530,7 +1867,7 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
             );
             const act =
               family === 'action' && on
-                ? linkableAction(revision, step.operationId, on)
+                ? linkableAction(revision, step.operationId, on, step)
                 : null;
             return {
               link: step.relationId,
@@ -1568,6 +1905,17 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
         refuse(
           subject,
           'A move that needs an approval and asks for values cannot also do a linked step yet.',
+        );
+        continue;
+      }
+      // LOST-UNIT-1B: what they do is worked out at the press and read there.
+      if (
+        transition.approval !== undefined &&
+        declared.some((step) => step.undoes || step.onDay || step.booked)
+      ) {
+        refuse(
+          subject,
+          'An action that says a booked one is lost, or takes that back, cannot need an approval yet.',
         );
         continue;
       }
@@ -1613,6 +1961,7 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
         const family = stepFamily(step);
         const own = family === 'action' && step.relationId === undefined;
         const made = step.madeBy !== undefined;
+        const apart = step.booked !== undefined || step.addLine !== undefined;
         const relation = revision.relations.find(
           (r) => r.relationId === step.relationId && r.lifecycle !== 'retired',
         );
@@ -1628,11 +1977,12 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
           );
           continue;
         }
-        const target = made
-          ? stepTargetOf(revision, source, step, declared)
-          : own
-            ? source
-            : relation!.targetEntity.targetId;
+        const target =
+          made || apart
+            ? stepTargetOf(revision, source, step, declared)
+            : own
+              ? source
+              : relation!.targetEntity.targetId;
         if (target === undefined) {
           refuse(
             step.stepId,
@@ -1651,9 +2001,10 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
           continue;
         }
         if (family === 'action') {
-          const act = linkableAction(revision, step.operationId, target);
+          const act = linkableAction(revision, step.operationId, target, step);
           const rule =
-            stepPosts(act?.kind) !== made &&
+            pressStepProblem(revision, transition, step, act?.kind, target) ??
+            (stepPosts(act?.kind) !== made &&
             !(
               made &&
               act?.kind === 'setField' &&
@@ -1673,7 +2024,7 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
                     : 'A step that edits a record names the field and its value.'
                   : step.setField
                     ? 'Only a step that edits a record sets a field.'
-                    : act.problem;
+                    : act.problem);
           if (rule) {
             refuse(step.stepId, rule);
             continue;
@@ -1718,6 +2069,7 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
           continue;
         }
         if (!own) pairs.add(`${source}\u0000${target}`);
+        // LOST-UNIT-1B: it names no link; the booking says which one it is.
         const facts =
           made && !step.setField
             ? issuedFacts(revision, step.operationId)
@@ -1736,6 +2088,8 @@ export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
           ...(step.keeps ? { keeps: true as const } : {}),
           ...(step.setField ? { setField: step.setField } : {}),
           ...(step.madeBy ? { madeBy: step.madeBy } : {}),
+          ...pressPartsOf(step),
+          ...pressFactsOf(revision, step, target),
           ...(facts ? { tells: tells as IssuedFacts } : {}),
           ...(step.rule ? { rule: step.rule } : {}),
         });

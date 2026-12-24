@@ -318,6 +318,16 @@ function slotCorrectionsPhrase(member: {
     : 'Lets a recorded hand-over or return be corrected';
 }
 
+/** LOST-UNIT-1B: whether what a role books can be reported lost; or null. */
+function slotLossesPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('losses' in choices)) return null;
+  return choices.losses === null
+    ? 'Stops the report that a booked record is lost'
+    : 'Lets a booked record be reported lost';
+}
+
 /** HIRE-CORRECT-1: a booking role's change of dates; or null. */
 function slotDatesPhrase(member: { readonly kind: string }): string | null {
   if (member.kind !== 'addBookingSlotTasks') return null;
@@ -385,6 +395,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotExchangePhrase(member) ??
     slotDatesPhrase(member) ??
     slotCorrectionsPhrase(member) ??
+    slotLossesPhrase(member) ??
     slotPausePhrase(member) ??
     slotStopPhrase(member) ??
     linkedStepPhrase(member) ??
@@ -425,7 +436,8 @@ export function changeMemberKindEffects(member: {
   if (
     slotStockPhrase(member) !== null ||
     slotExchangePhrase(member) !== null ||
-    slotCorrectionsPhrase(member) !== null
+    slotCorrectionsPhrase(member) !== null ||
+    slotLossesPhrase(member) !== null
   )
     return ['permission', 'stock'];
   const carriesStock =

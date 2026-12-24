@@ -1,4 +1,8 @@
 import {
+  recordWriterAttempt,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import {
   billedPeriodWords,
   type BilledUse,
 } from '../../canonical-model/src/billed-period.js';
@@ -169,6 +173,7 @@ import {
   timeChargeWords,
   unusedTimeWords,
   type RatedTime,
+  OVER_BILLED_UNSEEN,
 } from '../../customization/src/rate-price-words.js';
 import { ratePlanDigest } from './billing-terms.js';
 import { equalPricesWords } from '../../customization/src/price-source-words.js';
@@ -2267,7 +2272,8 @@ function generateExecutor(
         q.sourceEntityId,
       );
       // The company is the billed record's STORED company, never an input.
-      const scope = await withTrustedRequestTransaction(
+      // LOST-UNIT-1B: as a step of a list, in that list's own transaction.
+      const scope = await withRecordWrite(
         ctx.pool,
         r.context,
         async (client) => {
@@ -2495,7 +2501,12 @@ function generateExecutor(
           )
             refused('billing.sourceChanged');
           // BILL-AT-CAP-1: a press on a list drafts every period due, together.
-          const press = previews.has(r) ? undefined : listPress.getStore();
+          // LOST-UNIT-1B: and so does a step of an action, which also says what
+          // is billed too much and goes on.
+          const step = recordWriterAttempt(ctx.pool, r.context)?.whole === true;
+          const press = previews.has(r)
+            ? undefined
+            : (listPress.getStore() ?? (step ? { again: true } : undefined));
           // REPEAT-BILL-1: prepared, by the run or by a person for all that is due.
           const each = run || press?.prepare === true;
           if (press || each) {
@@ -2599,6 +2610,9 @@ function generateExecutor(
               drafting.flatMap(({ set }) => set.withdraw),
             );
           const status = drafting.length ? 'draft' : 'nothingDue';
+          const told = charges.flatMap(({ overBilled, byHand }) =>
+            [overBilled, byHand].filter((words) => words !== undefined),
+          );
           const other = new Set(
             drafting.flatMap(({ again }) => [...again.values()]),
           );
@@ -2982,8 +2996,16 @@ function generateExecutor(
               recordId,
               status,
               documentId,
-              ...((dropped.anew.length || dropped.gone.length || other.size) &&
+              ...((dropped.anew.length ||
+                dropped.gone.length ||
+                other.size ||
+                (step && told.length)) &&
                 storedPressNotes([
+                  ...(step ? told : []).map((text) => ({
+                    text,
+                    plain: OVER_BILLED_UNSEEN,
+                    about: [issued.item.lines!.entityId],
+                  })),
                   ...sayFor(
                     droppedWordsNotes(dropped, issued.item.lines!.entityId),
                     linesReadable,
@@ -3058,7 +3080,14 @@ function generateExecutor(
       });
       let readBack = null;
       try {
-        const current = await ctx.queryGateway.invoke(r.view, quoteRequest);
+        // In a list the page's figures are read on the list's connection.
+        const current = recordWriterAttempt(ctx.pool, r.context)
+          ? await withRecordWrite(ctx.pool, r.context, (client) =>
+              readsOnHeldConnection(ctx.pool, r.context, client, () =>
+                ctx.queryGateway.invoke(r.view, quoteRequest),
+              ),
+            )
+          : await ctx.queryGateway.invoke(r.view, quoteRequest);
         if (current.outcome === 'exact')
           readBack =
             current.records.find((row) => row.recordId === recordId) ?? null;

@@ -46,6 +46,7 @@ import {
 import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
 import { draftSlotCorrections } from './booking-slot-corrections.js';
+import { draftSlotLosses } from './booking-slot-losses.js';
 import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
 import { draftSlotPause } from './booking-slot-pause.js';
@@ -691,7 +692,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.linkedSteps?.length
       ? [
-          'Linked step targets (addLinkedStep): a record type, its moves a person confirms (needsApproval: its approval then covers the step too), and the steps on the record a link names (link and operation IDs); does lists the steps the move does already, up to six, and a new one runs last:',
+          'Linked step targets (addLinkedStep): a record type, its moves a person confirms (needsApproval: its approval then covers the step too), and the steps on the record a link names (link and operation IDs); does lists the steps the move does already, up to ten, and a new one runs last; press, where a step has it, is copied as it stands:',
           ...targets.linkedSteps.map(listedForAssistant),
         ]
       : []),
@@ -813,6 +814,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for putting right what was recorded of one (addBookingSlotTasks with action allowCorrections or stopCorrections): whether it can be corrected today (allowed), how many days back (days), the right it asks (right), whether it moves stock (movesStock), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotCorrections.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotLosses?.length
+      ? [
+          'Booking roles that track hand-over and return, for saying that the booked one is lost (addBookingSlotTasks with action allowLosses or stopLosses): whether it can today (allowed), the right it asks (right) and whether its hand-over moves stock (movesStock). It adds no button: an action then does it as a step:',
+          ...targets.bookingSlotLosses.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.workPlans?.length
@@ -2487,6 +2494,8 @@ function convertMember(
         return [
           draftSlotCorrections(local().bookingSlotCorrections ?? [], setting),
         ];
+      if (setting.action === 'allowLosses' || setting.action === 'stopLosses')
+        return [draftSlotLosses(local().bookingSlotLosses ?? [], setting)];
       if (setting.action === 'allowDates' || setting.action === 'stopDates')
         return [draftSlotDates(local().bookingSlotDates ?? [], setting)];
       if (

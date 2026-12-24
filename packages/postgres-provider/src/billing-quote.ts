@@ -1,3 +1,4 @@
+import { bookingLosses } from './booking-losses.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Pool } from 'pg';
 import {
@@ -486,6 +487,14 @@ async function reviewService(
       if (!value) throw new Error('BILLING_SOURCE_FIELDS_REQUIRED');
       return value;
     };
+    const lossesOf = (of: typeof base, scoped: string) =>
+      rowRead(`losses:${of.recordId}:${scoped}`, () =>
+        bookingLosses(view, gateway, {
+          entityId: of.entityId,
+          recordId: of.recordId,
+          company: scoped,
+        }),
+      );
     /** The record's own date, or the one that is asked about instead. */
     const dated = (name: 'start' | 'end') => {
       const source = roles[name];
@@ -494,7 +503,11 @@ async function reviewService(
     const customerId = role('customer').value,
       currency = role('currency').value,
       anchor = dated('start'),
-      end = dated('end');
+      // LOST-UNIT-1B: a rule by the record's own dates stops where the booked
+      // one was lost.
+      end = b.arrearsSource
+        ? dated('end')
+        : endOfLoss(dated('end'), await lossesOf(base, company));
     // BILLING-MANY-1 fix round 1 (L5, ruled): with no agreed start there is
     // no service to bill, and the refusal says so.
     if (anchor === null)
@@ -1225,6 +1238,42 @@ function startOfIssued(
     : undefined;
 }
 
+/** LOST-UNIT-1B: the earlier of an agreed end and the last loss. */
+function endOfLoss<T>(
+  end: T,
+  losses: Awaited<ReturnType<typeof bookingLosses>>,
+): T | string {
+  const until = losses
+    .map((one) => one.until)
+    .sort()
+    .at(-1);
+  if (until === undefined) return end;
+  const lost = new Date(until).toISOString();
+  return typeof end === 'string' && Date.parse(end) <= Date.parse(lost)
+    ? end
+    : lost;
+}
+
+/** LOST-UNIT-1B: a use that ended because the booked one was lost ends its
+ * charges with it, whatever the rule bills of an early return. */
+async function endedByLoss(
+  { view, gateway }: Parameters<typeof readServiceUse>[0],
+  row: SemanticRecordDto,
+  company: string,
+  source: BillingEvidenceQuery,
+): Promise<BillingEvidenceQuery> {
+  const losses = await rowRead(`losses:${row.recordId}:${company}`, () =>
+    bookingLosses(view, gateway, {
+      entityId: row.entityId,
+      recordId: row.recordId,
+      company,
+    }),
+  );
+  return losses.some(({ slotId }) => slotId === source.subjectId)
+    ? { ...source, earlyReturn: { ...source.earlyReturn, bill: 'actualEnd' } }
+    : source;
+}
+
 /** The use one rule bills by, under the caller's own read of it. */
 async function readServiceUse(
   {
@@ -1325,6 +1374,7 @@ async function plannedPrice(
       row,
       source,
     );
+    source = await endedByLoss(reads, row, evidence.companyId, source);
     const [begun] = engagementsWithUse(snapshot, source.subjectId);
     const ends = (leg: {
       readonly start: string;
@@ -1450,6 +1500,12 @@ async function readServiceUseArrearsCycle(
     { view, gateway },
     evidence,
     row,
+    source,
+  );
+  source = await endedByLoss(
+    { view, gateway },
+    row,
+    evidence.companyId,
     source,
   );
   const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;

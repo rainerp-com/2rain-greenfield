@@ -88,6 +88,10 @@ import {
   type SlotStockTarget,
 } from './booking-slot-stock.js';
 import {
+  slotLossesTargets,
+  type SlotLossesTarget,
+} from './booking-slot-losses.js';
+import {
   slotCorrectionsTargets,
   type SlotCorrectionsTarget,
 } from './booking-slot-corrections.js';
@@ -284,6 +288,8 @@ export interface CustomizationTargets {
   /** HIRE-CORRECT-1: tracked roles, and whether what was recorded of a
    * hand-over or return can be put right. */
   readonly bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
+  /** LOST-UNIT-1B: the roles whose booked one can be reported lost. */
+  readonly bookingSlotLosses?: readonly SlotLossesTarget[];
   /** PAUSE-RENT-1: tracked booking roles, and whether each records down time. */
   readonly bookingSlotDownTime?: readonly SlotPauseTarget[];
   /** PAUSE-RENT-1: and whether the charge can stop before the return. */
@@ -2107,6 +2113,7 @@ function formOffers(definition: unknown): {
   bookingSlotPeriods?: readonly SlotPeriodTarget[];
   bookingSlotExchange?: readonly SlotExchangeTarget[];
   bookingSlotDates?: readonly SlotDatesTarget[];
+  bookingSlotLosses?: readonly SlotLossesTarget[];
   bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
   bookingSlotDownTime?: readonly SlotPauseTarget[];
   bookingSlotChargeStop?: readonly SlotStopTarget[];
@@ -2220,6 +2227,11 @@ function formOffers(definition: unknown): {
     () => slotCorrectionsTargets(definition),
     [],
   );
+  const bookingSlotLosses = safe(
+    'booking role losses',
+    () => slotLossesTargets(definition),
+    [],
+  );
   const bookingSlotDates = safe(
     'booking role change of dates',
     () => slotDatesTargets(definition),
@@ -2248,6 +2260,7 @@ function formOffers(definition: unknown): {
     ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
     ...(bookingSlotDates.length ? { bookingSlotDates } : {}),
     ...(bookingSlotCorrections.length ? { bookingSlotCorrections } : {}),
+    ...(bookingSlotLosses.length ? { bookingSlotLosses } : {}),
     ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),
     ...(bookingSlotChargeStop.length ? { bookingSlotChargeStop } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),

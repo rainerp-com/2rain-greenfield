@@ -88,7 +88,7 @@ export async function correctedUse(
         'booking' in op &&
         op.booking?.slotId === source.subjectId &&
         op.booking.operation === 'correctActuals' &&
-        op.booking.records === undefined,
+        op.booking.records !== 'pauses',
     )
   )
     return null;
@@ -116,14 +116,24 @@ export async function correctedUse(
   const ofRole = <T extends { readonly slotId: string }>(
     rows: readonly T[] | undefined,
   ) => rows?.find((row) => row.slotId === source.subjectId);
-  const [told, last] = [ofRole(answer.corrected), ofRole(answer.corrections)];
+  const told = ofRole(answer.corrected);
+  // LOST-UNIT-1B: a use that ended because the unit is lost is one put right:
+  // what is billed for the days after it is said, with its invoice.
+  const lost = ofRole(answer.lost);
+  const last =
+    ofRole(answer.corrections) ??
+    (lost && {
+      agreed: lost.agreed,
+      returned: lost.until,
+      exchanged: lost.exchanged,
+    });
   const iso = (instant: string) => new Date(instant).toISOString();
   return {
     undone: answer.undone?.includes(source.subjectId) ?? false,
     earlier: told?.earlier ?? [],
     since: told?.since,
     again: told?.again,
-    corrected: told?.changed ? told.booking : undefined,
+    corrected: told?.changed ? told.booking : lost?.bookingId,
     booked: last && {
       start: iso(last.agreed.start),
       end: iso(last.agreed.end),

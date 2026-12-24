@@ -103,6 +103,7 @@ import {
   type LinkedStepState,
 } from './linked-step-runner.js';
 import {
+  recordWriterAttempt,
   withIdempotentRecordWrite as withIdempotentTransaction,
   withRecordRead as withTrustedRequestRead,
   withRecordWrite as withTrustedRequestTransaction,
@@ -171,6 +172,8 @@ const callKeys = {
   removeMember: ['resourceId', 'membershipRevision', 'reason'],
   recordOutage: ['resourceId', 'interval', 'reason'],
 } as const;
+const records = (booking: object | undefined): unknown =>
+  booking && 'records' in booking ? booking.records : undefined;
 function refused(
   reason = 'booking.endpointUnavailable',
   detail: Readonly<Record<string, string>> = {},
@@ -794,6 +797,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       input.recordId as string,
       input.expectedRevision as number,
     );
+    // LOST-UNIT-1B: nothing comes back and nobody else is asked: only as a step
+    // of an action, whose other steps take the unit out of stock or back in.
+    if (records(request.definition.booking) === 'losses')
+      return this.#applyLoss(request, command);
     // Before any approval is attested, so a refusal spends no grant.
     await refuseHandedOverStart(this.service, request, command);
     await refuseSecondPossession(this.service, request);
@@ -907,6 +914,93 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       outcome: 'succeeded',
       readBack: record,
       ...(record ? { capabilityResult: bookingDecision(result) } : {}),
+      trust: {
+        changeDocumentId: result.changeDocumentId,
+        domainEventId: result.domainEventId,
+        invocationId: result.invocationId,
+        outboxId: result.outboxId,
+      },
+      unsupportedReason: null,
+    };
+  }
+
+  /**
+   * LOST-UNIT-1B: in the transaction of the list that runs it. Its approval is
+   * good there alone (0105); in a review's rehearsal nobody approved anything,
+   * and the engine writes its own, which can never be kept (0268).
+   */
+  async #applyLoss(
+    request: Execution,
+    command: Record<string, ImmutableJsonValue>,
+  ): Promise<SemanticOperationResultEnvelope> {
+    const attempt = recordWriterAttempt(this.service.pool, request.context);
+    if (!attempt?.whole) return refused('booking.lossNeedsAction');
+    const actor = await this.service.actorIssuer.issue(request.context);
+    const grantId = this.service.verifyConfirmation?.(
+      request.view,
+      request.definition,
+      request.input,
+      request.confirmationGrant ?? null,
+    );
+    const human =
+      actor.actor.approvingHumanId ??
+      (actor.actor.executionPrincipal.kind === 'HUMAN'
+        ? actor.actor.executionPrincipal.principalId
+        : null);
+    if (!this.service.approvalPool || !grantId || !human)
+      return refused('booking.approvalRequired');
+    const trial = attempt.mode === 'rehearsal';
+    if (!trial)
+      await this.service.approvalPool.query(
+        'SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)',
+        [
+          grantId,
+          request.context.tenantId,
+          request.context.environmentId,
+          request.context.principalId,
+          human,
+          request.view.release.releaseId,
+          request.view.pointer.fence,
+          request.definition.operationId,
+          request.idempotencyKey,
+          command,
+          request.channel,
+          attempt.mode,
+          attempt.attemptId,
+        ],
+      );
+    const result = await withIdempotentTransaction(
+      this.service.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ result: AppliedBooking }>(
+            'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
+            [
+              request.view.release.releaseId,
+              request.view.pointer.fence,
+              request.definition.operationId,
+              request.idempotencyKey,
+              command,
+              {
+                ...actor.actor,
+                ...(trial ? {} : { approvalGrantId: grantId }),
+                requestId: actor.requestId,
+                channel: request.channel,
+                policyVersion: request.policyVersion,
+              },
+            ],
+          )
+        ).rows[0]!.result,
+    );
+    if (result.refused) return refused(result.refused);
+    return {
+      kind: 'semanticOperationResult',
+      schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
+      operationId: request.definition.operationId,
+      outcome: 'succeeded',
+      readBack: null,
+      capabilityResult: bookingDecision(result),
       trust: {
         changeDocumentId: result.changeDocumentId,
         domainEventId: result.domainEventId,

@@ -1484,6 +1484,34 @@ export async function previewLinkedSteps(
       });
       continue;
     }
+    // LOST-UNIT-1B: what it acts on and writes is found when its turn comes;
+    // the rehearsal reads it, and its digest binds it.
+    if (step.acts && step.acts !== 'billTime') {
+      const own = await withModuleRole(() =>
+        readActionTarget(
+          client,
+          storage,
+          { stepId: step.stepId, targetEntityId: entityId },
+          request.recordId,
+        ),
+      );
+      if (!own || own.company !== request.company)
+        throw new LinkedStepRefusalError('unavailable', step.stepId);
+      revision = own.revision;
+      actionLines.push({
+        kind: 'action',
+        ...reviewBase(step, request.recordId),
+        outcome: verifying ? 'refused' : 'run',
+      });
+      if (!verifying)
+        reviewed.push({
+          stepId: step.stepId,
+          targetRecordId: request.recordId,
+          targetRevision: own.revision,
+          expect: 'run',
+        });
+      continue;
+    }
     const a = await withModuleRole(() =>
       readLinkedRecord(client, storage, entityId, step, request.recordId),
     );

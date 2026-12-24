@@ -1,0 +1,973 @@
+/**
+ * LOST-UNIT-1B: the steps of a list whose input is worked out when their turn
+ * comes, inside the list's own transaction and under its locks: a booking that
+ * ends because the booked one is lost, a move of the booked one, a line filled
+ * from it, and all that an earlier press did, for the press that takes it back.
+ * Nothing is written here. The gateway sends what this returns through the
+ * ordinary door of each button, so its right, checks and receipt are its own;
+ * `digest` binds what the person read, and `notes` are that, in words.
+ */
+import { createHash } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import { canonicalize } from '@north-star/canonical-model';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+
+import type {
+  CompiledLinkedStep,
+  StepLine,
+  StepLineValue,
+} from '../../canonical-model/src/linked-step.js';
+import { postsItsRecord } from '../../canonical-model/src/linked-step.js';
+import { BILLING_GENERATE_CAPABILITY } from '../../canonical-model/src/billing.js';
+import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  type PressStepAnswer,
+  type RegisteredOperationDefinition,
+  type TakeBackPlan,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  StepNothingToPost,
+  stepRequestKey,
+} from '../../runtime/src/step-actions.js';
+import { billingPlansIn } from './billing-quote.js';
+import { creditLinesOn } from './billing-credited.js';
+import { planJournalMirrors } from './entry-plan.js';
+import {
+  fulfillmentTable,
+  quoteFulfillmentIdentifier as identifier,
+} from './fulfillment.js';
+import { fieldLabel } from './supplied-line-words.js';
+import { counterpartyLockText } from './issue-locks.js';
+import { uuidV5 } from './linked-step-runner.js';
+import { lockStepRecords, type Scope } from './step-locks.js';
+import { acquireStockIdentityLocks } from './stock-serializer.js';
+
+type Under = <T>(run: () => Promise<T>) => Promise<T>;
+type Entity = StorageTargetPayloadV1['entities'][number];
+export interface PressStepRead {
+  readonly client: PoolClient;
+  readonly storage: StorageTargetPayloadV1;
+  readonly view: RequestRuntimeView;
+  readonly scope: Scope;
+  readonly under: Under;
+}
+
+/** What the booking engine says of a role that can be lost (0294). */
+export interface LossFacts {
+  readonly ownerRevision: number;
+  readonly mayHandOver: boolean;
+  readonly live: { readonly state: string } | null;
+  readonly now: string;
+  readonly loss: {
+    readonly bookingId: string;
+    readonly bookingRevision: number;
+    readonly lost: boolean;
+    readonly unit: { readonly entityId: string; readonly recordId: string };
+    readonly since: string | null;
+    readonly until: string | null;
+    readonly evidenceId: string | null;
+    readonly evidenceRevision: number | null;
+    readonly zone: string;
+    readonly stands: {
+      readonly itemId: string;
+      readonly locationId: string;
+    } | null;
+    readonly later: readonly {
+      readonly start: string;
+      readonly end: string;
+      readonly by?: { readonly entityId: string; readonly recordId: string };
+    }[];
+  } | null;
+}
+
+const digestOf = (value: unknown) =>
+  createHash('sha256')
+    .update(canonicalize(value as never))
+    .digest('hex');
+/** A refusal in the page's words; nothing of the list stays. */
+const stop = (sentence: string): never => {
+  throw new StepNothingToPost(sentence);
+};
+/** Where the page puts a record's name, for who may read it. */
+export const namedRecord = (of: {
+  readonly entityId: string;
+  readonly recordId: string;
+}): string => `\u2039${of.entityId} ${of.recordId}\u203a`;
+
+const entityOf = (storage: StorageTargetPayloadV1, id: string): Entity => {
+  const found = storage.entities.find(({ entityId }) => entityId === id);
+  if (!found) throw new Error('A step names a record type without storage');
+  return found;
+};
+/** The label of a field, or of a stage by its own ID. */
+const labelOf = (
+  view: RequestRuntimeView,
+  kind: 'fields' | 'states',
+  id: string,
+): string => {
+  if (kind === 'fields')
+    return fieldLabel(view.projections.surface.payload, id);
+  const { stateMachines } = view.projections.surface.payload as {
+    readonly stateMachines?: readonly {
+      readonly states?: readonly {
+        readonly stateId: string;
+        readonly label: string;
+      }[];
+    }[];
+  };
+  return (
+    stateMachines
+      ?.flatMap(({ states }) => states ?? [])
+      .find(({ stateId }) => stateId === id)?.label ??
+    id.slice(id.lastIndexOf('.') + 1).replace(/_/gu, ' ')
+  );
+};
+const civil = (instant: string, zone: string) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(instant));
+
+const catalogOf = (view: RequestRuntimeView) =>
+  parsePinnedOperationCatalog(view.projections.operation.payload);
+const bookingOf = (operation: RegisteredOperationDefinition | undefined) =>
+  operation && 'booking' in operation
+    ? (operation.booking as
+        | {
+            readonly slotId: string;
+            readonly operation: string;
+            readonly records?: string;
+            readonly ownerEntity: string;
+          }
+        | undefined)
+    : undefined;
+
+/** The two operations of a role that can be lost. */
+function lossOperations(view: RequestRuntimeView, slotId: string) {
+  const ofRole = catalogOf(view).filter((op) => {
+    const booking = bookingOf(op);
+    return (
+      op.lifecycle === 'active' &&
+      booking?.records === 'losses' &&
+      booking.slotId === slotId
+    );
+  });
+  return {
+    lose: ofRole.find((op) => bookingOf(op)!.operation === 'return'),
+    undo: ofRole.find((op) => bookingOf(op)!.operation === 'correctActuals'),
+  };
+}
+
+export async function lossFacts(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  operationId: string,
+  recordId: string,
+): Promise<LossFacts> {
+  const { rows } = await client.query<{ state: LossFacts }>(
+    'SELECT north_star_internal.booking_linked_state($1,$2,$3) AS state',
+    [view.release.releaseId, operationId, recordId],
+  );
+  return rows[0]!.state;
+}
+
+/** The last instant of a civil day in a zone, or now while that day goes on. */
+async function endOfDay(
+  client: PoolClient,
+  day: string,
+  zone: string,
+): Promise<{ readonly at: string; readonly today: string }> {
+  const { rows } = await client.query<{ at: Date; today: string }>(
+    `SELECT date_trunc('milliseconds',least(($1::date+1)::timestamp AT TIME ZONE $2,north_star_internal.booking_now())) AS at,
+            (north_star_internal.booking_now() AT TIME ZONE $2)::date::text AS today`,
+    [day, zone],
+  );
+  return { at: rows[0]!.at.toISOString(), today: rows[0]!.today };
+}
+
+/** The list's own press was carried out before: its steps are said again. */
+export async function pressedBefore(
+  { client, view }: Pick<PressStepRead, 'client' | 'view'>,
+  press: { readonly key: string; readonly operationId: string },
+): Promise<boolean> {
+  const { rows } = await client.query<{ done: boolean }>(
+    `SELECT EXISTS (SELECT FROM platform.semantic_operation_receipts r
+              WHERE (r.tenant_id,r.environment_id,r.idempotency_key,r.action_id,r.principal_id)=($1,$2,$3,$4,$5)
+                AND r.xmin<>pg_current_xact_id()::xid) AS done`,
+    [
+      view.tenantId,
+      view.environmentId,
+      press.key,
+      press.operationId,
+      view.principalId,
+    ],
+  );
+  return rows[0]!.done;
+}
+
+async function endLost(
+  { client, view }: PressStepRead,
+  step: CompiledLinkedStep,
+  recordId: string,
+  given: Readonly<Record<string, ImmutableJsonValue>>,
+): Promise<PressStepAnswer> {
+  const day = given[step.onDay!];
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(day))
+    return stop(
+      `Enter ${labelOf(view, 'fields', step.onDay!)}: the day it was lost.`,
+    );
+  const state = await lossFacts(client, view, step.operationId, recordId);
+  const { loss } = state;
+  if (!loss || state.live?.state !== 'inUse' || !loss.since)
+    return stop(
+      loss?.lost
+        ? 'It is reported lost already.'
+        : 'It is not out: only one that was handed over and did not come back can be reported lost.',
+    );
+  const { at, today } = await endOfDay(client, day, loss.zone);
+  if (day > today)
+    return stop(
+      `${day} is still to come. Enter the day it was lost, today at the latest.`,
+    );
+  const out = civil(loss.since, loss.zone);
+  if (day < out)
+    return stop(
+      `It went out on ${out}, after ${day}. Enter a day from ${out} on.`,
+    );
+  const later = loss.later.map(
+    ({ by, start, end }) =>
+      `${by ? namedRecord(by) : 'A booking that is not shown to you'}, ${civil(start, loss.zone)} to ${civil(end, loss.zone)}`,
+  );
+  return {
+    input: {
+      recordId,
+      expectedRevision: state.ownerRevision,
+      arguments: {
+        bookingId: loss.bookingId,
+        bookingRevision: loss.bookingRevision,
+        effectiveAt: at,
+        reason: 'Reported lost',
+      },
+    },
+    digest: digestOf({
+      day,
+      booking: loss.bookingId,
+      unit: loss.unit,
+      later: loss.later,
+    }),
+    notes: [
+      `${namedRecord(loss.unit)} is out since ${out}. The booking ends on ${day}, and time is charged up to and with that day.`,
+      ...(later.length
+        ? [
+            `It is booked for later: ${later.join('; ')}. ${later.length === 1 ? 'That booking keeps' : 'Those bookings keep'} its hours and stage and ${later.length === 1 ? 'is' : 'are'} marked as needing another one.`,
+          ]
+        : []),
+    ],
+    done: later.length
+      ? [
+          `${String(later.length)} later ${later.length === 1 ? 'booking needs' : 'bookings need'} another one.`,
+        ]
+      : [],
+  };
+}
+
+/** The one the record has, or had last, booked in a role that can be lost. */
+async function bookedNow(
+  read: PressStepRead,
+  slotId: string,
+  recordId: string,
+) {
+  const { lose } = lossOperations(read.view, slotId);
+  const facts =
+    lose &&
+    (await lossFacts(read.client, read.view, lose.operationId, recordId));
+  return (
+    facts?.loss ??
+    stop('This record has nothing booked, so there is nothing to do this on.')
+  );
+}
+
+const revisionOf = async (
+  { client, storage, scope, under }: PressStepRead,
+  of: { readonly entityId: string; readonly recordId: string },
+): Promise<number | null> => {
+  const entity = entityOf(storage, of.entityId);
+  const { rows } = await under(() =>
+    client.query<{ revision: string }>(
+      `SELECT ${identifier(entity.optimisticRevision.column)}::text AS revision FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(entity.recordIdentity.column)}=$3
+          AND ${identifier(entity.archive.archivedAtColumn)} IS NULL FOR UPDATE`,
+      [scope.tenantId, scope.environmentId, of.recordId],
+    ),
+  );
+  return rows[0] ? Number(rows[0].revision) : null;
+};
+/** Some cells of one record, by field or link ID, as text. */
+async function cellsOf(
+  { client, storage, scope, under }: PressStepRead,
+  of: { readonly entityId: string; readonly recordId: string },
+  ids: readonly string[],
+): Promise<Readonly<Record<string, string | null>>> {
+  const entity = entityOf(storage, of.entityId);
+  const column = (id: string) =>
+    entity.columns.find(({ canonicalFieldId }) => canonicalFieldId === id)
+      ?.physicalName ??
+    entity.derivedStateFields.find(({ fieldId }) => fieldId === id)
+      ?.physicalName ??
+    storage.relations.find(
+      ({ relationId, sourceEntityId }) =>
+        relationId === id && sourceEntityId === of.entityId,
+    )?.relationColumn.physicalName;
+  const known = ids.map((id) => {
+    const name = column(id);
+    if (!name) throw new Error('A step reads a column that is not stored');
+    return name;
+  });
+  if (!known.length) return {};
+  const { rows } = await under(() =>
+    client.query<{ cells: (string | null)[] }>(
+      `SELECT ARRAY[${known.map((name) => `${identifier(name)}::text`).join(',')}] AS cells FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(entity.recordIdentity.column)}=$3`,
+      [scope.tenantId, scope.environmentId, of.recordId],
+    ),
+  );
+  return Object.fromEntries(
+    ids.map((id, at) => [id, rows[0]?.cells[at] ?? null]),
+  );
+}
+
+async function moveBooked(
+  read: PressStepRead,
+  step: CompiledLinkedStep,
+  recordId: string,
+): Promise<PressStepAnswer> {
+  const { unit } = await bookedNow(read, step.booked!, recordId);
+  const revision = await revisionOf(read, unit);
+  if (revision === null)
+    return stop('The one it has booked cannot be found any more.');
+  const operation = catalogOf(read.view).find(
+    ({ operationId }) => operationId === step.operationId,
+  );
+  const effect = operation?.effect as
+    | {
+        readonly stateFieldId: string;
+        readonly fromStateId: string;
+        readonly toStateId: string;
+      }
+    | undefined;
+  if (!effect) throw new Error('A step moves by no move');
+  const state = (await cellsOf(read, unit, [effect.stateFieldId]))[
+    effect.stateFieldId
+  ];
+  if (state !== effect.fromStateId)
+    return stop(
+      `${namedRecord(unit)} is ${labelOf(read.view, 'states', String(state))}, and “${operation?.label ?? 'this step'}” moves it only from ${labelOf(read.view, 'states', effect.fromStateId)}. Bring it there first.`,
+    );
+  return {
+    input: { recordId: unit.recordId, expectedRevision: revision },
+    digest: digestOf({ unit, state }),
+    notes: [
+      `${namedRecord(unit)} becomes ${labelOf(read.view, 'states', effect.toStateId)}.`,
+    ],
+  };
+}
+
+/** Where the booked one stands in stock: where its hand-over took it, or, when
+ * none moved stock, the place its own link names, while one is there. */
+async function whereItStands(
+  read: PressStepRead,
+  line: StepLine,
+  { unit, stands }: Pick<NonNullable<LossFacts['loss']>, 'unit' | 'stands'>,
+  company: string,
+) {
+  const filled = [
+    ...Object.values(line.values),
+    ...Object.values(line.relations),
+  ];
+  const itemLink = filled.find(
+    (value) =>
+      value.kind === 'bookedLink' &&
+      read.storage.relations
+        .find(({ relationId }) => relationId === value.relationId)
+        ?.targetEntityId.endsWith(':entity.item'),
+  );
+  const placeLink = filled.find((value) => value.kind === 'placeItStands');
+  const links = [itemLink, placeLink].flatMap((value) =>
+    value && 'relationId' in value ? [value.relationId] : [],
+  );
+  const cells = await cellsOf(read, unit, links);
+  const at = (value: StepLineValue | undefined) =>
+    value && 'relationId' in value ? cells[value.relationId] : null;
+  const item = stands?.itemId ?? at(itemLink);
+  const place = stands?.locationId ?? at(placeLink);
+  const onHand =
+    item && place
+      ? (
+          await read.client.query<{ on: boolean }>(
+            `SELECT coalesce(sum(quantity_delta),0)>=1 AS on FROM platform.inventory_movement_facts
+              WHERE (tenant_id,environment_id,company_id,item_id,location_id)=($1,$2,$3,$4,$5)`,
+            [
+              read.scope.tenantId,
+              read.scope.environmentId,
+              company,
+              item,
+              place,
+            ],
+          )
+        ).rows[0]!.on
+      : false;
+  return { item, place, onHand, itemLink };
+}
+
+/** For the list's locks, before anything is written: each booked one its steps
+ * act on, with its item and the place it stands at. */
+export async function bookedByList(
+  read: PressStepRead,
+  steps: readonly CompiledLinkedStep[],
+  recordId: string,
+  company: string,
+): Promise<
+  readonly {
+    readonly unit: { readonly entityId: string; readonly recordId: string };
+    readonly itemId?: string;
+    readonly locationId?: string;
+  }[]
+> {
+  const found = [];
+  for (const step of steps) {
+    const slotId =
+      step.addLine?.slotId ??
+      step.booked ??
+      (step.acts === 'endLost'
+        ? bookingOf(
+            catalogOf(read.view).find(
+              ({ operationId }) => operationId === step.operationId,
+            ),
+          )?.slotId
+        : undefined);
+    const lose = slotId && lossOperations(read.view, slotId).lose;
+    const loss =
+      lose &&
+      (await lossFacts(read.client, read.view, lose.operationId, recordId))
+        .loss;
+    if (!loss) continue;
+    const { item, place, onHand } = step.addLine
+      ? await whereItStands(read, step.addLine, loss, company)
+      : { item: null, place: null, onHand: false };
+    found.push({
+      unit: loss.unit,
+      ...(onHand && item && place ? { itemId: item, locationId: place } : {}),
+    });
+  }
+  return found;
+}
+
+async function addLine(
+  read: PressStepRead,
+  step: CompiledLinkedStep,
+  recordId: string,
+  company: string,
+  requestKey: string,
+): Promise<PressStepAnswer> {
+  const { client, storage, view, scope } = read;
+  const line = step.addLine!;
+  const { unit, stands } = await bookedNow(read, line.slotId, recordId);
+  const filled = [
+    ...Object.values(line.values),
+    ...Object.values(line.relations),
+  ];
+  const cells = await cellsOf(read, unit, [
+    ...new Set(
+      filled.flatMap((value) =>
+        value.kind === 'bookedField'
+          ? [value.fieldId]
+          : value.kind === 'bookedLink' || value.kind === 'placeItStands'
+            ? [value.relationId]
+            : [],
+      ),
+    ),
+  ]);
+  const { item, place, onHand, itemLink } = await whereItStands(
+    read,
+    line,
+    { unit, stands },
+    company,
+  );
+  const valueOf = (value: StepLineValue): string | boolean | null => {
+    switch (value.kind) {
+      case 'fixed':
+        return value.value;
+      case 'pieceInStock':
+        return onHand ? '1' : '0';
+      case 'placeItStands':
+        return place ?? null;
+      case 'bookedLink':
+        return value === itemLink
+          ? (item ?? null)
+          : (cells[value.relationId] ?? null);
+      case 'bookedField': {
+        const cell = cells[value.fieldId] ?? null;
+        return (
+          cell ??
+          stop(
+            `${namedRecord(unit)} has no ${labelOf(view, 'fields', value.fieldId)}. Fill it in on that record, then try again; 0.00 is a value too.`,
+          )
+        );
+      }
+    }
+  };
+  const entries = (from: Readonly<Record<string, StepLineValue>>) =>
+    Object.fromEntries(
+      Object.entries(from).flatMap(([id, value]) => {
+        const is = valueOf(value);
+        return is === null ? [] : [[id, is]];
+      }),
+    );
+  const values = entries(line.values);
+  const relations = entries(line.relations);
+  const lines = entityOf(storage, step.targetEntityId);
+  const parent = storage.relations.find(
+    ({ relationId }) => relationId === line.parentRelationId,
+  )!.relationColumn.physicalName;
+  if (line.numberFieldId) {
+    const number = identifier(
+      lines.columns.find(
+        ({ canonicalFieldId }) => canonicalFieldId === line.numberFieldId,
+      )!.physicalName,
+    );
+    const { rows } = await read.under(() =>
+      client.query<{ next: string }>(
+        `SELECT (coalesce(max(CASE WHEN ${number}::text ~ '^[0-9]{1,9}$' THEN ${number}::text::bigint END),0)+1)::text AS next
+           FROM ${fulfillmentTable(lines)} WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(parent)}=$3`,
+        [scope.tenantId, scope.environmentId, recordId],
+      ),
+    );
+    values[line.numberFieldId] = rows[0]!.next;
+  }
+  return {
+    input: {
+      recordId: uuidV5(requestKey, 'line'),
+      legalEntityId: company,
+      values,
+      relations: { ...relations, [line.parentRelationId]: recordId },
+    } as Record<string, ImmutableJsonValue>,
+    digest: digestOf({ values, relations, onHand }),
+    notes: onHand
+      ? []
+      : [
+          `${namedRecord(unit)} is not in stock, so nothing is taken out of stock for it.`,
+        ],
+  };
+}
+
+export function pressStep(
+  read: PressStepRead,
+  step: CompiledLinkedStep,
+  at: {
+    readonly recordId: string;
+    readonly company: string;
+    readonly requestKey: string;
+    /** What the action asked, as the person typed it. */
+    readonly given: Readonly<Record<string, ImmutableJsonValue>>;
+  },
+): Promise<PressStepAnswer> {
+  switch (step.acts) {
+    case 'endLost':
+      return endLost(read, step, at.recordId, at.given);
+    case 'moveBooked':
+      return moveBooked(read, step, at.recordId);
+    case 'addLine':
+      return addLine(read, step, at.recordId, at.company, at.requestKey);
+    default:
+      throw new Error('This step has a button of its own');
+  }
+}
+
+/**
+ * Everything the last press of `undone` did on this record and that still
+ * stands, each with the button that undoes it; or a refusal that names what
+ * relies on it since. Under the list's locks, taken here in the order the door
+ * of LEDGER-ENTRIES-2 names (`planJournalMirrors`).
+ */
+export async function takeBackPlan(
+  read: PressStepRead,
+  undone: string,
+  record: { readonly entityId: string; readonly recordId: string },
+  company: string,
+): Promise<TakeBackPlan> {
+  const { client, storage, view, scope, under } = read;
+  const catalog = catalogOf(view);
+  const action = catalog.find(
+    ({ effect }) =>
+      effect.kind === 'transitionStateEffect' &&
+      effect.transition.targetId === undone,
+  );
+  const steps =
+    (action?.effect.kind === 'transitionStateEffect'
+      ? action.effect.linkedSteps
+      : undefined) ?? [];
+  const press = (
+    await client.query<{ key: string; principal: string; at: Date }>(
+      `SELECT r.idempotency_key::text AS key, r.principal_id::text AS principal, d.recorded_at AS at
+         FROM platform.trust_business_change_documents d
+         JOIN platform.semantic_operation_receipts r
+           ON (r.tenant_id,r.environment_id,r.principal_id,r.release_id,r.release_content_hash,r.action_id,r.change_document_id)
+             =(d.tenant_id,d.environment_id,d.execution_principal_id,d.release_id,d.release_content_hash,d.action_id,d.change_document_id)
+        WHERE (d.tenant_id,d.environment_id,d.record_type,d.record_id,d.action_id)=($1,$2,$3,$4,$5)
+        ORDER BY d.revision DESC LIMIT 1`,
+      [
+        scope.tenantId,
+        scope.environmentId,
+        record.entityId,
+        record.recordId,
+        action?.operationId,
+      ],
+    )
+  ).rows[0];
+  if (!action || !press)
+    return stop(
+      'There is nothing to take back: that action was not pressed here.',
+    );
+  /** The record a step's own receipt names, or null when it did nothing. */
+  const made = async (step: CompiledLinkedStep): Promise<string | null> => {
+    const { rows } = await client.query<{ made: string | null }>(
+      `SELECT CASE WHEN mutation_result ? 'documentId' THEN mutation_result->>'documentId'
+                ELSE coalesce(mutation_result->>'slipId',mutation_result->>'recordId') END AS made
+         FROM platform.semantic_operation_receipts
+        WHERE (tenant_id,environment_id,principal_id,action_id,idempotency_key)=($1,$2,$3,$4,$5)`,
+      [
+        scope.tenantId,
+        scope.environmentId,
+        press.principal,
+        step.operationId,
+        stepRequestKey(press.key, step.stepId),
+      ],
+    );
+    return rows[0]?.made ?? null;
+  };
+  const invoices: TakeBackPlan['invoices'][number][] = [];
+  const slips: (TakeBackPlan['slips'][number] & {
+    readonly transactionId: string;
+    readonly identities: readonly { itemId: string; locationId: string }[];
+  })[] = [];
+  const customers: string[] = [];
+  for (const step of steps.filter(postsItsRecord)) {
+    const maker = steps.find(({ stepId }) => stepId === step.madeBy);
+    const recordId = maker ? await made(maker) : null;
+    if (!recordId) continue;
+    const operation = catalog.find(
+      ({ operationId }) => operationId === step.operationId,
+    );
+    const item =
+      operation && 'openItem' in operation && operation.openItem
+        ? (
+            operation.openItem as {
+              readonly item?: {
+                readonly entityId: string;
+                readonly numberFieldId: string;
+                readonly stateFieldId: string;
+                readonly counterpartyRelationId: string;
+                readonly states: { readonly void: string };
+              };
+            }
+          ).item
+        : undefined;
+    if (item) {
+      const voids = catalog.find(
+        (op) =>
+          'openItem' in op &&
+          op.lifecycle === 'active' &&
+          (
+            op.openItem as
+              | { bindingVersion?: string; item?: { entityId?: string } }
+              | undefined
+          )?.bindingVersion === 'openItem.void/v1' &&
+          (op.openItem as { item?: { entityId?: string } }).item?.entityId ===
+            item.entityId,
+      );
+      const cells = await cellsOf(read, { entityId: item.entityId, recordId }, [
+        item.numberFieldId,
+        item.stateFieldId,
+        item.counterpartyRelationId,
+      ]);
+      // Void by hand since: there is nothing left of it to take back.
+      if (cells[item.stateFieldId] === item.states.void) continue;
+      if (!voids)
+        return stop('An issued invoice of this kind cannot be made void here.');
+      customers.push(cells[item.counterpartyRelationId]!);
+      invoices.push({
+        operationId: voids.operationId,
+        entityId: item.entityId,
+        recordId,
+        expectedRevision: (await revisionOf(read, {
+          entityId: item.entityId,
+          recordId,
+        }))!,
+        number: cells[item.numberFieldId] ?? '',
+      });
+      continue;
+    }
+    const take = catalog.find(
+      (op) =>
+        'lineStock' in op &&
+        op.lineStock?.slip.issueOperation === step.operationId,
+    );
+    const facts = await client.query<{
+      transaction: string;
+      item: string;
+      place: string;
+      back: boolean;
+    }>(
+      `SELECT f.transaction_id::text AS transaction,f.item_id::text AS item,f.location_id::text AS place,
+              EXISTS (SELECT FROM platform.inventory_movement_facts b WHERE (b.tenant_id,b.environment_id,b.company_id)=(f.tenant_id,f.environment_id,f.company_id)
+                AND b.reversal_of_movement_id=f.movement_id) AS back
+         FROM platform.inventory_movement_facts f
+        WHERE (f.tenant_id,f.environment_id,f.company_id,f.source_record_id)=($1,$2,$3,$4) AND f.effect='issue'`,
+      [scope.tenantId, scope.environmentId, company, recordId],
+    );
+    // Put back by hand since.
+    if (!facts.rows.length || facts.rows.every(({ back }) => back)) continue;
+    const drafts = catalog.find(
+      (op) =>
+        op.lifecycle === 'active' &&
+        op.operationId ===
+          (take && 'lineStock' in take
+            ? putBackOperation(catalog, take)
+            : undefined),
+    );
+    if (!take || !('lineStock' in take) || !take.lineStock || !drafts)
+      return stop('What was taken out of stock cannot be put back here.');
+    slips.push({
+      entityId: step.targetEntityId,
+      recordId,
+      draftOperationId: drafts.operationId,
+      confirmOperationId: take.lineStock.return.returnOperation,
+      transactionId: facts.rows[0]!.transaction,
+      identities: facts.rows.map(({ item: itemId, place }) => ({
+        itemId,
+        locationId: place,
+      })),
+    });
+  }
+  const moves: TakeBackPlan['moves'][number][] = [];
+  const removes: TakeBackPlan['removes'][number][] = [];
+  let loss: TakeBackPlan['loss'];
+  for (const step of steps) {
+    if (step.acts === 'endLost') {
+      const slotId = bookingOf(
+        catalog.find(({ operationId }) => operationId === step.operationId),
+      )!.slotId;
+      const { undo } = lossOperations(view, slotId);
+      const facts =
+        undo &&
+        (await lossFacts(client, view, undo.operationId, record.recordId));
+      if (!undo || !facts?.loss?.lost)
+        return stop('Its booking does not stand as it was left any more.');
+      loss = {
+        operationId: undo.operationId,
+        expectedRevision: facts.ownerRevision,
+        unit: facts.loss.unit,
+        arguments: {
+          bookingId: facts.loss.bookingId,
+          bookingRevision: facts.loss.bookingRevision,
+          evidenceId: facts.loss.evidenceId!,
+          evidenceRevision: facts.loss.evidenceRevision!,
+          takeBack: true,
+          reason: 'The report of the loss was taken back',
+        },
+      };
+    }
+    if (step.acts === 'moveBooked') {
+      const recordId = await made(step);
+      const done = catalog.find(
+        ({ operationId }) => operationId === step.operationId,
+      )!.effect as unknown as {
+        readonly entity: { readonly targetId: string };
+        readonly stateFieldId: string;
+        readonly fromStateId: string;
+        readonly toStateId: string;
+      };
+      if (!recordId) continue;
+      const unit = { entityId: done.entity.targetId, recordId };
+      const back = catalog.find(
+        ({ lifecycle, effect }) =>
+          lifecycle === 'active' &&
+          effect.kind === 'transitionStateEffect' &&
+          effect.entity.targetId === unit.entityId &&
+          effect.fromStateId === done.toStateId &&
+          effect.toStateId === done.fromStateId,
+      );
+      const state = (await cellsOf(read, unit, [done.stateFieldId]))[
+        done.stateFieldId
+      ];
+      if (state !== done.toStateId || !back)
+        return stop(
+          `${namedRecord(unit)} was moved since, so this cannot be taken back. Bring it back to ${labelOf(view, 'states', done.toStateId)} first.`,
+        );
+      moves.push({
+        operationId: back.operationId,
+        ...unit,
+        expectedRevision: (await revisionOf(read, unit))!,
+        label: labelOf(view, 'states', done.fromStateId),
+      });
+    }
+    if (step.acts === 'addLine') {
+      const recordId = await made(step);
+      const archive = catalog.find(
+        ({ lifecycle, effect }) =>
+          lifecycle === 'active' &&
+          effect.kind === 'archiveRecordEffect' &&
+          effect.entity.targetId === step.targetEntityId,
+      );
+      const line = { entityId: step.targetEntityId, recordId: recordId ?? '' };
+      const expectedRevision = recordId && (await revisionOf(read, line));
+      if (archive && expectedRevision)
+        removes.push({
+          operationId: archive.operationId,
+          ...line,
+          expectedRevision,
+        });
+    }
+  }
+  await refuseCredited(read, record, company, invoices, press.at);
+  await acquireStockIdentityLocks(
+    client,
+    slips.flatMap(({ identities }) =>
+      identities.map((one) => ({
+        tenantId: scope.tenantId,
+        environmentId: scope.environmentId,
+        legalEntityId: company,
+        ...one,
+      })),
+    ),
+  );
+  for (const customer of [...new Set(customers)].sort())
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      counterpartyLockText(scope, company, customer),
+    ]);
+  await under(() =>
+    lockStepRecords(
+      client,
+      storage,
+      scope,
+      [record, ...invoices, ...slips, ...moves, ...removes],
+      slips.flatMap(({ identities }) =>
+        identities.map(({ locationId }) => ({
+          entityId: storage.entities.find(({ entityId }) =>
+            entityId.endsWith(':entity.location'),
+          )!.entityId,
+          recordId: locationId,
+        })),
+      ),
+    ),
+  );
+  return {
+    digest: digestOf({
+      press: press.key,
+      invoices,
+      slips,
+      moves,
+      removes,
+      loss,
+    } as never),
+    invoices,
+    slips,
+    moves,
+    removes,
+    ...(loss ? { loss } : {}),
+    company,
+  };
+}
+
+/** The button that drafts the return of a slip that `take` made. */
+function putBackOperation(
+  catalog: readonly RegisteredOperationDefinition[],
+  take: RegisteredOperationDefinition,
+): string | undefined {
+  const binding = 'lineStock' in take ? take.lineStock : undefined;
+  return catalog.find(
+    (op) =>
+      op.operationId !== take.operationId &&
+      op.lifecycle === 'active' &&
+      'lineStock' in op &&
+      op.lineStock?.return.returnOperation ===
+        binding?.return.returnOperation &&
+      /_draft_put_back$/u.test(op.operationId),
+  )?.operationId;
+}
+
+/** Rule 15: rent of this record on another invoice that was credited since the
+ * press. After the undo that time would be owed again and nobody would bill it. */
+async function refuseCredited(
+  { client, storage, view, scope }: PressStepRead,
+  record: { readonly entityId: string; readonly recordId: string },
+  company: string,
+  invoices: readonly { readonly recordId: string }[],
+  since: Date,
+): Promise<void> {
+  const types = new Set(
+    billingPlansIn(view.projections.surface.payload).flatMap(({ bindings }) =>
+      bindings?.drafts ? [bindings.drafts.documentEntityId] : [],
+    ),
+  );
+  if (!types.size) return;
+  const { rows } = await client.query<{ line: string; invoice: string }>(
+    `SELECT line_id::text AS line,item_id::text AS invoice
+       FROM platform.open_item_supplied_by_key_prefix($1,$2,$3)`,
+    [
+      BILLING_GENERATE_CAPABILITY,
+      company,
+      `${JSON.stringify([record.entityId, record.recordId]).slice(0, -1)},`,
+    ],
+  );
+  const own = new Set(invoices.map(({ recordId }) => recordId));
+  const lines = rows.flatMap(({ line, invoice }) =>
+    own.has(invoice) ? [] : [line],
+  );
+  for (const type of types) {
+    const credits = await creditLinesOn(
+      client,
+      {
+        storage,
+        operations: (
+          view.projections.operation.payload as { operations: unknown }
+        ).operations,
+        scope: { ...scope, company },
+      },
+      type,
+      lines,
+    );
+    for (const { entityId, recordId, number } of credits) {
+      const after = await client.query(
+        `SELECT FROM platform.trust_business_change_documents
+          WHERE (tenant_id,environment_id,record_type,record_id)=($1,$2,$3,$4) AND recorded_at>$5 LIMIT 1`,
+        [scope.tenantId, scope.environmentId, entityId, recordId, since],
+      );
+      if (after.rowCount)
+        stop(
+          `This cannot be taken back: credit ${number} gave back time billed on an earlier invoice since. After taking it back that time would be owed again and nobody would bill it. Void credit ${number} first.`,
+        );
+    }
+  }
+}
+
+/** The one plan of both entries, before the first of them. */
+export const planTakeBack = (
+  { client, scope, view }: PressStepRead,
+  company: string,
+  plan: {
+    readonly invoices: readonly { readonly recordId: string }[];
+    readonly slips: readonly { readonly transactionId?: string }[];
+  },
+): Promise<void> =>
+  plan.invoices.length && plan.slips.length
+    ? planJournalMirrors(client, scope, view.release.releaseId, {
+        companyId: company,
+        invoices: plan.invoices.map(({ recordId }) => recordId),
+        slips: plan.slips.map(({ transactionId }) => transactionId!),
+      })
+    : Promise.resolve();

@@ -98,6 +98,9 @@ export const BOOKING_CORRECTION_OPERATION_READER = 205;
  * bounds its operations, the end of a pause and the pauses of the live read
  * need migration 0282; an older runtime would refuse the key unnamed. */
 export const BOOKING_PAUSE_OPERATION_READER = 195;
+/** LOST-UNIT-1B: a role whose unit can be lost. Its two operations need
+ * migration 0294; an older runtime would refuse the key unnamed. */
+export const BOOKING_LOSS_OPERATION_READER = 219;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
   'hold',
@@ -187,7 +190,18 @@ export function hasBookingPauses(value: unknown): boolean {
   if (!record(value) || !Array.isArray(value.operations)) return false;
   return (value.operations as unknown[]).some(
     (op) =>
-      record(op) && record(op.booking) && op.booking.records !== undefined,
+      record(op) &&
+      record(op.booking) &&
+      op.booking.records !== undefined &&
+      op.booking.records !== 'losses',
+  );
+}
+
+/** LOST-UNIT-1B: any that says a booked unit is lost, or takes that back. */
+export function hasBookingLosses(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) => record(op) && record(op.booking) && op.booking.records === 'losses',
   );
 }
 
@@ -870,7 +884,8 @@ export function bookingDeclarationProblem(
         steward.lifecycle !== 'active' ||
         steward.action !== 'transition' ||
         steward.resource.targetId !== b.ownerEntity ||
-        (['correctActuals', 'recordExisting'].includes(b.operation)
+        (['correctActuals', 'recordExisting'].includes(b.operation) &&
+        b.records !== 'losses'
           ? permission.permissionId !== steward.permissionId
           : permission.permissionId === steward.permissionId)
       )
@@ -904,11 +919,20 @@ export function bookingDeclarationProblem(
       // imported or corrected by evidence (it has no unit of its own).
       if (
         (b.records !== undefined &&
-          ![
-            'pause',
-            'resume',
-            ...(b.records === 'pauses' ? ['correctActuals'] : []),
-          ].includes(b.operation)) ||
+          !(
+            b.records === 'losses'
+              ? ['return', 'correctActuals']
+              : [
+                  'pause',
+                  'resume',
+                  ...(b.records === 'pauses' ? ['correctActuals'] : []),
+                ]
+          ).includes(b.operation)) ||
+        // LOST-UNIT-1B: one named unit, whose stock leaves by another step.
+        (b.records === 'losses' &&
+          (b.kind !== 'unit' ||
+            b.fulfilmentMode !== 'tracked' ||
+            b.stock !== undefined)) ||
         (b.operation === 'swap' && b.kind !== 'unit') ||
         (b.operation === 'changeQuantity' && b.kind === 'unit') ||
         (b.kind === 'class' &&

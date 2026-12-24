@@ -866,8 +866,17 @@ function stockTransferProblem(
     const booking = bookingOf(o);
     return (
       booking?.operation === 'correctActuals' &&
-      !('records' in booking && booking.records === 'pauses')
+      !(
+        'records' in booking &&
+        (booking.records === 'pauses' || booking.records === 'losses')
+      )
     );
+  };
+  /** LOST-UNIT-1B: nothing comes back, so no transfer goes with it: the issue
+   * that takes the unit out is asked for at commit (0294). */
+  const saysLost = (o: Operation) => {
+    const booking = bookingOf(o);
+    return !!booking && 'records' in booking && booking.records === 'losses';
   };
   if (slot.filter((o) => bookingOf(o)!.operation === 'swap').length > 1)
     return 'A role whose unit is stock has one Exchange.';
@@ -888,6 +897,7 @@ function stockTransferProblem(
     slot.some(
       (o) =>
         ['start', 'return'].includes(bookingOf(o)!.operation) &&
+        !saysLost(o) &&
         o.operationId !== b.custody.out &&
         o.operationId !== b.custody.back,
     )

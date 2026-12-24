@@ -132,11 +132,13 @@ import {
   BOOKING_CORRECTION_OPERATION_READER,
   BOOKING_EXCHANGE_OPERATION_READER,
   BOOKING_LATER_OPERATION_READER,
+  BOOKING_LOSS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
   BOOKING_PLAN_OPERATION_READER,
   BOOKING_RELEASE_OPERATION_READER,
   hasBookingPlan,
   hasStockedCorrection,
+  hasBookingLosses,
   hasBookingPauses,
   hasLaterBookings,
   hasStockedExchange,
@@ -168,6 +170,8 @@ import {
   declaresLinkedSteps,
   declaresStepList,
   LINKED_STEP_FIELD_OPERATION_READER,
+  declaresPressStep,
+  LINKED_STEP_PRESS_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
   LINKED_STEP_LIST_OPERATION_READER,
   LINKED_STEP_APPROVAL_OPERATION_READER,
@@ -408,6 +412,8 @@ export function postingOperationReaderFloors(
   // its stock.
   if (declaresStockStep(design))
     declared.push(LINKED_STEP_STOCK_OPERATION_READER);
+  if (declaresPressStep(design))
+    declared.push(LINKED_STEP_PRESS_OPERATION_READER);
   // COMPANY-RULES-1: a runtime below rung 208 would run a rule's steps without
   // asking the rule.
   if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);
@@ -466,6 +472,7 @@ export function postingOperationReaderFloors(
   if (hasStockedCorrection(revision))
     declared.push(BOOKING_CORRECTION_OPERATION_READER);
   if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
+  if (hasBookingLosses(revision)) declared.push(BOOKING_LOSS_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))

@@ -59,6 +59,11 @@ import {
   storedStepPlace,
 } from './step-list-words.js';
 import {
+  slotLossesSentence,
+  slotLossesStopped,
+  slotLossesTargets,
+} from './booking-slot-losses.js';
+import {
   slotCorrectionsSentence,
   slotCorrectionsTargets,
 } from './booking-slot-corrections.js';
@@ -774,6 +779,7 @@ export function renderReleaseDiff(input: {
   for (const sentence of slotDatesSentences(from, to)) lines.push(sentence);
   for (const sentence of slotCorrectionsSentences(from, to))
     lines.push(sentence);
+  for (const sentence of slotLossesSentences(from, to)) lines.push(sentence);
   for (const sentence of [
     ...slotPauseChangeSentences(from, to),
     ...slotStopChangeSentences(from, to),
@@ -3996,6 +4002,26 @@ function slotCorrectionsSentences(from: DiffDefinition, to: DiffDefinition) {
         : [
             `What was recorded of the hand-overs and returns of “${t.role}” on a ${t.ownerLabel} can no longer be put right on its page. What was corrected stays.`,
           ],
+    ),
+  ];
+}
+
+/** LOST-UNIT-1B: what a role books can now be reported lost, or no longer; the
+ * approver reads the form's own sentence. */
+function slotLossesSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotLossesTargets(def)
+        .filter((t) => t.allowed)
+        .map((t) => [t.slotId, t]),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, t]) =>
+      before.has(slotId) ? [] : [slotLossesSentence(t)],
+    ),
+    ...[...before].flatMap(([slotId, t]) =>
+      after.has(slotId) ? [] : [slotLossesStopped(t)],
     ),
   ];
 }

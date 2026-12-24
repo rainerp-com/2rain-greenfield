@@ -98,13 +98,15 @@ export function actionKind(
   documentGenerations: unknown,
 ): StepActionKind | null {
   return (
+    step.acts ??
     linkableAction(
       { operations, documentGenerations } as unknown as Parameters<
         typeof linkableAction
       >[0],
       step.operationId,
       step.targetEntityId,
-    )?.kind ?? null
+    )?.kind ??
+    null
   );
 }
 
@@ -149,8 +151,15 @@ export function actionInput(
     case 'issueBill':
       // Its input is its button's own review, of the record a step made.
       return null;
+    case 'endLost':
+    case 'moveBooked':
+    case 'addLine':
+    case 'takeBack':
+      // LOST-UNIT-1B: worked out in the list's own transaction (`pressStep`).
+      return null;
     case 'makeRecord':
     case 'billLines':
+    case 'billTime':
       return revision === null
         ? null
         : { recordId, expectedRevision: revision };

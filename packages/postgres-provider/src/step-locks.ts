@@ -426,6 +426,8 @@ export async function stepLockRecords(
 ): Promise<readonly StepLockRecord[]> {
   const records: StepLockRecord[] = [own];
   for (const { compiled, reviewed } of steps) {
+    // LOST-UNIT-1B: it acts on what the record has booked (`bookedByList`).
+    if (compiled.acts && compiled.acts !== 'billTime') continue;
     records.push({
       entityId: compiled.targetEntityId,
       recordId: reviewed.targetRecordId,

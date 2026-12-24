@@ -280,6 +280,58 @@ function extendLifecycleShape(
       'CUSTOMIZE_DUPLICATE_LABEL',
       `The name of a state or action is already used here (${collision}); choose another.`,
     );
+  // LOST-UNIT-1B: what an action asks is a stored field of its own record, and a
+  // right it shares is one of the same record type that a person has to have.
+  for (const { label: name, asks = [], right } of patch.transitions) {
+    if (
+      new Set(asks).size !== asks.length ||
+      asks.some(
+        (fieldId) =>
+          !list(authored, 'fields').some(
+            (field) =>
+              field.fieldId === fieldId &&
+              field.lifecycle !== 'retired' &&
+              (field.entity as Json).targetId === patch.entity &&
+              !field.numbering,
+          ),
+      )
+    )
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `“${name}” can ask only for fields of its own record that a person fills in.`,
+      );
+    const shared =
+      right === undefined
+        ? undefined
+        : list(authored, 'permissions').find(
+            (permission) => permission.permissionId === right,
+          );
+    if (
+      right !== undefined &&
+      (!shared ||
+        shared.lifecycle === 'retired' ||
+        shared.action !== 'transition' ||
+        (shared.resource as Json).targetId !== patch.entity ||
+        list(authored, 'operations').some(
+          (operation) =>
+            (operation.booking as Json | undefined)?.stewardPermission ===
+            right,
+        ) ||
+        list(authored, 'stateMachines').some((one) =>
+          (one.transitions as Json[]).some(
+            (transition) =>
+              (
+                (transition.approval as Json | undefined)?.permission as
+                  Json | undefined
+              )?.targetId === right,
+          ),
+        ))
+    )
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `“${name}” can share only the right of another action or of a Return of the same record type.`,
+      );
+  }
   const lineHeader = lineTableHeader(authored, patch.entity);
   const surfaces = list(authored, 'surfaces');
   const detail = surfaces.find(
@@ -308,8 +360,14 @@ function extendLifecycleShape(
   );
   for (const [index, transition] of patch.transitions.entries()) {
     const name = newTransitionSlugs[index]!;
-    const permissionId = id('permission', `_action_${name}`);
+    const permissionId =
+      transition.right ?? id('permission', `_action_${name}`);
     transitions.push({
+      ...(transition.asks && {
+        argumentFields: transition.asks.map((fieldId) =>
+          reference('fieldReference', fieldId),
+        ),
+      }),
       fromState: reference(
         'stateReference',
         stateIdOf.get(slug(transition.from))!,
@@ -323,14 +381,15 @@ function extendLifecycleShape(
       toState: reference('stateReference', stateIdOf.get(slug(transition.to))!),
       transitionId: id('transition', `_${name}`),
     });
-    push(authored, 'permissions', {
-      action: 'transition',
-      kind: 'permissionDefinition',
-      label: transition.label,
-      permissionId,
-      resource: reference('entityReference', patch.entity),
-      schemaVersion: version,
-    });
+    if (!transition.right)
+      push(authored, 'permissions', {
+        action: 'transition',
+        kind: 'permissionDefinition',
+        label: transition.label,
+        permissionId,
+        resource: reference('entityReference', patch.entity),
+        schemaVersion: version,
+      });
     push(authored, 'operations', {
       confirmation: 'humanRequired',
       effect: {

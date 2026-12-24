@@ -32,6 +32,12 @@ import {
   slotExchangeRevision,
 } from './booking-slot-exchange.js';
 import {
+  applySlotLosses,
+  slotLossesChoices,
+  slotLossesDraft,
+  slotLossesRevision,
+} from './booking-slot-losses.js';
+import {
   applySlotCorrections,
   slotCorrectionsChoices,
   slotCorrectionsDraft,
@@ -212,6 +218,7 @@ export const BookingSlotTasksPatch = z.strictObject({
     slotExchangeChoices,
     slotDatesChoices,
     slotCorrectionsChoices,
+    slotLossesChoices,
     slotPauseChoices,
     slotStopChoices,
   ]),
@@ -255,6 +262,7 @@ export const BookingSlotTasksDraft = z.strictObject({
     ...slotExchangeDraft,
     ...slotDatesDraft,
     ...slotCorrectionsDraft,
+    ...slotLossesDraft,
     ...slotPauseDraft,
     ...slotStopDraft,
   ]),
@@ -703,6 +711,7 @@ export const BOOKING_SLOT_REFUSALS = {
   slotExchange: '{sentence}',
   slotDates: '{sentence}',
   slotCorrections: '{sentence}',
+  slotLosses: '{sentence}',
   slotPause: '{sentence}',
   slotStop: '{sentence}',
   ownerNoPage:
@@ -1570,6 +1579,23 @@ export function applyBookingSlotTasks(
     return problem
       ? {
           cause: 'slotCorrections',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('losses' in patch.choices) {
+    if (slotLossesRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotLosses(
+      authored,
+      patch.slotId,
+      patch.choices,
+      c.roleLabel,
+    );
+    return problem
+      ? {
+          cause: 'slotLosses',
           subject: problem.subject,
           words: { sentence: problem.sentence },
         }
