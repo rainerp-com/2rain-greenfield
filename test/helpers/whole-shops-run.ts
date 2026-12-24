@@ -83,12 +83,6 @@ export async function stockAt(o: OwnerClicks) {
   );
 }
 
-/** "Inventory value": each item's quantity and value, as shown. */
-export async function valueOf(o: OwnerClicks) {
-  await o.sidebar('Inventory value');
-  return (await o.table()).rows;
-}
-
 /**
  * The company's trial balance page, one signed amount an account (debit
  * less credit). Income and cost are one figure: the page shows the ones of an

@@ -264,7 +264,18 @@ test(
         QUOTED.map(([words, , charge]) => [words, `${charge} CAD`]).sort(),
         'the invoice does not show the four lines, the warranty at 0.00',
       );
-      // Pressed again: nothing is billed twice.
+      // Pressed again: nothing is billed twice, no second draft is made.
+      await o.visit(job);
+      await o.press('Bill lines');
+      await o.press('Review Bill lines');
+      await o.press('Confirm Bill lines');
+      assert.match(await o.text(), /Nothing new to bill on Washer/u);
+      await o.sidebar('Service invoice');
+      const invoices = (await o.table()).rows.filter((row) =>
+        row.includes('Customer A'),
+      );
+      assert.equal(invoices.length, 1, 'the job was billed twice');
+      assert.ok(!invoices[0]!.includes('Draft'), 'a second draft was made');
       await o.visit(job);
       assert.deepEqual(
         (await o.tables()).find(

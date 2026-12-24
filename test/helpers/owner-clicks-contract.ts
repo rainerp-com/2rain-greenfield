@@ -297,8 +297,6 @@ export async function visitCompany(
     readonly initial?: Installed;
     /** The pages refused on purpose, by who read them; none otherwise. */
     readonly refused?: Readonly<Record<string, number>>;
-    /** WHOLE-SHOPS-1: the signed-in Customize page is switched on. */
-    readonly customize?: true;
     /** WHOLE-SHOPS-1: the owner's page, before anything is clicked. */
     readonly onPage?: (page: Page) => void;
     /** WHOLE-SHOPS-1: told of each finished phase and its seconds. */
@@ -394,7 +392,6 @@ export async function visitCompany(
         // The owner's own rights send the document (DOC-GRANTS-1).
         ...(choice.signing && { signing: [] }),
         ...(choice.initial && { initial: choice.initial }),
-        ...(choice.customize && { customize: {} }),
         onErpRequest: ({ method, path }) => {
           requests.push({ method, path });
         },

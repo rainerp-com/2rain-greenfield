@@ -43,8 +43,9 @@ import {
  * were written down first (docs/execution/packets/WHOLE-SHOPS-1-list.md).
  *
  * Not done by a person: the hosting company's two steps, the passkeys, the
- * virus scanner's stand-in, and the clock: the booking engine and the charge
- * review are set ahead (`hireClock`), because nobody can wait 33 days.
+ * virus scanner's stand-in, and the clock: the booking engine, the charge
+ * review and the day of the books are set ahead (`hireClock`), because nobody
+ * can wait 33 days. Stock is recorded on the real day.
  * Machines are a test case only (rule 17).
  */
 const [ONE, TWO] = ['Loader 1', 'Loader 2'];
@@ -79,6 +80,8 @@ test(
           ['W-01', 'Pilot owner'],
         ] as const)
           await newParty(o, number, name);
+        // The first requests may be spent: asking twice for a list is enough.
+        await waitToDecide(t, f, 2);
         await linkOwnContact(company);
         await o.sidebar('Locations');
         await o.press('New');

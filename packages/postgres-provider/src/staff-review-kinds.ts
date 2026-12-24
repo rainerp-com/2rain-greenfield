@@ -267,7 +267,8 @@ const onNoForm = (change: unknown): boolean => {
           )) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         // PREPAID-SPREAD-1: costs that are booked over months.
-        (one.kind === 'declareOpenItemPosting' && carries(one, 'spreadCosts')) ||
+        (one.kind === 'declareOpenItemPosting' &&
+          carries(one, 'spreadCosts')) ||
         // LINK-DAYS-1: a customer link that stays open for days.
         (one.kind === 'declareCustomerLink' &&
           Number(

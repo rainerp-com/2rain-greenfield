@@ -81,9 +81,12 @@ const HIRE_CLOCKS = [
 /**
  * FIXTURE: nobody can wait five weeks. The clock of the booking engine and of
  * a charge review is set ahead, in the database only, and keeps running; what a
- * person sees and types is not touched. The same reads as proof-world.ts. It
- * only goes forward: a price is found from the day it was published on, and
- * stock is recorded in the order it moves.
+ * person sees and types is not touched. The same reads as proof-world.ts. So is
+ * the books' "today", in every ledger function that asks for it (16 of them):
+ * the guard that refuses a document dated ahead and the trial balance are among
+ * them. Stock is not moved: it is recorded on the real day. The clock only goes
+ * forward: a price is found from the day it was published on, and stock is
+ * recorded in the order it moves.
  */
 export async function hireClock(pool: pg.Pool) {
   const { rows } = await pool.query<{ sql: string }>(

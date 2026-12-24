@@ -21,7 +21,7 @@
     },
     {
       "name": "ws1-exchange-stock-one-way",
-      "claim": "An exchange brings the first machine back into stock as the other one leaves, or nothing happens (silent harm: stock that counts two machines out with one customer).",
+      "claim": "An exchange that does not bring the first machine back into stock is refused whole by the database, so two machines never stand out with one customer. It does not show that the stock figures of the page turn the journey red: with this break a wrong figure never appears.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
       "original": "            half('back'),\n",
       "replacement": "            null,\n",
@@ -33,6 +33,23 @@
           "file": "test/postgres/whole-shop-rental.test.ts",
           "name": "an owner alone sets up a hire business and runs one hire, with a repair, to balanced books",
           "expected": "Exchange Machines: done"
+        }
+      ]
+    },
+    {
+      "name": "ws1-billed-amount-not-taken-off",
+      "claim": "The last invoice of a hire takes off what was billed before (silent harm: 1,400.00 asked again after 1,000.00 was billed).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      differenceCents: String(cents - BigInt(allocated) - BigInt(reserved)),",
+      "replacement": "      differenceCents: String(\n        cents === BigInt(allocated) + BigInt(reserved) ? 0n : cents,\n      ),",
+      "test": {
+        "files": ["test/postgres/whole-shop-rental.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/whole-shop-rental.test.ts",
+          "name": "an owner alone sets up a hire business and runs one hire, with a repair, to balanced books",
+          "expected": "the last invoice is not 1,400\\.00 less the 1,000\\.00 billed"
         }
       ]
     },
