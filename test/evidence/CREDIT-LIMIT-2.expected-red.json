@@ -1,0 +1,667 @@
+{
+  "version": 1,
+  "packet": "CREDIT-LIMIT-2",
+  "entries": [
+    {
+      "name": "credit-limit-one-cent",
+      "claim": "At a limit of 5,000.00, with 3,200.00 open and 1,000.00 agreed, 800.00 passes and 800.01 is stopped.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  const over = together > limit;",
+      "replacement": "  const over = together > limit + CREDIT_CENT;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "limit 5,000.00, open 3,200.00, agreed 1,000.00: 800.00 passes and 800.01 is stopped",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-exactly-full",
+      "claim": "A record that fills the limit exactly passes.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  const over = together > limit;",
+      "replacement": "  const over = together >= limit;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "limit 5,000.00, open 3,200.00, agreed 1,000.00: 800.00 passes and 800.01 is stopped",
+          "expected": "goes over"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-empty-is-zero",
+      "claim": "A limit nobody filled in is no limit.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  if (limit === null) return null;",
+      "replacement": "  if (limit === null) return stop(SAYS.hidden(subject));",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "empty is no limit, 0.00 is nothing on credit",
+          "expected": "goes over"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-zero-is-none",
+      "claim": "A limit of 0.00 is nothing on credit.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  if (limit === null) return null;",
+      "replacement": "  if (!limit) return null;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "empty is no limit, 0.00 is nothing on credit",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-credit-adds",
+      "claim": "A credit gives room back.",
+      "file": "packages/postgres-provider/src/credit-exposure.ts",
+      "original": "(charge.side === 'credit' ? -1n : 1n)",
+      "replacement": "(charge.side === 'credit' ? 1n : 1n)",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "an invoice takes over from the agreed work, a credit gives room back, a draft and a void do not count",
+          "expected": "950.00"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-draft-counts-as-billed",
+      "claim": "A draft invoice takes nothing off the agreed work.",
+      "file": "packages/postgres-provider/src/credit-exposure.ts",
+      "original": "      WHERE s.issued`,",
+      "replacement": "      WHERE true`,",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "an invoice takes over from the agreed work, a credit gives room back, a draft and a void do not count",
+          "expected": "0.00"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-void-still-owed",
+      "claim": "A voided invoice is no longer owed.",
+      "file": "packages/postgres-provider/src/credit-exposure.ts",
+      "original": "[of.customer, [charge.draft, charge.void]]",
+      "replacement": "[of.customer, [charge.draft]]",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "an invoice takes over from the agreed work, a credit gives room back, a draft and a void do not count",
+          "expected": "700.00"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-counted-twice",
+      "claim": "What an issued invoice took, a share of a deposit too, leaves the agreed work.",
+      "file": "packages/postgres-provider/src/credit-exposure.ts",
+      "original": "  const rest = amount - billed;",
+      "replacement": "  const rest = amount - billed * 0n;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-agreed.test.ts",
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "an invoice takes over from the agreed work, a credit gives room back, a draft and a void do not count",
+          "expected": "900.00"
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "a share or a deposit that is billed is not counted twice with its work",
+          "expected": "10,000.00"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-converted",
+      "claim": "An amount in another currency is named and never added.",
+      "file": "packages/postgres-provider/src/credit-exposure.ts",
+      "original": "      if (row.currency === of.currency) open += units;",
+      "replacement": "      if (row.currency) open += units;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "what cannot be compared or known stops, in words",
+          "expected": "CB-"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-other-currency-passes",
+      "claim": "A record in another currency than the limit is stopped.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  if (!all) return stop(SAYS.otherCurrency(subject, own.currency, currency));",
+      "replacement": "  if (!all) return null;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "what cannot be compared or known stops, in words",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-through-any-figures",
+      "claim": "The yes that lets a record through holds only for the figures it saw.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  return seen === figuresSeen(answer)",
+      "replacement": "  return seen",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "one is let through with a reason, and only that one",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-through-unseen",
+      "claim": "A press that never showed the figures lets nothing through.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  if (typeof seen !== 'string') return SAYS.unreviewed(subject);",
+      "replacement": "  if (typeof seen !== 'string') return null;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "one is let through with a reason, and only that one",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-no-lock",
+      "claim": "Of two at once the second never uses the room of the first.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  if (hold) {",
+      "replacement": "  if (hold && !hold) {",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "while somebody decides, nobody else does",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-other-customer",
+      "claim": "Only the customer of the record counts.",
+      "file": "packages/postgres-provider/src/credit-exposure.ts",
+      "original": "      : `${customer} = ${next(which.customer)}::uuid AND ${of.live}",
+      "replacement": "      : `${customer} IS DISTINCT FROM ${next(which.customer)}::uuid AND ${of.live}",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "another customer, another tenant and archived work do not count",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-figures-to-anybody",
+      "claim": "The figures are told only to who may read every type that counts.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  if (!mayRead)\n",
+      "replacement": "  if (!mayRead && !over)\n",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "who may not read one of them, or another company counts, reads no figure",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-company-told",
+      "claim": "Records of another legal company are not told.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "      (one) => one === given.company,",
+      "replacement": "      (one) => one !== '',",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "who may not read one of them, or another company counts, reads no figure",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-built-in-apart",
+      "claim": "The built-in order counts the work of the own types.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "      if (!own) return builtIn.open + builtIn.onOrder;",
+      "replacement": "      if (!own || own) return builtIn.open + builtIn.onOrder;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "the built-in order and the own one share one limit",
+          "expected": "accepted"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "built-in and own at once",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-own-apart",
+      "claim": "The own types count the built-in invoices and orders.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  const agreed = all.agreed + fromCents(sold.onOrder);",
+      "replacement": "  const agreed = all.agreed + fromCents(sold.onOrder) * 0n;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "the built-in order and the own one share one limit",
+          "expected": "x"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "built-in and own at once",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-built-in-zero",
+      "claim": "With the rule live 0.00 is nothing on credit for the built-in order too.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "        ? ownLimitCents(master?.[partyField(confirm.limit)])",
+      "replacement": "        ? creditLimitCents(master?.[partyField(confirm.limit)])",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "the built-in order and the own one share one limit",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-same-right",
+      "claim": "The action that lets one through has a right of its own.",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "    const permissionId = id('permission', `_action_${name}`);\n    transitions.push({\n      fromState: reference(\n        'stateReference',",
+      "replacement": "    const permissionId = id('permission', `_update`);\n    transitions.push({\n      fromState: reference(\n        'stateReference',",
+      "test": {
+        "files": [
+          "test/unit/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-limit.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-old-zero-stops",
+      "claim": "A customer who stood at 0 before the rule has no limit afterwards.",
+      "file": "packages/postgres-provider/src/credit-limit-zero.ts",
+      "original": "    ({ fieldId }) => !before.has(fieldId) && stored.has(fieldId),",
+      "replacement": "    ({ fieldId }) => before.has(fieldId) && stored.has(fieldId),",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-agreed.test.ts",
+          "test/unit/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "ten customers at 0 have no limit before and after the rule goes live",
+          "expected": "x"
+        },
+        {
+          "file": "test/unit/credit-limit.test.ts",
+          "name": "only a limit that begins empties what stands at 0, and a request cannot say how many",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-count-from-request",
+      "claim": "The approver reads how many customers stand at 0 as they were counted.",
+      "file": "packages/postgres-provider/src/credit-limit-zero.ts",
+      "original": "  return { ...patch, requires: { ...requires, atZero: found[0]!.many } };",
+      "replacement": "  return found.length ? patch : patch;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-agreed.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "ten customers at 0 have no limit before and after the rule goes live",
+          "expected": "999"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-edit-not-asked",
+      "claim": "Agreed work that begins to count for more is asked again.",
+      "file": "packages/postgres-provider/src/credit-limit-kept.ts",
+      "original": "      if (entering || raises(now, await read(after)))",
+      "replacement": "      if (entering)",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-agreed.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "agreed work that begins to count for more is asked again, and less never is",
+          "expected": "done"
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "an amount that is not filled in stops",
+          "expected": "done"
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "cancelled and archived work leaves the sum at once, and back in it is asked",
+          "expected": "done"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-lowering-asked",
+      "claim": "A write that lowers what counts is never asked.",
+      "file": "packages/postgres-provider/src/credit-limit-kept.ts",
+      "original": "    return next.amount > now.amount;",
+      "replacement": "    return next.amount !== now.amount;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-agreed.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "agreed work that begins to count for more is asked again, and less never is",
+          "expected": "is over"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-line-back-not-asked",
+      "claim": "A line that is brought back is asked like one that is added.",
+      "file": "packages/postgres-provider/src/credit-limit-kept.ts",
+      "original": "  if (!creating && !written && !back && !gone) return null;",
+      "replacement": "  if (!creating && !written && !gone) return null;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-agreed.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "agreed work that begins to count for more is asked again, and less never is",
+          "expected": "done"
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "cancelled and archived work leaves the sum at once, and back in it is asked",
+          "expected": "done"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-cancelled-counts",
+      "claim": "Cancelled work leaves the sum at once.",
+      "file": "packages/postgres-provider/src/credit-exposure.ts",
+      "original": "          AND ${of.column(work.stateFieldId)}::text = ANY(${next(work.stateIds)}::text[])",
+      "replacement": "          AND ${of.column(work.stateFieldId)}::text <> ALL(${next([])}::text[])",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-agreed.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "cancelled and archived work leaves the sum at once, and back in it is asked",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-archived-line-counts",
+      "claim": "An archived line leaves the sum at once.",
+      "file": "packages/postgres-provider/src/credit-exposure.ts",
+      "original": " AND ${line(lines.live)}`",
+      "replacement": " AND ${line(lines.id)} IS NOT NULL`",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-agreed.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "cancelled and archived work leaves the sum at once, and back in it is asked",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-one-reading",
+      "claim": "Figures that move between two reads are read again.",
+      "file": "packages/postgres-provider/src/credit-exposure.ts",
+      "original": "    if (key(now) === key(before)) return now;",
+      "replacement": "    if (key(now) !== '') return now;",
+      "test": {
+        "files": [
+          "test/unit/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-limit.test.ts",
+          "name": "figures that move between two reads are read again, and never guessed",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-second-action-free",
+      "claim": "Every action into an agreed stage asks, not only the one chosen.",
+      "file": "packages/customization/src/credit-limit-draft.ts",
+      "original": "  for (const move of open) {\n",
+      "replacement": "  for (const move of open.filter((one) => one === chosen || one === through)) {\n",
+      "test": {
+        "files": [
+          "test/unit/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-limit.test.ts",
+          "name": "every action into the agreed stages asks, and one lets through with a reason",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-open-for-staff",
+      "claim": "The rule is closed for a signed-in owner.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    guardMove: ['kind=creditLimit'],\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/unit/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-limit.test.ts",
+          "name": "it is closed for a signed-in owner until its own review",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-older-runtime",
+      "claim": "An older program does not read a design with the rule.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "    declared.push(CREDIT_LIMIT_OPERATION_READER);",
+      "replacement": "    declared.push(PARTS_SETTLED_OPERATION_READER);",
+      "test": {
+        "files": [
+          "test/unit/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-limit.test.ts",
+          "name": "a design without it keeps its bytes, and one with it needs a newer reader",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-review-silent",
+      "claim": "The figures stand on the review of a record that stays within the limit.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  if (!over && !within) return null;",
+      "replacement": "  if (!over) return null;",
+      "test": {
+        "files": [
+          "test/postgres/credit-limit-clicks.test.ts",
+          "test/postgres/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "limit 5,000.00, open 3,200.00, agreed 1,000.00: 800.00 passes and 800.01 is stopped",
+          "expected": "x"
+        },
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "an invoice takes over from the agreed work, a credit gives room back, a draft and a void do not count",
+          "expected": "x"
+        },
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "what cannot be compared or known stops, in words",
+          "expected": "x"
+        },
+        {
+          "file": "test/postgres/credit-limit-clicks.test.ts",
+          "name": "within the limit the figures stand there",
+          "expected": "x"
+        }
+      ]
+    }
+  ]
+}

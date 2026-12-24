@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { THROUGH, withCreditLimit } from '../helpers/credit-limit-world.js';
-import { BILL, ORDER } from '../helpers/taken-billing-fixture.js';
+import { BILL } from '../helpers/taken-billing-fixture.js';
 import { issueCredit } from '../helpers/taken-credit-world.js';
 
 test('the credit limit, to the cent', { timeout: 900_000 }, (t) =>

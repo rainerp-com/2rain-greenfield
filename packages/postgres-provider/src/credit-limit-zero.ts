@@ -70,7 +70,8 @@ export async function countedAtZero(
 ): Promise<CustomizationPatch> {
   if (patch.kind !== 'guardMove' || patch.requires.kind !== 'creditLimit')
     return patch;
-  const { atZero: _said, ...requires } = patch.requires;
+  const requires = { ...patch.requires };
+  delete requires.atZero;
   const { limit } = requires;
   const field = rows(live, 'fields').find((f) => f.fieldId === limit);
   if (!field || limitsIn(live).some((one) => one.fieldId === limit))

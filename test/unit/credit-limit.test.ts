@@ -20,7 +20,10 @@ import { postingOperationReaderFloors } from '../../packages/canonical-model/src
 import { CREDIT_LIMIT_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
 import { SET_LIMIT_WORDS } from '../../packages/customization/src/credit-limit-draft.js';
-import { moveConditionLines } from '../../packages/customization/src/guard-move.js';
+import {
+  applyGuardMove,
+  moveConditionLines,
+} from '../../packages/customization/src/guard-move.js';
 import {
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
   customizationTargets,
@@ -244,6 +247,20 @@ test('what cannot be asked is refused in words', () => {
   assert.match(
     refusedAs(creditRule(), creditRule()),
     /already looks at the credit limit/u,
+  );
+});
+
+test('an action with the right of the one it lets past is no person the company names', () => {
+  const design = structuredClone(plain);
+  const [open, , , over] = movesOf(design);
+  over!.permission = structuredClone(open!.permission);
+  const said = applyGuardMove(
+    design as never,
+    member(creditRule()) as never,
+  ) as { readonly message: string } | null;
+  assert.match(
+    said?.message ?? 'accepted',
+    /has the same right as “Open”, so everybody who may do one could do the other/u,
   );
 });
 
