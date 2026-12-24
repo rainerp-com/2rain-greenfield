@@ -6,12 +6,14 @@
  * 0. Projects are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { NS, PARENT, PROJECT } from '../helpers/billed-shares-fixture.js';
 import { sharesWorld } from '../helpers/billed-shares-world.js';
@@ -19,6 +21,8 @@ import {
   creditProjects,
   LINE,
   projectRule,
+  SMALL,
+  smallRule,
 } from '../helpers/credit-limit-projects.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import { DOCGEN_BILL } from '../helpers/docgen-fixture.js';
@@ -105,6 +109,14 @@ test('agreed work and the limit', { timeout: 900_000 }, async (t) => {
           return said;
         };
 
+        const goLive = async (change: unknown) => {
+          const drafted = await opened.service.draft(change, 'visualBuilder');
+          assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+          await opened.service.approve(drafted.patchId);
+          const live = await opened.service.activate(drafted.patchId);
+          assert.equal(live.status, 'activated', JSON.stringify(live));
+          return drafted.renderedDiff;
+        };
         const old: string[] = [];
         await t.test(
           'ten customers at 0 have no limit before and after the rule goes live',
@@ -276,6 +288,88 @@ test('agreed work and the limit', { timeout: 900_000 }, async (t) => {
             assert.match(
               await write('custom_project_lines', 'restore', second.lines[0]!),
               /agreed and not billed CAD 600\.00, Job 3 CAD 1,000\.00: .* CAD 600\.00 is over/u,
+            );
+          },
+        );
+
+        await t.test('a second type begins no limit again', async () => {
+          // old[0] stands at 0.00, entered by a person: it stays so.
+          const review = await goLive(smallRule);
+          assert.match(review, /Project records count in the same way/u);
+          assert.doesNotMatch(review, /Customers with 0/u);
+          assert.match(await room(old[0]!, '0.01'), /CAD 0\.01 is over/u);
+        });
+
+        await t.test(
+          'a step of another action, and a second type, keep to the same limit',
+          async () => {
+            const of = await client('Steps', '1000');
+            const job = await w.project('Job 7', [['Frame', '700']], of);
+            const offer = await w.made('custom_offer_create', {
+              legalEntityId: COMPANY,
+              values: { [`${NS}field.custom_offer_name`]: 'Offer 7' },
+              relations: { [`${NS}relation.custom_offer_project`]: job.id },
+            });
+            const accept = `${NS}operation.custom_offer_action_accept`;
+            const manager = {
+              headers: { cookie: 'northstar-demo-actor=manager' },
+            };
+            const accepted = () =>
+              w.said(
+                app.runtime.entry.run(manager, async (view) => {
+                  const { operationGateway: gateway, operationMediation } =
+                    app.runtime;
+                  const prepared = await gateway.prepareMoveReview(
+                    view,
+                    operationMediation.issueInvocation(view, 'UI'),
+                    accept,
+                    offer,
+                    COMPANY,
+                  );
+                  return gateway.invoke(
+                    view,
+                    {
+                      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                      operationId: accept,
+                      input: prepared.input ?? null,
+                      idempotencyKey: randomUUID(),
+                      confirmationGrant: prepared.grant ?? null,
+                    },
+                    operationMediation.issueInvocation(view, 'UI'),
+                  );
+                }),
+              );
+            const small = await w.made('custom_small_job_create', {
+              legalEntityId: COMPANY,
+              values: {
+                [`${NS}field.custom_small_job_name`]: 'Small 1',
+                [`${NS}field.custom_small_job_price`]: '300.01',
+              },
+              relations: { [`${NS}relation.custom_small_job_client`]: of },
+            });
+            const smallMove = async (what: string, more: object = {}) =>
+              w.said(
+                w.world.invoke(`custom_small_job_${what}`, {
+                  recordId: small,
+                  expectedRevision: await w.revision(SMALL, small),
+                  ...more,
+                } as never),
+              );
+            assert.equal(await smallMove('action_take_on'), 'done');
+            assert.notEqual(await accepted(), 'done');
+            assert.match(
+              await press(job.id, 'agree'),
+              /agreed and not billed CAD 300\.01, Job 7 CAD 700\.00: .* CAD 0\.01 is over/u,
+            );
+            const price = (value: string) =>
+              smallMove('update', {
+                patch: { [`${NS}field.custom_small_job_price`]: value },
+              });
+            assert.equal(await price('300'), 'done');
+            assert.equal(await accepted(), 'done');
+            assert.match(
+              await price('300.01'),
+              /agreed and not billed CAD 700\.00, Small 1 CAD 300\.01: .* CAD 0\.01 is over/u,
             );
           },
         );

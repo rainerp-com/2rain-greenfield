@@ -125,6 +125,7 @@ const suiteDefinitions = [
       'test/unit/credit-ahead-customize.test.ts',
       'test/unit/credit-ahead.test.ts',
       'test/unit/credit-invoice-lines.test.ts',
+      'test/unit/credit-limit.test.ts',
       'test/unit/credit-note-draft.test.ts',
       'test/unit/custody.test.ts',
       'test/unit/customer-credit-hold.test.ts',

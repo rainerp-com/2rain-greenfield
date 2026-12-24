@@ -14,6 +14,7 @@ import {
 } from '../../apps/web/src/credit-limit-form.js';
 import {
   creditAmountText,
+  creditLimitProblem,
   CREDIT_LIMIT_SENTENCES,
 } from '../../packages/canonical-model/src/credit-limit.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
@@ -262,6 +263,24 @@ test('an action with the right of the one it lets past is no person the company 
     said?.message ?? 'accepted',
     /has the same right as “Open”, so everybody who may do one could do the other/u,
   );
+});
+
+test('a customer does not decide an action into an agreed stage, whichever comes first', () => {
+  const { conditions } = movesOf(asked)[0]!;
+  const [rule] = conditions as never[];
+  const type = `${NS}entity.${ORDER}`;
+  assert.equal(creditLimitProblem(asked, type, rule!), null);
+  const decide = (label: string) => ({
+    ...asked,
+    customerLinks: [
+      { purpose: { kind: 'decide', approveOperationId: operationOf(label) } },
+    ],
+  });
+  assert.match(
+    creditLimitProblem(decide(OVER), type, rule!) ?? 'accepted',
+    /^a customer does not decide /u,
+  );
+  assert.equal(creditLimitProblem(decide('Close'), type, rule!), null);
 });
 
 test('only a limit that begins empties what stands at 0, and a request cannot say how many', () => {

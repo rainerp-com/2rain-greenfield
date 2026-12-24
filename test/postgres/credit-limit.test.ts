@@ -30,6 +30,8 @@ test('the credit limit, to the cent', { timeout: 900_000 }, (t) =>
         // The review says it before the press, in the words of the refusal.
         assert.match((await stop(over.id))!, says);
         assert.match(await move(over.id), says);
+        // It is no warning that somebody could confirm.
+        assert.deepEqual(await shown(over.id), []);
         assert.equal(await stage(over.id), 'draft');
         const within = await draft('Order 4', customer, ['800']);
         assert.equal(await stop(within.id), null);

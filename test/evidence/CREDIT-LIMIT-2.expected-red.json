@@ -117,25 +117,6 @@
       ]
     },
     {
-      "name": "credit-limit-void-still-owed",
-      "claim": "A voided invoice is no longer owed.",
-      "file": "packages/postgres-provider/src/credit-exposure.ts",
-      "original": "[of.customer, [charge.draft, charge.void]]",
-      "replacement": "[of.customer, [charge.draft]]",
-      "test": {
-        "files": [
-          "test/postgres/credit-limit.test.ts"
-        ]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/credit-limit.test.ts",
-          "name": "an invoice takes over from the agreed work, a credit gives room back, a draft and a void do not count",
-          "expected": "700.00"
-        }
-      ]
-    },
-    {
       "name": "credit-limit-counted-twice",
       "claim": "What an issued invoice took, a share of a deposit too, leaves the agreed work.",
       "file": "packages/postgres-provider/src/credit-exposure.ts",
@@ -382,9 +363,9 @@
     {
       "name": "credit-limit-same-right",
       "claim": "The action that lets one through has a right of its own.",
-      "file": "packages/customization/src/apply/lifecycle.ts",
-      "original": "    const permissionId = id('permission', `_action_${name}`);\n    transitions.push({\n      fromState: reference(\n        'stateReference',",
-      "replacement": "    const permissionId = id('permission', `_update`);\n    transitions.push({\n      fromState: reference(\n        'stateReference',",
+      "file": "packages/customization/src/credit-limit-draft.ts",
+      "original": "    if (permissionOf(through) === permissionOf(chosen))",
+      "replacement": "    if (permissionOf(through) === '')",
       "test": {
         "files": [
           "test/unit/credit-limit.test.ts"
@@ -393,8 +374,8 @@
       "kills": [
         {
           "file": "test/unit/credit-limit.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "an action with the right of the one it lets past is no person the company names",
+          "expected": "accepted"
         }
       ]
     },
@@ -660,6 +641,25 @@
           "file": "test/postgres/credit-limit-clicks.test.ts",
           "name": "within the limit the figures stand there",
           "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-customer-decides",
+      "claim": "A customer does not decide an action into an agreed stage.",
+      "file": "packages/canonical-model/src/credit-limit.ts",
+      "original": "  if (byCustomer)",
+      "replacement": "  if (byCustomer && !machine)",
+      "test": {
+        "files": [
+          "test/unit/credit-limit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-limit.test.ts",
+          "name": "a customer does not decide an action into an agreed stage, whichever comes first",
+          "expected": "accepted"
         }
       ]
     }

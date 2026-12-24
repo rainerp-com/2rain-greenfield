@@ -1,31 +1,48 @@
 # CREDIT-LIMIT-2 — An action stops when the customer's credit limit is reached
 
-Status: DESIGN, ready to read (building goes on meanwhile)
+Status: BUILDING (code complete; gates and controls running)
 CI tier: pending full
-Branch `packet/CREDIT-LIMIT-2` from `origin/main` 28e63b0b0. Critical: money and rights. Released from the hold by the owner on 24 December. No trade word in the code; used by hire, fabrication, repair, wholesale.
+Branch `packet/CREDIT-LIMIT-2` from `origin/main` 28e63b0b0. Critical: money and rights. Released from the hold by the owner on 24 December. Used by hire, fabrication, repair, wholesale; no trade word in the code.
 
-## Start: what exists
-- `guardMove` ("Rule on an action") puts conditions on an action; the one state writer asks them under the record's lock, for every route. "Warn" shows what was found before the yes.
-- Every action has a right of its own (`..._action_<name>`), which the company gives to its own roles. An action can ask for a text ("needs a reason").
-- The built-in order checks a limit at Confirm (`settlement-capability-executor.ts`): open invoices, plus confirmed orders not invoiced, plus this order, under one lock for each customer.
-- No own record type can ask this. No unmerged branch has it (CREDIT-LIMIT-1 was never begun).
+## Claims
+1. **The rule.** "Rule on an action" has a new choice: the customer's limit, what a record is worth (its own money field, or one of its lines added up) and the stages in which it counts as agreed work. Three figures count: open invoices less payments and credits; agreed and not billed; this record. Limit 5,000.00, open 3,200.00, agreed 1,000.00: 800.00 passes, 800.01 is stopped.
+2. **Every action from outside into those stages asks**, also one that is a step of another record's action, and one added later. The first stage cannot count.
+3. **Empty is no limit, 0.00 is nothing on credit.** What cannot be known stops in words: an amount not filled in, a record in another currency. Papers in another currency are named with number and amount, never converted.
+4. **The person reads** the three figures, the limit and what is over: on the review before the yes and in the refusal. Whoever may not read one of the types that count, or where another legal company's records count, reads only that the limit is reached.
+5. **A person the company names may let one through:** a second action with a right of its own, and a text for the reason. The history keeps the action, the person and the reason. No new kind of right.
+6. **Two at once** never use the same room: one lock for each customer, the same one the built-in Confirm takes. The second is told to try again, or reads the new figures.
+7. **One rule, not two.** One module adds up the figures (`credit-exposure.ts`) and the built-in Confirm asks it: it counts the own types, they count it.
 
-## Design
-1. **One new condition, `creditLimit`, in `guardMove`.** The company chooses: the action; the link to the customer; the customer's limit field; the record's amount (a money field of the record, or one of its lines, added up); the stages in which the record counts as **agreed work**. Every action that brings a record from outside these stages into them is stopped, not only the one chosen. The first stage cannot be one of them. "Only warn" is not offered.
-2. **What counts, in the limit's currency:** (a) open invoices and charges less unused payments and credits, own types and built-in invoices; (b) agreed and not billed: each live record of every type with this rule, in its agreed stages, line by line its amount less what issued invoices took from that line, never below zero; and confirmed built-in orders not invoiced; (c) this record. Over all legal companies of the customer, as the built-in order does. Stopped when a + b + c is more than the limit: 3,200.00 + 1,000.00 + 800.00 passes at 5,000.00, 800.01 is stopped.
-3. **Empty is no limit; 0.00 is nothing on credit:** an order passes only if the customer has paid ahead.
-4. **What cannot be known stops, in words:** no customer, a line without an amount, a record in another currency than the limit. Invoices and agreed work in another currency are named with number and amount, never converted.
-5. **A person the company names may let it through.** The company names a second action into those stages ("Confirm over the limit") and a text for the reason. That action shows the same figures as a warning, is refused while the reason is empty, and has its own right: only the roles that hold it can press it. It moves that one record; the next one is stopped again. The action, the person and the reason stand in the record's history. **No new kind of right.** The approver reads which roles hold it now.
-6. **Two at once:** one lock for each customer, the same one the built-in Confirm takes. The second reads "Somebody is working on this" and nothing changes.
-7. **One rule, not two:** one module adds up the figures; the built-in Confirm calls it. In an app without the new rule the built-in order is as it was, to the byte, with 0 as "none". In an app with it the built-in Confirm counts own work too and reads 0.00 as nothing on credit; its form "Set credit limit" then says so and may be left empty.
-8. **What a person reads:** the three figures, the limit and what is over, on the review before the yes and in the refusal. Who may not read one of the record types, or where another company's records count, reads only that the limit is reached.
-9. **Real sign-in:** closed (`kind=creditLimit` until its own review), in the worker and in the database: migration 0306 (that one list, nothing else).
+## The design read (ACCEPT with five rulings), each built and tested
+- **D1. Edits are asked too.** While a record counts as agreed, any write that makes it worth more, or changes its customer or currency, is refused by the same rule under the same lock; one that lowers it never is. It stands in the one place where every write of a record is prepared, so lines that are added, filled in by a button or brought back, worked-out prices and steps all pass it. 100.00 agreed, then 10,000.00: refused.
+- **D2. Nobody is stopped because the rule was added.** When the change goes live, every 0 that stands in that limit becomes empty, in the same transaction. A 0.00 found later was entered by a person who read what it means. Author and approver read the number of customers (counted by the server, bound into the approved text). Ten old customers at 0: no limit before and after.
+- **D3. The yes holds for the figures it saw.** The review gives them one name, the confirmed input carries it back, and the writer compares under the lock. If they changed, nothing moves and the new figures are shown. A press that never showed them (board, assistant, automation) lets nothing through, nor does a person who may not read them. The limit is not raised: the record counts as agreed from then on.
+- **D4.** Cancelled or archived work leaves the sum at once; what is billed in part counts its rest. 10,000.00 with 40 % (its deposit too) billed: 4,000.00 open and 6,000.00 agreed; after a void 0.00 and 10,000.00.
+- **D5. Without the rule nothing changes:** the shipped app compiles to the same bytes, and company B's release, choices, prompt and approver's text have the same digests. New for B are only the choice `creditLimit` in the assistant's description of `guardMove` and the sentences that explain it (both texts compared). The built-in order reads 0 as "none" as before.
 
-## Decided, tell me if wrong
-- The rule asks at the action only. A later change of amount or customer, where the stages still allow edits, is not asked again; the approver reads this.
-- Tax not yet invoiced is not in "agreed"; an issued invoice counts with its tax.
-- A credited invoice line does not become "agreed, not billed" again.
-- Money still held as a deposit: counted as the page "Who owes us" counts it.
+## Decided
+- With the rule on the built-in customer, "Set credit limit" says "0 for nothing on credit, empty for no limit" and may be left empty. The built-in customer's page then shows the limit and no open, agreed or available figure: it cannot read the own types, and too much room would be wrong.
+- The price of one unit is not offered as what a record is worth. A limit field that must be filled in is not offered either.
+- "Only warn" is not offered: everybody could pass it.
+- Agreed work counts before tax, an issued invoice with its tax. A credited line does not become agreed again.
+- The built-in "credit hold" is another rule; own types do not read it.
 
-## Tests planned
-The owner's numbers through the real writer; empty, 0.00, paid ahead; part billed, part paid, credit; draft and void; another currency; two at once, six rounds, own with own and own with built-in; second customer and second tenant; who may not read; the let-through with and without right and reason, and the next record; an app without the part byte for byte; one clicked journey. A control for each claim.
+## Database and shared files
+Migration **0294 here, reserved as 0306** (the runner takes no gap): the closed list of the real sign-in with one row more, and a function that turns 0 into empty in one column of the caller's own tenant. **To read:** the two platform logins of 0086 may execute it; no person gets a right. Closed for a signed-in owner (`kind=creditLimit`) in worker and database. Operation reader 221, provisional. New part `rule.creditLimit` in the pair list.
+
+## Limits
+- Several lines worked out again by one press are asked one after the other: if one rises and another falls, the press can be refused although the sum does not rise.
+- An action that the customer decides through a link cannot lead into an agreed stage, whichever is set up first: the database makes that decision and asks no limit.
+- The reason may stand there from an earlier time; the history shows when it was written.
+- When every 0 becomes empty, the customers' own history does not show it; the approved text does.
+- More than 5,000 open agreed lines of one customer are not added up: the action stops and says so.
+
+## Not verified
+- Joining two customers with agreed work; a let-through that also needs an approval; a real model; hosted CI.
+@@GATES@@
+
+## Test it yourself
+1. Customize: add to your order type an action "Confirm over the limit" beside "Confirm", and an optional text "Why".
+2. Customize, "Rule on an action … stops at the credit limit": choose Confirm, the limit, the amount of the lines, tick the agreed stages, name the second action and the text. Read the review, approve, make it live.
+3. Give a customer the limit 5,000.00. Confirm an order of 4,200.00: the review shows the figures. An order of 800.01 is refused with 0.01 over.
+4. Write the reason on it and press "Confirm over the limit". Then raise the first order: refused.

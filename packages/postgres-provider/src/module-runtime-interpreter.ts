@@ -12352,7 +12352,12 @@ const creditLimitsOf = (definition: MoveDefinition) =>
     ...conditionsOf(definition, 'warn'),
   ].flatMap((condition) =>
     condition.kind === 'creditLimit'
-      ? [{ ...condition, otherwise: 'warn' as const }]
+      ? [
+          {
+            stops: condition.otherwise === 'refuse',
+            rule: { ...condition, otherwise: 'warn' as const },
+          },
+        ]
       : [],
   );
 async function creditFiguresOf(
@@ -12368,7 +12373,7 @@ async function creditFiguresOf(
   readonly { readonly sentence: string | null; readonly seen: string }[]
 > {
   const said: { sentence: string | null; seen: string }[] = [];
-  for (const condition of conditions) {
+  for (const { stops, rule } of conditions) {
     const { given, names } = await conditionSubject(
       client,
       storage,
@@ -12379,11 +12384,13 @@ async function creditFiguresOf(
       readable,
     );
     const answer = await creditLimitAnswer(
-      { client, storage, given, condition, names },
+      { client, storage, given, condition: rule, names },
       true,
     );
     said.push({
-      sentence: answer?.fact.sentence ?? null,
+      // One that will be stopped is no warning a person may confirm: the
+      // review says it as the refusal it is (`previewMoveStop`).
+      sentence: stops && answer?.over ? null : (answer?.fact.sentence ?? null),
       seen: figuresSeen(answer),
     });
   }

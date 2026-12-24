@@ -275,6 +275,27 @@ export function creditLimitProblem(
     return 'a credit limit names a link to a customer, the limit of that customer, a money amount of the record or of its lines, and stages of the record';
   if (condition.agreedStateIds.includes(target(machine?.initialState)))
     return 'a record cannot be agreed work in its first stage, where nothing asks for the limit';
+  // A customer's own decision is made by the database, which asks no limit.
+  const decided = rows(revision, 'customerLinks').flatMap((link) => {
+    const purpose = link.purpose as Json | undefined;
+    return active(link) && purpose?.kind === 'decide'
+      ? [purpose.approveOperationId, purpose.declineOperationId]
+      : [];
+  });
+  const byCustomer = rows(machine, 'transitions').some(
+    (move) =>
+      condition.agreedStateIds.includes(target(move.toState)) &&
+      !condition.agreedStateIds.includes(target(move.fromState)) &&
+      rows(revision, 'operations').some(
+        (op) =>
+          active(op) &&
+          target((op.effect as Json | undefined)?.transition) ===
+            move.transitionId &&
+          decided.includes(op.operationId),
+      ),
+  );
+  if (byCustomer)
+    return 'a customer does not decide an action that leads into a stage which counts against a credit limit';
   const others = creditLimitsIn(revision).filter(
     (one) =>
       customerOf(revision, one.condition.relationId) === customer.entityId,

@@ -161,26 +161,7 @@ export function applyCreditLimit(
   );
   if (!open.includes(chosen) || (through && !open.includes(through)))
     return `“${String((open.includes(chosen) ? through! : chosen).label)}” on ${type} already looks at the credit limit.`;
-  const decided = new Set(
-    rows(source, 'customerLinks').flatMap((link) => {
-      const purpose = link.purpose as Json | undefined;
-      return purpose?.kind === 'decide'
-        ? [
-            String(purpose.approveOperationId),
-            String(purpose.declineOperationId),
-          ]
-        : [];
-    }),
-  );
   for (const move of open) {
-    const operations = rows(source, 'operations').filter(
-      (op) =>
-        active(op) &&
-        target((op.effect as Json | undefined)?.transition) ===
-          move.transitionId,
-    );
-    if (operations.some((op) => decided.has(String(op.operationId))))
-      return `“${String(move.label)}” on ${type} is decided by the customer, so it cannot look at the credit limit. Leave out the stage it leads to, or remove the customer decision first.`;
     const added: MoveConditionDefinition[] = [
       condition(move === through ? 'warn' : 'refuse') as never,
       ...(move === through &&
