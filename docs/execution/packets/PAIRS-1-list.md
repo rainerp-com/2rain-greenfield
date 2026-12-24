@@ -42,6 +42,9 @@ beside a paper that was taken away, and the plan beside a customer's yes or no w
 Not parts yet: options that came with batches 264, 265 and MAKE-STOCK-1 (one document for each linked record, percentages at the reached
 price, a customer's own rate, finished goods).
 
+With batch 266 a step hands over or takes back a unit that is stock, and the stock moves with it: four orders that were refused (section 2,
+"Stock and unit move together") work now, both ways. 347 refusals are left; each was tried again.
+
 What follows is the list as it was found, before PAIRS-FIX-1.
 
 ## 1. Missing connections, most useful first

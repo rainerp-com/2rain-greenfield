@@ -511,7 +511,9 @@
     ["booking.line","view.plan"],
     ["view.map","view.plan"],
     ["paper.email","approval.lines"],
-    ["stage.editable","view.plan"]
+    ["stage.editable","view.plan"],
+    ["step.handOver","booking.stock"],
+    ["step.return","booking.stock"]
   ],
   "differs": [
     ["stage.plain","record.field"],
@@ -1671,8 +1673,6 @@
     {"first":"booking.stock","second":"booking.class","at":"booking.class","where":"compiler","says":"A unit that is kept in stock is handed over by itself, and a group hands out any of its units by quantity. Leave the unit out of the group, or take its link to stock off."},
     {"first":"booking.stock","second":"booking.line","at":"booking.line","where":"compiler","says":"This unit is kept in stock, so it moves in stock with every hand-over, and another booking role would hand it over without that. Let the other role only plan the unit, or make its stock move there too."},
     {"first":"booking.stock","second":"paper.decide","at":"paper.decide","where":"saved","says":"CUSTOMIZE_TARGET_NOT_FOUND: A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
-    {"first":"booking.stock","second":"step.handOver","at":"step.handOver","where":"compiler","says":"A linked step cannot hand over or return a unit whose stock moves with it. Use Hand over or Return on the booking."},
-    {"first":"booking.stock","second":"step.return","at":"step.return","where":"compiler","says":"A linked step cannot hand over or return a unit whose stock moves with it. Use Hand over or Return on the booking."},
     {"first":"booking.tracked","second":"booking.scheduled","at":"booking.scheduled","where":"saved","says":"CUSTOMIZE_BOOKING_SLOT_CONFLICT: Orders already books a “Unit”; choose a new role name."},
     {"first":"booking.tracked","second":"paper.decide","at":"paper.decide","where":"saved","says":"CUSTOMIZE_TARGET_NOT_FOUND: A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
     {"first":"books.bill","second":"books.lineAccount","at":"books.lineAccount","where":"saved","says":"CUSTOMIZE_POSTING_CONFLICT: This record type already posts to the books in one way, and it cannot post in a second. Keep that posting, or set up another record type for the other way."},
@@ -1868,7 +1868,6 @@
     {"first":"step.bills","second":"step.opens","at":"step.opens","where":"form","says":"An action that opens a record cannot also set a field, make or post a draft, or use the clock. Take one of them off, or do it from another action."},
     {"first":"step.bills","second":"step.order","at":"step.order","where":"form","says":"“Finish” on Orders cannot be a step: it does steps of its own, and one press goes one record far. Let a person press it there, or take its steps off. Choose one of the listed steps of Jobs: Order: Bill lines, Order: Agree, Order: Reopen, Order: Cancel, Unit: Send to repair, Unit: Back in service, Set a field, Order: Set a field, Unit: Set a field."},
     {"first":"step.field","second":"step.handOver","at":"step.handOver","where":"form","says":"A list of steps cannot set a field of a linked record and also hand it over or take it back. Set the field from another action."},
-    {"first":"step.handOver","second":"booking.stock","at":"booking.stock","where":"saved","says":"CUSTOMIZE_BOOKING_SLOT_CONFLICT: Another record's action hands over or returns “Unit” by itself, and it would not move the stock. Remove that linked step first, then use Hand over and Return on the booking."},
     {"first":"step.handOver","second":"paper.decide","at":"paper.decide","where":"saved","says":"CUSTOMIZE_TARGET_NOT_FOUND: A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
     {"first":"step.handOver","second":"step.field","at":"step.field","where":"form","says":"A list of steps cannot set a field of a linked record and also hand it over or take it back. Set the field from another action."},
     {"first":"step.makes","second":"approval.values","at":"approval.values","where":"compiler","says":"“Agree” needs an approval of values that are entered for it, and it also does a step. The approver would not see both. Take the values off the approval, or do the step from another action."},
@@ -1891,7 +1890,6 @@
     {"first":"step.ownField","second":"paper.decide","at":"paper.decide","where":"compiler","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and “Agree” also does steps on other records. Those are done only when staff press it. Choose another action for the customer, or take that off."},
     {"first":"step.ownField","second":"role.new","at":"role.new","where":"compiler","says":"An action that needs an approval cannot also set a field of its own record: the approval covers the record as it is. Set the field on the action that comes before."},
     {"first":"step.ownField","second":"step.agree","at":"step.agree","where":"form","says":"“Agree” on Orders cannot be a step: it does steps of its own, and one press goes one record far. Let a person press it there, or take its steps off. Choose one of the listed steps of Jobs: Order: Finish, Order: Reopen, Order: Cancel, Unit: Send to repair, Unit: Back in service, Set a field, Order: Set a field, Unit: Set a field."},
-    {"first":"step.return","second":"booking.stock","at":"booking.stock","where":"saved","says":"CUSTOMIZE_BOOKING_SLOT_CONFLICT: Another record's action hands over or returns “Unit” by itself, and it would not move the stock. Remove that linked step first, then use Hand over and Return on the booking."},
     {"first":"step.return","second":"paper.decide","at":"paper.decide","where":"saved","says":"CUSTOMIZE_TARGET_NOT_FOUND: A customer decision cannot use Cancel: it cancels the record, and this record type has booking roles a customer cannot cancel. Leave Cancel unmarked, or let staff make it."},
     {"first":"step.takes","second":"approval.order","at":"approval.order","where":"compiler","says":"Orders takes stock on its lines, and Take works at every step, so stock could leave before anyone approves. First choose the steps where Take works, under “How Orders holds stock”; then this action can need an approval."},
     {"first":"step.takes","second":"approval.values","at":"approval.values","where":"compiler","says":"“Agree” needs an approval of values that are entered for it, and it also does a step. The approver would not see both. Take the values off the approval, or do the step from another action."},
