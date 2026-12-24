@@ -303,7 +303,7 @@ export const RENTAL_SHOP = [
 const SERVICE_JOBS: ClickedRecordDesign = {
   ...JOB_DESIGN,
   name: 'Service jobs',
-  title: 'Service jobs and 3 more: new record types and 24 more changes',
+  title: 'Service jobs and 3 more: new record types and 23 more changes',
   // No "Opening a record needs an approval": an owner who works alone could
   // never open a job (the record names the way out).
   stockBoxes: ['Record the cost of taken stock on each record'],

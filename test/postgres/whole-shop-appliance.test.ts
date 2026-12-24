@@ -140,8 +140,25 @@ test(
       await task(o, 'Clock in as Pilot owner');
       await task(o, 'Clock out as Pilot owner', { Note: FOUND });
       assert.ok((await o.text()).includes(FOUND), 'the diagnosis is not shown');
-      // Nobody agreed yet: nothing is billed.
-      assert.ok(!(await o.offers('Bill lines')), 'an unagreed quote is billed');
+      // Nobody agreed yet: the page says so, and a press bills nothing.
+      assert.match(await o.text(), /This Service jobs is Draft; bill it once/u);
+      await o.press('Bill lines');
+      await o.press('Review Bill lines');
+      if (await o.offers('Confirm Bill lines'))
+        await o
+          .refused(() => o.press('Confirm Bill lines'))
+          .catch((error: Error) => {
+            // The page may answer with its words alone.
+            assert.equal(error.message, 'the step was not refused');
+          });
+      await o.home();
+      await o.sidebar('Service invoice');
+      assert.doesNotMatch(
+        await o.text(),
+        /Customer A/u,
+        'a quote nobody accepted was billed',
+      );
+      await o.visit(job);
       await move(o, 'Open');
       mark('diagnosed, quoted and agreed');
 

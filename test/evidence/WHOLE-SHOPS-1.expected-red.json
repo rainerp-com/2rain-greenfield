@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "WHOLE-SHOPS-1",
+  "entries": [
+    {
+      "name": "ws1-hire-billed-too-soon",
+      "claim": "A hire is billed at the 28-day price only once that is the cheapest (silent harm: 1,000.00 asked for a machine that has cost 900.00 so far).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      reached: now.compare(last) > 0,",
+      "replacement": "      reached: now.compare(zero) > 0,",
+      "test": {
+        "files": ["test/postgres/whole-shop-rental.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/whole-shop-rental.test.ts",
+          "name": "an owner alone sets up a hire business and runs one hire, with a repair, to balanced books",
+          "expected": "billed before 28 days is cheapest"
+        }
+      ]
+    },
+    {
+      "name": "ws1-exchange-stock-one-way",
+      "claim": "An exchange brings the first machine back into stock as the other one leaves, or nothing happens (silent harm: stock that counts two machines out with one customer).",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "            half('back'),\n",
+      "replacement": "            null,\n",
+      "test": {
+        "files": ["test/postgres/whole-shop-rental.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/whole-shop-rental.test.ts",
+          "name": "an owner alone sets up a hire business and runs one hire, with a repair, to balanced books",
+          "expected": "Exchange Machines: done"
+        }
+      ]
+    },
+    {
+      "name": "ws1-job-billed-wrong-amount",
+      "claim": "The invoice of a job carries the amounts of the quote (silent harm: 30.00 billed for a job of 300.00).",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "cents: amount.toString(),",
+      "replacement": "cents: (amount / 10n).toString(),",
+      "test": {
+        "files": ["test/postgres/whole-shop-appliance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/whole-shop-appliance.test.ts",
+          "name": "an owner alone sets up an appliance repair shop and runs one job, to balanced books",
+          "expected": "the invoice is not 85\\.00 \\+ 95\\.00 \\+ 120\\.00 \\+ 0\\.00"
+        }
+      ]
+    },
+    {
+      "name": "ws1-unagreed-quote-billed",
+      "claim": "A job is billed only once it is open, in the stages its owner chose (silent harm: an invoice for work nobody agreed to).",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "      const stop = billStop(r.view, generation, state);\n",
+      "replacement": "      const stop = billStop(\n        r.view,\n        { ...generation, gateStateIds: undefined },\n        state,\n      );\n",
+      "test": {
+        "files": ["test/postgres/whole-shop-appliance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/whole-shop-appliance.test.ts",
+          "name": "an owner alone sets up an appliance repair shop and runs one job, to balanced books",
+          "expected": "a quote nobody accepted was billed"
+        }
+      ]
+    }
+  ]
+}
