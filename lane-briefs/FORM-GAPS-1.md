@@ -9,3 +9,9 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(FORM-GAPS-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration none (stop if you need one) only if needed; reader 202 only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(FORM-GAPS-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## RULING after code review round 1 (REVISE at eda05f2fc), 24 December
+Read the whole review: origin/claude/review-FORM-GAPS-1.
+B1. The approver reads only what is true for THIS plan. Split the sentence: when bills are cut (always), and what a month costs (only where a started month is charged whole). Part months charged by the day, a month price in a four-week window and "bill as soon as the price is reached" each get their own true sentence, or the combination is refused in words where two of them contradict each other in fact. The same in the assistant's instructions. Tests for the three cases of the review with their amounts (2,483.87; 1,200.00; the early rule) and one control.
+Same round: a reason of invisible characters only is no reason; the form says that a reason can be emptied later when the stage reached is not locked. The record names the real head and says the required reason is new engine code.
+Push fix(FORM-GAPS-1): round 1, code final.
