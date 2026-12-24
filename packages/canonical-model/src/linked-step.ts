@@ -172,19 +172,17 @@ export const StepFieldValue = z.strictObject({
 export type StepFieldValue = z.infer<typeof StepFieldValue>;
 
 /**
- * LOST-UNIT-1B: what one column of a line a step adds is filled with: a value
- * the owner chose, a field or a link of the one the record has booked, one
+ * LOST-UNIT-1B: what one column of a line a step adds is filled with: a field
+ * or a link of the one the record has booked, one
  * piece where that one is in stock (else none), or the place it stands at: where
  * its hand-over took it, or, when none moved stock, the place its own link names.
  */
 export const StepLineValue = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('fixed'),
-    value: z.union([z.string().min(1).max(240), z.boolean()]),
-  }),
   z.strictObject({ kind: z.literal('bookedField'), fieldId: id }),
   z.strictObject({ kind: z.literal('bookedLink'), relationId: id }),
   z.strictObject({ kind: z.literal('pieceInStock') }),
+  /** The base unit of its stock item. */
+  z.strictObject({ kind: z.literal('itemUnit') }),
   z.strictObject({ kind: z.literal('placeItStands'), relationId: id }),
 ]);
 export type StepLineValue = z.infer<typeof StepLineValue>;
@@ -1768,9 +1766,10 @@ function pressStepProblem(
   if (
     step.whenNothing !== undefined &&
     kind !== 'makeSlip' &&
+    kind !== 'billLines' &&
     kind !== 'billTime'
   )
-    return 'Only a step that makes a slip or drafts charges may find nothing to do.';
+    return 'Only a step that makes a slip, bills lines or drafts charges may find nothing to do.';
   if (
     kind === 'takeBack' &&
     !revision.stateMachines.some(

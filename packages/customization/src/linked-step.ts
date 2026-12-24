@@ -644,7 +644,7 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
               : String(op.label ?? op.operationId),
             ...(fields ? { fields } : {}),
             acts: act.kind,
-            ...(act.kind === 'makeSlip' || act.kind === 'billTime'
+            ...(['makeSlip', 'billLines', 'billTime'].includes(act.kind)
               ? { mayFindNothing: true as const }
               : {}),
             facts: factsOf(String(op.operationId), target, through?.link),
@@ -1029,20 +1029,22 @@ function pressChoices(
             ?.slotId === slotId,
       )?.documentPosting as Row | undefined;
       const homes = (stock?.roles as Row | undefined) ?? {};
-      const from = (type: string | undefined, named: unknown) => {
-        if (!type) return undefined;
-        const links = linksOf(booked, type);
-        return (
-          links.find((one) => one.relationId === named) ??
-          (links.length === 1 ? links[0] : undefined)
-        );
+      // Where the role moves no stock, each link to a place is offered.
+      const homesOf = (type: string | undefined, named: unknown) => {
+        const links = type ? linksOf(booked, type) : [];
+        const home = links.find((one) => one.relationId === named);
+        return home ? [home] : links;
       };
       const itemLink = host
         ? (itemLinks.find((one) => one.relationId === homes.item) ??
           (itemLinks.length === 1 ? itemLinks[0] : undefined))
         : undefined;
-      const placeLink = from(placeType, homes.location ?? homes.fromLocation);
-      if (host && (!itemLink || (placeType && !placeLink))) continue;
+      const placeLinks: (Row | undefined)[] = homesOf(
+        placeType,
+        homes.location ?? homes.fromLocation,
+      );
+      if (host && (!itemLink || (placeType && !placeLinks.length))) continue;
+      if (!placeLinks.length) placeLinks.push(undefined);
       const number = fields.find(
         (one) =>
           one.fieldId === `${lines.replace(':entity.', ':field.')}_line_number`,
@@ -1073,9 +1075,12 @@ function pressChoices(
             ]
           : [];
       });
-      for (const { price, currency } of amount
+      for (const { price, currency, placeLink } of (amount
         ? prices
-        : [{ price: undefined, currency: undefined }]) {
+        : [{ price: undefined, currency: undefined }]
+      ).flatMap((one) =>
+        placeLinks.map((placeLink) => ({ ...one, placeLink })),
+      )) {
         found.push(
           choice(
             add,
@@ -1091,7 +1096,7 @@ function pressChoices(
                     ? { [String(host.quantity)]: { kind: 'pieceInStock' } }
                     : {}),
                   ...(host?.unit
-                    ? { [String(host.unit)]: { kind: 'fixed', value: 'EA' } }
+                    ? { [String(host.unit)]: { kind: 'itemUnit' } }
                     : {}),
                   ...(price
                     ? {
@@ -1122,7 +1127,7 @@ function pressChoices(
                 },
               },
             },
-            `Add a line to ${label(lines)}${price ? `, charged at ${String(price.label)}` : ''}`,
+            `Add a line to ${label(lines)}${price ? `, charged at ${String(price.label)}` : ''}${placeLinks.length > 1 ? `, in stock at ${relationLabels(source)(String(placeLink!.relationId))}` : ''}`,
           ),
         );
       }

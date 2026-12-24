@@ -544,10 +544,35 @@ async function addLine(
         `The price of ${namedRecord(unit)} is in ${price ?? 'no currency'} and this record is in ${is ?? 'no currency'}, so it cannot be charged here by itself. Nothing is converted: bill it by hand, or give a price in ${is ?? 'the currency of this record'}.`,
       );
   }
-  const valueOf = (value: StepLineValue): string | boolean | null => {
+  const items =
+    itemLink &&
+    'relationId' in itemLink &&
+    entityOf(
+      storage,
+      storage.relations.find(
+        ({ relationId }) => relationId === itemLink.relationId,
+      )!.targetEntityId,
+    );
+  const unitField =
+    items &&
+    items.columns.find(({ canonicalFieldId }) =>
+      canonicalFieldId?.endsWith(':field.item_base_unit'),
+    )?.canonicalFieldId;
+  // Without an item none is taken, and the line still says of what: one piece.
+  const baseUnit =
+    (items &&
+      unitField &&
+      item &&
+      (
+        await cellsOf(read, { entityId: items.entityId, recordId: item }, [
+          unitField,
+        ])
+      )[unitField]) ||
+    'EA';
+  const valueOf = (value: StepLineValue): string | null => {
     switch (value.kind) {
-      case 'fixed':
-        return value.value;
+      case 'itemUnit':
+        return baseUnit;
       case 'pieceInStock':
         return onHand ? '1' : '0';
       case 'placeItStands':
@@ -899,17 +924,15 @@ export async function takeBackPlan(
     }
   }
   await refuseCredited(read, record, company, invoices, press.at);
-  await acquireStockIdentityLocks(
-    client,
-    slips.flatMap(({ identities }) =>
-      identities.map((one) => ({
-        tenantId: scope.tenantId,
-        environmentId: scope.environmentId,
-        legalEntityId: company,
-        ...one,
-      })),
-    ),
+  const identities = slips.flatMap((slip) =>
+    slip.identities.map((one) => ({
+      tenantId: scope.tenantId,
+      environmentId: scope.environmentId,
+      legalEntityId: company,
+      ...one,
+    })),
   );
+  if (identities.length) await acquireStockIdentityLocks(client, identities);
   for (const customer of [...new Set(customers)].sort())
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
       counterpartyLockText(scope, company, customer),
@@ -979,25 +1002,40 @@ async function refuseCredited(
   invoices: readonly { readonly recordId: string }[],
   since: Date,
 ): Promise<void> {
+  const plans = billingPlansIn(view.projections.surface.payload);
   const types = new Set(
-    billingPlansIn(view.projections.surface.payload).flatMap(({ bindings }) =>
+    plans.flatMap(({ bindings }) =>
       bindings?.drafts ? [bindings.drafts.documentEntityId] : [],
     ),
   );
   if (!types.size) return;
-  const { rows } = await client.query<{ line: string; invoice: string }>(
-    `SELECT line_id::text AS line,item_id::text AS invoice
-       FROM platform.open_item_supplied_by_key_prefix($1,$2,$3)`,
-    [
-      BILLING_GENERATE_CAPABILITY,
-      company,
-      `${JSON.stringify([record.entityId, record.recordId]).slice(0, -1)},`,
-    ],
-  );
   const own = new Set(invoices.map(({ recordId }) => recordId));
-  const lines = rows.flatMap(({ line, invoice }) =>
-    own.has(invoice) ? [] : [line],
-  );
+  const lines = new Set<string>();
+  // Also what a price rule charged that is gone since.
+  const asked = new Set(plans.map(({ id }) => id));
+  for (const plan of asked) {
+    const { rows } = await client.query<{
+      state: {
+        readonly livePlans: readonly string[];
+        readonly lines: readonly {
+          readonly lineId: string;
+          readonly documentId: string;
+          readonly issued: boolean;
+          readonly released: boolean;
+        }[];
+      };
+    }>('SELECT platform.billing_coverage_state($1,$2,$3,$4) AS state', [
+      company,
+      record.entityId,
+      record.recordId,
+      plan,
+    ]);
+    const { livePlans, lines: charged } = rows[0]!.state;
+    for (const one of livePlans) asked.add(one);
+    for (const line of charged)
+      if (line.issued && !line.released && !own.has(line.documentId))
+        lines.add(line.lineId);
+  }
   for (const type of types) {
     const credits = await creditLinesOn(
       client,
@@ -1009,7 +1047,7 @@ async function refuseCredited(
         scope: { ...scope, company },
       },
       type,
-      lines,
+      [...lines],
     );
     for (const { entityId, recordId, number } of credits) {
       const after = await client.query(

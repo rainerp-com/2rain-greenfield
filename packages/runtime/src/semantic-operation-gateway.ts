@@ -154,6 +154,7 @@ import {
   type LinkedStepRefusal,
   isReviewedLinkedAction,
   linkableBooking,
+  postsItsRecord,
   postsWhatItMakes,
   ReviewedLinkedSteps,
   runsStep,
@@ -4223,8 +4224,11 @@ export class SemanticOperationGateway {
               if (made.outcome !== 'succeeded')
                 throw new SemanticOperationExecutionFailedError();
             } catch (error) {
-              if (step.whenNothing && nothingLeftToTake(error)) {
-                const nothing = nothingToDo(step.stepId);
+              if (step.whenNothing && nothingLeft(error)) {
+                // No line to bill beside the time: that invoice is posted.
+                const nothing =
+                  chargedBefore(steps, drafts, step) ??
+                  nothingToDo(step.stepId);
                 drafts.set(step.stepId, nothing);
                 if (rehearse) await rehearse(step, NOTHING_DONE, nothing);
                 else if (nothing.digest !== told.shown)
@@ -7734,10 +7738,34 @@ const nothingToDo = (stepId: string): StepDraft => ({
   digest: createHash('sha256').update('nothing to do').digest('hex'),
   nothing: true,
 });
-const nothingLeftToTake = (error: unknown): boolean =>
+const nothingLeft = (error: unknown): boolean =>
   error instanceof Error &&
-  error.name === 'LineStockDraftRefusal' &&
-  /is left to take from stock\.$/u.test(error.message);
+  (error.name === 'LineStockDraftRefusal'
+    ? /is left to take from stock\.$/u.test(error.message)
+    : // The one sentence alone: with another beside it something is refused.
+      /^(?:Every line on [^\n]+ is 0\.00 or blank; nothing was billed|Nothing on this record was billed|Nothing new to bill on [^\n]+)\.$/u.test(
+        error.message,
+      ));
+/** The invoice of the kind a step would have made that the charges of this
+ * list stand on already. */
+function chargedBefore(
+  steps: readonly CompiledLinkedStep[],
+  drafts: ReadonlyMap<string, StepDraft>,
+  step: CompiledLinkedStep,
+): StepDraft | undefined {
+  const type = steps.find(
+    (one) => one.madeBy === step.stepId && postsItsRecord(one),
+  )?.targetEntityId;
+  const charged = steps.find(
+    ({ stepId, acts }) =>
+      acts === 'billTime' &&
+      !!type &&
+      drafts.get(stepId)?.entityId === type &&
+      drafts.get(stepId)?.recordIds.length === 1,
+  );
+  const draft = charged && drafts.get(charged.stepId);
+  return draft && { ...draft, stepId: step.stepId };
+}
 
 /** A refusal in words stops the list as the step's own rule. */
 async function inWords<T>(

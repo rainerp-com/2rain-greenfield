@@ -9,6 +9,9 @@ import assert from 'node:assert/strict';
 
 import {
   draftLineBilling,
+  draftPriceRule,
+  draftSlotExchange,
+  slotExchangeTargets,
   draftSlotLosses,
   lineBillingKey,
   lineBillingTargets,
@@ -231,14 +234,15 @@ export const lossSetup: readonly Step[] = [
     },
   },
 ];
+const ADD_LOSS = 'Add a line to Losses, charged at Replacement price';
 export const reportLost: readonly Step[] = [
   does('Report lost', 'End the booking: the Fleet units is lost, on Lost on'),
   does('Report lost', 'Write off on the booked Fleet units'),
-  does('Report lost', 'Add a line to Losses, charged at Replacement price'),
+  does('Report lost', ADD_LOSS),
   does('Report lost', 'Take losses from stock', { whenNothing: 'goOn' }),
   does('Report lost', 'Take from stock'),
   does('Report lost', 'Generate charges', { whenNothing: 'goOn' }),
-  does('Report lost', 'Bill losses'),
+  does('Report lost', 'Bill losses', { whenNothing: 'goOn' }),
   does('Report lost', 'Issue', {}, 'Bill losses'),
   does('Undo report lost', 'Take back Report lost'),
 ];
@@ -256,5 +260,52 @@ export const LOST_STEPS: readonly Step[] = [
   ...lossSetup,
   ...reportLost,
 ];
-export const composeLost = () => composeSteps(LOST_STEPS);
+/**
+ * The same company where hand-overs move no stock, the time is billed every
+ * seven days and charged until the agreed end, and a unit can be exchanged.
+ */
+export const LOST_BARE_STEPS: readonly Step[] = LOST_STEPS.flatMap(
+  (step): readonly Step[] => {
+    if (step.name === 'Hand over and Return move the unit in stock') return [];
+    if (step.name === 'Time rates')
+      return [
+        {
+          name: step.name,
+          draft: (authored) =>
+            draftPriceRule(authored, {
+              record: order,
+              name: 'Time rates',
+              unit: 'day',
+              also: ['week'],
+              schedule: 'days7',
+              currency: 'CAD',
+              customer: relation(`${TYPES.rental}_customer`),
+              currencyField: field(`${TYPES.rental}_currency`),
+              start: field(`${TYPES.rental}_starts_at`),
+              end: field(`${TYPES.rental}_ends_at`),
+              zone: 'America/Edmonton',
+              slot: LOST_SLOT,
+              early: 'agreedEnd',
+              invoice: { target: entity(TYPES.invoice) },
+            }),
+        },
+      ];
+    if (step.name === 'What a role books can be reported lost')
+      return [
+        {
+          name: 'A unit can be exchanged',
+          draft: (authored) =>
+            draftSlotExchange(slotExchangeTargets(authored), {
+              action: 'allowExchange',
+              slotId: LOST_SLOT,
+            }),
+        },
+        step,
+      ];
+    if (step.name.endsWith(ADD_LOSS))
+      return [does('Report lost', `${ADD_LOSS}, in stock at Kept at`)];
+    return [step];
+  },
+);
+export const composeLost = (steps = LOST_STEPS) => composeSteps(steps);
 export type { CustomizationPatch };

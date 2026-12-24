@@ -8,9 +8,16 @@ import { randomUUID } from 'node:crypto';
 
 import pg from 'pg';
 
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { BookingOwnerLiveSchema } from '../../packages/canonical-model/src/booking-binding-schema.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { openingStock } from '../agent/arrange.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import {
   edgesOver,
@@ -20,10 +27,11 @@ import {
 } from './booking-edges-world.js';
 import { enrolBuilderBooks, withReceiptBooks } from './builder-stock-books.js';
 import { at } from './hire-correct-world.js';
+import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 import { seedInventoryValuation } from './inventory-valuation-fixture.js';
 import { composeLost } from './lost-unit-design.js';
-import { composeSteps, TYPES, type Step } from './three-in-one-setup.js';
-import { LOST_STEPS } from './lost-unit-design.js';
+import { TYPES } from './three-in-one-setup.js';
+import { LOST_BARE_STEPS, LOST_STEPS } from './lost-unit-design.js';
 
 const RENTAL = TYPES.rental;
 const as = (actor: string) => ({
@@ -34,14 +42,11 @@ export const UNDO = op(`${RENTAL}_action_undo_report_lost`);
 export { at };
 
 export interface LostOptions {
-  /** The company keeps its stock in the books; so unless said. */
-  readonly books?: false;
-  readonly more?: readonly Step[];
+  /** `LOST_BARE_STEPS`, in a company that keeps no stock in its books. */
+  readonly bare?: true;
 }
 export function lostRelease(options: LostOptions = {}) {
-  const company = options.more
-    ? composeSteps([...LOST_STEPS, ...options.more])
-    : composeLost();
+  const company = composeLost(options.bare ? LOST_BARE_STEPS : LOST_STEPS);
   return {
     company,
     release: edgesRelease(
@@ -74,6 +79,7 @@ export async function lostOver(
       readonly kept: string;
       readonly out: string;
       readonly customer: string;
+      readonly uncosted?: string;
     };
   },
 ) {
@@ -118,6 +124,8 @@ export async function lostOver(
   );
   await wide.query('RESET session_replication_role');
   wide.release();
+  const set = await w.setting(made ? `S${randomUUID().slice(0, 6)}` : 'LOST');
+  let uncosted = made?.uncosted;
   if (!made) {
     await scoped('SELECT north_star_internal.ledger_provision_company($1)', [
       COMPANY,
@@ -148,7 +156,11 @@ export async function lostOver(
       slip: { issueOperation: string };
       return: { returnOperation: string };
     };
-    if (options.books !== false) {
+    if (options.bare) {
+      // One item whose cost nobody knows; the books would not take it.
+      uncosted = (await w.setting('UNKNOWN')).item;
+      await openingStock(world, uncosted, set.kept, '1');
+    } else {
       const enrolled = await enrolBuilderBooks(
         admin,
         [scope.t, scope.e, COMPANY],
@@ -164,7 +176,6 @@ export async function lostOver(
       await enrolled.enable(slipOps.return.returnOperation);
     }
   }
-  const set = await w.setting(made ? `S${randomUUID().slice(0, 6)}` : 'LOST');
   const make = { ...set, ...(made as Partial<typeof set>) };
   const revision = async (type: string, recordId: string) =>
     (await world.read(type, recordId)).revision;
@@ -207,10 +218,9 @@ export async function lostOver(
             effectiveFrom: '2020-01-01T00:00:00.000Z',
             values: plan.id.startsWith('Time')
               ? {
-                  hour: '25.00',
                   day: '100.00',
                   week: '400.00',
-                  month: '1000.00',
+                  ...(!options.bare && { hour: '25.00', month: '1000.00' }),
                 }
               : { price: '25.00' },
           }),
@@ -260,15 +270,17 @@ export async function lostOver(
     effectiveAt?: string,
   ) => {
     const b = await booking(rental);
-    const reviewed = await world.runtime.entry.run(as('manager'), (view) =>
-      world.runtime.operationGateway.previewUnitStock(
-        view,
-        op(`${RENTAL}_unit_${verb}`),
-        rental,
-        b.id,
-        COMPANY,
-      ),
-    );
+    const reviewed = options.bare
+      ? undefined
+      : await world.runtime.entry.run(as('manager'), (view) =>
+          world.runtime.operationGateway.previewUnitStock(
+            view,
+            op(`${RENTAL}_unit_${verb}`),
+            rental,
+            b.id,
+            COMPANY,
+          ),
+        );
     return press(rental, verb, {
       bookingId: b.id,
       bookingRevision: b.revision,
@@ -308,23 +320,44 @@ export async function lostOver(
       await admin.query(rows[0]!.sql);
     }
   };
+  const instant = async (civil: string) =>
+    (
+      await admin.query<{ at: Date }>(
+        `SELECT ($1::timestamp AT TIME ZONE time_zone) AS at FROM platform.inventory_tenant_calendars LIMIT 1`,
+        [civil],
+      )
+    ).rows[0]!.at.toISOString();
   /** A hire of `unit` that went out at a wall time some days ago. */
   const out = async (
     label: string,
     unitId: string,
     daysAgo: number,
     until = 5,
+    currency = 'CAD',
   ) => {
     const [starts, ends] = [at(-daysAgo), at(until)];
-    const rental = await w.agreedRental(make, label, starts, ends);
+    const rental = await w.agreedRental(
+      {
+        ...make,
+        rental: async (name, from, to) => {
+          const made = await make.rental(name, from, to, {
+            customer: make.customer,
+          });
+          if (currency !== 'CAD')
+            await world.invoke(`${RENTAL}_update`, {
+              recordId: made.recordId,
+              expectedRevision: made.revision,
+              patch: { [`${NS}:field.${RENTAL}_currency`]: currency },
+            });
+          return world.read(RENTAL, made.recordId);
+        },
+      },
+      label,
+      starts,
+      ends,
+    );
     await daysBack(daysAgo + 1, () => w.book(rental, unitId, starts, ends));
-    const zone = (
-      await admin.query<{ at: Date }>(
-        `SELECT ($1::timestamp AT TIME ZONE time_zone) AS at FROM platform.inventory_tenant_calendars LIMIT 1`,
-        [starts],
-      )
-    ).rows[0]!.at;
-    await moveUnit(rental, 'start', zone.toISOString());
+    await moveUnit(rental, 'start', await instant(starts));
     return rental;
   };
   const day = (days: number) => at(days).slice(0, 10);
@@ -397,16 +430,148 @@ export async function lostOver(
     assert.equal(done.outcome, 'succeeded', JSON.stringify(done).slice(0, 900));
     return reviewed;
   };
-  /** Every invoice with its state, number and the amounts of its live lines. */
-  const invoices = async () => {
-    const head = await table(TYPES.invoice);
-    const lines = await table(`${TYPES.invoice}_lines`);
-    const { rows } = await admin.query<{ row: Record<string, unknown> }>(
-      `SELECT to_jsonb(h)||jsonb_build_object('lines',(SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.record_id),'[]') FROM ${lines} l
-          WHERE to_jsonb(l)::text LIKE '%'||h.record_id::text||'%' AND l.archived_at IS NULL)) AS row
-         FROM ${head} h WHERE h.archived_at IS NULL ORDER BY h.record_id`,
+  /** A posting button, reviewed and pressed. */
+  const post = async (type: string, recordId: string, verb = 'issue') => {
+    const operationId = op(`${type}_action_${verb}`);
+    const shown = await world.runtime.entry.run(as('manager'), (view) =>
+      world.runtime.operationGateway.prepareIssueConfirmation(
+        view,
+        operationId,
+        recordId,
+        COMPANY,
+      ),
     );
-    return rows.map(({ row }) => row);
+    const done = await confirm(operationId, {
+      input: shown.review.input,
+      grant: shown.grant,
+    } as never);
+    assert.equal(done.outcome, 'succeeded');
+  };
+  /** Another unit goes out in its place, some days ago at 09:00. */
+  const exchange = async (rental: string, unitId: string, daysAgo: number) => {
+    const b = await booking(rental);
+    return press(rental, 'exchange', {
+      bookingId: b.id,
+      bookingRevision: b.revision,
+      replacementResourceId: unitId,
+      effectiveAt: await instant(at(-daysAgo)),
+      reason: 'Written down late.',
+    });
+  };
+  /** A document date on a draft invoice, which the books need. */
+  const date = async (invoice: string) =>
+    world.invoke(`${TYPES.invoice}_update`, {
+      recordId: invoice,
+      expectedRevision: await revision(TYPES.invoice, invoice),
+      patch: { [`${NS}:field.${TYPES.invoice}_document_date`]: day(0) },
+    });
+  /** Which units the live bookings of a record have that are lost. */
+  const marked = async (recordId: string) =>
+    (await live(recordId)).bookings.flatMap(({ unitLost, resourceId }) =>
+      unitLost ? [resourceId] : [],
+    );
+  const live = (recordId: string) =>
+    world.runtime.entry.run(as('manager'), async (view) => {
+      const query = registeredSemanticQueryFromPinnedView(
+        view,
+        `${NS}:query.${RENTAL}_bookings`,
+      )!;
+      const { records } = await world.runtime.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          recordId,
+          usage: { live: true },
+          ...(query.legalEntityScope && {
+            [query.legalEntityScope.operand.parameterId]:
+              query.legalEntityScope.cardinality === 'exactlyOne'
+                ? COMPANY
+                : [COMPANY],
+          }),
+        },
+      });
+      return BookingOwnerLiveSchema.parse(
+        Object.values(records[0]!.values).find(
+          (value) =>
+            !!value && typeof value === 'object' && 'bookings' in value,
+        ),
+      );
+    });
+  const numberOf = async (type: string, recordId: string) =>
+    String(
+      (await world.read(type, recordId)).values[`${NS}:field.${type}_number`],
+    );
+  const newItem = async (sku = `SKU-${randomUUID().slice(0, 8)}`) =>
+    (await w.setting(sku)).item;
+  const generate = async (rental: string) =>
+    world.invoke(`${RENTAL}_billing_generate`, {
+      recordId: rental,
+      expectedRevision: await revision(RENTAL, rental),
+    });
+  /** Money received and used on an invoice. */
+  const pay = async (invoice: string, amount: string) => {
+    const { recordId } = await world.create(
+      TYPES.payment,
+      { name: 'Paid', currency: 'CAD', document_date: day(0), amount },
+      { customer: make.customer },
+    );
+    await post(TYPES.payment, recordId);
+    const applicationId = randomUUID();
+    await world.invoke('custom_customer_payment_uses_create', {
+      recordId,
+      expectedRevision: await revision(TYPES.payment, recordId),
+      arguments: { lines: [{ applicationId, target: invoice, amount }] },
+    });
+    return {
+      release: async () =>
+        world.invoke('custom_customer_payment_uses_archive', {
+          recordId,
+          expectedRevision: await revision(TYPES.payment, recordId),
+          arguments: { applicationIds: [applicationId] },
+        }),
+    };
+  };
+  /** A credit note of one line of an invoice, issued. */
+  const credit = async (invoice: string, line: string, amount: string) => {
+    const { recordId } = await world.create(
+      TYPES.credit,
+      { name: 'Less', currency: 'CAD', document_date: day(0) },
+      { customer: make.customer, invoice },
+    );
+    await world.create(
+      `${TYPES.credit}_lines`,
+      { line_number: '1', amount },
+      { parent: recordId, invoice_line: line },
+    );
+    await post(TYPES.credit, recordId);
+    return recordId;
+  };
+  /** The live invoices that are not among those known: each with its lines. */
+  const bills = async (known: ReadonlySet<unknown> = new Set()) => {
+    const column = (name: string) =>
+      pg.escapeIdentifier(
+        physicalNameFor(
+          'column',
+          `${NS}:${name}${name.startsWith('relation.') ? '/target-record-id' : ''}`,
+        ),
+      );
+    const type = TYPES.invoice;
+    const { rows } = await admin.query<{
+      id: string;
+      number: string | null;
+      state: string;
+      total: string;
+      lines: { id: string; amount: string; note: string }[];
+    }>(
+      `SELECT h.record_id::text AS id,h.${column(`field.${type}_number`)} AS number,
+              regexp_replace(h.${column(`derived_state_field.machine.${type}`)},'^.*_','') AS state,
+              h.${column(`field.${type}_total`)}::text AS total,
+              (SELECT coalesce(jsonb_agg(jsonb_build_object('id',l.record_id,'amount',l.${column(`field.${type}_lines_amount`)}::text,'note',to_jsonb(l)::text)
+                  ORDER BY l.${column(`field.${type}_lines_amount`)} DESC),'[]') FROM ${await table(`${type}_lines`)} l
+                WHERE l.${column(`relation.${type}_lines_parent`)}=h.record_id AND l.archived_at IS NULL) AS lines
+         FROM ${await table(type)} h WHERE h.archived_at IS NULL ORDER BY h.${column(`field.${type}_number`)} NULLS LAST`,
+    );
+    return rows.filter(({ id }) => !known.has(id));
   };
   /** Every journal entry by its number, with its lines by account. */
   const journal = async () =>
@@ -463,7 +628,26 @@ export async function lostOver(
     said,
     report,
     undo,
-    invoices,
+    bills,
+    generate,
+    marked,
+    uncosted: uncosted ?? '',
+    /** The company's books are closed through this day. */
+    closed: (through: string | null) =>
+      setClosedThroughAsOwner(
+        admin,
+        'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
+        [COMPANY, through],
+      ),
+    daysBack,
+    exchange,
+    date,
+    live,
+    numberOf,
+    newItem,
+    pay,
+    credit,
+    post,
     journal,
     stock,
     table,

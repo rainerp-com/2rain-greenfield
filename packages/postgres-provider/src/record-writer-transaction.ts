@@ -354,14 +354,26 @@ export async function withConfirmedStepRequest<T>(
       active: true,
       context: trustedContextForRequestRuntimeView(stepView),
     };
+    const leave = () =>
+      client.query("SELECT set_config('north_star.request_id',$1,true)", [
+        parent.context.requestId,
+      ]);
     try {
       await enterChildRequest(client, parent.context, child.context);
       const result = await held.run(child, () => run(stepView));
       if (child.pending) throw new Error('A step outlived its request');
-      await client.query("SELECT set_config('north_star.request_id',$1,true)", [
-        parent.context.requestId,
-      ]);
+      await leave();
       return result;
+    } catch (error) {
+      // LOST-UNIT-1B: a list may go on when a step says that it has nothing to
+      // do. That step wrote nothing, and the next one starts as it would have;
+      // after a refused statement neither word is taken, and nothing goes on.
+      await child.pending?.catch(() => undefined);
+      await client
+        .query('RESET ROLE')
+        .then(leave)
+        .catch(() => undefined);
+      throw error;
     } finally {
       child.active = false;
       await child.pending;
