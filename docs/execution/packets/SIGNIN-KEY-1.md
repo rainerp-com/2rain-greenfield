@@ -42,10 +42,18 @@ Branch `packet/SIGNIN-KEY-1` from `packet/BATCH-263` 088454c48. Critical: migrat
 - An address in `ANTHROPIC_BASE_URL` receives the key and the words; only the operator can set it.
 
 ## Controls (`test/evidence/SIGNIN-KEY-1.expected-red.json`, 18)
-@@CONTROLS@@
+All 18 run in the sandbox, each red for its declared reason and restored: `sk1-key-reaches-every-service`, `sk1-no-limit-means-open`, `sk1-two-calls-at-once`, `sk1-lost-answer-is-free`, `sk1-runtime-sets-the-limit`, `sk1-reviewer-not-told`, `sk1-chat-acts-without-a-press`, `sk1-chat-token-not-asked`, `sk1-chat-of-another-sign-in`, `sk1-chat-outlives-sign-out`, `sk1-chat-other-calendar`, `sk1-open-when-not-set`, `sk1-marked-change-never-live`, `sk1-chat-opened-by-a-limit`, `sk1-chat-for-everybody`, `sk1-limit-of-another-company`, `sk1-ai-employee-in-the-chat`, `sk1-chat-reads-without-a-right`. `expected-red validate`: 6,286 entries still name live text.
+
+Four needed a second run after a correction in our tests or declarations, none in the product. One is worth knowing: `sk1-chat-of-another-sign-in` first survived, because the test's balancer sent the other sign-in to a server that never held the conversation; the test now asks the same server.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16, en_US.utf8)
-@@GATES@@
+- **New PostgreSQL files, final code:** `staff-assistant-spending` 1, `staff-chat` 1, `staff-chat-deployed` 1, `staff-chat-browser` 1 (Chromium, the real panel): green. The first three were last run unchanged as the restored half of their controls. No real provider, key or network: a made-up model, and a stand-in on this machine for the deployed ERP.
+- **Older PostgreSQL files:** 43 files, 65 tests, 64 green: all 29 `owner-clicks-*`, `tasks-survive-staff` and `staff-` `assistant-record`, `field-preview`, `review-requests`, `review-approval-change`, `sole-owner-approval`, `second-approver`, `worker-wake`, `signin`, `review-recovery`, `label-key-review`, `owner-activation`, `upgrade-settles`, `refund-publication`. Run from e6cc5038d on; after it the only product change is the one style rule of the panel. An earlier run of `staff-assistant-record`, on an overloaded machine, stopped at a 15 s click limit; it is green in this run.
+- **Red, and not from here:** `owner-clicks-merge-customer` ("Document offers no INV-000001"): the same failure on the untouched base 088454c48. The list now names the customer and date before the number; the test expects the old label. For BATCH-263.
+- **Unit and agent:** `staff-provider-key` 3, the other `staff-*` unit files, `ai-builder-parity`, `regen-shared` 20, `assistant-endpoint` 28: green.
+- **Architecture:** the files this touches are green, except four that need a real Docker (`docker ps`) and the shard batch named above.
+- `tsc`, the build's `tsc`, eslint and prettier on touched files, `regen-shared --check`: clean. The replay snapshot, generated again on the final migration, is unchanged.
+- **Not verified:** full CI and hosted runners; the other `staff-*` PostgreSQL files and the full unit and architecture suites; the list prices against the provider's page; a real provider.
 
 ## Test it yourself
 1. Start the ERP as today: nothing is new. Set `STAFF_ERP_CHAT=on` and a key: still no panel, because the company has no opening.
