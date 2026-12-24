@@ -664,7 +664,15 @@ function reviewCharges(
       Math.min(instant(evidence.asOf), end || Infinity),
       end || null,
     ).find((o) => o.closed && o.start >= from);
-    if (!later) break;
+    if (!later) {
+      // Nor may it hide the period now running, once its price is reached.
+      const ahead = early?.ahead();
+      if (ahead?.quote && addsToBills(ahead.quote)) {
+        Object.assign(evidence, ahead.evidence);
+        ({ cycle, quote } = ahead);
+      }
+      break;
+    }
     cycle = { start: iso(later.start), end: iso(later.end) };
     evidence.periodStart = cycle.start;
     quote = rate(cycle.end);

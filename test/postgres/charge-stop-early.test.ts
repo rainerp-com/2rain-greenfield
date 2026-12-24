@@ -141,6 +141,24 @@ test(
         );
 
         await t.test(
+          'still out: the first press on day 46 bills the second 1,000.00 and 120.00, once',
+          async () => {
+            const on = await billed();
+            await on.elapsed(18 * DAY);
+            await stop(on);
+            await on.elapsed(20 * DAY);
+            await goOn(on);
+            // 44 charged days and an hour: 28, and 17 started days that reach
+            // 1,000.00. No press since day 17.
+            await on.elapsed(46 * DAY + HOUR);
+            assert.doesNotMatch(await on.generate(), /Nothing new to charge/u);
+            assert.equal(await standing(on), 2240);
+            assert.match(await on.generate(), /Nothing new|not due yet/u);
+            assert.equal(await standing(on), 2240);
+          },
+        );
+
+        await t.test(
           'started again on the day it stopped: all 40 days, 1,800.00 and 216.00',
           async () => {
             const on = await billed();
