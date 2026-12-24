@@ -4,9 +4,13 @@
  * in the canonical model (`bindLineTotals`) stays the authority; an offer only
  * leaves out what it would certainly refuse.
  */
-import { itemAmountCurrency } from '../../canonical-model/src/item-costs.js';
+import {
+  itemAmountCurrency,
+  standardCostFieldIds,
+} from '../../canonical-model/src/item-costs.js';
 import {
   startingValueFields,
+  startingValueReads,
   startingValues,
   type StartingValueDeclaration,
 } from '../../canonical-model/src/starting-value-schema.js';
@@ -252,9 +256,31 @@ export function startsAs(rule: StartingValueDeclaration): string {
   ].join('');
 }
 
-/** Read by the approver where a rule is taken off or changed. */
-const STAYS_HIDDEN =
-  'What it started as until now stays hidden: a person who may not see that sees neither this field nor what shows where it came from, on new records too.';
+/**
+ * Read by the approver where a rule is taken off or changed. The amount itself
+ * stays guarded where it was made from an item's cost or from money kept on a
+ * built-in record (a price agreed with a customer); what says where it came
+ * from, always.
+ */
+function staysHidden(def: Row, rule: StartingValueDeclaration): string {
+  const from = new Set(startingValueReads(rule));
+  const guarded = rows(def, 'fields').some((row) => {
+    const id = String(row.fieldId);
+    const owner = String((row.entity as Row | undefined)?.targetId);
+    return (
+      from.has(id) &&
+      (standardCostFieldIds(owner).includes(id) ||
+        (!owner.includes(':entity.custom_') &&
+          id.includes(':field.custom_') &&
+          rows(def, 'logicalFields').some(
+            (one) => one.fieldId === id && one.logicalType === 'money',
+          )))
+    );
+  });
+  return guarded
+    ? 'What it started as until now stays hidden: a person who may not see that sees neither this field nor what shows where it came from, on new records too.'
+    : 'What shows where a saved value came from stays hidden from a person who may not read the records it was looked up in. The value itself is shown to whoever reads this field.';
+}
 
 /** Every starting value added, changed or taken off, in plain words. */
 export function startingValueChangeSentences(from: Row, to: Row): string[] {
@@ -280,13 +306,13 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
     lines.push(
       `“${field}” on ${type} ${old ? 'now starts' : 'starts'} as ${startsAs(rule)}${old ? ` (before: ${startsAs(old)})` : ''}. It is filled in when a record is saved with the field empty, also a record saved before this change. A person may type over it, and what they typed stays.`,
       `  A later change of the linked record${rule.bands ? ` or of “${rule.names.bands ?? ''}”` : ''} changes no saved record. When a record gets another link, a value nobody typed over follows it.`,
-      `  “${label(to, 'fields', rule.referenceValueFieldId)}” and “${label(to, 'fields', rule.basisFieldId)}” show what was looked up and where; only the system writes them. A person who may not see ${rule.bands || rule.atLeastFieldId || rule.otherwise?.kind === 'linked' ? 'one of the values it is made from' : `“${rule.names.source}”`} sees none of the three, nor a total or a calculation made of them.${old ? ` ${STAYS_HIDDEN}` : ''}`,
+      `  “${label(to, 'fields', rule.referenceValueFieldId)}” and “${label(to, 'fields', rule.basisFieldId)}” show what was looked up and where; only the system writes them. A person who may not see ${rule.bands || rule.atLeastFieldId || rule.otherwise?.kind === 'linked' ? 'one of the values it is made from' : `“${rule.names.source}”`} sees none of the three, nor a total or a calculation made of them.${old ? ` ${staysHidden(from, old)}` : ''}`,
     );
   }
   for (const [fieldId, rule] of before)
     if (!after.has(fieldId))
       lines.push(
-        `“${label(from, 'fields', fieldId)}” on ${label(from, 'entities', rule.entityId)} no longer starts as ${startsAs(rule)}. Saved records keep their values. ${STAYS_HIDDEN}`,
+        `“${label(from, 'fields', fieldId)}” on ${label(from, 'entities', rule.entityId)} no longer starts as ${startsAs(rule)}. Saved records keep their values. ${staysHidden(from, rule)}`,
       );
   return lines;
 }

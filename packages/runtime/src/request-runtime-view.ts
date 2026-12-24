@@ -280,6 +280,8 @@ export interface FormerStart {
   readonly fieldId: string;
   readonly basisFieldId: string;
   readonly referenceValueFieldId: string;
+  /** The record types whose fields it looked at. */
+  readonly sources: readonly string[];
   /** Every field the value was made from, however many steps away. */
   readonly from: readonly string[];
   /** The amounts of money among them, with their record type. */

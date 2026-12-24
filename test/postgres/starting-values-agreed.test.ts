@@ -14,7 +14,7 @@ import test from 'node:test';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
-import { withProofWorld } from '../helpers/proof-world.js';
+import { withProofWorld, words } from '../helpers/proof-world.js';
 import {
   CALLS,
   DOOR_STEPS,
@@ -25,6 +25,7 @@ import {
   hourlyRule,
   JOBS,
   LABOUR,
+  MATERIALS,
   OWN_PRICE,
   PARTS,
   relation,
@@ -288,6 +289,38 @@ test('what was agreed is not filled in', { timeout: 900_000 }, (t) =>
             [field(`${CALLS}_hourly_price`)]: null,
             [field(`${CALLS}_name`)]: 'Without a price',
           });
+          // Nor does the request tell a price that is proposed.
+          const PRICE = field(`${CALLS}_hourly_price`);
+          const cards = async (actor: string) =>
+            words(
+              await (
+                await fetch(`${w.app.baseUrl}/?recordApprovals`, {
+                  headers: { cookie: `northstar-demo-actor=${actor}` },
+                })
+              ).text(),
+            );
+          const other = await w.create(CALLS, { name: 'Other' }, { customer });
+          await w.move(CALLS, other, 'set_price', { [PRICE]: '61' });
+          const shown = await propose(CALLS, other, {
+            [PRICE]: '63',
+            [field(`${CALLS}_name`)]: 'Dearer',
+          });
+          assert.match(await cards('manager'), /Hourly price 63\b/u);
+          const clerks = await cards('buyer');
+          assert.match(clerks, /Name Dearer/u);
+          assert.match(clerks, /Hourly price not shown to you/u);
+          assert.doesNotMatch(clerks, /\b63\b/u);
+          const history = await as('buyer', (view) =>
+            approvals.history(view, {
+              entityId: entity(CALLS),
+              recordId: other,
+              companyId: COMPANY,
+            }),
+          );
+          const card = history.find((one) => one.approvalId === shown)!;
+          assert.deepEqual(card.withheldFieldIds, [PRICE]);
+          assert.doesNotMatch(JSON.stringify(card), /"63/u);
+
           assert.equal(await approve(asked, 'buyer'), 'valueHidden');
           assert.equal(await price(), 80);
           // It still waits, and somebody who sees the price decides it.
@@ -319,6 +352,57 @@ test('what was agreed is not filled in', { timeout: 900_000 }, (t) =>
           'Hourly price of Customer',
         ]);
       });
+
+      await t.test(
+        'the rule is off: where a value came from is told to who may read that',
+        async () => {
+          await w.ship([
+            step('No rule', {
+              kind: 'declareStartingValue',
+              entity: entity(PARTS),
+              fieldId: SELLING,
+              remove: 'yes',
+            }),
+          ]);
+          const at = await as('buyer', async (view) => {
+            const { tenantId, environmentId, principalId } = view as never as {
+              tenantId: string;
+              environmentId: string;
+              principalId: string;
+            };
+            return { tenantId, environmentId, principalId };
+          });
+          const give = await rolesOf(w.pool, at, at.principalId);
+          const reads = async () => {
+            const { records } = await as('buyer', (view) =>
+              w.app.runtime.queryGateway.invoke(view, {
+                schemaVersion: 'northstar.semantic-query-request/v1',
+                queryId: `${N}query.${PARTS}_get`,
+                arguments: {
+                  recordId: open.part,
+                  [`${N}parameter.${PARTS}_get_legal_entity_scope`]: COMPANY,
+                },
+              } as never),
+            );
+            const { values, withheldFieldIds = [] } = records[0]!;
+            return [
+              number(values[SELLING]),
+              values[`${SELLING}_comes_from`] ?? null,
+              withheldFieldIds.includes(`${SELLING}_comes_from`),
+              withheldFieldIds.includes(`${SELLING}_looked_up`),
+            ];
+          };
+          await give({ company: null });
+          assert.deepEqual(await reads(), [
+            32,
+            'Cost of Material 20.00 plus 60 %',
+            false,
+            false,
+          ]);
+          await give({ company: null, without: [`${MATERIALS}_read`] });
+          assert.deepEqual(await reads(), [32, null, true, true]);
+        },
+      );
     },
   ),
 );

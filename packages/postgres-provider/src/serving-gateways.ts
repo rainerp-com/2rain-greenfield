@@ -1,3 +1,7 @@
+import {
+  fieldsWithheldFrom,
+  guardedFieldIds,
+} from '../../runtime/src/agreed-prices.js';
 import { statementIssuePermission } from '../../canonical-model/src/customer-statement.js';
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
@@ -7,7 +11,10 @@ import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
 import {
   type RecordApprovalGateway,
+  proposedValues,
   withoutHiddenValues,
+  withoutWithheldValues,
+  type RecordApprovalRequest,
 } from '../../runtime/src/record-approvals.js';
 import { PostgresMoveApprovalService } from './move-approval-service.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
@@ -470,6 +477,27 @@ export function composeServingGateways(
     queryGateway,
     policy,
   );
+  /**
+   * A request as this person may read it. LOOKUP-KEEP-1: a proposed value of a
+   * field the record's own page withholds from them is withheld here as well,
+   * by the same question; one that cannot be answered withholds it.
+   */
+  const asRead = (
+    view: RequestRuntimeView,
+    requests: readonly RecordApprovalRequest[],
+  ) =>
+    Promise.all(
+      requests.map(withoutHiddenValues).map(async (request) => {
+        const named = Object.keys(proposedValues(request));
+        if (!named.length) return request;
+        return withoutWithheldValues(
+          request,
+          await fieldsWithheldFrom(policy, view, named).catch(() =>
+            guardedFieldIds(view),
+          ),
+        );
+      }),
+    );
   const recordApprovals: RecordApprovalGateway = {
     async submit(view, operationId, input, companyId, describe) {
       const context = trustedContextForRequestRuntimeView(view);
@@ -522,21 +550,23 @@ export function composeServingGateways(
     // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
     // the staged values of a record that person may not read.
     async worklist(view) {
-      return (
+      return asRead(
+        view,
         await approvals.worklist(
           view,
           trustedContextForRequestRuntimeView(view),
-        )
-      ).map(withoutHiddenValues);
+        ),
+      );
     },
     async history(view, record) {
-      return (
+      return asRead(
+        view,
         await approvals.worklist(
           view,
           trustedContextForRequestRuntimeView(view),
           record,
-        )
-      ).map(withoutHiddenValues);
+        ),
+      );
     },
     async decide(view, approvalId, decision, reason) {
       const context = trustedContextForRequestRuntimeView(view);
