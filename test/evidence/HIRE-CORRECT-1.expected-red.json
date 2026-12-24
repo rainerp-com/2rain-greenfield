@@ -674,6 +674,11 @@
           "file": "test/postgres/hire-corrections-down.test.ts",
           "name": "the charge is to stop on day 10; the return is corrected from day 5 to day 14, to day 8, and to day 14 again: 300.00, 240.00, 300.00",
           "expected": "CAD 300.00 before tax"
+        },
+        {
+          "file": "test/postgres/hire-corrections-down.test.ts",
+          "name": "the charge is to stop on day 10; a return on day 5 took that off and never happened: back on day 14 it is 300.00",
+          "expected": "CAD 300.00 before tax"
         }
       ]
     },
