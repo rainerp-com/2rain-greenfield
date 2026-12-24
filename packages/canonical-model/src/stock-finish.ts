@@ -22,6 +22,9 @@ export interface FinishOther {
   readonly amount: string;
 }
 
+/** Those entries; without the right to read journals, only that there is one. */
+export type FinishOthers = readonly FinishOther[] | 'withheld';
+
 /** What a record's page says of the goods it makes. */
 export type FinishStanding =
   | { readonly status: 'withheld' }
@@ -31,7 +34,7 @@ export type FinishStanding =
       readonly finished: string;
       /** Cost that stands on the record and is in no finished goods. */
       readonly held: readonly Omit<FinishOther, 'entry'>[];
-      readonly other: readonly FinishOther[];
+      readonly other: FinishOthers;
     };
 
 export interface FinishPlan {
@@ -50,7 +53,7 @@ export interface FinishPlan {
   readonly usedFor: string;
   /** Items of the record's own list that were taken less than it needs. */
   readonly short: number;
-  readonly other: readonly FinishOther[];
+  readonly other: FinishOthers;
   readonly date: string;
   readonly accounts: readonly FinishAccount[];
 }
@@ -85,10 +88,14 @@ export const FINISH_HOURS =
   'Hours of your own staff are not in this cost: they are not in the books.';
 
 /** What names the record and stays where it is, entry by entry. */
-export const finishOther = (other: readonly FinishOther[]): string =>
-  `Not counted, because it is no part taken and no supplier bill: ${other
-    .map((o) => `${finishMoney(o.amount, o)} (entry ${String(o.entry)})`)
-    .join(', ')}. It stays where it is booked.`;
+export const finishOther = (other: FinishOthers): string =>
+  other === 'withheld'
+    ? 'Something else is booked on this record and is not counted; somebody who may read journals sees what. It stays where it is booked.'
+    : `Not counted: ${other
+        .map((o) => `${finishMoney(o.amount, o)} (entry ${String(o.entry)})`)
+        .join(
+          ', ',
+        )}. It is no part taken for these goods and no supplier bill, or it is goods this record itself made, sold or used on it. It stays where it is booked.`;
 
 /** What a person reads before finished goods go into stock. */
 export function finishSentence(
@@ -209,6 +216,12 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
     'This needs two rights: to put goods into stock on this document, and to add a cost of a supplier bill to stock. You do not hold both here. Ask the person who gives rights, or let somebody who has both do it.',
   movedSince:
     'Goods of this item were moved to another place after these were finished, for example out on hire, and are not back. Bring them back first: nothing says which of them these are.',
+  costAdded:
+    'A cost of a supplier bill was added to these goods after they were finished, and it would stay behind on other goods. Take that cost out of stock on its bill first, then take these goods out.',
+  undoMoment:
+    'Something else happened to this item at or after the moment you give. Date it now, then confirm again.',
+  taxed:
+    'A supplier bill that names this record has sales tax. Whether tax on such a cost belongs in the value of stock is a question for your accountant, so goods cannot be finished with it yet. Void that bill and enter it without naming this record, and its cost stays in expense.',
   costInStock:
     'This cost is already in stock: goods made on the record it names took it. Take those goods out of stock again first (undo the finish), then do this, then finish again. If they are gone already, enter what the supplier gives back as a credit note without naming that record.',
 });

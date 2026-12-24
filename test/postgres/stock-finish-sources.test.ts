@@ -13,7 +13,6 @@ import {
 } from '../helpers/postgres.js';
 import { finishWorld, IDS } from '../helpers/finish-world.js';
 import { JOB, type Json } from '../helpers/part-for-record-designs.js';
-import { COMPANY } from '../agent/agent-world.js';
 
 const EVEN = [{ difference: '0', first: null }];
 
@@ -70,46 +69,12 @@ test(
             async () => {
               const job = await w.making('Job 2', frame, '1', [[set, '1']]);
               await w.take(job.recordId);
-              const number = await w.scoped(async (db) => {
-                const { rows } = await db.query<{ id: string; code: string }>(
-                  "SELECT account_id AS id,account_code AS code FROM platform.ledger_accounts WHERE account_code IN ('6000','2100','4000')",
-                );
-                const of = (code: string) =>
-                  rows.find((r) => r.code === code)!.id;
-                const entry = await db.query<{ n: string }>(
-                  `WITH e AS (SELECT north_star_internal.ledger_write_entry(
-                   (SELECT release_id FROM platform.active_release_pointers LIMIT 1),$1,'manual',$2,'CAD',$3,jsonb_build_object('operationReceiptId',gen_random_uuid(),'entryOrdinal',1),NULL) AS id)
-                 SELECT id::text AS n FROM e`,
-                  [
-                    COMPANY,
-                    JSON.stringify({ civil: '2026-01-05' }),
-                    JSON.stringify([
-                      {
-                        accountId: of('6000'),
-                        side: 'D',
-                        amount: 6000,
-                        costObject: {
-                          dimensionId: 'costObject',
-                          entityId: `northstar.app:entity.${JOB}`,
-                          recordId: job.recordId,
-                        },
-                      },
-                      { accountId: of('4000'), side: 'C', amount: 6000 },
-                    ]),
-                  ],
-                );
-                return (
-                  await db.query<{ n: number }>(
-                    'SELECT entry_number::int AS n FROM platform.ledger_entries WHERE entry_id=$1',
-                    [entry.rows[0]!.n],
-                  )
-                ).rows[0]!.n;
-              });
+              const number = await w.journalOn(job.recordId, 6000);
               const id = await w.finished(job.recordId, frame, '1');
               assert.match(
                 (await w.review(IDS.finish, id)).summary,
                 new RegExp(
-                  `at CAD 80\\.00\\..* Not counted, because it is no part taken and no supplier bill: CAD 60\\.00 \\(entry ${String(number)}\\)\\. It stays where it is booked\\.`,
+                  `at CAD 80\\.00\\..* Not counted: CAD 60\\.00 \\(entry ${String(number)}\\)\\. It is no part taken for these goods and no supplier bill, or it is goods this record itself made, sold or used on it\\. It stays where it is booked\\.`,
                   'u',
                 ),
               );

@@ -374,13 +374,26 @@ export async function readStockCosts(
       )
     : undefined;
   if (gathered) snapshot.gathered = gathered.digest;
-  // The cost of a finish comes off in the same transaction, before its goods
-  // leave: they go at the nothing they came in at.
-  if (gathered?.act === 'undo')
-    inputsForBook.history = inputsForBook.history.filter(
-      (m) =>
-        m.sourceType !== ADDED_COST_SOURCE || m.sourceId !== gathered.addition,
-    );
+  // The cost of a finish comes off in the same transaction, right before its
+  // goods leave, as the ledger places it: they go at the nothing they came at.
+  if (gathered?.act === 'undo' && gathered.addition !== null) {
+    const { item, effectiveAt, recordedAt } = proposed[0]!;
+    const off = addedCostEntries([
+      {
+        id: `undo:${gathered.addition}`,
+        addition: gathered.addition,
+        movement: gathered.addition,
+        item,
+        effectiveAt,
+        recordedAt: new Date(Date.parse(recordedAt) - 1).toISOString(),
+        currency: required(gathered.currency),
+        minorScale: gathered.scale ?? 0,
+        minorDelta: `-${gathered.amount}`,
+      },
+    ]);
+    inputsForBook.history = [...inputsForBook.history, ...off.movements];
+    inputsForBook.facts = new Map([...inputsForBook.facts, ...off.facts]);
+  }
   // An incoming price is supplied by the receipt's own reviewed columns.
   // Never derive it from a previous average or a purchase order estimate.
   // The book snapshot is absent unless an enrolled company explicitly

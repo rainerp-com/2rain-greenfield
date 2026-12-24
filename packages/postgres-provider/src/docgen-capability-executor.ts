@@ -1037,6 +1037,7 @@ function docgenExecutor(
           targetLines && lineTarget
             ? {
                 lineEntityId: targetLines.entityId,
+                ...(target.ownLine && { readsLinks: true as const }),
                 parentRelationId: lineTarget.relationId,
                 lineNumberFieldId,
               }

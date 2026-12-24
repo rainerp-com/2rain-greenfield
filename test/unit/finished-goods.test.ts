@@ -302,7 +302,11 @@ test('MAKE-STOCK-1: a person reads the amount, where it comes from and what is n
     /counts for 5 of the 5 still to finish, and these are 2 of them; CAD 75\.00 stays on Job 1/u,
   );
   assert.match(two, /1 item of its list was taken less than the list needs/u);
-  assert.match(two, /Not counted, .*CAD 60\.00 \(entry 12\)/u);
+  assert.match(two, /Not counted: CAD 60\.00 \(entry 12\)\./u);
+  // Without the right to read journals: that there is one, and no more.
+  const without = finishSentence(plan({ other: 'withheld' }), words);
+  assert.match(without, /Something else is booked on this record/u);
+  assert.ok(!/entry \d|60\.00/u.test(without), without);
   assert.match(
     finishUndoSentence(
       { ...plan(), act: 'undo', addition: 'a' } as never,

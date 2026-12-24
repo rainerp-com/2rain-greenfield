@@ -89,7 +89,7 @@ DO $$ DECLARE tab text; BEGIN
 --   the finishes themselves and their undos.
 -- Anything else, such as a journal or a rule's entry, counts nothing and is shown with its number.
 CREATE FUNCTION north_star_internal.stock_finish_lines(c uuid,entity text,record uuid,made uuid[])
-RETURNS TABLE(entry_number bigint,day date,account_id uuid,role_id text,code text,label text,members jsonb,currency text,net numeric,counted numeric)
+RETURNS TABLE(entry_number bigint,source_type text,source_id uuid,day date,account_id uuid,role_id text,code text,label text,members jsonb,currency text,net numeric,counted numeric)
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   WITH named AS (SELECT x.entry_id,x.entry_number,x.accounting_date AS day,x.source_type_id,x.record_id,x.reason_code,l.account_id,l.role_id,a.account_code,a.label,
       s.members,l.currency_code,sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) AS net
@@ -103,7 +103,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       AND NOT EXISTS (SELECT FROM platform.ledger_origin_accounts o WHERE (o.tenant_id,o.environment_id,o.company_id,o.account_id)=
         (l.tenant_id,l.environment_id,l.company_id,l.account_id))
     GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12)
-  SELECT n.entry_number,n.day,n.account_id,n.role_id,n.account_code,n.label,n.members,n.currency_code,n.net,CASE
+  SELECT n.entry_number,n.source_type_id,n.record_id,n.day,n.account_id,n.role_id,n.account_code,n.label,n.members,n.currency_code,n.net,CASE
       WHEN n.source_type_id='northstar.stock:transaction' THEN coalesce((SELECT -sum(k.minor_delta) FROM platform.inventory_movement_facts m
           JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
           WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id,m.cost_object_entity_id,m.cost_object_record_id,k.currency)=
@@ -133,6 +133,17 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT coalesce(sum(s.share_minor),0) FROM platform.stock_cost_shares s JOIN platform.stock_cost_additions a USING (tenant_id,environment_id,company_id,addition_id)
     WHERE (s.tenant_id,s.environment_id,s.company_id,s.movement_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,movement)
       AND a.split='gathered'
+$$;
+
+-- What a record makes: the item it names now and every item of a finish of it that still stands, merged ones along. Taken
+-- or sold on the same record, they are never a part of it, also after the record names another item.
+CREATE FUNCTION north_star_internal.stock_finish_kinds(c uuid,entity text,record uuid,item uuid) RETURNS uuid[]
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT array_agg(DISTINCT i) FROM (SELECT item AS id UNION SELECT f.item_id FROM platform.stock_finishes f
+      WHERE (f.tenant_id,f.environment_id,f.company_id,f.order_entity_id,f.order_record_id)=
+          (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,entity,record)
+        AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts b WHERE (b.tenant_id,b.environment_id,b.company_id,b.reversal_of_movement_id)=
+          (f.tenant_id,f.environment_id,f.company_id,f.movement_id))) x CROSS JOIN LATERAL north_star_internal.stock_cost_items(c,x.id) i
 $$;
 
 -- How many of a record's goods are finished: what went in, less what was taken out of it again.
@@ -174,7 +185,9 @@ DECLARE head jsonb; item_col text; planned_col text; BEGIN
 -- What names the record and is not counted, entry by entry, so that a person reads what stays where it is.
 CREATE FUNCTION north_star_internal.stock_finish_other(c uuid,entity text,record uuid,made uuid[]) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT coalesce(jsonb_agg(jsonb_build_object('entry',n,'currency',currency,'scale',minor_unit,'amount',amount::text) ORDER BY n,currency),'[]') FROM (
+  -- Number and amount of an entry are read with the right to read journals; without it, only that there is one.
+  SELECT CASE WHEN count(*)=0 THEN '[]' WHEN NOT north_star_internal.ledger_may_read(c) THEN '"withheld"' ELSE
+    jsonb_agg(jsonb_build_object('entry',n,'currency',currency,'scale',minor_unit,'amount',amount::text) ORDER BY n,currency) END FROM (
     SELECT l.entry_number AS n,l.currency,u.minor_unit,sum(l.net-l.counted) AS amount FROM north_star_internal.stock_finish_lines(c,entity,record,made) l
       JOIN platform.ledger_currencies u ON u.currency_code=l.currency GROUP BY 1,2,3 HAVING sum(l.net-l.counted)<>0 ORDER BY 1 LIMIT 20) x
 $$;
@@ -213,7 +226,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF ord.item IS NULL THEN RAISE EXCEPTION 'stockFinish.itemMissing'; END IF;
   IF ord.item<>made THEN RAISE EXCEPTION 'stockFinish.otherItem'; END IF;
   IF coalesce(ord.planned,0)<=0 THEN RAISE EXCEPTION 'stockFinish.quantityMissing'; END IF;
-  kinds:=ARRAY(SELECT north_star_internal.stock_cost_items(c,ord.item)); finished:=north_star_internal.stock_finished(c,ord.entity,record);
+  kinds:=north_star_internal.stock_finish_kinds(c,ord.entity,record,ord.item); finished:=north_star_internal.stock_finished(c,ord.entity,record);
   remaining:=ord.planned-finished;
   IF remaining<=0 THEN RAISE EXCEPTION 'stockFinish.allDone: %',trim_scale(ord.planned); END IF;
   IF quantity>remaining THEN RAISE EXCEPTION 'stockFinish.tooMany: %',trim_scale(remaining); END IF;
@@ -237,6 +250,10 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     FROM north_star_internal.stock_finish_held(c,ord.entity,record,kinds) h;
   IF cardinality(currencies)>1 THEN RAISE EXCEPTION 'stockFinish.currencies: %',array_to_string(currencies,', '); END IF;
   IF currencies IS NULL OR held<=0 THEN RAISE EXCEPTION 'stockFinish.noCost'; END IF;
+  -- Tax on a bill that names the record: whether it belongs in the cost is not decided here (owner, accountant).
+  IF EXISTS (SELECT FROM north_star_internal.stock_finish_lines(c,ord.entity,record,kinds) l JOIN platform.document_tax_assessments x
+      ON (x.tenant_id,x.environment_id,x.company_id,x.document_entity_id,x.record_id)=(t,e,c,l.source_type,l.source_id) WHERE x.tax_total<>0
+      GROUP BY l.source_type,l.source_id HAVING sum(l.counted)<>0) THEN RAISE EXCEPTION 'stockFinish.taxed'; END IF;
   IF day<latest THEN RAISE EXCEPTION 'stockFinish.beforeCost: %',latest; END IF;
   SELECT * INTO STRICT books FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
   IF books.closed_through IS NOT NULL AND day<=books.closed_through THEN RAISE EXCEPTION 'stockFinish.closed: % %',day,books.closed_through; END IF;
@@ -287,7 +304,11 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         AND m.effect IN ('transferIn','transferOut') AND (m.effective_at,m.recorded_at)>(o.effective_at,o.recorded_at))<0 THEN RAISE EXCEPTION 'stockFinish.movedSince'; END IF;
   SELECT * INTO a FROM platform.stock_cost_additions x WHERE (x.tenant_id,x.environment_id,x.company_id,x.addition_id)=(t,e,c,f.addition_id);
   IF a.addition_id IS NOT NULL THEN
-    IF NOT north_star_internal.stock_cost_standing(c,a.addition_id) THEN RAISE EXCEPTION 'stockFinish.undone'; END IF;
+    IF NOT north_star_internal.stock_cost_standing(c,a.addition_id) THEN RAISE EXCEPTION 'stockFinish.undone'; END IF; END IF;
+  -- A cost put on these goods later would stay behind on other goods of the item.
+  IF EXISTS (SELECT FROM platform.stock_cost_shares s WHERE (s.tenant_id,s.environment_id,s.company_id,s.movement_id)=(t,e,c,f.movement_id)
+      AND s.addition_id IS DISTINCT FROM f.addition_id AND north_star_internal.stock_cost_standing(c,s.addition_id)) THEN RAISE EXCEPTION 'stockFinish.costAdded'; END IF;
+  IF a.addition_id IS NOT NULL THEN
     -- The cents went along with a merge, or with stock that left since.
     IF EXISTS (SELECT FROM platform.stock_cost_shares s JOIN platform.inventory_movement_facts m
           ON (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(s.tenant_id,s.environment_id,s.company_id,s.item_id)
@@ -352,7 +373,7 @@ DECLARE plan jsonb:=north_star_internal.inventory_stock_plan(north_star_internal
   SELECT * INTO ord FROM north_star_internal.stock_finish_order(plan,route,c,record);
   IF ord.item IS NULL OR ord.planned IS NULL THEN RETURN NULL; END IF;
   IF NOT north_star_internal.stock_cost_right(c,released) THEN RETURN jsonb_build_object('status','withheld'); END IF;
-  kinds:=ARRAY(SELECT north_star_internal.stock_cost_items(c,ord.item));
+  kinds:=north_star_internal.stock_finish_kinds(c,entity,record,ord.item);
   RETURN jsonb_build_object('status','available','planned',trim_scale(ord.planned)::text,'finished',trim_scale(north_star_internal.stock_finished(c,entity,record))::text,
     'held',(SELECT coalesce(jsonb_agg(jsonb_build_object('currency',currency,'scale',minor_unit,'amount',amount::text) ORDER BY currency),'[]') FROM (
       SELECT h.currency,u.minor_unit,sum(h.net) AS amount FROM north_star_internal.stock_finish_held(c,entity,record,kinds) h
@@ -393,7 +414,7 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; m p
 -- The mirror, before the goods leave the books: they then leave at the nothing they came in at.
 CREATE FUNCTION north_star_internal.stock_finish_unbook(a platform.inventory_document_grants) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; plan jsonb; legs jsonb; id uuid:=gen_random_uuid(); entry uuid; at timestamptz; BEGIN
+DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; plan jsonb; legs jsonb; goods record; id uuid:=gen_random_uuid(); entry uuid; at timestamptz; BEGIN
   IF NOT north_star_internal.stock_finish_may(c,a.release_id,north_star_internal.stock_finish_of(a.release_id,a.operation_id)) THEN RAISE EXCEPTION 'stockFinish.costRight'; END IF;
   plan:=north_star_internal.stock_finish_undo_plan(c,(a.reviewed->>'originalTransaction')::uuid,
     (SELECT -sum(m.quantity_delta) FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,a.transaction_id)),
@@ -413,10 +434,17 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; pla
       source_record_id,currency_code,minor_scale,amount_minor,split,entry_id,accounting_date,principal_id,invocation_id,recorded_at)
     VALUES(t,e,c,id,(plan->>'addition')::uuid,a.release_id,a.operation_id,a.source_entity_id,a.source_record_id,plan->>'currency',(plan->>'scale')::smallint,
       -(plan->>'amount')::bigint,'gathered',entry,(plan->>'date')::date,a.principal_id,a.invocation_id,at);
+  -- The cost goes out before the goods do: a moment without goods and with a value locks the item for good. Its place
+  -- is right before this undo's own goods, after everything the item's book holds before them.
+  SELECT m.item_id,m.effective_at,m.recorded_at-interval '1 millisecond' AS recorded_at INTO STRICT goods FROM platform.inventory_movement_facts m
+    WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,a.transaction_id);
+  IF EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(t,e,c,goods.item_id)
+        AND m.transaction_id<>a.transaction_id AND (m.effective_at,m.recorded_at)>=(goods.effective_at,goods.recorded_at))
+    OR EXISTS (SELECT FROM platform.stock_cost_shares s WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id)=(t,e,c,goods.item_id)
+        AND (s.effective_at,s.recorded_at)>=(goods.effective_at,goods.recorded_at)) THEN RAISE EXCEPTION 'stockFinish.undoMoment'; END IF;
   INSERT INTO platform.stock_cost_shares(tenant_id,environment_id,company_id,addition_id,movement_id,item_id,share_minor,stocked_minor,effective_at,recorded_at)
-    SELECT t,e,c,id,s.movement_id,s.item_id,-s.share_minor,-s.stocked_minor,p.effective_at,greatest(at,p.recorded_at)
-      FROM platform.stock_cost_shares s CROSS JOIN LATERAL north_star_internal.stock_cost_place(c,s.item_id) p
-      WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,(plan->>'addition')::uuid);
+    SELECT t,e,c,id,s.movement_id,s.item_id,-s.share_minor,-s.stocked_minor,goods.effective_at,goods.recorded_at
+      FROM platform.stock_cost_shares s WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,(plan->>'addition')::uuid);
   INSERT INTO platform.stock_finish_sources(tenant_id,environment_id,company_id,addition_id,position,account_id,role_id,members,amount_minor)
     SELECT t,e,c,id,s.position,s.account_id,s.role_id,s.members,-s.amount_minor FROM platform.stock_finish_sources s
       WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,(plan->>'addition')::uuid); END $$;
@@ -796,7 +824,7 @@ $$;
 REVOKE ALL ON FUNCTION north_star_internal.inventory_document_cost_read(text,uuid,uuid,text,uuid,bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.inventory_document_cost_read(text,uuid,uuid,text,uuid,bigint) TO north_star_module_runtime;
 
-REVOKE ALL ON FUNCTION north_star_internal.stock_finish_lines(uuid,text,uuid,uuid[]),north_star_internal.stock_finish_held(uuid,text,uuid,uuid[]),
+REVOKE ALL ON FUNCTION north_star_internal.stock_finish_kinds(uuid,text,uuid,uuid),north_star_internal.stock_finish_lines(uuid,text,uuid,uuid[]),north_star_internal.stock_finish_held(uuid,text,uuid,uuid[]),
   north_star_internal.stock_finish_minor(uuid,uuid),north_star_internal.stock_finished(uuid,text,uuid),north_star_internal.stock_finish_may(uuid,uuid,text),
   north_star_internal.stock_finish_other(uuid,text,uuid,uuid[]),north_star_internal.stock_finish_short(uuid,uuid,text,uuid),
   north_star_internal.stock_finish_order(jsonb,jsonb,uuid,uuid),north_star_internal.stock_finish_plan(uuid,text,uuid,uuid,uuid,numeric,numeric,date),

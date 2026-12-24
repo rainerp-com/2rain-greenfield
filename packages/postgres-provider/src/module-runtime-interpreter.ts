@@ -707,6 +707,9 @@ export interface RaisedCreateLines {
         readonly lineEntityId: string;
         readonly parentRelationId: string;
         readonly lineNumberFieldId?: string | undefined;
+        /** MAKE-STOCK-1: rules of the line may read what it links to, as when
+         * the person adds the line. Only a line made from the record itself. */
+        readonly readsLinks?: true;
       }
     | undefined;
   readonly rows: readonly {
@@ -2615,7 +2618,7 @@ export class PostgresModuleRuntimeInterpreter
     // MAKE-STOCK-1: a rule of a raised line that reads a record the line links
     // to is decided as when a person adds the line: with that person's own
     // reads, in the record's company, at this write's policy.
-    const raisedLineCreate = raised?.lines
+    const raisedLineCreate = raised?.lines?.readsLinks
       ? parsePinnedOperationCatalog(
           request.view.projections.operation.payload,
         ).find(

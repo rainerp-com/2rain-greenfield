@@ -222,6 +222,30 @@ test(
             );
             await assert.rejects(w.putIn(id), /This needs two rights/u);
             assert.deepEqual(await w.ledger(), books);
+            // A journal on the job: its number and amount are for a person who
+            // may read journals. Others read that there is something else.
+            await roles({ company });
+            const number = await w.journalOn(job, 6000);
+            const words = async () => {
+              const page = (await w.world.read(JOB, job)).finishedGoods;
+              return [
+                (await w.review(IDS.finish, id)).summary,
+                JSON.stringify((page as { other?: unknown }).other),
+              ];
+            };
+            const [said, listed] = await words();
+            assert.match(
+              said!,
+              new RegExp(`CAD 60\\.00 \\(entry ${String(number)}\\)`, 'u'),
+            );
+            assert.match(listed!, /"6000"/u);
+            await pool.query(
+              "UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id='northstar.ledger:permission.journal_read' AND revoked_at IS NULL",
+            );
+            const [less, hidden] = await words();
+            assert.match(less!, /Something else is booked on this record/u);
+            assert.ok(!/60\.00|\(entry/u.test(less!), less);
+            assert.equal(hidden, '"withheld"');
             await roles({ company });
             // Another company asking for the same record finds no cost at all.
             const lines = (of: string) =>
@@ -232,7 +256,7 @@ test(
                 );
                 return rows[0]!.n;
               });
-            assert.equal(await lines(company), 1);
+            assert.equal(await lines(company), 2);
             assert.equal(await lines(randomUUID()), 0, 'a company was crossed');
             await w.putIn(id);
             // And the same two to take it out again.

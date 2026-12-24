@@ -17,6 +17,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { PostgresModuleRuntimeInterpreter } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { finishWorld, IDS } from '../helpers/finish-world.js';
 
 test(
@@ -26,6 +27,14 @@ test(
     await withEphemeralPostgres(
       'stock-finish',
       async ({ connection, pool }) => {
+        // Which lines a button makes may read what they link to in a rule.
+        const raised: unknown[] = [];
+        const { prototype } = PostgresModuleRuntimeInterpreter;
+        const { executeRaisedCreate } = prototype;
+        prototype.executeRaisedCreate = function (request, lines) {
+          raised.push(lines.lines?.readsLinks ?? null);
+          return executeRaisedCreate.call(this, request, lines);
+        };
         const w = await finishWorld('stock-finish', connection, pool);
         try {
           const bar = await w.item('BAR');
@@ -85,6 +94,9 @@ test(
               /^1 taken out of stock again, with the CAD 125\.00 they went in at\./u,
             );
             await w.takeOut(undo);
+            // Only the one line made from the job itself; the undo copies
+            // lines, as every other button that makes lines does.
+            assert.deepEqual(raised, [true, null]);
             assert.deepEqual(await w.ledger(), before);
             assert.deepEqual(await w.held(frame), ['0', '0.00']);
             assert.deepEqual(await w.reconciled(), [
@@ -92,6 +104,7 @@ test(
             ]);
           });
         } finally {
+          prototype.executeRaisedCreate = executeRaisedCreate;
           await w.runtime.close();
         }
       },

@@ -341,17 +341,18 @@ async function partForRecordSteps(
       readonly cost: string;
       readonly at?: string;
     }[],
+    // Yesterday noon of the company's own day.
+    received: { readonly schemaVersion: string; readonly civil: string } = {
+      schemaVersion: 'northstar.date-time-value/v1',
+      civil: `${companyDay(-1)}T12:00`,
+    },
   ) => {
     const { recordId } = await world.create(
       ARRIVAL,
       {
         name,
         currency: 'CAD',
-        // Yesterday noon of the company's own day.
-        received_at: {
-          schemaVersion: 'northstar.date-time-value/v1',
-          civil: `${companyDay(-1)}T12:00`,
-        },
+        received_at: received,
       },
       { source, location: main },
     );

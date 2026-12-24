@@ -47,6 +47,8 @@ export async function finishSteps<W extends PartForRecordWorld>(
   /** Goods on the shelf: each item, how many, at what cost each. */
   const shelf = async (
     entries: readonly (readonly [string, string, string])[],
+    /** Now, for goods of an item that was finished already. */
+    now = false,
   ) => {
     const order = await w.order(
       'Shelf',
@@ -61,6 +63,7 @@ export async function finishSteps<W extends PartForRecordWorld>(
         cost,
         origin: order.lines[k]!,
       })),
+      ...(now ? [instant()] : []),
     );
     await w.receive(truck);
     return truck;
@@ -272,6 +275,61 @@ export async function finishSteps<W extends PartForRecordWorld>(
       );
       return plan;
     });
+  /** A journal by hand that puts an expense on the job; its number. */
+  const journalOn = (job: string, minor: number) =>
+    scoped(async (db) => {
+      const { rows } = await db.query<{ id: string; code: string }>(
+        "SELECT account_id AS id,account_code AS code FROM platform.ledger_accounts WHERE account_code IN ('6000','2100','4000')",
+      );
+      const of = (code: string) => rows.find((r) => r.code === code)!.id;
+      const entry = await db.query<{ n: string }>(
+        `WITH e AS (SELECT north_star_internal.ledger_write_entry(
+                   (SELECT release_id FROM platform.active_release_pointers LIMIT 1),$1,'manual',$2,'CAD',$3,jsonb_build_object('operationReceiptId',gen_random_uuid(),'entryOrdinal',1),NULL) AS id)
+                 SELECT id::text AS n FROM e`,
+        [
+          COMPANY,
+          JSON.stringify({ civil: '2026-01-05' }),
+          JSON.stringify([
+            {
+              accountId: of('6000'),
+              side: 'D',
+              amount: minor,
+              costObject: {
+                dimensionId: 'costObject',
+                entityId: `northstar.app:entity.${JOB}`,
+                recordId: job,
+              },
+            },
+            { accountId: of('4000'), side: 'C', amount: minor },
+          ]),
+        ],
+      );
+      return (
+        await db.query<{ n: number }>(
+          'SELECT entry_number::int AS n FROM platform.ledger_entries WHERE entry_id=$1',
+          [entry.rows[0]!.n],
+        )
+      ).rows[0]!.n;
+    });
+  /** "Take cost out of stock" on that bill: what it added, off again. */
+  const offStock = (bill: string) =>
+    scoped(async (db, release) => {
+      const { rows } = await db.query<{ id: string }>(
+        'SELECT addition_id AS id FROM platform.stock_cost_additions WHERE source_record_id=$1 AND undoes IS NULL',
+        [bill],
+      );
+      const of = [COMPANY, entity(OUTSIDE), bill, rows[0]!.id];
+      const { plan } = (
+        await db.query<{ plan: { digest: string } }>(
+          'SELECT north_star_internal.stock_cost_undo_plan($1,$2,$3,$4) AS plan',
+          of,
+        )
+      ).rows[0]!;
+      await db.query(
+        'SELECT north_star_internal.stock_cost_undo($1,$2,$3,$4,$5,$6,$7,$8)',
+        [release, 'test:operation.undo', ...of, plan.digest, randomUUID()],
+      );
+    });
   /** The outside bill, issued; its ID. */
   const outsideBill = async (job: string | null, amount: string) => {
     const id = await b.drafted(
@@ -354,6 +412,8 @@ export async function finishSteps<W extends PartForRecordWorld>(
     instant,
     putBack,
     addToStock,
+    offStock,
+    journalOn,
     scoped,
     held,
     reconciled,
