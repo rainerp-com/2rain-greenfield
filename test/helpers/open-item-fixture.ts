@@ -582,6 +582,11 @@ export interface OpenItemOptions {
    */
   readonly recognition?: 'endDate' | 'periods';
   /**
+   * PREPAID-SPREAD-1 (with `payable`): the fee note is a bill whose dated
+   * lines wait on this asset role and are booked in equal months.
+   */
+  readonly spreadCosts?: 'prepaid_expense' | 'other_current_asset';
+  /**
    * ACCT-DOC-CORE (BILL-CLAIM amendment 1): the fee note's rule declares
    * `stockLines` (a Part link, a Delivery link and a Quantity on its lines).
    */
@@ -626,6 +631,20 @@ export function openItemAuthored(
               kind: 'addField',
               entity: NOTE_LINES,
               field: { type: 'yesNo', label: 'Stock' },
+            },
+          ]
+        : []),
+      ...(options.spreadCosts
+        ? [
+            {
+              kind: 'addField',
+              entity: NOTE_LINES,
+              field: { type: 'date', label: 'Recognize from' },
+            },
+            {
+              kind: 'addField',
+              entity: NOTE_LINES,
+              field: { type: 'number', label: 'Recognition periods' },
             },
           ]
         : []),
@@ -937,6 +956,17 @@ export function openItemAuthored(
             ...(options.recognition === 'endDate'
               ? { endFieldId: NOTE_RECOGNIZE_UNTIL }
               : { periodsFieldId: NOTE_RECOGNITION_PERIODS }),
+          },
+        };
+  if (options.spreadCosts)
+    for (const rule of authored.openItemPostings ?? [])
+      if (rule.openItemEntityId === NOTE)
+        rule.counterRole = {
+          ...rule.counterRole,
+          recognition: {
+            startFieldId: NOTE_RECOGNIZE_FROM,
+            periodsFieldId: NOTE_RECOGNITION_PERIODS,
+            holdingRoleId: `northstar.ledger:role.${options.spreadCosts}`,
           },
         };
   if (options.stockLineMember)

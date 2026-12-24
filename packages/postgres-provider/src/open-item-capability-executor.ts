@@ -2227,8 +2227,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 creditedClaims?: readonly CreditedClaim[];
                 recognition?: {
                   lines: {
+                    roleId: string;
                     amount: string;
-                    periods: { month: string; date: string }[];
+                    periods: { month: string; date: string; amount: string }[];
                   }[];
                 };
                 legs: {
@@ -2306,10 +2307,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             return refused('openItem.postingRequired');
           detail = `Account map ${plan.mapVersion}. ${plan.disposition === 'booksNotStarted' ? 'Books have not started. No journal entry.' : plan.disposition === 'zeroTotal' ? 'Zero total. No journal entry.' : ''}`;
           // DEFERRED-REVENUE-1: the frozen schedule the digest covers.
+          const role = binding.item.posting?.counterRole.recognition as
+            { readonly holdingRoleId?: string } | undefined;
           for (const line of plan.recognition?.lines ?? []) {
             const first = line.periods[0];
             const last = line.periods.at(-1);
-            if (first && last)
+            if (first && last && role?.holdingRoleId !== undefined)
+              // PREPAID-SPREAD-1: equal shares; the last holds the odd cent.
+              detail += ` ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)} waits in ${plan.legs.find((leg) => leg.roleId === role.holdingRoleId)?.label ?? 'the chosen asset account'} and is booked as a cost in ${String(line.periods.length)} monthly ${line.periods.length === 1 ? 'share' : 'shares'}, ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}: ${decimal(BigInt(first.amount), plan.minorUnit)} a month${last.amount === first.amount ? '' : `, the last ${decimal(BigInt(last.amount), plan.minorUnit)}`}. Each month waits for a yes on the company page.`;
+            else if (first && last)
               detail += ` Deferred ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)}, recognized monthly over ${String(line.periods.length)} periods from ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}.`;
           }
           columns = [

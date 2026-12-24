@@ -25,6 +25,18 @@
 /** A runtime below this rung would post a declared deferral as revenue. */
 export const RECOGNITION_OPERATION_READER = 133;
 
+/**
+ * PREPAID-SPREAD-1: a runtime below this rung cannot read a bill's rule that
+ * names the asset its dated lines wait on. Provisional: the integrator renumbers.
+ */
+export const COST_SPREAD_OPERATION_READER = 219;
+
+/** The existing asset roles a cost paid ahead may wait on. */
+export const COST_HOLDING_ROLES = [
+  'northstar.ledger:role.other_current_asset',
+  'northstar.ledger:role.prepaid_expense',
+] as const;
+
 /** The most calendar months one line may be recognized over (ten years). */
 export const RECOGNITION_MAXIMUM_PERIODS = 120;
 
@@ -153,17 +165,26 @@ type Json = Record<string, unknown>;
 const isRecord = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** True when any open-item posting rule declares recognition over time. */
-export function declaresRecognition(definition: unknown): boolean {
-  return (
-    isRecord(definition) &&
-    Array.isArray(definition.openItemPostings) &&
-    definition.openItemPostings.some(
-      (rule) =>
+const recognitions = (definition: unknown): readonly unknown[] =>
+  isRecord(definition) && Array.isArray(definition.openItemPostings)
+    ? definition.openItemPostings.flatMap((rule) =>
         isRecord(rule) &&
         isRecord(rule.counterRole) &&
-        rule.counterRole.recognition !== undefined,
-    )
+        rule.counterRole.recognition !== undefined
+          ? [rule.counterRole.recognition]
+          : [],
+      )
+    : [];
+
+/** True when any open-item posting rule declares recognition over time. */
+export function declaresRecognition(definition: unknown): boolean {
+  return recognitions(definition).length > 0;
+}
+
+/** True when any bill's posting rule spreads its dated lines over months. */
+export function declaresCostSpread(definition: unknown): boolean {
+  return recognitions(definition).some(
+    (rule) => isRecord(rule) && rule.holdingRoleId !== undefined,
   );
 }
 
@@ -188,5 +209,34 @@ export function reviewsRecognition(definition: {
     effect.kind === 'registeredCapabilityEffect' &&
     (effect.capability?.targetId === LEDGER_RECOGNITION_RUN_CAPABILITY_ID ||
       effect.capability?.targetId === LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID)
+  );
+}
+
+/**
+ * PREPAID-SPREAD-1: the ledger's refusals about costs spread over months, in
+ * words. Each names only the bill the person is on: its own months, days and
+ * amounts. Any other message is null.
+ */
+export function costSpreadSentence(message: string): string | null {
+  const booked = /^recognition\.costsBooked: (.+)$/u.exec(message)?.[1];
+  if (booked) {
+    const entries = booked.split(', ');
+    const shown = entries.slice(0, 12);
+    const more = entries.length - shown.length;
+    return `This bill cannot be voided while months of its cost are in the books: ${shown.join(', ')}${more > 0 ? ` and ${String(more)} more, the last ${entries.at(-1)!}` : ''}. Undo them first on the company page with "Reverse last recognition", the latest first, then void the bill. Nothing was changed.`;
+  }
+  return (
+    (
+      {
+        'recognition.costLineIncomplete':
+          'A line with a cost over several months needs both the first month and the number of months. Fill in both, or clear both to book the cost at once.',
+        'recognition.costMonthsInvalid':
+          'The number of months of a line must be a whole number from 1 to 120.',
+        'recognition.costLineRole':
+          'Only a cost can be spread over months. Choose an expense for the line, or clear its first month and its number of months.',
+        'recognition.costEndUnavailable':
+          'This bill has no months left to book. Nothing was changed.',
+      } as Readonly<Record<string, string>>
+    )[message] ?? null
   );
 }

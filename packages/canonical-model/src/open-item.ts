@@ -1074,22 +1074,36 @@ export function bindOpenItems(
       const source =
         item.lines &&
         relations.get(item.lines.relationId)?.sourceEntity.targetId;
-      const { startFieldId, endFieldId, periodsFieldId } = role.recognition;
+      const { startFieldId, periodsFieldId } = role.recognition;
+      const endFieldId =
+        'endFieldId' in role.recognition
+          ? role.recognition.endFieldId
+          : undefined;
+      // PREPAID-SPREAD-1: the same for a bill, whose dated lines wait on an
+      // asset the rule names and no line may choose.
+      const holding =
+        'holdingRoleId' in role.recognition
+          ? role.recognition.holdingRoleId
+          : undefined;
       const stored = (fieldId: string | undefined, kind: string) =>
         source !== undefined &&
         fieldId !== undefined &&
         fieldOf(source, fieldId)?.fieldType.kind === kind &&
         !computed.has(fieldId);
       if (
-        item.direction !== 'receivable' ||
+        item.direction !== (holding ? 'payable' : 'receivable') ||
         item.side !== 'debit' ||
         !source ||
         role.stockLineFieldId ||
         role.stockLines ||
-        role.allowedRoleIds.includes('northstar.ledger:role.deferred_revenue')
+        role.allowedRoleIds.includes(
+          holding ?? 'northstar.ledger:role.deferred_revenue',
+        )
       )
         return reject(
-          'Recognition over time needs a lined invoice whose lines take income roles.',
+          holding
+            ? 'A cost over several months needs a lined bill whose lines do not choose the account it waits on.'
+            : 'Recognition over time needs a lined invoice whose lines take income roles.',
         );
       if (
         !stored(startFieldId, 'dateFieldType') ||
