@@ -35,6 +35,14 @@ import {
   slotExchangeIds,
   slotExchangeRevision,
 } from '../../packages/customization/src/booking-slot-exchange.js';
+import {
+  slotPauseIds,
+  slotPauseRevision,
+} from '../../packages/customization/src/booking-slot-pause.js';
+import {
+  slotStopIds,
+  slotStopRevision,
+} from '../../packages/customization/src/booking-slot-stop.js';
 import { recordComposition } from '../../packages/customization/src/apply/editor.js';
 import {
   BOOKING_SLOT_REFUSALS,
@@ -1012,6 +1020,39 @@ test('every refusal cause has a plain sentence with its ID', () => {
         slotId: s.slotId,
         revision: slotExchangeRevision(s.slotId, allowed),
         choices: allowed,
+      },
+    ]),
+    s.slotId,
+  );
+  // PAUSE-RENT-1: nor any time out to take something off.
+  const recorded = { downTime: slotPauseIds(s.slotId) };
+  check(
+    'slotPause',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotPauseRevision(s.slotId, recorded),
+        choices: recorded,
+      },
+    ]),
+    s.slotId,
+  );
+  const stopped = { chargeStop: slotStopIds(s.slotId) };
+  check(
+    'slotStop',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotStopRevision(s.slotId, stopped),
+        choices: stopped,
       },
     ]),
     s.slotId,

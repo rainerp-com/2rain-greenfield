@@ -222,7 +222,7 @@
       "name": "unit-stock-other-role",
       "claim": "A unit whose stock moves cannot be put in use by another role that moves none. The mutant looks only at Hand over, so an import, exchange or correction on a second role leaves the unit out with its stock on the shelf.",
       "file": "packages/canonical-model/src/document-posting.ts",
-      "original": "['start', 'recordExisting', 'swap', 'correctActuals'].includes(\n          booking.operation,\n        ) &&\n        booking.resourceEntity",
+      "original": "(['start', 'recordExisting', 'swap'].includes(booking.operation) ||\n          correctsUse(o)) &&\n        booking.resourceEntity",
       "replacement": "['start'].includes(booking.operation) &&\n        booking.resourceEntity",
       "test": {
         "files": ["test/unit/unit-stock-compile.test.ts"]

@@ -23,6 +23,7 @@ export class BillingReviewRefusal extends Error {
       | 'billing.quantityInvalid'
       | 'billing.quantitiesDisagree'
       | 'billing.readingsInvalid'
+      | 'billing.pauseNeedsReadings'
       | 'billing.periodTooLong'
       | 'billing.pricesReplaced',
     message: string,

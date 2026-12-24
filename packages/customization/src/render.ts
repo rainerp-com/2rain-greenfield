@@ -52,6 +52,8 @@ import {
   slotExchangeSentence,
   slotExchangeTargets,
 } from './booking-slot-exchange.js';
+import { slotPauseChangeSentences } from './booking-slot-pause.js';
+import { slotStopChangeSentences } from './booking-slot-stop.js';
 import { relationLabels } from './relation-labels.js';
 import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
 import {
@@ -705,6 +707,11 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
   for (const sentence of slotExchangeSentences(from, to)) lines.push(sentence);
+  for (const sentence of [
+    ...slotPauseChangeSentences(from, to),
+    ...slotStopChangeSentences(from, to),
+  ])
+    lines.push(sentence);
   // BOM-3a: lines that can contain another list (declareStructure).
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // BOM-5: lines that count toward stock planning (declareItemFlow).
