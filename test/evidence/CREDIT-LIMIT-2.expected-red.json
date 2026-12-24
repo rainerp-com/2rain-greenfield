@@ -15,7 +15,17 @@
         {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "limit 5,000.00, open 3,200.00, agreed 1,000.00: 800.00 passes and 800.01 is stopped",
-          "expected": "accepted"
+          "expected": "Received type object \\(null\\)"
+        },
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "empty is no limit, 0.00 is nothing on credit",
+          "expected": "'accepted'"
+        },
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "an invoice takes over from the agreed work, a credit gives room back, a draft and a void do not count",
+          "expected": "Received type object \\(null\\)"
         }
       ]
     },
@@ -32,7 +42,12 @@
         {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "limit 5,000.00, open 3,200.00, agreed 1,000.00: 800.00 passes and 800.01 is stopped",
-          "expected": "goes over"
+          "expected": "Open is not possible now\\. Order 4 goes over the credit limit of Account A\\."
+        },
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "what cannot be compared or known stops, in words",
+          "expected": "Order 16 (?:goes|is)"
         }
       ]
     },
@@ -49,7 +64,12 @@
         {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "empty is no limit, 0.00 is nothing on credit",
-          "expected": "goes over"
+          "expected": "Order 6 goes over the credit limit of its customer\\."
+        },
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "what cannot be compared or known stops, in words",
+          "expected": "Open is not possible now\\. Order 15 goes over the credit limit of its customer\\."
         }
       ]
     },
@@ -66,7 +86,7 @@
         {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "empty is no limit, 0.00 is nothing on credit",
-          "expected": "accepted"
+          "expected": "'accepted'"
         }
       ]
     },
@@ -83,7 +103,7 @@
         {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "an invoice takes over from the agreed work, a credit gives room back, a draft and a void do not count",
-          "expected": "950.00"
+          "expected": "\\+\\s+'950\\.00'"
         }
       ]
     },
@@ -100,7 +120,7 @@
         {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "an invoice takes over from the agreed work, a credit gives room back, a draft and a void do not count",
-          "expected": "0.00"
+          "expected": "\\+\\s+'0\\.00'"
         }
       ]
     },
@@ -118,14 +138,24 @@
       },
       "kills": [
         {
-          "file": "test/postgres/credit-limit.test.ts",
-          "name": "an invoice takes over from the agreed work, a credit gives room back, a draft and a void do not count",
-          "expected": "900.00"
-        },
-        {
           "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "a share or a deposit that is billed is not counted twice with its work",
-          "expected": "10,000.00"
+          "expected": "\\+\\s+'10,000\\.00'"
+        },
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "limit 5,000.00, open 3,200.00, agreed 1,000.00: 800.00 passes and 800.01 is stopped",
+          "expected": "Open is not possible now\\. Order 2 goes over the credit limit of Account A\\."
+        },
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "an invoice takes over from the agreed work, a credit gives room back, a draft and a void do not count",
+          "expected": "\\+\\s+'900\\.00'"
+        },
+        {
+          "file": "test/postgres/credit-limit.test.ts",
+          "name": "what cannot be compared or known stops, in words",
+          "expected": "Order 16 (?:goes|is)"
         }
       ]
     },
@@ -142,7 +172,7 @@
         {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "what cannot be compared or known stops, in words",
-          "expected": "CB-"
+          "expected": "Order 16 (?:goes|is)"
         }
       ]
     },
@@ -159,7 +189,7 @@
         {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "what cannot be compared or known stops, in words",
-          "expected": "accepted"
+          "expected": "'accepted'"
         }
       ]
     },
@@ -176,7 +206,7 @@
         {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "one is let through with a reason, and only that one",
-          "expected": "accepted"
+          "expected": "'accepted'"
         }
       ]
     },
@@ -193,7 +223,7 @@
         {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "one is let through with a reason, and only that one",
-          "expected": "accepted"
+          "expected": "'accepted'"
         }
       ]
     },
@@ -209,8 +239,18 @@
       "kills": [
         {
           "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "two at once never use the same room",
+          "expected": "accepted \\| accepted"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
           "name": "while somebody decides, nobody else does",
-          "expected": "accepted"
+          "expected": "'accepted'"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "built-in and own at once",
+          "expected": "accepted \\| accepted"
         }
       ]
     },
@@ -226,8 +266,33 @@
       "kills": [
         {
           "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "two at once never use the same room",
+          "expected": "Pair .* goes over the credit limit"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "the built-in order and the own one share one limit",
+          "expected": "CREDIT_LIMIT_EXCEEDED"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "built-in and own at once",
+          "expected": "Mixed 0 goes over the credit limit"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
           "name": "another customer, another tenant and archived work do not count",
-          "expected": "x"
+          "expected": "Open is not possible now\\. Other 1 goes over the credit limit of Account A\\."
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "who may not read one of them, or another company counts, reads no figure",
+          "expected": "Open is not possible now\\. Hidden 1 goes over the credit limit of Account A\\."
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "who may open an order may not let one through without that right",
+          "expected": "Open is not possible now\\. Right 1 goes over the credit limit of Account A\\."
         }
       ]
     },
@@ -244,7 +309,7 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "who may not read one of them, or another company counts, reads no figure",
-          "expected": "x"
+          "expected": "Hidden 2 goes over the credit limit of Account A\\."
         }
       ]
     },
@@ -261,7 +326,7 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "who may not read one of them, or another company counts, reads no figure",
-          "expected": "x"
+          "expected": "Hidden 2 goes over the credit limit of Account A\\."
         }
       ]
     },
@@ -278,12 +343,7 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "the built-in order and the own one share one limit",
-          "expected": "accepted"
-        },
-        {
-          "file": "test/postgres/credit-limit-together.test.ts",
-          "name": "built-in and own at once",
-          "expected": "x"
+          "expected": "'accepted'"
         }
       ]
     },
@@ -300,12 +360,12 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "the built-in order and the own one share one limit",
-          "expected": "x"
+          "expected": "'accepted'"
         },
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "built-in and own at once",
-          "expected": "x"
+          "expected": "accepted \\| accepted"
         }
       ]
     },
@@ -322,7 +382,7 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "the built-in order and the own one share one limit",
-          "expected": "accepted"
+          "expected": "'accepted'"
         }
       ]
     },
@@ -339,7 +399,7 @@
         {
           "file": "test/unit/credit-limit.test.ts",
           "name": "an action with the right of the one it lets past is no person the company names",
-          "expected": "accepted"
+          "expected": "'accepted'"
         }
       ]
     },
@@ -359,12 +419,17 @@
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "ten customers at 0 have no limit before and after the rule goes live",
-          "expected": "x"
+          "expected": "\\+\\s+0,"
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "a second type begins no limit again",
+          "expected": "'done'"
         },
         {
           "file": "test/unit/credit-limit.test.ts",
           "name": "only a limit that begins empties what stands at 0, and a request cannot say how many",
-          "expected": "x"
+          "expected": "\\+ \\[\\]"
         }
       ]
     },
@@ -381,7 +446,37 @@
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "ten customers at 0 have no limit before and after the rule goes live",
-          "expected": "999"
+          "expected": "Customers with 0 as their credit limit: 10"
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "agreed work that begins to count for more is asked again, and less never is",
+          "expected": "'done'"
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "an amount that is not filled in stops",
+          "expected": "'done'"
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "cancelled and archived work leaves the sum at once, and back in it is asked",
+          "expected": "'done'"
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "a second type begins no limit again",
+          "expected": "Project records count in the same way"
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "a step of another action, and a second type, keep to the same limit",
+          "expected": "'done'"
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "a share or a deposit that is billed is not counted twice with its work",
+          "expected": "\\+ undefined"
         }
       ]
     },
@@ -398,17 +493,22 @@
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "agreed work that begins to count for more is asked again, and less never is",
-          "expected": "done"
+          "expected": "'done'"
         },
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "an amount that is not filled in stops",
-          "expected": "done"
+          "expected": "'done'"
         },
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "cancelled and archived work leaves the sum at once, and back in it is asked",
-          "expected": "done"
+          "expected": "'done'"
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "a step of another action, and a second type, keep to the same limit",
+          "expected": "'done'"
         }
       ]
     },
@@ -425,7 +525,7 @@
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "agreed work that begins to count for more is asked again, and less never is",
-          "expected": "is over"
+          "expected": "This change is not possible now\\. Job 1 goes over the credit limit of Edits\\."
         }
       ]
     },
@@ -442,12 +542,12 @@
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "agreed work that begins to count for more is asked again, and less never is",
-          "expected": "done"
+          "expected": "\\+ undefined"
         },
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "cancelled and archived work leaves the sum at once, and back in it is asked",
-          "expected": "done"
+          "expected": "'done'"
         }
       ]
     },
@@ -463,8 +563,33 @@
       "kills": [
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "ten customers at 0 have no limit before and after the rule goes live",
+          "expected": "Agree is not possible now\\. Probe goes over the credit limit of Old 0\\."
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "an amount that is not filled in stops",
+          "expected": "Agree is not possible now\\. Probe goes over the credit limit of Unknown\\."
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "cancelled and archived work leaves the sum at once, and back in it is asked",
-          "expected": "x"
+          "expected": "Agree is not possible now\\. Probe goes over the credit limit of Leaves\\."
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "a second type begins no limit again",
+          "expected": "Agree is not possible now\\. Probe goes over the credit limit of Old 0\\."
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "a step of another action, and a second type, keep to the same limit",
+          "expected": "Take on is not possible now\\. Small 1 goes over the credit limit of Steps\\."
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "a share or a deposit that is billed is not counted twice with its work",
+          "expected": "\\+\\s+'10,000\\.01'"
         }
       ]
     },
@@ -480,8 +605,13 @@
       "kills": [
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
+          "name": "agreed work that begins to count for more is asked again, and less never is",
+          "expected": "This change is not possible now\\. Job 1 goes over the credit limit of Edits\\."
+        },
+        {
+          "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "cancelled and archived work leaves the sum at once, and back in it is asked",
-          "expected": "x"
+          "expected": "Agree is not possible now\\. Probe goes over the credit limit of Leaves\\."
         }
       ]
     },
@@ -498,7 +628,7 @@
         {
           "file": "test/unit/credit-limit.test.ts",
           "name": "figures that move between two reads are read again, and never guessed",
-          "expected": "x"
+          "expected": "'0' !== '1000'"
         }
       ]
     },
@@ -515,7 +645,7 @@
         {
           "file": "test/unit/credit-limit.test.ts",
           "name": "every action into the agreed stages asks, and one lets through with a reason",
-          "expected": "x"
+          "expected": "'Open', 'refuse'"
         }
       ]
     },
@@ -532,7 +662,7 @@
         {
           "file": "test/unit/credit-limit.test.ts",
           "name": "it is closed for a signed-in owner until its own review",
-          "expected": "x"
+          "expected": "\\+ undefined"
         }
       ]
     },
@@ -549,7 +679,7 @@
         {
           "file": "test/unit/credit-limit.test.ts",
           "name": "a design without it keeps its bytes, and one with it needs a newer reader",
-          "expected": "x"
+          "expected": "floors\\(withRule\\)"
         }
       ]
     },
@@ -567,24 +697,34 @@
       },
       "kills": [
         {
+          "file": "test/postgres/credit-limit-clicks.test.ts",
+          "name": "within the limit the figures stand there",
+          "expected": "Pier"
+        },
+        {
+          "file": "test/postgres/credit-limit-clicks.test.ts",
+          "name": "over the limit it says so before the yes",
+          "expected": "Pier"
+        },
+        {
+          "file": "test/postgres/credit-limit-clicks.test.ts",
+          "name": "one is let through, with a reason",
+          "expected": "is over"
+        },
+        {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "limit 5,000.00, open 3,200.00, agreed 1,000.00: 800.00 passes and 800.01 is stopped",
-          "expected": "x"
+          "expected": "Input:\\s+''"
         },
         {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "an invoice takes over from the agreed work, a credit gives room back, a draft and a void do not count",
-          "expected": "x"
+          "expected": "\\+ undefined"
         },
         {
           "file": "test/postgres/credit-limit.test.ts",
           "name": "what cannot be compared or known stops, in words",
-          "expected": "x"
-        },
-        {
-          "file": "test/postgres/credit-limit-clicks.test.ts",
-          "name": "within the limit the figures stand there",
-          "expected": "x"
+          "expected": "Input:\\s+''"
         }
       ]
     },
@@ -601,7 +741,7 @@
         {
           "file": "test/unit/credit-limit.test.ts",
           "name": "a customer does not decide an action into an agreed stage, whichever comes first",
-          "expected": "accepted"
+          "expected": "'accepted'"
         }
       ]
     }
