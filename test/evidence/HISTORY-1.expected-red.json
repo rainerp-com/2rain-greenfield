@@ -9,9 +9,7 @@
       "original": "        !subject.readable.has(fieldId) ||\n        oldState",
       "replacement": "        (!subject.readable.has(fieldId) && !subject) ||\n        oldState",
       "test": {
-        "files": [
-          "test/unit/record-changes.test.ts"
-        ]
+        "files": ["test/unit/record-changes.test.ts"]
       },
       "kills": [
         {
@@ -28,9 +26,7 @@
       "original": "      ...Object.keys(row.values).filter((field) => !withheld.has(field)),",
       "replacement": "      ...type.fields.map(({ id }) => id),",
       "test": {
-        "files": [
-          "test/postgres/change-history.test.ts"
-        ]
+        "files": ["test/postgres/change-history.test.ts"]
       },
       "kills": [
         {
@@ -44,12 +40,10 @@
       "name": "history-lines-need-their-right",
       "claim": "The changes of lines are shown only to a person who may read the lines.",
       "file": "packages/postgres-provider/src/record-changes-read.ts",
-      "original": "      )) !== 'eligible'\n    )\n      return [];\n    const own",
-      "replacement": "      )) === null\n    )\n      return [];\n    const own",
+      "original": "      return [];\n    const own",
+      "replacement": "      return ids.map((id) => ({ recordId: id, values: {} }) as never);\n    const own",
       "test": {
-        "files": [
-          "test/postgres/change-history.test.ts"
-        ]
+        "files": ["test/postgres/change-history.test.ts"]
       },
       "kills": [
         {
@@ -66,9 +60,7 @@
       "original": "  IF p IS NULL OR permission IS NULL OR NOT EXISTS (SELECT FROM",
       "replacement": "  IF p IS NULL OR permission IS NULL AND NOT EXISTS (SELECT FROM",
       "test": {
-        "files": [
-          "test/postgres/change-history.test.ts"
-        ]
+        "files": ["test/postgres/change-history.test.ts"]
       },
       "kills": [
         {
@@ -85,9 +77,7 @@
       "original": "        same(now[fieldId], to, compare) === false;",
       "replacement": "        same(now[fieldId], to, compare) === null;",
       "test": {
-        "files": [
-          "test/unit/record-changes.test.ts"
-        ]
+        "files": ["test/unit/record-changes.test.ts"]
       },
       "kills": [
         {
@@ -104,9 +94,7 @@
       "original": "      [...current].map(([id, now]) => [id, { ...now }] as const),",
       "replacement": "      [...subjects].map(([id, { now }]) => [id, { ...now }] as const),",
       "test": {
-        "files": [
-          "test/unit/record-changes.test.ts"
-        ]
+        "files": ["test/unit/record-changes.test.ts"]
       },
       "kills": [
         {
@@ -123,9 +111,7 @@
       "original": "?.changeHistories?.find((one) => one.entityId === entityId)",
       "replacement": "?.changeHistories?.find((one) => one.entityId.length > 0)",
       "test": {
-        "files": [
-          "test/postgres/change-history.test.ts"
-        ]
+        "files": ["test/postgres/change-history.test.ts"]
       },
       "kills": [
         {
@@ -147,9 +133,7 @@
       "original": "!parents.has(at[1])",
       "replacement": "at[1] !== ''",
       "test": {
-        "files": [
-          "test/unit/record-changes.test.ts"
-        ]
+        "files": ["test/unit/record-changes.test.ts"]
       },
       "kills": [
         {
@@ -166,9 +150,7 @@
       "original": "      if (posting && !posting.stage && audit === 'state') continue;",
       "replacement": "      if (posting && !posting.stage && audit === 'stated') continue;",
       "test": {
-        "files": [
-          "test/unit/record-changes.test.ts"
-        ]
+        "files": ["test/unit/record-changes.test.ts"]
       },
       "kills": [
         {
@@ -190,9 +172,7 @@
       "original": "        values.push({ subject: own, ...posting.state });",
       "replacement": "        void posting.state;",
       "test": {
-        "files": [
-          "test/unit/record-changes.test.ts"
-        ]
+        "files": ["test/unit/record-changes.test.ts"]
       },
       "kills": [
         {
@@ -209,9 +189,7 @@
       "original": "    ...POSTED_BY.flatMap((by) => names.map((name) => `${by}:record.${name}`)),",
       "replacement": "    ...POSTED_BY.flatMap((by) => names.map((name) => `${by}:unknown.${name}`)),",
       "test": {
-        "files": [
-          "test/postgres/change-history-postings.test.ts"
-        ]
+        "files": ["test/postgres/change-history-postings.test.ts"]
       },
       "kills": [
         {
@@ -243,9 +221,7 @@
       "original": "  if (compare === 'number' && DECIMAL",
       "replacement": "  if (compare !== 'moment' && DECIMAL",
       "test": {
-        "files": [
-          "test/unit/record-changes.test.ts"
-        ]
+        "files": ["test/unit/record-changes.test.ts"]
       },
       "kills": [
         {
@@ -262,9 +238,7 @@
       "original": "input.workedOut(document.releaseId);",
       "replacement": "input.workedOut();",
       "test": {
-        "files": [
-          "test/unit/record-changes.test.ts"
-        ]
+        "files": ["test/unit/record-changes.test.ts"]
       },
       "kills": [
         {
@@ -281,9 +255,7 @@
       "original": "   ORDER BY d.stored_order DESC, d",
       "replacement": "   ORDER BY d.recorded_at DESC, d",
       "test": {
-        "files": [
-          "test/postgres/change-history-later.test.ts"
-        ]
+        "files": ["test/postgres/change-history-later.test.ts"]
       },
       "kills": [
         {
@@ -300,9 +272,7 @@
       "original": "      if (ids.some((id) => !rows.has(id))) leftOut = true;",
       "replacement": "      if (!rows.size) leftOut = true;",
       "test": {
-        "files": [
-          "test/postgres/change-history-later.test.ts"
-        ]
+        "files": ["test/postgres/change-history-later.test.ts"]
       },
       "kills": [
         {
@@ -319,9 +289,7 @@
       "original": "              pageSize: list.maximumResultCount,",
       "replacement": "              pageSize: 1,",
       "test": {
-        "files": [
-          "test/postgres/change-history-later.test.ts"
-        ]
+        "files": ["test/postgres/change-history-later.test.ts"]
       },
       "kills": [
         {
@@ -338,9 +306,7 @@
       "original": "CASE WHEN together.shared THEN a",
       "replacement": "CASE WHEN together.shared IS NOT NULL THEN a",
       "test": {
-        "files": [
-          "test/postgres/change-history-later.test.ts"
-        ]
+        "files": ["test/postgres/change-history-later.test.ts"]
       },
       "kills": [
         {
