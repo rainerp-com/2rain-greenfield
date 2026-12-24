@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  documentGenerationProblems,
   normalizeApplicationPackage,
   timeClockDeclarationProblem,
 } from '../../packages/canonical-model/src/index.js';
@@ -20,7 +21,12 @@ import {
   daysOf,
   type MyTimeRow,
 } from '../../packages/postgres-provider/src/time-clock.js';
-import { JOB, timeBillingAuthored } from '../helpers/time-billing-fixture.js';
+import {
+  BEFORE_BUTTONS,
+  JOB,
+  timeBillingAuthored,
+  VISIT,
+} from '../helpers/time-billing-fixture.js';
 import { DAY, DAY_STEPS } from '../helpers/time-corrections-fixture.js';
 
 type Json = Record<string, unknown>;
@@ -83,11 +89,35 @@ test('a day is no job’s hours: nothing bills it, costs it or totals it', () =>
   const targets = targetsOf(after);
   const offer = targets.timeEntries!.find((one) => one.entityId === DAY_ID)!;
   assert.equal(offer.day, true);
+  // A visit has a customer and a rate, so its time is billed; the same visit
+  // is offered on no bill, and compiles with no button, once its clock is a day.
+  const asDay = (design: Json) => {
+    const marked = structuredClone(design);
+    for (const one of marked.operations as Json[]) {
+      const clock = one.timeClock as Json | undefined;
+      if (clock?.entityId === `${NS}:entity.${VISIT}`) clock.day = true;
+    }
+    return marked;
+  };
+  const billable = (design: Json) =>
+    customization
+      .timeBillingTargets(normal(design))
+      .some((one) => one.mapping.includes(`${NS}:entity.${VISIT}`));
+  const unbilled = timeBillingAuthored(BEFORE_BUTTONS).authored as Json;
+  assert.ok(billable(unbilled));
   assert.ok(
-    !customization
-      .timeBillingTargets(normal(after))
-      .some((one) => one.mapping.includes(DAY_ID)),
+    !billable(asDay(unbilled)),
     'the time of a day is offered on a bill',
+  );
+  const problem = (design: Json) =>
+    documentGenerationProblems(normal(design) as never)
+      .map((one) => one.message)
+      .join();
+  assert.equal(problem(after), '');
+  assert.match(
+    problem(asDay(after)),
+    /Add time entries to Visits before billing its time/u,
+    'a button that bills the time of a day compiles',
   );
   assert.ok(!labourCostHosts(after).some((one) => one.entityId === DAY_ID));
   // The compiler asks this for every total of clocked time, and for a total
