@@ -697,7 +697,7 @@ test(
             return answers;
           };
           const mayNot = Array<string>(5).fill(
-            'You may not change tax settings here. Rates, taxes and places are shared by every company in your group, so changing them needs the right to set up accounts in all of them. Ask the person who sets up your accounts.',
+            "You may not change this tax setting. A tax number needs the right to set up that company's accounts. Rates, taxes and places are shared by all your companies, so they need that right for all of them at once. Ask the person who sets up your accounts.",
           );
           await t.test(
             'a clerk without the right reads a sentence, on every write and on the page',

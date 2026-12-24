@@ -10,7 +10,7 @@ const onBill = (detail: string) =>
 const WORDS: Readonly<Record<string, (detail: string) => string>> =
   Object.freeze({
     'tax.writeDenied': () =>
-      'You may not change tax settings here. Rates, taxes and places are shared by every company in your group, so changing them needs the right to set up accounts in all of them. Ask the person who sets up your accounts.',
+      "You may not change this tax setting. A tax number needs the right to set up that company's accounts. Rates, taxes and places are shared by all your companies, so they need that right for all of them at once. Ask the person who sets up your accounts.",
     'tax.readUnavailable': () =>
       'You may not see the tax settings of this company. Ask the person who sets up your accounts.',
     'tax.versionBeforeAssessed': (detail) =>
