@@ -59,7 +59,7 @@ All 19 went red for their named reason and green once restored: 11 on the pure c
 ## Not verified, and join notes
 - Hosted CI; a real browser (Customize and the pages were posted over HTTP, scripts off); a real model; the one-press Issue of such a credit on its page (issue and use were confirmed as the two operations it joins).
 - **With PAUSE-RENT-1:** down time and a charge that stops stay refused beside time billed ahead, whichever comes first: until the return the page would say "not charged" for charged time. That refusal was asked before the form's timing stood in the plan, so only the compiler stopped the pair; moved. The arithmetic is tested as a unit: 10 days with 3 down 400.00 + 48.00; stopped on day 18, on from day 20, back on day 40: 1,700.00 + 204.00, also with a credit given before.
-- Reader 200 and the shards (309) are provisional. Migration 0272 is PAUSE-RENT-1's.
+- Reader 200 and the shards (309) are provisional. Migration 0272 is PAUSE-RENT-1's (0282 since BATCH-266).
 - Two price rules of one record that both give time back: a credit by hand above its own rule's excess does not lower the other rule's.
 - "Invoiced from this record" finds these credit lines too: it leaves them out, and is withheld from a person who may read invoices but not credit notes. A later time billed inside a credited period prints the dates of the next period when one opened.
 - One unit of two on one record back early is refused: nothing stored says since when. Two records are right. An exchanged unit is one stretch (tested).
