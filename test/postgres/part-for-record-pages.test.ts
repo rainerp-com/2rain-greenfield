@@ -198,11 +198,12 @@ test(
               ],
               true,
             );
+            const expected = companyDay(3);
             w.succeeded(
               await w.world.invoke(`${ORDER}_update`, {
                 recordId: order.recordId,
                 expectedRevision: 1,
-                patch: { [field(`${ORDER}_expected_on`)]: companyDay(3) },
+                patch: { [field(`${ORDER}_expected_on`)]: expected },
               }),
             );
             assert.deepEqual(
@@ -223,7 +224,7 @@ test(
                 misfit: null,
                 ordered: '4',
                 received: '0',
-                expected: companyDay(3),
+                expected,
               },
             ]);
             assert.equal(supply.offered, true);

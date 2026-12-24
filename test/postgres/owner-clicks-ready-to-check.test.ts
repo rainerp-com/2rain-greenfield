@@ -204,6 +204,7 @@ test('REPEAT-BILL-1: an owner prepares what is due, checks it and issues it, by 
           assert.match(await o.text(), /No prepared draft is waiting\./u);
           assert.match(await o.text(), /No owner has switched it on yet/u);
           await o.press('Prepare what is due');
+          const prepared = companyToday();
           assert.match(
             await o.text(),
             /Drafts were prepared for 1 record\. Check them below\./u,
@@ -223,7 +224,7 @@ test('REPEAT-BILL-1: an owner prepares what is due, checks it and issues it, by 
                 `${on(16)} to ${on(-12)}`,
                 'CAD 1,000.00',
                 `The price of its whole period was reached on ${on(0)}.`,
-                companyToday(),
+                prepared,
               ],
             ],
           );
