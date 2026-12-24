@@ -1,61 +1,54 @@
-Verdict: REVISE
-191bad1aa6981e145f624041a80eeb5dac98d231
+Verdict: ACCEPT
+49c711f5baa937d6199627d26b505f346ade5145
 
-# ROLE-CHOICES-1, first full review (read only, nothing run)
+# ROLE-CHOICES-1, round 2 (read only, nothing run)
 
-Base 28e63b0b0. The core is sound: rights, stock without cost, shared lists, who may tick, the owner's figures.
-Two of the three points are about files, one about links the company added. All three are small to repair. Nothing is open in the real sign-in today (`roleChoices` waits in the form, the worker and the database).
+Read: the whole diff 191bad1aa..49c711f5b, against base 28e63b0b0. B1, B2 and B3 are repaired. I found no wider access, no crossed company and no lost guard. Two small repairs (R1, R2) must be in before the batch: R1 turns an architecture gate red by itself, so it cannot pass unseen.
+Said openly: R1 makes one line of the record untrue ("Architecture ... the rest is green"). I do not hold the verdict for it, because the gate stops the batch until it is right.
 
-## Blocking
+## Round 2
 
-### B1. "Opens files" gives a signed paper that the role may not read
-- **Where:** `db/migrations/0130_contract_signatures.sql:1004` (`signature_staff_bundle`) and `packages/postgres-provider/src/document-attachments.ts:401` ask only: view and download of files, and the read of the record. They do not ask `document_generated_allowed`, which the ordinary list and download do ask (0060:362, 381). Until now only the owner's seat held these rights; the tick (`0294:64`) gives them to ordinary roles.
-- **Promise broken:** the tick's sentence (`role-choice-words.ts:136`), which the approver signs, and the record's table: "not a paper made here from records this role may not read".
-- **Example:** Tom, technician in company A, may view Jobs, not the price lines of a job, and has the tick "Opens files". Job J-1 has a contract PDF made from its price lines, signed by the customer. In the files of J-1 Tom does not see it. In the section "Signatures" of the same page he reads the file name, the signer's name and time, any reason for a void, and the link "Download signed receipt". The ZIP holds the whole PDF with the prices, and the signer's receipt.
-- **Repair:** in `signature_staff_bundle`, and for `can_download` and `file_name` in `signature_record_lines` (last text 0232:88), ask that the person holds the read of every source of the paper. Do not simply ask `document_generated_allowed`: it also compares the design, so a later design change could close old signed papers to the owner. Then say in the tick's sentence that the signatures of a record (who, when) are seen, and the events of its customer links.
-- **Test:** in `role-choices-files`, a signed job paper with lines the role does not read: no name of the paper, no link, the bundle refused by its ID; the owner still gets it, also after a design change. A control that takes the new question out.
+### The blocking points of round 1
+- **B1, signed paper: done.** `0294:810` (`document_sources_held`) asks the read of every source of the paper, by the design it was made with. It is asked by the bundle (`0294:840`) and by the Signatures lines (`0294:879`; earlier signatures on another paper `0294:860`). The answer by ID is "not found" (`document-attachments.ts:432`). A scripted compare of both functions with their last texts (0130, 0232) shows only these additions. The owner keeps old papers after a design change; tested in `contract-signatures`.
+- **B2, the untrue PDF sentence: done.** `role-choice-words.ts:155` and `:157` say that a PDF made here cannot be made or opened by a role yet. The refusal is in words (`document-company-brand.ts:22`). Making PDFs is NOT opened; the record puts the question to the owner. This fits the ruling.
+- **B3, the company's own link: done.** A closed list of the platform's own links (`role-choices.ts:166`). An own link is refused in list columns, sort, scope and from the other end (`semantic-query-gateway.ts:2937`), cut from the record (`:3022`), left out of the page (`:2463`, `:2973`), not followed by a report (`linkShown`), and named in the form and the approver's text. New file `role-choices-links`.
 
-### B2. "Makes the PDF of such a record" is not true for any staff role
-- **Where:** `role-choice-words.ts:138` and the record's table ("the PDF of a record too").
-- **Why:** each paper reads the company's name through `legal_entity_get` as a shared record (`document-company-brand.ts`, `companyId: null`). That needs the right in ALL companies: asked by the query gateway, by `authorizeGenerated` (scope 'shared') and by 0060's last lines. A staff role is always held in ONE company (0118:7), so all three refuse. The same check hides every paper made here from the person's file list, also one made only of records the role reads.
-- **Example:** Carla, counter clerk in company A, has "Opens files" and "Adds files" and reads Orders with their lines. The approver signed that she makes the PDF. She presses "Generate PDF" on order O-7 and is refused; the PDF the owner made of O-7 is not in her list.
-- **Repair, smallest:** say what is true: photos and files that people added; no paper made here, neither made nor opened. Or let a role read the name of its own company for its own paper: that is a new right, so it needs its own yes.
-- **Test:** a one-company role with both ticks and all reads of the paper: generate and open, with the answer the sentence promises. No test of this packet makes or opens a PDF today.
+### The smaller points
+1. List tick and stock buttons: done in words. 2. `staff_role_waiting` failing, and "and more people": done. 3. Notes for companies that never ticked: done, nothing is shown while closed. 4. "Give the role again": done in the sentence. 5. Words on report lists: done. 6. The exact refusal, with a location: done. 7. The three controls: done, and two more. 8. Placeholders: filled; the head of the record still says "building (work in progress)".
 
-### B3. A link the company added to a shared list is shown, while the form says own fields stay hidden
-- **Where:** `packages/runtime/src/semantic-query-gateway.ts:2917` (`asksForSharedRecord` lets `relationLabels` and `relationTargets` through) and `:2949` (`sharedRecordResult` cuts `values` and `displayValues`, never `relationLabels`). The narrower box for names refuses every link (`asksForNamesOnly`, :2985). `keptHidden` / `ownFieldsNotShown` (`role-choice-words.ts`) name own fields only.
-- **Promise broken:** "Fields your company added stay hidden, because they could hold bank details" (:117-118); request: anything a tick opens beyond its list blocks.
-- **Example:** the owner added to Customers the link "Risk class" to an own shared type "Risk classes" (Customize allows it, `apply/link.ts:88`). Carla has the tick "customers" and may view Risk classes. Her customer list shows "Do not supply" beside Alpine Office, and she can sort and search by it. Without the right on Risk classes she gets no name, but the record's read may still state the linked record's ID.
-- **Repair:** for a record shown by a tick, refuse or cut every relation that is not one of the platform's own on that type (list labels, targets, scope, sort), leave its column out, and name such links beside the own fields in the form and the approver's text.
-- **Test:** own link on Customers and on Items: list, sort, search, record page, export for a person with the tick only; and the sentence names the link. A control on the cut.
+### New points, to do before the batch
+- **R1. Two older controls prove nothing now, and a gate must be red.** Round 2 restates `signature_record_lines` in 0294, but `sign-slot-wrong-signer` (`SIGN-SLOT-CUSTOMIZE-S3.expected-red.json`) and `sign-slot-issuer-authority` (`SIGN-SLOT-CUSTOMIZE-S2.expected-red.json`) still change the text in `0232_signed_move_guard.sql`, which is replaced later.
+  - Example: somebody drops the match between the signer and the contact of the record (Jane was replaced by Bob; Jane's invitation still reads as live). The control that should show this changes dead text and stays green.
+  - `test/architecture/expected-red-live-target.test.ts` ("mutates the live definition") must refuse exactly this. The record's line about Architecture was written at 23:05 (328554b5c), before the functions were restated at 23:29 (f5fe7a65b), so it does not hold for this commit.
+  - Repair: point both `file` entries at this packet's migration (each original stands there exactly once), run both controls and that gate, and correct "39 re-pointed" to 41. The guards themselves are intact.
+- **R2. "Who signed it is not shown" is not true in one case.** The section "Customer access" of the same page shows the events of a customer link, also `sign`, with the time and the name of the contact (`0130:927`, `0116:445`, `component-registry.ts:998`).
+  - Example: company A keeps its own type "Site contacts", owned by the company. Tom reads Jobs and Site contacts and has the tick "Opens files". On job J-1 he reads "sign, 10:02, Jane Doe". With the shared contacts of the platform he reads the time and a number, no name.
+  - Not blocking: Tom may already read Jane and may read the job, and no paper, price or file name is told. But an approver signs the sentence.
+  - Repair, smallest: end the sentence with "and who signed it is shown only where this role may read that contact". The comment at `0294:843` ("or when") is not true either: the time stays visible as an event.
 
-## Checked and found good
-- **Stock without cost:** review, page, slip, history and answer carry no amount, no zero, no coverage. The digest is made of the hidden book, not of an amount. Every refusal of the calculation is one fixed sentence, but for three that name no figure. READING a cost still asks `inventory_valued_route`, unchanged; only the calculation of a press and its booking ask `inventory_press_route`.
-- **Restated functions:** all eleven start from the LAST text on main (28e63b0b0 and b2e761bc9 agree). I compared them line by line: only the declared additions. **No clause was lost.**
-- **Shared lists:** hidden fields leave the query before search, sort, filter and sum. No totals, no list made of figures, no map or diary. Files, statements and customer links of shared records still ask the strict right.
-- **Who may tick and give:** one scope at draft, request, review, signing and go-live. A manager who is not the owner gives a role only within the pairs they hold (0118), ticks included. A role inside a set is never admitted. A tick taken off is lost at go-live (0217 compares pairs), also on an open page.
-- **Owner's seat:** only `staff-owner`, add-only, only report rights, no export.
-- **Older controls:** the 42 older ones that changed keep their protection. All but three are only pointed at 0294; those three follow the changed text and still take the same guard out. Each original stands once in its file. The 16 new ones hit what they name.
-
-## Smaller points
-1. `0294:243`: the ticks for items, customers and locations stand in for the read of ANY stock press, also Receive and Send back, not only Take. The button's own right and the other reads are still needed, but the sentence says "Reads only; changes nothing" and the comment speaks of taking. Limit it to `issue` and `return`, or say it.
-2. `staff-role-draft.ts:350`: a failure of `staff_role_waiting` is not caught, so a side note can stop the whole role form for every company. Catch it. The list also stops at 200 without saying so.
-3. The form shows the closed sentence and the "newer version" note to companies that never used a tick. The grants are the same bytes; the page is not. Say so in the record.
-4. With "reads figures", each new field or report makes a wider version, so the role must be given again each time. Say it beside the box.
-5. A report over a list opened only by a tick stays closed (`linkShown` leaves the source out). The table says "each report over a list it may read". Safe, but correct the words.
-6. `role-choices-files.test.ts:140`: `refused` accepts any error. The page of a customer reads `party_credit_get`, which the files service may refuse for another reason, so "the files of a shared record stay closed" may pass without proving the right. Ask for the exact refusal, and use a location or an item as well.
-7. Worth a control each: reading a cost stays apart from pressing (put the press function in the slip's read); the seat's report rights go to no other role; a tick taken off is lost at go-live.
-8. The record still has `@@GATES@@`, `@@CONTROLS@@`, `@@NOTVERIFIED@@`.
+### New faults looked for, none found
+- **Files and papers:** the ordinary list and download still ask 0060's question. The file names in the link commands ask the right to send links and 0060's question.
+- **Lists, export, assistant, workflow:** they pass the same query gateway; I found no way round the cut. Searching children and filtering from the other end stop at an own link too.
+- **Cost and report figures:** the round changes nothing there.
+- **A tick in another company:** the grants are the same as in round 1; the new question uses the company of the record.
+- **Roles without ticks:** `staff_choice_grants` and `staff_role_catalog` are untouched in this round, so no version changes. Such roles hold no file right, so the stricter signature question takes nothing from them.
+- **Older tests:** none is weaker. `refused` became stricter; the journey helper follows the wanted change (no note before a try).
+- **New controls:** each of the five originals stands exactly once, and each takes out what it names. The record says "16 of 16 run red" and does not say that these five were run.
 
 ## For the join
-- **`staff_part_waits`: a real trap.** BATCH-269 restates it in 0295 (`spreadCosts`; a customer link open for more than 24 hours). This packet carries 0293's text. Renumbered to 0302 as it is, it would quietly reopen both. Take the last text and add only the row `roleChoices`. Compare all eleven functions again with the then-last text.
-- **`staff-review-kinds.ts`:** keep both changes: `roleChoices` in `partsHeld`, and 269's two new clauses in `onNoForm`. A tick is not an `onNoForm` part.
-- **`staff_member_closed_part`:** not touched here, and no row is needed (a role is never a member of a set). CREDIT-LIMIT-2 restates it; keep that text.
-- **Reader 219 is taken** in the operation table by `COST_SPREAD_OPERATION_READER` in BATCH-269: give `ROLE_CHOICES_OPERATION_READER` the next free number. READ-SCOPE-1's 219 is in the query table, no clash with this one.
-- **READ-SCOPE-1, `current-policy.ts`:** it calls `rolesIn(result.rows)`. After this packet those rows also hold the ticks. It must use `granted` (also for the AI employee and scheduled work), or a role with only a tick counts as one that reads the type, and may lift another role's restriction. Test: a tick in one role, a hidden field on Customers in another, two companies.
-- **READ-SCOPE-1, query gateway:** `hidden` must be the union of the withheld fields and `notShownFields`; `linkShown` must stand after its refusal of reports over own records. A person with own records only and "Opens files": a colleague's job by its address gives no list, no file, no signed bundle.
-- **LOOKUP-KEEP-1:** it adds totals to `answeredFields`; keep that with `notShownFields`. A starting value read from an item or a customer by a person with the tick only must give shown fields only, never a cost; test it. Both packets use shards from 356 on: pack again.
-- Renumbering 0294 also moves the file in every re-pointed control, the snapshot, the part pairs and the pins.
+- **BATCH-270, after BATCH-269.** Migrations from **0297** (269 holds 0294 to 0296). The record still says 0302: correct it.
+- **`staff_part_waits`:** take the text of **0295** (it adds spread costs and a customer link open for more than 24 hours) and add only the row `roleChoices`. The text in this packet is 0293's and would reopen both.
+- **`ROLE_CHOICES_OPERATION_READER`:** the next free number **after 222**, not 219.
+- **From the review of READ-SCOPE-1:** `rolesIn(result.rows)` becomes `rolesIn(granted)`, also for the AI employee and scheduled work. Otherwise a role with only a tick counts as one that reads the type and may lift another role's restriction. Test: a tick in one role, a hidden field on Customers in another, two companies.
+- **READ-SCOPE-1, query gateway:** `hidden` is the union with `notShownFields` and `linksNotShown`; `linkShown` stands after its refusal of reports over own records. Test: a person with own records only and "Opens files" gets no list, file or signed bundle of a colleague's job by its address.
+- **LOOKUP-KEEP-1:** keep its totals in `answeredFields`. A starting value read by a person with the tick only gives shown fields only, never a cost; test it.
+- **`staff-review-kinds.ts`:** keep both sides: `roleChoices` in `partsHeld`, and 269's two clauses in `onNoForm`. A tick is no `onNoForm` part.
+- **`staff_member_closed_part`:** no row needed (a role is never a member of a set); keep the text of CREDIT-LIMIT-2.
+- Compare all THIRTEEN restated functions with the then-last text; the two of the signatures are new here. BATCH-269 restates only `staff_part_waits` of them.
+- Renumbering moves the file in every re-pointed control (R1's two too), the snapshot, the part pairs and the pins. Shards from 356 on: pack again.
 
 ## Not verified
-Nothing was run: no test, control, database or browser. B1 to B3 are read from the code, not reproduced. I did not follow every refusal of the kernel after a press, the assistant's answers and the notifications for a person with ticks only, or the packing of the shards. The gates and controls of the packet were still running.
+Nothing was run: no test, control, gate, database or browser. R1's red gate and R2's name are read from the code, not reproduced. The 39 (41) re-pointed controls and the five new ones have no run that the record names. I did not read the packing of the shards.
+
+## Round 1, for the record
+Verdict REVISE on 191bad1aa. B1: a signed paper and its signer were given to a role with "Opens files" that may not read its lines. B2: the tick promised a PDF that no staff role can make. B3: a link the company added to a shared list was shown. The full text is in the history of this branch. What it checked and found good still holds: stock without cost, shared lists, who may tick and give, the owner's seat, and the eleven functions restated then, with no clause lost.
