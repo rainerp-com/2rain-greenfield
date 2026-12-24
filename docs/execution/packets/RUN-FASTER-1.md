@@ -1,7 +1,7 @@
 # RUN-FASTER-1 — A full test run that ends sooner, with nothing weaker
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (reviewed ACCEPT at 2d23d9c0a; its own full CI is green)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51653919554
 Critical read owed: `.github/workflows/ci.yml`, `evidence.yml`, `main-evidence.yml` and the scripts behind them.
 Branch `packet/RUN-FASTER-1` from `origin/main` 28e63b0b0. No product code, no migration, no grant, no wider token. No time limit, budget or concurrency raised; no test changed or taken out.
 
@@ -43,7 +43,7 @@ Branch `packet/RUN-FASTER-1` from `origin/main` 28e63b0b0. No product code, no m
 Typecheck, eslint and prettier on touched files, `regen-shared --check`, `pack-postgres-shards --check`, `git diff --check`: green. Expected-red validate: 6,817 entries. PostgreSQL: both stock count files 6/6 and 6/6. Browser: the new `browser-stock` job through its own script 7/7 in 5.4 minutes, and its real evidence file read by `ci-times`. Unit and integration files that read these scripts: 130/130. Architecture without `dependency-boundaries`: 407 of 410; the 3 red (one in `repository-hygiene`, two in `test-lock-observability`) are red the same way on untouched main in this sandbox.
 
 ## Not verified: only a real run shows it
-- The wall time and each job's real minutes.
+- Seen since: the first real full run (51653919554, 492 jobs, all green) took 35.5 minutes; the three before took 43.5, 40.9 and 43.0. The simulation above had said 29 to 31, the reviewer 34 to 35. All 16 controls were red and restored on GitHub (51653911459).
 - That GitHub hands on the output `broken` of a failed `quality` job. If it did not, a broken build would no longer cancel the run; it would still be red. To see it: a branch with one type error.
 - `strategy.job-total` as a job output, and a run with more than 256 controls. If the total came empty, the count would be red, never green.
 - The other retagged PostgreSQL files were not run (line 1 only). `dependency-boundaries` needs real Docker.
