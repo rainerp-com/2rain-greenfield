@@ -978,11 +978,19 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               document.body.append(form);
               form.submit();
             }, draft.patchId);
+            // Beside "Activate now", before anything is live.
             await page
-              .getByText(
+              .getByRole('button', { name: 'Activate now' })
+              .waitFor()
+              .catch(async () => {
+                assert.fail((await page.innerText('main')).slice(0, 1500));
+              });
+            assert.ok(
+              (await page.innerText('main')).includes(
                 `${String(count)} open links to customers end when this goes live.`,
-              )
-              .waitFor();
+              ),
+              (await page.innerText('main')).slice(0, 3000),
+            );
             await f.customize.service.activate(draft.patchId);
 
             const erp = createSurfaceRuntimeServer(f.app.runtime.entry, {
