@@ -337,7 +337,8 @@ test(
               // The order line, answered as for who may not read its price.
               queryGateway.invoke = async (...asked) => {
                 const answer = await ask(...asked);
-                return asked[1].queryId === `${ns}query.${ORDER}_lines_get`
+                const { queryId } = asked[1] as { readonly queryId: string };
+                return queryId === `${ns}query.${ORDER}_lines_get`
                   ? {
                       ...answer,
                       records: answer.records.map((row) => ({
