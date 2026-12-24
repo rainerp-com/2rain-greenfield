@@ -759,6 +759,13 @@ export const countsAsCredit = (source: OpenItemTypeBinding) =>
     (role) => !RECEIVED_MONEY_ROLES.has(role),
   );
 
+/** EVERY-LINKED-1: a document that says money came in: posted to money alone or,
+ * in an application without books, one that carries an amount and no lines. */
+export const isMoneyReceived = (source: OpenItemTypeBinding) =>
+  source.posting
+    ? !countsAsCredit(source)
+    : source.lines === undefined && source.credits === undefined;
+
 /**
  * CREDIT-PART-1: what a credit was used for, by the document it was applied
  * to: money paid back (its counter is money alone), money set aside for a

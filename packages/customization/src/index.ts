@@ -128,6 +128,24 @@ export {
   type SlotExchangeTarget,
 } from './booking-slot-exchange.js';
 export {
+  SLOT_PAUSE_SENTENCES,
+  draftSlotPause,
+  slotPauseIds,
+  slotPauseRevision,
+  slotPauseSentence,
+  slotPauseTargets,
+  type SlotPauseTarget,
+} from './booking-slot-pause.js';
+export {
+  SLOT_STOP_SENTENCES,
+  draftSlotStop,
+  slotStopIds,
+  slotStopRevision,
+  slotStopSentence,
+  slotStopTargets,
+  type SlotStopTarget,
+} from './booking-slot-stop.js';
+export {
   BOOKING_SLOT_REFUSALS,
   availabilityIds,
   bookableResourceTargets,
@@ -199,6 +217,7 @@ export {
   looksLikeCancellation,
 } from './apply/move-meaning.js';
 export * from './billing-binding-draft.js';
+export * from './unused-time-draft.js';
 export * from './document-generation-draft.js';
 export * from './line-words-draft.js';
 export * from './time-billing-draft.js';

@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
+  billedFromIds,
   collectedFromIds,
   documentGenerationSchemas,
   type DocumentGenerationDeclaration,
@@ -210,6 +211,11 @@ export async function requireNotInvoiced(
  * linked step, a set link, a merge, the assistant and a workflow. An engine
  * that moves a record's stage by itself meets `billedStageRefusal`. A void
  * writes the invoice, never the record, so nothing is let past.
+ *
+ * EVERY-LINKED-1: a line that "Bill lines" put on an issued invoice is held in
+ * the same way, whether or not its design declares a lock: archived and typed
+ * again it was billed twice, and nobody was told. A declared lock still
+ * refuses every edit of it, as its approver read (`requireNotInvoiced`).
  */
 interface StageMove {
   readonly fromStateId: string;
@@ -235,6 +241,7 @@ export interface CollectedWrite {
 
 interface Collected {
   readonly ids: ReadonlySet<string>;
+  /** The stages Collect bills in; none for a line, which is billed in any. */
   readonly states: ReadonlySet<string>;
 }
 /** A record already past its billed stages (billed there before the design or
@@ -246,29 +253,48 @@ const collectedOf = new WeakMap<object, Map<string, Collected | null>>();
 /** What Collect reads of a record type, over every button that collects it. */
 function collectedFrom(
   surfacePayload: unknown,
+  /** Null asks for collected records alone, which have billable stages. */
+  storage: StorageTargetPayloadV1 | null,
   entityId: string,
 ): Collected | null {
   const generations = generationsOf(surfacePayload);
   if (!generations.length) return null;
   const known = collectedOf.get(generations) ?? new Map();
   collectedOf.set(generations, known);
-  if (!known.has(entityId)) {
+  const asked = `${storage ? '' : 'stages '}${entityId}`;
+  if (!known.has(asked)) {
     const sources = generations.flatMap(({ target }) =>
       target.kind === 'collect'
         ? target.sources.filter((source) => source.entityId === entityId)
         : [],
     );
+    const lines = generations.flatMap(({ target }) => {
+      const billed =
+        target.kind === 'bill' && target.lines.kind === 'relation'
+          ? target.lines.relationId
+          : undefined;
+      return target.kind === 'bill' &&
+        billed !== undefined &&
+        storage?.relations.some(
+          (r) => r.relationId === billed && r.sourceEntityId === entityId,
+        )
+        ? [billedFromIds(target)]
+        : [];
+    });
     known.set(
-      entityId,
-      sources.length
+      asked,
+      sources.length || lines.length
         ? {
-            ids: new Set(sources.flatMap(collectedFromIds)),
+            ids: new Set([
+              ...sources.flatMap(collectedFromIds),
+              ...lines.flat(),
+            ]),
             states: new Set(sources.flatMap((s) => s.billableStateIds)),
           }
         : null,
     );
   }
-  return known.get(entityId) ?? null;
+  return known.get(asked) ?? null;
 }
 
 /** The first thing this write would change of what the invoice was made from. */
@@ -279,7 +305,8 @@ async function changedOf(
   write: CollectedWrite,
 ): Promise<string | null> {
   const entity = storage.entities.find((e) => e.entityId === write.entityId);
-  if (!entity?.legalEntity) return null;
+  // Never "nothing changed" for a type that cannot be looked at.
+  if (!entity) throw new Error(`billed: storage is missing ${write.entityId}`);
   if (write.linkSet !== undefined)
     return collected.ids.has(write.linkSet) ? write.linkSet : null;
   const values: Record<string, unknown> = {};
@@ -311,22 +338,30 @@ async function changedOf(
        FROM ${fulfillmentTable(entity)} r
       CROSS JOIN LATERAL jsonb_populate_record(r, $3::jsonb) n
       WHERE r.${identifier(entity.recordIdentity.column)} = $1
-        AND r.${identifier(entity.legalEntity.column)} = $2`,
-    [write.recordId, await write.company(), JSON.stringify(values)],
+        AND ($2::uuid IS NULL OR ${entity.legalEntity ? `r.${identifier(entity.legalEntity.column)} = $2` : 'true'})`,
+    [
+      write.recordId,
+      entity.legalEntity ? await write.company() : null,
+      JSON.stringify(values),
+    ],
   );
-  const at = rows[0]?.changed.indexOf(true) ?? -1;
+  if (!rows[0])
+    throw new Error('billed: the record that is written was not found');
+  const at = rows[0].changed.indexOf(true);
   return compared[at]?.[0] ?? null;
 }
 
-/** "issued invoice IN-000031", for a person who may open such invoices. */
+/** "issued invoice IN-000031" of every invoice it is on, for a person who may
+ * open all of them: a person who voids one is not refused again for another. */
 async function invoiceNamed(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   payloads: { readonly operation: unknown; readonly query: unknown },
   lineIds: readonly string[],
   write: CollectedWrite,
-): Promise<string | null> {
+): Promise<readonly string[] | null> {
   const company = await write.company();
+  const named: string[] = [];
   for (const { item } of invoiceTypesOf(payloads.operation, '')) {
     const header = storage.entities.find((e) => e.entityId === item.entityId);
     const lines = storage.entities.find(
@@ -340,15 +375,16 @@ async function invoiceNamed(
     )?.physicalName;
     if (!header?.legalEntity || !lines || !parent || !number) continue;
     const { rows } = await client.query<{ number: string | null }>(
-      `SELECT h.${identifier(number)}::text AS number
+      `SELECT DISTINCT h.${identifier(number)}::text AS number
          FROM ${fulfillmentTable(lines)} l
          JOIN ${fulfillmentTable(header)} h
            ON (h.tenant_id, h.environment_id, h.record_id) = (l.tenant_id, l.environment_id, l.${identifier(parent)})
         WHERE l.record_id = ANY($1::uuid[]) AND h.${identifier(header.legalEntity.column)} = $2
-        LIMIT 1`,
+        ORDER BY 1`,
       [[...lineIds], company],
     );
-    if (!rows[0]?.number) continue;
+    const numbers = rows.flatMap((row) => row.number ?? []);
+    if (!numbers.length) continue;
     const lists = (
       payloads.query as {
         readonly queries?: readonly {
@@ -366,23 +402,25 @@ async function invoiceNamed(
         q.lifecycle === 'active' &&
         !q.readModel,
     );
+    let opens = false;
     for (const list of lists ?? [])
-      if (await write.mayOpen(list.queryId, company))
-        return `issued ${item.entityId
-          .slice(item.entityId.indexOf(':entity.') + 8)
-          .replace(/^custom_/u, '')
-          .replace(/_/gu, ' ')} ${rows[0].number}`;
-    return null;
+      opens ||= await write.mayOpen(list.queryId, company);
+    if (!opens) return null;
+    const type = item.entityId
+      .slice(item.entityId.indexOf(':entity.') + 8)
+      .replace(/^custom_/u, '')
+      .replace(/_/gu, ' ');
+    named.push(...numbers.map((one) => `issued ${type} ${one}`));
   }
-  return null;
+  return named.length ? named : null;
 }
 
 const INVOICED = 'DOCGEN_LINE_INVOICED';
 const LEAVES = 'This record cannot leave the stage it was billed in';
 /** `named` is null for a person who may not open such invoices. */
-const invoicedWords = (what: string, named: string | null) =>
+const invoicedWords = (what: string, named: readonly string[] | null) =>
   named
-    ? `${what}: it is on ${named}. Void that invoice first, or leave the record as it is and credit the invoice.`
+    ? `${what}: it is on ${named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)!}` : named[0]!}. Void ${named.length > 1 ? 'all of them' : 'that invoice'} first, or leave the record as it is and credit the invoice.`
     : `${what}: it is on an issued invoice. Ask someone who may open invoices to void it first, or to credit it and leave the record as it is.`;
 
 export async function requireCollectedUnchanged(
@@ -401,7 +439,7 @@ export async function requireCollectedUnchanged(
     write.effectKind === 'restoreRecordEffect'
   )
     return;
-  const collected = collectedFrom(payloads.surface, write.entityId);
+  const collected = collectedFrom(payloads.surface, storage, write.entityId);
   if (!collected) return;
   const issued = (
     await invoicedLines(client, write.entityId, write.recordId)
@@ -437,7 +475,7 @@ export async function billedStageRefusal(
   surfacePayload: unknown,
   move: StageMove & { readonly entityId: string; readonly recordId: string },
 ): Promise<{ readonly code: string; readonly message: string } | null> {
-  const collected = collectedFrom(surfacePayload, move.entityId);
+  const collected = collectedFrom(surfacePayload, null, move.entityId);
   if (!collected || !leavesBilled(collected, move)) return null;
   const lines = await invoicedLines(client, move.entityId, move.recordId);
   return lines.some((row) => row.issued)

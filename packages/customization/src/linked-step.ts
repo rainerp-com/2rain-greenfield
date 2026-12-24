@@ -133,6 +133,9 @@ export interface LinkedStepChoice {
    * the owner says whether the record still has the linked one after it.
    */
   readonly asksKeeps?: true;
+  /** DELIVER-UNIT-1: what is handed over or taken back is stock: the engine
+   * moves its item from place to place with it. */
+  readonly movesStock?: true;
   /** STEPS-1 (d): a move, so the owner may let the action go on without it. */
   readonly mayStayUndone?: true;
   /** STEPS-1 (c): an engine action of the catalogue. */
@@ -639,6 +642,9 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
                 targetLabel: label(target),
                 operation: String(op.operationId),
                 operationLabel: String(op.label ?? op.operationId),
+                ...(booking.stockOperationId
+                  ? { movesStock: true as const }
+                  : {}),
                 facts: factsOf(
                   String(op.operationId),
                   target,
@@ -1156,6 +1162,10 @@ const entryAlone = (
 ): { readonly entryAlone?: true } =>
   stepEntryPlanned(source, operationId) ? {} : { entryAlone: true };
 
+/** DELIVER-UNIT-1: what the owner and the approver read of its stock. */
+export const stepStockSentence = (operationLabel: string): string =>
+  `What ${operationLabel} covers is kept in stock, so its stock moves with it: one unit of its item, from the place it is at to the place it goes to, in the same confirmation. The person reads the item and both places first, and needs the same right as for ${operationLabel} itself. If its stock cannot move, nothing is done.`;
+
 /** The sentence the form and the drafter show for a choice. */
 export function linkedStepSentence(
   target: LinkedStepTarget,
@@ -1198,5 +1208,5 @@ export function linkedStepSentence(
       step.acts,
       step.madeBy !== undefined,
     )}${step.link ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${step.writesEntry && does.some(({ writesEntry }) => writesEntry) && [step, ...does].some((one) => one.entryAlone) ? ` ${twoEntriesWarning(move.action)}` : ''}${step.writesEntry && move.writesEntry ? ` ${ownRuleEntryWarning(move.action)}` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
-  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${list}${whenRefused ? ` ${goesOnSentence(target.label, step.targetLabel, step.operationLabel)}` : ''}${step.needsApproval && !whenRefused ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
+  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${step.movesStock ? ` ${stepStockSentence(step.operationLabel)}` : ''}${list}${whenRefused ? ` ${goesOnSentence(target.label, step.targetLabel, step.operationLabel)}` : ''}${step.needsApproval && !whenRefused ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
 }

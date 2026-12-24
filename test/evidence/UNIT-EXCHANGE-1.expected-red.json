@@ -203,7 +203,7 @@
     {
       "name": "ue1-other-item-unlocked",
       "claim": "The item of the unit that goes out is locked with the records, in their one order. Left out, a change of that item runs beside the exchange, and two writers can wait for each other.",
-      "file": "db/migrations/0254_unit_exchange.sql",
+      "file": "db/migrations/0282_booking_down_time.sql",
       "original": "ARRAY[target,CASE WHEN command='swap' THEN (input->>'replacementResourceId')::uuid END]",
       "replacement": "ARRAY[target]",
       "test": {
@@ -221,9 +221,9 @@
     {
       "name": "ue1-late-exchange-now",
       "claim": "Stock moves both units at the time the person stated. Without it the movement carries the moment of the confirmation while the booking says another.",
-      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "            effectiveAt: subject.effectiveAt,\n            lineEntity",
-      "replacement": "            effectiveAt: null,\n            lineEntity",
+      "file": "packages/postgres-provider/src/unit-stock-transfer.ts",
+      "original": "    effectiveAt: subject.effectiveAt,\n",
+      "replacement": "    effectiveAt: null,\n",
       "test": {
         "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:a\\ late\\ exchange\\ is\\ recorded\\ at\\ the\\ time\\ it\\ happened\\,\\ in\\ the\\ booking\\ and\\ in\\ the\\ stock\\ of\\ both\\ units)$"

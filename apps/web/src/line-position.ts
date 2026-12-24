@@ -49,7 +49,7 @@ export const returnCreditWords = (
 ): readonly string[] => [
   ...(offer.offered
     ? [
-        `Billed goods came back. “${offer.label}” makes the credit note as a draft, filled in. Nothing is credited until a person issues it.`,
+        `${offer.takeOperationId === undefined ? 'Time was billed ahead and not used.' : 'Billed goods came back.'} “${offer.label}” makes the credit note as a draft, filled in. Nothing is credited until a person issues it.`,
       ]
     : []),
   ...offer.notes,

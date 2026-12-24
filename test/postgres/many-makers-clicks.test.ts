@@ -25,8 +25,11 @@ test(
             const choice = form.locator('select[name="billMapping"]');
             const labels = await choice.locator('option').allInnerTexts();
             assert.ok(!labels.some((one) => /Hours \/ Amount/u.test(one)));
-            const costs = labels.filter((one) =>
-              one.startsWith('Work order → Invoice · Costs / Amount'),
+            // The same lines may also be billed in shares; that is its own choice.
+            const costs = labels.filter(
+              (one) =>
+                one.startsWith('Work order → Invoice · Costs / Amount') &&
+                !one.includes(' · in shares, '),
             );
             assert.equal(costs.length, 1, labels.join('\n'));
             await choice.selectOption({ label: costs[0]! });

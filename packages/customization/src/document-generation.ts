@@ -80,6 +80,12 @@ const lineSource = z.discriminatedUnion('kind', [
     taxCode: tax.optional(),
     copy: map.optional(),
     words: LineWordsSchema.optional(),
+    /**
+     * EVERY-LINKED-1: billed in shares of `amount`, up to the percent typed at
+     * each press; `deposit` is an amount agreed ahead, taken off in step;
+     * `describe` a text field of the invoice line that says the share.
+     */
+    share: z.strictObject({ deposit: id.optional(), describe: id }).optional(),
     /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
     lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
   }),
@@ -269,6 +275,13 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       quantity: id,
       describe: id.optional(),
     }),
+    // CREDIT-AHEAD-1: pressed on a record whose time is billed in advance by
+    // a rule that gives back what was not used; drafts that credit note.
+    z.strictObject({
+      kind: z.literal('unusedTime'),
+      document: id,
+      describe: id.optional(),
+    }),
     // BILLABLE-SOURCES-1: pressed on a draft invoice (`source`), collects
     // the open billable records of up to 8 types for its customer, currency
     // and period, one line per record, each billed once.
@@ -336,7 +349,9 @@ export function generationStem(
   const to =
     patch.target.kind === 'create'
       ? patch.target.entity
-      : patch.target.kind === 'bill' || patch.target.kind === 'credit'
+      : patch.target.kind === 'bill' ||
+          patch.target.kind === 'credit' ||
+          patch.target.kind === 'unusedTime'
         ? patch.target.document
         : undefined;
   const whole =
@@ -349,8 +364,11 @@ export function generationStem(
   const stem = whole.slice(0, 64).replace(/_+$/u, '');
   // HOURS-TO-BILL-1: the same record may bill its lines and its time onto one
   // invoice type, by two buttons.
-  return patch.target.kind === 'bill' && patch.target.lines.kind === 'time'
-    ? `${stem.slice(0, 59).replace(/_+$/u, '')}_time`
+  if (patch.target.kind === 'bill' && patch.target.lines.kind === 'time')
+    return `${stem.slice(0, 59).replace(/_+$/u, '')}_time`;
+  // CREDIT-AHEAD-1: beside a credit for goods onto the same credit note.
+  return patch.target.kind === 'unusedTime'
+    ? `${stem.slice(0, 57).replace(/_+$/u, '')}_unused`
     : stem;
 }
 

@@ -1371,8 +1371,8 @@ test('B2: timing refusals (unstated, suspend, prorateAndRefund, advance outside 
         }),
       ],
     }),
-    /customer credit balances/,
-    'prorateAndRefund',
+    /Only a time price can give back/,
+    'prorateAndRefund on a fee',
   );
   // Advance time (s3a-ii-c) is billed per invoice cycle: it needs a cadence.
   refused(

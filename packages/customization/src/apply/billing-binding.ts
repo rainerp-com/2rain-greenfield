@@ -43,6 +43,11 @@ import {
   isRequiredLink,
   resolveEngineRoleSource,
 } from '../../../canonical-model/src/engine-role-source.js';
+import {
+  pausesUnseenBy,
+  recordsPauses,
+  stopsUndoneBy,
+} from '../../../canonical-model/src/billing-pauses.js';
 import { canonicalZone } from '../../../canonical-model/src/date-time-field.js';
 import {
   otherCurrency,
@@ -741,6 +746,22 @@ export function bindRatePlan(
       component.timing = timing;
     }
   }
+  // PAUSE-RENT-1: a type that records down time is not billed past it.
+  // Asked once the timing chosen with the binding stands in the plan.
+  if (
+    recordsPauses(work, patch.billedType) &&
+    pausesUnseenBy(work, patch.billedType).includes(patch.plan.id)
+  )
+    return invalid(
+      `A ${billedLabel} records when its booked record did not work, and that time is not charged. This rule would charge it by the agreed dates or in advance. Bill it from the hand-over to the return.`,
+    );
+  if (
+    recordsPauses(work, patch.billedType, 'chargeStops') &&
+    stopsUndoneBy(work, patch.billedType).includes(patch.plan.id)
+  )
+    return invalid(
+      `The charge of a ${billedLabel} can stop before the return. This rule charges to the agreed end or for a minimum term, whenever it comes back, so the two do not fit. Bill it to the return.`,
+    );
   // 8. The bound plan parses (its rules depend on the bindings) (R15).
   const parsed = BillingPlanSchema.safeParse(bound);
   if (!parsed.success)

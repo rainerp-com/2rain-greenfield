@@ -13,6 +13,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
+  DOCGEN_CAPABILITY,
   DOCGEN_CREDIT_CAP,
   DOCGEN_LINE_CAP,
   docgenLineNumberFieldId,
@@ -58,6 +59,14 @@ import {
   type ReturnCreditBinding,
   type ReturnCreditPlan,
 } from './return-credit-plan.js';
+import {
+  planUnusedTime,
+  unusedTimeBindings,
+  unusedTimeRows,
+  type UnusedTimeBinding,
+  type UnusedTimePlan,
+} from './unused-time-plan.js';
+import { recordSuppliedLines } from './open-item-capability-executor.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
 export const CREDIT_STALE =
@@ -83,7 +92,7 @@ export async function readsInvoices(
   queries: Queries,
   view: View,
   company: string,
-  binding: ReturnCreditBinding,
+  binding: Pick<ReturnCreditBinding, 'credit'>,
   invoices: ReturnCreditPlan['invoices'],
 ): Promise<boolean> {
   const { invoice } = binding.credit.credits;
@@ -139,7 +148,7 @@ function draftId(operationId: string, ...parts: readonly string[]): string {
 }
 
 function stateProblem(
-  binding: ReturnCreditBinding,
+  binding: Pick<ReturnCreditBinding | UnusedTimeBinding, 'generation'>,
   plan: ReturnCreditPlan,
 ): string | null {
   const { generation } = binding;
@@ -147,6 +156,36 @@ function stateProblem(
     !generation.gateStateIds.includes(plan.state ?? '')
     ? `${generation.label} is not available in this record's current state.`
     : null;
+}
+
+const NOTHING_UNUSED =
+  'Nothing was billed ahead for time that this record did not use, so there is nothing to credit.';
+const isUnused = (
+  binding: ReturnCreditBinding | UnusedTimeBinding,
+): binding is UnusedTimeBinding =>
+  binding.generation.target.kind === 'unusedTime';
+
+/** What the button would draft now: goods that came back, or time not used. */
+function planCredit(
+  { ctx, storage, binding, company, recordId }: Asked,
+  {
+    context,
+    view,
+  }: Pick<RegisteredCapabilityOperationExecutionRequest, 'context' | 'view'>,
+  client: PoolClient,
+  lock?: readonly string[],
+): Promise<ReturnCreditPlan | UnusedTimePlan> {
+  const asked = {
+    client,
+    storage,
+    context,
+    company,
+    recordId,
+    ...(lock && { lock }),
+  };
+  return isUnused(binding)
+    ? planUnusedTime({ ...asked, ctx, view, binding })
+    : planReturnCredit({ ...asked, binding });
 }
 
 const NOTHING_BACK =
@@ -173,37 +212,31 @@ async function saidOf(
 interface Asked {
   readonly ctx: PostgresCapabilityOperationExecutorContext;
   readonly storage: StorageTargetPayloadV1;
-  readonly binding: ReturnCreditBinding;
+  readonly binding: ReturnCreditBinding | UnusedTimeBinding;
   readonly company: string;
   readonly recordId: string;
 }
 
 /** Read, check the rights, and refuse in words what cannot be drafted. */
 async function prepared(
-  { ctx, storage, binding, company, recordId }: Asked,
+  asked: Asked,
   request: Pick<
     RegisteredCapabilityOperationExecutionRequest,
     'context' | 'view'
   >,
   expectedRevision: number,
 ) {
+  const { ctx, binding, company } = asked;
   const plan = await withTrustedRequestTransaction(
     ctx.pool,
     request.context,
-    (client) =>
-      planReturnCredit({
-        client,
-        storage,
-        context: request.context,
-        binding,
-        company,
-        recordId,
-      }),
+    (client) => planCredit(asked, request, client),
   );
   if (plan.revision !== expectedRevision) refused(CREDIT_STALE);
   const problem = stateProblem(binding, plan);
   if (problem) refused(problem);
-  if (!plan.anythingBack) refused(NOTHING_BACK);
+  if (!plan.anythingBack)
+    refused(isUnused(binding) ? NOTHING_UNUSED : NOTHING_BACK);
   if (
     !(await readsInvoices(
       ctx.queryGateway,
@@ -271,12 +304,14 @@ export async function previewCredit(
         'Nothing is issued, refunded or used.',
         ...notes.map(({ text }) => text),
       ].join(' '),
-      columns: ['Invoice', 'What came back', 'Quantity', 'Credit'],
+      columns: isUnused(asked.binding)
+        ? ['Invoice', 'What for', 'Credit']
+        : ['Invoice', 'What came back', 'Quantity', 'Credit'],
       rows: plan.drafts.flatMap((draft) =>
         draft.lines.map((line) => [
           draft.number,
           line.words,
-          line.quantity,
+          ...(line.quantity === null ? [] : [line.quantity]),
           `${draft.currency} ${centsText(line.cents)}`,
         ]),
       ),
@@ -292,7 +327,7 @@ export async function previewCredit(
 }
 
 /** The credit type's own create, which every draft is made through. */
-const creditCreate = (binding: ReturnCreditBinding) =>
+const creditCreate = (binding: Pick<ReturnCreditBinding, 'credit'>) =>
   `${binding.credit.entityId.replace(':entity.', ':operation.')}_create`;
 
 /** Whether this press was made already: its receipt is the first create's. */
@@ -320,7 +355,7 @@ export async function executeCredit(
   unbound: () => Error,
 ): Promise<SemanticOperationResultEnvelope> {
   const { ctx, storage, binding, company, recordId } = asked;
-  const { credit, generation } = binding;
+  const { credit } = binding;
   const { operationId } = r.definition;
   const { raisedCreate } = ctx;
   const catalog = parsePinnedOperationCatalog(
@@ -368,17 +403,11 @@ export async function executeCredit(
           ctx.pool,
           r.context,
           async (client) => {
-            const now = await planReturnCredit({
-              client,
-              storage,
-              context: r.context,
-              binding,
-              company,
-              recordId,
-            });
+            const now = await planCredit(asked, r, client);
             return {
               ...now,
-              drafts: now.invoices.slice(0, 1).map((one) => ({
+              // Issued since, it names no invoice any more: any ID parses.
+              drafts: [now.invoices[0] ?? { recordId }].map((one) => ({
                 invoiceId: one.recordId,
                 number: '',
                 partyId: one.recordId,
@@ -396,7 +425,11 @@ export async function executeCredit(
     recordId: draftId(operationId, r.idempotencyKey, draft.invoiceId),
     legalEntityId: company,
     values: {
-      [field('name')]: `Goods back on ${plan.recordName}`.slice(0, 80),
+      [field('name')]:
+        `${isUnused(binding) ? 'Time not used on' : 'Goods back on'} ${plan.recordName}`.slice(
+          0,
+          80,
+        ),
       [credit.currencyFieldId]: draft.currency,
       // Never before its invoice: a credit dated earlier cannot be issued.
       ...(day &&
@@ -411,12 +444,15 @@ export async function executeCredit(
   });
   const amount = (cents: bigint) =>
     centsText(cents).replace(/0+$/u, '').replace(/\.$/u, '');
-  const { describeFieldId, quantityFieldId } = generation.target;
+  const { describeFieldId } = binding.generation.target;
+  const quantityFieldId = isUnused(binding)
+    ? undefined
+    : binding.generation.target.quantityFieldId;
   const rowsFor = (draft: CreditDraft) =>
     draft.lines.map((line) => ({
       values: {
         [credit.lines.amountFieldId]: amount(line.cents),
-        [quantityFieldId]: line.quantity,
+        ...(quantityFieldId && { [quantityFieldId]: line.quantity }),
         ...(describeFieldId && { [describeFieldId]: line.words }),
       },
       relations: { [credit.credits.lineRelationId]: line.invoiceLineId },
@@ -443,6 +479,7 @@ export async function executeCredit(
   const [first, ...others] = plan.drafts;
   if (!first) throw unbound();
   const planned = drawn(plan.drafts);
+  let locked: ReturnCreditPlan | UnusedTimePlan | undefined;
   const result = await raisedCreate(
     // The receipt is bound to the press's own input, never to the plan of the
     // moment (as Raise's is), so a retry replays it.
@@ -473,22 +510,53 @@ export async function executeCredit(
       // On the create's own transaction: the record and the invoices are
       // locked, and what is to be drafted is worked out again.
       serialize: async (client) => {
-        const again = await planReturnCredit({
+        const again = await planCredit(
+          asked,
+          r,
           client,
-          storage,
-          context: r.context,
-          binding,
-          company,
-          recordId,
-          lock: plan.drafts.map((draft) => draft.invoiceId),
-        });
+          plan.drafts.map((draft) => draft.invoiceId),
+        );
         if (
           again.revision !== expectedRevision ||
           stateProblem(binding, again) ||
           drawn(again.drafts) !== planned
         )
           refused(CREDIT_STALE);
+        locked = again;
       },
+      // CREDIT-AHEAD-1: the drafted lines are held to the record as it was
+      // read, so Issue refuses them once its time has changed.
+      ...(isUnused(binding) && {
+        afterReceipt: async (client: PoolClient) => {
+          const held = locked as UnusedTimePlan | undefined;
+          if (!held) throw unbound();
+          await recordSuppliedLines(client, {
+            supplier: DOCGEN_CAPABILITY,
+            operationId: create.operationId,
+            requestKey: r.idempotencyKey,
+            rows: await unusedTimeRows(
+              {
+                ctx,
+                client,
+                storage,
+                context: r.context,
+                view: r.view,
+                binding,
+                company,
+                recordId,
+              },
+              held,
+              held.drafts.map((draft) => ({
+                recordId: inputFor(draft).recordId,
+                draft,
+              })),
+              today,
+            ),
+            withdrawn: held.withdrawn,
+            said: new Map(),
+          });
+        },
+      }),
     },
   );
   if (result.outcome !== 'succeeded') return { ...result, operationId };
@@ -533,12 +601,13 @@ export async function executeCredit(
  */
 export function returnCreditRead(
   pool: Pool,
-  queries: Queries,
+  gateway: SemanticQueryGateway,
   mayPress: (
     view: RequestRuntimeView,
     operationId: string,
     company: string,
   ) => Promise<boolean>,
+  queries: Queries = gateway,
 ): (
   view: RequestRuntimeView,
   company: string,
@@ -546,6 +615,53 @@ export function returnCreditRead(
 ) => Promise<readonly ReturnCreditOffer[]> {
   return async (view, company, record) => {
     const offers: ReturnCreditOffer[] = [];
+    for (const binding of unusedTimeBindings(view)) {
+      const { generation } = binding;
+      if (
+        record.entityId !== generation.sourceEntityId ||
+        !(await mayPress(view, generation.operationId, company))
+      )
+        continue;
+      const storage = await storageOf(pool, view);
+      const context = trustedContextForRequestRuntimeView(view);
+      const plan = await withTrustedRequestTransaction(
+        pool,
+        context,
+        (client) =>
+          planUnusedTime({
+            ctx: { pool, queryGateway: gateway },
+            client,
+            storage,
+            context,
+            view,
+            binding,
+            company,
+            recordId: record.recordId,
+          }),
+      );
+      if (
+        !plan.anythingBack ||
+        !(await readsInvoices(
+          queries,
+          view as View,
+          company,
+          binding,
+          plan.invoices,
+        ))
+      )
+        continue;
+      offers.push({
+        operationId: generation.operationId,
+        label: generation.label,
+        entityId: generation.sourceEntityId,
+        recordId: record.recordId,
+        recordName: plan.recordName,
+        offered: plan.drafts.length > 0 && !stateProblem(binding, plan),
+        notes: (await saidOf(queries, view as View, company, plan)).map(
+          ({ text }) => text,
+        ),
+      });
+    }
     for (const binding of returnCreditBindings(view.projections)) {
       const { generation, machines, stock } = binding;
       const own = record.entityId === stock.host.entity;

@@ -492,7 +492,8 @@ export function goodsOfUsedAmount<Due extends LineCreditDue>(
 
 /** What a page says and offers about crediting what came back of one record. */
 export interface ReturnCreditOffer {
-  readonly takeOperationId: string;
+  /** Absent on a credit for time not used (CREDIT-AHEAD-1). */
+  readonly takeOperationId?: string;
   readonly operationId: string;
   readonly label: string;
   /** The record the button is pressed on; its return's page names it too. */

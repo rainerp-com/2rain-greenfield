@@ -15,18 +15,21 @@ import {
   BILLING_GENERATE_CAPABILITY,
   billingEvidenceQuery,
   hasBillingPriceReached,
+  hasBillingUnusedTimeCredit,
   MOST_PERIODS,
   reachedPercentages,
 } from '../../canonical-model/src/billing.js';
 import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
 import {
   BillingReviewRefusal,
+  committedIntervalId,
   earlyHandOver,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
 import {
   agreedStartToKeep,
   chargeSetOf,
+  type BillingChargeSet,
   countedFromOtherStart,
   chargeDigest,
   chargedBefore,
@@ -44,6 +47,11 @@ import {
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
 import {
+  pauseNeedsReadings,
+  unreadPauseEdges,
+} from '../../canonical-model/src/billing-refusals.js';
+import {
+  coverSpans,
   periodKind,
   runDays,
   type BillingCover,
@@ -77,7 +85,17 @@ import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
-import { creditedOnLines, stillTooMuch } from './billing-credited.js';
+import {
+  creditedOnLines,
+  creditsOfLines,
+  endedStillTooMuch,
+  stillTooMuch,
+  unusedTimeCreditLines,
+} from './billing-credited.js';
+import {
+  unusedTimeCredits,
+  type AheadLine,
+} from '../../canonical-model/src/unused-time.js';
 import { billingPageFacts } from './billing-page-facts.js';
 import {
   billingPlanDigest,
@@ -105,12 +123,18 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
+import {
+  creditedBesidePauseWords,
+  overBilledByPauseWords,
+  pausedChargeWords,
+} from '../../customization/src/pause-words.js';
 import { earlyChargeWords } from '../../customization/src/early-start-words.js';
 import {
   nextDueWords,
   overBilledWords,
   percentageChargeWords,
   timeChargeWords,
+  unusedTimeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
 import { serviceUseFence, serviceUseSameThings } from './service-use-fence.js';
@@ -895,6 +919,12 @@ export async function reviewChargeBinding(
     ]),
   );
   const roleDeclared = item.posting?.counterRole.lineRoleFieldId !== undefined;
+  // CREDIT-AHEAD-1: what the button's issued credits took back of a line counts
+  // as not billed, so time that turns out longer is billed again. A credit by
+  // hand lowers only what is given back: nobody said what it was for.
+  const ahead = hasBillingUnusedTimeCredit(plan)
+    ? await o.onClient((client) => aheadCredits(client, o, stored.lines))
+    : undefined;
   const kept: BillingCoverage = {
     revision: Number(held.revision),
     termPins: held.term_pins,
@@ -914,7 +944,9 @@ export async function reviewChargeBinding(
         periodStart: iso(line.periodStart)!,
         periodEnd: iso(line.periodEnd)!,
         covers: line.covers,
-        cents: line.cents,
+        cents: String(
+          BigInt(line.cents) - (ahead?.get(line.lineId)?.own ?? 0n),
+        ),
         issued: line.issued,
         released: line.released,
         // A draft line edited or archived by hand, or on a draft that
@@ -979,6 +1011,7 @@ export async function reviewChargeBinding(
     if (outcome.status === 'pendingReadings')
       refused('billing.pendingReadings');
     const due = outcome.status === 'due' ? outcome : undefined;
+    refuseUnreadPauses(plan, reviewed.evidence, due?.quote.pendingReadings);
     // Too much is billed so far: it is said, and nothing more is billed here.
     const overBilled = 'overBilled' in outcome ? outcome.overBilled : undefined;
     const credited = (of: (line: BillingCoverageLine) => boolean) =>
@@ -1003,11 +1036,25 @@ export async function reviewChargeBinding(
     const tooMuch =
       overBilled && !overBilled.goesOn
         ? stillTooMuch(overBilled, await credited(() => true))
-        : overBilled;
+        : overBilled?.ended
+          ? endedStillTooMuch(
+              overBilled,
+              await credited((line) => periodKind(line.occurrence) !== 'time'),
+            )
+          : overBilled;
     // BATCH-260: the same for a rule that does not say it itself: a line that
     // is too high is settled by the credits given for it.
-    const over = overBilled ? [] : tooHighAtTheEnd(reviewed.evidence, due);
-    let settled = over.length > 0;
+    // CREDIT-AHEAD-1: a rule that gives time back is never refused for it.
+    const unused = ahead && unusedTimeOf(reviewed.evidence, due, stored.lines);
+    const back =
+      unused &&
+      unusedTimeCredits(
+        unused.over,
+        aheadLines(liveCoverage(coverage, current).live, stored.lines, ahead!),
+      );
+    const over =
+      overBilled || unused ? [] : tooHighAtTheEnd(reviewed.evidence, due);
+    let settled = unused !== undefined || over.length > 0;
     for (const line of over)
       settled &&=
         -BigInt(line.differenceCents) <=
@@ -1019,8 +1066,23 @@ export async function reviewChargeBinding(
     const closed =
       !overBilled &&
       !settled &&
+      !('waits' in outcome) &&
       !!due?.cycle &&
       Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
+    // PAUSE-RENT-1: later time costs already what too much was billed before.
+    const waits = 'waits' in outcome;
+    // One place says what a credit beside down time means: the bills give the
+    // time back, or charge it again, by themselves, and count no credit. Only
+    // what no later bill takes off is the credit's to give.
+    // CREDIT-AHEAD-1: a rule that gives time back counts its credits itself.
+    const standing =
+      reviewed.notCharged && !ahead ? await credited(() => true) : 0n;
+    const twice =
+      standing -
+      BigInt(
+        (overBilled?.goesOn ? overBilled.ended : overBilled?.cents) ?? '0',
+      );
+    const paused = !!reviewed.notCharged?.pauses.length;
     const set = chargeSetOf(
       due?.quote.lines ?? [],
       closed,
@@ -1031,7 +1093,7 @@ export async function reviewChargeBinding(
         // Not known: the line then covers every day of its total.
         owed: (o.days && reviewed.owed) || (() => null),
       },
-      settled || overBilled !== undefined,
+      settled || waits || overBilled !== undefined,
     );
     if (set.status === 'refused') refused('billing.negativeDifference');
     return {
@@ -1051,6 +1113,10 @@ export async function reviewChargeBinding(
             plan,
             due.quote,
             earlyHandOver(reviewed.evidence),
+            notChargedOn(
+              { reviewed, set, coverage, current, stored: stored.lines },
+              plan,
+            ),
             together
               ? []
               : liveCoverage(coverage, current).live.filter(
@@ -1064,12 +1130,162 @@ export async function reviewChargeBinding(
       reviewStatus: outcome.status,
       next: 'next' in outcome ? outcome.next : undefined,
       overBilled: tooMuch
-        ? overBilledWords(tooMuch, reachedPercentages(plan).length > 0)
-        : undefined,
+        ? (paused ? overBilledByPauseWords : overBilledWords)(
+            tooMuch,
+            reachedPercentages(plan).length > 0,
+          )
+        : back?.credits.length
+          ? unusedTimeWords({
+              cents: String(back.credits.reduce((n, c) => n + c.cents, 0n)),
+              ...unused!,
+            })
+          : undefined,
+      unused: unused && { ...unused, ...back! },
+      /** PAUSE-RENT-1: a credit beside down time, which no bill counts. */
+      creditedBeside: twice > 0n ? creditedBesidePauseWords(twice) : undefined,
     };
   };
   await o.admit?.();
   return { ...(await against(coverage)), against };
+}
+type AheadCredits = ReadonlyMap<
+  string,
+  { readonly own: bigint; readonly other: bigint }
+>;
+/** CREDIT-AHEAD-1: what issued credits took back of each issued line: the
+ * button's own, and every other one. */
+async function aheadCredits(
+  client: PoolClient,
+  o: ChargeReviewReads,
+  stored: StoredCoverage['lines'],
+): Promise<AheadCredits> {
+  const scope = { ...o.tenantScope, company: o.company };
+  const own = new Set(
+    (
+      await unusedTimeCreditLines(
+        client,
+        o.company,
+        o.entity.entityId,
+        o.recordId,
+      )
+    ).map((line) => line.creditLineId),
+  );
+  const found = new Map<string, { own: bigint; other: bigint }>();
+  for (const credit of await creditsOfLines(
+    client,
+    o.storage,
+    (o.view.projections.operation.payload as { readonly operations: unknown })
+      .operations,
+    scope,
+    o.issued.item.entityId,
+    stored.flatMap((line) =>
+      line.issued && !line.released ? [line.lineId] : [],
+    ),
+  )) {
+    const had = found.get(credit.invoiceLineId) ?? { own: 0n, other: 0n };
+    had[own.has(credit.creditLineId) ? 'own' : 'other'] += credit.cents;
+    found.set(credit.invoiceLineId, had);
+  }
+  return found;
+}
+/** The issued lines as the credit is laid onto them. */
+const aheadLines = (
+  live: readonly BillingCoverageLine[],
+  stored: StoredCoverage['lines'],
+  credits: AheadCredits,
+): readonly AheadLine[] =>
+  live.flatMap((line) =>
+    line.issued
+      ? [
+          {
+            lineId: line.lineId,
+            documentId: line.documentId,
+            componentId: line.componentId,
+            occurrence: line.occurrence,
+            periodStart: line.periodStart,
+            cents: BigInt(stored.find((s) => s.lineId === line.lineId)!.cents),
+            ownCredits: credits.get(line.lineId)?.own ?? 0n,
+            otherCredits: credits.get(line.lineId)?.other ?? 0n,
+          },
+        ]
+      : [],
+  );
+/**
+ * CREDIT-AHEAD-1: whether nothing later can use up time billed ahead. Time
+ * billed by its use ends when every unit is back, whatever end was agreed (a
+ * minimum term is charged at the return); only time billed by the agreed
+ * dates ends with them.
+ */
+export function timeEnded({
+  basis,
+  bands,
+  serviceEnd,
+  asOf,
+}: Pick<
+  BillingQuoteEvidence,
+  'serviceEnd' | 'asOf' | 'basis' | 'bands'
+>): boolean {
+  const past = (end: string | null) =>
+    end !== null && Date.parse(end) <= Date.parse(asOf);
+  return basis === 'actual'
+    ? bands.every((band) =>
+        band.intervals.every(
+          (use) => use.id === committedIntervalId(band.id) || past(use.end),
+        ),
+      )
+    : past(serviceEnd);
+}
+/**
+ * CREDIT-AHEAD-1: what is billed above what the time costs, once a rule gives
+ * it back; undefined when nothing is. `ended`: the time is over (every unit is
+ * back, or the agreed end has passed), so nothing later can use it up.
+ */
+export function unusedTimeOf(
+  evidence: Pick<
+    BillingQuoteEvidence,
+    'serviceEnd' | 'asOf' | 'basis' | 'bands'
+  >,
+  due:
+    | {
+        readonly quote: {
+          readonly lines: readonly {
+            readonly componentId: string;
+            readonly occurrence: string;
+            readonly differenceCents: string;
+          }[];
+        };
+      }
+    | undefined,
+  stored: readonly Pick<
+    StoredCoverage['lines'][number],
+    'issued' | 'released' | 'fence'
+  >[],
+) {
+  const over = (due?.quote.lines ?? []).flatMap((line) =>
+    BigInt(line.differenceCents) < 0n
+      ? [
+          {
+            componentId: line.componentId,
+            occurrence: line.occurrence,
+            cents: -BigInt(line.differenceCents),
+          },
+        ]
+      : [],
+  );
+  if (!over.length) return undefined;
+  const quantity = evidence.bands[0]?.quantity;
+  return {
+    over,
+    ended: timeEnded(evidence),
+    sameQuantity: stored.every(
+      (line) =>
+        !line.issued ||
+        line.released ||
+        line.fence.quantity === undefined ||
+        quantity === undefined ||
+        Number(line.fence.quantity) === Number(quantity),
+    ),
+  };
 }
 /**
  * BATCH-260: the lines for which more was issued than the whole service costs,
@@ -1119,19 +1335,27 @@ function chargeReasons(
     })[];
   },
   early: ReturnType<typeof earlyHandOver>,
+  /** PAUSE-RENT-1: by line, the time of it that is not charged, in words. */
+  paused: ReadonlyMap<string, string>,
   planned: readonly BillingCoverageLine[],
 ): ReadonlyMap<string, string> {
   const reasons = new Map<string, string>();
   const said =
     early && earlyChargeWords(early, plan.bindings!.agreedInterval!.zone);
-  if ((planPriceUnits(plan)?.length ?? 0) < 2 && !said) return reasons;
+  if ((planPriceUnits(plan)?.length ?? 0) < 2 && !said && !paused.size)
+    return reasons;
   const windows = quote.timeWindows ?? [];
   const time = new Set(
     plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
   );
   const percentages = new Set(reachedPercentages(plan));
   for (const line of quote.lines) {
-    const lead = said && time.has(line.componentId) ? said : '';
+    const lead = [
+      said && time.has(line.componentId) ? said : '',
+      paused.get(reasonKey(line)) ?? '',
+    ]
+      .filter(Boolean)
+      .join(' ');
     const billed = {
       before: line.allocatedCents,
       now: line.differenceCents,
@@ -1163,6 +1387,90 @@ function chargeReasons(
     if (words) reasons.set(reasonKey(line), words);
   }
   return reasons;
+}
+/**
+ * PAUSE-RENT-1: hours a meter counts are told apart by a pause only where a
+ * reading stands at its start and at its end. Without them the calculation
+ * leaves the hours of the whole period out, which nobody would see on the bill,
+ * so nothing is billed until the readings are there.
+ */
+export function refuseUnreadPauses(
+  plan: ChargePlan,
+  evidence: BillingQuoteEvidence,
+  pending: readonly { readonly start: string; readonly end: string }[] = [],
+) {
+  const unread = unreadPauseEdges(plan, evidence, pending);
+  if (unread.length) throw pauseNeedsReadings(evidence.zone, unread);
+}
+
+/**
+ * PAUSE-RENT-1: what each drafted time line says of time that is not charged,
+ * from the facts the review was rated on. A line that settles a pause entered
+ * after an earlier bill says that too; whether it does is asked of the
+ * calculation, never guessed. Empty for a use without a pause.
+ */
+function notChargedOn(
+  {
+    reviewed,
+    set,
+    coverage,
+    current,
+    stored,
+  }: {
+    readonly reviewed: Extract<
+      Awaited<ReturnType<typeof billingServiceReview>>,
+      { readonly kind: 'review' }
+    >;
+    readonly set: BillingChargeSet;
+    readonly coverage: BillingCoverage;
+    readonly current: BillingSourceFence;
+    readonly stored: StoredCoverage['lines'];
+  },
+  plan: ChargePlan,
+): ReadonlyMap<string, string> {
+  const words = new Map<string, string>();
+  const { notCharged, owed, owedUnpaused } = reviewed;
+  if (!notCharged || set.status !== 'draft') return words;
+  const time = new Set(
+    plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
+  );
+  const suppliedAt = new Map(stored.map((line) => [line.lineId, line]));
+  const { live } = liveCoverage(coverage, current);
+  for (const line of set.lines) {
+    if (!time.has(line.componentId)) continue;
+    const start = Date.parse(line.periodStart);
+    const prior = live.filter(
+      (one) =>
+        one.componentId === line.componentId &&
+        one.occurrence === line.occurrence,
+    );
+    const due = owed?.(line.componentId, line.occurrence, start) ?? null;
+    const cost = (by: typeof owed) =>
+      by?.(line.componentId, line.occurrence, Date.parse(line.periodEnd)) ??
+      null;
+    const now = cost(owed);
+    const said = pausedChargeWords(
+      notCharged,
+      {
+        spans: line.covers?.length
+          ? coverSpans(line)
+          : [[start, Date.parse(line.periodEnd)]],
+        earlier: prior.flatMap((one) => {
+          const kept = suppliedAt.get(one.lineId);
+          return kept
+            ? [{ spans: coverSpans(one), suppliedAt: iso(kept.suppliedAt)! }]
+            : [];
+        }),
+        corrects:
+          due !== null &&
+          due !== prior.reduce((sum, one) => sum + BigInt(one.cents), 0n),
+        samePrice: now !== null && now === cost(owedUnpaused),
+      },
+      plan.bindings!.agreedInterval!.zone,
+    );
+    if (said) words.set(reasonKey(line), said);
+  }
+  return words;
 }
 /** INVOICE-WORDS-1: the withdrawn line of the same charge and period. */
 const replacedCharge = (
@@ -2271,6 +2579,7 @@ class ChargesPreviewed extends Error {
       readonly reasons: ReadonlyMap<string, string>;
       readonly next: Parameters<typeof nextDueWords>[1] | undefined;
       readonly overBilled: string | undefined;
+      readonly creditedBeside: string | undefined;
       readonly storedLines: StoredCoverage['lines'];
       readonly states: Awaited<ReturnType<typeof suppliedLineStates>>;
     }[],
@@ -2347,8 +2656,9 @@ class ChargesPreviewed extends Error {
           : '') +
         charges
           .map(
-            ({ plan, next, overBilled }) =>
+            ({ plan, next, overBilled, creditedBeside }) =>
               (overBilled ? ` ${overBilled}` : '') +
+              (creditedBeside ? ` ${creditedBeside}` : '') +
               (next ? ` ${nextDueWords(plan, next)}` : ''),
           )
           .join(''),

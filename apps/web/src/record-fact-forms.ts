@@ -1,9 +1,13 @@
 /**
  * FACTS-1: the forms for what an action waits for beyond the record itself:
- * the records that link to it, and a count of its lines.
+ * the records that link to it, and a count of its lines. FORM-GAPS-1: and for a
+ * text one action asks for, such as a reason.
  */
 import type { GuardMoveTarget } from '../../../packages/customization/src/guard-move.js';
-import type { RecordFactRequirement } from '../../../packages/customization/src/record-fact-draft.js';
+import {
+  TEXT_GIVEN_WORDS,
+  type RecordFactRequirement,
+} from '../../../packages/customization/src/record-fact-draft.js';
 
 /** What was chosen on one of the forms, or null when it is not on offer. */
 export function recordFactSubmission(
@@ -13,6 +17,10 @@ export function recordFactSubmission(
   if (form.requires === 'countedInFull') {
     const count = target.counts?.find((one) => one.measureId === form.count);
     return count ? { kind: 'countedInFull', count: count.measureId } : null;
+  }
+  if (form.requires === 'textGiven') {
+    const text = target.texts?.find((one) => one.fieldId === form.text);
+    return text ? { kind: 'textGiven', field: text.fieldId } : null;
   }
   const from =
     form.requires === 'linkedHereIn'
@@ -27,9 +35,14 @@ export function recordFactSubmission(
         link: from.relationId,
         states: states.map((state) => state.label),
         ...(form.whenNone === 'allow' ? { whenNone: 'allow' as const } : {}),
+        ...(from.stays && form.stays === 'yes' ? { stays: true as const } : {}),
       }
     : null;
 }
+
+/** EVERY-LINKED-1: the same tick for linked records and for lines. */
+export const staysLabel = (type: string, linked: string) =>
+  `Keep it so: once a ${type} is finished by this action, no unfinished ${linked} record can be added or reopened on it (only when the action is refused, not when it warns)`;
 
 /** One form in words and fields; `customize-screen.ts` draws it. */
 export interface RecordFactForm {
@@ -39,6 +52,9 @@ export interface RecordFactForm {
   readonly given: readonly [name: string, value: string];
   /** What is ticked, after the sentence that asks for it. */
   readonly ask?: string;
+  /** Asked by its one action, never by the others into the same stage, and
+   * never as a warning. */
+  readonly alone?: true;
   readonly boxes: readonly {
     readonly name: string;
     readonly value?: string;
@@ -63,6 +79,15 @@ export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
           value: 'allow',
           label: `A ${target.label} without any ${from.label} record may still go ahead`,
         },
+        ...(from.stays
+          ? [
+              {
+                name: 'stays',
+                value: 'yes',
+                label: staysLabel(target.label, from.label),
+              },
+            ]
+          : []),
       ],
     })),
     ...(target.counts ?? []).map((count): RecordFactForm => ({
@@ -70,6 +95,14 @@ export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
       about: `Before an action on ${target.label}, what is left on each line is looked at, as counted by ${count.countedBy}. What is left is named only to a person who may read all that decides it; for anybody else it counts as not finished.`,
       requires: 'countedInFull',
       given: ['count', count.measureId],
+      boxes: [],
+    })),
+    ...(target.texts ?? []).map((text): RecordFactForm => ({
+      legend: `an action on ${target.label} needs “${text.label}”`,
+      about: `The action is refused while “${text.label}” on the record is empty. Use it for a reason. ${TEXT_GIVEN_WORDS}`,
+      requires: 'textGiven',
+      given: ['text', text.fieldId],
+      alone: true,
       boxes: [],
     })),
   ];

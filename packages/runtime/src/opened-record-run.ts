@@ -66,6 +66,17 @@ export interface OpenedRecordHost {
     view: RequestRuntimeView,
     run: (child: RequestRuntimeView) => Promise<T>,
   ): Promise<T>;
+  /** The keys of the follow-ups several steps of one press would open, sorted:
+   * two presses over the same ones never hold a part each. */
+  lockKeys(
+    requests: readonly {
+      readonly view: RequestRuntimeView;
+      readonly context: TrustedRequestContext;
+      readonly definition: RegisteredOperationDefinition;
+      readonly recordId: string;
+      readonly bookingId: string | null;
+    }[],
+  ): Promise<void>;
   before(request: {
     readonly view: RequestRuntimeView;
     readonly context: TrustedRequestContext;

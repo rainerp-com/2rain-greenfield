@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { Pool, PoolClient } from 'pg';
 
 import {
@@ -8,10 +9,12 @@ import {
   isReviewedLinkedAction,
   reviewedFamily,
   type LinkedStepRefusal,
+  linkableBooking,
   staysWhereItIs,
   type ReviewedLinkedAction,
   type ReviewedStep,
   type ReviewedLinkedMove,
+  type ReviewedLinkedStep,
 } from '../../canonical-model/src/linked-step.js';
 import {
   outcomeActs,
@@ -34,8 +37,27 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
-import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import { stepRequestId } from '../../runtime/src/step-actions.js';
 import { buildBookingCommand } from './booking-capability-executor.js';
+import { CustodyBookingRefused } from './document-stock-custody.js';
+import {
+  attestStepStock,
+  postStepStock,
+  readStepStock,
+  reviewedStock,
+  stepStockOperation,
+  StepStockRefused,
+  stockAsReviewed,
+  stockToShow,
+  unitKept,
+  type AttestedStock,
+  type StepStock,
+} from './linked-step-stock.js';
+import type { UnitStockRelease } from './unit-stock-transfer.js';
 import { linkedMoveBypassesRule } from './posting-rule-step.js';
 import { RECORD_STILL_HAS } from './record-finish.js';
 import {
@@ -69,6 +91,11 @@ export interface LinkedStepAuthority {
   readonly verify: SemanticOperationMediationAuthority['assertConfirmationGrant'];
   readonly reviewedInput: SemanticOperationMediationAuthority['reviewedInput'];
   readonly approvalPool: Pool;
+  /** DELIVER-UNIT-1: a release's storage plan as it is stored, and its hash:
+   * the stock kernel compares both with what the release persisted. */
+  readonly stockRelease?: (
+    releaseId: string,
+  ) => Promise<Pick<UnitStockRelease, 'storage' | 'storageTargetContentHash'>>;
 }
 
 /** The channels a person confirms a linked step through (note Q10). */
@@ -162,6 +189,12 @@ export interface LinkedStepState {
     readonly handedOverBy: string | null;
     readonly handedOverByName?: string | null;
   } | null;
+  /** Hand over only, no live booking: the last one, when its hours ended and
+   * the engine itself marked it (0281; `withLapsedBooking`). */
+  readonly lapsed?: Pick<
+    NonNullable<LinkedStepState['live']>,
+    'bookingId' | 'kind' | 'revision' | 'resourceId' | 'agreed'
+  > | null;
 }
 
 export type LinkedStepRunnable =
@@ -228,6 +261,34 @@ export function linkedStepBooking(state: LinkedStepState): {
  * `return` and `alreadyReturned` can run; every other value stops the move
  * with its own sentence.
  */
+/**
+ * DELIVER-UNIT-1: the booking a Hand over with a stated time finds. Once its
+ * hours are over the engine marks it, one revision later, before it does what
+ * is asked (`booking_expire`); its own sweep may have done so already. Both
+ * read the same here, so a review stays good when the sweep passes. A step that
+ * takes no stated time never asks for this.
+ */
+export function withLapsedBooking(state: LinkedStepState): LinkedStepState {
+  const { live, lapsed } = state;
+  if (state.operation === 'return') return state;
+  if (live)
+    return live.state === 'confirmed' &&
+      Date.parse(state.now) >= Date.parse(live.agreed.end)
+      ? { ...state, live: { ...live, revision: live.revision + 1 } }
+      : state;
+  return lapsed
+    ? {
+        ...state,
+        live: {
+          ...lapsed,
+          state: 'confirmed',
+          handedOverAt: null,
+          handedOverBy: null,
+        },
+      }
+    : state;
+}
+
 export function linkedStepOutcome(
   state: LinkedStepState,
 ): LinkedStepRunnable | LinkedStepRefusal {
@@ -827,12 +888,64 @@ async function reviewMoveStep(
   };
 }
 
+/** DELIVER-UNIT-1: the linked record's other booked units that this step does
+ * not hand over, or take back: "Delivered" must not read as if all had left.
+ * Roles this person may not read, and groups of units, are left out. */
+async function otherUnits(
+  client: PoolClient,
+  view: LinkedStepPreviewRequest['view'],
+  step: CompiledLinkedStep,
+  ownerId: string,
+): Promise<NonNullable<LinkedStepReviewLine['leaves']>> {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const roleOf = (operationId: string) =>
+    linkableBooking(
+      catalog.find((op) => op.operationId === operationId) as never,
+    );
+  const own = roleOf(step.operationId);
+  const found = [];
+  for (const { operationId } of catalog) {
+    const role = roleOf(operationId);
+    if (
+      !own ||
+      role?.ownerEntity !== own.ownerEntity ||
+      role.operation !== own.operation ||
+      role.slotId === own.slotId
+    )
+      continue;
+    await client.query('SAVEPOINT linked_step_others');
+    try {
+      const { live } = await readLinkedState(
+        client,
+        view.release.releaseId,
+        { ...step, operationId },
+        ownerId,
+      );
+      if (
+        live?.resourceId &&
+        live.state === (own.operation === 'start' ? 'confirmed' : 'inUse')
+      )
+        found.push({
+          entityId: role.resourceEntity,
+          recordId: live.resourceId,
+        });
+    } catch (error) {
+      if (!engineCode(error)) throw error;
+      await client.query('ROLLBACK TO SAVEPOINT linked_step_others');
+    }
+    await client.query('RELEASE SAVEPOINT linked_step_others');
+  }
+  return found;
+}
+
 async function reviewBookingStep(
   read: StepReviewRead,
   step: CompiledLinkedStep,
   a: StepReviewAt,
 ): Promise<StepReviewed> {
-  const { client, request } = read;
+  const { client, request, storage, withModuleRole } = read;
   const base = reviewBase(step, a.target);
   let state: LinkedStepState;
   try {
@@ -855,7 +968,14 @@ async function reviewBookingStep(
   if (state.ownerCompany !== a.company) {
     return { line: { ...base, outcome: 'unavailable' } };
   }
-  const outcome = linkedStepOutcome(state);
+  // DELIVER-UNIT-1: only a unit that is stock takes a stated time here, as its
+  // own button does; the booked hours are then asked of that time.
+  const stockOperation = stepStockOperation(request.view, step);
+  if (stockOperation) state = withLapsedBooking(state);
+  const stated = stockOperation ? request.stated : undefined;
+  const outcome = linkedStepOutcome(
+    stated ? { ...state, now: stated.at } : state,
+  );
   const booking = linkedStepBooking(state);
   const line: LinkedStepReviewLine = {
     ...base,
@@ -877,6 +997,113 @@ async function reviewBookingStep(
         }
       : {}),
   };
+  // DELIVER-UNIT-1: a Return may also open a record, which this person adds.
+  if (outcome === 'return') {
+    const catalog = parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    );
+    const opens = catalog.find(
+      ({ operationId }) => operationId === step.operationId,
+    )?.opens;
+    const lines = storage.relations.find(
+      ({ relationId }) => relationId === opens?.lines?.toRelationId,
+    )?.sourceEntityId;
+    if (opens)
+      Object.assign(line, {
+        opening: {
+          entityId: opens.entityId,
+          operationIds: [opens.entityId, lines].flatMap((entityId) =>
+            catalog
+              .filter(
+                ({ lifecycle, effect }) =>
+                  lifecycle === 'active' &&
+                  effect.kind === 'createRecordEffect' &&
+                  effect.entity.targetId === entityId,
+              )
+              .slice(0, 1)
+              .map(({ operationId }) => operationId),
+          ),
+          moves: opens.moves ?? [],
+        },
+      });
+  }
+  // DELIVER-UNIT-1: the unit of this role is stock: what would move with it is
+  // read here, told and bound. Nothing moves where nothing is done.
+  const unitId = line.resourceRecordId;
+  let stock: Awaited<ReturnType<typeof readStepStock>> = null;
+  const acts = isRunnable(outcome) && outcomeActs(outcome);
+  // Once the booked hours are over, or for a time typed outside them, the real
+  // time is still asked: the engine judges the stated time, never the press.
+  if (
+    stockOperation &&
+    (acts || outcome === 'ended' || (stated && outcome === 'notStarted'))
+  ) {
+    const zone =
+      (
+        await client.query<{ zone: string | null }>(
+          'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
+          [a.company],
+        )
+      ).rows[0]?.zone ?? null;
+    const lateDays = stepLateDays(request.view, step);
+    Object.assign(line, {
+      moment: { now: state.now, zone, stated: stated?.at ?? null, lateDays },
+    });
+    // The engine decides again; what it would refuse is said now.
+    const code =
+      stated &&
+      (Date.parse(stated.at) > Date.parse(state.now) ||
+        lateDays === null ||
+        (zone !== null && daysBack(stated.at, state.now, zone) > lateDays))
+        ? 'booking.effectiveTimeOutsideBound'
+        : stated &&
+            outcome === 'return' &&
+            state.live?.handedOverAt &&
+            Date.parse(stated.at) < Date.parse(state.live.handedOverAt)
+          ? 'booking.inconsistentTimeline'
+          : null;
+    if (code)
+      return { line: { ...line, outcome: 'refused', engineCode: code } };
+    if (!acts) return { line };
+    if (!booking || !unitId) return { line: { ...line, outcome: 'refused' } };
+    const target = storage as unknown as StorageTargetPayloadV1;
+    Object.assign(line, {
+      leaves: await otherUnits(client, request.view, step, a.target),
+    });
+    const kept =
+      outcome === 'handOver'
+        ? await unitKept(
+            client,
+            target,
+            request.view,
+            step,
+            unitId,
+            [request.recordId, a.target],
+            withModuleRole,
+          )
+        : null;
+    if (kept) return { line: { ...line, outcome: 'wrongState', kept } };
+    try {
+      stock = await withModuleRole(() =>
+        readStepStock(client, target, request, stockOperation, {
+          company: a.company!,
+          unitId,
+          bookingId: booking.bookingId,
+          revision: booking.revision,
+          phase: outcome === 'return' ? 'back' : 'out',
+          at: stated?.at ?? null,
+        }),
+      );
+    } catch (error) {
+      if (!(error instanceof CustodyBookingRefused)) throw error;
+      return {
+        line: { ...line, outcome: 'refused', engineCode: error.reason },
+      };
+    }
+    const shown = stock && stockToShow(target, stock);
+    if (stock && !shown) return { line: { ...line, outcome: 'refused' } };
+    Object.assign(line, { stock: shown });
+  }
   return {
     line,
     ...(isRunnable(outcome) && booking
@@ -888,10 +1115,43 @@ async function reviewBookingStep(
             bookingId: booking.bookingId,
             bookingRevision: booking.revision,
             expect: outcome,
+            ...(stock ? { stock: reviewedStock(stock) } : {}),
+            ...(stated && outcomeActs(outcome) ? { stated } : {}),
           },
         }
       : {}),
   };
+}
+
+/** DELIVER-UNIT-1: how many days back this role lets a hand-over or a return be
+ * recorded; 0 is an earlier time of the same day. Null: it takes none. */
+function stepLateDays(
+  view: LinkedStepPreviewRequest['view'],
+  step: CompiledLinkedStep,
+): number | null {
+  const { booking } = (parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(({ operationId }) => operationId === step.operationId) ?? {}) as {
+    readonly booking?: { readonly maxBackdateDays?: unknown };
+  };
+  return typeof booking?.maxBackdateDays === 'number'
+    ? booking.maxBackdateDays
+    : null;
+}
+
+/** Whole calendar days between two instants in the company's zone, as the
+ * booking engine counts them (`booking_effective_instant`). */
+export function daysBack(from: string, to: string, zone: string): number {
+  const day = (instant: string) =>
+    Date.parse(
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: zone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date(instant)),
+    );
+  return Math.round((day(to) - day(from)) / 86_400_000);
 }
 
 /** STEPS-2 (a): what a step sets a field to: the owner's value, or the day it
@@ -1207,6 +1467,9 @@ export interface PreparedLinkedStep {
   readonly reviewed: ReviewedStep;
   /** handOver / return only: the derived booking request key, grant id and command. */
   readonly requestKey?: string;
+  /** DELIVER-UNIT-1: the approval of its stock, given before the transaction;
+   * `trial` in a review's rehearsal, where there is none. */
+  readonly stock?: AttestedStock | 'trial';
   readonly grantId?: string;
   readonly command?: Record<string, ImmutableJsonValue>;
 }
@@ -1239,6 +1502,15 @@ export async function prepareLinkedSteps(
     readonly mode: 'commit' | 'rehearsal';
     readonly attemptId: string;
   },
+  /** DELIVER-UNIT-1: reads what a step's unit moves, before the transaction;
+   * null where this runtime posts no stock. */
+  stock: {
+    readonly release: Pick<UnitStockRelease, 'approvalPool'>;
+    readonly read: (
+      stockOperationId: string,
+      reviewed: ReviewedLinkedStep,
+    ) => Promise<StepStock | null>;
+  } | null = null,
 ): Promise<LinkedStepPlan> {
   const compiled = definition.effect.linkedSteps ?? [];
   const first = compiled[0]?.stepId ?? definition.operationId;
@@ -1311,6 +1583,12 @@ export async function prepareLinkedSteps(
       {
         bookingId: reviewed.bookingId,
         bookingRevision: reviewed.bookingRevision,
+        ...(reviewed.stated
+          ? {
+              effectiveAt: reviewed.stated.at,
+              reason: reviewed.stated.reason,
+            }
+          : {}),
       },
       reviewed.targetRecordId,
       reviewed.targetRevision,
@@ -1320,6 +1598,9 @@ export async function prepareLinkedSteps(
         compiled: step,
         reviewed,
         requestKey: keys.requestKey,
+        // The rehearsal's own derived grant names a row of that trial alone.
+        grantId: keys.grantId,
+        stock: 'trial',
         command,
       });
       continue;
@@ -1341,11 +1622,29 @@ export async function prepareLinkedSteps(
         ...(attempt ? [attempt.mode, attempt.attemptId] : []),
       ],
     );
+    const operation = stepStockOperation(request.view, step);
+    const attested =
+      operation && stock
+        ? await attestStepStock(
+            stock.release,
+            await stock.read(operation, reviewed),
+            reviewed.stock,
+            {
+              context: request.context,
+              view: request.view,
+              channel: request.channel,
+              human,
+              grantId: keys.grantId,
+              requestKey: keys.requestKey,
+            },
+          )
+        : undefined;
     steps.push({
       compiled: step,
       reviewed,
       requestKey: keys.requestKey,
       grantId: keys.grantId,
+      ...(attested ? { stock: attested } : {}),
       command,
     });
   }
@@ -1767,6 +2066,132 @@ export async function checkReviewedRevisions(
   }
 }
 
+/** DELIVER-UNIT-1: what the interpreter hands the runner for a unit that is
+ * stock. */
+export interface LinkedStockHooks {
+  readonly release: UnitStockRelease;
+  /** A policy decision on this write's connection (`LinkedMoveHooks`). */
+  readonly onWriteClient: LinkedMoveHooks['onWriteClient'];
+  /** The correlation of the press, which its stock carries too. */
+  readonly correlationId: string;
+}
+
+/**
+ * DELIVER-UNIT-1: the hand-over or return of a unit that is stock, through the
+ * posting kernel, which applies the booking itself. False: this step moves no
+ * stock, and the booking engine is called alone. What moves is read again under
+ * the stock locks and compared with what the person read; the right to move
+ * stock is the pressing person's own, asked at this press's policy epoch, which
+ * the kernel then locks and compares.
+ */
+async function runStepStock(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  prepared: PreparedLinkedStep,
+  reviewed: ReviewedLinkedStep,
+  human: string,
+  company: string,
+  unitId: string | null,
+  actor: TrustedActorEnvelope,
+  policyVersion: string,
+  withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+  hooks: LinkedStockHooks | null,
+): Promise<boolean> {
+  const { compiled: step } = prepared;
+  const operation = stepStockOperation(request.view, step);
+  const refuse = (
+    reason: LinkedStepRefusal,
+    code: string | null,
+    message?: string | null,
+  ) =>
+    new LinkedStepRefusalError(reason, step.stepId, code, {
+      operationId: step.operationId,
+      ...(message ? { message } : {}),
+    });
+  if (!operation) {
+    if (reviewed.stock) throw refuse('stale', 'booking.stockReviewChanged');
+    return false;
+  }
+  if (!hooks || !unitId || !prepared.requestKey || !prepared.grantId)
+    throw refuse('refused', 'booking.stockTransferRequired');
+  if (
+    reviewed.expect === 'handOver' &&
+    (await unitKept(
+      client,
+      hooks.release.storage,
+      request.view,
+      step,
+      unitId,
+      [
+        (request.input as { readonly recordId: string }).recordId,
+        reviewed.targetRecordId,
+      ],
+      withModuleRole,
+    ))
+  )
+    throw refuse('wrongState', 'booking.resourceBlocked');
+  let now: Awaited<ReturnType<typeof readStepStock>>;
+  try {
+    now = await withModuleRole(() =>
+      readStepStock(client, hooks.release.storage, request, operation, {
+        company,
+        unitId,
+        bookingId: reviewed.bookingId,
+        revision: reviewed.bookingRevision,
+        phase: reviewed.expect === 'return' ? 'back' : 'out',
+        at: reviewed.stated?.at ?? null,
+      }),
+    );
+  } catch (error) {
+    if (!(error instanceof CustodyBookingRefused)) throw error;
+    throw refuse('refused', error.reason);
+  }
+  if (!stockAsReviewed(now, reviewed.stock))
+    throw refuse('stale', 'booking.stockReviewChanged');
+  // A Return of a unit that left before its role moved stock.
+  if (!now) return false;
+  const authorize = request.authorizeLinkedStock;
+  const decision = authorize
+    ? await hooks.onWriteClient(() =>
+        authorize(operation, company, policyVersion),
+      )
+    : 'deny';
+  if (decision === 'epoch') throw refuse('tryAgain', 'booking.tryAgain');
+  if (decision !== 'allow')
+    throw refuse('permission', 'booking.stockNotPermitted');
+  const requestId = stepRequestId(request.idempotencyKey, step.stepId);
+  try {
+    await postStepStock(hooks.release, now, request, {
+      host: { client, requestId, correlationId: hooks.correlationId },
+      human,
+      grantId: prepared.grantId,
+      attested: prepared.stock,
+      requestKey: prepared.requestKey,
+      operationId: step.operationId,
+      command: prepared.command!,
+      actor,
+      bookingActor: {
+        ...actor.actor,
+        // In a trial the booking engine writes its own (0268).
+        ...(prepared.stock === 'trial'
+          ? {}
+          : { approvalGrantId: prepared.grantId }),
+        requestId,
+        channel: request.channel,
+        policyVersion,
+      },
+      policyVersion,
+      evaluatorVersion: SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
+    });
+  } catch (error) {
+    if (!(error instanceof StepStockRefused)) throw error;
+    throw error.reason
+      ? refuse(refusalForEngineCode(error.reason), error.reason)
+      : refuse('rule', null, error.sentence);
+  }
+  return true;
+}
+
 /**
  * In A's transaction, after the module-role scope has closed (note §3.4, A3):
  * A's UPDATE and its occurrence are written; B is re-derived from A's stored
@@ -1784,6 +2209,9 @@ export async function runLinkedSteps(
   actor: TrustedActorEnvelope,
   policyVersion: string,
   withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+  /** DELIVER-UNIT-1: how the stock of a unit that is stock is posted; null
+   * where this runtime posts none (then such a step is refused). */
+  stock: LinkedStockHooks | null = null,
 ): Promise<readonly LinkedStepRun[]> {
   const runs: LinkedStepRun[] = [];
   const recordId = (request.input as { recordId: string }).recordId;
@@ -1818,6 +2246,8 @@ export async function runLinkedSteps(
         step,
         a.target,
       );
+      if (stepStockOperation(request.view, step))
+        state = withLapsedBooking(state);
     } catch (error) {
       const code = engineCode(error);
       if (!code) throw error;
@@ -1851,7 +2281,22 @@ export async function runLinkedSteps(
     if (!state.mayHandOver)
       throw new LinkedStepRefusalError('permission', step.stepId);
     // The step calls the engine (hand-over, return); the others record only.
-    if (outcomeActs(reviewed.expect)) {
+    const stocked =
+      outcomeActs(reviewed.expect) &&
+      (await runStepStock(
+        client,
+        request,
+        prepared,
+        reviewed,
+        plan.human,
+        movedCompany,
+        state.live?.resourceId ?? null,
+        actor,
+        policyVersion,
+        withModuleRole,
+        stock,
+      ));
+    if (!stocked && outcomeActs(reviewed.expect)) {
       let answer: { refused?: string };
       try {
         const response = await client.query<{ result: { refused?: string } }>(
@@ -1864,7 +2309,7 @@ export async function runLinkedSteps(
             prepared.command,
             {
               ...actor.actor,
-              ...(prepared.grantId === undefined
+              ...(prepared.grantId === undefined || prepared.stock === 'trial'
                 ? {}
                 : { approvalGrantId: prepared.grantId }),
               requestId: actor.requestId,
