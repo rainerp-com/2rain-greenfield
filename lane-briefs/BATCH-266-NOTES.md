@@ -16,7 +16,7 @@ Its migration is renumbered after EVERY-LINKED-1's.
 - PAUSE-RENT-1: same function; join the quantity, early and pause words before this packet's `continue`, and keep `!paused.size` in the early way out. Its daily run shows the "reading is needed" refusal and goes on until nothing is due. Test: 3 units invoiced, a pause entered later for those days, then 1 unit.
 - PRICE-KIND-1, THE DANGEROUS ONE, git does not show it: this packet's `unitThrough` must rate a price agreed mid-hire as `pricedInside` does. Otherwise 840.00 is set against 789.00 invoiced, 51.00 a unit wrong once a unit is taken away. It must use `pricedInside(...).comes` up to that end, or else today's way with `offered`; `mayAddUnits` calls it too. Percentage `parts` are split by stretch and multiplied by that stretch's quantity. Tests: price agreed mid-hire with 2 units throughout = 1,578.00; the same with one unit taken away. The automatic issue passes the same supplied-line fence.
 - Its migration 0272 is renumbered; also booked-record-draft.ts, component-registry.ts, staff-design-screen.ts by hand.
-## 8. FORM-GAPS-1: JOIN when its branch says `record BUILT` (ACCEPTED at c967b408d; one wording line follows)
+## 8. FORM-GAPS-1: JOIN NOW at 83a4ff57c (ACCEPTED, record BUILT); it need not wait for the others
 Reader 202 and shards 302/303 provisional; its ci.yml hand edit is replaced by the generator; line-host.test.ts pins the reader numbers. The approver's text of every time price plan with a ladder, prorate or `partial` changed.
 
 ## Batch 263's last commit (01:15Z)
