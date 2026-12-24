@@ -139,6 +139,19 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
           : `${w.unit} is marked unavailable and cannot be booked.`,
       returnsToEntry: true,
     },
+    // LOST-UNIT-1A: reported lost; undoing the report makes it a unit again.
+    'booking.unitLost': {
+      sentence: (w) =>
+        w.verb === 'hand over'
+          ? `${w.unit} was reported lost, so it is not handed over. Nothing was changed. Give this booking another unit.`
+          : `${w.unit} was reported lost and cannot be booked.`,
+      returnsToEntry: true,
+    },
+    'booking.reportedLost': {
+      sentence: (w) =>
+        `${w.unit} was reported lost on this ${w.owner}, which ended the booking. Undo that report first.`,
+      returnsToEntry: false,
+    },
     'booking.resourceIneligible': {
       sentence: (w) => `${w.unit} is not allowed for this ${w.owner}.`,
       returnsToEntry: true,

@@ -1603,6 +1603,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
   // asserted in declare-document-email-customize.test.ts and case EM01.
   'declareDocumentEmail',
+  // LOST-UNIT-1A: the same declarative descriptor form; form-drafter parity is
+  // asserted in declare-loss-report-customize.test.ts.
+  'declareLossReport',
   // COMPANY-RULES-1: slice 4 brings the form that takes a rule off.
   'removeCompanyRule',
 ];

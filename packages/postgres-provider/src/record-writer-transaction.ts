@@ -465,6 +465,22 @@ export function withRecordRead<T>(
 export const readsDuringWrite: typeof readsOnHeldConnection = (...args) =>
   held.exit(() => readsOnHeldConnection(...args));
 
+/** LOST-UNIT-1A: reads that open a connection of their own (a price worked out
+ * by a read model), made on the host's inside one: a second would not see what
+ * the host wrote, and would wait for the host's own locks. */
+export const readsInsideHost = <T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  work: () => Promise<T>,
+): Promise<T> => {
+  const writer = held.getStore();
+  return writer
+    ? join(writer, pool, context, (client) =>
+        readsDuringWrite(pool, context, client, work),
+      )
+    : work();
+};
+
 /** Whether a write is under way here: every read then joins its transaction,
  * which is no snapshot. */
 export const insideRecordWrite = (): boolean =>

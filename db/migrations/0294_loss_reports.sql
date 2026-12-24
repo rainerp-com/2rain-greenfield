@@ -364,18 +364,46 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET time
       ORDER BY lower(w.agreed_interval),w.booking_id) FROM waits w),'[]'))
 $$;
 
--- When a report ended the time of a record, for the charges of rules that bill to its agreed end.
-CREATE FUNCTION platform.loss_ended(entity text,record uuid) RETURNS timestamptz
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT max(l.ended_at) FROM platform.loss_reports l
+-- How a standing report ended the time of a record, for its charges: a rule that bills to the agreed end
+-- stops there, and what is invoiced past it is said as after a correction. Null without one.
+CREATE FUNCTION platform.loss_ended(entity text,record uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
+  SELECT jsonb_build_object('bookingId',l.booking_id,'slotId',l.slot_id,'startedAt',to_char(lower(f.agreed_interval),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'endedAt',to_char(l.ended_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'exchanged',(SELECT count(DISTINCT u.resource_key)>1
+        FROM north_star_internal.booking_current_evidence(f) u WHERE u.evidence_kind='use' AND NOT u.voided))
+    FROM platform.loss_reports l JOIN platform.booking_commitments f USING (tenant_id,environment_id,booking_id)
     WHERE (l.tenant_id,l.environment_id,l.owner_entity_id,l.owner_record_id)=
       (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record) AND l.undone_at IS NULL
+    ORDER BY l.ended_at DESC LIMIT 1
+$$;
+
+-- Who of the company's signed-in people holds every one of these rights, by name, and which of them the
+-- asker lacks: a refusal says who can do it. Only for a person who may press here at all.
+CREATE FUNCTION platform.loss_who_may(company uuid,permissions text[],role text) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  WITH at AS (SELECT north_star_internal.trusted_tenant_id() AS t,north_star_internal.trusted_environment_id() AS e,
+      nullif(current_setting('north_star.principal_id',true),'')::uuid AS me),
+  held AS (SELECT DISTINCT m.principal_id,g.permission_id FROM at JOIN platform.current_policy_memberships m ON (m.tenant_id,m.environment_id)=(at.t,at.e)
+      JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+    WHERE m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id=company)
+      AND g.permission_id=ANY(permissions)),
+  whole AS (SELECT h.principal_id FROM held h GROUP BY 1 HAVING count(*)=cardinality(permissions)),
+  named AS (SELECT a.display_name AS name FROM at JOIN platform.staff_accounts a ON (a.tenant_id,a.environment_id)=(at.t,at.e) JOIN whole w USING (principal_id)
+    WHERE a.status='active' AND a.principal_id<>at.me AND (role IS NULL OR EXISTS (SELECT FROM platform.current_policy_memberships m
+        JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      WHERE (m.tenant_id,m.environment_id,m.principal_id)=(at.t,at.e,a.principal_id) AND m.revoked_at IS NULL AND r.revoked_at IS NULL
+        AND (m.legal_entity_id IS NULL OR m.legal_entity_id=company) AND r.role_key='staff-business:'||role||':'||r.role_id::text))
+    ORDER BY 1 LIMIT 5)
+  SELECT jsonb_build_object('names',CASE WHEN north_star_internal.loss_may_press(company,role) AND EXISTS (SELECT FROM held h JOIN at ON h.principal_id=at.me)
+      THEN (SELECT coalesce(jsonb_agg(n.name),'[]') FROM named n) ELSE '[]' END,
+    'lacking',(SELECT coalesce(jsonb_agg(p ORDER BY p),'[]') FROM unnest(permissions) p WHERE NOT EXISTS (SELECT FROM held h JOIN at ON h.principal_id=at.me WHERE h.permission_id=p)))
 $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.unit_is_lost(uuid,uuid,text,uuid),north_star_internal.loss_guard_booking(),north_star_internal.loss_guard_use(),
   north_star_internal.loss_event(platform.booking_history),north_star_internal.loss_declared(uuid,text,text),north_star_internal.loss_may_press(uuid,text),
   north_star_internal.loss_report_complete(),
   platform.loss_begin(uuid,uuid,text,text,uuid,integer,date),platform.loss_made(uuid,text,uuid,uuid,uuid),
-  platform.loss_reopen(uuid,bigint,uuid,uuid,jsonb,jsonb),platform.loss_unit_out(uuid),platform.loss_reports_of(text,uuid),platform.loss_ended(text,uuid) FROM PUBLIC;
+  platform.loss_reopen(uuid,bigint,uuid,uuid,jsonb,jsonb),platform.loss_unit_out(uuid),platform.loss_reports_of(text,uuid),platform.loss_ended(text,uuid),platform.loss_who_may(uuid,text[],text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.loss_begin(uuid,uuid,text,text,uuid,integer,date),platform.loss_made(uuid,text,uuid,uuid,uuid),
-  platform.loss_reopen(uuid,bigint,uuid,uuid,jsonb,jsonb),platform.loss_unit_out(uuid),platform.loss_reports_of(text,uuid),platform.loss_ended(text,uuid) TO north_star_runtime;
+  platform.loss_reopen(uuid,bigint,uuid,uuid,jsonb,jsonb),platform.loss_unit_out(uuid),platform.loss_reports_of(text,uuid),platform.loss_ended(text,uuid),platform.loss_who_may(uuid,text[],text) TO north_star_runtime;

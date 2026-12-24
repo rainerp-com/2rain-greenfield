@@ -1044,6 +1044,9 @@ export function chargesSoFar(
     },
     /** One record's Generate, pressed on a list of several. */
     pressedOnList,
+    /** LOST-UNIT-1A: the same inside a write under way (`readsInsideHost`),
+     * which it then sees; a snapshot of its own would be of before it. */
+    readInside: readPage,
     read: (
       view: RequestRuntimeView,
       input: Parameters<typeof readPage>[1],

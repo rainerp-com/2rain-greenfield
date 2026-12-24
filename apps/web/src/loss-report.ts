@@ -47,6 +47,7 @@ export interface LossFiguresPage {
     readonly words: readonly string[];
   } | null;
   readonly otherDrafts: number;
+  readonly undoNeeds: readonly string[];
 }
 export interface UndoFiguresPage {
   readonly lostOn: string;
@@ -279,6 +280,9 @@ function reportBody(
       : '<p data-loss-later>Nobody booked this unit for later.</p>',
     held ? `<p data-loss-held role="note">${escapeHtml(held)}</p>` : '',
     '<p>All of this happens, or none of it. It can be undone until somebody pays or credits the invoice.</p>',
+    f.undoNeeds.length
+      ? `<p data-loss-undo-needs role="note">You cannot undo it yourself: an undo also uses ${escapeHtml(f.undoNeeds.map((one) => `“${one}”`).join(', '))}, which you may not. Somebody who may use all of it can.</p>`
+      : '',
     confirmForm(ask, answer.confirmation, requestKey, 'Report lost'),
   ].join('');
 }

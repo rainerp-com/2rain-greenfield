@@ -6,15 +6,19 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import { lossRefusalWords } from '../../apps/web/src/loss-report.js';
 import type {
   LossFigures,
+  LossReportGateway,
   UndoFigures,
 } from '../../packages/postgres-provider/src/loss-report.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { enrolBuilderBooks } from './builder-stock-books.js';
 import {
   ARRIVAL,
+  CREDIT,
   HIRE,
+  PAYMENT,
   LINES,
   PRICE,
   PUMP,
@@ -22,6 +26,7 @@ import {
   SUPPLY,
   op,
 } from './loss-report-steps.js';
+import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 import { stocked } from './proof-hire-stock.js';
 import {
   DAY,
@@ -70,15 +75,18 @@ export const ledger = async (w: ProofWorld) =>
 export async function lossCompany(
   w: ProofWorld,
   {
+    /** Whether the company keeps its stock in the books. */
     books = true,
+    /** Whether a hand-over moves the pump in stock (not in `PLAIN_STEPS`). */
+    moves = true,
     code = '',
     price = '2000' as string | null,
     since = day(-6, '08:00'),
   } = {},
 ) {
-  if (books && code === '') {
+  if (code === '') {
     await w.books();
-    await stockBooks(w);
+    if (books) await stockBooks(w);
   }
   const arrive = async (item: string, depot: string) => {
     const supply = await w.create(
@@ -121,7 +129,7 @@ export async function lossCompany(
     await w.move(ARRIVAL, arrival, 'mark_ready');
     await post(w, `${ARRIVAL}_action_receive_stock`, arrival);
   };
-  const s = await stocked(w, { code, arrive });
+  const s = await stocked(w, { code, arrive, outAt: moves });
   if (price !== null)
     for (const unit of [s.p1, s.p2, s.p3])
       await w.edit(PUMP, unit, { replacement_price: price });
@@ -161,6 +169,115 @@ export async function handedOver(
   await present(w);
   await one.out(new Date(at(day(from, '09:00'))).toISOString());
   return one;
+}
+
+const DAY_OF = (type: string) => ({
+  name: 'For the lost pump',
+  currency: 'CAD',
+  ...(type && { document_date: day(0) }),
+});
+/** A payment taken today and used on one invoice. */
+export async function paid(
+  w: ProofWorld,
+  customer: string,
+  invoice: string,
+  amount: string,
+) {
+  const receipt = await w.create(
+    PAYMENT,
+    { ...DAY_OF(PAYMENT), amount },
+    { customer },
+  );
+  await post(w, `${PAYMENT}_action_issue`, receipt);
+  await w.press(
+    'custom_use_hire_payment_create',
+    await w.onRecord(PAYMENT, receipt, {
+      lines: [{ applicationId: randomUUID(), target: invoice, amount }],
+    }),
+  );
+  return receipt;
+}
+/** A credit note of today over one line of an invoice, issued. */
+export async function credited(
+  w: ProofWorld,
+  customer: string,
+  invoice: string,
+  line: string,
+  amount: string,
+) {
+  const note = await w.create(CREDIT, DAY_OF(CREDIT), { customer, invoice });
+  await w.create(
+    `${CREDIT}_lines`,
+    { line_number: '1', amount },
+    { parent: note, invoice_line: line },
+  );
+  await post(w, `${CREDIT}_action_issue`, note);
+  return note;
+}
+/** Everything posted through this day is closed; null opens it again. */
+export const closeBooks = (w: ProofWorld, through: string | null) =>
+  setClosedThroughAsOwner(
+    w.pool as never,
+    'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
+    [COMPANY, through],
+  );
+
+/** Gives the second person of the world every right of the first but these. */
+export async function people(w: ProofWorld) {
+  const ids = await Promise.all(
+    ['manager', 'buyer'].map((actor) =>
+      w.app.runtime.entry.run(PERSON(actor), (view) =>
+        Promise.resolve({
+          tenantId: view.tenantId,
+          environmentId: view.environmentId,
+          principalId: view.principalId,
+        }),
+      ),
+    ),
+  );
+  const [first, second] = ids;
+  const { rows } = await w.pool.query<{ id: string; resource: string }>(
+    `SELECT DISTINCT g.permission_id AS id, g.resource_id AS resource
+       FROM platform.current_policy_permission_grants g
+       JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+      WHERE m.principal_id=$1 AND m.revoked_at IS NULL AND g.revoked_at IS NULL`,
+    [first!.principalId],
+  );
+  return async (without: readonly string[], roleKey?: string) => {
+    for (const one of without)
+      assert.ok(
+        rows.some(({ id }) => id.endsWith(`:permission.${one}`)),
+        one,
+      );
+    const at = [second!.tenantId, second!.environmentId];
+    await w.pool.query(
+      `UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp()
+        WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL`,
+      [...at, second!.principalId],
+    );
+    const role = randomUUID();
+    await w.pool.query(
+      'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+      [
+        ...at,
+        role,
+        roleKey ? `staff-business:${roleKey}:${role}` : `test-${role}`,
+      ],
+    );
+    const held = rows.filter(
+      ({ id }) => !without.some((one) => id.endsWith(`:permission.${one}`)),
+    );
+    await w.pool.query(
+      `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+       SELECT $1,$2,$3,* FROM unnest($4::text[],$5::text[])`,
+      [...at, role, held.map((r) => r.id), held.map((r) => r.resource)],
+    );
+    await w.pool.query(
+      `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+       VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)`,
+      [...at, second!.principalId, role, COMPANY],
+    );
+  };
 }
 
 /** The accounts of the chart that stock posts to, and every action that does. */
@@ -222,19 +339,18 @@ export const post = (w: ProofWorld, operation: string, recordId: string) =>
     return done;
   });
 
-const said = (answer: {
-  kind: string;
-  message?: string | null;
-  error?: unknown;
-}) => {
+/** The very words of the page. */
+const said = (
+  answer:
+    | { readonly kind: 'preview' | 'done' }
+    | Extract<
+        Awaited<ReturnType<LossReportGateway['preview']>>,
+        { kind: 'refused' }
+      >,
+) => {
   if (answer.kind !== 'refused') return null;
-  if (answer.message) return answer.message;
-  const chain: string[] = [];
-  for (let at = answer.error; at && chain.length < 6; at = (at as Error).cause)
-    chain.push(
-      `${String((at as { code?: string }).code ?? '')} ${(at as Error).message}`,
-    );
-  return chain.join(' < ');
+  if (process.env.LOSS_DEBUG) console.error(answer.error);
+  return lossRefusalWords(answer);
 };
 /** The two presses of the page, each with its own reading first. */
 export function lossPresses(w: ProofWorld, actor = 'manager') {
@@ -304,8 +420,22 @@ export function lossPresses(w: ProofWorld, actor = 'manager') {
     w.app.runtime.entry.run(person, (view) =>
       lossReports.notices(view, entity(type), recordId),
     );
+  /** A press sent once more, whatever the page of it held. */
+  const again = (
+    recordId: string,
+    lostOn: string,
+    given: { digest: string; token: string },
+    key: string,
+  ) =>
+    w.app.runtime.entry.run(person, (view) =>
+      lossReports.confirm(view, ask(recordId, lostOn), {
+        ...given,
+        requestKey: key,
+      }),
+    );
   return {
     preview,
+    again,
     read,
     report,
     refused,

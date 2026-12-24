@@ -90,7 +90,7 @@ export function lossReportSentences(from: Json, to: Json): string[] {
           : `Only people in the role “${name('staffRoles', 'roleKey', r.roleKey)}” may press it, and each needs every right it needs`;
       return [
         `“${label(r.entityId)}” gets “Report lost” for its “${unit}”. ${who}: to return the unit, to take stock out at cost and to issue the invoice. It adds no right.`,
-        `One press, after a person read every figure: the booking and its rent end on the loss date; the unit leaves stock at its cost, from inventory to cost of sales; one invoice with the rent still owed and “${name('fields', 'fieldId', r.priceFieldId)}” of the unit is issued to the customer on that day. All of it, or none. The unit then shows as Lost and cannot be booked or handed out; later bookings of it stay and are marked as needing another unit.`,
+        `One press, after a person read every figure: the booking and its rent end on the loss date; the unit leaves stock at its cost, from inventory to cost of sales; the record gets one line for it, at whatever stage it is; one invoice with the rent still owed and “${name('fields', 'fieldId', r.priceFieldId)}” of the unit is issued to the customer on that day. All of it, or none. The unit then shows as Lost and cannot be booked or handed out; later bookings of it stay and are marked as needing another unit.`,
         '“Undo loss report” voids that invoice, puts the unit back at the cost it left at and opens the booking again. It is refused when a payment or a credit rests on it.',
       ];
     }),
@@ -98,7 +98,7 @@ export function lossReportSentences(from: Json, to: Json): string[] {
       .filter((r) => !after.has(key(r)))
       .map(
         (r) =>
-          `“${label(r.entityId)}” no longer has “Report lost”. Units that are lost stay lost, and each report can still be undone.`,
+          `“${label(r.entityId)}” no longer has “Report lost”. Units that are lost stay lost, and a report made before can be undone only once this is added again.`,
       ),
   ];
 }

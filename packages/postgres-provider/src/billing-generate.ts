@@ -1,4 +1,7 @@
-import { readsDuringWrite } from './record-writer-transaction.js';
+import {
+  readsDuringWrite,
+  readsInsideHost,
+} from './record-writer-transaction.js';
 import {
   billedPeriodWords,
   type BilledUse,
@@ -127,6 +130,7 @@ import {
   billingPlannedPrice,
   billingPlansIn,
   billingServiceReview,
+  lossEnded,
 } from './billing-quote.js';
 import {
   fulfillmentTable,
@@ -1148,8 +1152,25 @@ export async function reviewChargeBinding(
       set.planDigest === digest ? [set.pressId] : [],
     ),
   );
-  const corrected =
-    told?.corrected && told.booked
+  // LOST-UNIT-1A: a loss report ended the time, it may be weeks back: what is
+  // invoiced past it is said with its amount and stops nothing still to bill,
+  // as after a correction.
+  const lost = await lossEnded(o.pool, view, {
+    entityId: entity.entityId,
+    recordId,
+  });
+  const lostUse =
+    lost &&
+    billingEvidenceQuery(plan.bindings?.arrearsSource)?.subjectId ===
+      lost.slotId;
+  const corrected = lost
+    ? {
+        id: lostUse ? lost.bookingId : recordId,
+        booked: lostUse ? { start: lost.startedAt, end: lost.endedAt } : null,
+        out: false,
+        exchanged: lostUse ? lost.exchanged : false,
+      }
+    : told?.corrected && told.booked
       ? { ...told, id: told.corrected, booked: told.booked }
       : (await o.onClient((client) =>
             datesCorrected(
@@ -3052,7 +3073,9 @@ function generateExecutor(
       });
       let readBack = null;
       try {
-        const current = await ctx.queryGateway.invoke(r.view, quoteRequest);
+        const current = await readsInsideHost(ctx.pool, r.context, () =>
+          ctx.queryGateway.invoke(r.view, quoteRequest),
+        );
         if (current.outcome === 'exact')
           readBack =
             current.records.find((row) => row.recordId === recordId) ?? null;

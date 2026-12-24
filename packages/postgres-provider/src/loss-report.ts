@@ -74,6 +74,7 @@ import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { readRecordLabels } from './record-labels.js';
 import {
   commitConfirmedSteps,
+  readsInsideHost,
   rehearseConfirmedSteps,
   withConfirmedStepRequest,
   withRecordWrite,
@@ -134,6 +135,8 @@ export interface LossFigures {
   } | null;
   /** Other drafts that still carry charges of this record. */
   readonly otherDrafts: number;
+  /** What this person may not use of an undo: then somebody else undoes it. */
+  readonly undoNeeds: readonly string[];
 }
 export interface UndoFigures {
   readonly lostOn: string;
@@ -320,6 +323,14 @@ function ownWords(error: unknown): string | null {
     const text = at instanceof Error ? at.message : '';
     const [, code, detail] = /^(loss\.[A-Za-z]+)(?:: (.+))?$/u.exec(text) ?? [];
     if (code && LOSS_WORDS[code]) return LOSS_WORDS[code](detail ?? '');
+    const [, closed] = /^ledger\.closedBooks(?:: (.+))?$/u.exec(text) ?? [];
+    if (closed)
+      return `${NOTHING} The books are closed through ${closed}, and the invoice and the stock entry are dated today. Ask your bookkeeper to open the period, then try again.`;
+    if (
+      (at as { code?: unknown }).code ===
+      'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE'
+    )
+      return `${NOTHING} What this unit cost is not fully known in the books, so its cost cannot leave them. Record the price of the arrival it came with, then report the loss again.`;
     at = (at as { cause?: unknown }).cause;
   }
   if (lockConflict(error))
@@ -628,6 +639,7 @@ export function createLossReportGateway(options: Options) {
       context,
       scope,
       catalog,
+      buttonOf,
       entity,
       column,
       link,
@@ -809,7 +821,8 @@ export function createLossReportGateway(options: Options) {
     binding: LossReportBinding,
     invoiceId: string,
     priceLineId: string,
-    charged: ReadonlySet<string>,
+    /** The lines of charges, in the order of what they are for. */
+    charged: readonly string[],
   ): Promise<readonly LossInvoiceLine[]> => {
     const { invoice } = binding;
     const { rows } = await r.module((client) =>
@@ -818,24 +831,21 @@ export function createLossReportGateway(options: Options) {
                 round(${r.column(invoice.lineEntityId, invoice.amountFieldId)},2)::text AS amount
            FROM ${fulfillmentTable(r.entity(invoice.lineEntityId))}
           WHERE tenant_id=$1 AND environment_id=$2 AND ${r.link(invoice.parentRelationId)}=$3 AND archived_at IS NULL
-          ORDER BY ${invoice.lineNumberFieldId ? r.column(invoice.lineEntityId, invoice.lineNumberFieldId) : 'record_id'} NULLS LAST, record_id`,
+          ORDER BY ${invoice.lineNumberFieldId ? r.column(invoice.lineEntityId, invoice.lineNumberFieldId) : "''"} NULLS LAST, 2, 3, record_id`,
         [r.scope.tenantId, r.scope.environmentId, invoiceId],
       ),
     );
-    const lines = rows.map(({ id, words, amount }) => ({
-      words: words ?? '',
-      amount: amount ?? '',
-      kind:
-        id === priceLineId
-          ? ('price' as const)
-          : charged.has(id)
-            ? ('charge' as const)
-            : ('other' as const),
-    }));
-    return [
-      ...lines.filter(({ kind }) => kind !== 'price'),
-      ...lines.filter(({ kind }) => kind === 'price'),
-    ];
+    const kindOf = (id: string) =>
+      id === priceLineId ? 'price' : charged.includes(id) ? 'charge' : 'other';
+    // What no number orders is read twice in one order all the same.
+    return rows
+      .map(({ id, words, amount }) => ({
+        at: ['charge', 'other', 'price'].indexOf(kindOf(id)),
+        nth: charged.indexOf(id),
+        line: { words: words ?? '', amount: amount ?? '', kind: kindOf(id) },
+      }))
+      .sort((a, b) => a.at - b.at || a.nth - b.nth)
+      .map(({ line }) => line) as LossInvoiceLine[];
   };
 
   const laterOf = async (
@@ -856,6 +866,71 @@ export function createLossReportGateway(options: Options) {
       });
     return later;
   };
+
+  /** What this person may not use of `operationIds`, by its button, and who of
+   * the company may use all of them. */
+  const lackedBy = async (
+    r: Run,
+    company: string,
+    roleKey: string | undefined,
+    operationIds: readonly (string | null | undefined)[],
+  ) => {
+    const used = operationIds.flatMap(
+      (id) => r.catalog.find((op) => op.operationId === id) ?? [],
+    );
+    const { rows } = await r.onClient((client) =>
+      client.query<{
+        told: {
+          readonly names: readonly string[];
+          readonly lacking: readonly string[];
+        };
+      }>('SELECT platform.loss_who_may($1,$2,$3) AS told', [
+        company,
+        [...new Set(used.map((op) => op.permissionId))],
+        roleKey ?? null,
+      ]),
+    );
+    const { names, lacking } = rows[0]!.told;
+    return {
+      names,
+      buttons: [
+        ...new Set(
+          used
+            .filter((op) => lacking.includes(op.permissionId))
+            .map((op) => r.buttonOf(op.operationId)),
+        ),
+      ],
+    };
+  };
+  const quoted = (words: readonly string[]) =>
+    words.map((one) => `“${one}”`).join(', ');
+  /** Every figure is read before the yes, so a person who may not use one of
+   * the steps, the stock's cost with it, reads none and is told whom to ask. */
+  const requireRights = async (
+    ...ask: Parameters<typeof lackedBy>
+  ): Promise<void> => {
+    const { names, buttons } = await lackedBy(...ask);
+    if (!buttons.length) return;
+    refuse(
+      `${NOTHING} This needs every right it uses, and you may not use ${quoted(buttons)}. ${
+        names.length
+          ? `${names.join(', ')} can confirm it.`
+          : 'Ask the owner of this company: nobody else who signs in here has all of these rights.'
+      }`,
+    );
+  };
+  /** What an undo uses, besides ending what the booking's own right covers. */
+  const undoUses = ({
+    returnOperationId,
+    invoice,
+    stock,
+  }: LossReportBinding) => [
+    returnOperationId,
+    invoice.voidOperationId,
+    stock?.draftBackOperationId,
+    stock?.backOperationId,
+    stock?.archiveLineOperationId,
+  ];
 
   /** The whole press. `told`: the digest of what the person read. */
   async function press(
@@ -886,6 +961,17 @@ export function createLossReportGateway(options: Options) {
       const [company, customerId] = hire.cells;
       if (!company || !customerId)
         return refuse('This record has no customer to bill. Choose one first.');
+      await requireRights(r, company, binding.roleKey, [
+        binding.returnOperationId,
+        binding.generateOperationId,
+        invoice.createOperationId,
+        invoice.createLineOperationId,
+        invoice.updateOperationId,
+        invoice.issueOperationId,
+        stock?.createLineOperationId,
+        stock?.takeOperationId,
+        stock?.issueOperationId,
+      ]);
       const live = await liveBooking(r, view, binding, ask.recordId, company);
       const stands = await standsAt(
         r,
@@ -1211,6 +1297,7 @@ export function createLossReportGateway(options: Options) {
       const past = charges.filter(
         (l) => l.issued && Date.parse(l.periodEnd) > Date.parse(begun.endedAt),
       );
+      const over = past.length ? await overBilled(r, view, ask, company) : null;
       const figures: LossFigures = {
         lostOn: ask.lostOn,
         day,
@@ -1235,7 +1322,14 @@ export function createLossReportGateway(options: Options) {
           binding,
           invoiceId,
           priceLineId,
-          new Set(charges.map((l) => l.lineId)),
+          [...charges]
+            .sort((a, b) =>
+              `${a.periodStart} ${a.planId} ${a.componentId} ${a.occurrence} ${a.suppliedAt}` <
+              `${b.periodStart} ${b.planId} ${b.componentId} ${b.occurrence} ${b.suppliedAt}`
+                ? -1
+                : 1,
+            )
+            .map((l) => l.lineId),
         ),
         total: total.cells[0] ?? '',
         issue: shown(review),
@@ -1264,10 +1358,11 @@ export function createLossReportGateway(options: Options) {
               }
             : null,
         later: await laterOf(view, standing.waiting),
-        tooMuch: past.length
-          ? await billedPast(r, view, binding, ask, company, past)
-          : null,
+        tooMuch: over ? await billedPast(r, binding, over, past) : null,
         otherDrafts: onDrafts.length > 1 ? onDrafts.length - 1 : 0,
+        undoNeeds: (
+          await lackedBy(r, company, binding.roleKey, undoUses(binding))
+        ).buttons,
       };
       const digest = canonicalizeAndHash(
         figures as unknown as Parameters<typeof canonicalizeAndHash>[0],
@@ -1434,41 +1529,41 @@ export function createLossReportGateway(options: Options) {
       )
     ).rows[0]?.made ?? refuse(CHANGED);
 
-  /** Rent on issued invoices for time after the loss: which, and how much of it
-   * the engine says is too much. */
-  async function billedPast(
+  /** What the engine says is billed too much on this record now, in its own
+   * words; null where nothing is. */
+  async function overBilled(
     r: Run,
     view: RequestRuntimeView,
-    binding: LossReportBinding,
     ask: LossAsk,
     company: string,
-    past: Awaited<ReturnType<typeof chargesOf>>,
-  ): Promise<LossFigures['tooMuch']> {
+  ): Promise<readonly string[] | null> {
     const quoteQueryId = options.charges.quoteFor(view, ask.entityId);
-    if (!quoteQueryId) return refuse(CHANGED);
-    const answer = await options.charges.read(view, {
-      quoteQueryId,
-      records: [
-        {
-          recordId: ask.recordId,
-          revision: (await r.row(ask.entityId, ask.recordId, ['NULL']))
-            .revision,
-        },
-      ],
-      company,
-    });
+    if (!quoteQueryId) return null;
+    const { revision } = await r.row(ask.entityId, ask.recordId, ['NULL']);
+    const answer = await readsInsideHost(pool, r.context, () =>
+      options.charges.readInside(view, {
+        quoteQueryId,
+        records: [{ recordId: ask.recordId, revision }],
+        company,
+      }),
+    );
     if (answer.status !== 'read')
       return refuse(
-        'Rent is invoiced past the loss date and you may not see those amounts. Ask somebody who may see them to report this loss.',
+        'Rent is invoiced already and you may not see those amounts. Ask somebody who may see them to report this loss.',
       );
     const cell = answer.cells[ask.recordId];
-    const words =
-      cell?.status === 'charge'
-        ? (cell.overBilled ?? [])
-        : cell?.status === 'refused'
-          ? [cell.reason]
-          : [];
-    if (!words.length) return null;
+    if (cell?.status !== 'charge') return null;
+    // Where the amount cannot be worked out, the engine says why instead.
+    return cell.overBilled ?? cell.byHand ?? null;
+  }
+
+  /** The invoices that bill time after the loss, beside that amount. */
+  async function billedPast(
+    r: Run,
+    binding: LossReportBinding,
+    words: readonly string[],
+    past: Awaited<ReturnType<typeof chargesOf>>,
+  ): Promise<LossFigures['tooMuch']> {
     const { invoice } = binding;
     const issue = r.catalog.find(
       (op) => op.operationId === invoice.issueOperationId,
@@ -1517,6 +1612,7 @@ export function createLossReportGateway(options: Options) {
       const binding = bindingOf(view, report.owner_entity_id, report.slot_id);
       const { invoice, stock } = binding;
       const company = report.company_id;
+      await requireRights(r, company, binding.roleKey, undoUses(binding));
       const header = await r.row(invoice.entityId, report.invoice_id, [
         r.link(invoice.customerRelationId),
         ...(['numberFieldId', 'totalFieldId'] as const).map((name) =>
@@ -1803,8 +1899,14 @@ export function createLossReportGateway(options: Options) {
     const given = credits.filter((one) => since.includes(one.recordId));
     if (given.length) {
       const named = [...new Set(given.map((one) => one.number))].join(', ');
+      const ownLines = new Set(own.rows.map(({ id }) => id));
+      const sum = decimal(given.reduce((all, one) => all + one.cents, 0n));
+      if (given.every((one) => ownLines.has(one.lineId)))
+        return refuse(
+          `This cannot be undone: ${named} credits ${binding.currency} ${sum} of ${number}. Void ${named} first, then undo the report.`,
+        );
       return refuse(
-        `This cannot be undone: ${named} credits ${binding.currency} ${decimal(given.reduce((sum, one) => sum + one.cents, 0n))} of this record since the loss was reported. After an undo that time would be owed again and nobody would bill it. Void ${named} first, then undo the report.`,
+        `This cannot be undone: ${named} credits ${binding.currency} ${sum} of this record since the loss was reported. After an undo that time would be owed again and nobody would bill it. Void ${named} first, then undo the report.`,
       );
     }
     const loose = await r.onClient((client) =>
@@ -2117,7 +2219,6 @@ const sentence = (local: string) => {
 };
 const undoRefused = (error: unknown): LossRefused => {
   const own = refusedBy(error);
-  if (own.message !== null) return own;
   for (
     let at: unknown = error, depth = 0;
     at && depth < 6;

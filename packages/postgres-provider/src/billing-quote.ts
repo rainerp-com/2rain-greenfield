@@ -73,6 +73,7 @@ import { billingPricingPlan } from '../../canonical-model/src/billing-normalizat
 import { compileRatePlan } from '../../domain/src/billing/terms.js';
 import {
   type ImmutableJsonValue,
+  type RequestRuntimeView,
   trustedContextForRequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -108,12 +109,41 @@ export function agreedQuantity(
 }
 
 /** The agreed end, or the moment a loss report ended the time before it. */
-const earlierEnd = <T>(agreed: T, ended: Date | null): T | string =>
+const earlierEnd = <T>(agreed: T, ended: LossEnded | null): T | string =>
   ended !== null &&
   (agreed === null ||
-    (typeof agreed === 'string' && Date.parse(agreed) > ended.getTime()))
-    ? ended.toISOString()
+    (typeof agreed === 'string' &&
+      Date.parse(agreed) > Date.parse(ended.endedAt)))
+    ? ended.endedAt
     : agreed;
+
+/** How a standing loss report ended the time of a record. */
+export interface LossEnded {
+  readonly bookingId: string;
+  readonly slotId: string;
+  readonly startedAt: string;
+  readonly endedAt: string;
+  /** Its unit had been exchanged for another. */
+  readonly exchanged: boolean;
+}
+export const lossEnded = (
+  pool: Pool,
+  view: RequestRuntimeView,
+  row: { readonly entityId: string; readonly recordId: string },
+): Promise<LossEnded | null> =>
+  rowRead(`loss-ended:${view.requestId}:${row.recordId}`, () =>
+    withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<{ ended: LossEnded | null }>(
+            'SELECT platform.loss_ended($1,$2) AS ended',
+            [row.entityId, row.recordId],
+          )
+        ).rows[0]!.ended,
+    ),
+  );
 
 /** A quantity the evidence carries exactly (its schema's own shape). */
 const EXACT_QUANTITY = /^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u;
@@ -503,22 +533,7 @@ async function reviewService(
       currency = role('currency').value,
       anchor = dated('start');
     // LOST-UNIT-1A: a loss report ended the time, whatever end was agreed.
-    const end = earlierEnd(
-      dated('end'),
-      await rowRead(`loss-ended:${view.requestId}:${row.recordId}`, () =>
-        withTrustedRequestRead(
-          pool,
-          trustedContextForRequestRuntimeView(view),
-          async (client) =>
-            (
-              await client.query<{ ended: Date | null }>(
-                'SELECT platform.loss_ended($1,$2) AS ended',
-                [row.entityId, row.recordId],
-              )
-            ).rows[0]!.ended,
-        ),
-      ),
-    );
+    const end = earlierEnd(dated('end'), await lossEnded(pool, view, row));
     // BILLING-MANY-1 fix round 1 (L5, ruled): with no agreed start there is
     // no service to bill, and the refusal says so.
     if (anchor === null)
@@ -1470,12 +1485,25 @@ async function readServiceUseArrearsCycle(
     Date.parse(evidence.asOf) <= Date.parse(evidence.anchor)
   )
     return { status: 'notDue' as const };
-  const { snapshot, usage, fence, owner, binding } = await readServiceUse(
-    { view, gateway },
-    evidence,
-    row,
-    source,
-  );
+  const {
+    snapshot: read,
+    usage,
+    fence,
+    owner,
+    binding,
+  } = await readServiceUse({ view, gateway }, evidence, row, source);
+  // The same end for the booking as for the record (see `lossEnded`).
+  const ended = await lossEnded(pool, view, row);
+  const snapshot = ended
+    ? {
+        ...read,
+        engagements: read.engagements.map((e) =>
+          e.agreedEnd === undefined
+            ? e
+            : { ...e, agreedEnd: earlierEnd(e.agreedEnd, ended) },
+        ),
+      }
+    : read;
   const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;
   const review = reviewArrearsCharges(
     plan,

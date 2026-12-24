@@ -8,11 +8,13 @@
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
   draftLinkedDocument,
+  draftPriceRule,
   draftSettlement,
   type LinkedDocumentChoice,
+  type PriceRuleChoice,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
-import { N, entity, field, relation } from './proof-names.js';
+import { N, ZONE, entity, field, relation } from './proof-names.js';
 import {
   HIRE,
   INVOICE,
@@ -152,4 +154,56 @@ export const lossReported: Step = {
   }),
 };
 export const LOSS_STEPS: readonly Step[] = [...FIT_STEPS, lossReported];
+
+/** The same with another price rule: billed on another schedule, or until the
+ * agreed end however early the pump comes back. */
+const otherRule = (
+  schedule: PriceRuleChoice['schedule'],
+  early: NonNullable<PriceRuleChoice['early']>,
+): Step => ({
+  name: 'The price rule',
+  draft: (authored) =>
+    draftPriceRule(authored, {
+      record: entity(HIRE),
+      name: 'Hire rate',
+      unit: 'day',
+      also: ['week', 'fourWeek'],
+      schedule,
+      currency: 'CAD',
+      customer: relation(`${HIRE}_customer`),
+      currencyField: field(`${HIRE}_currency`),
+      start: field(`${HIRE}_starts_at`),
+      end: field(`${HIRE}_ends_at`),
+      zone: ZONE,
+      slot: SLOT,
+      early,
+      invoice: { newLabel: 'Hire invoice', prefix: 'HI' },
+    }),
+});
+const ruled = (steps: readonly Step[], rule: Step) =>
+  steps.map((step) => (step.name === rule.name ? rule : step));
+/** Pumps whose hand-over moves nothing in stock: an item, where one is kept and
+ * no more. */
+const still = LOSS_STEPS.filter(
+  (step) =>
+    step.name !== 'Hand over, Return and Exchange move the pump in stock',
+).map((step) =>
+  step.name === 'Pumps, with their stages' ? withoutOutAt(step) : step,
+);
+/** Billed every seven days while the pump is out. */
+export const WEEKLY_STEPS = ruled(still, otherRule('days7', 'actualEnd'));
+/** Charged until the agreed end. */
+export const PLAIN_STEPS = ruled(still, otherRule('end', 'agreedEnd'));
+function withoutOutAt(step: Step): Step {
+  return {
+    ...step,
+    draft: (authored) => {
+      const drafted = step.draft(authored) as { patches: { label?: string }[] };
+      return {
+        ...drafted,
+        patches: drafted.patches.filter(({ label }) => label !== 'Out at'),
+      };
+    },
+  };
+}
 export const op = (local: string) => `${N}operation.${local}`;

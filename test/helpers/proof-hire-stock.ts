@@ -23,7 +23,10 @@ export async function stocked(
     since,
     arrive = (item, depot) =>
       openingStock(w.world, item, depot, '3', since),
+    outAt = true,
   }: {
+    /** Whether a pump names the place it stands at while it is out. */
+    readonly outAt?: boolean;
     readonly code?: string;
     readonly since?: string;
     /** How the three came into stock, where it is not an opening count. */
@@ -44,7 +47,7 @@ export async function stocked(
     w.create(
       PUMP,
       { name: name + code },
-      { stock_item: item, kept_at: depot, out_at: out },
+      { stock_item: item, kept_at: depot, ...(outAt && { out_at: out }) },
     );
   const [p1, p2, p3] = [
     await pump('P-1'),
@@ -137,6 +140,14 @@ export async function stocked(
           { ...now(), replacementResourceId: other, ...happened(at) },
           other,
         ),
+      /** Reads the booking again, where another press moved it. */
+      refresh: async () => {
+        const { rows } = await w.pool.query<{ revision: number }>(
+          'SELECT revision FROM platform.booking_commitments WHERE booking_id=$1',
+          [booking!.bookingId],
+        );
+        booking = { ...booking!, revision: rows[0]!.revision };
+      },
       step,
       now,
       amounts: () => w.amounts(id),
