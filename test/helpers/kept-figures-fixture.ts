@@ -3,7 +3,7 @@
  * made of Sections, so that an action of a task reaches the price of the job.
  * Test words only: no runtime code knows them.
  */
-import { entity, field, N, relation } from './proof-world.js';
+import { entity, field, N, relation } from './proof-names.js';
 
 export const JOBS = 'custom_jobs';
 export const SECTIONS = 'custom_sections';

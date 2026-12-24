@@ -37,8 +37,8 @@ import {
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { observeValidationRefusals } from '../../packages/runtime/src/formula-validation.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
-import { HIRE, PUMP, STOCK_STEPS } from '../helpers/proof-hire-stock.js';
-import { entity, N } from '../helpers/proof-world.js';
+import { HIRE, PUMP, STOCK_STEPS } from '../helpers/proof-hire-stock-steps.js';
+import { entity, N } from '../helpers/proof-names.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 
 type Row = Record<string, unknown>;
