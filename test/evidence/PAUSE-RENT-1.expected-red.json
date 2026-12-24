@@ -57,8 +57,8 @@
       "name": "pr1-older-runtime-reads-it",
       "claim": "An older runtime does not know the key and is told so by number, before it reads the release.",
       "file": "packages/canonical-model/src/booking.ts",
-      "original": "      record(op) && record(op.booking) && op.booking.records !== undefined,",
-      "replacement": "      record(op) && record(op.booking) && op.booking.records === null,",
+      "original": "      op.booking.records !== undefined &&\n      op.booking.records !== 'losses',",
+      "replacement": "      op.booking.records === null,",
       "test": {
         "files": ["test/unit/pause-rent-customize.test.ts"]
       },

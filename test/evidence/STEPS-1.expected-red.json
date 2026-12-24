@@ -113,8 +113,8 @@
       "name": "step-actions-refusal-undoes-all",
       "claim": "An engine action that refuses, or that the person may not do, undoes the action and every step. The mutant goes on; the job then moves and a follow-up stands without its slip, and a slip without its follow-up.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "            } catch (error) {\n              throw new StepActionRefusal(\n",
-      "replacement": "            } catch (error) {\n              if (!rehearse) continue;\n              throw new StepActionRefusal(\n",
+      "original": "              throw new StepActionRefusal(\n                error instanceof SemanticOperationPolicyDeniedError",
+      "replacement": "              if (!rehearse) return;\n              throw new StepActionRefusal(\n                error instanceof SemanticOperationPolicyDeniedError",
       "test": {
         "files": ["test/postgres/step-actions.test.ts"]
       },
