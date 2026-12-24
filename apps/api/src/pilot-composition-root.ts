@@ -24,6 +24,7 @@ import {
 import { returnCreditRead } from '../../../packages/postgres-provider/src/docgen-credit.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
 import { unbilledLinesRead } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
+import { journalReversalsRead } from '../../../packages/postgres-provider/src/journal-reversals.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
 import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
@@ -286,6 +287,8 @@ export async function createPilotApplication(options: {
           storedInvoiceLinks(pool),
         ),
         raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
+        // SIGNIN-CARE-1: a posted journal's reversal, confirmed by a person.
+        journalReversals: journalReversalsRead(pool),
         // BILL-LINES-STAGE-1: said before a move that ends the billing.
         unbilledLines: unbilledLinesRead(pool, queryGateway),
         // PART-FOR-JOB-1: ordered for a record, and what an order is for.

@@ -433,6 +433,7 @@ export const reachabilityProducers = [
     'test/unit/billed-charge.test.ts',
     'test/unit/reached-percentages.test.ts',
     'test/unit/staff-review-kinds.test.ts',
+    'test/unit/staff-housekeeping.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

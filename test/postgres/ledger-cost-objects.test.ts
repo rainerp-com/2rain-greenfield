@@ -220,8 +220,16 @@ test(
             () => {
               assert.equal(
                 summary,
-                'Post manual journal dated 2026-03-01, reversing automatically on 2026-03-03',
+                'Post manual journal dated 2026-03-01, to be reversed by hand on 2026-03-03',
                 'the posting review did not name the automatic reversal',
+              );
+              // SIGNIN-CARE-1: "automatically" only while it is seen to be so.
+              assert.equal(
+                manualJournalSummary(
+                  { date: '2026-03-01', reverseOn: '2026-03-03' },
+                  true,
+                ),
+                'Post manual journal dated 2026-03-01, reversing automatically on 2026-03-03',
               );
               assert.equal(
                 manualJournalSummary({ date: '2026-03-01' }),
