@@ -24,7 +24,7 @@ Merges in silence, read by hand: ledger-capability-executor.ts (both the ACCOUNT
 Then run on the joined tree: the tax PostgreSQL files, T1's controls, ledger-recognition and prepaid-costs. Push `merge(BATCH-269): SALES-TAX-T1 fecad92b8`.
 ## SALES-TAX-T2 and T3A: NOT in this batch, both go into BATCH-270. DECIDED 23:00Z: BATCH-269 IS CLOSED at 170bca64a plus your corrections.
 Join review of T1: ACCEPT at 170bca64a.
-## THE LAST STEP, without disturbing the full run 51681299945 that tests 170bca64a now
-1. DO NOT PUSH to packet/BATCH-269 any more. Push your last commits (PREPAID efab57ea4 and LINK-DAYS 249c73681 if they are not in, the record docs/execution/packets/BATCH-269.md, line 4 `CI tier: pending full`) to the branch `packet/BATCH-269-final`. No product file may change between 170bca64a and that branch; if one must, say so in the commit title.
+## THE LAST STEP, without disturbing the full run that tests the newest head of packet/BATCH-269 now
+1. DO NOT PUSH to packet/BATCH-269 any more. Push your last commits (PREPAID efab57ea4 and LINK-DAYS 249c73681 if they are not in, the record docs/execution/packets/BATCH-269.md, line 4 `CI tier: pending full`) to the branch `packet/BATCH-269-final`. Merge that branch first (it holds 66f1afd12: the robot test of tax_granted, red on GitHub). Only documents may change between 66f1afd12 and your last commit; if one must, say so in the commit title.
 2. The record names the runs on the joined tree of: the new 1,000.00 control, the four closed-part controls, as many of T1's 70 moved ones as your time allows (list which; the orchestrator runs the rest on GitHub).
 3. Finish with `docs(BATCH-269): record BUILT` on that branch, by 23:40Z.
