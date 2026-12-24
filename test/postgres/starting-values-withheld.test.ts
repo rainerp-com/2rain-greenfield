@@ -198,15 +198,15 @@ test(
           // Whoever sees it and empties it, has it looked up again: 30.00.
           await patch('manager', looked, '3');
           assert.deepEqual(await amounts(looked), ['48.00', '144.00']);
-          await w.edit('item', item, { standard_cost_cad: '20' });
-          await patch('manager', looked, '1');
-          assert.deepEqual(await amounts(looked), ['32.00', '32.00']);
         });
+        // A part of its own for what follows.
+        await w.edit('item', item, { standard_cost_cad: '20' });
+        const old = await line();
 
         /** What Ben reads of the old line and its job, and of their pages. */
         const benReads = async (of = job) => {
           const [l, j] = [
-            await read(BEN, PARTS, looked),
+            await read(BEN, PARTS, old),
             await read(BEN, JOBS, of),
           ];
           const page = words(
@@ -227,13 +227,11 @@ test(
             assert.ok(l.withheldFieldIds?.includes(id), id);
           assert.ok(j.withheldFieldIds?.includes(ITEMS_TOTAL));
           // And whoever may see it still does.
-          assert.deepEqual(await amounts(looked), ['32.00', '32.00']);
+          assert.deepEqual(await amounts(old), ['32.00', '32.00']);
         };
         const evidence = async () =>
-          (await w.world.read(PARTS, looked)).values[
-            `${ITEM_PRICE}_comes_from`
-          ];
-        await hidden();
+          (await w.world.read(PARTS, old)).values[`${ITEM_PRICE}_comes_from`];
+        await t.test('while the rule is on, both are hidden', hidden);
 
         await t.test(
           'the rule is taken off: the old cost stays hidden',
@@ -249,18 +247,18 @@ test(
             // Nor does a person write the evidence while the rule is off.
             await w
               .press(`${PARTS}_update`, {
-                ...(await w.onRecord(PARTS, looked)),
+                ...(await w.onRecord(PARTS, old)),
                 patch: { [`${ITEM_PRICE}_comes_from`]: 'The boss said so' },
               })
               .catch(() => undefined);
             assert.match(String(await evidence()), /20\.00 plus 60 %$/u);
             // A price edited meanwhile is no longer said to be looked up.
-            await w.edit(PARTS, looked, { item_price: '33' });
+            await w.edit(PARTS, old, { item_price: '33' });
             assert.match(
               String(await evidence()),
               /^Typed over: .*plus 60 %$/u,
             );
-            await w.edit(PARTS, looked, { item_price: '32' });
+            await w.edit(PARTS, old, { item_price: '32' });
             assert.match(
               String(await evidence()),
               /^Standard cost.*plus 60 %$/u,

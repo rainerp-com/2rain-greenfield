@@ -49,7 +49,12 @@
         {
           "file": "test/postgres/starting-values-rights.test.ts",
           "name": "the mark-ups of one company never price a part of another",
-          "expected": "MODULE_STARTING_VALUE_REFUSED|Two records of"
+          "expected": "Two records of"
+        },
+        {
+          "file": "test/postgres/starting-values-rights.test.ts",
+          "name": "a price made of a cost, or of an agreed price, is shown to nobody who may not see those",
+          "expected": "Two records of"
         }
       ]
     },
@@ -100,6 +105,11 @@
         {
           "file": "test/postgres/starting-values-links.test.ts",
           "name": "another customer: a value nobody typed over follows, a typed one stays",
+          "expected": "85"
+        },
+        {
+          "file": "test/postgres/starting-values-links.test.ts",
+          "name": "two people at once on one job: the price is the one of its customer",
           "expected": "85"
         }
       ]
