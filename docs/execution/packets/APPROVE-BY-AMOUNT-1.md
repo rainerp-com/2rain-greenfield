@@ -25,3 +25,16 @@ Lane 2026-12-24, `packet/APPROVE-BY-AMOUNT-1` from `28e63b0b0`. Part 4 of the ev
 7. **The form.** "By amount" on "Approval of a move": the amount, and up to three limits with a role or the owner. The reviewer reads every limit. The assistant writes the same change.
 8. **Closed in the real sign-in.** It waits for its own name, `staff open-kinds approvalAmount --ruling ...`, in the worker and in SQL, and its author needs the owner's seat.
 
+## Decisions
+- **Migration 0294 in this lane, not 0300:** the stream must have no gaps, and main ends at 0293. It is renumbered when joined; it restates functions of 0222, 0236, 0277, 0287 and 0293, named in its head. `db/schema.snapshot.json` was made on a cluster that sorts bytes.
+- Every existing approval keeps its bytes, its request and its digest. No reader number is taken: an older reader refuses the new keys, as for the named approver.
+- After a later step is declined, the earlier yes stands for that same version and is not asked for again.
+- A named role that lacks the right to read a claim's lines can be named; the person is refused in words when they decide. Refusing it already on the form is a follow-up.
+- Release verification still witnesses that such an action is refused without a decision: there it asks for every step.
+- Two people of one role each have one yes; which of two at once counts is decided under the record's lock, and the other reads that it was decided.
+
+## Customer B
+`company-rule-pins.json`: two digests moved, the assistant's schema and its description of `requireApproval`. New are only the keys `amount` and `steps` and the sentences about them; without those two keys the schema has its old bytes. Release, offers, prompt and approver's text of a company without the part are unchanged.
+
+## Follow-ups
+A stand-in. Amounts on the approval of edits. A refusal on the form for a role that cannot see the amount. A total of other records. A Task shows Confirm and Request approval side by side, whatever the amount: Confirm works where nobody is needed.
