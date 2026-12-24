@@ -51,3 +51,6 @@ The pull request's full run does them again. As soon as BATCH-265 says `record B
 A function moved unchanged (`unreadPauseEdges` into canonical-model); without it test/architecture/module-press-law is red (two tests) in the full CI. Take origin/packet/PAUSE-RENT-1 (98d46c49d), keep YOUR shard packing and evidence downloads, then run ALL of test/architecture once.
 
 CREDIT-AHEAD-1 4315a827e (record BUILT) and PAUSE-RENT-1 98d46c49d: take their records with your own final record.
+
+## Merge of BATCH-265 ACCEPTED at 0b04ac42f (05:00Z). Only the record is left
+S6 into the record as intended: the price rule form offers a signed-in owner "Every calendar month, on its first day"; it only sets when invoices fall due. S7: if `addBookingSlotTasks` is ever opened, that review names `downTime` and `chargeStop`. The controls run on GitHub (133). Take the final records of CREDIT-AHEAD-1 and PAUSE-RENT-1, no product code any more unless a test is red, then `docs(BATCH-266): record BUILT`. No placeholder (`@@`) stays in any record of this batch.
