@@ -23,7 +23,9 @@ Both guards asked the same question of the same object: is this the release chec
 
 All four done. An engine that does not start, or starts too slowly, is "press again". The worker reports ready before it reads the customer's program, so a broken program is a failed rule and never "press again" for ever. The person may then go on without its steps. The limits hold: no new right, no posting, approval or network, and nothing changed for an application without a rule.
 
-567 control entries on the changed files, in this tree and in the trial merge: each text exactly once.
+567 control entries on the changed files in this tree: each text exactly once. In the trial merge 826 entries were counted on the files this packet changes: three fail only because `package.json` is in conflict, `CI-EVIDENCE-DOWNLOADS-1` is itself in conflict and could not be read, and one is point 7 below.
+
+(Corrected: the first version of this review said the trial merge was clean too. That count had not finished.)
 
 ## The join on packet/BATCH-267 must do
 
@@ -33,6 +35,7 @@ All four done. An engine that does not start, or starts too slowly, is "press ag
 4. Text conflicts: `step-list-words.ts` and `ai-builder-parity.test.ts` keep both sides. `ci.yml`, `package.json`, `run-matrix.sh`, the reachability list, `CI-EVIDENCE-DOWNLOADS-1` and two shard tags: pack again. Shards 303 and 304 are taken there.
 5. BILLED-CHARGE-1 is in 267, so that condition is met. No migration here, so 0284 stays MAKE-STOCK-1's. Reader 208 is above 267's highest operation reader that I found (203).
 6. Take customer B's pins again from 267 without this packet if they differ.
+7. **Not from this packet:** on 130420b50 itself the control `linked-doc-admission` (`BUILDER-DOCUMENT-1.expected-red.json`) names text that is no longer in `customization-service.ts`. Point it at its new line. Run `node test/helpers/expected-red.mjs validate` after the join.
 
 ## Not verified
 
