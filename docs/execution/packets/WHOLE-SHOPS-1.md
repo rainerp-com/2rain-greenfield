@@ -1,6 +1,6 @@
 # WHOLE-SHOPS-1 — Two whole businesses, set up by their owner alone from a blank company, and run to balanced books
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: IN PROGRESS (both journeys green; one control and one older journey still running)
 CI tier: pending full
 Branch `packet/WHOLE-SHOPS-1` from `origin/main` 28e63b0b0. Tests and set-up only: no product file, migration, reader, permission, grant, role, ledger account or dependency. Every step with its amounts, its result and the words the person reads: `WHOLE-SHOPS-1-list.md`.
 
@@ -14,7 +14,6 @@ Branch `packet/WHOLE-SHOPS-1` from `origin/main` 28e63b0b0. Tests and set-up onl
 2. **What a hire shop would miss most:** a machine in check or repair can be hired out, and nothing says so. For an owner who signs in there is no way to set that up. It works today only when we install it (GREEN-TAG-1).
 3. **What a repair shop would miss most:** a warranty line at 0.00 does not reach the invoice by itself; a visit cannot name its job; a job has no field for a diagnosis; its quote cannot be signed.
 4. **A trap for an owner who works alone:** "Opening a record needs an approval" locks their own jobs. The way out exists and neither the refusal nor the form for a new record names it: in "Approval of a move", choose the role Admin, which nobody holds.
-
 5. **An owner who sets up fast is stopped** by the sign-in service's 30 requests in 15 minutes: signing in, six approvals and one customer's access are 36. The journey waits, as a person must.
 
 **Set-up, counted at the browser:** rental 165 clicks, 101 fields and 14 minutes of waiting; appliance repair 156, 88 and 12 minutes. A person adds their own reading and typing. Nearly all of the wait is the staff worker preparing each design (70 to 150 s).
@@ -28,16 +27,16 @@ Branch `packet/WHOLE-SHOPS-1` from `origin/main` 28e63b0b0. Tests and set-up onl
 The hosting company's two steps (install, invitation); passkeys (a virtual device); the virus scanner's stand-in; home and saved addresses are opened by address. **The clock of the hire:** the database's clock for bookings and charges is set ahead to days 14, 15, 20 and 32 (`hireClock`), so its invoices carry dates in the future. The appliance shop moves no clock.
 
 ## Decisions
-- The check of a machine is a clocked note on its repair. A record type of the owner's own, "Unit checks" with a yes or no for each question, was made and used in a full run (18 clicks, 6 entries, 129 s more); it is left out because the file would pass the time limit of one shard. The limit is untouched.
+- The check of a machine is a clocked note on its repair. A record type of the owner's own, "Unit checks" with a yes or no for each question, was made and used in an earlier run of this journey (18 clicks, 6 entries, 129 s more); it is left out because the file would pass the time limit of one shard. The limit is untouched.
 - Supplier bills are not in either journey: what was bought stays owed under "Accrued liabilities".
 - Two sentences say TODAY MISSING in the tests: the machine in repair that is offered, and the warranty line left out. Each turns red with its cure.
 - A missing part is written down, not built.
 
 ## Controls (`test/evidence/WHOLE-SHOPS-1.expected-red.json`)
-`ws1-hire-billed-too-soon` and `ws1-job-billed-wrong-amount` (money), `ws1-exchange-stock-one-way` (stock), `ws1-unagreed-quote-billed` (who may be billed). Each was run by hand in a worktree of its own: the entry applied, its journey run, the declared text read, the file put back and compared with git. All four red for the declared reason. The restored half is the plain green run of the same two files; the runner itself (`expected-red run`) was not used, because it runs each journey twice.
+`ws1-hire-billed-too-soon` and `ws1-job-billed-wrong-amount` (money), `ws1-exchange-stock-one-way` (stock), `ws1-unagreed-quote-billed` (who may be billed). Each was run by hand in a worktree of its own: the entry applied, its journey run, the declared text read, the file put back and compared with git. Three are red for the declared reason; `ws1-exchange-stock-one-way` is still running. The restored half is the plain green run of the same two files; the runner itself (`expected-red run`) was not used, because it runs each journey twice.
 
 ## Gates
-- PostgreSQL 16 (en_US.UTF-8), Chromium, Node 22.22.2: `whole-shop-rental` 1 of 1 (1,141 s), `whole-shop-appliance` 1 of 1 (1,008 s), each with another journey beside it; `returned-unit-repair` 1 of 1; @@STOCK@@ (it uses the changed `visitCompany`).
+- PostgreSQL 16 (en_US.UTF-8), Chromium, Node 22.22.2: `whole-shop-rental` 1 of 1 (1,141 s), `whole-shop-appliance` 1 of 1 (1,008 s), each with another journey beside it; `returned-unit-repair` 1 of 1; `owner-clicks-contract-stock`, which uses the changed `visitCompany`, is still running.
 - `tsc` 0 errors; eslint and prettier on touched files; `regen-shared --check` current; `pack-postgres-shards --check`; `expected-red validate` OK; unit `pack-postgres-shards` 15 of 15; architecture `ci-tiers`, `expected-red-live-target`, `repository-hygiene`, `test-reachability` 66 of 67: "matrix lock and legacy-process waits" needs a real Docker, red in earlier lanes too.
 - **Time, for the integrator:** the hire journey cannot end sooner than about 15 minutes after its owner signs in, because it waits for the sign-in service. This machine needs twice the recorded seconds (`returned-unit-repair` 428 s, recorded 205 s), so its tag says 1,040 s, reckoned and not measured on GitHub; the limit for one file is 1,068 s.
 - Not verified: hosted CI, the full matrix, a narrow screen, ordinary staff in either shop (the owner does everything), any sending.
