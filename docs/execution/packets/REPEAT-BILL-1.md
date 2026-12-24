@@ -1,6 +1,6 @@
 # REPEAT-BILL-1 — invoices that repeat are prepared when they are due; a person checks and issues them
 
-Status: BUILDING (code final follows; gates and controls below are filled in as they finish)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/REPEAT-BILL-1` from `packet/BATCH-263` 088454c48. Critical: money. Released from the hold by the owner on 2026-12-23, for exactly this gap.
 Used by at least three trades: equipment rental (28 days), storage or property rent (a month), service contracts (3 months). No trade word is in the code.
 
@@ -44,7 +44,26 @@ The coverage lock of Generate charges, not the day, the item or the key. The key
 - PAUSE-RENT-1 and a fixed amount on agreed dates exclude each other, and FEE-28-1's percentages come with the same Generate: both need their test at the join.
 - Changing the agreed end does not say beforehand that a period that has begun is charged whole; the price rule's own words do.
 
+## Gates (Node 22.22.2, PostgreSQL in the sandbox)
+- Typecheck, production build, eslint, prettier, boundaries, `regen-shared --check`, `check:schema`, `check:app-release` (the shipped release keeps its bytes): green.
+- Unit: all 379 files, 4,419 tests. Five failed and are fixed (three lists, one scaffold example, the generator's anchors); those files again: 163 of 163. The combined compile passed its 90 s limit only on a quiet machine: 40 s.
+- PostgreSQL: 66 files. The six new ones, `ready-to-check` in a browser included, and 60 older ones are green but for one test: `standing-authority` 13 fails on the base too (`stock_cost_additions.principal_id`, 0261, has no guard against a robot). **For the integrator.**
+- Architecture, all files. Six tests fail for lack of Docker or because this machine runs as root, the same on the base. **One is ours:** with 304 shards an evidence download holds 33 of at most 32. Shard numbers are the integrator's: `pack-postgres-shards --repack` gives 300.
+- Controls red and restored: the 14 `rb1-*`, and 8 older ones that follow text moved here.
+
+## Not verified
+Full CI, `check:reachability` and `check:language-coverage` (they need a full run). A closed month refused inside the review of several. "Go on with the next records" after a press of 15 s. Two currencies only in a unit test. The speed of the due reader on a very large item table.
+
+## Decisions
+- A run renews only its own draft; who wrote decides, not the revision number. A person's changed draft holds its record, an untouched one does not.
+- Drafts carry the day of preparing, and the review can change it. Each invoice is issued alone, so one refusal undoes no other.
+- **The owner's:** billing at the start of a period (how income is spread), and whether drafts may ever be made with nobody pressing, and at what hour.
+
 ## Test it yourself
 1. Customize, "Price rule for ...": "a fixed amount every month", tick "Prepare its draft invoices when they are due". Send, approve, wait for Live, enter 250.
 2. Make an agreement that began two months ago. Open the list of the invoices, "Ready to check", "Prepare what is due": two drafts.
 3. Tick both, "Check the ticked invoices", read the total, issue.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "REPEAT-BILL-1", "base": "088454c48549dfc1430d2dbb2cf1700dbc8aaee7", "head": "7fc04cfb5ed97d293d1313725512532a43e7cab8", "changedPaths": [".github/workflows/ci.yml", "apps/api/src/composition-root.ts", "apps/api/src/main.ts", "apps/api/src/pilot-composition-root.ts", "apps/web/src/component-registry.ts", "apps/web/src/ready-to-check.ts", "apps/web/src/staff-design-screen.ts", "apps/web/src/surface-runtime.ts", "db/migrations/0272_prepared_bills.sql", "db/schema.snapshot.json", "docs/decisions/ADR-0073-workflow-isolate-and-authority.md", "docs/execution/audits/AI-COVERAGE.md", "docs/execution/packets/REPEAT-BILL-1.md", "package.json", "packages/canonical-model/src/billing-normalization.ts", "packages/canonical-model/src/billing-running-charge.ts", "packages/canonical-model/src/billing.ts", "packages/canonical-model/src/calendar-recurrence.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/customization/src/apply/declare-prepared-bills.ts", "packages/customization/src/apply/shared.ts", "packages/customization/src/booked-record-draft.ts", "packages/customization/src/change-kinds/declare-prepared-bills.ts", "packages/customization/src/change-kinds/index.ts", "packages/customization/src/change-member.ts", "packages/customization/src/patch.ts", "packages/customization/src/render.ts", "packages/customization/src/targets.ts", "packages/postgres-provider/src/billing-generate.ts", "packages/postgres-provider/src/billing-quote.ts", "packages/postgres-provider/src/charge-so-far.ts", "packages/postgres-provider/src/composed-application-runtime.ts", "packages/postgres-provider/src/open-item-capability-executor.ts", "packages/postgres-provider/src/prepared-bills.ts", "packages/postgres-provider/src/rate-set-notes.ts", "packages/runtime/src/daily-work.ts", "packages/runtime/src/semantic-operation-gateway.ts", "scripts/new-change-kind.mjs", "scripts/run-matrix.sh", "test/agent/build-eval-cases.ts", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/BILL-AT-CAP-1.expected-red.json", "test/evidence/BILLING-MANY-1.expected-red.json", "test/evidence/BOOKING-1.expected-red.json", "test/evidence/DAILY-STEP.expected-red.json", "test/evidence/REPEAT-BILL-1.expected-red.json", "test/evidence/SCHED-1.expected-red.json", "test/fixtures/g2/language-conformance/decisions/REPEAT-BILL-1.json", "test/helpers/block-pairs.ts", "test/helpers/prepared-bills.ts", "test/helpers/rate-hires.ts", "test/helpers/reachability-producers.ts", "test/postgres/booking-edges-holds.test.ts", "test/postgres/daily-step-run.test.ts", "test/postgres/owner-clicks-ready-to-check.test.ts", "test/postgres/prepared-bills-changes.test.ts", "test/postgres/prepared-bills-release.test.ts", "test/postgres/prepared-bills-safety.test.ts", "test/postgres/prepared-bills.test.ts", "test/postgres/ready-to-check.test.ts", "test/postgres/unit-stock-costs.test.ts", "test/unit/ai-builder-parity.test.ts", "test/unit/calendar-recurrence.test.ts", "test/unit/customization-ai-draft-gates.test.ts", "test/unit/customization-upgrade.test.ts", "test/unit/daily-work.test.ts", "test/unit/declare-prepared-bills-customize.test.ts", "test/unit/learn-tour.test.ts", "test/unit/line-host.test.ts", "test/unit/ready-to-bill.test.ts", "test/unit/ready-to-check.test.ts", "test/unit/schedule-work.test.ts"], "symbols": []}
+```
