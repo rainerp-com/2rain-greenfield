@@ -297,11 +297,11 @@ test(
               /is also the end of this record's booking/u,
               'the dates left the booking that may still go out',
             );
-            await step(on, TOOLS, 'start', at(0));
+            await step(on, TOOLS, 'start', at(1));
             await step(on, TOOLS, 'return', at(2));
             await on.elapsed(4 * DAY);
             await on.generate();
-            assert.deepEqual(await cents(on), ['6000']);
+            assert.deepEqual(await cents(on), ['3000']);
           },
         );
 
