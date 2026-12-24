@@ -1,5 +1,19 @@
 Verdict: ACCEPT
-1e981ca94ca03b826c561361c166f48c1b094e0c
+0697430fc629784ee21464d477637c40ca5c5b6c
+
+## Update: what came after 1e981ca94 (reading only, nothing was run)
+Read: 3e08d9964, 4422a191a, fdc9158db, 4ebcbb08a, fa694a741, f1de0e0fb, a6119a58f, and the last merge 0697430fc (records and the schema picture only). BATCH-264's own commits, merged in 5e334567e and 0697430fc, were not reviewed here. No blocker.
+
+- **Rights, table privileges, lists: nothing wider.** No migration changed. The schema picture holds the same entries as at 1e981ca94, only in another order (compared by script). `STAFF_KINDS_*` and the SQL lists are unchanged. `staff_housekeeping_jobs` was already in 0278; the test now counts it as the nineteenth staff table and still asks that no login has a right on it.
+- **Still ships closed.** The only product files changed are `assistant-endpoint.ts` and `staff-chat.ts`. The chat keeps its setting, limit and opening, and `autoApproveReversible` stays off for a signed-in person.
+- **What the chat says is true.** All built-in types that the live release can read get an empty list of "Undo" fields, so each change reads "cannot verify Undo ... needs your OK". An owner's own type follows the release's declaration, and says Undo only where the old value can be put back. The list is read when a conversation opens, for its person; every change asks first either way. The demo keeps its own list.
+- **Changed tests still guard.** Mixed sets are now asked of `staff_change_admitted` itself, with two sets that must pass beside three that must not; the control names that sentence. The walk has a test with two objects that differ only further down. The returned-currency test writes the state that going back leaves, with its swap receipts, and still ends in STALE. The three lists (merge, a person's yes, transactions that end themselves) each got entries with a true reason.
+- **`ci.yml` in a6119a58f:** the shard matrices are packed again, and the evidence download for names ending in 1 became two, by the digit before it. Together they match the same names as before, none twice. The bound of 32 and its test are unchanged; no job, step, condition or time limit was removed or loosened. The control `evidence-download-unbounded` now joins the downloads of 3 and 4 and still breaks the bound.
+- **Controls:** at 9b1282ce8 all 6463 originals stand exactly once; the merge after it touched no such file but the schema picture and records.
+- **M1 and M2 are done. M3 is partly done:** the table and the wrong sentences are right now. Still empty: `@@GATES@@`, `@@MORE@@`, `@@CONTROLS@@`, `@@NOTVERIFIED@@` in `BATCH-265.md`, two places in `SIGNIN-KINDS-1.md`, three in `SIGNIN-YES-1.md`.
+- **Dispatch also:** `evidence-download-unbounded`. `kinds-mixed-set`, `batch-265-old-currency-prepared` and `ci9-shard-estimate-table-drift` changed after 1e981ca94: only a run on this tip or later counts.
+
+# The join review at 1e981ca94ca03b826c561361c166f48c1b094e0c
 
 Join review of BATCH-265 (Critical: access). Reading only: no test, control, database or build was run. Read: the hand-made parts of 7a7a77d97, 8ee4e633e, 370d51da9, 2cfa88cad, 4a2d91290 and 71b6b878d, and the commits 7f59142f8 and 154ab3a3a. The pieces themselves were reviewed before and were not read again.
 
