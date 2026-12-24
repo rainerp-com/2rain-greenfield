@@ -1,52 +1,38 @@
-Verdict: REVISE
-ff70f5d7a7e3e09df4e6bb0d5147c2e449fc99e8
+Verdict: ACCEPT
+a6844519cc9fd41b97cf3bca3b351e09bfc2256c
 
-# HIRE-RIGHT-1, code review round 1
+# HIRE-RIGHT-1, code review round 2
 
-Read only: no test, no database. The findings are from the text of the code, not from a run.
-The late hand-over, the booking for later and the rent hold. Two holes are left in cure 4 (the record's dates and its booking).
+Read only: nothing was run. Read: a4de12d2d, e11adef51, 519c9bac4, a6844519c. Round 1 stands in round1.md on the laptop and in this branch's history.
+The product code is accepted. One control must be put right before the join: it cannot go red.
 
-## Blockers
+## Correction of my own round 1: B1 was wrong for a typed date
+I wrote that the edit of a date holds no row lock when no rule watches it. That is not so. The two dates of `periodFrom` are always date-and-time fields (`surface-composition.ts`, the `periodFrom` check), and for every such field with a value the writer calls `resolveDateTimeInput` (`module-runtime-interpreter.ts:2845`, body at 10429), which reads the row `FOR UPDATE` in the same transaction, before `prepareMutation`. I missed that call. Anna's 9 June against Ben's Hold was already safe at ff70f5d7a, both ways round.
+What was open is narrower: a date that is CLEARED (null skips that call) on a record without a rule on it. The new lock closes that for the ordinary edit.
 
-**B1. Two people at once: the dates of the record still part from its booking.**
-`packages/postgres-provider/src/booked-dates.ts:3-9` and the head of `0272_hire_right.sql` (point 4) say the booked hours are asked "under the record's own row lock". The ordinary edit does not hold that lock.
-- `prepareMutationBody` reads the row with `lock = bindings.length > 0` (`module-runtime-interpreter.ts`, the `prior = lockedPrior ?? loadRawRecord(..., bindings.length > 0, ...)` read). It is `FOR UPDATE` only when a validation rule watches a patched field, or the record has a quantity entry, a derived or resolved value or a calculation block.
-- `bookedDateRefusal` is asked after that read, the UPDATE comes later, and a Hold does not raise the record's revision.
-- Example: hire at revision 5, 1 to 4 June, nothing booked, no rule on its dates. Anna saves "Ends at" 9 June; her write reads revision 5 without a lock and finds no booking. Ben's Hold locks the row, sees revision 5, books 1 to 4 June and commits. Anna's `UPDATE ... WHERE revision = 5` waits for Ben, still matches, and saves. The hire says 9 June, the booking 4 June, and Cedar may book the pump from 7 June. That is S18 again, silently.
-- Cure: when the patch has a date a role takes its hours from, read the row `FOR UPDATE` (own row, before any header) before asking for the hours. Test: a Hold committed between the read and the UPDATE of an edit, on a record type without a rule on its dates; and a control that takes the lock away.
+## Must be put right before the join (test and record, no product code)
+**The control `hire-right-dates-under-the-row-lock` cannot go red.** With `givesABookingItsHours(...)` replaced by `false`, the edit of "Ends at" to a typed day still locks the row in `resolveDateTimeInput`, so the Hold waits and one of the two is refused: the test stays green. This follows from reading; the red run of the lane will show it.
+- Cure: let the edit in "two people at once" clear a date, on a record type without a rule that reads the dates (the hires of the test have one, `proof-hire-stock.ts`, "ends_at", which locks as well when it is bound to the edit). Or keep the test and drop the control, saying why.
+- The record ("B1: an edit read the bookings before it had the row") and the claim of the control should say "a cleared date".
 
-**B2. One person, one after the other: edit the dates of a lapsed booking, then hand over late.**
-`booking_record_hours` (0272, last function) counts only hold, confirmed and in use. A booking the clock made "no show" is not counted, so its dates are free; this packet now offers Hand over on exactly that booking (`booking-task.ts`, `bookingsFor`), and `start` never compares the dates.
-- Example: hire and booking 1 to 4 June. On 5 June another Hold settles it as "no show". The clerk types the end as 9 June: saved. Then Hand over for 1 June, 15:00: accepted. The booking is in use for 1 to 4 June, the hire says 9 June, and Cedar's booking from 7 June stands. The packet's own list says "The dates of a record and its booking part" may not happen.
-- Changing the dates to hold again after a real no-show must stay possible. So the late hand-over is the place: refuse it in words while the record's dates are not the booking's ("set the dates back to ... first"), decided under the row lock, and test it.
+## B1, every path
+- Save by a person, the assistant or an automation: one writer, row lock first, bookings read after it.
+- Hold, Hand over, Change, and the booking command of a linked step: `booking_apply` locks the record's row `FOR UPDATE`, then compares its revision.
+- A move that asks for a date: locked by `resolveDateTimeInput`. Only a move that CLEARS a booked date without a rule is still unlocked, because the new condition asks for `updateRecordEffect`. Small: drop that half of the condition (`givesABookingItsHours` already looks at the patch).
+- Deadlock: none new found. The edit takes its own row and no unit diary, and reads the bookings without a lock; the booking commands take diaries first, then rows, a line before its header.
 
-## Checked and held
-- **Stale revision** (`booking_apply`): only `start`, only from `noShow`, only one step behind, and only when that step is `markNoShow` from `confirmed`. A person's own "no show" writes another operation name, so it stays closed. Two presses at once: the second meets `inUse` and is refused as stale.
-- **Second hire of the same unit:** `booking_check_handover` and `booking_check_use` (0088) are unchanged. They look at real use from the typed time to now, and at every hold and booking of others after the agreed end.
-- **In repair:** the exemption in `booking_guard_fixed_unit` needs state hold or confirmed and a start after now. Every hand-over, also from `noShow`, an exchange of a unit that is out and an import in use still meet `booking_require_unblocked`. An unreadable status still blocks. Kinds and pools are left out.
-- **Newest text:** all six restated functions differ from their newest earlier body only in the marked lines (0254, 0131, 0131, 0254, 0131, 0139).
-- **Rights:** no new right for a person. `booking_record_hours` is granted to the module runtime only and is bound to the trusted tenant.
-- **Void:** the new check refuses only what the old two checks refused too (same sum of the ledger); only the words are new. No issued invoice is written.
-- **Controls:** each original text of the 14 changed manifests stands exactly once at the head; the reasons of the twelve new ones fit their tests by reading.
-
-## By hand
-1. Agreed day -4 to -3, 90.00 a day, typed on day 0 for day -4 15:00, back day -3 15:00: one day, 90.00; a second bill run adds nothing.
-2. The same, back day -2 15:00, after the agreed end: two days, 180.00, from the typed time and not from the press.
-3. S10: 350.00 x 8.5 / 7 = 425.00. Pro rata by the plan's own word; right to leave.
+## B2
+Cured. `booking_may_go_out_late` decides the late hand-over, what the page offers, and what keeps the dates. By hand: hire and booking 1 to 4 June, "no show" on 5 June, end typed as 9 June: refused with the way out; hand-over for 1 June: accepted, and the dates still agree. Never went out: hold 6 to 7 June, put the dates to it, and the old booking is closed for good.
+a4de12d2d alone freed the dates of every booking that was over and so opened B2 wider; e11adef51 takes that back. At a6844519c no gap of it is left.
 
 ## Small points
-- `passingStates` drops a stage with any action into an end stage. A shop with "In repair -> Written off" can never choose "in repair" for later, so cure 3 does not reach it. The other way round, a "Lost" whose only way out is "Found" is offered, against ruling 1. Say both in the record; the hand-over is refused either way.
-- `dependentsSentence` names the other record type without asking whether this person may read it (`resourceLabel` looks at the release, not at rights). The design promised that.
-- A late hand-over of units booked together (a group) is not offered on the page (`f.group_id IS NULL`). Say so in the record.
-- The test for shipped yes/no rules only shows that the base has no formula rules. The ruling asks for the list in the record.
-- S29 (closing the hire of a lost unit) is still "TODAY WRONG". The brief leaves it out, so this is right, but nobody should report it as cured.
+- An extra Hold on the record, even one that runs out after 15 minutes, closes the late hand-over of the older booking for good. That is needed for the dates; the page should say it before that Hold.
+- The question no longer leaves out bookings by kind and groups. By kind, a late hand-over is always refused by the engine (`booking.classUnassigned`, `booking.invalidStart`), and groups are not handed over on the page (the record's own limit). Both still keep the dates and are told "record that with Hand over first". The other half of the sentence, hold again first, does work.
+- Small points 1, 2 and 4 of round 1 are built. S29 is still not cured, as ruled.
 
-## For the join
-- `booking_apply`, `platform.booking_owner_live`: by hand with PAUSE-RENT-1 and HIRE-CORRECT-1.
-- `booking_guard_fixed_unit`: by hand with HIRE-CORRECT-1 (its `OLD.state<>'returned'` and this packet's exemption must both stand).
-- `booking_linked_state`: by hand with DELIVER-UNIT-1.
-- `booking_fulfil` is not restated here, but PAUSE-RENT-1 and HIRE-CORRECT-1 both restate it: its `start` from `noShow` must survive.
-- `booking_availability`, `booking_block_operand`: only this packet, of these four.
-- All four packets have a migration 0272: renumber, and restate in the order they run. Controls that name 0272 follow the last body.
-- "Change dates" of HIRE-CORRECT-1 writes the record through its ordinary edit, which now meets `bookedDateRefusal`: the booking must be changed first, in the same transaction. Then the sentences "cancel, change, hold again" must name Change dates.
-- Reader 215: check that it is still free.
+## For the join (after BATCH-266, which has 0272 to 0278)
+- `booking_apply` and `platform.booking_owner_live`: start from 0278 (PAUSE-RENT-1) and add the marked lines, the new `booking.closed` question before `booking_fulfil` included.
+- `booking_linked_state`: start from 0277 (DELIVER-UNIT-1). **Both packets answer a key `lapsed` with another shape:** there one object or null, here a list. `#bookedUnit` here spreads it (`...(lapsed ?? [])`) and throws on an object; `withLapsedBooking` there reads a list as one booking without an id. Keep one: DELIVER-UNIT-1's object, filled only when `booking_may_go_out_late` says yes, and let `#bookedUnit` read that one object.
+- DELIVER-UNIT-1 asks its own question there (latest not cancelled, by agreed start). Without the shared one a delivery job offers a hand-over that the engine then refuses as closed.
+- `booking_guard_fixed_unit`, `booking_block_operand`, `booking_availability` are not changed in BATCH-266. `booking_fulfil` comes from 0278; its `start` from "no show" must survive.
+- The migration becomes 0279 or later; controls that name 0272 follow. HIRE-CORRECT-1 later: booking first, then the record's dates.
