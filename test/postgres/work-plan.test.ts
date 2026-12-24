@@ -345,8 +345,14 @@ test('a double booking is said: by name, and without one where the reader has no
     '3: Double C 6',
   ]);
   const row = page.rows.find((r) => r.recordId === saw)!;
+  // Two that start together come in the order of their random IDs: by name here.
+  const byName = (twice: (typeof row.days)[number]['twice']) =>
+    twice && {
+      ...twice,
+      work: twice.work.toSorted((x, y) => (x.label < y.label ? -1 : 1)),
+    };
   assert.deepEqual(
-    [1, 2, 3].map((n) => row.days[n]!.twice),
+    [1, 2, 3].map((n) => byName(row.days[n]!.twice)),
     [
       { work: [{ recordId: a, label: 'Double A' }], other: true },
       {
