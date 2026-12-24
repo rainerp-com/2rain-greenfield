@@ -173,6 +173,7 @@ export const reachabilityProducers = [
     'test/unit/delivered-unit-words.test.ts',
     'test/unit/bill-share.test.ts',
     'test/unit/pause-rent-amounts.test.ts',
+    'test/unit/given-text.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -438,6 +439,7 @@ export const reachabilityProducers = [
     'test/unit/reached-percentages.test.ts',
     'test/unit/delivered-unit-customize.test.ts',
     'test/unit/record-stays.test.ts',
+    'test/unit/calendar-month-bills.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -2,11 +2,14 @@
  * FACTS-1: the two facts an action may wait for beyond the record itself, as
  * Customize, the Builder's form and the assistant offer them, all from
  * `record-fact.ts`: the records that link here, and a count of the lines.
+ * FORM-GAPS-1: and a text one action asks for, such as a reason.
  */
 import { z } from 'zod';
 
 import type { MoveConditionDefinition } from '../../canonical-model/src/move-condition.js';
+import { writableIn } from '../../canonical-model/src/given-text.js';
 import {
+  givenTextsOf,
   lineCountsOf,
   linkedHereOf,
   MAX_LINKED_HERE,
@@ -35,11 +38,19 @@ export const CountedRequirement = z.strictObject({
   /** The count (progress measure ID) of a line table of the type. */
   count: id,
 });
+/** A text of the record is filled in, for this one action alone. */
+export const TextGivenRequirement = z.strictObject({
+  kind: z.literal('textGiven'),
+  /** A text field (field ID) of the type itself. */
+  field: id,
+});
 export type RecordFactRequirement =
-  z.infer<typeof LinkedHereRequirement> | z.infer<typeof CountedRequirement>;
+  | z.infer<typeof LinkedHereRequirement>
+  | z.infer<typeof CountedRequirement>
+  | z.infer<typeof TextGivenRequirement>;
 type RecordFactDefinition = Extract<
   MoveConditionDefinition,
-  { kind: 'linkedHereIn' | 'countedInFull' }
+  { kind: 'linkedHereIn' | 'countedInFull' | 'textGiven' }
 >;
 
 /** What a record type offers; absent where it has none. */
@@ -49,6 +60,11 @@ export interface RecordFactOffers {
     readonly stays?: true;
   })[];
   readonly counts?: readonly LineCount[];
+  /** Its texts an action can ask for. */
+  readonly texts?: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
 }
 export function recordFactOffers(
   source: unknown,
@@ -59,9 +75,11 @@ export function recordFactOffers(
     canStay(from.sourceEntityId) ? { ...from, stays: true as const } : from,
   );
   const counts = lineCountsOf(source, entityId);
+  const texts = givenTextsOf(source, entityId);
   return {
     ...(linkedHere.length ? { linkedHere } : {}),
     ...(counts.length ? { counts } : {}),
+    ...(texts.length ? { texts } : {}),
   };
 }
 
@@ -79,7 +97,25 @@ export function recordFactCondition(
   type: string,
   requires: RecordFactRequirement,
   otherwise: 'refuse' | 'warn',
+  /** The action, by its label and the stage it leaves. */
+  move: {
+    readonly action: string;
+    readonly from: string;
+    readonly stage: string;
+  },
 ): RecordFactDefinition | string {
+  if (requires.kind === 'textGiven') {
+    const text = givenTextsOf(source, entityId).find(
+      (one) => one.fieldId === requires.field,
+    );
+    if (!text)
+      return `${type} has no text "${requires.field}" that may be empty and that an action could ask for. Add one first.`;
+    if (otherwise === 'warn')
+      return `“${move.action}” on ${type} either needs “${text.label}” or it does not. A warning cannot ask for it.`;
+    return writableIn(source, entityId, move.from)
+      ? { kind: 'textGiven', fieldId: text.fieldId, otherwise }
+      : `“${move.action}” leaves “${move.stage}”, where a ${type} cannot be edited, so nobody could write “${text.label}” there. Let ${type} be edited in “${move.stage}” first.`;
+  }
   if (requires.kind === 'countedInFull')
     return lineCountsOf(source, entityId).some(
       (one) => one.measureId === requires.count,
@@ -112,6 +148,10 @@ export function recordFactCondition(
 export const staysSentence = (type: string, linked: string): string =>
   `And it stays so: while a ${type} is in the stage this leads to, or in one it can only come to from there, a ${linked} record that is not can no longer be added, reopened, brought back or linked to it, by anybody. The refusal says that the ${type} is finished, also to a person who may not read it. Take the ${type} back first. One that was open before can still be corrected and finished.`;
 
+/** FORM-GAPS-1: how a text is asked for, in one wording for the form, the
+ * approver and the assistant. */
+export const TEXT_GIVEN_WORDS =
+  'The person writes it on the record first, then makes the action; a text written there before counts too. Only this action asks for it: another action into the same stage does not. It is asked wherever the action is made: on the page, from a list or a board, as a step of another action, or by the assistant. Where the record can still be edited in the stage the action leads to, the text can be changed or emptied afterwards.';
 /** The sentence the form, the assistant and the approver read. */
 export function recordFactSentence(
   source: unknown,
@@ -124,6 +164,8 @@ export function recordFactSentence(
     condition.otherwise === 'warn'
       ? 'warns the person, who may still confirm,'
       : 'is refused';
+  if (condition.kind === 'textGiven')
+    return `${moves} on ${type} is refused while “${givenTextsOf(source, entityId).find((one) => one.fieldId === condition.fieldId)?.label ?? condition.fieldId}” on the record is empty. ${TEXT_GIVEN_WORDS}`;
   if (condition.kind === 'countedInFull') {
     const count = lineCountsOf(source, entityId).find(
       (one) => one.measureId === condition.measureId,
@@ -155,34 +197,49 @@ export const DRAFTER_RECORD_FACTS = {
     .optional(),
   /** Or: a listed count of its lines has nothing left. */
   countedInFull: id.optional(),
+  /** Or: a listed text of the record, such as a reason, is filled in. */
+  textGiven: id.optional(),
 } as const;
 
 export const RECORD_FACT_GUIDANCE =
-  'For a listed record type that other record types with stages link to, linkedHereIn (link and states, both by their listed IDs) makes the action wait until every record that links to it is in one of those stages ("Close the job only when every visit is finished"); a record nothing links to is refused too unless whenNone is allow. stays true, only where the list says it can stay so and never with warn, also refuses to add or reopen an unfinished one on the record once it is finished. countedInFull with a listed count makes it wait until nothing on its lines is left to count ("Close the order only when everything is delivered"). Only an action can look at either: no list filter, printed document or formula.';
+  'For a listed record type that other record types with stages link to, linkedHereIn (link and states, both by their listed IDs) makes the action wait until every record that links to it is in one of those stages ("Close the job only when every visit is finished"); a record nothing links to is refused too unless whenNone is allow. stays true, only where the list says it can stay so and never with warn, also refuses to add or reopen an unfinished one on the record once it is finished. countedInFull with a listed count makes it wait until nothing on its lines is left to count ("Close the order only when everything is delivered"). Only an action can look at either: no list filter, printed document or formula. textGiven with a listed text field (add an optional text first if there is none) makes this one action need that text, for example a reason: refuse only, never warn. ' +
+  TEXT_GIVEN_WORDS;
 
 /** The offers of one record type, as a line of the assistant's list. */
 export const offeredRecordFacts = (target: RecordFactOffers): string =>
-  `${target.linkedHere?.length ? `. Linked here (linkedHereIn is possible) ${target.linkedHere.map((from) => `${from.relationId} from ${from.label}${from.stays ? ' (stays is possible)' : ''}: stages ${from.states.map((one) => `${one.id} "${one.label}"`).join(', ')}`).join('; ')}` : ''}${target.counts?.length ? `. Counts of its lines (countedInFull is possible) ${target.counts.map((count) => `${count.measureId} "${count.linesLabel} counted by ${count.countedBy}"`).join(', ')}` : ''}`;
+  `${target.linkedHere?.length ? `. Linked here (linkedHereIn is possible) ${target.linkedHere.map((from) => `${from.relationId} from ${from.label}${from.stays ? ' (stays is possible)' : ''}: stages ${from.states.map((one) => `${one.id} "${one.label}"`).join(', ')}`).join('; ')}` : ''}${target.counts?.length ? `. Counts of its lines (countedInFull is possible) ${target.counts.map((count) => `${count.measureId} "${count.linesLabel} counted by ${count.countedBy}"`).join(', ')}` : ''}${target.texts?.length ? `. Texts an action can ask for (textGiven is possible) ${target.texts.map((text) => `${text.fieldId} "${text.label}"`).join(', ')}` : ''}`;
 
+const OTHER_CHOICES = [
+  'link',
+  'states',
+  'whenEmpty',
+  'notBooked',
+  'linesIn',
+  'partsTaken',
+  'clocksStopped',
+  'signature',
+  'message',
+];
 /** The assistant's choice as a requirement by labels; null when it asked for
  * neither fact, an error when what it chose is not on the list. */
 export function draftedRecordFact(
   req: Readonly<Record<string, unknown>>,
   target: RecordFactOffers | undefined,
 ): RecordFactRequirement | null {
-  const { linkedHereIn, countedInFull } = req;
+  const { linkedHereIn, countedInFull, textGiven } = req;
+  if (textGiven !== undefined) {
+    if (
+      !target?.texts?.some((one) => one.fieldId === textGiven) ||
+      [...OTHER_CHOICES, 'linkedHereIn', 'countedInFull'].some(
+        (key) => req[key] !== undefined,
+      )
+    )
+      throw new Error(
+        'Choose one listed text of the record type, and nothing else to wait for.',
+      );
+    return { kind: 'textGiven', field: String(textGiven) };
+  }
   if (linkedHereIn === undefined && countedInFull === undefined) return null;
-  const others = [
-    'link',
-    'states',
-    'whenEmpty',
-    'notBooked',
-    'linesIn',
-    'partsTaken',
-    'clocksStopped',
-    'signature',
-    'message',
-  ];
   const wanted = linkedHereIn as
     | { link: string; states: string[]; whenNone?: 'allow'; stays?: true }
     | undefined;
@@ -198,7 +255,7 @@ export function draftedRecordFact(
   if (
     !listed ||
     (wanted && countedInFull !== undefined) ||
-    others.some((key) => req[key] !== undefined)
+    OTHER_CHOICES.some((key) => req[key] !== undefined)
   )
     throw new Error(
       'Choose a listed record type that links here and its listed stages, or one listed count, and nothing else to wait for.',
@@ -224,6 +281,7 @@ const FACT_KINDS = new Set([
   'clocksStopped',
   'linkedHereIn',
   'countedInFull',
+  'textGiven',
 ]);
 /** Whether a change other than a rule on an action names one of the facts. */
 export function asksFactElsewhere(change: unknown): boolean {

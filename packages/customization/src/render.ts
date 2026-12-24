@@ -171,6 +171,8 @@ import type {
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
+  calendarMonthWords,
+  combinationWords,
   PERCENTAGES_REMADE_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
@@ -622,11 +624,15 @@ export function renderReleaseDiff(input: {
         const offers = Object.entries(c.rates)
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
+        const added = combinationWords(c);
         terms =
           (hasBillingPriceReached(plan)
             ? `${PRICE_REACHED_WORDS} ${PERCENTAGES_REMADE_WORDS} `
             : '') +
-          `Best price across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. Tail policy ${c.partialTime}.` +
+          calendarMonthWords(plan, c)
+            .map((sentence) => `${sentence} `)
+            .join('') +
+          `${added.lead} across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. ${added.tail}` +
           (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
             (plan.pricingWindow === 'month' ||

@@ -347,6 +347,24 @@ export function lineCountsOf(revision: unknown, entityId: string): LineCount[] {
   });
 }
 
+/** FORM-GAPS-1: the texts the owner built on a record type, one of which an
+ * action can ask for. One that is always filled in asks for nothing. */
+export function givenTextsOf(
+  revision: unknown,
+  entityId: string,
+): { readonly fieldId: string; readonly label: string }[] {
+  return rows(revision, 'fields').flatMap((f) =>
+    active(f) &&
+    target(f.entity) === entityId &&
+    (f.fieldType as Json | undefined)?.kind === 'textFieldType' &&
+    f.presence !== 'required' &&
+    String(f.fieldId).includes(':field.custom_') &&
+    !f.numbering
+      ? [{ fieldId: String(f.fieldId), label: String(f.label) }]
+      : [],
+  );
+}
+
 type Kind = MoveConditionDefinition['kind'];
 type Declared<K extends Kind> = Extract<MoveConditionDefinition, { kind: K }>;
 type Compiled<K extends Kind> = Extract<CompiledMoveCondition, { kind: K }>;
@@ -647,6 +665,30 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         : null;
     },
     reads: (c) => c.readQueryIds.map((queryId) => ({ of: queryId, queryId })),
+  },
+  /** A text of the record itself is filled in. */
+  textGiven: {
+    problem: (revision, entityId, condition) =>
+      givenTextsOf(revision, entityId).some(
+        (one) => one.fieldId === condition.fieldId,
+      )
+        ? null
+        : 'an action asks for a text field of its own record that may be empty',
+    compile: (revision, entityId, c) => {
+      const field = givenTextsOf(revision, entityId).find(
+        (one) => one.fieldId === c.fieldId,
+      );
+      return field
+        ? {
+            kind: c.kind,
+            fieldId: c.fieldId,
+            fieldLabel: field.label,
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    // That it is empty is said to whoever may make the move, and no text.
+    reads: () => [],
   },
 };
 

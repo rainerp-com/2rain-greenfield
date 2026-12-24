@@ -6090,8 +6090,14 @@ export function ownWorkSubmission(
 }
 
 export function ownWorkForms(target: GuardMoveTarget): string[] {
-  const form = (legend: string, about: string, requires: string, body = '') =>
-    `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(legend)}</legend><p>${escapeHtml(about)} Every action into the same stage is looked at too.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="${requires}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${body}${OTHERWISE}<button>Add rule on an action</button></fieldset></form>`;
+  const form = (
+    legend: string,
+    about: string,
+    requires: string,
+    body = '',
+    alone = false,
+  ) =>
+    `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(legend)}</legend><p>${escapeHtml(about)}${alone ? '' : ' Every action into the same stage is looked at too.'}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="${requires}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${body}${alone ? '' : OTHERWISE}<button>Add rule on an action</button></fieldset></form>`;
   return [
     ...(target.lineAnswers ?? []).flatMap((table) =>
       table.choices.map((choice) =>
@@ -6123,12 +6129,13 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
       : []),
     // FACTS-1: the records that link here, and a count of the lines.
     ...recordFactForms(target).map(
-      ({ legend, about, requires, given: [name, value], ask, boxes }) =>
+      ({ legend, about, requires, given: [name, value], ask, boxes, alone }) =>
         form(
           legend,
           about,
           requires,
           `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
+          alone,
         ),
     ),
   ];

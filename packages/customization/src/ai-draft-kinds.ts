@@ -69,6 +69,7 @@ import {
   DocumentTemplateRetireDraftSchema,
 } from './document-template-draft.js';
 import {
+  CALENDAR_MONTH_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -370,6 +371,20 @@ export const DRAFTER_KINDS = {
       PRICING_WINDOW_WORDS.month +
       ' For several time prices the usual long price is fourWeek (28 days), before the calendar month, and with it the usual schedule is {kind: "fixedDays", days: 28, orWhen: "priceReached"}: invoice at least every 28 days, and as soon as the 28-day price is reached. Use orWhen only beside a fourWeek price; it needs serviceTerm, several time prices in the only time component, and no cap, minimum, discount, metered use or advance billing. A fee that is a percentage of the time charged (12 percent of the time) goes with it in the same plan: a slot {kind: "percentage", scale: 2} of its own and a component {kind: "percentage", stage: "afterCapBeforeTax", rate, base: {componentId: the time component, stage: "gross"}}, with timing {when: "arrears"} on the time component; the percentage itself is entered with the prices, 0 for a customer who is not charged it. When its line names a posting role, use the one of the time unless the person asks for another, and say that it then counts as the same income; when the invoice is taxed, ask for its own tax code, never copy the one of the time. It has no minimum or maximum, is never taken of another percentage and never of part of the time: say so when the person asks for one, and leave that fee out. Tell the person: ' +
       PRICE_REACHED_WORDS +
+      ' When the business asks to be billed by calendar month, at the end of each month or on the first of the month, the schedule is {kind: "calendarMonth", boundaryMinutes: 0}, with one time price or several; {kind: "anniversary", months: 1} is every month from the start instead. Tell the person: ' +
+      CALENDAR_MONTH_WORDS.cut +
+      ' Say these only where the plan is so. With orWhen, instead of that: ' +
+      CALENDAR_MONTH_WORDS.cutOrReached +
+      ' With time billed in advance, instead of that: ' +
+      CALENDAR_MONTH_WORDS.cutInAdvance +
+      ' With a month price, no cap and no ladder, when neither partial, partialTime nor the prorate combination charges a month pro rata and pricingWindow is month or serviceTerm: ' +
+      CALENDAR_MONTH_WORDS.whole +
+      ' With a month price charged pro rata: ' +
+      CALENDAR_MONTH_WORDS.share +
+      ' With a month price and pricingWindow fourWeek: ' +
+      CALENDAR_MONTH_WORDS.within.fourWeek +
+      ' With the cheapest combination, billed in arrears: ' +
+      CALENDAR_MONTH_WORDS.together +
       ' A cap can be a multiple of a rate ({rate, times}). A fee charged per seat, desk or unit sets perQuantity.',
   },
   addRecordType: {
@@ -476,9 +491,9 @@ export const DRAFTER_KINDS = {
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
     guidance:
-      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). For a listed record type with lines that carry answers, linesIn (lines, field, answers by their labels, optional when: a listed yes/no field, so only lines marked yes count) makes the action wait until those lines have a good answer, and names the lines that do not; a record without lines is refused too unless whenNone is allow; stays true, where the list says it can stay so, also refuses to add or reopen an unfinished line once the record is finished. partsTaken true waits until everything the lines ask for was taken from stock, and clocksStopped true until nobody is clocked in on the record; each only where the target lists it. ' +
+      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too (only textGiven, below, is for its own action alone). If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). For a listed record type with lines that carry answers, linesIn (lines, field, answers by their labels, optional when: a listed yes/no field, so only lines marked yes count) makes the action wait until those lines have a good answer, and names the lines that do not; a record without lines is refused too unless whenNone is allow; stays true, where the list says it can stay so, also refuses to add or reopen an unfinished line once the record is finished. partsTaken true waits until everything the lines ask for was taken from stock, and clocksStopped true until nobody is clocked in on the record; each only where the target lists it. ' +
       RECORD_FACT_GUIDANCE +
-      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, linkedHereIn, countedInFull or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. Omit message unless the person gave their own sentence. Needs its own draft.',
+      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, linkedHereIn, countedInFull, textGiven or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. Omit message unless the person gave their own sentence. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,

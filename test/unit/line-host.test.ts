@@ -9,6 +9,7 @@ import test from 'node:test';
 
 import { BILLING_REACHED_PERCENTAGE_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { BOOKING_PAUSE_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
+import { GIVEN_TEXT_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import {
   blockHost,
   lineParent,
@@ -185,7 +186,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   );
   // Above every family's number of its day, so no older runtime knows it; what
   // joined later (STEPS-2, PAUSE-RENT-1, FEE-28-1, DELIVER-UNIT-1,
-  // EVERY-LINKED-1, MANY-MAKERS-1) stands above it, and no two of a family share one.
+  // EVERY-LINKED-1, MANY-MAKERS-1, FORM-GAPS-1) stands above it, and no two of a family share one.
   assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
   const joined = [
     191,
@@ -198,6 +199,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     DOCGEN_SHARE_SURFACE_READER,
     STAYS_FINISHED_OPERATION_READER,
     199,
+    GIVEN_TEXT_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
