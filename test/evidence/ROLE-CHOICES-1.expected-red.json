@@ -35,15 +35,20 @@
           "file": "test/postgres/role-choices.test.ts",
           "name": "the person who also reads every cost source sees no cost by the tick",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/role-choices.test.ts",
+          "name": "nothing of another company, and no page of one company, opens",
+          "expected": "MalformedLegalEntityScopeArgumentError"
         }
       ]
     },
     {
-      "name": "role-choices-plain-lists-only",
+      "name": "role-choices-figures-beside-are-cut",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "claim": "A tick opens the plain list and record of a shared type, not a page of one company's figures: were the company's lists not left out, it would open stock by item.",
-      "original": "    decision.sharedRecord !== true ||\n    definition.queryType === 'aggregate' ||\n    definition.legalEntityScope !== undefined ||\n",
-      "replacement": "    decision.sharedRecord !== true ||\n    definition.queryType === 'aggregate' ||\n",
+      "claim": "The page of a customer shows the record and not what they owe in the companies of the business: were the answer not cut once more, those figures would come with the tick.",
+      "original": "      result = sharedRecordResult(result, definition.sourceEntityId);",
+      "replacement": "      void sharedRecordResult;",
       "test": {
         "files": ["test/postgres/role-choices.test.ts"],
         "namePattern": "a tick on a one-company role opens exactly its own list"
@@ -52,7 +57,7 @@
         {
           "file": "test/postgres/role-choices.test.ts",
           "name": "nothing of another company, and no page of one company, opens",
-          "expected": "Missing expected rejection"
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -125,6 +130,16 @@
           "file": "test/postgres/role-choices-stock.test.ts",
           "name": "without the ticks the take is refused",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "and the next press is refused as well",
+          "expected": "Missing expected rejection: without the tick"
+        },
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "the tick held in another company, or in it alone, gives nothing",
+          "expected": "Missing expected rejection: ticked in another company"
         }
       ]
     },
@@ -143,6 +158,11 @@
           "file": "test/postgres/role-choices-stock.test.ts",
           "name": "the tick held in another company, or in it alone, gives nothing",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "and the next press is refused as well",
+          "expected": "Missing expected rejection: without the tick"
         }
       ]
     },
@@ -161,6 +181,16 @@
           "file": "test/postgres/role-choices-stock.test.ts",
           "name": "the take is reviewed without an amount and booked to the cent",
           "expected": "The input was expected to not match the regular expression"
+        },
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "the posted slip tells the owner and not them",
+          "expected": "must be of type string"
+        },
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "and a part is put back, at its own cents",
+          "expected": "Unavailable"
         }
       ]
     },
@@ -179,6 +209,16 @@
           "file": "test/postgres/role-choices-stock.test.ts",
           "name": "the take is reviewed without an amount and booked to the cent",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "the posted slip tells the owner and not them",
+          "expected": "must be of type string"
+        },
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "and a part is put back, at its own cents",
+          "expected": "Unavailable"
         }
       ]
     },
