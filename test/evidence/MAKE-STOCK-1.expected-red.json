@@ -351,7 +351,7 @@
         {
           "file": "test/postgres/stock-finish-again.test.ts",
           "name": "a day before a cost it takes",
-          "expected": "Missing expected rejection|did not match"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -368,7 +368,12 @@
         {
           "file": "test/postgres/stock-finish-again.test.ts",
           "name": "the only one, undone and finished again",
-          "expected": "TODO"
+          "expected": "minor: '12500'"
+        },
+        {
+          "file": "test/postgres/stock-finish-again.test.ts",
+          "name": "with a serial number, and with a lot",
+          "expected": "Unstated: incomplete cost coverage"
         }
       ]
     },
@@ -385,7 +390,7 @@
         {
           "file": "test/postgres/stock-finish-again.test.ts",
           "name": "a cost added later is taken out first",
-          "expected": "TODO"
+          "expected": "A cost added later, such as freight"
         }
       ]
     },
@@ -402,7 +407,7 @@
         {
           "file": "test/postgres/stock-finish-again.test.ts",
           "name": "what it made before is no part of it",
-          "expected": "TODO"
+          "expected": "at CAD 133\\.33"
         }
       ]
     },
@@ -419,7 +424,7 @@
         {
           "file": "test/postgres/stock-finish-people.test.ts",
           "name": "both rights are asked, in this company",
-          "expected": "TODO"
+          "expected": "Not counted: CAD 60"
         }
       ]
     },
