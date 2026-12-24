@@ -1,56 +1,38 @@
-Verdict: REVISE
-64ac96ee4645301857f6e42626b487ca4ed44f8b
+Verdict: ACCEPT
+cf70dc058b648550b5768e1afbae550ee0203e52
 
-Code review, round 1, by reading only. Base: f9c42edcf (FEE-28-1, reviewed on its own) on origin/packet/BATCH-263 (088454c48). The design read is now reviews/PAUSE-RENT-1.design.md.
-The core is right: amounts come from the engine's own pauses, a paused day is given back once, issued invoices stay as they are. Two things must change; both sit where this packet meets the ways of billing the brief names.
+Code review, round 2: only the changes since 64ac96ee4, against round 1 and the ruling of 24 December. By reading; nothing was run. Round 1 stands in this file's history.
 
-## Blocking
-**B1. After an early 28-day bill, a stopped charge cannot start again when the customer goes on using the unit.** `db/migrations/0272_booking_down_time.sql`, `booking_time_invoiced` and its use in `resume` of `booking_fulfil`.
-- The check refuses when an issued line has `period_end > effective`. An early bill is issued when the price is reached, but its line runs to the end of the 28 days, so its end lies in the future. It settled nothing about a stop that came later.
-- Example, 100/400/1,000, billed early. Billed and issued on day 17: 1,000.00, days 0 to 28. Charge stopped on day 18. On day 20 the customer keeps the unit; it comes back on day 40.
-- "Charge again" on day 20 is refused. The sentence says "Choose the day that invoice ends, or later", which is day 28, but a later moment is refused as well (`booking_effective_instant`). So nothing can be recorded until day 28.
-- Owed: 38 charged days, 1,000 + 700 = 1,700.00. Entered on day 28: 30 charged days, 1,200.00; 500.00 is left to "bill by hand", for days the customer's invoice already names. Forgotten: 18 days, 1,000.00. A 12 % fee is short in the same way.
-- This is against the ruling "if the customer goes on using it, the rent starts again". No test has a stop beside the early rule (`charge-stop.test.ts` is weekly only).
-- Fix: refuse only for time that had really passed when the invoice was issued, for example `least(l.period_end, d.issued_at) > at_time`. The weekly case (week 1 issued on day 7, again from day 5) stays refused. The next bill is a running total, so it comes out right by itself.
-- Test: the example above with 12 %: accepted on day 20, in all 1,700.00 + 204.00.
+## The two blockers are closed at the cause
+**B1.** `booking_time_invoiced` now asks `least(period_end, issued_at) > at_time`: an invoice settles the time that had passed when it was issued. "Charge again" now is therefore always accepted; an earlier moment is refused only inside settled time. Replayed at 100/400/1,000 with 12 %:
+| Case | Charged days | Amount |
+|---|---|---|
+| billed day 17, stopped 18, on from 20, back day 40 | 38 = 28 + 10 | 1,000 + 700 = 1,700.00, and 204.00 |
+| on again at once | 40 = 28 + 12 | 1,800.00 + 216.00 |
+| entered on day 30, from day 30 | 28 | 1,000.00 + 120.00 |
+| also stopped 22 to 25 | 35 = 28 + 7 | 1,400.00 + 168.00 |
+| stopped 18, issued 19; from 18.5 refused, from 19 | 39 = 28 + 11 | 1,800.00 + 216.00 |
+| early bill voided, then on again from day 20 | 38 | 1,700.00 + 204.00 |
+The issued rows are compared before and after, and Issue against "charge again" is pressed together.
 
-**B2. Down time entered after a bill with metered hours is refused with the wrong reason, and the record cannot be billed.** `billing-generate.ts:990` (`refuseUnreadPauses`) against `quote.ts` (meter: `read === null` then `continue`; end of `calculate`: `if (allocations.size) throw issuedChargesUnmatched`).
-- Example: week 1 issued with 210.00 time and 400.00 hours (readings on days 0 and 7). On day 8, down from day 2 to 4 is entered without readings.
-- The hours of week 1 are now pending, so no line takes up their issued 400.00, and the calculation throws before `refuseUnreadPauses` is reached.
-- The person reads "Charges already issued for this record were worked out from its start on 4 May ... Change its start back to 4 May". That is untrue and no way out; nothing on this record can be billed until somebody guesses that readings are missing.
-- Ruling on change 4: the pause "asks for a reading at its start and at its end". For a late entry, the main case of this packet, it does not.
-- Fix: ask for the readings before the unmatched charge is thrown (in the review, or by catching that refusal where a pause has no reading at an edge).
-- Test, through Generate and not only the function: the example above names 6 May and 8 May; with both readings entered it bills on. Today the only test calls `refuseUnreadPauses` with a hand-made list.
+**B2.** The readings are asked for inside the calculation, before the unmatched charge is raised, and only the missing ones. Replayed: 210.00 and 400.00 issued, down day 2 to 4 entered on day 8: "a reading is needed at ..." for both, then for one. With 125 and 130: 25 + 50 - 40 = 35 hours, 350.00, so 50.00 is a credit; week 2 bills 360 - 210 = 150.00 and 300.00. Tested through Generate.
 
-## The special points
-| Point | Result |
-|---|---|
-| A paused day given back once | Yes. Week 1 at 210.00, 2 days late: goes on 360 - 210 = 150.00; over 150 - 210 = credit 60.00. A credit given too early is named with its amount |
-| Taken back later, billed again once | Yes. Without a credit the next bill has it; with one, "bill 60.00 by hand" |
-| Stop beside "to the agreed end" or a minimum term | Refused in the form, the drafter and the compiler, whichever came first |
-| Hours by meter readings | First bill: right. Late entry: B2 |
-| A swap ends the pause for the new unit | Yes, "works again" is chosen beforehand, and the review says it. A stop is left as it is, and that is said |
-| Return before a planned stop | The stop is taken off, 9 days = 270.00 |
-| Early 28 days, 2 days down, 12 % | 15 charged days 900.00, waits; the 16th 1,000 + 120, once. Late: 14 days, 800 + 96. Right. With a stop: B1 |
+**Small points:** hours of a past period are named as a credit, also while the hire goes on; the review of a planned stop says which minutes stay uncharged. `GATES_HERE` is still open, see below.
 
-## Also checked
-- `booking_fulfil` against 0088, `booking_apply` and `booking_owner_live` against 0254, line by line: every earlier rule is kept, only marked lines differ. No grant, no new right; new functions are revoked from PUBLIC. The late entry asks for the existing correction right.
-- A planned stop that has not begun, and a pause of no length, drop out of the calculation (`union`).
-- `recordedAt` and `reason` stay out of the coverage, so stored quotes keep their digests; a test holds one.
-- A role without the choice keeps its bytes; reader 195 is asked for only with the new key.
-- No account, tax, shared setting or trade word.
+## Asked: is a day billed twice, billed though paused, or skipped?
+No. Time is one running total from the first day, over charged days only, less everything billed. A pause around or after an early bill moves the later days and never a sum; the late entry (days 4 to 9 down, billed 1,000 on day 17, back day 40) is 35 days: 400.00 more. A period that is passed because it costs nothing leaves no gap: the next one is rated from day 0 again.
 
-## Small, not blocking
-- `overBilledByPauseWords` says "the next bills are smaller by it: do not credit it" also when the amount is hours of a past period, which no later bill lowers. At the end the credit is named, so no money is lost.
-- A stop planned for 09:00 and taken back from a page opened at 08:59: the review says "taken back", but by then it has begun, so it is ended instead and some minutes stay uncharged.
-- After any pause was ever taken back or a stop moved, a credit given for something else also brings the "bill by hand" sentence. It says "if", so it is true.
-- The record still holds the placeholder `GATES_HERE`, while its status says that the gates are green.
+## Before the join, not code
+- Fill `GATES_HERE` with the finished runs. My verdict is on the code; without green runs it does not join.
+
+## Can follow (no money lost)
+- **The second early bill needs two presses on the record.** In the first example the periods are days 0 to 28, 28 to 30 (nothing to pay) and 30 to 58. If the unit stays out, the 28-day price is reached again on about day 46. The new loop in `reviewCharges` passes only periods that have closed, so the first press says "Nothing new to charge. Everything due so far is already on an invoice", although 1,000.00 is due; it moves the mark to day 30, and the second press bills it. The list presses until nothing is due and gets it at once; day 58 bills it in any case. Fix: when the loop ends with nothing to add, ask `early.ahead()` as the loop above it does. One test: day 46, one press.
+- "Choose the moment that invoice was issued" does not name that moment.
 
 ## Controls
-All 15 name their kill, and each mutated text is there exactly once, as are the older controls that now point to 0272. The second kill of `pr1-late-entry-without-right` is only a consequence of the first. `pr1-go-on-inside-a-bill` must follow the new text of B1. Add one control for B1 (the early bill does not block) and one for B2.
+19, each mutated text there once, each named test exists. `pr1-early-bill-blocks` and `pr1-late-readings-asked-last` remove exactly the two fixes.
 
-## Join
-After FEE-28-1, before CREDIT-AHEAD-1. Migration 0272 and the older controls that name it are renumbered; whichever other packet restates `booking_fulfil`, `booking_apply` or `booking_owner_live` must take these texts. Reader 195 and shards 304 and 305 are new; `ci.yml` and `package.json` are regenerated.
-
-## Not verified
-Nothing was run. Not read: `ci.yml`, the Customize screen, the clicked test, and the lock of Issue against a "charge again" at the same moment (the next bill would put that right).
+## Joins (all three also change migration numbers: 0272 is used by each)
+- **CREDIT-AHEAD-1** (conflicts in `arrears.ts`, `billing-generate.ts`). Its guard must stop only the giving back, not the passing of a period that costs nothing: `while (cycle && isPaused(use) && !addsToBills(quote) && !(hasBillingUnusedTimeCredit(plan) && takesBack(quote)))`. Keep `endedStillTooMuch` beside its own credits, and `!ahead` in `standing`. Replay 1,700.00 with its rule on, and once with its credit already given on day 18 before the charge goes on from day 20.
+- **HIRE-CORRECT-1** (restates `booking_fulfil`, `booking_apply` and `booking_owner_live` from the old text). Take this packet's text and add its lines, above all: `why`, the overlap check with `a.reason=b.reason`, the void of a pause that is still open, and the planned stop taken off by a return. **New case:** a stop planned for day 12, a wrong return on day 9 (which voids the stop), and the return taken back: today's HIRE-CORRECT text reopens pauses that ended with the use, not a voided stop, so rent would run on past day 12 unseen. Restore it, or say so before the yes. A corrected return must also move the end of a stop: stopped day 10, back 13, corrected to 15 stays 300.00.
+- **REPEAT-BILL-1** (conflicts in `chargeReasons`, `billing.ts`, `billing-refusals.ts`, `quote.ts` imports). `chargeReasons`: the lead holds its quantity words, the early words and the pause words, and the early way out also asks `!paused.size`; percentages keep their own words. Its daily run must show `billing.pauseNeedsReadings` as a reason, and meets the two-press case above: let it go on until nothing is due.
