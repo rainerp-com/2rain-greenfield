@@ -661,12 +661,9 @@ jobs:
         # is in git.
         shard:
           [
-            302,
-            155,
-            2,
+            1,
             3,
-            304,
-            186,
+            5,
             7,
             9,
             11,
@@ -728,17 +725,18 @@ jobs:
             148,
             151,
             153,
-            156,
-            158,
-            163,
-            165,
-            167,
-            169,
-            172,
-            174,
-            176,
-            178,
-            185,
+            155,
+            157,
+            159,
+            164,
+            166,
+            168,
+            170,
+            173,
+            175,
+            177,
+            182,
+            186,
             189,
             191,
             196,
@@ -776,6 +774,8 @@ jobs:
             286,
             288,
             295,
+            309,
+            312,
             86,
             96,
             101,
@@ -807,14 +807,17 @@ jobs:
             277,
             250,
             252,
-            297,
-            278,
-            280,
-            291,
-            292,
-            300,
-            294,
-            307,
+            314,
+            303,
+            308,
+            313,
+            126,
+            279,
+            298,
+            281,
+            299,
+            293,
+            282,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -873,11 +876,8 @@ jobs:
         # is in git.
         shard:
           [
-            303,
-            1,
-            299,
+            2,
             4,
-            5,
             6,
             8,
             10,
@@ -940,16 +940,17 @@ jobs:
             150,
             152,
             154,
-            157,
-            159,
-            164,
-            166,
-            168,
-            170,
-            173,
-            175,
-            177,
-            182,
+            156,
+            158,
+            163,
+            165,
+            167,
+            169,
+            172,
+            174,
+            176,
+            178,
+            185,
             188,
             190,
             195,
@@ -987,6 +988,8 @@ jobs:
             285,
             287,
             289,
+            302,
+            311,
             85,
             95,
             100,
@@ -1019,14 +1022,17 @@ jobs:
             249,
             251,
             305,
-            126,
-            279,
-            298,
-            281,
-            293,
-            282,
-            308,
-            309,
+            307,
+            306,
+            310,
+            297,
+            278,
+            280,
+            291,
+            304,
+            292,
+            300,
+            294,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1830,10 +1836,16 @@ jobs:
           pattern: reachability-*[0]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
-      - name: Download executed-file evidence (1)
+      - name: Download executed-file evidence (1, after an even digit or none)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[1]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          pattern: reachability-*[!13579][1]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability
+          merge-multiple: true
+      - name: Download executed-file evidence (1, after an odd digit)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: reachability-*[13579][1]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
       - name: Download executed-file evidence (2, after an even digit or none)
@@ -1848,16 +1860,28 @@ jobs:
           pattern: reachability-*[13579][2]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
-      - name: Download executed-file evidence (3)
+      - name: Download executed-file evidence (3, after an even digit or none)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[3]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          pattern: reachability-*[!13579][3]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
-      - name: Download executed-file evidence (4)
+      - name: Download executed-file evidence (3, after an odd digit)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[4]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          pattern: reachability-*[13579][3]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability
+          merge-multiple: true
+      - name: Download executed-file evidence (4, after an even digit or none)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: reachability-*[!13579][4]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability
+          merge-multiple: true
+      - name: Download executed-file evidence (4, after an odd digit)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: reachability-*[13579][4]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
       - name: Download executed-file evidence (5)

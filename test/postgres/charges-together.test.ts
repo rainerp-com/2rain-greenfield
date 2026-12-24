@@ -1,4 +1,4 @@
-// postgres-suite: postgres-303 (estimate 260 s)
+// postgres-suite: postgres-306 (estimate 260 s)
 /**
  * BATCH-264 on PostgreSQL, what no joined piece could show alone: one hire is
  * billed four ways onto one type of invoice. Its 28-day price is reached early

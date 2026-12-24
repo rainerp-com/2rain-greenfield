@@ -1,4 +1,4 @@
-// postgres-suite: postgres-155 (estimate 180 s)
+// postgres-suite: postgres-309 (estimate 180 s)
 /**
  * STEPS-2 (c): the invoice a list issues posts to the books with its tax. The
  * list dates the invoice it makes, the person reads the tax and the accounts

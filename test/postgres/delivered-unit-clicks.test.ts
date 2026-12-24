@@ -1,4 +1,4 @@
-// postgres-suite: postgres-186 (estimate 260 s)
+// postgres-suite: postgres-312 (estimate 260 s)
 /**
  * DELIVER-UNIT-1 clicked in a real browser. The owner chooses in Customize that
  * finishing a job also hands the booked unit over, and that finishing another

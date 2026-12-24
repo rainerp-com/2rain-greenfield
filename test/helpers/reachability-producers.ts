@@ -304,7 +304,6 @@ export const reachabilityProducers = [
     'test/unit/line-host.test.ts',
     'test/unit/step-posting-words.test.ts',
     'test/unit/steps-beside-others.test.ts',
-    'test/unit/billed-charge.test.ts',
     'test/unit/credit-ahead-customize.test.ts',
     'test/unit/pause-rent-customize.test.ts',
   ]),

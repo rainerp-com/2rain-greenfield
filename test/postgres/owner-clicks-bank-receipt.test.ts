@@ -1,4 +1,4 @@
-// postgres-suite: postgres-155 (estimate 300 s)
+// postgres-suite: postgres-310 (estimate 300 s)
 /**
  * MONEY-TO-BANK-1, money that needs no trip to the bank. The owner alone,
  * from a blank company, clicks an order type with a customer invoice and a
