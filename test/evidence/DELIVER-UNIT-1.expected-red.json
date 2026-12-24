@@ -317,6 +317,11 @@
           "file": "test/postgres/delivered-unit-page.test.ts",
           "name": "the booked hours are over (marked by the engine: before): the page asks for the real time, and the hire starts then",
           "expected": "The booked hours on"
+        },
+        {
+          "file": "test/postgres/delivered-unit-page.test.ts",
+          "name": "the booked hours are over (marked by the engine: while it is read): the page asks for the real time, and the hire starts then",
+          "expected": "Complete"
         }
       ]
     },
