@@ -159,6 +159,8 @@ test('a clerk sees customers whole only while the owner’s box is ticked and gi
         await assign();
         clock.mark('boxes given');
 
+        // The page that lies open keeps its menu; the next one has the lists.
+        await w.home();
         await w.sidebar('Customers and suppliers');
         await w.open('Customer A');
         assert.match(await w.text(), /4,?321/u, 'the customer is not whole');
