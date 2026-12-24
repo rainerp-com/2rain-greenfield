@@ -1,6 +1,6 @@
 # PAIRS-FIX-1 — Two parts go together whichever an owner adds first; where they cannot, the sentence says which two and what to do
 
-Status: BUILDING (gates running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/PAIRS-FIX-1` from `packet/BATCH-263` fe176fb12, with `packet/PAIRS-1` 0a8c70cf6 merged: its list was the red. Critical by path: migration 0283. No permission, grant, account, change kind or reader rung.
 
@@ -37,10 +37,22 @@ Branch `packet/PAIRS-FIX-1` from `packet/BATCH-263` fe176fb12, with `packet/PAIR
 7. An app without these parts keeps its bytes.
 
 ## Controls (`test/evidence/PAIRS-FIX-1.expected-red.json`)
-@@CONTROLS@@
+Eight, all red and restored here by the repository's runner:
+- `pairs-fix-unnamed-writer-refused`, `pairs-fix-delivery-side-closed` -> claim 1. `pairs-fix-account-never-guessed`, `pairs-fix-account-on-the-books` (PostgreSQL) -> claim 2. `pairs-fix-edit-keeps-approval`, `pairs-fix-early-take-said` -> claim 4. `pairs-fix-reviewed-pair-exact` (PostgreSQL) -> claim 5. `pairs-fix-stages-restate-stock` -> claim 6.
+- Older ones that follow their lines, run red and restored: `admit-only-listed-kinds`, `admit-approval-shape-sql` (0272 now), `storage-change-prepared-without-storage`, `taken-line-total-listed`, `pairs-lost-connection-named`.
 
 ## Gates (Node 22.22.2, PostgreSQL 16)
-@@GATES@@
+- Own PostgreSQL files: `pairs-fix` 5/0 (database 143 MB), `pairs-fix-rollback` 1/0 (through Customize's service), `pairs-fix-approval` 1/0 (clicked in a browser).
+- Neighbours on PostgreSQL, none failed: part-pairs 43, part-pairs-order 5, progress-customize 1, progress-quantity 21, progress-chain-release 3, line-host 11, line-host-clicks 1, bill-stages 22, bill-taken-drafts 1, builder-line-billing 4, staff-approval-draft 1, staff-review-requests 1, owner-clicks-approval-form 1.
+- `pairs-fix` 13/0; the ratchet at the final code: `part-pairs` 100, `-1` 68, `-2` 67, `-3` to `-6` 66 each, none failed.
+- Unit, compiler, agent, integration and architecture suites whole, 488 files, during the review round; 14 files next to the last changes again at the final code. Three that ran out of time beside other work, or met this record uncommitted, are green alone.
+- **Release bytes:** the shipped application compiles to its committed release. The test company alone and ten designs of up to 44 parts give the same release manifest with the code of PAIRS-1 and with this one.
+- Typecheck, eslint, prettier, `regen-shared --check`, `check-expected-red` (6283 entries), boundaries: clean. Schema snapshot: one line.
+- **Red, for the integrator:** `test-reachability`, "one bounded download" (PAIRS-1 has it too; shards 303 to 305 are new, pack again).
+- **Red only in this sandbox:** `dependency-boundaries` 3 and `repository-hygiene` 1 (no Docker), `test-lock-observability` 2 (runs as root), `performance-budget` 1 (idle CPU 89 % where 90 % is asked, no budget missed).
+
+## Not verified
+Full CI. The account question of the billing button was not clicked in a browser: its page and its change are tested, the approval form is clicked. Three parts that fail only together would show only where a design holds them.
 
 ## Open points
 - **Take in an end stage.** An order that takes stock in every stage does so when Done or Cancelled too, as it always did when the stages came first. Not changed here.
@@ -57,3 +69,7 @@ Branch `packet/PAIRS-FIX-1` from `packet/BATCH-263` fe176fb12, with `packet/PAIR
 1. In a test company make Orders with lines and a stock item; let the lines take stock; then add stages. It works now.
 2. Customize, "Approval of a move", Orders: Agree. The form asks where Take works. Answer, save, send, and read both sentences on Decisions.
 3. `node --import tsx --test test/unit/pairs-fix.test.ts`: 13 pass in under a minute.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "PAIRS-FIX-1", "base": "fe176fb1272ca6c3735c1b32708037e89b5351ad", "head": "be8a8e557346785a1e2071db22f73b05914788d5", "changedPaths": [".github/workflows/ci.yml", ".prettierignore", "apps/web/src/component-registry.ts", "apps/web/src/customize-screen.ts", "apps/web/src/staff-approval-screen.ts", "apps/web/src/surface-runtime.ts", "db/migrations/0272_staff_review_approval_with_stock.sql", "db/schema.snapshot.json", "package.json", "packages/canonical-model/src/line-stock.ts", "packages/canonical-model/src/progress.ts", "packages/compiler/src/compiler.ts", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/ai-draft.ts", "packages/customization/src/apply/billing-binding.ts", "packages/customization/src/apply/document-generation.ts", "packages/customization/src/apply/lifecycle.ts", "packages/customization/src/candidate.ts", "packages/customization/src/document-generation-draft.ts", "packages/customization/src/index.ts", "packages/customization/src/linked-document-draft.ts", "packages/customization/src/linked-step.ts", "packages/customization/src/move-approval-draft.ts", "packages/customization/src/refused-words.ts", "packages/customization/src/time-clock.ts", "packages/customization/src/work-log.ts", "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/staff-approval-draft.ts", "scripts/run-matrix.sh", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/APPROVAL-FORM-2.expected-red.json", "test/evidence/BILL-TAKEN-1.expected-red.json", "test/evidence/PAIRS-1.expected-red.json", "test/evidence/PAIRS-FIX-1.expected-red.json", "test/evidence/ROLE-PUBLISH-SIGNED-1.expected-red.json", "test/helpers/block-pairs.ts", "test/helpers/part-pairs-company.ts", "test/helpers/part-pairs-generate.ts", "test/helpers/part-pairs-parts.ts", "test/helpers/part-pairs-run.ts", "test/helpers/part-pairs-sets.ts", "test/helpers/part-pairs-suite.ts", "test/helpers/part-pairs-world.ts", "test/helpers/part-pairs.json", "test/helpers/reachability-producers.ts", "test/helpers/unit-part-seconds.json", "test/postgres/pairs-fix-approval.test.ts", "test/postgres/pairs-fix-rollback.test.ts", "test/postgres/pairs-fix.test.ts", "test/postgres/part-pairs-order.test.ts", "test/postgres/part-pairs.test.ts", "test/unit/line-hours-words.test.ts", "test/unit/pairs-fix.test.ts", "test/unit/part-pairs-1.test.ts", "test/unit/part-pairs-2.test.ts", "test/unit/part-pairs-3.test.ts", "test/unit/part-pairs-4.test.ts", "test/unit/part-pairs-5.test.ts", "test/unit/part-pairs-6.test.ts", "test/unit/part-pairs.test.ts", "test/unit/progress-binder.test.ts"], "symbols": [{"path": "packages/customization/src/refused-words.ts", "name": "plainWords"}, {"path": "packages/customization/src/move-approval-draft.ts", "name": "moveApprovalStockQuestion"}, {"path": "packages/canonical-model/src/progress.ts", "name": "countingTypes"}]}
+```
