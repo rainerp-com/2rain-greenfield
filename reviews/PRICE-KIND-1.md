@@ -1,55 +1,51 @@
 Verdict: REVISE
-c68ecc7c9fb6837f8f1c775dd16f7cb3fed37503
-Design read: GO WITH CHANGES
+2a46457ee31b22e7d3f356c538ac68c259f60371
+Code review round 1 (Critical, money), against 088454c48. By reading only: nothing was run. The amounts below are worked out by hand from the code.
 
-By reading only, against origin/packet/BATCH-263 (088454c48); no code was reviewed for landing. The right place: the one price store, the one rule that chooses, no second engine. 1 to 7 are binding, silent wrong money first.
+The core is right: one price store, one rule that chooses, the ruled order, unit and kind frozen at the hand-over, a swap keeps the price, a left-out price is never zero and never mixed, no price is refused in words. All four blockers are about **one thing: a price agreed on the record after a bill or a draft**. There the page promises one amount and the invoice carries another.
 
-## Changes
-1. **A running hire's price can still move: the kind has no date.** Every price has a day it applies from; the unit's link to its kind has none. Pins begin at the first bill. So a unit moved from Large to Small on day 5, before a first bill on day 7, is charged as Small from day 1: 330.00 instead of 600.00 for the week. In a rule priced by month or week of its own, every NEW period reads the kind of that day, so the price also changes between two bills. The brief says frozen at the hand-over. Take the unit AND its kind as they were at the hand-over (stored with that event, or read from the record's own change history at that moment); if neither can be done without a table, say so and stop. Test: kind changed before the first bill, and between the first and the second.
-2. **A record's price "without a first day" needs one the engine cannot step past.** `selectTable` skips a set whose `effectiveFrom` is later than the opening. If it is the record's start and the start moves earlier (EARLY-OUT-1, HIRE-CORRECT-1), the agreed price is skipped without a word and the kind's price is charged. Use one fixed day before every record, and test a start that moved back.
-3. **A record's price agreed after the first bill.** Under one stretch (`serviceTerm`) the first pin prices the whole hire, so a price agreed on day 10 would be published, shown, and never used. Refuse it once something is billed, naming the bill, or say exactly from which period it counts. The page must never show a price that does not apply. The same for taking it back.
-4. **The percentage of which set?** "The set that applies now" is wrong for a booking in January made in December, when new prices begin on 1 January. Take the set of the record's first moment. And a percentage worked out for a small pump stays when, before the hand-over, a large one is booked instead: 10 % off 330.00 for a 600.00 machine. When what the rule prices by changes before the hand-over, say so and ask for the agreed price again.
-5. **The list page would mix two kinds.** Terms are read once for each CUSTOMER of a page (`billing-quote.ts`: `rowRead(termsScope:customerId)`, `pageBatchedRead(…, customerId)`, `billing_quote_terms_page`). Two hires of one customer, a small and a large pump, would get the same terms. The key must be the record. Test: that page, "charge so far" beside each. Also: `billing_quote_terms`, its page form and `rate-prices.ts` (two calls) answer with the list price for such a rule. In 0295 make the old functions refuse a plan with `pricedBy`; never a silent list price.
-6. **Falling through to the list must be said.** A unit with no kind, a kind with no price, a kind whose price ended or was merged into another: today's order gives the list price. The ruling allows it, but the page and the review must say "no price for Large pumps; the list price is used", before the first bill. The merge guard of 0257 refuses a customer with agreed prices: extend it to an item, a kind and a record.
-7. **Which action publishes.** 0068 sends every selector that is not `base` to the override action. A price for an item or a kind is a price for EVERYONE and belongs to the publish action; customer and record prices stay with override. Generated rules share one right today, a designed rule may not: there a person who may give one customer a price could set it for all. The database also checks that the item, kind and customer belong to this company and that the selector's kind fits the rule; a rule without `pricedBy` refuses all five new kinds.
+## Blockers
+**B1. A price agreed while a draft exists is published, shown, and not charged.**
+`usablePins` (`billing-charge-set.ts`) drops old pins only when NO line is live. With one issued line it returns all pins, also those a draft that was never issued left behind (`mergedPins`). `terms(at)` in `quote.ts` takes a pin before it looks at the new price.
+- The usual rule (one stretch), large pump, billed weekly. Week 1 issued, 600.00. Agreed 500.00 from day 8; Generate drafts 500.00 and pins day 8. The customer gets 450.00; the person agrees 450.00, and the page says "It counts from ...". Generate drafts again: the pin of day 8 still names the 500.00 set. Charged **500.00, not 450.00**. Taking the price back fails the same way.
+- A rule priced per 4 weeks, billed every 28 days: the draft of weeks 5 to 8 pins day 29 at 840.00. Agreed 700.00: charged **840.00** again. Without that draft it would be 700.00.
+- With nothing issued: publishing does not move the record's revision. Review the price (stored), a colleague presses Generate (draft at the old price, same revision), then Confirm. `billing_publish` looks only at issued lines, the draft stays current and can be issued, its pin stays: the agreed price is never used for the whole hire.
+Wanted: a pin holds only for time an ISSUED line bills; a draft older than the record's newest agreed or taken-back price is stale, and cannot be issued. Test all three on PostgreSQL, one control each.
 
-## Exactly one price
-- The order is the ruling's, and within a level the newest day, then the newest publication. An equal pair still refuses ("Ambiguous"): keep that and name the two sets.
-- Two units of different kinds on one record (a set, a pool, a class, two roles): the design is silent. Refuse the rule there by name, or one unit's price is charged for both. More than one booking on the record: the one with a use that is not void, else the live one; the page names it.
-- **Left out prices:** `publishRateTable` demands every slot. Relax that only for time prices of a rule with `pricedBy`; percentages, minimums, caps and meter prices stay required. A minimum or cap whose time price is left out is refused. Zero is not "left out".
-- **Gaps from the list:** two sets, two pins for one opening. The replay digest must hold both, and the page says which amount came from where. With nothing at the list level either, the price is left out, not zero.
+**B2. Under a rule priced period by period the promised day is not true.**
+`since` is worked out only for `serviceTerm`. Every rule with ONE time price is priced by month (`windowOf`), so this is a common rule, not a rare one. One price, 90.00 a day, billed every 7 days: week 1 issued, 630.00. Agreed 50.00; the confirmation says "It counts from [day 8] ... from then on it is charged CAD 50.00 per day", and the page repeats it. Week 2 is 14 x 90.00 - 630.00 = **630.00, not 350.00**, and so on until the next month opens. The same confirmation also carries "keeps the earlier price until its next pricing period opens", so it contradicts itself. The record lists this as a gap; the ruling (first period not yet invoiced, and the page says from when) and design change 3 do not allow it.
+Wanted: charge from that day, or name the real day everywhere and nowhere the other one.
+The same promise fails for a percentage component (a plan drafted through the assistant can have one): its rate is read at the FIRST stretch (`terms(base.opening)`). A 12 % fee agreed to 0 % after bill 1 stays 12 % for the rest of the hire, while the page lists 0 %. No test has a percentage or a fee together with `pricedBy`.
 
-## 28 days, early billing, rounding (worked out by hand)
-Small 90/330/840, large week 600, 28 days 1,500, 12 % where a fee stands:
-| Case | Worked out | Amount |
-|---|---|---|
-| large, 3 days | 1 week | 600.00 |
-| large, 7 days and 1 hour | 2 weeks | 1,200.00 |
-| large, 15th day begins | 3 weeks 1,800, so the 28-day price | 1,500.00 + 180.00, once, early |
-| large, 30 days | 1,500 + 1 week | 2,100.00 |
-| small, 15 days | 2 weeks + 1 day | 750.00 |
-| small, 16 days | 2 weeks + 2 days = the 28-day price | 840.00, early |
-| small 10 % off, 16 days | 81.00/297.00/756.00: 594 + 162 | 756.00 |
-| gaps from the list (90.00), large, 3 days | 3 x 90, under 600 | 270.00 |
-The early bill and the cheapest rate must read the SAME set: `priceReachedRefusals` looks at the rule, not at the set, and "several time prices" may now be one. A kind with no 28-day price: every 28 days at the latest, 4 x 600 = 2,400.00, early when the 22nd day begins. Test it. Rounding: half up for each price, once at the agreement; the hire's cents by the running total as today.
+**B3. A discount can make the hire dearer, and nobody is told before Confirm.**
+From the agreed day a new stretch begins and the weeks count again from zero. Small pump 90/330/840, billed weekly, 28 days. No discount: 330 + 330 + 180 + 0 = **840.00**. With 10 % off agreed after week 1: 330.00 + 21 days at 81/297/756 = 756.00, together **1,086.00**, which is 246.00 more. Taking a price back restarts the count too. The confirmation shows only the lower prices; "counted from the first time not billed yet" is first read on the invoice.
+Wanted (for the orchestrator to choose): (a) keep one stretch: the whole time at the new prices, less what the billed time costs at the new prices. Here 756 - 297 = 459.00, together 789.00, billed time untouched. I recommend this. Or (b) keep the restart, but the confirmation says that days and weeks count again from that day and that the total can be higher.
 
-## What a person sees
-- **The invoice line is stored and goes to the customer.** "Names are read with the reader's own rights" cannot hold there: the name is written with the right of whoever pressed. Put on the line only the kind's or item's own name and what it does not have, never the list's name, the percentage off or the price before it. On the page, prices stay under the quote right; a refusal ("nothing is booked") never holds an amount.
-- "Its kind" without a name: right.
+**B4. After a void, an older agreement beats the newest one and cannot be taken back.**
+Record prices are ordered by the day they count from, then by publication (`recordSets`, `headsAt`). Bill 1 (days 1 to 28) issued; 10 % agreed, from day 29; bill 1 voided; 20 % agreed for "The whole record", "No end". Days 1 to 28 get 20 %, from day 29 the older **10 %** (small pump, second 28 days: 756.00, not 672.00). While nothing is billed the page offers no "take back" for the day-29 price (`agreedOnRecord` looks at the start), and taking the new one back leaves it standing.
+Wanted: the newest publication for the record replaces every earlier one from its own first moment on. Test: void, agree again; void, take back.
 
-## Turning it on in a running app
-The digest of a rule covers its bindings. Adding `pricedBy` makes it another rule: every published price (list, customers, base) is no longer found, and a hire partly billed is refused as "an earlier form of this rule". That is safe, not silent, but the approver must read it first: how many prices are to be entered again, which customers' own prices end, how many hires run. A new rule beside the old one is the usual way.
+## To fix in the same round (not blocking alone)
+1. `forCustomer` passes `frozenAt` only for `serviceTerm`, while the engine freezes the first period of every rule. Kind price 90.00 at the hand-over, 100.00 published on day 5 with a first day in January: the page says 100.00, the bill 90.00; and "10 % off" is taken off 100.00 = 90.00, no discount at all, where 81.00 is meant.
+2. For a record's price the confirmation also says "Time that began before that day keeps the prices it started with until it ends" (`reachWords`), against "It counts from ...". Leave it out for kind `record`.
+3. Under a rule priced by period a percentage agreed later is taken off the prices of the record's FIRST day, not of the period it starts in.
+4. Two equal prices are refused, but not named (the design read asked for it; the record admits it).
+5. The record still holds `@@CONTROLS@@` and `@@GATES@@`; no control stands for B1 to B4.
 
-## Your questions
-- **A customer's bare price refused:** right, it has no place in the ruling; one flat price for every kind is what this packet ends. The sentence names the way: a price for this kind, or a price list.
-- **Kind before the customer's price list:** to the letter, yes. But GOLD then gives nothing on any kind that has a price, and there is no "GOLD price for large pumps". It is the owner's to confirm (below). Build it as ruled; the page says that the list was passed over.
+## Checked and right
+- **Order:** record; customer for the unit, for the kind, then the list given to the customer (its price for the kind first); unit; kind; everyone. An end or a gap in dates falls to the next one, and the page says why. An ended price never revives an older one.
+- **Frozen:** kind changed in mid-hire, unit exchanged, customer given another list, or prices published after the hand-over: the hire keeps what was found. A link that was empty at the hand-over stays empty (`CLEARED`), so a kind given later does not reprice.
+- **Another kind booked before the hand-over:** the agreed price is refused in words until it is agreed again. Nothing booked: refused in words.
+- **Issued invoices:** never changed; the database refuses a record price for issued time under Generate's own lock. Publish and Generate both take the record FOR SHARE, so I see no deadlock between them.
+- **Hand check:** large 3 days 600.00; 7 days and an hour 1,200.00; 30 days 2,100.00; small 15 days 750.00, 16 days 840.00. The early bill and the cheapest rate read the same set (`offered`). Currency: a set in another currency than the plan is refused.
+- **Company and rights:** every new read and the check of what a price is for are bound to tenant, environment and company. Prices for a unit or kind go to the publish action, in the program and in the database. No new right, account, tax or table. The older reads refuse such a rule instead of giving the list price; both callers use the new read.
+- **What the customer reads:** the invoice line holds the kind's or unit's name only; no list name, no percentage, no price before it.
+- **Apps without the choice:** the added keys are all optional and left out, and the selection order for customer, list and everyone is unchanged; the unit test pins a digest from the base (not run by me). Reader 206 keeps an older program out.
+- **Migration 0272:** `billing_publish` and `require_record_archivable` compared line by line with 0068 and 0264: only the named additions. No later migration restates the four functions.
+- **Controls:** 15, every mutated text stands exactly once at this head, every kill names a test that exists. The older controls that were re-pointed keep their meaning.
 
-## Bytes, older release, rights
-A rule without the choice keeps bytes, digest and `selectTable`'s order: prove it with one stored quote digest too. Reader 206 is right. Rollback: the older rule has another digest and reads none of the new sets, but the row of pins stays; an older program must refuse a pin with a second set in words, not fail. No right, account, tax or table: agreed.
-**Second trade:** an hour of work billed by clocked time may not run through this engine at all. Prove it with the path such an app really uses, or name another.
-**Join:** FEE-28-1, PAUSE-RENT-1, this, HIRE-CORRECT-1, CREDIT-AHEAD-1. All touch `billing-generate.ts` (`chargeReasons`); this one alone changes `billing-selection.ts` and `terms()` in `quote.ts`.
+## Join
+After PAUSE-RENT-1, before HIRE-CORRECT-1. PAUSE-RENT-1 must meet the stretches (`timeOf`, `ratingOf`): test a pause across the day an agreed price starts to count. HIRE-CORRECT-1 can move the first hand-over, and with it `frozen_at`: test it. 0272 must be renumbered and must carry any later text of the four functions it restates.
 
-## For the owner
-Should a customer's price list come before the general price of a kind? As ruled, no.
-
-Not verified: nothing was run.
+## For round 2
+Only the changes for B1 to B4 and points 1 to 5, with their tests and controls.
