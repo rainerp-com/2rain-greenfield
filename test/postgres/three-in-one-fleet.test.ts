@@ -106,7 +106,7 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
       await o.press('Confirm Hand over Fleet unit');
       assert.match(
         await o.text(),
-        /Loader 1 is marked unavailable and cannot be booked\./u,
+        /Loader 1 is In repair now, so it is not handed over\. Nothing was changed\./u,
         'a unit in repair was handed over',
       );
       await press('Back in service');

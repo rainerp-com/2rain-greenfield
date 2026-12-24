@@ -16,11 +16,6 @@
           "file": "test/postgres/proof-hire-stock.test.ts",
           "name": "S20 a hand-over typed after the agreed end is recorded, once",
           "expected": "older than the confirmation"
-        },
-        {
-          "file": "test/postgres/proof-hire-stock.test.ts",
-          "name": "hires of pumps that are stock",
-          "expected": "subtest"
         }
       ]
     },
@@ -48,11 +43,6 @@
           "file": "test/postgres/proof-hire-stock.test.ts",
           "name": "S20 not for a time another customer had the pump, held or handed over",
           "expected": "staleRevision"
-        },
-        {
-          "file": "test/postgres/proof-hire-stock.test.ts",
-          "name": "hires of pumps that are stock",
-          "expected": "subtest"
         }
       ]
     },
@@ -70,11 +60,6 @@
           "file": "test/postgres/proof-hire-stock.test.ts",
           "name": "S16 a pump in repair is booked for later, and handed over only when it is back",
           "expected": "done"
-        },
-        {
-          "file": "test/postgres/proof-hire-stock.test.ts",
-          "name": "hires of pumps that are stock",
-          "expected": "subtest"
         }
       ]
     },
@@ -107,11 +92,6 @@
           "file": "test/postgres/proof-hire-stock.test.ts",
           "name": "S30 lost at the customer, and found again",
           "expected": "resourceBlocked"
-        },
-        {
-          "file": "test/postgres/proof-hire-stock.test.ts",
-          "name": "hires of pumps that are stock",
-          "expected": "subtest"
         }
       ]
     },
@@ -129,11 +109,6 @@
           "file": "test/postgres/proof-hire-stock.test.ts",
           "name": "S18 the end of the hire is the end of its booking, and never another",
           "expected": "MODULE_BOOKED_DATE_KEPT"
-        },
-        {
-          "file": "test/postgres/proof-hire-stock.test.ts",
-          "name": "hires of pumps that are stock",
-          "expected": "subtest"
         }
       ]
     },
@@ -151,11 +126,6 @@
           "file": "test/postgres/proof-hire-stock.test.ts",
           "name": "S44 removing a hire",
           "expected": "MODULE_ARCHIVE_BOOKED"
-        },
-        {
-          "file": "test/postgres/proof-hire-stock.test.ts",
-          "name": "hires of pumps that are stock",
-          "expected": "subtest"
         }
       ]
     },
@@ -173,11 +143,6 @@
           "file": "test/postgres/hire-right.test.ts",
           "name": "who had the pump since is named, and nothing is changed",
           "expected": "since that time"
-        },
-        {
-          "file": "test/postgres/hire-right.test.ts",
-          "name": "late hand-overs and bookings for later",
-          "expected": "subtest"
         }
       ]
     },
@@ -285,11 +250,6 @@
           "file": "test/postgres/hire-right.test.ts",
           "name": "two people at once: a date is changed or the unit is held, never both",
           "expected": "both went through"
-        },
-        {
-          "file": "test/postgres/hire-right.test.ts",
-          "name": "late hand-overs and bookings for later",
-          "expected": "subtest"
         }
       ]
     },
@@ -307,11 +267,6 @@
           "file": "test/postgres/hire-right.test.ts",
           "name": "a booking that is over keeps the dates while it can still be handed over, and no longer than that",
           "expected": "MODULE_BOOKED_DATE_KEPT|done"
-        },
-        {
-          "file": "test/postgres/hire-right.test.ts",
-          "name": "late hand-overs and bookings for later",
-          "expected": "subtest"
         }
       ]
     },
@@ -329,11 +284,6 @@
           "file": "test/postgres/hire-right.test.ts",
           "name": "a booking that is over keeps the dates while it can still be handed over, and no longer than that",
           "expected": "left behind was handed over"
-        },
-        {
-          "file": "test/postgres/hire-right.test.ts",
-          "name": "late hand-overs and bookings for later",
-          "expected": "subtest"
         }
       ]
     }
