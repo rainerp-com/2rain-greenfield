@@ -65,6 +65,21 @@
           "file": "test/postgres/kept-figures.test.ts",
           "name": "nor does an action between two kept stages",
           "expected": "This would change a figure"
+        },
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "what the owner names may change it",
+          "expected": "This would change"
+        },
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "a drop and an agree at one moment",
+          "expected": "This would change"
+        },
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "one id in two companies",
+          "expected": "This would change"
         }
       ]
     },

@@ -25,7 +25,7 @@ They keep it, and it posts what it posted: nothing. No recorded design changes; 
 
 ## Why two new kinds and not the locked stage
 The lock is said while the stages of ONE type are declared, before the types that link to it exist, and cannot be changed later, so it cannot ask which linked records stay. It also locks the job itself, which is still worked on once agreed; and a labour type has no stages at all.
-**SIGNIN-KINDS-1, for the join:** `declareKeptWhile` and `declareKeptLinks` belong in `STAFF_KINDS_AFTER_OWN_REVIEW`: closed until their own review.
+**SIGNIN-KINDS-1:** `declareKeptWhile` and `declareKeptLinks` stand in `STAFF_KINDS_AFTER_OWN_REVIEW`: closed until their own review. The waits `partsBack` and `partsBilled` are answered beside `partsTaken` in the open kind `guardMove`: they post nothing and move nothing, an action waits or warns.
 
 ## Trades
 Kept: a builder's sections, a hirer's kits on an order, a caterer's courses. Ending: labour types, a school's courses, rate classes. Parts: a workshop, a site crew.
@@ -47,3 +47,10 @@ A line that reads its section's metres shows a section's number, so its total ma
 
 ## Numbers and shared files
 Operation readers 217 (`KEPT_RECORDS`) and 218 (`PARTS_SETTLED`); 215 is HIRE-RIGHT-1's. PostgreSQL shards 310 to 314. `part-pairs.json` has four new parts; its two orders with a second posting action are refused now, with the sentence. Control `g16-archived-target-read` re-pointed to the new text.
+
+## Test it yourself
+1. Customize: a type "Jobs" with the stages Quote, Agreed, Closed; a type "Sections" with an amount, a link to a job and the stages New, Included; a total on Jobs over the included sections.
+2. Customize, "What was agreed stays": tick Agreed and Closed, and Included. Read the review, approve, make it live.
+3. A job with a section of 10,000.00, included; press Agree. Try to archive, edit or leave out the section: each is refused with the way back, and the price stays 10,000.00.
+4. Give the section tasks with an action Drop, and an amount made of them: Drop is refused, Finish goes.
+5. "Back to quote", change the section, agree again. Take the rule off in Customize: everything is as it was.
