@@ -207,23 +207,11 @@ test('money without a quantity is taken off once, and every way out works', asyn
         );
       });
 
-      // Fixture state: the first bill's claim is another button's, so the
-      // same line can be billed a second time (as slips billed one by one).
-      const billedAgain = async (s: {
-        id: string;
-        invoice: { id: string };
-      }) => {
-        await w.tamper(
-          `UPDATE platform.open_item_supplied_lines SET supply_key = 'fixture ' || supply_key WHERE item_id=$1`,
-          [s.invoice.id],
-        );
-        return w.billed(s.id);
-      };
       /** One line on two invoices of 5 for 100.00; `back` of it came back. */
       const twice = async (name: string, back: string) => {
         const s = await sold(name, '5', '100');
         await w.back(s.id, s.slip, [[s.line, '5']], true);
-        const newest = await billedAgain(s);
+        const newest = await w.billedAgain(s.id, s.invoice.id);
         const slip = await w.ship(s.id);
         await w.back(s.id, slip, [[s.line, back]]);
         return { ...s, newest, slip };
@@ -233,7 +221,7 @@ test('money without a quantity is taken off once, and every way out works', asyn
         'on the older invoice, for goods of the newest',
         async () => {
           const s = await sold('Older', '5', '100');
-          const newest = await billedAgain(s);
+          const newest = await w.billedAgain(s.id, s.invoice.id);
           const first = await given(s.invoice, '30');
           await w.back(s.id, s.slip, [[s.line, '2']]);
           const said = await summary(s.id);
@@ -292,7 +280,7 @@ test('money without a quantity is taken off once, and every way out works', asyn
         await w.done(w.draftCredit(s.id));
         const first = await only(s.invoice.id);
         await w.discard(first);
-        const newest = await billedAgain(s);
+        const newest = await w.billedAgain(s.id, s.invoice.id);
         await w.done(w.draftCredit(s.id));
         const second = await only(newest.id);
         await w.restore(first);
