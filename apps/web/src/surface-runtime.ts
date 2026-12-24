@@ -106,6 +106,7 @@ import {
   DOCUMENT_EMAIL_REFUSALS,
   type DocumentEmailBinding,
   DocumentEmailArguments,
+  emailGone,
   emailNamesIn,
   EMAIL_REASONS,
   EMAIL_SUBJECT_MAXIMUM,
@@ -5511,6 +5512,7 @@ async function submitDocumentEmail(
         versionId,
         digest: file.digest,
         earlier: emails.length,
+        earlierGone: emails.filter(emailGone).length,
         standingSend: standing?.sendNo ?? 0,
         reminder: reminding ? { days: reminding } : null,
         owed: namesOwed ? document.owed : null,
@@ -5552,6 +5554,7 @@ async function submitDocumentEmail(
       versionId: draft.versionId,
       digest: draft.digest,
       earlier: draft.earlier,
+      earlierGone: draft.earlierGone,
       standingSend: draft.standingSend,
       reminder: draft.reminder,
       owed: draft.owed,
@@ -5561,6 +5564,7 @@ async function submitDocumentEmail(
       return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailInput']!);
     if (
       draft.earlier !== emails.length ||
+      draft.earlierGone !== emails.filter(emailGone).length ||
       draft.standingSend !== (standing?.sendNo ?? 0)
     )
       return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailEarlier']!);

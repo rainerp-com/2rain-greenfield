@@ -278,6 +278,7 @@ test('one address, one subject line, and values that are not read as names', () 
     versionId: '74000000-0000-4000-8000-000000000001',
     digest: 'a'.repeat(64),
     earlier: 0,
+    earlierGone: 0,
     standingSend: 0,
     reminder: null,
     owed: null,

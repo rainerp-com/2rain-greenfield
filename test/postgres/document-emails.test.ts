@@ -488,6 +488,7 @@ test(
                   versionId: form.versionId,
                   digest: form.digest,
                   earlier: 0,
+                  earlierGone: 0,
                   standingSend: 0,
                   reminder: null,
                   sender: NO_MAIL_SERVICE.id,

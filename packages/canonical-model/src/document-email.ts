@@ -433,6 +433,8 @@ export const DocumentEmailArguments = z.strictObject({
   digest,
   /** How many emails of this document there were when the page was made. */
   earlier: z.int().min(0).max(1_000_000),
+  /** How many of them went or may have gone (GONE) at that time. */
+  earlierGone: z.int().min(0).max(1_000_000),
   /** The send that stood on it then ("Mark as sent"); 0: none. */
   standingSend: z.int().min(0).max(1_000_000),
   /** A reminder: which one. */
@@ -471,6 +473,9 @@ export const EMAIL_OUTCOMES = Object.freeze({
   unknown: 'Unknown, check',
 } as const);
 export type EmailOutcome = keyof typeof EMAIL_OUTCOMES;
+/** It went, or may have gone. 0272 counts the same ones. */
+export const emailGone = ({ outcome }: { readonly outcome: EmailOutcome }) =>
+  outcome === 'handing' || outcome === 'sent' || outcome === 'unknown';
 
 /** Why an email was stopped, not sent or is unknown, for a person. */
 export const EMAIL_REASONS: Readonly<Record<string, string>> = Object.freeze({
@@ -481,6 +486,8 @@ export const EMAIL_REASONS: Readonly<Record<string, string>> = Object.freeze({
     'It was approved while another mail service, or none, was set up. Send it again if it should go now.',
   markedSent:
     'Somebody recorded that it was sent another way after this was approved.',
+  earlierWent:
+    'An earlier email of this document went, or may have gone, after this one was read.',
   amountChanged:
     'What is still to pay changed first, by a payment, a credit or a void.',
   statementReplaced: 'A corrected statement was issued first.',
@@ -532,9 +539,11 @@ export const DOCUMENT_EMAIL_REFUSALS: Readonly<Record<string, string>> =
     'openItem.emailAddressChanged':
       'The customer’s email address changed after you opened this page. Start again and read it once more.',
     'openItem.emailEarlier':
-      'Another email of this document was approved, or it was marked as sent, after you opened this page. Open the document to see it before you send again.',
+      'Another email of this document was approved, went or may have gone, or it was marked as sent, after you opened this page. Open the document to see it before you send again.',
     'openItem.emailReminder':
       'This reminder is no longer due: the document was paid, reminded or changed. Open the list again.',
+    'openItem.emailReminderUnknown':
+      'An earlier reminder of this document may have gone: the app does not know. Ask the customer or look in the mail service first. If it has to go again, use “Send by email” on the document.',
     'openItem.emailAmount':
       'This email says what is still to pay. That amount changed after you opened this page, or it is not shown to you. Open the document again and start from there.',
     'openItem.emailWaiting':

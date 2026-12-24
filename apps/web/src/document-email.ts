@@ -49,6 +49,7 @@ export interface EmailDraft {
   readonly versionId: string;
   readonly digest: string;
   readonly earlier: number;
+  readonly earlierGone: number;
   readonly standingSend: number;
   readonly reminder: DocumentEmailArguments['reminder'];
   readonly owed: DocumentEmailArguments['owed'];
@@ -104,10 +105,12 @@ export function readEmailForm(
     'versionId',
     'digest',
     'earlier',
+    'earlierGone',
     'standingSend',
     'owed',
   ];
-  const { to, subject, versionId, digest, earlier, standingSend } = submission;
+  const { to, subject, versionId, digest } = submission;
+  const { earlier, earlierGone, standingSend } = submission;
   // A browser sends the line breaks of a text box as CRLF.
   const words = submission.words?.replaceAll('\r\n', '\n');
   if (
@@ -115,6 +118,7 @@ export function readEmailForm(
     subject === undefined ||
     words === undefined ||
     !WHOLE.test(earlier ?? '') ||
+    !WHOLE.test(earlierGone ?? '') ||
     !WHOLE.test(standingSend ?? '')
   )
     return null;
@@ -129,6 +133,7 @@ export function readEmailForm(
       versionId,
       digest,
       earlier: Number(earlier),
+      earlierGone: Number(earlierGone),
       standingSend: Number(standingSend),
       reminder,
       owed,
@@ -163,6 +168,7 @@ export function readEmailForm(
       versionId: versionId!,
       digest: digest!,
       earlier: Number(earlier),
+      earlierGone: Number(earlierGone),
       standingSend: Number(standingSend),
       reminder,
       owed,
@@ -183,6 +189,7 @@ export const draftValues = (draft: EmailDraft) => ({
   versionId: draft.versionId,
   digest: draft.digest,
   earlier: draft.earlier,
+  earlierGone: draft.earlierGone,
   standingSend: draft.standingSend,
   ...reminderValues(draft),
 });
@@ -194,11 +201,22 @@ export function emailNotices(input: {
   readonly sender: Pick<MailSender, 'nothingLeaves'>;
 }): readonly string[] {
   const { emails, standing } = input;
+  const sent = emails.find(({ outcome }) => outcome === 'sent');
   return [
     ...(input.sender.nothingLeaves ? [input.sender.nothingLeaves] : []),
     ...(emails.some(({ outcome }) => outcome === 'unknown')
       ? [
           'An earlier email of this document may have gone. Check that first, or the customer may get it twice.',
+        ]
+      : []),
+    ...(emails.some(({ outcome }) => outcome === 'signature')
+      ? [
+          'An earlier email of this document waits for a passkey. Your yes replaces it: then only yours can be signed.',
+        ]
+      : []),
+    ...(sent && !standing
+      ? [
+          `This document already went by email, approved on ${sent.approvedOn}${sent.said ? `, to ${sent.said.to}` : ''}.`,
         ]
       : []),
     ...(standing

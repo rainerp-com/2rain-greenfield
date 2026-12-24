@@ -36,6 +36,8 @@ CREATE TABLE platform.document_emails (
   version_id uuid NOT NULL, digest text NOT NULL, file_name text NOT NULL,
   -- Which sender it was approved for.
   sender text NOT NULL CHECK (sender ~ '^[a-zA-Z]{1,40}$'),
+  -- How many earlier emails of it went or may have gone, when it was read.
+  earlier_gone integer NOT NULL CHECK (earlier_gone >= 0),
   -- An accepted email of a document with an Issue also marks it as sent (0243).
   marks_sent boolean NOT NULL,
   -- A reminder: how many days after it was due.
@@ -229,6 +231,18 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       AND NOT EXISTS (SELECT FROM platform.open_item_send_withdrawals w
         WHERE (w.tenant_id,w.environment_id,w.entity_id,w.record_id,w.send_no)=(t,e,entity,record,s.send_no)) $$;
 
+-- What became of one email so far; null: nothing yet.
+CREATE FUNCTION north_star_internal.document_email_state(t uuid,e uuid,message uuid) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT x.state FROM platform.document_email_events x
+    WHERE (x.tenant_id,x.environment_id,x.message_id)=(t,e,message) ORDER BY x.event_no DESC LIMIT 1 $$;
+
+-- How many emails of a document went or may have gone.
+CREATE FUNCTION north_star_internal.document_emails_gone(t uuid,e uuid,entity text,record uuid) RETURNS integer
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT count(*)::integer FROM platform.document_emails m WHERE (m.tenant_id,m.environment_id,m.entity_id,m.record_id)=(t,e,entity,record)
+    AND north_star_internal.document_email_state(t,e,m.message_id) IN ('handing','sent','unknown') $$;
+
 -- THE writer: the yes and the outbox are one commit. It reads the grant that
 -- open_item_consume_grant (0076) spent in THIS transaction, so it can write
 -- nothing without one and nothing twice, and compares everything the person
@@ -289,12 +303,21 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (m.tenant_id,m.environment_id,m.entity_id,m.record_id)=(t,e,entity,record) AND q.due_at < 'infinity') THEN RAISE EXCEPTION 'openItem.emailWaiting'; END IF;
   SELECT count(*) INTO sent_before FROM platform.document_emails m
     WHERE (m.tenant_id,m.environment_id,m.entity_id,m.record_id)=(t,e,entity,record);
+  -- How many there were and what became of them: one that waited for its
+  -- passkey when the page was read may have gone since.
   IF sent_before IS DISTINCT FROM (args->>'earlier')::integer
+     OR north_star_internal.document_emails_gone(t,e,entity,record) IS DISTINCT FROM (args->>'earlierGone')::integer
      OR (SELECT x.send_no FROM north_star_internal.document_standing_send(t,e,entity,record) x) IS DISTINCT FROM (args->>'standingSend')::integer THEN
     RAISE EXCEPTION 'openItem.emailEarlier'; END IF;
   SELECT a.display_name INTO person FROM platform.staff_accounts a
     WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,g.human_id);
   company_day := north_star_internal.open_item_send_today(t,e,doc.company);
+  -- One that may have gone is never sent again as a reminder.
+  IF jsonb_typeof(args->'reminder') = 'object' AND EXISTS (SELECT FROM platform.document_emails m
+      WHERE (m.tenant_id,m.environment_id,m.entity_id,m.record_id)=(t,e,entity,record)
+        AND m.reminder_days >= (args->'reminder'->>'days')::integer
+        AND north_star_internal.document_email_state(t,e,m.message_id) = 'unknown') THEN
+    RAISE EXCEPTION 'openItem.emailReminderUnknown'; END IF;
   -- A reminder is due, for a document still unpaid by exactly the amount the
   -- person read, and not one that was already sent for this day or a later one.
   IF jsonb_typeof(args->'reminder') = 'object' AND (
@@ -310,11 +333,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      AND (args->>'owed' IS NOT NULL OR strpos(concat(email->>'subject',email->>'words'),'{owed}') > 0) THEN
     RAISE EXCEPTION 'openItem.emailAmount'; END IF;
   INSERT INTO platform.document_emails (tenant_id,environment_id,message_id,entity_id,record_id,email_no,company_id,operation_id,
-      record_revision,counterparty_entity_id,counterparty_id,to_address,to_field_id,subject,words,version_id,digest,file_name,sender,marks_sent,reminder_days,owed,
+      record_revision,counterparty_entity_id,counterparty_id,to_address,to_field_id,subject,words,version_id,digest,file_name,sender,earlier_gone,marks_sent,reminder_days,owed,
       principal_id,approved_by,approved_by_name,approved_on,own_day,invocation_id)
     VALUES (t,e,message,entity,record,sent_before+1,doc.company,g.operation_id,
       doc.revision,email->>'counterpartyEntityId',doc.customer,said->>'to',args->>'toFieldId',said->>'subject',said->>'words',
-      version.version_id,version.digest,version.file_name,args->>'sender',(email->>'issued')::boolean AND NOT statement,
+      version.version_id,version.digest,version.file_name,args->>'sender',(args->>'earlierGone')::integer,(email->>'issued')::boolean AND NOT statement,
       (args->'reminder'->>'days')::integer,(args->>'owed')::numeric,
       g.principal_id,g.human_id,person,coalesce(company_day,(clock_timestamp() AT TIME ZONE 'UTC')::date),company_day IS NOT NULL,g.invocation_id);
   -- Signed first, where people sign in (document_email_consume).
@@ -342,9 +365,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 CREATE FUNCTION north_star_internal.document_reminded(t uuid,e uuid,entity text,record uuid) RETURNS integer
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce(max(m.reminder_days),0) FROM platform.document_emails m
-    LEFT JOIN LATERAL (SELECT x.state FROM platform.document_email_events x
-      WHERE (x.tenant_id,x.environment_id,x.message_id)=(m.tenant_id,m.environment_id,m.message_id)
-      ORDER BY x.event_no DESC LIMIT 1) v ON true
+    CROSS JOIN LATERAL (SELECT north_star_internal.document_email_state(t,e,m.message_id) AS state) v
     WHERE (m.tenant_id,m.environment_id,m.entity_id,m.record_id)=(t,e,entity,record) AND m.reminder_days IS NOT NULL
       AND CASE WHEN v.state IS NOT NULL THEN v.state IN ('handing','sent','unknown')
         ELSE north_star_internal.document_email_signable(m) OR EXISTS (SELECT FROM platform.document_email_queue q
@@ -442,6 +463,8 @@ DECLARE m platform.document_emails; live uuid; target jsonb; doc record; party r
       -- credited or part paid, in a reminder and in any other email.
       WHEN m.owed IS NOT NULL AND doc.owed IS DISTINCT FROM m.owed THEN 'amountChanged'
       WHEN NOT target->'email'->'stateIds' ? coalesce(doc.state,'') THEN 'documentStage'
+      -- An earlier one went after this page was read, or may have gone.
+      WHEN north_star_internal.document_emails_gone(t,e,m.entity_id,m.record_id) > m.earlier_gone THEN 'earlierWent'
       -- Somebody recorded that it went another way after this yes.
       WHEN standing.recorded_at > m.approved_at THEN 'markedSent'
       WHEN NOT (target->'email'->>'issued')::boolean AND doc.revision <> m.record_revision THEN 'documentChanged'
@@ -590,6 +613,8 @@ REVOKE ALL ON FUNCTION north_star_internal.document_email_authority(uuid,uuid,uu
 REVOKE ALL ON FUNCTION north_star_internal.document_email_terms(uuid,uuid,uuid,uuid,text,text,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.document_email_consume(platform.staff_decision_proofs,jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.document_email_choices(uuid,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.document_email_state(uuid,uuid,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.document_emails_gone(uuid,uuid,text,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.document_reminded(uuid,uuid,text,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.document_email_offered(uuid,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.document_email_reminders(text,uuid,integer) FROM PUBLIC;

@@ -252,11 +252,6 @@
           "file": "test/postgres/document-email-reminders.test.ts",
           "name": "one yes sends one reminder with what is still to pay; it leaves the list",
           "expected": "one reminder was sent twice"
-        },
-        {
-          "file": "test/postgres/document-email-reminders.test.ts",
-          "name": "part paid between the page, the yes and the handing over: the old amount never goes",
-          "expected": "a reminder of 50.00 went out when 40.00 was still to pay"
         }
       ]
     },
@@ -342,6 +337,23 @@
           "file": "test/postgres/document-email-reminders.test.ts",
           "name": "an ordinary email that names what is still to pay never goes with an amount that was paid",
           "expected": "a customer who paid 500.00 was asked for 500.00"
+        }
+      ]
+    },
+    {
+      "name": "email-earlier-went-unseen",
+      "claim": "A yes also binds what became of the earlier emails: one that went or may have gone since the page was read refuses it.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "     OR north_star_internal.document_emails_gone(t,e,entity,record) IS DISTINCT FROM (args->>'earlierGone')::integer\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/document-email-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-email-kinds.test.ts",
+          "name": "a second yes on a page read before the first email went is refused: once it was sent, once nobody knows",
+          "expected": "a second email was approved by somebody who was not told of the first"
         }
       ]
     }

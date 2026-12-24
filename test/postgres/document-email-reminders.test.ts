@@ -374,7 +374,10 @@ test(
               assert.match((await w.page(at)).html, /Unknown, check/u);
               const again = await yes();
               assert.equal(again.status, 422);
-              assert.match(again.html, /no longer due/u);
+              assert.match(
+                again.html,
+                /An earlier reminder of this document may have gone/u,
+              );
               assert.deepEqual(
                 (await w.outbox(id)).map(({ events }) => events),
                 [

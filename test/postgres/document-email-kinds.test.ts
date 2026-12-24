@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 150 s)
+// postgres-suite: postgres-302 (estimate 160 s)
 /**
  * SEND-MAIL-1 on PostgreSQL, the other documents: a quote without an Issue,
  * whose lines can still change; a credit note; the change itself published by
@@ -57,6 +57,16 @@ test(
               },
             })
           ).recordId;
+          /** A store people sign in to, or the demo again. */
+          const signedIn = async (mode: 'pilot' | 'demo') => {
+            await pool.query(
+              "INSERT INTO north_star_internal.staff_store_mode(mode) VALUES('pilot') ON CONFLICT DO NOTHING",
+            );
+            await pool.query(
+              'UPDATE north_star_internal.staff_store_mode SET mode=$1',
+              [mode],
+            );
+          };
           const quote = async (name: string, price = '400') => {
             const { recordId } = await w.invoke('custom_quote_create', {
               recordId: randomUUID(),
@@ -324,6 +334,85 @@ test(
           );
 
           await t.test(
+            'a second yes on a page read before the first email went is refused: once it was sent, once nobody knows',
+            async () => {
+              await signedIn('pilot');
+              const signer = await openSigner(connection, pool, w.scope);
+              try {
+                for (const [name, answer, says] of [
+                  [
+                    'Q-4',
+                    () => ({ outcome: 'sent' as const }),
+                    /This document already went by email, approved on/u,
+                  ],
+                  [
+                    'Q-5',
+                    () => {
+                      throw new Error('no answer');
+                    },
+                    /An earlier email of this document may have gone/u,
+                  ],
+                ] as const) {
+                  const { recordId } = await quote(name);
+                  await offer(recordId);
+                  const at = w.path('quote', recordId);
+                  assert.equal((await w.send(at)).status, 303);
+                  // Read by somebody else while the first waits.
+                  const open = await w.review(at);
+                  assert.match(open.html, /waits for a passkey/u);
+                  const [first] = await w.outbox(recordId);
+                  await signer.sign(COMPANY, first!.id);
+                  await w.work(testSender(answer).sender, 1);
+                  if (name === 'Q-5') {
+                    await new Promise((resolve) => setTimeout(resolve, 1200));
+                    await w.work(testSender().sender);
+                  }
+                  const second = await w.page(
+                    at,
+                    w.formOf(open.html, 'confirm'),
+                  );
+                  assert.equal(
+                    second.status,
+                    422,
+                    'a second email was approved by somebody who was not told of the first',
+                  );
+                  assert.match(second.html, /went or may have gone/u);
+                  assert.equal((await w.outbox(recordId)).length, 1);
+                  // Told of it, a person may decide to send it again.
+                  const told = await w.review(at);
+                  assert.match(told.html, says);
+                  assert.equal(
+                    (await w.page(at, w.formOf(told.html, 'confirm'))).status,
+                    303,
+                  );
+                }
+                // The same is asked once more at the handing over.
+                const { recordId } = await quote('Q-6');
+                await offer(recordId);
+                const at = w.path('quote', recordId);
+                assert.equal((await w.send(at)).status, 303);
+                assert.equal((await w.send(at)).status, 303);
+                const [first, second] = await w.outbox(recordId);
+                await signer.sign(COMPANY, second!.id);
+                await pool.query(
+                  `INSERT INTO platform.document_email_events (tenant_id,environment_id,message_id,event_no,state,answer_by,ticket)
+                   VALUES ($1,$2,$3,1,'handing',clock_timestamp(),gen_random_uuid())`,
+                  [w.scope[0], w.scope[1], first!.id],
+                );
+                const { sender, handed } = testSender();
+                await w.work(sender);
+                assert.deepEqual(handed, []);
+                assert.deepEqual((await w.outbox(recordId))[1]!.events, [
+                  'stopped:earlierWent',
+                ]);
+              } finally {
+                await signer.close();
+                await signedIn('demo');
+              }
+            },
+          );
+
+          await t.test(
             'a rollback to the release before: a waiting email is stopped, history stays, the note still sends',
             async () => {
               const { recordId } = await quote('Q-3');
@@ -358,12 +447,7 @@ test(
               const own = await w.account('Signed', 'signed@here.test');
               const id = await w.issuedNote(own, 'Signed');
               const at = w.path('fee_note', id);
-              await pool.query(
-                "INSERT INTO north_star_internal.staff_store_mode(mode) VALUES('pilot') ON CONFLICT DO NOTHING",
-              );
-              await pool.query(
-                "UPDATE north_star_internal.staff_store_mode SET mode='pilot'",
-              );
+              await signedIn('pilot');
               const { sender, handed: sent } = testSender();
               const handed: readonly { messageId: string }[] = sent;
               const signer = await openSigner(connection, pool, w.scope);
@@ -427,9 +511,7 @@ test(
                 ]);
               } finally {
                 await signer.close();
-                await pool.query(
-                  "UPDATE north_star_internal.staff_store_mode SET mode='demo'",
-                );
+                await signedIn('demo');
               }
             },
           );
