@@ -223,16 +223,17 @@ test(
                 moves: ['open'],
               });
               const page = await p.open();
-              for (const [sku, line] of [
-                ['HOSE', '1 PAIR on Hoses drafted'],
-                ['CLIP', '2 PAIR on Clips on order'],
+              for (const [id, sku, line] of [
+                [hose, 'HOSE', '1 PAIR on Hoses drafted'],
+                [clip, 'CLIP', '2 PAIR on Clips on order'],
               ] as const) {
-                const row = p.row(page, sku);
                 assert.equal(
-                  row['To order'],
+                  page.fields[`from_${id}`],
                   undefined,
                   'an item is proposed beside a line that cannot be counted',
                 );
+                const row = p.row(page, sku);
+                assert.equal(row['To order'], undefined);
                 assert.equal(row['Cannot be counted'], line);
               }
               const ticked = await p.review(page, { [hose]: w.supplier });
