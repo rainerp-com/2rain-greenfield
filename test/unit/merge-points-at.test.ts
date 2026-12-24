@@ -88,6 +88,11 @@ const HISTORY: Answers = {
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
     work_log_records`),
+  'the locks one posting took, read only inside its own transaction': words(
+    `
+    ledger_entry_plans`,
+    'north_star_internal',
+  ),
   'files, messages and addresses stay with the record they are on': words(`
     address_geocodes communication_discussion_anchors
     communication_participants communication_record_links

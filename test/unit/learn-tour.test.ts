@@ -259,6 +259,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // this again; neither is a step of a declared Task, so no tour names it.
     '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
     '<button type="submit">': 6,
+    // DELIVER-UNIT-1: "Use this time" on the review of an action; it only
+    // reads the review again.
+    '<button class="secondary-action" type="submit" name="${WHEN_USE}" value=': 1,
     '<button name="cardRecover" value="\' + escapeHtml(r.inbox) + \'">': 1,
     '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
     anchored: 1,
