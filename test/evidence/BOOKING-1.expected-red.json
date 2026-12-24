@@ -203,7 +203,7 @@
       "claim": "Unit handover retains dated unit assignments.",
       "file": "db/migrations/0059_booking_fulfilment.sql",
       "original": "PERFORM north_star_internal.booking_write_evidence(f,ev,decision); END IF; END $$;",
-      "replacement": "NULL; END IF; END $$;",
+      "replacement": "NULL; END IF; END $$$$;",
       "test": {
         "files": ["test/postgres/booking-commitments.test.ts"]
       },
