@@ -366,7 +366,8 @@ import {
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
 import { ownClockOuts } from './record-finish.js';
-import { factCatalogs } from './record-facts.js';
+import { factCatalogs, type FactSubject } from './record-facts.js';
+import { creditLimitAnswer } from './credit-limit-fact.js';
 import { recordFactReads } from '../../canonical-model/src/record-fact.js';
 import type { OpenedRecordHost } from '../../runtime/src/opened-record-run.js';
 import {
@@ -2464,9 +2465,29 @@ export class PostgresModuleRuntimeInterpreter
         );
         for (const { definition: declared, recordId } of looked) {
           const definition = saysWhoWaits(operations, declared);
-          const conditions = conditionsOf(definition, 'warn');
-          if (!conditions.length) continue;
+          const credit = creditLimitsOf(definition);
+          const conditions = conditionsOf(definition, 'warn').filter(
+            (condition) => condition.kind !== 'creditLimit',
+          );
+          if (!conditions.length && !credit.length) continue;
           const granted = await readable(namingReads(request.view, definition));
+          // CREDIT-LIMIT-2: the three figures and the limit stand on the review
+          // before the yes, also of a record that stays within it.
+          warnings.push(
+            ...(await withModuleRuntimeRole(client, () =>
+              creditFiguresOf(
+                client,
+                storage,
+                request.view,
+                definition,
+                recordId,
+                request.company,
+                credit,
+                granted,
+              ),
+            )),
+          );
+          if (!conditions.length) continue;
           warnings.push(
             ...(await withModuleRuntimeRole(client, () =>
               unmetConditionsOf(
@@ -12174,6 +12195,46 @@ function recordNames(
   };
 }
 
+/** CREDIT-LIMIT-2: a move's credit limits, looked at without holding anything. */
+const creditLimitsOf = (definition: MoveDefinition) =>
+  [
+    ...conditionsOf(definition, 'refuse'),
+    ...conditionsOf(definition, 'warn'),
+  ].flatMap((condition) =>
+    condition.kind === 'creditLimit'
+      ? [{ ...condition, otherwise: 'warn' as const }]
+      : [],
+  );
+async function creditFiguresOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: SemanticOperationExecutionRequest['view'],
+  definition: MoveDefinition,
+  recordId: string,
+  company: string | null,
+  conditions: ReturnType<typeof creditLimitsOf>,
+  readable: ReadonlySet<string>,
+): Promise<readonly string[]> {
+  const said: string[] = [];
+  for (const condition of conditions) {
+    const { given, names } = await conditionSubject(
+      client,
+      storage,
+      view,
+      definition,
+      recordId,
+      company,
+      readable,
+    );
+    const answer = await creditLimitAnswer(
+      { client, storage, given, condition, names },
+      true,
+    );
+    if (answer) said.push(answer.fact.sentence);
+  }
+  return said;
+}
+
 async function unmetConditionsOf(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -12185,17 +12246,40 @@ async function unmetConditionsOf(
   readable: ReadonlySet<string>,
 ): Promise<readonly string[]> {
   if (definition.effect.kind !== 'transitionStateEffect') return [];
-  const entityId = definition.effect.entity.targetId;
+  const { given, names } = await conditionSubject(
+    client,
+    storage,
+    view,
+    definition,
+    recordId,
+    company,
+    readable,
+  );
+  return unmetConditions(client, storage, given, conditions, names);
+}
+
+/** What the conditions of a move are asked of, and how records are named. */
+async function conditionSubject(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: SemanticOperationExecutionRequest['view'],
+  definition: MoveDefinition,
+  recordId: string,
+  company: string | null,
+  readable: ReadonlySet<string>,
+): Promise<{ readonly given: FactSubject; readonly names: ConditionNames }> {
+  const entityId = (
+    definition.effect as { readonly entity: { readonly targetId: string } }
+  ).entity.targetId;
   const names = recordNames(
     client,
     storage,
     namingReads(view, definition),
     readable,
   );
-  return unmetConditions(
-    client,
-    storage,
-    {
+  return {
+    names,
+    given: {
       view,
       releaseId: view.release.releaseId,
       principalId: view.principalId,
@@ -12208,9 +12292,7 @@ async function unmetConditionsOf(
         definition,
       ),
     },
-    conditions,
-    names,
-  );
+  };
 }
 
 /** BOOKING-EDGES-1 (N8): under the row lock this move's UPDATE took, for

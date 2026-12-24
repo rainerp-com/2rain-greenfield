@@ -2393,7 +2393,8 @@ export class SemanticOperationGateway {
 
   /**
    * JOB-RIGHT-1: a move its owner lets wait for parts to be back or billed says
-   * on its review that it will be refused, naming the parts and their value.
+   * on its review that it will be refused, naming the parts and their value;
+   * CREDIT-LIMIT-2: and one that the credit limit stops, with its figures.
    * Null for every other move: those say it when they are pressed.
    */
   async previewMoveStop(
@@ -2412,7 +2413,9 @@ export class SemanticOperationGateway {
       !definition.effect.conditions?.some(
         ({ kind, otherwise }) =>
           otherwise === 'refuse' &&
-          (kind === 'partsBack' || kind === 'partsBilled'),
+          (kind === 'partsBack' ||
+            kind === 'partsBilled' ||
+            kind === 'creditLimit'),
       ) ||
       !this.executor?.previewMoveRefusal ||
       (await this.previewTaskEligibility(view, [operationId], company)) !==

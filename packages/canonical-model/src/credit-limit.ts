@@ -1,0 +1,479 @@
+/**
+ * CREDIT-LIMIT-2: an action stops when the customer's credit limit would be
+ * passed. The company chooses on its own record type: the link to the customer,
+ * the limit on the customer, the amount of the record and the stages in which a
+ * record counts as agreed work. This module holds what can be chosen, what it
+ * compiles to and what a person reads; the figures come from the database
+ * (`credit-exposure.ts`), and the built-in order asks the same ones.
+ *
+ * Every type with this rule and one customer type counts for the others, so a
+ * compiled rule carries them all.
+ */
+import type { CompiledMoveCondition } from './move-condition.js';
+import {
+  active,
+  rows,
+  stateFieldIdOf,
+  target,
+  type Json,
+} from './record-fact.js';
+import { recordReadQuery } from './record-read-query.js';
+
+/** One amount's currency: always the same, or a field of the record. */
+export type CreditCurrency =
+  { readonly code: string } | { readonly fieldId: string };
+/** What a record is worth: a money field of its own, or one of its lines. */
+export interface CreditAmount {
+  readonly fieldId: string;
+  /** The lines' link to the record; absent for a field of the record. */
+  readonly relationId?: string | undefined;
+}
+
+/** The condition as the design keeps it. */
+export interface CreditLimitDeclaration {
+  readonly kind: 'creditLimit';
+  readonly relationId: string;
+  readonly limitFieldId: string;
+  readonly amount: CreditAmount;
+  readonly agreedStateIds: readonly string[];
+  readonly otherwise: 'refuse' | 'warn';
+}
+
+const PARTY_LIMIT = ':field.party_credit_limit';
+const PARTY_CURRENCY = ':field.party_default_currency';
+
+const labelOf = (revision: unknown, entityId: string) =>
+  String(
+    rows(revision, 'entities').find((e) => e.entityId === entityId)?.label ??
+      entityId,
+  );
+const getOf = (revision: unknown, entityId: string) =>
+  recordReadQuery(
+    {
+      operations: rows(revision, 'operations'),
+      queries: rows(revision, 'queries'),
+    },
+    entityId,
+  ) as Json | undefined;
+
+/** The money fields of a type, each with its declared currency. `header` is
+ * the type its lines read their currency from. */
+function moneyOf(revision: unknown, entityId: string, header?: string) {
+  const entity = rows(revision, 'entities').find(
+    (e) => active(e) && e.entityId === entityId,
+  );
+  return rows(entity?.reportSource, 'amounts').flatMap((amount) => {
+    const field = rows(revision, 'fields').find(
+      (f) => active(f) && f.fieldId === amount.fieldId,
+    );
+    const declared = amount.currency as Json | undefined;
+    const via = Array.isArray(declared?.via) ? declared.via : [];
+    if (!field || !declared) return [];
+    const currency: CreditCurrency | null =
+      declared.kind === 'fixed'
+        ? { code: String(declared.currencyCode) }
+        : via.length === (header === undefined ? 0 : 1)
+          ? { fieldId: String(declared.fieldId) }
+          : null;
+    return currency
+      ? [
+          {
+            fieldId: String(amount.fieldId),
+            label: String(field.label),
+            currency,
+          },
+        ]
+      : [];
+  });
+}
+
+export interface CreditLimitField {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly currency: CreditCurrency;
+}
+/** The fields of a customer type that can be its limit. The built-in customer
+ * has one limit and keeps it: there is one rule, not two. */
+export function creditLimitFieldsOf(
+  revision: unknown,
+  entityId: string,
+): CreditLimitField[] {
+  const builtIn = rows(revision, 'fields').find(
+    (f) =>
+      active(f) &&
+      target(f.entity) === entityId &&
+      String(f.fieldId).endsWith(PARTY_LIMIT),
+  );
+  if (builtIn)
+    return [
+      {
+        fieldId: String(builtIn.fieldId),
+        label: String(builtIn.label),
+        currency: {
+          fieldId: String(builtIn.fieldId).replace(PARTY_LIMIT, PARTY_CURRENCY),
+        },
+      },
+    ];
+  return moneyOf(revision, entityId);
+}
+export const isBuiltInLimit = (fieldId: string) =>
+  fieldId.endsWith(PARTY_LIMIT);
+
+export interface CreditAmountOffer extends CreditAmount {
+  readonly label: string;
+  /** The line table, where the amount is one of its lines. */
+  readonly linesLabel?: string;
+  readonly lineEntityId?: string;
+  readonly currency: CreditCurrency;
+}
+/** What the forms, the assistant and the checks choose from. */
+export interface CreditLimitOffer {
+  readonly customers: readonly {
+    readonly relationId: string;
+    readonly entityId: string;
+    readonly label: string;
+    readonly limits: readonly CreditLimitField[];
+  }[];
+  readonly amounts: readonly CreditAmountOffer[];
+}
+/** The line tables of a record type. */
+const linesOf = (revision: unknown, entityId: string) =>
+  rows(revision, 'relations').flatMap((r) =>
+    active(r) &&
+    r.ownership === 'parentScopedChild' &&
+    target(r.targetEntity) === entityId
+      ? [
+          {
+            relationId: String(r.relationId),
+            entityId: target(r.sourceEntity),
+          },
+        ]
+      : [],
+  );
+export function creditLimitOffer(
+  revision: unknown,
+  entityId: string,
+): CreditLimitOffer | null {
+  if (
+    rows(revision, 'entities').find((e) => e.entityId === entityId)
+      ?.companyOwnership !== 'entityOwned'
+  )
+    return null;
+  const customers = rows(revision, 'relations').flatMap((r) => {
+    if (
+      !active(r) ||
+      r.cardinality !== 'manyToOne' ||
+      r.ownership === 'parentScopedChild' ||
+      target(r.sourceEntity) !== entityId
+    )
+      return [];
+    const customer = target(r.targetEntity);
+    const limits = creditLimitFieldsOf(revision, customer);
+    const type = labelOf(revision, customer);
+    const local = String(r.relationId).split(':relation.')[1] ?? '';
+    return limits.length && getOf(revision, customer)
+      ? [
+          {
+            relationId: String(r.relationId),
+            entityId: customer,
+            label: `${type} (${local.replaceAll('_', ' ')})`,
+            limits,
+          },
+        ]
+      : [];
+  });
+  // The price of one unit is what a billing button multiplies: no line is
+  // worth that.
+  const unitPrices = new Set(
+    rows(revision, 'documentGenerations').map((button) =>
+      String(
+        ((button.target as Json | undefined)?.lines as Json | undefined)
+          ?.priceFieldId,
+      ),
+    ),
+  );
+  const amounts: CreditAmountOffer[] = [
+    ...moneyOf(revision, entityId),
+    ...linesOf(revision, entityId).flatMap((lines) =>
+      moneyOf(revision, lines.entityId, entityId).flatMap((amount) =>
+        unitPrices.has(amount.fieldId)
+          ? []
+          : [
+              {
+                ...amount,
+                relationId: lines.relationId,
+                lineEntityId: lines.entityId,
+                linesLabel: labelOf(revision, lines.entityId),
+              },
+            ],
+      ),
+    ),
+  ];
+  return customers.length && amounts.length && getOf(revision, entityId)
+    ? { customers, amounts }
+    : null;
+}
+export const sameAmount = (a: CreditAmount, b: CreditAmount) =>
+  a.fieldId === b.fieldId && a.relationId === b.relationId;
+
+/** Every rule of this kind in a design, with the type and move it stands on. */
+export function creditLimitsIn(revision: unknown) {
+  return rows(revision, 'stateMachines')
+    .filter(active)
+    .flatMap((machine) =>
+      rows(machine, 'transitions').flatMap((move) =>
+        rows(move, 'conditions').flatMap((one) =>
+          one.kind === 'creditLimit'
+            ? [
+                {
+                  machine,
+                  move,
+                  entityId: target(machine.entity),
+                  condition: one as unknown as CreditLimitDeclaration,
+                },
+              ]
+            : [],
+        ),
+      ),
+    );
+}
+export const declaresCreditLimit = (revision: unknown): boolean =>
+  creditLimitsIn(revision).length > 0;
+
+const customerOf = (revision: unknown, relationId: string) =>
+  target(
+    rows(revision, 'relations').find(
+      (r) => active(r) && r.relationId === relationId,
+    )?.targetEntity,
+  );
+
+/** Why the condition cannot be decided for this record type, or null. */
+export function creditLimitProblem(
+  revision: unknown,
+  entityId: string,
+  condition: CreditLimitDeclaration,
+): string | null {
+  const offer = creditLimitOffer(revision, entityId);
+  const customer = offer?.customers.find(
+    (one) => one.relationId === condition.relationId,
+  );
+  const machine = rows(revision, 'stateMachines').find(
+    (m) => active(m) && target(m.entity) === entityId,
+  );
+  const states = rows(machine, 'states').map((s) => String(s.stateId));
+  if (
+    !customer?.limits.some((one) => one.fieldId === condition.limitFieldId) ||
+    !offer?.amounts.some((one) => sameAmount(one, condition.amount)) ||
+    !condition.agreedStateIds.every((id) => states.includes(id))
+  )
+    return 'a credit limit names a link to a customer, the limit of that customer, a money amount of the record or of its lines, and stages of the record';
+  if (condition.agreedStateIds.includes(target(machine?.initialState)))
+    return 'a record cannot be agreed work in its first stage, where nothing asks for the limit';
+  const others = creditLimitsIn(revision).filter(
+    (one) =>
+      customerOf(revision, one.condition.relationId) === customer.entityId,
+  );
+  if (
+    others.some((one) => one.condition.limitFieldId !== condition.limitFieldId)
+  )
+    return 'every rule about one kind of customer reads the same credit limit';
+  if (
+    others.some(
+      (one) =>
+        one.entityId === entityId &&
+        (!sameAmount(one.condition.amount, condition.amount) ||
+          one.condition.relationId !== condition.relationId ||
+          JSON.stringify(one.condition.agreedStateIds) !==
+            JSON.stringify(condition.agreedStateIds)),
+    )
+  )
+    return 'one record type is counted in one way against the credit limit';
+  return null;
+}
+
+/** The compiled rule: all that counts for this customer type. */
+export function compileCreditLimit(
+  revision: unknown,
+  entityId: string,
+  c: CreditLimitDeclaration,
+) {
+  const offer = creditLimitOffer(revision, entityId);
+  const customer = offer?.customers.find((o) => o.relationId === c.relationId);
+  const limit = customer?.limits.find((o) => o.fieldId === c.limitFieldId);
+  if (!customer || !limit) return null;
+  const seen = new Set<string>();
+  const works = creditLimitsIn(revision).flatMap((one) => {
+    if (
+      seen.has(one.entityId) ||
+      customerOf(revision, one.condition.relationId) !== customer.entityId
+    )
+      return [];
+    seen.add(one.entityId);
+    const amount = creditLimitOffer(revision, one.entityId)?.amounts.find((a) =>
+      sameAmount(a, one.condition.amount),
+    );
+    const get = getOf(revision, one.entityId);
+    if (!amount || !get) return [];
+    const lineGet = amount.lineEntityId
+      ? getOf(revision, amount.lineEntityId)
+      : undefined;
+    return [
+      {
+        entityId: one.entityId,
+        label: labelOf(revision, one.entityId),
+        customerRelationId: one.condition.relationId,
+        stateFieldId: stateFieldIdOf(one.machine),
+        stateIds: [...one.condition.agreedStateIds].sort(),
+        amount: {
+          fieldId: amount.fieldId,
+          label: amount.label,
+          ...(amount.relationId && amount.lineEntityId
+            ? {
+                relationId: amount.relationId,
+                lineEntityId: amount.lineEntityId,
+              }
+            : {}),
+        },
+        currency: amount.currency,
+        /** Invoices are made from the record or from any of its lines. */
+        lines: linesOf(revision, one.entityId),
+        readQueryIds: [
+          String(get.queryId),
+          ...(lineGet ? [String(lineGet.queryId)] : []),
+        ],
+      },
+    ];
+  });
+  const charges = rows(revision, 'openItems').flatMap((item) => {
+    const link = String(item.counterpartyRelationId);
+    const get = getOf(revision, String(item.entityId));
+    if (
+      item.direction !== 'receivable' ||
+      customerOf(revision, link) !== customer.entityId
+    )
+      return [];
+    const states = item.states as Json;
+    const machine = rows(revision, 'stateMachines').find(
+      (m) => m.machineId === states.machineId,
+    );
+    const lines = item.lines as Json | undefined;
+    const lineEntityId = linesOf(revision, String(item.entityId)).find(
+      (one) => one.relationId === lines?.relationId,
+    )?.entityId;
+    return [
+      {
+        entityId: String(item.entityId),
+        label: labelOf(revision, String(item.entityId)),
+        side: item.side as 'debit' | 'credit',
+        customerRelationId: link,
+        stateFieldId: machine
+          ? stateFieldIdOf(machine)
+          : String(states.machineId).replace(':', ':derived_state_field.'),
+        draft: String(states.draft),
+        void: String(states.void),
+        balanceFieldId: String(item.balanceFieldId),
+        currencyFieldId: String(item.currencyFieldId),
+        numberFieldId: String(item.numberFieldId),
+        ...(lines && lineEntityId
+          ? {
+              lines: {
+                entityId: lineEntityId,
+                amountFieldId: String(lines.amountFieldId),
+              },
+            }
+          : {}),
+        ...(get ? { readQueryId: String(get.queryId) } : {}),
+      },
+    ];
+  });
+  // The built-in orders and invoices name the built-in customer.
+  const namespace = customer.entityId.split(':')[0]!;
+  const builtInReads = ['customer_invoice', 'sales_order'].flatMap((local) => {
+    const get = getOf(revision, `${namespace}:entity.${local}`);
+    return get ? [String(get.queryId)] : [];
+  });
+  return {
+    kind: 'creditLimit' as const,
+    relationId: c.relationId,
+    customerEntityId: customer.entityId,
+    limitFieldId: limit.fieldId,
+    limitCurrency: limit.currency,
+    customerReadQueryId: String(getOf(revision, customer.entityId)!.queryId),
+    works,
+    charges,
+    ...(isBuiltInLimit(limit.fieldId) && builtInReads.length
+      ? { builtIn: { readQueryIds: builtInReads } }
+      : {}),
+    otherwise: c.otherwise,
+  };
+}
+export type CompiledCreditLimit = Extract<
+  CompiledMoveCondition,
+  { kind: 'creditLimit' }
+>;
+
+/** An amount that is not converted: which paper, and how much. */
+export interface CreditElsewhere {
+  readonly name: string;
+  readonly amount: string;
+}
+export interface CreditFigures {
+  readonly customer: string | null;
+  readonly currency: string;
+  readonly open: string;
+  readonly agreed: string;
+  readonly own: string;
+  readonly together: string;
+  readonly limit: string;
+  /** What is over the limit; null when the record passes. */
+  readonly over: string | null;
+  readonly elsewhere: readonly CreditElsewhere[];
+}
+/** 1234.5 as 1,234.50; digits after the cents are kept, never rounded. */
+export function creditAmountText(value: string): string {
+  const [, sign, whole, fraction = ''] = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(
+    value,
+  )!;
+  return `${sign!}${whole!.replace(/\B(?=(\d{3})+$)/gu, ',')}.${fraction.padEnd(2, '0')}`;
+}
+const elsewhereWords = (all: readonly CreditElsewhere[]) =>
+  all.length
+    ? ` Not counted, because it is in another currency: ${all
+        .slice(0, 5)
+        .map((one) => `${one.name}, ${one.amount}`)
+        .join(
+          '; ',
+        )}${all.length > 5 ? `; and ${String(all.length - 5)} more` : ''}.`
+    : '';
+
+export const CREDIT_LIMIT_SENTENCES = Object.freeze({
+  figures: (subject: string, f: CreditFigures) => {
+    const money = (value: string) => `${f.currency} ${value}`;
+    const whose = f.customer ?? 'the customer';
+    return `${
+      f.over === null
+        ? `${subject} is within the credit limit of ${whose}.`
+        : `${subject} goes over the credit limit of ${whose}.`
+    } Open invoices less payments and credits ${money(f.open)}, agreed and not billed ${money(f.agreed)}, ${subject} ${money(f.own)}: together ${money(f.together)}. The limit is ${money(f.limit)}${f.over === null ? '' : `, so ${money(f.over)} is over`}.${elsewhereWords(f.elsewhere)}`;
+  },
+  /** To a person who may not read everything that counts. */
+  hidden: (subject: string) =>
+    `${subject} goes over the credit limit of its customer. You cannot see the figures. Ask somebody who may.`,
+  noCustomer: (subject: string, customer: string) =>
+    `${subject} names no ${customer}, so there is no credit limit to look at. Choose the ${customer} first.`,
+  otherCurrency: (subject: string, own: string | null, limit: string | null) =>
+    limit === null
+      ? `The credit limit of the customer has no currency, so ${subject} cannot be compared with it. Set the currency of the customer first.`
+      : own === null
+        ? `${subject} has no currency, so it cannot be compared with the credit limit, which is in ${limit}. Nothing is converted.`
+        : `${subject} is in ${own} and the credit limit of the customer is in ${limit}. Nothing is converted, so they cannot be compared.`,
+  /** `where` is null when it may not be told which record it is. */
+  unknown: (subject: string, where: string | null, field: string) =>
+    where === null
+      ? `Whether ${subject} is within the credit limit cannot be worked out: an amount that counts is not filled in. You cannot see which. Ask somebody who may.`
+      : `Whether ${subject} is within the credit limit cannot be worked out: “${field}” is not filled in on ${where}.`,
+  tooMany: (subject: string) =>
+    `Whether ${subject} is within the credit limit cannot be worked out: too many agreed records of this customer are not billed yet. Bill or close some of them first.`,
+  busy: (subject: string) =>
+    `Somebody is working on the same customer as ${subject} at this moment. Nothing was changed. Try again.`,
+});

@@ -37,6 +37,8 @@ export {
  *   missing from an issued invoice;
  * - `countedInFull` (FACTS-1): nothing is left of what a count of the record's
  *   lines measures;
+ * - `creditLimit` (CREDIT-LIMIT-2): what the customer owes, what is agreed and
+ *   not billed, and this record stay within the customer's credit limit;
  * - `textGiven` (FORM-GAPS-1): a text of the record itself is filled in, such
  *   as a reason. It belongs to the one action that asks for it.
  *
@@ -58,6 +60,9 @@ export const GIVEN_TEXT_OPERATION_READER = 202;
 
 /** JOB-RIGHT-1: what was taken from stock is back, or billed. */
 export const PARTS_SETTLED_OPERATION_READER = 218;
+/** CREDIT-LIMIT-2: a move stops at the customer's credit limit. Provisional:
+ * renumbered at merge. */
+export const CREDIT_LIMIT_OPERATION_READER = 221;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -123,6 +128,18 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     fieldId: id,
     otherwise: z.literal('refuse'),
   }),
+  z.strictObject({
+    kind: z.literal('creditLimit'),
+    /** The record's link to its customer, and the customer's limit. */
+    relationId: id,
+    limitFieldId: id,
+    /** A money field of the record, or of the lines with this link to it. */
+    amount: z.strictObject({ fieldId: id, relationId: id.optional() }),
+    /** The stages in which a record counts as agreed work. */
+    agreedStateIds: z.array(id).min(1).max(12),
+    /** `warn` only on the action that lets a record through. */
+    otherwise,
+  }),
 ]);
 export type MoveConditionDefinition = z.infer<typeof MoveConditionDefinition>;
 
@@ -139,6 +156,10 @@ const partsPrice = z.strictObject({
     z.strictObject({ fieldId: id }),
   ]),
 });
+const creditCurrency = z.union([
+  z.strictObject({ code: z.string().regex(/^[A-Z]{3}$/u) }),
+  z.strictObject({ fieldId: id }),
+]);
 /** The compiled condition a move's catalog effect carries. */
 export const CompiledMoveCondition = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -227,6 +248,62 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     fieldId: id,
     fieldLabel: z.string().min(1).max(120),
     otherwise: z.literal('refuse'),
+  }),
+  z.strictObject({
+    kind: z.literal('creditLimit'),
+    relationId: id,
+    customerEntityId: id,
+    limitFieldId: id,
+    limitCurrency: creditCurrency,
+    /** The customer's own get. */
+    customerReadQueryId: id,
+    /** Every record type whose agreed work counts, this one included. */
+    works: z
+      .array(
+        z.strictObject({
+          entityId: id,
+          label: z.string().min(1).max(120),
+          customerRelationId: id,
+          stateFieldId: id,
+          stateIds: z.array(id).min(1).max(12),
+          amount: z.strictObject({
+            fieldId: id,
+            label: z.string().min(1).max(120),
+            relationId: id.optional(),
+            lineEntityId: id.optional(),
+          }),
+          currency: creditCurrency,
+          lines: z.array(z.strictObject({ relationId: id, entityId: id })),
+          readQueryIds: z.array(id).min(1).max(2),
+        }),
+      )
+      .min(1)
+      .max(100),
+    /** What the customer owes and what is held for them. */
+    charges: z
+      .array(
+        z.strictObject({
+          entityId: id,
+          label: z.string().min(1).max(120),
+          side: z.enum(['debit', 'credit']),
+          customerRelationId: id,
+          stateFieldId: id,
+          draft: id,
+          void: id,
+          balanceFieldId: id,
+          currencyFieldId: id,
+          numberFieldId: id,
+          lines: z.strictObject({ entityId: id, amountFieldId: id }).optional(),
+          /** Absent where nobody can read the type: its figures stay hidden. */
+          readQueryId: id.optional(),
+        }),
+      )
+      .max(100),
+    /** The built-in customer: its built-in invoices and orders count too. */
+    builtIn: z
+      .strictObject({ readQueryIds: z.array(id).min(1).max(2) })
+      .optional(),
+    otherwise,
   }),
 ]);
 export type CompiledMoveCondition = z.infer<typeof CompiledMoveCondition>;
@@ -452,9 +529,13 @@ export function compiledMoveConditions(
   if (!conditions.length) return undefined;
   return conditions.flatMap((c) => {
     const compiled = RECORD_FACTS[c.kind].compile(
-      ['linkedHereIn', 'countedInFull', 'partsBack', 'partsBilled'].includes(
-        c.kind,
-      )
+      [
+        'linkedHereIn',
+        'countedInFull',
+        'partsBack',
+        'partsBilled',
+        'creditLimit',
+      ].includes(c.kind)
         ? original
         : revision,
       machine.entity.targetId,

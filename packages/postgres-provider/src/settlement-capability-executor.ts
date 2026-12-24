@@ -25,6 +25,18 @@ import type {
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
 import {
+  creditAmountText,
+  type CompiledCreditLimit,
+} from '../../canonical-model/src/credit-limit.js';
+import {
+  centsUp,
+  companyCreditLimit,
+  CREDIT_BUSY,
+  ownCredit,
+  ownLimitCents,
+  settled,
+} from './credit-exposure.js';
+import {
   chargeAmounts,
   exactCents as cents,
   frozenRate,
@@ -353,6 +365,202 @@ function instantText(value: unknown): string {
 
 function unquote(identifier: string): string {
   return identifier.slice(1, -1);
+}
+
+/**
+ * The cents an order totals -- its live lines' amounts and taxes, and its
+ * charges with theirs -- or `null` when any of them cannot be stated.
+ */
+export async function settlementOrderTotals(
+  client: Pick<PoolClient, 'query'>,
+  spec: SettlementSpec,
+  b: Binding,
+  scope: readonly string[],
+  orders: readonly Row[],
+): Promise<ReadonlyMap<string, bigint | null>> {
+  const totals = new Map<string, bigint | null>();
+  if (!orders.length) return totals;
+  const lineField = (name: string) =>
+    unquote(column(b.orderLine, `${spec.entities.orderLine}_${name}`));
+  const orderRelation = relation(b, b.orderLine, spec.relations.orderLineOrder);
+  const lines = await client.query<Row & { order_id: string }>(
+    `SELECT *, ${orderRelation}::text AS order_id FROM ${table(b.orderLine)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
+          AND ${orderRelation} = ANY($3::uuid[])`,
+    [...scope, orders.map((order) => String(order.record_id))],
+  );
+  const byOrder = new Map<string, Row[]>();
+  for (const line of lines.rows)
+    byOrder.set(line.order_id, [...(byOrder.get(line.order_id) ?? []), line]);
+  for (const order of orders) {
+    const orderField = (name: string) =>
+      order[unquote(column(b.order, `${spec.entities.order}_${name}`))];
+    totals.set(
+      String(order.record_id),
+      orderTotalCents(
+        (byOrder.get(String(order.record_id)) ?? []).map((line) => ({
+          quantity: line[lineField('ordered_quantity')],
+          unitPrice: line[lineField('unit_price')],
+          discountPercent: line[lineField('discount_percent')],
+          taxRatePercent: frozenRate(
+            line[lineField('tax_code_id')],
+            line[lineField('tax_rate_percent')],
+          ),
+        })),
+        (['freight', 'other_fee'] as const).map((charge) => ({
+          amount: orderField(`${charge}_amount`),
+          taxRatePercent: frozenRate(
+            orderField(`${charge}_tax_code_id`),
+            orderField(`${charge}_tax_rate_percent`),
+          ),
+        })),
+      ),
+    );
+  }
+  return totals;
+}
+
+/**
+ * What a customer owes and will owe in one currency, across every company
+ * of the tenant (SALES-EXTRAS): its open and partially paid invoices'
+ * balances, plus each of its confirmed orders' total not yet on a live
+ * invoice (never below zero). `null` when a confirmed order's total cannot
+ * be stated. The order being confirmed is not among them.
+ */
+export async function settlementExposure(
+  client: Pick<PoolClient, 'query'>,
+  spec: SettlementSpec,
+  b: Binding,
+  scope: readonly string[],
+  customer: string,
+  currency: string,
+  /** The order being confirmed, or null when another record asks. */
+  exceptOrderId: string | null,
+): Promise<{
+  readonly open: bigint;
+  readonly onOrder: bigint;
+  /** The legal companies whose invoices and orders these are. */
+  readonly companies: readonly string[];
+} | null> {
+  const documentField = (name: string) =>
+    column(b.document, `${spec.entities.document}_${name}`);
+  const documentState = (state: string) =>
+    option(b.document, `${spec.entities.document}_state`, state);
+  const open = await client.query<{ balance: string | null; company: string }>(
+    `SELECT ${documentField('balance')}::text AS balance,
+            ${quote(b.document.legalEntity!.column)}::text AS company
+       FROM ${table(b.document)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
+          AND ${documentField(spec.fields.counterparty)}=$3
+          AND ${documentField('currency')}=$4
+          AND ${documentField('state')} IN ($5,$6)`,
+    [
+      ...scope,
+      customer,
+      currency,
+      documentState('open'),
+      documentState('partially_paid'),
+    ],
+  );
+  let owed = 0n;
+  for (const row of open.rows) owed += cents(row.balance) ?? 0n;
+  const orderField = (name: string) =>
+    column(b.order, `${spec.entities.order}_${name}`);
+  const stateColumn = column(
+    b.order,
+    `derived_state_field.machine.${spec.entities.order}_lifecycle`,
+  );
+  const released = `${b.order.entityId.split(':')[0]!}:state.${spec.entities.order}_released`;
+  const orders = await client.query<Row>(
+    `SELECT * FROM ${table(b.order)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
+          AND ${orderField(spec.fields.counterparty)}=$3
+          AND ${orderField('currency')}=$4
+          AND ${stateColumn}=$5 AND record_id IS DISTINCT FROM $6::uuid`,
+    [...scope, customer, currency, released, exceptOrderId],
+  );
+  const companies = [
+    ...new Set([
+      ...open.rows.map((row) => row.company),
+      ...orders.rows.map((row) => String(row[b.order.legalEntity!.column])),
+    ]),
+  ].sort();
+  if (!orders.rows.length) return { open: owed, onOrder: 0n, companies };
+  const totals = await settlementOrderTotals(
+    client,
+    spec,
+    b,
+    scope,
+    orders.rows,
+  );
+  const documentOrder = relation(b, b.document, spec.relations.documentOrder);
+  const invoiced = await client.query<{ order_id: string; total: string }>(
+    `SELECT ${documentOrder}::text AS order_id,
+              sum(${documentField('total')})::text AS total
+         FROM ${table(b.document)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
+          AND ${documentOrder} = ANY($3::uuid[])
+          AND ${documentField('state')} IN ($4,$5,$6)
+        GROUP BY 1`,
+    [
+      ...scope,
+      orders.rows.map((order) => String(order.record_id)),
+      documentState('open'),
+      documentState('partially_paid'),
+      documentState('paid'),
+    ],
+  );
+  const invoicedByOrder = new Map(
+    invoiced.rows.map((row) => [row.order_id, cents(row.total) ?? 0n]),
+  );
+  let onOrder = 0n;
+  for (const order of orders.rows) {
+    const total = totals.get(String(order.record_id));
+    if (total === null || total === undefined) return null;
+    const remaining =
+      total - (invoicedByOrder.get(String(order.record_id)) ?? 0n);
+    if (remaining > 0n) onOrder += remaining;
+  }
+  return { open: owed, onOrder, companies };
+}
+
+/** CREDIT-LIMIT-2: the open invoices of a customer in any other currency, by
+ * number: they are named beside the limit and never converted. */
+export async function settlementElsewhere(
+  client: Pick<PoolClient, 'query'>,
+  spec: SettlementSpec,
+  b: Binding,
+  scope: readonly string[],
+  customer: string,
+  currency: string,
+): Promise<{ readonly name: string; readonly amount: string }[]> {
+  const field = (name: string) =>
+    column(b.document, `${spec.entities.document}_${name}`);
+  const { rows } = await client.query<{
+    number: string | null;
+    currency: string | null;
+    balance: string | null;
+  }>(
+    `SELECT ${field('number')}::text AS number, ${field('currency')}::text AS currency,
+            ${field('balance')}::text AS balance
+       FROM ${table(b.document)}
+      WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
+        AND ${field(spec.fields.counterparty)}=$3
+        AND ${field('currency')} IS DISTINCT FROM $4
+        AND ${field('state')} IN ($5,$6)
+      ORDER BY 1`,
+    [
+      ...scope,
+      customer,
+      currency,
+      option(b.document, `${spec.entities.document}_state`, 'open'),
+      option(b.document, `${spec.entities.document}_state`, 'partially_paid'),
+    ],
+  );
+  return rows.map((row) => ({
+    name: `Invoice ${row.number ?? 'without a number'}`,
+    amount: `${row.currency ?? 'no currency'} ${creditAmountText(formatCents(cents(row.balance) ?? 0n))}`,
+  }));
 }
 
 /** What one order line has progressed, and in which unit. */
@@ -1352,68 +1560,9 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
   }
 
   /**
-   * The cents an order totals -- its live lines' amounts and taxes, and its
-   * charges with theirs -- or `null` when any of them cannot be stated.
-   */
-  async #orderTotals(
-    client: PoolClient,
-    request: RegisteredCapabilityOperationExecutionRequest,
-    orders: readonly Row[],
-  ): Promise<ReadonlyMap<string, bigint | null>> {
-    const spec = this.#spec;
-    const b = this.#binding;
-    const totals = new Map<string, bigint | null>();
-    if (!orders.length) return totals;
-    const lineField = (name: string) =>
-      unquote(column(b.orderLine, `${spec.entities.orderLine}_${name}`));
-    const orderRelation = relation(
-      b,
-      b.orderLine,
-      spec.relations.orderLineOrder,
-    );
-    const lines = await client.query<Row & { order_id: string }>(
-      `SELECT *, ${orderRelation}::text AS order_id FROM ${table(b.orderLine)}
-        WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
-          AND ${orderRelation} = ANY($3::uuid[])`,
-      [...this.#scope(request), orders.map((order) => String(order.record_id))],
-    );
-    const byOrder = new Map<string, Row[]>();
-    for (const line of lines.rows)
-      byOrder.set(line.order_id, [...(byOrder.get(line.order_id) ?? []), line]);
-    for (const order of orders) {
-      const orderField = (name: string) =>
-        order[unquote(column(b.order, `${spec.entities.order}_${name}`))];
-      totals.set(
-        String(order.record_id),
-        orderTotalCents(
-          (byOrder.get(String(order.record_id)) ?? []).map((line) => ({
-            quantity: line[lineField('ordered_quantity')],
-            unitPrice: line[lineField('unit_price')],
-            discountPercent: line[lineField('discount_percent')],
-            taxRatePercent: frozenRate(
-              line[lineField('tax_code_id')],
-              line[lineField('tax_rate_percent')],
-            ),
-          })),
-          (['freight', 'other_fee'] as const).map((charge) => ({
-            amount: orderField(`${charge}_amount`),
-            taxRatePercent: frozenRate(
-              orderField(`${charge}_tax_code_id`),
-              orderField(`${charge}_tax_rate_percent`),
-            ),
-          })),
-        ),
-      );
-    }
-    return totals;
-  }
-
-  /**
-   * What a customer owes and will owe in one currency, across every company
-   * of the tenant (SALES-EXTRAS): its open and partially paid invoices'
-   * balances, plus each of its confirmed orders' total not yet on a live
-   * invoice (never below zero). `null` when a confirmed order's total cannot
-   * be stated. The order being confirmed is not among them.
+   * What a customer owes and will owe in one currency (`settlementExposure`).
+   * CREDIT-LIMIT-2: in an application whose own record types ask for the same
+   * limit, their charges and agreed work count too, and theirs count these.
    */
   async #exposure(
     client: PoolClient,
@@ -1421,72 +1570,37 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
     customer: string,
     currency: string,
     exceptOrderId: string,
+    own: CompiledCreditLimit | null,
   ): Promise<bigint | null> {
-    const spec = this.#spec;
-    const b = this.#binding;
     const scope = this.#scope(request);
-    const documentField = (name: string) => this.#documentField(name);
-    const open = await client.query<{ balance: string | null }>(
-      `SELECT ${documentField('balance')}::text AS balance FROM ${table(b.document)}
-        WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
-          AND ${documentField(spec.fields.counterparty)}=$3
-          AND ${documentField('currency')}=$4
-          AND ${documentField('state')} IN ($5,$6)`,
-      [
-        ...scope,
+    const read = async () => {
+      const builtIn = await settlementExposure(
+        client,
+        this.#spec,
+        this.#binding,
+        scope,
         customer,
         currency,
-        this.#documentState('open'),
-        this.#documentState('partially_paid'),
-      ],
+        exceptOrderId,
+      );
+      if (!builtIn) return null;
+      if (!own) return builtIn.open + builtIn.onOrder;
+      const added = await ownCredit(client, this.#binding.target, own, {
+        customer,
+        currency,
+        record: null,
+      });
+      return added.unknown || added.tooMany
+        ? null
+        : builtIn.open + builtIn.onOrder + centsUp(added.open + added.agreed);
+    };
+    if (!own) return read();
+    // An invoice issued between two reads would count in neither.
+    return settled(
+      read,
+      (value) => String(value),
+      () => refused(this.#spec.codes.orderNotConfirmable!, CREDIT_BUSY),
     );
-    let exposure = 0n;
-    for (const row of open.rows) exposure += cents(row.balance) ?? 0n;
-    const orderField = (name: string) =>
-      column(b.order, `${spec.entities.order}_${name}`);
-    const stateColumn = column(
-      b.order,
-      `derived_state_field.machine.${spec.entities.order}_lifecycle`,
-    );
-    const released = `${b.order.entityId.split(':')[0]!}:state.${spec.entities.order}_released`;
-    const orders = await client.query<Row>(
-      `SELECT * FROM ${table(b.order)}
-        WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
-          AND ${orderField(spec.fields.counterparty)}=$3
-          AND ${orderField('currency')}=$4
-          AND ${stateColumn}=$5 AND record_id <> $6::uuid`,
-      [...scope, customer, currency, released, exceptOrderId],
-    );
-    if (!orders.rows.length) return exposure;
-    const totals = await this.#orderTotals(client, request, orders.rows);
-    const documentOrder = relation(b, b.document, spec.relations.documentOrder);
-    const invoiced = await client.query<{ order_id: string; total: string }>(
-      `SELECT ${documentOrder}::text AS order_id,
-              sum(${documentField('total')})::text AS total
-         FROM ${table(b.document)}
-        WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
-          AND ${documentOrder} = ANY($3::uuid[])
-          AND ${documentField('state')} IN ($4,$5,$6)
-        GROUP BY 1`,
-      [
-        ...scope,
-        orders.rows.map((order) => String(order.record_id)),
-        this.#documentState('open'),
-        this.#documentState('partially_paid'),
-        this.#documentState('paid'),
-      ],
-    );
-    const invoicedByOrder = new Map(
-      invoiced.rows.map((row) => [row.order_id, cents(row.total) ?? 0n]),
-    );
-    for (const order of orders.rows) {
-      const total = totals.get(String(order.record_id));
-      if (total === null || total === undefined) return null;
-      const remaining =
-        total - (invoicedByOrder.get(String(order.record_id)) ?? 0n);
-      if (remaining > 0n) exposure += remaining;
-    }
-    return exposure;
   }
 
   /**
@@ -1580,7 +1694,12 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
       ).rows[0];
       if (master?.[partyField(confirm.hold)] === true)
         throw refused(codes.customerOnHold, messages.customerOnHold);
-      const limit = creditLimitCents(master?.[partyField(confirm.limit)]);
+      // CREDIT-LIMIT-2: where the company's own records ask for this limit,
+      // it is one rule: an amount of zero is nothing on credit for both.
+      const own = companyCreditLimit(request.view, party.entityId);
+      const limit = own
+        ? ownLimitCents(master?.[partyField(confirm.limit)])
+        : creditLimitCents(master?.[partyField(confirm.limit)]);
       if (master && limit !== null) {
         const currency = String(orderField('currency') ?? '');
         const stored = master[partyField(confirm.currency)];
@@ -1594,15 +1713,22 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
             codes.creditCurrencyMismatch,
             messages.creditCurrencyMismatch(limitCurrency),
           );
-        const total = (await this.#orderTotals(client, request, [order])).get(
-          prepared.recordId,
-        );
+        const total = (
+          await settlementOrderTotals(
+            client,
+            this.#spec,
+            b,
+            this.#scope(request),
+            [order],
+          )
+        ).get(prepared.recordId);
         const exposure = await this.#exposure(
           client,
           request,
           customer,
           currency,
           prepared.recordId,
+          own,
         );
         if (total === null || total === undefined || exposure === null)
           throw refused(codes.creditUnstated, messages.creditUnstated);
