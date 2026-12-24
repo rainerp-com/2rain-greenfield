@@ -200,6 +200,7 @@ import {
   popupCommand,
   popupOptionId,
 } from '../../../packages/customization/src/popup-revision.js';
+import { COST_HOLDING_ROLES } from '../../../packages/canonical-model/src/recognition.js';
 import type { PopupOption } from '../../../packages/canonical-model/src/popup-actions.js';
 import type { AddressInstallation } from '../../../packages/runtime/src/address-gateway.js';
 import {
@@ -3397,9 +3398,16 @@ function postingForms(targets: CustomizationTargets): string {
       // DEFERRED-REVENUE-1: lines earned over time post to deferred revenue.
       const recognition = t.recognizable
         ? `<label>Recognize lines over time<select name="recognizeOverTime"><option value="">No, at issue</option><option value="endDate">Yes, between a start date and an end date</option><option value="periods">Yes, for a number of months after a start date</option></select></label>`
-        : t.creditLinks?.length
-          ? `<label>Reduce a deferred invoice's revenue still to be recognized through<select name="creditsInvoiceRelationId"><option value="">No</option>${t.creditLinks.map((link) => `<option value="${escapeHtml(link.relationId)}">${escapeHtml(link.label)}</option>`).join('')}</select></label>`
-          : '';
+        : t.spreadable
+          ? `<label>Costs paid for several months<select name="spreadCosts"><option value="">Book each line at once</option>${COST_HOLDING_ROLES.toReversed()
+              .map(
+                (id) =>
+                  `<option value="${escapeHtml(id)}">Wait in ${escapeHtml(postingRoleLabel(id))}, then book an equal share each month</option>`,
+              )
+              .join('')}</select></label>`
+          : t.creditLinks?.length
+            ? `<label>Reduce a deferred invoice's revenue still to be recognized through<select name="creditsInvoiceRelationId"><option value="">No</option>${t.creditLinks.map((link) => `<option value="${escapeHtml(link.relationId)}">${escapeHtml(link.label)}</option>`).join('')}</select></label>`
+            : '';
       return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${links}${recognition}<button class="primary-action">Review posting rule</button></fieldset></form>`;
     })
     .join('');
@@ -4107,6 +4115,7 @@ export function patchFromForm(
         form.creditsInvoiceRelationId
           ? { creditsInvoiceRelationId: form.creditsInvoiceRelationId }
           : {}),
+        ...(form.spreadCosts ? { spreadCosts: String(form.spreadCosts) } : {}),
       };
     }
     case 'addDateTimeField': {
