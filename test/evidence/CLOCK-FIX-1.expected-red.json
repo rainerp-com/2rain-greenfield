@@ -96,8 +96,8 @@
       "name": "clock-fix-compiler-owner-seat",
       "claim": "A design in which the owner's seat could correct time does not compile.",
       "file": "packages/canonical-model/src/time-clock.ts",
-      "original": "        one.operationId === op.operationId && one.roleKey === OWNER_SEAT_ROLE,",
-      "replacement": "        one.operationId !== '' || one.roleKey === OWNER_SEAT_ROLE,",
+      "original": "    (pkg.operationRoleNarrowings ?? []).some(",
+      "replacement": "    (pkg.operationRoleNarrowings ?? []).every(",
       "test": {
         "files": ["test/unit/time-corrections.test.ts"],
         "namePattern": "^the compiler refuses the right without its marks$"
