@@ -411,6 +411,16 @@ export function reviewArrearsCharges(
       use.earlyReturn,
       term && minimumTermEnd(evidence, term),
     );
+    // LOST-UNIT-1B: what is billed in advance is billed for the agreed time, and
+    // no time is agreed after a loss: a period it cuts short is a part of one.
+    if (
+      evidence.noMinimum &&
+      evidence.agreedEnd !== undefined &&
+      evidence.serviceEnd !== null &&
+      (evidence.agreedEnd === null ||
+        instant(evidence.agreedEnd) > instant(evidence.serviceEnd))
+    )
+      evidence.agreedEnd = evidence.serviceEnd;
     refuseReturnedBeforeStart(use, evidence);
     // A rule that also bills once its price is reached has periods of its own,
     // and finds one not billed yet by itself (`unbilledPeriod`): its checkpoint

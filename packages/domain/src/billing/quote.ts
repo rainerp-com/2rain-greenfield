@@ -29,6 +29,7 @@ import {
   capValue,
   continuousCover,
   continuousMonths,
+  durationEnd,
   durationFloor,
   priceCover,
   timeline,
@@ -526,27 +527,23 @@ const choosesRates = (c: TimeComponent) =>
   !c.minimumDuration &&
   !c.discount &&
   c.partialTime === 'wholeStarted';
-const MINIMUMS: ReadonlySet<string> = new Set([
-  'minimumMoney',
-  'minimumDuration',
-  'minimumTerm',
-]);
-/** LOST-UNIT-1B: the parts of a rule with none of its minimums. */
-const withoutMinimum = (
+/** LOST-UNIT-1B: the parts of a rule without the terms that hold a fee past the
+ * end. The least amounts of a time price are asked for each of its periods. */
+const withoutTerms = (
   plan: Pick<BillingPlan, 'components'>,
 ): BillingPlan['components'] =>
-  plan.components.map(
-    (c) =>
-      Object.fromEntries(
-        Object.entries(c).filter(([key]) => !MINIMUMS.has(key)),
-      ) as unknown as typeof c,
-  );
+  plan.components.map((c) => {
+    if (c.kind !== 'fixed' || !c.minimumTerm) return c;
+    const rest = { ...c };
+    delete rest.minimumTerm;
+    return rest;
+  });
 /** Whether a rule may charge more than the time there was. */
 export const statesMinimum = (plan: Pick<BillingPlan, 'components'>): boolean =>
   plan.components.some((c) =>
-    Object.entries(c).some(
-      ([key, value]) => MINIMUMS.has(key) && value !== undefined,
-    ),
+    c.kind === 'time'
+      ? c.minimumMoney !== undefined || c.minimumDuration !== undefined
+      : c.kind === 'fixed' && c.minimumTerm !== undefined,
   );
 function calculate(
   planInput: unknown,
@@ -602,7 +599,7 @@ function calculate(
     hasBillingRules(plan) !== (algorithm === BILLING_RULES_CALCULATION)
   )
     throw new Error('Billing rate rules require calculation v4');
-  const components = e.noMinimum ? withoutMinimum(plan) : plan.components;
+  const components = e.noMinimum ? withoutTerms(plan) : plan.components;
   const advance = components.filter(isAdvanceFee);
   const advanceTime = components.filter(isAdvanceTime);
   const advancing = advance.length > 0 || advanceTime.length > 0;
@@ -746,6 +743,33 @@ function calculate(
       )
     : [];
   const windows = windowsThrough(through);
+  /**
+   * The least that the time of one window costs. LOST-UNIT-1B: after a loss the
+   * one of a window that had ended by then stays owed, and so does a minimum
+   * duration that had; the one the loss cuts short is not charged.
+   */
+  const floorOf = (
+    w: (typeof windows)[number],
+    declared: TimeComponent,
+    values: Readonly<Record<string, string>>,
+    budget: { remaining: number },
+  ): Fraction => {
+    const at = [rating, w.day, term ? null : w.next, w.monthDays] as const;
+    const c = { ...declared };
+    if (
+      e.noMinimum &&
+      serviceEnd !== null &&
+      (term || c.minimumScope !== 'perPricingWindow' || w.fullEnd > serviceEnd)
+    ) {
+      delete c.minimumMoney;
+      if (
+        c.minimumDuration &&
+        durationEnd(...at, c.minimumDuration) > serviceEnd
+      )
+        delete c.minimumDuration;
+    }
+    return durationFloor(...at, c, values, budget);
+  };
   // The prices of the window: those of its opening, or those that already
   // billed a part of it, also when a correction moved the opening since.
   if (e.pricedAt && plan.pricingWindow !== 'serviceTerm')
@@ -1222,15 +1246,7 @@ function calculate(
           : w.monthDays;
         const floor =
           segments.length && c.minimumScope === 'perPricingWindow'
-            ? durationFloor(
-                rating,
-                w.day,
-                term ? null : w.next,
-                w.monthDays,
-                c,
-                values,
-                { remaining: 100000 },
-              )
+            ? floorOf(w, c, values, { remaining: 100000 })
             : zero;
         const cover = segments.length
           ? priceCover(segments, lengths, c, values, { remaining: 100000 })
@@ -1418,15 +1434,7 @@ function calculate(
       const floor: Fraction =
         c.minimumScope === 'perEnrollment' && first
           ? zero
-          : durationFloor(
-              rating,
-              w.day,
-              term ? null : w.next,
-              w.monthDays,
-              c,
-              values,
-              spent,
-            );
+          : floorOf(w, c, values, spent);
       first ??= {
         floor: cap ? floor.min(cap) : floor,
         keep,
@@ -1612,15 +1620,7 @@ function calculate(
         const floor: Fraction =
           c.minimumScope === 'perEnrollment' && enrollmentFloor !== null
             ? zero
-            : durationFloor(
-                rating,
-                w.day,
-                term ? null : w.next,
-                w.monthDays,
-                c,
-                values,
-                budget,
-              );
+            : floorOf(w, c, values, budget);
         const keep = kept(c, values);
         if (enrollmentFloor === null) {
           enrollmentFloor = cap ? floor.min(cap) : floor;
