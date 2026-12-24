@@ -821,6 +821,7 @@ interface CustomerRatePrices {
   readonly lists: readonly string[];
   readonly nextPriority: number;
   readonly now: string;
+  readonly others?: string;
   published(proposalText: string): boolean;
   after(proposalText: string): {
     readonly words: string;
@@ -10896,7 +10897,7 @@ async function ratePricePanel(
         ? `<p>${UNREAD_CUSTOMER_PRICES}</p>`
         : '<p>This record names no customer yet. A price for one customer can be entered once it does.</p>';
     const customer = own
-      ? `<p data-price-reason>${escapeHtml(own.now)}</p>${
+      ? `<p data-price-reason>${escapeHtml(own.now)}</p>${own.others ? `<p data-price-others>${escapeHtml(own.others)}</p>` : ''}${
           own.rows.length
             ? `<table><thead><tr><th scope="col">For</th><th scope="col">Starts</th><th scope="col">Last day</th><th scope="col">What it says</th></tr></thead><tbody>${own.rows
                 .map(

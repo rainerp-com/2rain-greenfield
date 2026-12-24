@@ -66,6 +66,7 @@ test(
         const { hire, pool } = world;
         const kinds = {
           mixer: await named(world, 'sizes', 'Small'),
+          medium: await named(world, 'sizes', 'Medium'),
           saw: await named(world, 'models', 'Small'),
           lift: await named(world, 'heights', 'Low'),
           high: await named(world, 'heights', 'High'),
@@ -137,6 +138,7 @@ test(
         {
           const mixer = await booked(MIXERS, kinds.mixer);
           await publish(mixer, 'group', SMALL);
+          await publish(await booked(MIXERS, kinds.medium), 'group', SMALL);
           await publish(await booked(SAWS, kinds.saw), 'group', ['90.00']);
           await publish(await booked(LIFTS, kinds.lift), 'group', SMALL);
           await publish(await booked(LIFTS, kinds.high), 'group', [
@@ -351,6 +353,43 @@ test(
             await on.generate();
             // 840 + (756 + 297) - 756.
             assert.deepEqual(await cents(on), ['84000', '29700']);
+          },
+        );
+
+        await t.test(
+          'the page and the bill of one record say the same price after a rise; a later agreement that stands is named after a void',
+          async () => {
+            const on = await booked(MIXERS, kinds.medium);
+            await on.out(null);
+            await on.elapsed(2 * DAY);
+            await publish(on, 'group', ['90.00', '350.00', '840.00'], {
+              priceFrom: '2026-05-05',
+            });
+            const page = words(await on.get(true));
+            assert.match(
+              page,
+              /this record is charged CAD 90\.00 per day, CAD 330\.00 per week/u,
+            );
+            assert.doesNotMatch(
+              page,
+              /this record is charged [^(]*350\.00/u,
+              'the page says a price this record is never billed',
+            );
+            assert.match(
+              page,
+              /on or after 2026-05-05, a record like this one is charged CAD 90\.00 per day, CAD 350\.00 per week/u,
+            );
+            await billed(on, 1);
+            assert.deepEqual(await cents(on), ['33000']);
+            await on.issue();
+            await billed(on, 2);
+            await on.issue();
+            await confirm(on, await percentOff(on, '10'));
+            await on.voidInvoice();
+            assert.match(
+              words(await on.get(true)),
+              /billed through 2026-05-10, .* keeps it too, until another agreed price counts\. From 2026-05-17 on, this record is charged CAD 81\.00 per day/u,
+            );
           },
         );
 

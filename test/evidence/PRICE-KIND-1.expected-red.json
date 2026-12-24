@@ -517,6 +517,23 @@
           "expected": "published without a new look"
         }
       ]
+    },
+    {
+      "name": "pk1-page-says-another-price",
+      "claim": "The page of a record that is out says the price its bills have, never one published since (silent harm: 350.00 shown, 330.00 billed).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "  const days = terms.begun\n    ? agreed\n",
+      "replacement": "  const days = terms.begun && !terms.begun\n    ? agreed\n",
+      "test": {
+        "files": ["test/postgres/price-kind-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-kind-agreed.test.ts",
+          "name": "the page and the bill of one record say the same price after a rise; a later agreement that stands is named after a void",
+          "expected": "the page says a price this record is never billed"
+        }
+      ]
     }
   ]
 }

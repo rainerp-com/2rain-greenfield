@@ -186,6 +186,9 @@ export interface CustomerRatePrices {
   readonly priced?: PricedRecord;
   /** One sentence for a period that starts now, and what follows it. */
   readonly now: string;
+  /** PRICE-KIND-1: what is charged for others that start later, when this
+   * record keeps what it has. */
+  readonly others?: string;
   /** Whether this very proposal is published already (a second press). */
   published(proposalText: string): boolean;
   /**
@@ -253,6 +256,9 @@ interface PriceTerms {
    * an instant does. The prices found when it went out are those of the first. */
   readonly opens?: number | undefined;
   readonly openedAt?: (at: number) => number;
+  /** Of a record priced as one stretch that has begun: no later period opens,
+   * so prices published for a later day are never its own. */
+  readonly begun?: boolean | undefined;
   /** Where the issued charges of the record end. */
   readonly billedThrough?: number;
   /** A list given here for the first time: its prices cannot be read yet. */
@@ -380,18 +386,21 @@ function changesAfter(
   who = subjectOf(terms),
 ): string {
   const { plan, zone, tables, assignments, unread } = terms;
-  const days = [
-    ...new Set(
-      [...tables, ...assignments, ...(unread ? [unread] : [])].flatMap(
-        ({ effectiveFrom, effectiveEnd }) => [
-          Date.parse(effectiveFrom),
-          ...(effectiveEnd ? [Date.parse(effectiveEnd)] : []),
-        ],
-      ),
-    ),
-  ]
-    .filter((at) => at > from)
-    .sort((x, y) => x - y);
+  const agreed = terms.opens === undefined ? [] : agreedChanges(tables, from);
+  const days = terms.begun
+    ? agreed
+    : [
+        ...new Set(
+          [...tables, ...assignments, ...(unread ? [unread] : [])].flatMap(
+            ({ effectiveFrom, effectiveEnd }) => [
+              Date.parse(effectiveFrom),
+              ...(effectiveEnd ? [Date.parse(effectiveEnd)] : []),
+            ],
+          ),
+        ),
+      ]
+        .filter((at) => at > from)
+        .sort((x, y) => x - y);
   const answer = (at: number) => {
     const { best, words } = chosenAt(terms, at);
     // A price of the customer's own comes before any list, read or not.
@@ -404,7 +413,6 @@ function changesAfter(
     };
   };
   const told: string[] = [];
-  const agreed = terms.opens === undefined ? [] : agreedChanges(tables, from);
   let before = answer(from);
   for (const at of days) {
     const now = answer(at);
@@ -1140,6 +1148,11 @@ export function ratePrices(pool: Pool) {
           ? opens
           : Infinity,
       );
+      const begun =
+        plan.pricingWindow === 'serviceTerm' &&
+        (b.pricedBy?.item?.source.kind === 'booked'
+          ? !!own?.handed_over
+          : opens <= Date.now());
       const openedAt = (at: number) =>
         plan.pricingWindow === 'serviceTerm'
           ? opens
@@ -1156,7 +1169,7 @@ export function ratePrices(pool: Pool) {
         customerId,
         tables: [...tables, ...moreTables],
         assignments: [...given, ...moreGiven],
-        ...(thing && { thing, names: names!, opens, openedAt }),
+        ...(thing && { thing, names: names!, opens, openedAt, begun }),
         ...(issued && { billedThrough: Date.parse(issued.through) }),
       });
       const said = (...sentences: readonly string[]) =>
@@ -1169,17 +1182,19 @@ export function ratePrices(pool: Pool) {
         const agreed =
           agreedOnRecord(tables, from)?.version !==
           agreedOnRecord(tables, from - 1)?.version;
+        // An agreement for later days that still stands, as after a void.
+        const later = thing ? changesAfter({ ...all, begun: true }, from) : '';
         const next = agreed
           ? `The time after that ${chosenAt(all, from).words}. ${agreedInsideWords(plan)}`
           : plan.pricingWindow === 'serviceTerm'
-            ? 'The rest of this one stretch of time keeps it too.'
+            ? `The rest of this one stretch of time keeps it too${later ? ', until another agreed price counts' : ''}.`
             : 'The next period takes the price of the day it opens.';
         return `This record is billed through ${lastDayIn(issued.through, zone)}, and billed time keeps its price${keptWords(
           plan,
           tables,
           issued.pins.filter((pin) => Date.parse(pin.opening) < from),
           names ?? {},
-        )}. ${next}`;
+        )}. ${said(next, later)}`;
       };
       /** What a new price that is not the record's own does: to a record for
        * the same thing that has not gone out, and to this one when it has. */
@@ -1189,11 +1204,26 @@ export function ratePrices(pool: Pool) {
               ...then,
               // Asked about by a day alone, like a record that starts then.
               opens: undefined,
+              begun: undefined,
               tables: then.tables.filter((t) => t.selector.kind !== 'record'),
               thing: { ...thing, frozenAt: undefined },
               subject: 'a record like this one',
             }
           : then;
+      /** What was published since for a record like this one, when it is no
+       * price of this record: in a sentence of its own. */
+      const forOthers = () => {
+        if (!begun) return '';
+        const all = terms();
+        const like = others(all);
+        const mine = chosenAt({ ...all, tables: like.tables }, opens);
+        return said(
+          chosenAt(like, opens).words === mine.words
+            ? ''
+            : whyWords(like, opens),
+          changesAfter(like, opens),
+        );
+      };
       const kept = own?.frozen_at
         ? 'This record went out already and keeps the prices found then.'
         : '';
@@ -1253,6 +1283,7 @@ export function ratePrices(pool: Pool) {
         lists: [...new Set(given.map((list) => list.listId))],
         nextPriority: Math.max(0, ...given.map((list) => list.priority)) + 1,
         now: nowWords(),
+        ...(thing && { others: forOthers() }),
         published(proposalText) {
           const { revision, version } = JSON.parse(proposalText) as {
             revision?: string;
