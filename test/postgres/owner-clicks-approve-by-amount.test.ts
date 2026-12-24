@@ -238,8 +238,11 @@ test('an owner sets who approves from which amount by clicking, and it holds to 
           await o.sidebar('Claims');
           await o.press('New');
           await o.fill('Name', name);
-          await o.fill('Amount', amount);
-          await o.press('Save draft');
+          await o.fill('Amount CAD', amount);
+          await o.press('Save');
+          assert.equal(await o.heading(), 'Edit ' + name);
+          await o.sidebar('Claims');
+          await o.open(name);
           assert.equal(await o.heading(), name);
           return o.address();
         };
@@ -295,7 +298,12 @@ test('an owner sets who approves from which amount by clicking, and it holds to 
         for (const [who, clicks] of Object.entries(people))
           clicks.assertClean('for ' + who);
       },
-      { drafts: true, clientAddresses: true, initial: claims() },
+      {
+        drafts: true,
+        clientAddresses: true,
+        sticky: () => true,
+        initial: claims(),
+      },
     );
   } catch (error) {
     if (error instanceof Error)
