@@ -14,6 +14,7 @@ Branch `packet/UNIT-PARTS-1` from `packet/BATCH-268` d30c05350. No product code,
 - `reachability-producers.ts`: producer `unit-4`. `package.json`: `test:unit:core:4`, and the three commands that run every part run it too. The `ci.yml` matrix is generated: `part: [1, 2, 3, 4]`.
 - `unit-part-seconds.json`: measured again, the mean of GitHub's full runs 51581959615, 51595740387 and 51603553722. The old times named 239 files; the others counted 10 s each, so the parts drifted apart.
 - Pins: `repository-hygiene` names the fourth part in both places.
+- Four older controls point at the new lists and prove the same: `regen-shared-misordered-unit-list`, `unit-part-file-left-out`, `unit-part-file-doubled`, `unit-part-missing-from-matrix`.
 
 ## Times (GitHub, three files at a time)
 | | files | test seconds, summed | about |
