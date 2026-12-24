@@ -39,6 +39,10 @@ import {
   slotCorrectionsIds,
   slotCorrectionsRevision,
 } from '../../packages/customization/src/booking-slot-corrections.js';
+import {
+  slotLossesIds,
+  slotLossesRevision,
+} from '../../packages/customization/src/booking-slot-losses.js';
 import { slotDatesRevision } from '../../packages/customization/src/booking-slot-dates.js';
 import {
   slotPauseIds,
@@ -1069,6 +1073,23 @@ test('every refusal cause has a plain sentence with its ID', () => {
         slotId: s.slotId,
         revision: slotPauseRevision(s.slotId, recorded),
         choices: recorded,
+      },
+    ]),
+    s.slotId,
+  );
+  // LOST-UNIT-1B: nor one that is out and can be lost.
+  const losses = { losses: slotLossesIds(s.slotId) };
+  check(
+    'slotLosses',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotLossesRevision(s.slotId, losses),
+        choices: losses,
       },
     ]),
     s.slotId,

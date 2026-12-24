@@ -148,6 +148,7 @@ export const lossSetup: readonly Step[] = [
           entity: order,
           label: 'Losses',
           fields: [
+            { label: 'What', type: 'text', required: true },
             {
               label: 'Quantity',
               type: 'exactDecimal',

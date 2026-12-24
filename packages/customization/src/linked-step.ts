@@ -1049,6 +1049,24 @@ function pressChoices(
         (one) =>
           one.fieldId === `${lines.replace(':entity.', ':field.')}_line_number`,
       );
+      // What the line is about, in words: the name of the booked one goes into
+      // the first text of the line that says nothing else.
+      const texts = (id: string) =>
+        fields
+          .filter(
+            (one) =>
+              targetOf(one.entity) === id &&
+              (one.fieldType as Row | undefined)?.kind === 'textFieldType' &&
+              !one.numbering,
+          )
+          .sort((a, b) => Number(a.orderKey) - Number(b.orderKey));
+      const called = texts(booked).find(
+        (one) =>
+          one.fieldId === `${booked.replace(':entity.', ':field.')}_name`,
+      );
+      const says = called
+        ? texts(lines).find((one) => one.fieldId !== host?.unit)
+        : undefined;
       const amounts = (id: string) =>
         rows(
           rows(source, 'entities').find((one) => one.entityId === id)
@@ -1092,6 +1110,14 @@ function pressChoices(
                 ...(currency ? { currency } : {}),
                 ...(number ? { numberFieldId: String(number.fieldId) } : {}),
                 values: {
+                  ...(says && called
+                    ? {
+                        [String(says.fieldId)]: {
+                          kind: 'bookedField',
+                          fieldId: String(called.fieldId),
+                        },
+                      }
+                    : {}),
                   ...(host
                     ? { [String(host.quantity)]: { kind: 'pieceInStock' } }
                     : {}),

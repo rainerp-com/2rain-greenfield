@@ -4,18 +4,20 @@
  * the books, a unit can be exchanged and the time is billed every seven days,
  * charged until the agreed end.
  */
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { LOST_BARE_CASES } from '../helpers/lost-unit-cases.js';
-import { lostWorld } from '../helpers/lost-unit-world.js';
+import { lostWorld, type LostWorld } from '../helpers/lost-unit-world.js';
 
-test('report lost without stock in the books, and rent billed by the week', async (t) => {
-  const w = await lostWorld('lost-unit-bare', { bare: true });
-  try {
+let opened: Promise<LostWorld> | undefined;
+const world = () =>
+  (opened ??= lostWorld('lost-unit-bare', { bare: true }).then(async (w) => {
     await w.receive(['9400']);
-    for (const { name, run } of LOST_BARE_CASES)
-      await t.test(name, () => run(w));
-  } finally {
-    await w.close();
-  }
+    return w;
+  }));
+after(async () => {
+  await (await opened)?.close();
 });
+
+for (const { name, run } of LOST_BARE_CASES)
+  test(name, async () => run(await world()));

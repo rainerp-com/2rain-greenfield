@@ -9515,12 +9515,15 @@ export function stepDraftPages(
   /** COMPANY-RULES-1: steps a rule asks for; their record's own fields are
    * shown as well, because the rule's yes is about one figure of it. */
   ruled: ReadonlySet<string> = new Set(),
+  /** LOST-UNIT-1B: steps that may add to what an earlier step made. It is then
+   * shown as it stands after the last of them, once. */
+  adding: ReadonlySet<string> = new Set(),
 ): {
   readonly describe: DescribeStepDraft;
   readonly html: () => string;
   readonly made: ReadonlyMap<string, string>;
 } {
-  const parts: string[] = [];
+  let drawnParts: { readonly of: string; readonly html: string }[] = [];
   const made = new Map<string, string>();
   const described = new Set<string>();
   const serial = {
@@ -9545,7 +9548,13 @@ export function stepDraftPages(
     // STEPS-2: a step that posts it shows its figures, not the lines again.
     const drawn = draft.recordIds.every((id) => described.has(id));
     for (const id of draft.recordIds) described.add(id);
-    if (drawn && draft.recordIds.length) return undefined;
+    if (drawn && draft.recordIds.length && !adding.has(draft.stepId))
+      return undefined;
+    const of = draft.recordIds.join(' ');
+    if (of) drawnParts = drawnParts.filter((part) => part.of !== of);
+    const parts = {
+      push: (html: string) => drawnParts.push({ of, html }),
+    };
     const surface = page(draft.entityId);
     const hidden = `<p data-step-draft="hidden">You may not read the ${h(label)} it drafts, so its lines are not shown here.</p>`;
     if (!surface?.composition) {
@@ -9651,5 +9660,9 @@ export function stepDraftPages(
     // STEPS-2 (c): the same tables, for the approver of what is issued.
     return whole ? { tables, queryIds: [...queryIds] } : undefined;
   };
-  return { describe, html: () => parts.join(''), made };
+  return {
+    describe,
+    html: () => drawnParts.map(({ html }) => html).join(''),
+    made,
+  };
 }

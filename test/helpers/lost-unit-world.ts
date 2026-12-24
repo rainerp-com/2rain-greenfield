@@ -44,9 +44,17 @@ export { at };
 export interface LostOptions {
   /** `LOST_BARE_STEPS`, in a company that keeps no stock in its books. */
   readonly bare?: true;
+  /** Without the step of the undo: the owner adds it on the page. */
+  readonly undoLeft?: true;
 }
 export function lostRelease(options: LostOptions = {}) {
-  const company = composeLost(options.bare ? LOST_BARE_STEPS : LOST_STEPS);
+  const company = composeLost(
+    options.bare
+      ? LOST_BARE_STEPS
+      : options.undoLeft
+        ? LOST_STEPS.slice(0, -1)
+        : LOST_STEPS,
+  );
   return {
     company,
     release: edgesRelease(
@@ -116,14 +124,19 @@ export async function lostOver(
         [COMPANY, code],
       )
     ).rows[0]!.id;
-  // A hire of weeks is told in one test: stock may be written down so late.
-  const wide = await admin.connect();
-  await wide.query('SET session_replication_role=replica');
-  await wide.query(
-    'UPDATE platform.inventory_posting_configurations SET maximum_backdate_days=90',
-  );
-  await wide.query('RESET session_replication_role');
-  wide.release();
+  /** FIXTURE: a hire of weeks is told in one test, so stock may be written down
+   * as late as that. A release opens only on its own 7 days. */
+  const backdate = async (days: number) => {
+    const wide = await admin.connect();
+    await wide.query('SET session_replication_role=replica');
+    await wide.query(
+      'UPDATE platform.inventory_posting_configurations SET maximum_backdate_days=$1',
+      [days],
+    );
+    await wide.query('RESET session_replication_role');
+    wide.release();
+  };
+  await backdate(90);
   const set = await w.setting(made ? `S${randomUUID().slice(0, 6)}` : 'LOST');
   let uncosted = made?.uncosted;
   if (!made) {
@@ -640,6 +653,7 @@ export async function lostOver(
     bills,
     generate,
     marked,
+    backdate,
     uncosted: uncosted ?? '',
     /** The company's books are closed through this day. */
     closed: (through: string | null) =>

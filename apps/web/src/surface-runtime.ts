@@ -471,6 +471,12 @@ import {
   type StatementEdition,
 } from '../../../packages/runtime/src/document-gateway.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
+import {
+  askedArguments,
+  askedFields,
+  moveQuestions,
+  wasAsked,
+} from './move-questions.js';
 import type { TimelineSource } from '../../../packages/canonical-model/src/resource-timeline-schema.js';
 import {
   offsetLabel,
@@ -8741,6 +8747,25 @@ async function submitSurfaceRuntimeIntentInContext(
     (!issue || linked) && !boardOperation && gateways.recordApprovals
       ? moveNeedingApproval(view, operation.operationId)
       : undefined;
+  // LOST-UNIT-1B: an action that asks opens its fields first. One that waits
+  // for an approval is asked for with its values by the approval's own page.
+  const asks =
+    operation.transition && !approvalMove
+      ? askedFields(view, operation.inputFields, stepFieldLabels(view))
+      : null;
+  const questions = () =>
+    asks
+      ? moveQuestions(asks, operation, submission, backHere(requestUrl))
+      : '';
+  if (
+    asks &&
+    typeof submission.confirmationGrant !== 'string' &&
+    !wasAsked(asks, submission)
+  )
+    return {
+      statusCode: 200,
+      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-questions><h1>${escapeHtml(operation.label)}</h1>${questions()}</main></body></html>`,
+    };
   const approvalCompany = approvalMove
     ? (legalEntitySelectionForSurface(
         binding,
@@ -8867,6 +8892,11 @@ async function submitSurfaceRuntimeIntentInContext(
       company ?? '',
       targetLabel,
       new Set(ownSteps.flatMap(({ rule, stepId }) => (rule ? [stepId] : []))),
+      new Set(
+        ownSteps.flatMap(({ madeBy, setField, stepId }) =>
+          madeBy || setField ? [] : [stepId],
+        ),
+      ),
     );
     const reviewAt = (at: StatedMoment | undefined) =>
       gateways.operationGateway.prepareMoveReview(
@@ -9154,6 +9184,8 @@ async function submitSurfaceRuntimeIntentInContext(
         catalog.find((op) => op.operationId === operationId)?.label ??
         'This step';
       const kindOf = (line: (typeof actionLines)[number]) =>
+        // LOST-UNIT-1B: what one button does differs by its step.
+        ownSteps.find(({ stepId }) => stepId === line.stepId)?.acts ??
         actionKind(
           {
             ...line,
@@ -9236,7 +9268,14 @@ async function submitSurfaceRuntimeIntentInContext(
             made: drafts.made.get(line.stepId) ?? null,
             typeLabel,
             ...(actionLines.some(
-              ({ madeBy, sets }) => madeBy === line.stepId && !sets,
+              ({ madeBy, sets, targetEntityId }) =>
+                !sets &&
+                (madeBy === line.stepId ||
+                  // The time stands on the invoice the lines' step issues.
+                  (!!madeBy &&
+                    targetEntityId ===
+                      ownSteps.find(({ stepId }) => stepId === line.stepId)
+                        ?.makes)),
             )
               ? { postedAfter: true as const }
               : {}),
@@ -9373,7 +9412,7 @@ async function submitSurfaceRuntimeIntentInContext(
       if (!prepared.grant || !summary.confirmable)
         return {
           statusCode: 422,
-          html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p>${whenForm}</main>`,
+          html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p>${whenForm}${questions()}</main>`,
         };
       // A time that cannot be used is put right before there is a yes.
       if (when?.problem)
@@ -9429,7 +9468,8 @@ async function submitSurfaceRuntimeIntentInContext(
       let moveArguments:
         | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
         | undefined;
-      if (operation.inputFields?.length) {
+      if (asks) moveArguments = askedArguments(asks, submission);
+      else if (operation.inputFields?.length) {
         try {
           const [company] = legalEntitySelectionForSurface(
             binding,
@@ -9505,6 +9545,11 @@ async function submitSurfaceRuntimeIntentInContext(
       }
       throw error;
     }
+  }
+  // LOST-UNIT-1B: what an action without steps asked goes with it.
+  if (asks && !linked) {
+    const given = askedArguments(asks, submission);
+    if (Object.keys(given).length) input = { ...input, arguments: given };
   }
   // UX-FORM-QUIET: a required text field left blank on create is refused
   // beside the field before anything is invoked; the provider refuses the same

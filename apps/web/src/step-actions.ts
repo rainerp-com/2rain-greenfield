@@ -256,7 +256,7 @@ export function stepActionLine(
     case 'moveBooked':
       return `This will also do ${step} on what is booked.${notes}`;
     case 'addLine':
-      return `This will also add a line for it to ${target}.${notes}`;
+      return `This will also add a line for it to ${names.typeLabel}.${notes}`;
     case 'takeBack':
       return `This takes back, all of it or none:${notes}`;
     case 'clockIn':
