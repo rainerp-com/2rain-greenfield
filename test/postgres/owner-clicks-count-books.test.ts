@@ -146,6 +146,7 @@ test('an owner alone counts stock into the books, scraps one and takes the count
           await o.inDialog('Review Post'),
           /has no account for stock differences yet, so nothing was posted and stock did not change\. On the company page, use Put account/u,
         );
+        await o.press('Back to order');
         await shows(
           'after the refusal',
           [clamp, ['Seal kit', '7', 'CAD 2.67', 'CAD 18.69', '0']],

@@ -71,7 +71,7 @@
         {
           "file": "test/postgres/count-books.test.ts",
           "name": "costs only for a person who may read them",
-          "expected": "waits?.kind === 'refused' && !waits.asks"
+          "expected": "!waits.asks"
         }
       ]
     },
