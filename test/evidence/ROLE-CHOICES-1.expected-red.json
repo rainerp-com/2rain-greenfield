@@ -5,17 +5,17 @@
     {
       "name": "role-choices-cost-not-listed",
       "file": "packages/canonical-model/src/role-choices.ts",
-      "claim": "The standard costs are not among the fields a shared item shows: were one listed, every role with the tick would see what items cost.",
+      "claim": "The standard costs are not among the fields a shared item shows. (The older rule that hides a cost holds it back as well; this list must not lean on it.)",
       "original": "      'item_price_eur',\n",
       "replacement": "      'item_price_eur',\n      'item_standard_cost_cad',\n",
       "test": {
-        "files": ["test/postgres/role-choices.test.ts"],
-        "namePattern": "a tick on a one-company role opens exactly its own list"
+        "files": ["test/unit/role-choices.test.ts"],
+        "namePattern": "a shared record shows the release’s own fields and never a cost"
       },
       "kills": [
         {
-          "file": "test/postgres/role-choices.test.ts",
-          "name": "a customer is whole; an item has no cost",
+          "file": "test/unit/role-choices.test.ts",
+          "name": "a shared record shows the release’s own fields and never a cost",
           "expected": "item_standard_cost_cad"
         }
       ]
