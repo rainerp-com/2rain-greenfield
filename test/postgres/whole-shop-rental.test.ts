@@ -10,7 +10,6 @@ import { netByRole } from '../helpers/from-blank-journey.js';
 import { wall } from '../helpers/owner-clicks-contract.js';
 import { stockMovements } from '../helpers/owner-clicks-journey.js';
 import {
-  applyTo,
   daysAgo,
   issue,
   money,
@@ -282,31 +281,14 @@ test(
         });
         mark('returned');
 
-        // ---- The check of the machine that broke down, on a record of the
-        // owner's own; nothing on the machine's page says what came of it.
-        const check = async (name: string, leaks: 'Yes' | 'No') => {
-          await o.sidebar('Unit checks');
-          await o.press('New');
-          await o.fill('Name', name);
-          await o.choose('Location', 'North', 'North depot');
-          await o.choose('Machine', 'Loader', ONE);
-          await o.fill('Line 1 description', 'No leaks');
-          await o.fill('Line 1 passes', leaks);
-          await o.press('Add line');
-          await o.fill('Line 2 description', 'Brakes hold');
-          await o.fill('Line 2 passes', 'Yes');
-          await o.press('Save draft');
-          assert.deepEqual(
-            (await o.table('Questions')).rows.map((row) => row.slice(1, 3)),
-            [
-              ['No leaks', leaks],
-              ['Brakes hold', 'Yes'],
-            ],
-          );
+        // ---- The check of the machine that broke down and its repair, on one
+        // record: 2 filters at 18.50 and the owner's clocked time. Nothing
+        // opens a check by itself, and the machine's page shows neither.
+        const clocked = async (note: string) => {
+          await task(o, 'Clock in as Pilot owner');
+          await task(o, 'Clock out as Pilot owner', { Note: note });
+          assert.ok((await o.text()).includes(note), 'the note is not shown');
         };
-        await check('Check after ' + HIRE, 'No');
-
-        // ---- Its repair: 2 filters at 18.50 and the owner's clocked time.
         await o.sidebar('Repairs');
         await o.press('New');
         await o.fill('Name', 'Hose of ' + ONE);
@@ -318,6 +300,7 @@ test(
         await o.press('Save draft');
         const repair = o.address();
         await move(o, 'Open');
+        await clocked('Check: brakes hold, the hose leaks.');
         // TODAY MISSING: a machine in repair is offered for the next hire
         // without a word. This turns red once a repair stops the booking.
         await o.visit(hire);
@@ -330,9 +313,6 @@ test(
         assert.ok(await o.offers('Confirm Hold Machines'));
         assert.doesNotMatch(unwarned, /repair|check|not free|cannot/iu);
         await o.visit(repair);
-        await task(o, 'Clock in as Pilot owner');
-        await task(o, 'Clock out as Pilot owner', { Note: 'Hose tightened.' });
-        assert.match(await o.text(), /Closed Hose tightened\./u);
         await task(o, 'Take parts from stock');
         await o.press('Open parts slip');
         await o.press('Take from stock');
@@ -349,8 +329,8 @@ test(
           [['CAD', '0.00', '37.00', '0.00', '37.00', '-37.00']],
           'the repair does not show CAD 37.00 of parts as its cost',
         );
+        await clocked('Hose tightened, checked again: green.');
         await move(o, 'Close');
-        await check('Green again', 'Yes');
         mark('checked, repaired and checked again');
 
         // ---- The last invoice, one payment for both, and the end.
@@ -371,9 +351,17 @@ test(
         await o.sidebar('Customer receipt');
         await o.open('Transfer');
         await issue(o);
-        await applyTo(o, 'RI-000001 · CAD 1000.00', '1000.00');
-        await applyTo(o, 'RI-000002 · CAD 400.00', '400.00');
-        assert.match(await o.text(), /Balance 0\.00 CAD/u);
+        for (const [document, amount, left] of [
+          ['RI-000001 · CAD 1000.00', '1000.00', '400.00'],
+          ['RI-000002 · CAD 400.00', '400.00', '0.00'],
+        ] as const) {
+          await o.press('Show open balances');
+          await o.fill('Document', document);
+          await o.fill('Amount to apply (CAD)', amount);
+          await o.press('Review payment');
+          await o.press('Confirm payment application');
+          assert.ok((await o.text()).includes(`Balance ${left} CAD`), amount);
+        }
         await o.visit(hire);
         await move(o, 'Close');
         mark('last invoice, payment and close');

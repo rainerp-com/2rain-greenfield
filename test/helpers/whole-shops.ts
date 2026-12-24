@@ -280,14 +280,6 @@ const REPAIRS: ClickedRecordDesign = {
   stock: 'Plan outgoing stock · Take at moving average cost',
   stockBoxes: ['Record the cost of taken stock on each record'],
 };
-const CHECKS: ClickedRecordDesign = {
-  name: 'Unit checks',
-  title: 'Unit checks: new record type and 3 more changes',
-  header: { type: 'Machines', name: 'Machine' },
-  lines: 'Questions',
-  value: 'Passes',
-  valueType: 'Yes or no',
-};
 const RECEIPT = RENTAL_DESIGNS[3]!;
 /** What the hire shop's owner makes, in this order. */
 export const RENTAL_SHOP = [
@@ -295,7 +287,6 @@ export const RENTAL_SHOP = [
   RATES,
   RECEIPT,
   { ...REPAIRS, kind: 'record', entry: 'Repairs' } as const,
-  { ...CHECKS, kind: 'record', entry: 'Unit checks' } as const,
   ...SUPPLY,
 ];
 
