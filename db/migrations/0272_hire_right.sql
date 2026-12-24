@@ -638,6 +638,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog,
     WHERE (f.tenant_id,f.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
       AND (o.entity_id,o.record_id)=(owner_entity,owner_id) AND (slots IS NULL OR f.slot_id=ANY(slots)) AND f.parent_id IS NULL
       AND f.binding->>'operation' IS DISTINCT FROM 'recordOutage'
-      AND (f.state IN ('confirmed','inUse') OR (f.state='hold' AND f.deadline>north_star_internal.booking_now())) $$;
+      -- One whose hours are over without a hand-over is no longer what the dates say.
+      AND (f.state='inUse' OR (f.state='confirmed' AND (slots IS NULL OR upper(f.agreed_interval)>north_star_internal.booking_now()))
+        OR (f.state='hold' AND f.deadline>north_star_internal.booking_now())) $$;
 REVOKE ALL ON FUNCTION north_star_internal.booking_record_hours(text,uuid,text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.booking_record_hours(text,uuid,text[]) TO north_star_module_runtime;

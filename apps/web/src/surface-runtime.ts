@@ -8146,7 +8146,12 @@ async function withoutBookedDates(
   );
   if (bookings.status !== 'ready') return selection;
   const kept = new Set(
-    [...bookings.slots.keys()].flatMap((slotId) => periods.get(slotId) ?? []),
+    [...bookings.slots].flatMap(([slotId, { state, agreed }]) =>
+      // Over without a hand-over: the dates are the record's own again.
+      state === 'confirmed' && Date.parse(agreed.end) <= Date.now()
+        ? []
+        : (periods.get(slotId) ?? []),
+    ),
   );
   if (!kept.size) return selection;
   const { withheldFieldIds, ...shown } = surfaceWithoutFields(selected, kept);
