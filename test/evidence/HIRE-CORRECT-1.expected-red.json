@@ -691,7 +691,7 @@
         {
           "file": "test/postgres/hire-corrections-delivered.test.ts",
           "name": "delivered by mistake and taken back: the next delivery and its pickup move the unit once each, and stock says what the hire says",
-          "expected": "left stock|did not leave|refused|unavailable|rejected|succeeded|handOver"
+          "expected": "INVENTORY_POSTING_IDEMPOTENCY_CONFLICT"
         }
       ]
     }
