@@ -36,7 +36,7 @@
         {
           "file": "test/postgres/credit-ahead-press.test.ts",
           "name": "a draft whose return was corrected since cannot be issued",
-          "expected": "The input did not match"
+          "expected": "a draft of other dates was issued"
         },
         {
           "file": "test/postgres/credit-ahead-press.test.ts",
