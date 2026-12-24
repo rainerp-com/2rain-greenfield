@@ -1,60 +1,59 @@
-Verdict: REVISE
-a518bf7245e15760346c93facbf1fb4f846df4db
-Design read: GO WITH CHANGES
-The lane can go on building. The shape is right: the caller names documents, the database finds the entries, the plan takes the locks, the tripwire
-names the two mirrors, and a check at commit asks for both. Read only; nothing was run.
+Verdict: ACCEPT
+e838c1f83e8338db2362cfb5be829785686aa621
 
-## Changes, in order of weight
-1. **A held put-back is half an undo.** The design accepts "held, as by hand" at commit. Example: the account for cost of sales was made inactive
-   since. The press voids 11,300.00 in the journal, the unit is back on the shelf, and the 9,400.00 stays a cost until somebody releases it. The
-   brief asks for two opposite entries or nothing. By hand a put-back on a closed day is not refused but held (0258), so "the words of the single
-   undo" do not exist here. Smallest answer: the commit check wants a POSTED entry for each named one, and a held outcome refuses the whole press
-   in words (closed period, or missing account).
-2. **One day.** The void is dated today; the put-back takes the day on its document. With 30 November on it, cost leaves in November and the
-   revenue in December. The brief says both are dated the day of the undo. The commit check also compares the two dates; the header tells the
-   caller to give the put-back the moment of the press.
-3. **The plan must not speak before the engines.** A second press, or a payment in between, reaches the plan first. If the plan refuses because
-   "a mirror exists", the person reads the sentence about one entry at a time, not `openItem.notOpen` or `openItem.applied`. Smallest answer: an
-   entry that is already mirrored is no reason to refuse in the plan; the engines refuse in their own words under the locks. The writer's
-   "once" stays behind them, with the two unique keys that exist today (`ledger_entries_open_item_key`, `stock_outcome_one_mirror`).
-4. **Compare the entry itself, and its kind.** `openItem.void` is also the reason of a voided credit note and supplier's bill, and a mirror
-   arrives with `lines` empty, so 0272's test of the debit side cannot see it. The writer's check must be `original_entry` = the stored ID. The
-   plan must read from the ORIGINAL's stored lines and reason that it is `openItem.issue`, receivable on the debit side, no payable. Test: a
-   credit note, a supplier's bill and a carry-in each named as "the invoice".
-5. **A slip whose held entry was released later** is refused for ever in one press, though the single put-back can do it (0258 reads the released
-   entry when the outcome has none). A new action such as a loss may have no single put-back button at all; then it can never be undone. Read the
-   original as 0258 does: it is one lookup and no other lock. If not, it needs its own sentence, not the one of the tripwire. A slip still held
-   stays refused by the engine (`stockAccounting.heldReversal`).
+Code review, round 1. Read: this packet's own changes on LEDGER-ENTRIES-1, and what LEDGER-ENTRIES-1 did after its ACCEPT (up to 4e26e9f7d).
+Reading only: I ran no test, and there is no finished GitHub run of this head.
 
-## The locks
-- The order is sound against a payment, an application, Issue, Void of the invoice by hand, a slip, freight, a transfer, Close and a second undo.
-  Asking without waiting in plan 1 is right: Void by hand holds the supplied lines before the customer's key.
-- Two keys are missing from the table. The writer's triggers take them for a void, after the counter: the asset source (0212) and the bank receipt
-  (0199). I found no circle: a deposit takes its key behind the books, and registering an asset waits for no books row. Name both, no new lock.
-- Void of a CREDIT note locks the credited records first and the customer's key second; the undo goes the other way. They can stop each other
-  before the plan. Nothing is written and the undo reads "try again". Add it to the races, and look at what the person at the credit reads.
-- "The original entries by ID" protects nothing: entries never change, and once is kept by the unique keys. If the lock stays, only FOR NO KEY
-  UPDATE: a stronger one stops everybody who writes a row that points at that entry.
-- Between "fewer than two, no plan" and the posting, a held slip can be released. The second mirror is then refused by the old guard: safe. Test it.
+## Is this a safe and finished base for both trial lanes?
+**Yes, for the press and for the undo.** The press writes a unit out at cost and an issued invoice, both or neither. The undo writes their two
+opposite entries on one day, both posted or nothing. Neither lane has to touch the kernel. What each lane still builds is its own caller:
+- both follow the header of entry-plan.ts; test/helpers/mirror-undo-world.ts is a whole undo that can be copied;
+- Lane B's list has no step that voids or puts back. It widens its steps and calls the same door. The header says so;
+- the caller must show mirrorRefusalSentence. Without it a person reads a technical word;
+- the time on the put-back must be the moment of the press. If the same item moved since the review, the person reviews again.
+Condition: join it with a green GitHub run. The lane's gates are from its sandbox only.
 
-## Unchanged for everybody else
-Yes, if 0273 replaces `ledger_entry_planned` and leaves `ledger_write_entry` alone; say so in the record. The branch without mirrors must stay
-0272's text, and a mirror plan and an entry plan in one transaction must refuse each other in both orders (test both). An older program never
-calls the door and stays under the old guard.
+## Blocking defects
+None found.
 
-## Is the door clear enough for both trial lanes?
-Nearly. No lane needs the kernel. Three lines are missing in the header:
-- how to find the stock transaction of an exit (the movement facts by source record), as the door wants that ID and not the slip's;
-- which engine calls to make after the plan, in which order (void, then put-back), with which moment, and that both run in the caller's one
-  transaction. The journey test should be written so that it can be copied;
-- that it is reached directly. Lane B's list has no step that voids or puts back, and `#lockStepList` will not call this door. That lane widens
-  its steps, not the kernel. Tell both lanes the same.
+## The five design changes and the rulings
+1. Two posted mirrors or nothing: a deferred check at commit counts posted mirrors only. A closed today or an inactive stock account is refused at the
+   door before anything is written, with the account or the date named. Alone, a put-back is still held as before.
+2. One day: compared at commit, and it must be the day of the press.
+3. An entry undone already does not make the plan speak; the operation says its own words (openItem.recordChanged, openItem.applied).
+4. The writer compares the original's ID, its document and its kind. A credit note, a supplier's bill and a carry-in are refused.
+5. A slip held and released later is found by the entry of its release.
+0273 leaves ledger_write_entry, ledger_plan_entries and the two single undos alone. The branch without mirrors is 0272's text.
 
-## Test first
-1. The example with every figure; then the same with the cost account inactive, with today's period closed, and with another day on the put-back.
-2. The second press and the payment in between, with the exact sentences of the single undos.
-3. A credit note named as the invoice. 4. Void of a credit against the undo. 5. A slip released after it was held.
-A control for each: the commit check, the stored ID, the kind of the original, each asked lock, the once-only rule.
-## Not checked
-I read the void, its triggers and the stock booking; the put-back's own path through the posting service only for its row locks. That the void
-engine runs inside a caller's transaction, as Issue does in a list, is not proven until the journey test is green.
+## Worked by hand
+- 9,400.00 and 11,300.00: void 4000 D 1,130,000 / 1100 C 1,130,000; put-back 1200 D 940,000 / 5000 C 940,000 (cents). Every account is back.
+- Two people: the second waits at the stock key, then meets a changed invoice revision. If he skipped the locks, the invoice row is asked for and he
+  reads "try again". Two unique keys stand behind that.
+- A slip released between the door and the posting: the door counted one entry, so no plan stands and the old guard refuses the second mirror.
+- A plan of new entries and one of mirrors refuse each other in both orders. An older program never calls the door; the new column has a default.
+
+## The small rest of LEDGER-ENTRIES-1
+Done as ruled: the warning for an action's own posting rule, the open draft locked first with the sources of its lines, the true wording, and the
+three missing controls. The named item now stands on no slip line, so its control is genuine.
+
+## Notes, not blocking
+1. When the door counts fewer than two entries it checks nothing. Example: the invoice was issued at zero, and the cost account is inactive. The press
+   voids the invoice and the put-back is held, as by the two buttons. Only one entry is concerned, so no half of a pair. Say it in the header.
+2. A list locks the open draft and may then withdraw a stale line of it. Somebody who edits that very line holds the line first and wants the draft
+   (ADR-0094 point 9). The database ends one of them; nothing is written and the list says "try again". Bill by hand already has this order. The
+   sentence "no row of a record is left to wait for" is not true for that line.
+3. The merged part is tested with a stand-in, as the record says. One undo after a real merge would close it.
+4. A refusal by the old guard inside the put-back arrives as INVENTORY_POSTING_STORAGE_REJECTED. Only a caller that forgot the door meets it.
+
+## Controls
+29 new and five re-pointed. Every mutated text stands exactly once at this head, every kill is named, and by reading each one removes what it
+says. The lock classes, the commit check, the day, the kind of the original and the once-only rule each have their own.
+
+## Join notes
+- Migrations 0272 and 0273: about a dozen open packets also use 0272, and EVERY-LINKED-1 and MANY-MAKERS-1 use 0273. LEDGER-ENTRIES-1 goes first and
+  0273 must stay behind it. Evidence files, the guarantees and the records name both files.
+- A later packet that changes which entries a plan accepts starts from 0273; one that changes the writer starts from 0272.
+- Counters: controls 1861, the schema snapshot, shards in ci.yml, the unit list in package.json.
+
+## Not verified
+The count of controls; the peak size of the test database; a real merge before an undo; the trial's hidden examples, which I did not open.
