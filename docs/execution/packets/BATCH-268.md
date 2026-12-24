@@ -61,6 +61,7 @@ PostgreSQL 16, Node 22.22.2, the machine's Chromium. The long gates are the pull
 
 ## Not verified
 Every suite ran green in the third full CI; the lane itself ran only the files named above. The controls ran on GitHub at f8f94a506: 222 of 235 right. The other 13 all noticed the break; 12 named too few tests or old words and were corrected (lane CONTROLS-268), one was taken out. The corrected ones and those over the files changed since ran again at 118aed777 and 557eb0f8f, 44 of 44 right. A second goodwill and two take-backs have no test. `fresh-tenant-full-replay-schema.snapshot.json` was not made again: it follows the shipped release, which this batch does not touch.
+- Changed after the join review's ACCEPT at acec9c157 and read again by the same reviewer at 639c5d3e4: ACCEPT. Owed: a control on `agreed-price-fence.ts` itself; an old draft is refused by the record's revision too.
 
 ## For the owner, two sentences each
 - **Prices that differ.** A price can be set for a kind of machine, for one machine, for one customer or for one hire, and the invoice says which one it used. A price you leave out is not charged, unless you say it comes from the general list.

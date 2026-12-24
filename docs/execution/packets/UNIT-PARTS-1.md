@@ -6,7 +6,7 @@ Branch `packet/UNIT-PARTS-1` from `packet/BATCH-268` d30c05350. No product code,
 
 ## Start (exists / missing / slice / follow-ups)
 - Exists: CI-SPEED-4, three generated parts of `test:unit:core`, 25 minutes each at most. Packed on 2026-12-20 for 992 s of tests in all.
-- Missing: room. The suite has 417 files now. The merge queue's run of BATCH-268 (51611482857) stopped part 1 at 25 minutes with 1,333 tests passed and none failed; its second (51619827174) stopped parts 1 and 3 the same way. In the five full runs before them a part took 16 to 25 minutes.
+- Missing: room. The suite has 427 files now. The merge queue's run of BATCH-268 (51611482857) stopped part 1 at 25 minutes with 1,333 tests passed and none failed; its second (51619827174) stopped parts 1 and 3 the same way. In the five full runs before them a part took 16 to 25 minutes.
 - Slice: a fourth and a fifth part, and every file packed again by its measured seconds.
 - Follow-ups: `part-pairs-1..6` are 284 to 353 s each, a fifth of the suite; whether they can compile less is its own question.
 
@@ -19,11 +19,11 @@ Branch `packet/UNIT-PARTS-1` from `packet/BATCH-268` d30c05350. No product code,
 ## Times (GitHub, three files at a time)
 | | files | test seconds, summed | about |
 |---|---|---|---|
-| before, each of three | 139 | 3,214 on average | 16 to 25 min with setup |
+| before, each of three | 141 to 144 | 3,214 on average | 16 to 25 min with setup |
 | after, each of five | 85 or 86 | 1,929 | 11 min of tests, 13 with setup; about 17 on machines as slow as this morning's |
 
 ## Proof that nothing is lost or doubled
-The files of `test:unit:core:1..3` before and `1..5` after, counted from `package.json`: 417 and 417, none lost, none added, none twice. `regen-shared --check` is current. GitHub's "Executed-file reachability" proves it again from what really ran.
+The files of `test:unit:core:1..3` before and `1..5` after, counted from `package.json`: 427 and 427, none lost, none added, none twice. `regen-shared --check` is current. GitHub's "Executed-file reachability" proves it again from what really ran.
 
 ## Not verified
 The real minutes of the five parts: the first full run shows them.
