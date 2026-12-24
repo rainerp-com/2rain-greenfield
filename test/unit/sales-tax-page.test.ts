@@ -118,7 +118,7 @@ test('each thing that stops a taxed bill is named', () => {
     none,
   );
   assert.deepEqual(said({ numbers: [] }), [
-    'this company’s tax number for Place 1 on 2026-03-10',
+    'for tax code X: this company’s tax number for Place 1 on 2026-03-10',
   ]);
   // The stored end is the first day the number no longer counts.
   const ended = (effectiveTo: string) => ({
@@ -127,8 +127,8 @@ test('each thing that stops a taxed bill is named', () => {
   assert.equal(said(ended(TODAY)).length, 1);
   assert.equal(said(ended(dayAfter(TODAY, 1))).length, 0);
   assert.deepEqual(said({ accounts: [account('tax-a', 'collected')] }), [
-    'an account for Tax A (Place 1), tax you pay and claim back',
-    'an account for Tax B (Place 1), tax you collect',
+    'for tax code X: an account for Tax A (Place 1), tax you pay and claim back',
+    'for tax code X: an account for Tax B (Place 1), tax you collect',
   ]);
   assert.match(
     said({
@@ -138,7 +138,7 @@ test('each thing that stops a taxed bill is named', () => {
         account('tax-b', 'collected'),
       ],
     }).join(),
-    /^an active account for Tax A .*switched off$/u,
+    /^for tax code X: an active account for Tax A .*switched off$/u,
   );
   // A tax that only a planned rate brings needs its account too.
   assert.deepEqual(
@@ -149,12 +149,89 @@ test('each thing that stops a taxed bill is named', () => {
       ]),
       accounts: [account('tax-a', 'collected')],
     }),
-    ['an account for Tax B (Place 1), tax you collect'],
+    ['for tax code X: an account for Tax B (Place 1), tax you collect'],
   );
   // Rates that start later do not tax a bill of today.
   assert.match(
     said(codes([version(1, '2026-07-01', [part('tax-a', '10')])])).join(),
     /days before 2026-07-01/u,
+  );
+});
+
+test('a code of a place where the company does not work is not asked for', () => {
+  const two = (
+    numbers: TaxSettings['numbers'],
+    accounts = settings().accounts,
+  ) =>
+    stillMissing(
+      settings({
+        places: [
+          { placeId: 'place-1', label: 'Place 1' },
+          { placeId: 'place-2', label: 'Place 2' },
+        ],
+        taxes: [
+          { componentId: 'tax-a', label: 'Tax A', placeId: 'place-1' },
+          { componentId: 'tax-b', label: 'Tax B', placeId: 'place-2' },
+        ],
+        codes: [
+          {
+            codeId: 'x',
+            code: 'X',
+            label: 'Code X',
+            active: true,
+            versions: [version(1, '2026-01-01', [part('tax-a', '10')])],
+          },
+          {
+            codeId: 'y',
+            code: 'Y',
+            label: 'Code Y',
+            active: true,
+            versions: [version(1, '2026-01-01', [part('tax-b', '4')])],
+          },
+        ],
+        numbers,
+        accounts,
+      }),
+      TODAY,
+    );
+  const here = settings().numbers;
+  const there = { ...here[0]!, registrationId: 'r2', placeId: 'place-2' };
+  const onlyA = [account('tax-a', 'collected')];
+  // Registered in Place 1 only, and code X is whole: no word about Place 2.
+  assert.deepEqual(two(here, onlyA), []);
+  // Registered in both: code Y is this company's too.
+  assert.deepEqual(two([...here, there], onlyA), [
+    'for tax code Y: an account for Tax B (Place 2), tax you collect',
+  ]);
+  // No code can be used yet: each says what it needs.
+  assert.deepEqual(two([], onlyA), [
+    'for tax code X: this company’s tax number for Place 1 on 2026-03-10',
+    'for tax code Y: this company’s tax number for Place 2 on 2026-03-10',
+    'for tax code Y: an account for Tax B (Place 2), tax you collect',
+  ]);
+});
+
+test('rates planned for a place without a number are said although today is whole', () => {
+  assert.deepEqual(
+    stillMissing(
+      settings({
+        numbers: [{ ...settings().numbers[0]!, effectiveTo: '2026-06-01' }],
+        codes: [
+          {
+            codeId: 'x',
+            code: 'X',
+            label: 'Code X',
+            active: true,
+            versions: [
+              version(2, '2026-07-01', [part('tax-b', '4')]),
+              version(1, '2026-01-01', [part('tax-b', '4')], '2026-07-01'),
+            ],
+          },
+        ],
+      }),
+      TODAY,
+    ),
+    ['for tax code X: this company’s tax number for Place 1 on 2026-07-01'],
   );
 });
 
@@ -192,6 +269,9 @@ test('a form that is not whole is refused in a sentence', () => {
     [{ ...base, ...line(0, { ...tax, rate: '110' }) }, /rate in percent/u],
     [{ ...base, ...line(0, { ...tax, rate: '4,5' }) }, /with a point/u],
     [{ ...base, ...line(0, { ...tax, rate: '-1' }) }, /from 0 to 100/u],
+    [{ ...base, ...line(0, { ...tax, rate: '10,5' }) }, /with a point/u],
+    [{ ...base, ...line(0, { ...tax, rate: '0.1234567' }) }, /6 decimals/u],
+    [{ ...base, ...line(0, { ...tax, back: '99,5' }) }, /with a point/u],
     [{ ...base, ...line(0, { ...tax, back: '' }) }, /claim back/u],
     [{ ...base, from: '2026-02-30', ...line(0, tax) }, /full date/u],
     [{ ...base, code: 'X', ...line(0, tax) }, /already a tax code X/u],
@@ -228,6 +308,26 @@ test('a form that is not whole is refused in a sentence', () => {
         return true;
       },
     );
+});
+
+test('10.0 and 0.1 are taken as typed and read back without loss', () => {
+  for (const [rate, shown] of [
+    ['10.0', '10 %'],
+    ['0.1', '0.1 %'],
+    ['0.123456', '0.123456 %'],
+    ['100', '100 %'],
+  ] as const) {
+    const { body } = typed({
+      code: 'Y',
+      label: 'Code Y',
+      from: '2026-02-01',
+      ...line(0, { tax: 'tax-a', rate, back: '0' }),
+    });
+    const [only] = (body.version as { components: Record<string, string>[] })
+      .components;
+    assert.equal(only!.ratePercent, rate);
+    assert.equal(percent(rate), shown);
+  }
 });
 
 test('the last day typed still counts', () => {

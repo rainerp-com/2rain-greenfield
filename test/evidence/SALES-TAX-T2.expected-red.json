@@ -40,8 +40,8 @@
       "name": "t2-missing-account-off",
       "claim": "A tax account that is switched off counts as missing.",
       "file": "apps/web/src/tax-settings.ts",
-      "original": "else if (!account.active)",
-      "replacement": "else if (!account.code)",
+      "original": "if (!one.active)",
+      "replacement": "if (!one.code)",
       "test": {
         "files": ["test/unit/sales-tax-page.test.ts"]
       },
@@ -57,8 +57,8 @@
       "name": "t2-missing-planned",
       "claim": "The account of a tax that only a planned rate brings is missing already today.",
       "file": "apps/web/src/tax-settings.ts",
-      "original": "(version.until === null || version.until > today) &&",
-      "replacement": "(version.until === null || version.until > today) &&\n        version.effectiveFrom <= today &&",
+      "original": "version.counts && (version.until === null || version.until > today),",
+      "replacement": "version.counts &&\n        (version.until === null || version.until > today) &&\n        version.effectiveFrom <= today,",
       "test": {
         "files": ["test/unit/sales-tax-page.test.ts"]
       },
@@ -67,6 +67,45 @@
           "file": "test/unit/sales-tax-page.test.ts",
           "name": "each thing that stops a taxed bill is named",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "rates planned for a place without a number are said although today is whole",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-missing-own-places",
+      "claim": "A company that can already tax its bills is not asked for the number of a place where it does not work.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "if (works && one.elsewhere) continue;",
+      "replacement": "if (works && one.elsewhere && !one.taxes) continue;",
+      "test": {
+        "files": ["test/unit/sales-tax-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "a code of a place where the company does not work is not asked for",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-old-list-only-door",
+      "claim": "Where the new page is not offered, the built-in list stays in the menu although it is empty.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "unusedList: gateways.taxSettings\n",
+      "replacement": "unusedList: gateways.queryGateway\n",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "with the setting absent the page is not served and nothing posted to it does anything",
+          "expected": "The input did not match"
         }
       ]
     },
@@ -89,7 +128,7 @@
     },
     {
       "name": "t2-rate-within-100",
-      "claim": "A rate above 100 or typed with a comma never leaves the form.",
+      "claim": "A rate above 100 never leaves the form: it is refused in a sentence.",
       "file": "apps/web/src/tax-settings.ts",
       "original": "&& Number(value) <= 100",
       "replacement": "&& Number(value) <= 1000",
@@ -191,7 +230,7 @@
     },
     {
       "name": "t2-account-seen",
-      "claim": "The account chosen by somebody else meanwhile is not replaced by a yes given before it.",
+      "claim": "A yes given before somebody else chose the account says so. (The grant for the exact inputs refuses it as well, with other words.)",
       "file": "apps/web/src/tax-settings.ts",
       "original": "expectedTaxAccount: values.seenAccount ?? '',",
       "replacement": "expectedTaxAccount:\n        accountOf(settings, tax!, use)?.code ?? '',",

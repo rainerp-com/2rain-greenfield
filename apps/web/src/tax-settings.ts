@@ -90,6 +90,8 @@ interface Base {
   readonly allCompanies: boolean;
   readonly settings: TaxSettings;
   readonly today: string;
+  /** False: the company's calendar could not be read; the UTC day. */
+  readonly ownDay: boolean;
   readonly principalId: string;
   readonly alert: string | null;
 }
@@ -204,33 +206,47 @@ export const claimsBack = (settings: TaxSettings, taxId: string) =>
     ),
   );
 
-/**
- * What stops a taxed bill of this company, today and at the start of every
- * rate that is planned. Empty when nothing does.
- */
-export function stillMissing(settings: TaxSettings, today: string): string[] {
-  const found = new Set<string>();
-  const counting = settings.codes
-    .filter((code) => code.active)
-    .flatMap((code) => code.versions)
+/** What stops a bill with one code: its rates in use, then planned ones. */
+interface CodeGaps {
+  readonly code: string;
+  /** What is missing; `today` false for what only a planned rate needs. */
+  readonly gaps: readonly { readonly what: string; readonly today: boolean }[];
+  /** Its rates start later, on this day; null when they count today. */
+  readonly starts: string | null;
+  /** The company has no tax number for a place of its first rates. */
+  readonly elsewhere: boolean;
+  /** Some tax of its first rates is above zero. */
+  readonly taxes: boolean;
+}
+
+function codeGaps(
+  settings: TaxSettings,
+  code: TaxSettings['codes'][number],
+  today: string,
+): CodeGaps | null {
+  const counting = code.versions
     .filter(
       (version) =>
-        version.counts &&
-        (version.until === null || version.until > today) &&
-        version.components.length > 0,
+        version.counts && (version.until === null || version.until > today),
+    )
+    .sort((left, right) =>
+      left.effectiveFrom.localeCompare(right.effectiveFrom),
     );
-  if (counting.length === 0)
-    return ['a tax code that is in use and has a tax in it'];
-  const first = counting.map((one) => one.effectiveFrom).sort()[0]!;
-  if (first > today)
-    found.add(`rates for the days before ${first}: the first ones start then`);
-  for (const version of counting) {
+  if (!code.active || !counting.some((one) => one.components.length > 0))
+    return null;
+  const gaps = new Map<string, boolean>();
+  let elsewhere = false;
+  let taxes = false;
+  for (const [at, version] of counting.entries()) {
     const day = version.effectiveFrom > today ? version.effectiveFrom : today;
+    const add = (what: string) =>
+      gaps.set(what, (gaps.get(what) ?? false) || day === today);
     for (const part of taxesByName(settings, version.components)) {
       const tax = settings.taxes.find(
         (one) => one.componentId === part.componentId,
       );
       if (!tax || Number(part.ratePercent) === 0) continue;
+      if (at === 0) taxes = true;
       if (
         !settings.numbers.some(
           (one) =>
@@ -238,27 +254,71 @@ export function stillMissing(settings: TaxSettings, today: string): string[] {
             one.effectiveFrom <= day &&
             (one.effectiveTo === null || one.effectiveTo > day),
         )
-      )
-        found.add(
+      ) {
+        if (at === 0) elsewhere = true;
+        add(
           `this company’s tax number for ${placeName(settings, tax.placeId)} on ${day}`,
         );
+      }
       if (!settings.accounts) continue;
       const uses: TaxUse[] =
         Number(part.recoverablePercent) > 0
           ? ['collected', 'paid']
           : ['collected'];
       for (const use of uses) {
-        const account = accountOf(settings, tax.componentId, use);
         const name = `${taxName(settings, tax.componentId)}, ${USE_WORDS[use]}`;
-        if (!account) found.add(`an account for ${name}`);
-        else if (!account.active)
-          found.add(
-            `an active account for ${name}: ${account.code} is switched off`,
-          );
+        const held = settings.accounts.filter(
+          (one) => one.taxId === tax.componentId && one.taxUse === use,
+        );
+        if (!held.some((one) => one.currency === null))
+          add(`an account for ${name}`);
+        for (const one of held)
+          if (!one.active)
+            add(
+              `an active account for ${name}${one.currency === null ? '' : `, bills in ${one.currency}`}: ${one.code} is switched off`,
+            );
       }
     }
   }
-  return [...found];
+  return {
+    code: code.code,
+    gaps: [...gaps].map(([what, now]) => ({ what, today: now })),
+    starts:
+      counting[0]!.effectiveFrom > today ? counting[0]!.effectiveFrom : null,
+    elsewhere,
+    taxes,
+  };
+}
+
+/**
+ * What stops a taxed bill of this company, said for each code, today and at
+ * the start of every rate that is planned. Once one code can be used, a code
+ * of a place where the company has no tax number is not asked for: it may
+ * simply not work there. Empty when nothing is missing.
+ */
+export function stillMissing(settings: TaxSettings, today: string): string[] {
+  const codes = settings.codes.flatMap(
+    (code) => codeGaps(settings, code, today) ?? [],
+  );
+  if (codes.length === 0)
+    return ['a tax code that is in use and has a tax in it'];
+  const usable = (one: CodeGaps) =>
+    one.taxes && one.starts === null && !one.gaps.some((gap) => gap.today);
+  const works = codes.some(usable);
+  const found = new Map<string, string[]>();
+  for (const one of codes) {
+    if (works && one.elsewhere) continue;
+    for (const what of [
+      ...(one.starts !== null && !works
+        ? [`rates for the days before ${one.starts}: the first ones start then`]
+        : []),
+      ...one.gaps.map((gap) => gap.what),
+    ])
+      found.set(what, [...(found.get(what) ?? []), one.code]);
+  }
+  return [...found].map(
+    ([what, names]) => `for tax code ${names.join(' and ')}: ${what}`,
+  );
 }
 
 /* ------------------------------------------------------------ what is typed */
@@ -368,11 +428,11 @@ function typedTaxes(settings: TaxSettings, values: Values) {
       label,
       ratePercent: share(
         rate,
-        `${row}: enter the rate in percent, from 0 to 100, with a point: 10 or 4.25.`,
+        `${row}: enter the rate in percent, from 0 to 100, with a point and 6 decimals at most: 10 or 4.25.`,
       ),
       recoverablePercent: share(
         back,
-        `${row}: enter how much of this tax you claim back on your own bills, in percent, from 0 to 100. Enter 0 for nothing and 100 for all of it.`,
+        `${row}: enter how much of this tax you claim back on your own bills, in percent, from 0 to 100. with a point and 6 decimals at most. Enter 0 for nothing and 100 for all of it.`,
       ),
     };
   });
@@ -777,12 +837,12 @@ function accountShown(
     ],
     notes: [
       known
-        ? 'The account is already in the books of this company. It is only chosen for this tax.'
+        ? 'You said this account is already in the books of this company. It is only chosen for this tax, and refused if it is not there.'
         : `The account ${args.code!} is added to the books of this company, and chosen for this tax.`,
       'Bills that are already in the books stay on the account they used.',
       ...others.map(
         (one) =>
-          `For bills in ${one.currency!}, ${one.code} ${one.label} counts instead.`,
+          `For bills in ${one.currency!}, ${one.code} ${one.label} counts instead${one.active ? '' : ', but it is switched off'}.`,
       ),
     ],
     outOfUse: [],
@@ -842,7 +902,10 @@ export function taxRefusal(error: unknown, args?: Values): string | null {
 export interface TaxPageDeps {
   readonly screens: TaxSettingsScreens;
   readonly companies: readonly Company[];
-  today(company: string): Promise<string>;
+  today(company: string): Promise<{
+    readonly day: string;
+    readonly own: boolean;
+  }>;
   /** One grant for exactly these inputs, or null when they may not. */
   accountReview(
     operationId: string,
@@ -997,13 +1060,14 @@ export async function taxSettingsPage(
     return {
       kind: standing.waiting.includes(chosen) ? 'waiting' : 'denied',
     };
-  const today = await deps.today(company.recordId);
+  const { day: today, own: ownDay } = await deps.today(company.recordId);
   const base = async (alert: string | null = null): Promise<Base> => ({
     company,
     companies: mine,
     allCompanies: standing.allCompanies,
     settings: await screens.readSettings(view, company.recordId),
     today,
+    ownDay,
     principalId: view.principalId,
     alert,
   });

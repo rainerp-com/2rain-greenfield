@@ -5716,7 +5716,8 @@ function taxNumbers(page: TaxMain): string {
 function taxAccounts(page: TaxMain): string {
   const { settings } = page;
   const { accounts } = settings;
-  if (!accounts) return '';
+  if (!accounts)
+    return '<section class="panel" data-tax-accounts><h2>Accounts</h2><p>You may not see the accounts of this company, so “Still missing” says nothing about them.</p></section>';
   const rows = settings.taxes.flatMap((tax) =>
     (['collected', 'paid'] as const).map((use: TaxUse) => {
       const now = accountOf(settings, tax.componentId, use);
@@ -5737,7 +5738,7 @@ function taxAccounts(page: TaxMain): string {
               : 'No account yet',
           ...own.map(
             (one) =>
-              `For bills in ${one.currency!} this one counts instead: ${one.code} ${one.label}`,
+              `For bills in ${one.currency!} this one counts instead: ${one.code} ${one.label}${one.active ? '' : ' (switched off)'}`,
           ),
         ]
           .map(escapeHtml)
@@ -5814,8 +5815,11 @@ function taxHistory(page: TaxMain): string {
 
 function taxMissing(page: TaxMain): string {
   const missing = stillMissing(page.settings, page.today);
+  const day = page.ownDay
+    ? ''
+    : `<p>The company’s own day could not be read, so this is worked out for ${escapeHtml(page.today)}, the day in UTC.</p>`;
   return missing.length
-    ? `<section class="panel" data-tax-missing><h2>Still missing:</h2><p>Until this is entered, ${escapeHtml(page.company.label)} cannot tax every bill.</p><ul>${missing.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul></section>`
+    ? `<section class="panel" data-tax-missing><h2>Still missing:</h2><p>Until this is entered, ${escapeHtml(page.company.label)} cannot use these codes on every bill.</p>${day}<ul>${missing.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul></section>`
     : '';
 }
 

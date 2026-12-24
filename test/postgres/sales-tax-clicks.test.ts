@@ -18,6 +18,7 @@ import {
   NARROW_DEVICES,
   narrowObserver,
 } from '../../apps/web/test/browser/measure-narrow.js';
+import { sendingToday } from '../../apps/web/src/surface-runtime.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { worldOver } from '../agent/agent-world.js';
@@ -392,9 +393,9 @@ test('SALES-TAX-T2 clicks', { timeout: 900_000 }, async (t) => {
 
             // The accounts, once the books have started: by clicking too.
             assert.deepEqual(await missing(), [
-              'an account for Tax A (Place 1), tax you collect',
-              'an account for Tax A (Place 1), tax you pay and claim back',
-              'an account for Tax B (Place 1), tax you collect',
+              'for tax code X: an account for Tax A (Place 1), tax you collect',
+              'for tax code X: an account for Tax A (Place 1), tax you pay and claim back',
+              'for tax code X: an account for Tax B (Place 1), tax you collect',
             ]);
             await chooseAccount(`${A}collect`, '2310', 'Tax A collected');
             assert.match(
@@ -450,6 +451,101 @@ test('SALES-TAX-T2 clicks', { timeout: 900_000 }, async (t) => {
             await pick('Tax Two');
             assert.doesNotMatch(await said(), /ONE-1|2310/u);
             assert.equal((await missing()).length, 4);
+          },
+        );
+
+        await t.test(
+          'another site changes nothing, and a second press of a yes is the same change',
+          async () => {
+            const ask = page.context().request;
+            const held = await written();
+            for (const headers of [
+              { origin: 'https://elsewhere.example' },
+              { origin: app.baseUrl, 'sec-fetch-site': 'cross-site' },
+            ])
+              for (const form of [
+                { taxForm: 'place', taxStep: 'review', label: 'Place 9' },
+                { taxForm: 'place', taxStep: 'confirm', action: 'putPlace' },
+              ])
+                assert.equal(
+                  (
+                    await ask.post(`${app.baseUrl}/?salesTax`, {
+                      headers: headers as Record<string, string>,
+                      form: { company: one, ...form },
+                    })
+                  ).status(),
+                  403,
+                );
+            assert.equal(await written(), held);
+
+            await open();
+            await pick('Tax One');
+            await chooseAccount(`${B}collect`, '2321', 'Tax B moved');
+            const form = Object.fromEntries(
+              await page
+                .locator('[data-tax-review] input[type="hidden"]')
+                .evaluateAll((inputs) =>
+                  (inputs as HTMLInputElement[]).map(
+                    (input) => [input.name, input.value] as const,
+                  ),
+                ),
+            );
+            const changes = async () =>
+              (
+                await pool.query<{ n: number }>(
+                  'SELECT count(*)::int AS n FROM platform.ledger_account_map_receipts WHERE company_id = $1',
+                  [one],
+                )
+              ).rows[0]!.n;
+            const before = await changes();
+            for (const press of [1, 2]) {
+              const answer = await ask.post(`${app.baseUrl}/?salesTax`, {
+                headers: {
+                  origin: app.baseUrl,
+                  'sec-fetch-site': 'same-origin',
+                },
+                form: { ...form, taxStep: 'confirm' },
+                maxRedirects: 0,
+              });
+              assert.equal(await changes(), before + 1, `press ${press}`);
+              assert.ok([303, 409].includes(answer.status()), `press ${press}`);
+            }
+            assert.ok(
+              (await accountsOf(one)).includes('Tax B tax_payable 2321'),
+            );
+            // Back to the first one, which is there already.
+            await open();
+            await pick('Tax One');
+            await chooseAccount(`${B}collect`, '2320', 'Tax B collected', true);
+            assert.match(await yes(), /Entered\./u);
+          },
+        );
+
+        await t.test(
+          'today is the company’s own day, not the one in UTC',
+          async () => {
+            const today = (instant: string) =>
+              app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) =>
+                  sendingToday(
+                    view,
+                    {
+                      companyCivilDays: app.runtime.companyCivilDays,
+                      clock: () => new Date(instant),
+                    },
+                    one,
+                  ),
+              );
+            // Edmonton is seven hours behind in January.
+            assert.deepEqual(await today('2026-01-15T06:59:00Z'), {
+              day: '2026-01-14',
+              own: true,
+            });
+            assert.deepEqual(await today('2026-01-15T07:01:00Z'), {
+              day: '2026-01-15',
+              own: true,
+            });
           },
         );
 

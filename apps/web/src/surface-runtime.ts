@@ -5095,9 +5095,10 @@ interface SendingToday {
   readonly own: boolean;
 }
 
-async function sendingToday(
+/** The company's day now, by its own calendar. */
+export async function sendingToday(
   view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
+  gateways: Pick<SurfaceRuntimeGateways, 'clock' | 'companyCivilDays'>,
   company: string,
 ): Promise<SendingToday> {
   const now = gateways.clock?.() ?? new Date();
@@ -15157,16 +15158,7 @@ export async function renderTaxSettings(
     {
       screens,
       companies: await openAccountsCompanies(view, gateways.queryGateway),
-      today: async (company) =>
-        (
-          await gateways.companyCivilDays?.(
-            view,
-            company,
-            gateways.clock?.() ?? new Date(),
-            [0],
-          )
-        )?.get(0)?.day ??
-        (gateways.clock?.() ?? new Date()).toISOString().slice(0, 10),
+      today: (company) => sendingToday(view, gateways, company),
       accountReview: async (operationId, input) =>
         (await mayPut(operationId, input))
           ? gateways.operationMediation.renderConfirmationGrant(
@@ -16686,9 +16678,10 @@ export async function loadShellMenu(
     // A menu that cannot be worked out names nothing new and hides nothing.
     salesTax:
       (await gateways.taxSettings?.offered(view).catch(() => false)) ?? false,
-    unusedList: await unusedTaxCodes(view, gateways.queryGateway).catch(
-      () => null,
-    ),
+    // Where the new page is not offered the list is the only door, so it stays.
+    unusedList: gateways.taxSettings
+      ? await unusedTaxCodes(view, gateways.queryGateway).catch(() => null)
+      : null,
   });
 }
 

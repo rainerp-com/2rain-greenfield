@@ -324,7 +324,8 @@ test('the signed-in Customize page drafts and sends as the person, and has no ap
 test('with the setting absent the page is not served and nothing posted to it does anything', async () => {
   await withStaffBrowser(
     async (f) => {
-      const owner = person(f, await ownerSession(f));
+      const handle = await ownerSession(f);
+      const owner = person(f, handle);
       const before = await staffPreviewSnapshot(f);
       const page = await owner.open();
       assert.doesNotMatch(
@@ -346,6 +347,29 @@ test('with the setting absent the page is not served and nothing posted to it do
       const builder = await owner.open(previewPaths(f).builder);
       assert.equal(builder.status, 200);
       assert.doesNotMatch(builder.html, /All your changes/u);
+      // SALES-TAX-T2: the Sales tax page is not on this server, for the owner
+      // either; the built-in list stays in the menu, although it is empty.
+      const tax = '/?salesTax';
+      const start = await owner.open('/');
+      const home = start.location ? await owner.open(start.location) : start;
+      const asked = await owner.open(tax);
+      for (const { html } of [home, builder, asked])
+        assert.doesNotMatch(html, /Sales tax|data-tax-/u);
+      assert.match(builder.html, /surface\.tax_code_list/u);
+      const posted = await owner.visit(
+        tax,
+        new URLSearchParams({
+          _csrf: csrf(handle),
+          taxForm: 'place',
+          taxStep: 'review',
+          label: 'Place 9',
+        }),
+      );
+      assert.doesNotMatch(posted.html, /data-tax-/u);
+      const reviews = await f.pool.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM platform.tax_catalog_reviews',
+      );
+      assert.equal(reviews.rows[0]!.n, 0);
       assert.deepEqual(await staffPreviewSnapshot(f), before);
     },
     { drafts: true },
