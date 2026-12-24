@@ -6,7 +6,10 @@ import {
   plainReading,
   serviceDue,
 } from '../helpers/due-changes.js';
-import { hourlyRule, startingPatches } from '../helpers/starting-values-fixture.js';
+import {
+  hourlyRule,
+  startingPatches,
+} from '../helpers/starting-values-fixture.js';
 import { KEPT, keptPatches } from '../helpers/kept-records-fixture.js';
 import { deliveryId, linkedStepChain } from '../helpers/linked-step-fixture.js';
 import {

@@ -6345,13 +6345,7 @@ async function resolveStartingValues(
     if (old && !moved && current !== null) {
       // Nothing is looked up again: only what the evidence says can change.
       if (sameStartingValue(current, old[fieldId] ?? null)) continue;
-      const before = notTypedOver(old[basisFieldId]);
-      patch[basisFieldId] =
-        kept === null
-          ? TYPED_ONLY
-          : sameStartingValue(current, kept)
-            ? before
-            : typedOver({ value: null, basis: before });
+      patch[basisFieldId] = basisOfTyped(rule, old, current);
       continue;
     }
     const follows =
@@ -6429,6 +6423,64 @@ async function resolveStartingValues(
     }
   }
   return { ...input, patch };
+}
+
+/**
+ * What the evidence says of a value a person wrote on a saved record: the
+ * looked-up one again when it is the same amount, else typed over it.
+ */
+function basisOfTyped(
+  rule: CompiledStartingValue,
+  old: RawRecord['values'],
+  current: ImmutableJsonValue,
+): string | null {
+  const kept = old[rule.referenceValueFieldId] ?? null;
+  const before = notTypedOver(old[rule.basisFieldId]);
+  if (current === null) return null;
+  if (kept === null) return TYPED_ONLY;
+  return sameStartingValue(current, kept)
+    ? before
+    : typedOver({ value: null, basis: before });
+}
+
+/**
+ * LOOKUP-KEEP-1 (D5): an action may itself write a field that starts from a
+ * record (a value asked at the press, a step that sets it). It looks nothing
+ * up; what the evidence says stays true of the value beside it.
+ */
+async function evidenceOfMoved(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord | null,
+): Promise<Readonly<Record<string, ImmutableJsonValue>>> {
+  const written = startingValues(
+    startingUpdateOf(request, entity.entityId)?.inputContract?.resolvedValues,
+  ).filter((rule) => Object.hasOwn(input.patch, rule.fieldId));
+  if (!written.length) return {};
+  const old = (
+    prior ??
+    (await loadRawRecord(
+      client,
+      entity,
+      input.recordId,
+      false,
+      [],
+      true,
+      input.editCompany,
+    ))
+  )?.values;
+  if (!old)
+    throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+  return Object.fromEntries(
+    written.flatMap((rule) => {
+      const basis = basisOfTyped(rule, old, input.patch[rule.fieldId]!);
+      return sameStartingValue(basis, old[rule.basisFieldId] ?? null)
+        ? []
+        : [[rule.basisFieldId, basis] as const];
+    }),
+  );
 }
 
 /**
@@ -9358,6 +9410,23 @@ async function prepareMutationBody(
   input = logic.input;
   lockedPrior = logic.prior;
   let classifications = logic.classifications;
+  if (kind === 'transitionStateEffect') {
+    const evidence = await evidenceOfMoved(
+      client,
+      request,
+      entity,
+      input,
+      lockedPrior,
+    );
+    const ids = Object.keys(evidence);
+    if (ids.length) {
+      input = { ...input, patch: { ...input.patch, ...evidence } };
+      classifications = new Map([
+        ...classifications,
+        ...ids.map((id) => [id, 'INTERNAL'] as const),
+      ]);
+    }
+  }
   // Review N1 (orchestrator ruling): the platform's own derivations that
   // read a field a block set run again, once, before any check below.
   if (logic.setFieldIds.length) {

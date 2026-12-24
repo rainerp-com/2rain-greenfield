@@ -235,6 +235,24 @@ test('a field that starts from a linked record', { timeout: 900_000 }, (t) =>
             await made(() => w.move(ENQUIRIES, enquiry, 'accept')),
             looked,
           );
+          // An action that asks for the price: what it says stays true.
+          const price = field(`${CALLS}_hourly_price`);
+          for (const [asked, basis] of [
+            ['80', `Typed over: ${FROM}`],
+            ['85', FROM],
+          ] as const) {
+            const call = await w.create(
+              CALLS,
+              { name: 'Asked' },
+              { customer: agreed },
+            );
+            await w.move(CALLS, call, 'set_price', { [price]: asked });
+            assert.deepEqual(await s.shown(CALLS, call, 'hourly_price'), [
+              `${asked}.00`,
+              '85.00',
+              basis,
+            ]);
+          }
           const recordId = randomUUID();
           const { runtime } = w.app;
           await runtime.entry.run(

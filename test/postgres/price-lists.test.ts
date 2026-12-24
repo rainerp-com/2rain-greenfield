@@ -1339,9 +1339,7 @@ test(
           (op) => op.operationId === ns + ':operation.sales_order_line_create',
         )!;
         assert.ok('inputContract' in createLine);
-        const rule = pricedValues(
-          createLine.inputContract!.resolvedValues,
-        )[0]!;
+        const rule = pricedValues(createLine.inputContract!.resolvedValues)[0]!;
         const listSource = entity('price_list'),
           assignmentSource = entity('price_list_assignment');
         const owner = entity('sales_order').legalEntity!;

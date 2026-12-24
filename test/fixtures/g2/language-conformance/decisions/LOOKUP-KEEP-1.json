@@ -1,0 +1,17 @@
+{
+  "packet": "LOOKUP-KEEP-1",
+  "rationale": {
+    "unobserved": "LOOKUP-KEEP-1 adds a second kind of resolved value: a field that starts from a linked record, with an optional mark-up table, lowest value and what applies where there is nothing. No corpus package declares one. test/unit/starting-values.test.ts covers the Customize member, its refusals, the binder and the exact arithmetic; test/postgres/starting-values.test.ts, starting-values-links.test.ts, starting-values-rights.test.ts, starting-values-billed.test.ts and starting-values-clicks.test.ts run every option on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.resolvedValues[].atLeastFieldId.$presence",
+    "authoredLanguage:$.resolvedValues[].bands.$presence",
+    "authoredLanguage:$.resolvedValues[].kind",
+    "authoredLanguage:$.resolvedValues[].names.atLeast.$presence",
+    "authoredLanguage:$.resolvedValues[].names.bands.$presence",
+    "authoredLanguage:$.resolvedValues[].names.otherwise.$presence",
+    "authoredLanguage:$.resolvedValues[].names.upTo.$presence",
+    "authoredLanguage:$.resolvedValues[].otherwise.$presence",
+    "authoredLanguage:$.resolvedValues[].otherwise.kind"
+  ]
+}

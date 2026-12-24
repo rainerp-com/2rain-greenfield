@@ -9,9 +9,7 @@
       "original": "    if (old && !moved && current !== null) {",
       "replacement": "    if (old && !moved && current !== null && !sameStartingValue(current, kept)) {",
       "test": {
-        "files": [
-          "test/postgres/starting-values.test.ts"
-        ]
+        "files": ["test/postgres/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -28,9 +26,7 @@
       "original": "    const follows =\n      current === null ||",
       "replacement": "    const follows =\n      !old ||\n      current === null ||",
       "test": {
-        "files": [
-          "test/postgres/starting-values.test.ts"
-        ]
+        "files": ["test/postgres/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -47,9 +43,7 @@
       "original": "    ofCompany = `AND ${quoted(table.legalEntity.column)} = ${parameter(params, company)}::uuid`;",
       "replacement": "    ofCompany = `AND ${parameter(params, company)}::uuid IS NOT NULL`;",
       "test": {
-        "files": [
-          "test/postgres/starting-values-rights.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-rights.test.ts"]
       },
       "kills": [
         {
@@ -66,9 +60,7 @@
       "original": "        !(await standsOnInvoice(client, entity.entityId, input.recordId))));",
       "replacement": "        standsOnInvoice !== undefined));",
       "test": {
-        "files": [
-          "test/postgres/starting-values-billed.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-billed.test.ts"]
       },
       "kills": [
         {
@@ -85,9 +77,7 @@
       "original": "      !fill.made ||\n",
       "replacement": "      fill.allowed ||\n",
       "test": {
-        "files": [
-          "test/postgres/starting-values-billed.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-billed.test.ts"]
       },
       "kills": [
         {
@@ -104,9 +94,7 @@
       "original": "                if (refilled) mutationResult = await readBackNow();",
       "replacement": "                if (refilled) throw new Error('left out');",
       "test": {
-        "files": [
-          "test/postgres/starting-values-links.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-links.test.ts"]
       },
       "kills": []
     },
@@ -117,9 +105,7 @@
       "original": "      .filter(({ from }) => namesField(from, costs))\n",
       "replacement": "      .filter(({ from }) => namesField(from, costs) && false)\n",
       "test": {
-        "files": [
-          "test/postgres/starting-values-rights.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-rights.test.ts"]
       },
       "kills": [
         {
@@ -136,9 +122,7 @@
       "original": "    ...(started.length ? totalsOnRead(view) : []),\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/starting-values-rights.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-rights.test.ts"]
       },
       "kills": [
         {
@@ -155,9 +139,7 @@
       "original": "    ...started,\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/starting-values-rights.test.ts"
-        ]
+        "files": ["test/postgres/starting-values-rights.test.ts"]
       },
       "kills": [
         {
@@ -174,9 +156,7 @@
       "original": "    if (upTo && compare(upTo, amount) < 0) continue;",
       "replacement": "    if (upTo && compare(upTo, amount) <= 0) continue;",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -193,9 +173,7 @@
       "original": "  if (twice)\n",
       "replacement": "  if (twice && rows.length < 0)\n",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -212,9 +190,7 @@
       "original": "          type.currency !== amount.currency ||\n          type.unit !== amount.unit\n        )\n          return `${name} is not in",
       "replacement": "          type.unit !== amount.unit\n        )\n          return `${name} is not in",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -231,9 +207,7 @@
       "original": "        const problem = exposureRefusal(entityId, shown, source, from);\n        if (problem) return problem;",
       "replacement": "        const problem = exposureRefusal(entityId, shown, source, from);\n        if (problem && !shown) return problem;",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
@@ -250,9 +224,7 @@
       "original": "  if (declaresStartingValues(revision))\n    declared.push(STARTING_VALUE_OPERATION_READER);\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/starting-values.test.ts"
-        ]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {

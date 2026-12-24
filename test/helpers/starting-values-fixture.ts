@@ -124,6 +124,23 @@ const DOORS = changeSet([
     transitions: [{ label: 'Accept', from: 'New', to: 'Accepted' }],
   },
   type('Calls', [cad('Hourly price')]),
+  {
+    kind: 'declareLifecycle',
+    entity: entity(CALLS),
+    initial: 'Open',
+    states: [{ label: 'Open' }, { label: 'Priced', role: 'success' }],
+    transitions: [{ label: 'Set price', from: 'Open', to: 'Priced' }],
+  },
+  // The action asks for the price; nobody has to approve it.
+  ...[
+    { argumentFields: [field(`${CALLS}_hourly_price`)] },
+    { required: false },
+  ].map((more) => ({
+    kind: 'requireApproval',
+    entity: entity(CALLS),
+    action: 'Set price',
+    ...more,
+  })),
   toCustomer(CALLS),
   {
     kind: 'addLink',
