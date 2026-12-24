@@ -1085,7 +1085,11 @@ const returnCreditOperations = (
           }[];
         }
       ).documentGenerations ?? []
-    ).flatMap((g) => (g.target.kind === 'credit' ? [g.operationId] : [])),
+    ).flatMap((g) =>
+      g.target.kind === 'credit' || g.target.kind === 'unusedTime'
+        ? [g.operationId]
+        : [],
+    ),
   );
 
 export async function loadSurfaceComposition(

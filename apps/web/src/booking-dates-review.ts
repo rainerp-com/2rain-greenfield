@@ -10,6 +10,7 @@ import type {
   DatesPrice,
   DatesPriceRequest,
 } from '../../../packages/canonical-model/src/billing-running-charge.js';
+import { GIVES_BACK } from './booking-correction-review.js';
 import {
   BookingFreeAnswer,
   type LiveBooking,
@@ -122,9 +123,11 @@ export interface DatesReview {
 /** What happens to what is invoiced already when these dates are taken. */
 function issuedWords({
   balances,
+  givesBack,
 }: Extract<DatesPrice, { status: 'price' }>): string {
   if (balances === 'withheld')
     return 'An invoice that was issued does not change; ask somebody who may see it whether a credit is needed.';
+  if (givesBack) return GIVES_BACK;
   const said = (balances ?? [])
     .map((balance) => balanceWords(balance, true))
     // A credit is owed again only where a hand-over or return was corrected.

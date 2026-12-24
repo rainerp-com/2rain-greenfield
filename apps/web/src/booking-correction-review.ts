@@ -91,6 +91,9 @@ export function recordStage(
     : null;
 }
 
+/** Where the rule gives time back and bills it again itself. */
+export const GIVES_BACK =
+  'An invoice that was issued does not change. What it bills for time that was not used is given back by the credit this record drafts for it, and time that is added comes with the next charge.';
 /** What the correction does to the bill, in words; the amounts are the
  * engine's. An issued invoice never changes: what a person has to do is said. */
 export function correctionPriceWords(
@@ -121,6 +124,7 @@ export function correctionPriceWords(
           'An invoice that was issued does not change.',
           ...price.balances.map((balance) => balanceWords(balance, true).words),
         );
+      if (price.givesBack) lines.push(GIVES_BACK);
       return lines;
     }
   }

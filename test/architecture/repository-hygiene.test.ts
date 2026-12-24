@@ -114,6 +114,8 @@ const suiteDefinitions = [
       'test/unit/contract-signing-http.test.ts',
       'test/unit/cost-many.test.ts',
       'test/unit/cost-object-sources-followups.test.ts',
+      'test/unit/credit-ahead-customize.test.ts',
+      'test/unit/credit-ahead.test.ts',
       'test/unit/credit-invoice-lines.test.ts',
       'test/unit/credit-note-draft.test.ts',
       'test/unit/custody.test.ts',

@@ -19,9 +19,11 @@ export async function put(
   on: Pick<Hire, 'post'>,
   task: keyof typeof TASK,
   when?: string,
+  /** The record type and its role; the hires of the correction tests. */
+  role = 'custom_hires_tools',
 ): Promise<{ shown: string; press: () => Promise<string> }> {
   const action = {
-    compositionAction: `${NS}action.custom_hires_tools_${TASK[task]}`,
+    compositionAction: `${NS}action.${role}_${TASK[task]}`,
   };
   const form = await on.post(action);
   const taskToken = /name="taskToken" value="([^"]+)"/u.exec(form.html)?.[1];
@@ -30,7 +32,7 @@ export async function put(
     ...action,
     taskToken,
     taskStage: 'prepare',
-    [`${NS}input.custom_hires_tools_${TASK[task]}_reason`]: 'Recorded wrongly',
+    [`${NS}input.${role}_${TASK[task]}_reason`]: 'Recorded wrongly',
     ...(when && { bookingWhen: when }),
   });
   const preparedId = /name="preparedId" value="([^"]+)"/u.exec(

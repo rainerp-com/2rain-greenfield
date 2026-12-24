@@ -137,6 +137,9 @@ export type DatesPrice =
       /** What each rule is owed after it (`billed`), for each that has an issued
        * invoice; `withheld` from a person who may not read the invoices. */
       readonly balances?: readonly ChargeBalance[] | 'withheld';
+      /** An invoice stands by a rule that credits time not used itself, and bills
+       * a longer time itself (CREDIT-AHEAD-1): nothing of it is by hand. */
+      readonly givesBack?: true;
     }
   | { readonly status: 'none' | 'withheld' }
   | { readonly status: 'refused'; readonly reason: string };

@@ -7,7 +7,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { BILLING_REACHED_PERCENTAGE_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
+import {
+  BILLING_REACHED_PERCENTAGE_SURFACE_READER,
+  BILLING_UNUSED_TIME_SURFACE_READER,
+} from '../../packages/canonical-model/src/billing.js';
 import { BOOKING_PAUSE_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
 import {
   blockHost,
@@ -179,7 +182,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     new RegExp(`requires version ${String(LINE_TIME_TOTAL_QUERY_READER)}`, 'u'),
   );
   // Above every family's number of its day, so no older runtime knows it; what
-  // joined later (STEPS-2, PAUSE-RENT-1, FEE-28-1, and HIRE-CORRECT-1 with one
+  // joined later (STEPS-2, PAUSE-RENT-1, FEE-28-1, CREDIT-AHEAD-1, and HIRE-CORRECT-1 with one
   // number for the page and the operation it presses) stands above it.
   assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
   const joined = [
@@ -188,6 +191,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     193,
     BOOKING_PAUSE_OPERATION_READER,
     BILLING_REACHED_PERCENTAGE_SURFACE_READER,
+    BILLING_UNUSED_TIME_SURFACE_READER,
     205,
     205,
   ];

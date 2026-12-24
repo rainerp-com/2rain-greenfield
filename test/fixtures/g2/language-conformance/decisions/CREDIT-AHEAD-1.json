@@ -1,0 +1,7 @@
+{
+  "packet": "CREDIT-AHEAD-1",
+  "rationale": {
+    "unobserved": "CREDIT-AHEAD-1 lets a document generation draft a credit note for time billed ahead and not used (target.kind unusedTime) and admits earlyEnd prorateAndRefund on a time price. No corpus package declares either. test/unit/credit-ahead.test.ts and credit-ahead-customize.test.ts cover the calculation, the setting, the shared binder and the compiled refusals; test/postgres/credit-ahead-amounts, -press, -rollback and -issue run it."
+  },
+  "obligationKinds": []
+}

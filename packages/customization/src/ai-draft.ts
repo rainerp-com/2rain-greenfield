@@ -32,6 +32,7 @@ import {
 } from './linked-step.js';
 import { draftLineStock } from './line-stock-draft.js';
 import { draftRatePlanBinding } from './billing-binding-draft.js';
+import { withUnusedTimeCredit } from './unused-time-draft.js';
 import {
   draftDocumentGenerationFromInput,
   lineBillingKey,
@@ -2413,7 +2414,7 @@ function convertMember(
           ? [draftSlotPeriod(local().bookingSlotPeriods ?? [], setting)]
           : draftSlotStock(local().bookingSlotStock ?? [], setting);
     }
-    case 'bindRatePlan':
+    case 'bindRatePlan': {
       // FEE-28-1: a plan of the same change that is refused is not listed; its
       // own reason is the answer, not that there is no such plan.
       for (const plan of prior.filter(
@@ -2423,16 +2424,15 @@ function convertMember(
         if (parsed.status === 'invalid')
           throw new Error(parsed.issues.join('; '));
       }
+      const targets = local().ratePlanBindings ?? {
+        plans: [],
+        billedTypes: [],
+        invoices: [],
+      };
       return [
-        draftRatePlanBinding(
-          local().ratePlanBindings ?? {
-            plans: [],
-            billedTypes: [],
-            invoices: [],
-          },
-          input,
-        ),
+        ...withUnusedTimeCredit(targets, draftRatePlanBinding(targets, input)),
       ];
+    }
     case 'addDocumentTemplateRevision':
       return [
         draftDocumentTemplate(local().documentTemplateTargets ?? [], input),

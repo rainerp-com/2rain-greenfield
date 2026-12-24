@@ -86,7 +86,9 @@ function buildGeneration(
   const made =
     target.kind === 'create'
       ? target.entity
-      : target.kind === 'bill' || target.kind === 'credit'
+      : target.kind === 'bill' ||
+          target.kind === 'credit' ||
+          target.kind === 'unusedTime'
         ? target.document
         : patch.source;
   const entities = rows(authored, 'entities');
@@ -268,6 +270,19 @@ function buildGeneration(
         ...(target.describe && { describeFieldId: target.describe }),
       },
     };
+  } else if (target.kind === 'unusedTime') {
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: {
+        kind: 'unusedTime',
+        documentEntityId: target.document,
+        ...(target.describe && { describeFieldId: target.describe }),
+      },
+    };
   } else {
     const bill = billDeclaration(work, patch, target);
     if (typeof bill === 'string') return invalid(bill);
@@ -337,7 +352,9 @@ function buildGeneration(
               : `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
           : target.kind === 'credit'
             ? `Draft a ${String(created.label)} for billed goods of this ${sourceLabel} that came back. A person reads it and issues it.`
-            : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
+            : target.kind === 'unusedTime'
+              ? `Draft a ${String(created.label)} for time of this ${sourceLabel} that was billed ahead and not used. A person reads it and issues it.`
+              : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
     inputs: [],

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-307 (estimate 170 s)
+// postgres-suite: postgres-311 (estimate 170 s)
 /**
  * HIRE-CORRECT-1, slice 2, through Customize on a running application: the
  * choice is drafted from the listed roles, approved and made live; a return is

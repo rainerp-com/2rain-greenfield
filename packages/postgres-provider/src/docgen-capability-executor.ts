@@ -46,6 +46,7 @@ import { executeBillTime } from './docgen-time.js';
 import { executeCollect } from './docgen-collect.js';
 import { executeCredit, previewCredit } from './docgen-credit.js';
 import { returnCreditBindings } from './return-credit-plan.js';
+import { unusedTimeBindings } from './unused-time-plan.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { openFollowUp } from './due-again-read.js';
 import { withRecordWrite } from './record-writer-transaction.js';
@@ -218,14 +219,13 @@ function docgenExecutor(
 
   /** RETURN-CREDIT-1: one `credit` generation with all it names resolved. */
   const creditOf = (
-    view: {
-      readonly projections: Parameters<typeof returnCreditBindings>[0];
-    },
+    view: Parameters<typeof unusedTimeBindings>[0],
     operationId: string,
   ) => {
-    const found = returnCreditBindings(view.projections).find(
-      (b) => b.generation.operationId === operationId,
-    );
+    const found = [
+      ...returnCreditBindings(view.projections),
+      ...unusedTimeBindings(view),
+    ].find((b) => b.generation.operationId === operationId);
     if (!found) throw unbound();
     return found;
   };
@@ -239,7 +239,11 @@ function docgenExecutor(
         request.definition.operationId,
         request.readBackDefinition.sourceEntityId,
       );
-      if (generation.target.kind !== 'credit') return null;
+      if (
+        generation.target.kind !== 'credit' &&
+        generation.target.kind !== 'unusedTime'
+      )
+        return null;
       return previewCredit(
         {
           ctx,
@@ -355,7 +359,10 @@ function docgenExecutor(
           unbound,
         );
       // RETURN-CREDIT-1: what came back, on draft credit notes.
-      if (generation.target.kind === 'credit')
+      if (
+        generation.target.kind === 'credit' ||
+        generation.target.kind === 'unusedTime'
+      )
         return executeCredit(
           {
             ctx,

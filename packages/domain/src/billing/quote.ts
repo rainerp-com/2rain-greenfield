@@ -832,8 +832,43 @@ function calculate(
   const heldThrough = Number.isFinite(committedFrom)
     ? Math.max(...committed.map((s) => s.end))
     : anchor;
-  const advancedThrough =
-    advanceTime.length && plan.schedule.kind !== 'onServiceEnd'
+  // CREDIT-AHEAD-1: a rule that gives back what was not used keeps no opened
+  // cycle whole once the service has ended or every unit is back. The time is
+  // then rated whole, whichever cycle is reviewed: from the agreed start to
+  // the end, less its pauses, with what a term still holds. A late hand-over
+  // is no early end, so the days before it stay charged.
+  // Actual use leaves the service end open until every unit is back.
+  const ended =
+    (serviceEnd !== null && serviceEnd <= asOf) ||
+    Number.isFinite(committedFrom);
+  const refunds = advanceTime.some(
+    (c) => c.timing?.earlyEnd === 'prorateAndRefund',
+  );
+  const used =
+    refunds && ended
+      ? new Map(
+          deriveCoverage(
+            e,
+            anchor,
+            Math.min(asOf, serviceEnd ?? asOf),
+          ).bands.map((b) => [
+            b.id,
+            union([
+              ...(b.eligible[0]
+                ? [{ start: anchor, end: b.eligible[0].start }]
+                : []),
+              ...b.active,
+              ...committed.map((s) => ({
+                start: s.start,
+                end: Math.min(s.end, serviceEnd ?? s.end),
+              })),
+            ]),
+          ]),
+        )
+      : null;
+  const advancedThrough = used
+    ? Math.max(anchor, ...[...used.values()].flat().map((s) => s.end))
+    : advanceTime.length && plan.schedule.kind !== 'onServiceEnd'
       ? openedOccurrences(calendar, plan.schedule, asOf, serviceEnd)
           .filter((o) => o.start < committedFrom)
           .reduce(
@@ -927,9 +962,11 @@ function calculate(
     const timeWindows =
       timeThrough > through ? windowsThrough(timeThrough) : windows;
     for (const band of coverage.bands) {
-      const active = inAdvance
-        ? union([...band.active, { start: anchor, end: advancedThrough }])
-        : band.active;
+      const active = used
+        ? used.get(band.id)!
+        : inAdvance
+          ? union([...band.active, { start: anchor, end: advancedThrough }])
+          : band.active;
       timeRated = true;
       billedTime.push(...active);
       // Gross and net run side by side: the net discounts each window's

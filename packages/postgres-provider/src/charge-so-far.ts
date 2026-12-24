@@ -10,6 +10,7 @@ import type { Pool } from 'pg';
 import {
   billingEvidenceQuery,
   hasBillingPriceReached,
+  hasBillingUnusedTimeCredit,
   MOST_PERIODS,
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
@@ -790,6 +791,7 @@ export function chargesSoFar(
           ? [
               {
                 planId: plan.id,
+                givesBack: hasBillingUnusedTimeCredit(plan),
                 bindings,
                 quote,
                 scope: quote.legalEntityScope,
@@ -809,7 +811,8 @@ export function chargesSoFar(
       const amounts: string[] = [];
       let currency: string | undefined;
       const asked = [];
-      for (const { planId, bindings, quote, scope, byUse } of rules) {
+      for (const rule of rules) {
+        const { planId, givesBack, bindings, quote, scope, byUse } = rule;
         const args = {
           recordId,
           [scope.operand.parameterId]: company,
@@ -833,7 +836,7 @@ export function chargesSoFar(
           : null;
         const priceOf = (dates: Omit<PlannedDates, 'since'>) =>
           billingPlannedPrice(pool, request, { ...dates, since: told?.since });
-        asked.push({ planId, quote, byUse, told, priceOf });
+        asked.push({ planId, givesBack, quote, byUse, told, priceOf });
       }
       const issued = new Map<string, PlannedLines>();
       for (const dates of input.dates) {
@@ -859,33 +862,41 @@ export function chargesSoFar(
         currency: currency!,
         amounts,
         byUse: rules.some((rule) => rule.byUse),
+        ...(input.billed &&
+          asked.some(
+            ({ planId, givesBack }) => givesBack && issued.get(planId)?.length,
+          ) && { givesBack: true as const }),
         ...(input.billed && {
           balances: await balancesOf(
             view,
             company,
             input.bookingId,
-            asked.map(({ planId, quote, byUse, told, priceOf }) => {
-              const { use, ...last } = input.dates.at(-1)!;
-              const goesOn =
-                byUse &&
-                (use === undefined ? (told?.out ?? false) : use?.end === null);
-              return {
-                planId,
-                documentEntityId: generateOf(view, quote.queryId)?.drafts
-                  .documentEntityId,
-                currency: currency!,
-                lines: issued.get(planId) ?? [],
-                goesOn,
-                exchanged: byUse && (told?.exchanged ?? false),
-                price: () =>
-                  priceOf({
-                    record: last.record,
-                    booked: byUse ? last.booked : null,
-                    ...(byUse && use !== undefined && { use }),
-                    byNow: goesOn,
-                  }),
-              };
-            }),
+            asked
+              .filter(({ givesBack }) => !givesBack)
+              .map(({ planId, quote, byUse, told, priceOf }) => {
+                const { use, ...last } = input.dates.at(-1)!;
+                const goesOn =
+                  byUse &&
+                  (use === undefined
+                    ? (told?.out ?? false)
+                    : use?.end === null);
+                return {
+                  planId,
+                  documentEntityId: generateOf(view, quote.queryId)?.drafts
+                    .documentEntityId,
+                  currency: currency!,
+                  lines: issued.get(planId) ?? [],
+                  goesOn,
+                  exchanged: byUse && (told?.exchanged ?? false),
+                  price: () =>
+                    priceOf({
+                      record: last.record,
+                      booked: byUse ? last.booked : null,
+                      ...(byUse && use !== undefined && { use }),
+                      byNow: goesOn,
+                    }),
+                };
+              }),
           ),
         }),
       };

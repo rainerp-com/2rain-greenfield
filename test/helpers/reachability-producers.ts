@@ -171,6 +171,7 @@ export const reachabilityProducers = [
     'test/unit/step-field.test.ts',
     'test/unit/step-posting.test.ts',
     'test/unit/hire-correct-put-right.test.ts',
+    'test/unit/credit-ahead.test.ts',
     'test/unit/pause-rent-amounts.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
@@ -302,6 +303,7 @@ export const reachabilityProducers = [
     'test/unit/step-posting-words.test.ts',
     'test/unit/steps-beside-others.test.ts',
     'test/unit/hire-correct-stock.test.ts',
+    'test/unit/credit-ahead-customize.test.ts',
     'test/unit/pause-rent-customize.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
