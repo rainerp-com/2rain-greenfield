@@ -22,8 +22,10 @@ import {
   hireDesign,
   HIRE,
   raiseOf,
+  RETURNED_OP,
   takeOffCleaningRule,
 } from '../helpers/company-rule-fixture.js';
+import { hirePresses } from '../helpers/company-rule-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -77,17 +79,19 @@ test(
                 [tenantId, environmentId],
               )
             ).rows[0]!;
+          const world = worldOver(
+            app.runtime,
+            String(connection.database),
+            databaseUrl,
+            tenantSlug,
+          );
           return {
             app,
             opened,
             ship,
             stored,
-            world: worldOver(
-              app.runtime,
-              String(connection.database),
-              databaseUrl,
-              tenantSlug,
-            ),
+            world,
+            ...hirePresses(app.runtime as never, world, pool, tenantId),
           };
         };
         try {
@@ -168,6 +172,36 @@ test(
             await stage('custom_loader', loader.recordId),
             'northstar.app:state.custom_loader_ready',
           );
+
+          // Customer B beside it: its own action makes its record as before,
+          // once, with no word of a rule; A cannot ask about B's hire.
+          const own = await b.world.create('custom_hire', {
+            name: 'B1',
+            hours_used: '300',
+            charge_quantity: '1',
+            cleaning_price: '150',
+            returned_on: '2026-12-23',
+          });
+          await assert.rejects(a.review(RETURNED_OP, own.recordId));
+          const pressB = () => b.page('custom_hire', RETURNED_OP, own.recordId);
+          const shown = await pressB();
+          assert.equal(shown.statusCode, 200, shown.html);
+          assert.doesNotMatch(shown.text, /rule|still stands/iu);
+          assert.ok((await shown.confirm()).statusCode < 400);
+          assert.equal((await b.raised(own.recordId)).length, 1);
+          await b.world.invoke('custom_hire_action_reopen', {
+            recordId: own.recordId,
+            expectedRevision: (await b.world.read('custom_hire', own.recordId))
+              .revision,
+          });
+          const refused = await pressB();
+          assert.equal(
+            refused.statusCode,
+            422,
+            'customer B’s own action goes on over a charge that stands',
+          );
+          assert.match(refused.text, /already raised one/u);
+          assert.equal(await b.stage('custom_hire', own.recordId), 'out');
 
           // Off: the definition is what it was, and the action works again.
           await a.ship(takeOffCleaningRule);

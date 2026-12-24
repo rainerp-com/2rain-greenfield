@@ -4,21 +4,19 @@
  * that comes back with more than 250 hours goes to service, a stage in which it
  * cannot be booked, and its cleaning is charged, once, and billed. The person
  * reads what the rule asks for before the yes; what is done is that, or
- * nothing. Customer B beside it has no rule, and none of its answers changed.
+ * nothing. Customer B, who has no rule, is in `company-rule-release.test.ts`.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import type { Pool, PoolConfig } from 'pg';
+
 import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
 import { COMPANY_RULE_SLOTS } from '../../packages/postgres-provider/src/company-rule-press.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { BILLABLE } from '../helpers/billable-fixture.js';
-import {
-  cleaningRule,
-  HIRE,
-  RETURNED_OP,
-} from '../helpers/company-rule-fixture.js';
+import { cleaningRule, RETURNED_OP } from '../helpers/company-rule-fixture.js';
 import {
   callOffRule,
   COLLECT_OP,
@@ -42,6 +40,34 @@ const rule = () =>
     },
   });
 
+/** Customers of one database, each with a finished application. */
+function customersOf(connection: PoolConfig, pool: Pool) {
+  const closing: (() => Promise<unknown>)[] = [];
+  const customer = async (tenantSlug: string, compiled: unknown) => {
+    const { user, host, port, database } = connection;
+    const databaseUrl = `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`;
+    const runtime = await openComposedApplicationRuntime({
+      compiledApplication: compiled as never,
+      databaseUrl,
+      tenantSlug,
+    });
+    closing.push(() => runtime.close());
+    const world = worldOver(runtime, String(database), databaseUrl, tenantSlug);
+    const { tenantId } = runtime.identity;
+    return {
+      world,
+      tenantId,
+      ...hirePresses(runtime as never, world, pool, tenantId),
+    };
+  };
+  return {
+    customer,
+    close: async () => {
+      for (const one of closing.reverse()) await one();
+    },
+  };
+}
+
 test(
   'a person presses an action with a company rule, reads what it asks for, and exactly that is done, or nothing',
   { timeout: 1_500_000 },
@@ -49,28 +75,7 @@ test(
     await withEphemeralPostgres(
       'company-rule-press',
       async ({ connection, pool }) => {
-        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
-        const closing: (() => Promise<unknown>)[] = [];
-        const customer = async (tenantSlug: string, compiled: unknown) => {
-          const runtime = await openComposedApplicationRuntime({
-            compiledApplication: compiled as never,
-            databaseUrl,
-            tenantSlug,
-          });
-          closing.push(() => runtime.close());
-          const world = worldOver(
-            runtime,
-            String(connection.database),
-            databaseUrl,
-            tenantSlug,
-          );
-          const { tenantId } = runtime.identity;
-          return {
-            world,
-            tenantId,
-            ...hirePresses(runtime as never, world, pool, tenantId),
-          };
-        };
+        const { customer, close } = customersOf(connection, pool);
         try {
           const a = await customer(
             'rule-a',
@@ -523,60 +528,17 @@ test(
           );
 
           await t.test(
-            'another company’s and another customer’s hire is not found; customer B’s own button still makes one and then refuses',
+            'another company’s hire is not found, and the button pressed by itself refuses a second charge as before',
             async () => {
               const id = await hire('H-mine', '251');
               await assert.rejects(
                 a.review(RETURNED_OP, id, randomUUID()),
                 (error: Error) => !/H-mine/u.test(error.message),
               );
-              const b = await customer(
-                'rule-b',
-                customerARelease([
-                  {
-                    kind: 'addLinkedStep',
-                    entity: HIRE,
-                    action: 'Returned',
-                    operation: RAISE_OP,
-                  },
-                ]).compiled,
-              );
-              const own = await b.world.create('custom_hire', {
-                name: 'B1',
-                hours_used: '300',
-                charge_quantity: '1',
-                cleaning_price: '150',
-                returned_on: '2026-12-23',
-              });
-              await assert.rejects(a.review(RETURNED_OP, own.recordId));
-              const shown = await b.page(
-                'custom_hire',
-                RETURNED_OP,
-                own.recordId,
-              );
-              assert.equal(shown.statusCode, 200, shown.html);
-              assert.doesNotMatch(shown.text, /rule/iu);
-              assert.ok((await shown.confirm()).statusCode < 400);
-              assert.equal((await b.raised(own.recordId)).length, 1);
-              const back = await b.world.read('custom_hire', own.recordId);
-              await b.world.invoke('custom_hire_action_reopen', {
-                recordId: own.recordId,
-                expectedRevision: back.revision,
-              });
-              const refused = await b.page(
-                'custom_hire',
-                RETURNED_OP,
-                own.recordId,
-              );
-              assert.equal(refused.statusCode, 422, refused.html);
-              assert.match(refused.text, /already raised one/u);
-              assert.equal(await b.stage('custom_hire', own.recordId), 'out');
-              // And A's own button, pressed by itself, refuses as every other.
-              const mine = await hire('H-button', '100');
               const button = async () =>
                 world.invoke(RAISE_OP.split('operation.')[1]!, {
-                  recordId: mine,
-                  expectedRevision: (await world.read('custom_hire', mine))
+                  recordId: id,
+                  expectedRevision: (await world.read('custom_hire', id))
                     .revision,
                 });
               assert.equal((await button()).outcome, 'succeeded');
@@ -584,56 +546,68 @@ test(
             },
           );
 
-          await t.test(
-            'a calculation that changes the hours inside the press undoes everything and names the field',
-            async () => {
-              const c = await customer(
-                'rule-c',
-                customerARelease([...hoursFromTheMeter(), rule()]).compiled,
-              );
-              const { recordId: loader } = await c.world.create(
-                'custom_loader',
-                { name: 'Loader M' },
-              );
-              const { recordId: id } = await c.world.create(
-                'custom_hire',
-                {
-                  name: 'H-meter',
-                  hours_entered: '249',
-                  charge_quantity: '1',
-                  cleaning_price: '150',
-                  returned_on: '2026-12-23',
-                },
-                { loader },
-              );
-              // The same hours entered: a yes. More of them: undone, and named.
-              const enter = (hours: string) =>
-                c.review(RETURNED_OP, id, COMPANY, {
-                  [f('hire_hours_at_the_end')]: hours,
-                });
-              const same = await enter('249');
-              assert.ok(same.grant, String(same.review.stopped));
-              const more = await enter('251');
-              assert.equal(
-                more.grant,
-                undefined,
-                'a yes for hours the action itself made',
-              );
-              assert.equal(
-                (more.review.stopped as Error).message,
-                'Hours used changed inside this action, and “Cleaning rule” had read the older value. Nothing was done. Ask whoever manages Customize to change the rule or the calculation of Hours used.',
-              );
-              assert.equal(await c.stage('custom_hire', id), 'out');
-              assert.equal(await c.stage('custom_loader', loader), 'ready');
-              assert.deepEqual(await c.raised(id), []);
-            },
-          );
           const { rows } = await pool.query<{ size: string }>(
             'SELECT pg_database_size(current_database())::text AS size',
           );
           t.diagnostic('database bytes at the end: ' + rows[0]!.size);
         } finally {
-          for (const close of closing.reverse()) await close();
+          await close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+test(
+  'a calculation that changes the hours inside the press undoes everything and names the field',
+  { timeout: 900_000 },
+  async () => {
+    await withEphemeralPostgres(
+      'company-rule-inside',
+      async ({ connection, pool }) => {
+        const { customer, close } = customersOf(connection, pool);
+        try {
+          const c = await customer(
+            'rule-c',
+            customerARelease([...hoursFromTheMeter(), rule()]).compiled,
+          );
+          const { recordId: loader } = await c.world.create('custom_loader', {
+            name: 'Loader M',
+          });
+          const { recordId: id } = await c.world.create(
+            'custom_hire',
+            {
+              name: 'H-meter',
+              hours_entered: '249',
+              charge_quantity: '1',
+              cleaning_price: '150',
+              returned_on: '2026-12-23',
+            },
+            { loader },
+          );
+          // The same hours entered: a yes. More of them: undone, and named.
+          const enter = (hours: string) =>
+            c.review(RETURNED_OP, id, COMPANY, {
+              [f('hire_hours_at_the_end')]: hours,
+            });
+          const same = await enter('249');
+          assert.ok(same.grant, String(same.review.stopped));
+          const more = await enter('251');
+          assert.equal(
+            more.grant,
+            undefined,
+            'a yes for hours the action itself made',
+          );
+          assert.equal(
+            (more.review.stopped as Error).message,
+            'Hours used changed inside this action, and “Cleaning rule” had read the older value. Nothing was done. Ask whoever manages Customize to change the rule or the calculation of Hours used.',
+          );
+          assert.equal(await c.stage('custom_hire', id), 'out');
+          assert.equal(await c.stage('custom_loader', loader), 'ready');
+          assert.deepEqual(await c.raised(id), []);
+        } finally {
+          await close();
         }
       },
       LINEAGE_INSTALL_VOLUME,
