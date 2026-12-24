@@ -7,7 +7,7 @@ Trades that use it: repair shops, fabrication, service calls, deliveries. No tra
 ## The owner's answer (notes a76b0fcd5 and 47bc51cef on this branch), and how it is built
 The question was who may correct another person's time. **Yes to option A, by name.**
 1. One new right per record type, "Correct Jobs time". It comes only with the change "Correct time"; the approver reads it by name and who will hold it.
-2. Only people the owner names get it. It is marked "by name only", so no role with every right receives it. The owner's seat holds every permission row, so the operation leaves that role out as well, in the release, the gateway and the database; the compiler refuses a design without either mark. The owner names themselves by a role that names it. In the local demo, the owner's stand-in does not have it either.
+2. Only people the owner names get it. It is marked "by name only", so no role with every right receives it. The owner's seat holds every permission row, so the operation leaves that role out as well, in the release, the gateway and the database (a workspace without an owner seat can still take the change); the compiler refuses a design without either mark. The owner names themselves by a role that names it. In the local demo, the owner's stand-in does not have it either.
 3. It allows correct, add and remove on that record type, in the companies it is held in, with a reason. No pay rates, costs, invoices or approval.
 4. Ending one's own forgotten clock without the right (option C) is not built.
 5. Taken away, it stops at the next press, also on an open page.
@@ -18,7 +18,7 @@ The question was who may correct another person's time. **Yes to option A, by na
 - **Refused in words:** no reason; a time that does not exist or comes twice that night; To before From; a time still to come; over other time of the same person, a running clock too; a day whose books are closed, the day it leaves and the day it comes to; an entry somebody changed since; an assistant.
 - **At 64.00 an hour:** 2:00 is 128.00. Corrected to 1:30, the draft cannot be issued until the button is pressed again: 96.00. Issued at 128.00, the invoice stays, the page says 32.00 was billed too much, and "Draft a credit for corrected time" drafts 32.00 once. Then 1:45: 16.00 on the next bill, once. Then removed: 112.00 back.
 - What somebody credited by hand lessens what is given back (20.00 by hand, 12.00 by the button) and is never billed again. Rate and rounding are those the line was billed at. A person issues the credit; a credit whose time changed again cannot be issued.
-- Where time is billed only once approved, corrected hours wait for a new approval. The page says at which stage the record is before the yes.
+- Where time is billed only once approved, corrected hours wait for a new approval. The page says at which stage the record is before the yes ("This Job is Closed, so it is finished now"), also for time that is added.
 
 ## Slice 2: at which stages a clock may start
 - The owner ticks stages of the record, or of the record whose line it is. A stage where the work is over is not offered and does not compile: nothing leads on and it is not marked in progress, or only a cancelling action leads there.
@@ -36,13 +36,13 @@ The question was who may correct another person's time. **Yes to option A, by na
 - **Nothing shared changes:** the shipped application, customers A and B of `company-rule`, and two apps that already clock, cost and bill time (`time-billing-fixture`, `line-host-fixture`) compile to the same bytes on `origin/main` and here. `company-rule-pins.json`: both texts printed and compared; new are only three empty offers, the three kinds and their names.
 
 ## Controls
-@@CONTROLS@@
+Being filled in; the code is final.
 
 ## Gates
-@@GATES@@
+Being filled in; the code is final.
 
 ## Not verified
-@@NOT@@
+Being filled in; the code is final.
 
 ## Limits
 - Time can be added only for days on which the person's sign-in was already linked to their worker.

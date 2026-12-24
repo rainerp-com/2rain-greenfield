@@ -244,7 +244,7 @@ test(
           assert.match(adding, /2031-05-06 14:45/u);
           assert.match(
             adding,
-            /This Job is Closed now\./u,
+            /This Job is Closed, so it is finished now\./u,
             'time goes onto a closed job without a word',
           );
           await o.press('Confirm Add time');
