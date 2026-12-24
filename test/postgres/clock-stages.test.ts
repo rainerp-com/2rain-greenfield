@@ -87,31 +87,25 @@ const press = async (
 };
 const entriesOn = async (w: TimeWorld, recordId: string) =>
   (await w.heads()).filter((head) => head.record_id === recordId);
-/** Where the release keeps a record type's stage. */
-function stageColumn(local: string) {
-  interface Entity {
-    readonly entityId: string;
-    readonly physicalTableName: string;
-    readonly derivedStateFields?: readonly { readonly physicalName: string }[];
-  }
-  let found: Entity | undefined;
-  const walk = (value: unknown): void => {
-    if (typeof value !== 'object' || value === null) return;
-    const at = value as Partial<Entity>;
-    if (
-      at.entityId === `${NS}:entity.${local}` &&
-      at.physicalTableName &&
-      at.derivedStateFields?.length
-    )
-      found = at as Entity;
-    for (const one of Object.values(value)) walk(one);
-  };
-  walk(clockStagesRelease());
-  assert.ok(found, `no stage column of ${local}`);
-  return {
-    table: found.physicalTableName,
-    column: found.derivedStateFields![0]!.physicalName,
-  };
+/** Where the active release keeps a record type's stage. */
+async function stageColumn(w: TimeWorld, local: string) {
+  const { rows } = await w.admin.query<{ table: string; column: string }>(
+    `SELECT e->>'physicalTableName' AS "table", d->>'physicalName' AS "column"
+       FROM platform.active_release_pointers p
+      CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.booking_projection(
+        p.tenant_id, p.environment_id, p.release_id, 'storageTargetPayload')->'entities') e
+      CROSS JOIN LATERAL jsonb_array_elements(coalesce(e->'columns','[]')||coalesce(e->'derivedStateFields','[]')) d
+      WHERE (p.tenant_id, p.environment_id) = ($1, $2) AND e->>'entityId' = $3
+        AND coalesce(d->>'canonicalFieldId', d->>'fieldId') = $4`,
+    [
+      w.tenant,
+      w.environment,
+      `${NS}:entity.${local}`,
+      `${NS}:derived_state_field.machine.${local}`,
+    ],
+  );
+  assert.equal(rows.length, 1, `no stage column of ${local}`);
+  return rows[0]!;
 }
 const NOT_HERE = 'timeClock.stageNotAllowed';
 
@@ -220,7 +214,7 @@ test('a move of the job and a clock-in on its line at one moment: the clock read
   const mover = await w.admin.connect();
   let clocking: Promise<string>;
   try {
-    const { table, column } = stageColumn(JOB);
+    const { table, column } = await stageColumn(w, JOB);
     await mover.query('BEGIN');
     await mover.query(
       `UPDATE north_star_module.${escapeIdentifier(table)} SET ${escapeIdentifier(column)}=$1 WHERE record_id=$2`,
@@ -261,11 +255,12 @@ test('the page says why no clock starts here instead of offering one', async () 
     const page = async (local: string, recordId: string) => {
       const at = new URL('/', base);
       at.searchParams.set('surface', `${NS}:surface.${local}_detail`);
-      at.searchParams.set('recordId', recordId);
-      at.searchParams.set('scope', COMPANY);
+      at.searchParams.set('record', recordId);
+      at.searchParams.set(GET_SCOPE(local), COMPANY);
       const response = await fetch(at, headers('manager'));
-      assert.equal(response.status, 200);
-      return response.text();
+      const html = await response.text();
+      assert.equal(response.status, 200, html.slice(0, 800));
+      return html;
     };
     assert.match(await page(JOB, job), /Clock in as Ana Ruiz/u);
     assert.match(await page(TASK, line), /Clock in as Ana Ruiz/u);

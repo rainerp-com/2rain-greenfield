@@ -1746,14 +1746,15 @@ const cases = {
       code: 'INCOMPATIBLE_TYPE',
     };
   })(),
-  // CLOCK-FIX-1: scaffolded; a retired record type identifies it.
+  // CLOCK-FIX-1: a destination that retired the record type names it.
   declareClockStages: {
-    source: repairOrders,
-    conflict: retiredRepairOrders,
+    source: clockedRepairOrders,
+    conflict: retiredClockedRepairOrders,
     change: {
       kind: 'declareClockStages',
       entity: id('entity.custom_repair_order'),
-      label: 'Example',
+      of: id('entity.custom_repair_order'),
+      states: [id('state.custom_repair_order_open')],
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
