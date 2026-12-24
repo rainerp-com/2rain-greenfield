@@ -6946,8 +6946,12 @@ async function submitSurfaceRuntimeIntentInContext(
         at: (submission[WHEN_AT] ?? '').trim(),
         offset: (submission[WHEN_OFFSET] ?? '').trim(),
         note: (submission[WHEN_NOTE] ?? '').trim(),
+        lateDays: timed.moment!.lateDays,
         problem: '',
       };
+      if (when && !when.at && when.note)
+        when.problem =
+          'The note goes with an earlier time. Enter that time too, or empty the note.';
       if (when?.at && !stated) {
         const read = resolveWhen(when.at, when.offset, when.zone);
         if (read.kind === 'problem') when.problem = read.problem;
@@ -6958,7 +6962,11 @@ async function submitSurfaceRuntimeIntentInContext(
           else prepared = await reviewAt({ at, reason: when.note || null });
         }
       }
-      const whenForm = when ? statedTimeForm(submission, requestUrl, when) : '';
+      // A role that takes no earlier time is not asked for one.
+      const asked = when && when.lateDays !== null ? when : undefined;
+      const whenForm = asked
+        ? statedTimeForm(submission, requestUrl, asked)
+        : '';
       // STEPS-1 (c): the action's own rule refused in the rehearsal: its words.
       if (prepared.review.stopped) {
         const words =
@@ -7304,6 +7312,8 @@ async function submitSurfaceRuntimeIntentInContext(
         selection.selected,
         operation,
         {
+          // One form with the time: what the page posted goes along with it.
+          ...(asked ? withoutStatedTime(submission) : {}),
           operationId: operation.operationId,
           recordId: submission.recordId ?? '',
           idempotencyKey: note
@@ -7315,9 +7325,8 @@ async function submitSurfaceRuntimeIntentInContext(
         { input: prepared.input ?? {}, summary: until, columns: [], rows: [] },
         false,
         await heldWarning(operation.operationId),
-        drafts.html() +
-          stepFiguresHtml(actionLines, stepNameOf, reviewPairs) +
-          whenForm,
+        drafts.html() + stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
+        asked ? statedTimeFields(asked) : '',
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -7387,6 +7396,16 @@ async function submitSurfaceRuntimeIntentInContext(
         );
       return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
     }
+    // DELIVER-UNIT-1: a time that is typed is never dropped: Confirm does what
+    // was reviewed only when that is what the page still says.
+    const asked = linked && unreviewedTime(submission, input.linkedSteps);
+    if (asked)
+      return showMoveReview(
+        asked === 'typed'
+          ? 'Nothing was confirmed yet: the time you entered had not been checked. It is used below; check it and confirm again.'
+          : undefined,
+        moveArgumentsOf(input),
+      );
   } else {
     try {
       input = operationInput(
@@ -7545,13 +7564,7 @@ async function submitSurfaceRuntimeIntentInContext(
             : stepRefusal === 'rule'
               ? (linkedStepRefusalMessage(error) ?? undefined)
               : undefined,
-        typeof input.arguments === 'object' &&
-          input.arguments !== null &&
-          !Array.isArray(input.arguments)
-          ? (input.arguments as Readonly<
-              Record<string, RuntimeViewContract.ImmutableJsonValue>
-            >)
-          : undefined,
+        moveArgumentsOf(input),
         linkedStepEngineRefusal(error),
         statedIn(input.linkedSteps),
       );
@@ -12284,6 +12297,8 @@ function renderConfirmationTransition(
   warning?: string,
   /** STEPS-1 (c): the drafts the action also makes, already rendered. */
   drafts = '',
+  /** DELIVER-UNIT-1: what is asked before the yes, sent along with it. */
+  fields = '',
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
@@ -12301,7 +12316,7 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}${drafts}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
@@ -14509,45 +14524,100 @@ function statedIn(steps: unknown): StatedMoment | undefined {
     'stated' in step && step.stated ? [step.stated] : [],
   )[0];
 }
-/**
- * DELIVER-UNIT-1: the real time of the units an action hands over or takes
- * back, asked as on the booking's own button. It only reads the review again;
- * nothing is confirmed by it.
- */
-function statedTimeForm(
-  submission: SurfaceRuntimeSubmission,
-  requestUrl: string,
-  when: {
-    readonly operation: 'start' | 'return';
-    readonly zone: string | null;
-    readonly at: string;
-    readonly offset: string;
-    readonly note: string;
-    readonly problem: string;
-  },
-): string {
-  const { pathname, search } = new URL(
-    requestUrl,
-    'http://surface-runtime.local',
-  );
-  const kept = Object.entries(submission)
-    .filter(
+/** The zone the time was asked in, and the button that only reads it. */
+const WHEN_ZONE = 'bookingWhenZone';
+const WHEN_USE = 'bookingWhenUse';
+const STATED_TIME = [WHEN_AT, WHEN_OFFSET, WHEN_NOTE, WHEN_ZONE, WHEN_USE];
+interface AskedTime {
+  readonly operation: 'start' | 'return';
+  readonly zone: string | null;
+  readonly at: string;
+  readonly offset: string;
+  readonly note: string;
+  readonly lateDays: number | null;
+  readonly problem: string;
+}
+
+/** What the page posted, without the time, a confirmation or an approval. */
+const withoutStatedTime = (submission: SurfaceRuntimeSubmission) =>
+  Object.fromEntries(
+    Object.entries(submission).filter(
       ([key]) =>
         ![
           'confirmationGrant',
           'confirmed',
           ASK_APPROVAL_FIELD,
-          WHEN_AT,
-          WHEN_OFFSET,
-          WHEN_NOTE,
+          ...STATED_TIME,
         ].includes(key),
-    )
+    ),
+  );
+
+const moveArgumentsOf = (input: SurfaceOperationInput) =>
+  typeof input.arguments === 'object' &&
+  input.arguments !== null &&
+  !Array.isArray(input.arguments)
+    ? (input.arguments as Readonly<
+        Record<string, RuntimeViewContract.ImmutableJsonValue>
+      >)
+    : undefined;
+
+/**
+ * DELIVER-UNIT-1: whether the time on the page is not the one this yes was
+ * read with: `typed`, or `asked` when the person only wants it read. Null:
+ * confirm what was reviewed.
+ */
+function unreviewedTime(
+  submission: SurfaceRuntimeSubmission,
+  steps: unknown,
+): 'typed' | 'asked' | null {
+  if (submission[WHEN_USE] !== undefined) return 'asked';
+  if (submission[WHEN_AT] === undefined) return null;
+  const stated = statedIn(steps);
+  const note = (submission[WHEN_NOTE] ?? '').trim();
+  const read = resolveWhen(
+    submission[WHEN_AT].trim(),
+    (submission[WHEN_OFFSET] ?? '').trim(),
+    submission[WHEN_ZONE] || null,
+  );
+  const same =
+    read.kind === 'empty'
+      ? !stated && !note
+      : read.kind === 'value' &&
+        stated !== undefined &&
+        Date.parse(stated.at) === Date.parse(read.instant) &&
+        (stated.reason ?? '') === note;
+  return same ? null : 'typed';
+}
+
+/**
+ * The real time of the units an action hands over or takes back, asked as on
+ * the booking's own button. Its own button only reads the review again.
+ */
+function statedTimeFields(when: AskedTime): string {
+  const back =
+    when.lateDays === 0
+      ? 'An earlier time of today can be recorded, no earlier day.'
+      : `A time up to ${String(when.lateDays)} ${when.lateDays === 1 ? 'day' : 'days'} back can be recorded.`;
+  return `<div data-stated-time>${renderWhenInput(when.operation, when, when.zone, when.problem, when.problem !== '')}<small class="form-hint">${escapeHtml(back)}</small><label class="field">Note<input type="text" name="${WHEN_NOTE}" maxlength="1000" value="${escapeHtml(when.note)}"></label><input type="hidden" name="${WHEN_ZONE}" value="${escapeHtml(when.zone ?? '')}"><button class="secondary-action" type="submit" name="${WHEN_USE}" value="yes">Use this time</button></div>`;
+}
+
+/** The same alone, where there is nothing to confirm yet. */
+function statedTimeForm(
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  when: AskedTime,
+): string {
+  const { pathname, search } = new URL(
+    requestUrl,
+    'http://surface-runtime.local',
+  );
+  const kept = Object.entries(withoutStatedTime(submission))
     .map(
       ([key, value]) =>
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  return `<form method="post" action="${escapeHtml(pathname + search)}" data-stated-time>${kept}${renderWhenInput(when.operation, when, when.zone, when.problem, when.problem !== '')}<label class="field">Note<input type="text" name="${WHEN_NOTE}" maxlength="1000" value="${escapeHtml(when.note)}"></label><button class="secondary-action" type="submit">Use this time</button></form>`;
+  return `<form method="post" action="${escapeHtml(pathname + search)}">${kept}${statedTimeFields(when)}</form>`;
 }
 
 /** B's block: a titled list, or nothing when no run names this record. */

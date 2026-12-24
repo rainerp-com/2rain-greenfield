@@ -432,7 +432,10 @@ export async function stepLockRecords(
       compiled,
       reviewed.targetRecordId,
     );
-    const unit = state.live?.resourceId ?? state.latest?.resourceId;
+    const unit =
+      state.live?.resourceId ??
+      state.lapsed?.resourceId ??
+      state.latest?.resourceId;
     if (unit)
       records.push({ entityId: booking.resourceEntity, recordId: unit });
   }

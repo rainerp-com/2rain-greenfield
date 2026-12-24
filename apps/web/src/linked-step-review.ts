@@ -10,7 +10,7 @@ import { openedRecordSentence } from '../../../packages/runtime/src/opened-recor
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { stillHeldBy } from '../../../packages/canonical-model/src/linked-step.js';
 
-import { whenWords } from './booking-task.js';
+import { whenWords, zoned } from './booking-task.js';
 import { listWholeness } from '../../../packages/customization/src/step-list-words.js';
 
 /**
@@ -22,6 +22,10 @@ import { listWholeness } from '../../../packages/customization/src/step-list-wor
  */
 const minute = (instant: string | null | undefined) =>
   instant ? `${instant.slice(0, 10)} ${instant.slice(11, 16)} UTC` : '';
+
+/** The same instant where a time is asked too: in the zone it is typed in. */
+const inZone = (instant: string | null | undefined, zone: string | null) =>
+  instant && zone ? `${zoned(instant, zone)} (${zone})` : minute(instant);
 
 /** The names a line needs, resolved under the viewer's own reads. */
 export interface LinkedStepNames {
@@ -104,7 +108,7 @@ function momentWords({ moment, operation }: LinkedStepReviewLine): string {
   const said = moment.stated
     ? whenWords(verb, moment.stated, moment.zone)
     : `${whenWords(verb, null, moment.zone)}${moment.zone ? ` It is now ${whenWords(verb, moment.now, moment.zone).replace(/^\S+(?: \S+)? on /u, '')}` : ''}`;
-  return ` ${said} Its use ${returning ? 'ends' : 'starts'} then, and what is charged by its use ${returning ? 'stops' : 'counts from'} then.${moment.stated ? '' : ` If it ${returning ? 'came back' : 'left'} earlier, state the time below before you confirm.`}`;
+  return ` ${said} Its use ${returning ? 'ends' : 'starts'} then, and what is charged by its use ${returning ? 'stops' : 'counts from'} then.${moment.stated || moment.lateDays === null ? '' : ` If it ${returning ? 'came back' : 'left'} earlier, state the time below before you confirm.`}`;
 }
 
 /** "Delivered" must not read as if every booked unit had left. */
@@ -159,8 +163,12 @@ export function linkedStepLine(
     case 'notConfirmed':
       return `The booking on ${targetRef(names)} isn't confirmed yet.`;
     case 'notStarted':
+      if (line.moment)
+        return `The booking on ${targetRef(names)} starts at ${inZone(line.agreed?.start, line.moment.zone)}, so ${unitRef(names)} cannot have been handed over before then. Enter the time it really left below.`;
       return `The booking on ${targetRef(names)} starts at ${minute(line.agreed?.start)}; it can't be handed over before then.`;
     case 'ended':
+      if (line.moment && line.moment.lateDays !== null)
+        return `The booked hours on ${targetRef(names)} ended at ${inZone(line.agreed?.end, line.moment.zone)}, and ${line.moment.stated ? 'the time you entered is' : 'it is now'} later than that. If ${unitRef(names)} left within those hours, enter the time it really left below. If it did not, change the booking's hours on the ${names.target.toLowerCase()} first.`;
       return `The booked hours on ${targetRef(names)} ended at ${minute(line.agreed?.end)}; change the booking's hours on the ${names.target.toLowerCase()} before handing over.`;
     case 'permission':
       return `You can't ${returning ? 'return' : 'hand over'} on ${names.target.toLowerCase()}s.`;

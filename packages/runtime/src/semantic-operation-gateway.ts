@@ -957,6 +957,8 @@ export interface LinkedStepReviewLine {
     readonly now: string;
     readonly zone: string | null;
     readonly stated: string | null;
+    /** How many days back its role takes a time; null: none may be stated. */
+    readonly lateDays: number | null;
   };
   /** Other booked units of the linked record that this step leaves as they
    * are: still to be handed over, or still out. */
@@ -3373,6 +3375,9 @@ export class SemanticOperationGateway {
           `${step} was not recorded: it also opens another record, which nobody has said yes to. A person confirms it on the record's page. Nothing was changed.`,
         );
       return await host.together(context, async () => {
+        // DELIVER-UNIT-1: the keys of all of them at once, in one order; each
+        // is asked for again below and waits for nobody then.
+        if (asked.length > 1) await host.lockKeys(asked.map(({ of }) => of));
         const before = [];
         for (const { of, bookingRevision } of asked)
           before.push(await host.before({ ...of, bookingRevision }));

@@ -334,6 +334,7 @@ import type { OpenedRecordHost } from '../../runtime/src/opened-record-run.js';
 import {
   aheadOfOpening,
   beforeOpening,
+  lockOpeningKeys,
   openedRecordRevision,
   planOpenedRecord,
   takeOver,
@@ -2145,6 +2146,14 @@ export class PostgresModuleRuntimeInterpreter
   readonly openedRecords: OpenedRecordHost = Object.freeze({
     together: (context, work) => writeTogether(this.pool, context, work),
     child: withRecordWriterChildRequest,
+    lockKeys: (requests) =>
+      withRecordWrite(this.pool, requests[0]!.context, async (client) =>
+        lockOpeningKeys(
+          client,
+          await this.#loadPinnedStorageTarget(client, requests[0]!),
+          requests,
+        ),
+      ),
     before: (request) =>
       withRecordWrite(this.pool, request.context, async (client) =>
         beforeOpening(

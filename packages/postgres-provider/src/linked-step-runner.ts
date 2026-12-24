@@ -189,6 +189,12 @@ export interface LinkedStepState {
     readonly handedOverBy: string | null;
     readonly handedOverByName?: string | null;
   } | null;
+  /** Hand over only, no live booking: the last one, when its hours ended and
+   * the engine itself marked it (0273; `withLapsedBooking`). */
+  readonly lapsed?: Pick<
+    NonNullable<LinkedStepState['live']>,
+    'bookingId' | 'kind' | 'revision' | 'resourceId' | 'agreed'
+  > | null;
 }
 
 export type LinkedStepRunnable =
@@ -255,6 +261,34 @@ export function linkedStepBooking(state: LinkedStepState): {
  * `return` and `alreadyReturned` can run; every other value stops the move
  * with its own sentence.
  */
+/**
+ * DELIVER-UNIT-1: the booking a Hand over with a stated time finds. Once its
+ * hours are over the engine marks it, one revision later, before it does what
+ * is asked (`booking_expire`); its own sweep may have done so already. Both
+ * read the same here, so a review stays good when the sweep passes. A step that
+ * takes no stated time never asks for this.
+ */
+export function withLapsedBooking(state: LinkedStepState): LinkedStepState {
+  const { live, lapsed } = state;
+  if (state.operation === 'return') return state;
+  if (live)
+    return live.state === 'confirmed' &&
+      Date.parse(state.now) >= Date.parse(live.agreed.end)
+      ? { ...state, live: { ...live, revision: live.revision + 1 } }
+      : state;
+  return lapsed
+    ? {
+        ...state,
+        live: {
+          ...lapsed,
+          state: 'confirmed',
+          handedOverAt: null,
+          handedOverBy: null,
+        },
+      }
+    : state;
+}
+
 export function linkedStepOutcome(
   state: LinkedStepState,
 ): LinkedStepRunnable | LinkedStepRefusal {
@@ -936,6 +970,7 @@ async function reviewBookingStep(
   // DELIVER-UNIT-1: only a unit that is stock takes a stated time here, as its
   // own button does; the booked hours are then asked of that time.
   const stockOperation = stepStockOperation(request.view, step);
+  if (stockOperation) state = withLapsedBooking(state);
   const stated = stockOperation ? request.stated : undefined;
   const outcome = linkedStepOutcome(
     stated ? { ...state, now: stated.at } : state,
@@ -995,9 +1030,13 @@ async function reviewBookingStep(
   // read here, told and bound. Nothing moves where nothing is done.
   const unitId = line.resourceRecordId;
   let stock: Awaited<ReturnType<typeof readStepStock>> = null;
-  if (stockOperation && isRunnable(outcome) && outcomeActs(outcome)) {
-    if (!booking || !unitId) return { line: { ...line, outcome: 'refused' } };
-    const target = storage as unknown as StorageTargetPayloadV1;
+  const acts = isRunnable(outcome) && outcomeActs(outcome);
+  // Once the booked hours are over, or for a time typed outside them, the real
+  // time is still asked: the engine judges the stated time, never the press.
+  if (
+    stockOperation &&
+    (acts || outcome === 'ended' || (stated && outcome === 'notStarted'))
+  ) {
     const zone =
       (
         await client.query<{ zone: string | null }>(
@@ -1005,13 +1044,16 @@ async function reviewBookingStep(
           [a.company],
         )
       ).rows[0]?.zone ?? null;
+    const lateDays = stepLateDays(request.view, step);
     Object.assign(line, {
-      moment: { now: state.now, zone, stated: stated?.at ?? null },
-      leaves: await otherUnits(client, request.view, step, a.target),
+      moment: { now: state.now, zone, stated: stated?.at ?? null, lateDays },
     });
-    // The engine decides again; what it would surely refuse is said now.
+    // The engine decides again; what it would refuse is said now.
     const code =
-      stated && Date.parse(stated.at) > Date.parse(state.now)
+      stated &&
+      (Date.parse(stated.at) > Date.parse(state.now) ||
+        lateDays === null ||
+        (zone !== null && daysBack(stated.at, state.now, zone) > lateDays))
         ? 'booking.effectiveTimeOutsideBound'
         : stated &&
             outcome === 'return' &&
@@ -1021,6 +1063,12 @@ async function reviewBookingStep(
           : null;
     if (code)
       return { line: { ...line, outcome: 'refused', engineCode: code } };
+    if (!acts) return { line };
+    if (!booking || !unitId) return { line: { ...line, outcome: 'refused' } };
+    const target = storage as unknown as StorageTargetPayloadV1;
+    Object.assign(line, {
+      leaves: await otherUnits(client, request.view, step, a.target),
+    });
     const kept =
       outcome === 'handOver'
         ? await unitKept(
@@ -1072,6 +1120,37 @@ async function reviewBookingStep(
         }
       : {}),
   };
+}
+
+/** DELIVER-UNIT-1: how many days back this role lets a hand-over or a return be
+ * recorded; 0 is an earlier time of the same day. Null: it takes none. */
+function stepLateDays(
+  view: LinkedStepPreviewRequest['view'],
+  step: CompiledLinkedStep,
+): number | null {
+  const { booking } = (parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(({ operationId }) => operationId === step.operationId) ?? {}) as {
+    readonly booking?: { readonly maxBackdateDays?: unknown };
+  };
+  return typeof booking?.maxBackdateDays === 'number'
+    ? booking.maxBackdateDays
+    : null;
+}
+
+/** Whole calendar days between two instants in the company's zone, as the
+ * booking engine counts them (`booking_effective_instant`). */
+export function daysBack(from: string, to: string, zone: string): number {
+  const day = (instant: string) =>
+    Date.parse(
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: zone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date(instant)),
+    );
+  return Math.round((day(to) - day(from)) / 86_400_000);
 }
 
 /** STEPS-2 (a): what a step sets a field to: the owner's value, or the day it
@@ -2166,6 +2245,8 @@ export async function runLinkedSteps(
         step,
         a.target,
       );
+      if (stepStockOperation(request.view, step))
+        state = withLapsedBooking(state);
     } catch (error) {
       const code = engineCode(error);
       if (!code) throw error;
