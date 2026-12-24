@@ -4801,15 +4801,15 @@ export class PostgresCustomizationService {
       // every other change set keeps the linked-document replay. Their
       // members carry server-assigned IDs, so the replay is their check.
       const readyForm =
-        approvalWithStock ||
-        (stored.kind === 'changeSet' &&
-          (matchesCustomerCreditRefund(authored, stored) ||
-            // RENTAL-FORMS-1: the booked record and price rule forms.
-            matchesBookedRecord(authored, stored) ||
-            matchesPriceRule(authored, stored) ||
-            // BUILDER-EXISTING-1: boxes added to a type that already exists.
-            savedRecordAdditions(authored, stored) !== undefined ||
-            matchesLinkedDocument(authored, stored)));
+        stored.kind === 'changeSet' &&
+        (matchesCustomerCreditRefund(authored, stored) ||
+          // RENTAL-FORMS-1: the booked record and price rule forms.
+          matchesBookedRecord(authored, stored) ||
+          matchesPriceRule(authored, stored) ||
+          approvalWithStock ||
+          // BUILDER-EXISTING-1: boxes added to a type that already exists.
+          savedRecordAdditions(authored, stored) !== undefined ||
+          matchesLinkedDocument(authored, stored));
       if (!readyForm) {
         // SIGNIN-KINDS-1 (S2): any other set, or a kind that is not on the
         // list by itself, only when every kind in it is open for this
