@@ -36,8 +36,8 @@ Round 1 (`980500e0c`, REVISE): a reminder that never went counted as sent; a bar
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
 - Typecheck, eslint and prettier on touched files, architecture boundaries (1455 files), `regen-shared --check`, production build: clean. App and demo release checks: current; no file of either release changed.
 - Whole run on `da96145af`, 506 files: architecture 420 tests pass, unit 4416, compiler 244, integration 454, agent 109; 28 PostgreSQL files 245, among them the owner's clicks (sale, rental) and the staff servers.
-- Two reds were mine (`work-log-web`, the recorded page bytes): one line in the shared stylesheet. Taken back in `c436217f2`; both green again, and the three email files with it (13, 9 and 9 pass).
-- Red on this base and not mine: `semantic-gateways` (19), `surface-data-binding` 50, `standing-authority` 13 (`stock_cost_additions`). All green in a trial merge with a newer BATCH-263 (being repeated on `0e71c4137`), where the only conflict is the generated `CLASSIFIED` count.
+- Two reds were mine (`work-log-web`, the recorded page bytes): one line in the shared stylesheet. Taken back in `c436217f2`; both green again, and the three email files with it (13, 8 and 9 pass).
+- Red on this base and not mine: `semantic-gateways` (19), `surface-data-binding` 50, `standing-authority` 13 (`stock_cost_additions`). All green in a trial merge of `c436217f2` with the newer BATCH-263 `0e71c4137`, with the three email files, where the only conflict is the generated `CLASSIFIED` count.
 - Red from the sandbox (no Docker, runs as root): `dependency-boundaries` 17 to 19, `repository-hygiene` 9, `test-lock-observability` 8 and 20.
 
 ## Controls (`test/evidence/SEND-MAIL-1.expected-red.json`)
