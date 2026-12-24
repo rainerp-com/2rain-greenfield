@@ -559,6 +559,7 @@ const suiteDefinitions = [
       'test/integration/observability-ci-contract.test.ts',
       'test/integration/party-runtime.test.ts',
       'test/integration/pinned-catalog-memo.test.ts',
+      'test/integration/reference-picker-start-browser.test.ts',
       'test/integration/review-request-list-browser.test.ts',
       'test/integration/security-scan-contract.test.ts',
       'test/integration/semantic-gateways.test.ts',

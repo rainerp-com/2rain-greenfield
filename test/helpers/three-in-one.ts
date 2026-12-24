@@ -41,6 +41,7 @@ import {
 } from './staff-browser-sign-in.js';
 import { startStaffWorkerProcess } from './staff-worker-process.js';
 import { COST_STEPS, threeInOneInitial } from './three-in-one-setup.js';
+import { dayOfCompany } from './one-day.js';
 
 export { ownList };
 
@@ -305,11 +306,8 @@ export const wall = (minutes: number) =>
     .replace(' ', 'T');
 
 /** The company's calendar day `back` days before today, at `time`. */
-export const daysAgo = (back: number, time = '09:00') => {
-  const at = new Date(companyToday() + 'T00:00Z');
-  at.setUTCDate(at.getUTCDate() - back);
-  return `${at.toISOString().slice(0, 10)}T${time}`;
-};
+export const daysAgo = (back: number, time = '09:00') =>
+  `${dayOfCompany(-back)}T${time}`;
 
 /**
  * FIXTURE: runs `run` with the booking engine's clock `hours` hours back, by

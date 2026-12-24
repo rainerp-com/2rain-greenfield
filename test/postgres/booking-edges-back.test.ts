@@ -18,6 +18,7 @@ import {
 } from '../helpers/booking-edges-world.js';
 import { TYPES } from '../helpers/three-in-one-setup.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import { utcDay } from '../helpers/one-day.js';
 
 const NS = 'northstar.app';
 const entity = (type: string) => `${NS}:entity.${type}`;
@@ -111,8 +112,7 @@ const refusal = (run: Promise<unknown>) =>
     () => null,
     (error: unknown) => error as Error & { code?: string },
   );
-const at = (days: number) =>
-  `${new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)}T09:00`;
+const at = (days: number) => `${utcDay(days)}T09:00`;
 
 async function press(
   w: Edges,

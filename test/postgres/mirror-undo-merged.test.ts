@@ -47,13 +47,14 @@ test('the part was merged into another one after the sale, by a person: one pres
     }),
     'done',
   );
+  const made = await s.lastMade();
   assert.deepEqual(
     (await s.journal())
       .slice(sold.length)
       .map(({ reason, day, lines }) => [reason, day, lines]),
     [
-      ['openItem.void', s.today, ['1100 C 1130000', '4000 D 1130000']],
-      ['stock.shipmentMirror', s.today, ['1200 D 940000', '5000 C 940000']],
+      ['openItem.void', made, ['1100 C 1130000', '4000 D 1130000']],
+      ['stock.shipmentMirror', made, ['1200 D 940000', '5000 C 940000']],
     ],
   );
   assert.deepEqual(

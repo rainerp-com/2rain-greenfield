@@ -99,7 +99,7 @@ test('a made unit, lost and billed, taken back in one press', async (t) => {
   const bill = async (amount: string) => {
     const id = await s.create(
       MAKER_BILL.slice('custom_'.length),
-      { name: 'Outside', currency: 'CAD', document_date: s.today },
+      { name: 'Outside', currency: 'CAD', document_date: await s.today() },
       { supplier: party },
     );
     await s.create(
