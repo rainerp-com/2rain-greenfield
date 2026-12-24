@@ -263,6 +263,8 @@ export interface VisitCompany {
   readonly o: OwnerClicks;
   readonly page: Page;
   readonly mark: (phase: string) => void;
+  /** WHOLE-SHOPS-1: one more form, sent, approved and watched until live. */
+  readonly goLive: (design: VisitDesign) => Promise<void>;
   /** Another tab of the owner's browser. */
   readonly tab: () => Promise<OwnerClicks>;
 }
@@ -364,6 +366,7 @@ export async function visitCompany(
           o,
           page,
           mark,
+          goLive,
           tab: async () => {
             const other = await page.context().newPage();
             other.setDefaultTimeout(15000);

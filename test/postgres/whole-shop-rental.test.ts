@@ -8,7 +8,11 @@ import {
 } from '../helpers/customer-signer.js';
 import { netByRole } from '../helpers/from-blank-journey.js';
 import { wall } from '../helpers/owner-clicks-contract.js';
-import { stockMovements } from '../helpers/owner-clicks-journey.js';
+import {
+  companyTask,
+  stockAccounting,
+  stockMovements,
+} from '../helpers/owner-clicks-journey.js';
 import {
   daysAgo,
   issue,
@@ -24,6 +28,7 @@ import {
   SHOP_LIMIT,
   stockAt,
   trialByAccount,
+  waitToDecide,
   wholeShop,
 } from '../helpers/whole-shops-run.js';
 import {
@@ -31,7 +36,9 @@ import {
   CONTRACT,
   hireClock,
   LONG,
+  RECEIPT_DESIGN,
   RENTAL_SHOP,
+  REPAIR_DESIGN,
   startBooks,
 } from '../helpers/whole-shops.js';
 
@@ -63,13 +70,10 @@ test(
       t,
       { designs: RENTAL_SHOP, signing: true },
       async (company) => {
-        const { f, o, page, mark } = company;
+        const { f, o, page, goLive, mark } = company;
         assert.ok(f.signing);
         // ---- Set-up, the rest: books, places, goods, people, machines.
-        await startBooks(o, [
-          ['Receive stock (Arrivals)'],
-          ['Take from stock (Repairs parts slip)', '5000'],
-        ]);
+        await startBooks(o, [['Receive stock (Arrivals)']]);
         await newItem(o, { sku: 'LOADER', name: 'Compact loader' });
         await newItem(o, { sku: 'FILTER', name: 'Oil filter' });
         for (const [number, name] of [
@@ -167,6 +171,7 @@ test(
         await o.reveal('Files');
         await o.generate();
         await o.reload();
+        await waitToDecide(t, f, 6);
         await o.press('Enroll contact');
         const access = await confirmCustomerAccess(
           page,
@@ -279,7 +284,22 @@ test(
           'Compact loader at NORTH': '2',
           'Oil filter at NORTH': '4',
         });
+        await clock.back();
         mark('returned');
+
+        // ---- A machine broke down: only now the owner sets up repairs.
+        for (const design of [REPAIR_DESIGN, RECEIPT_DESIGN]) {
+          await waitToDecide(t, f, 4);
+          await goLive(design);
+        }
+        await o.sidebar('Companies');
+        await o.open('DEFAULT');
+        await companyTask(
+          o,
+          'Set up stock accounting',
+          ...stockAccounting('Take from stock (Repairs parts slip)', '5000'),
+        );
+        mark('accounts of the parts');
 
         // ---- The check of the machine that broke down and its repair, on one
         // record: 2 filters at 18.50 and the owner's clocked time. Nothing
@@ -334,6 +354,7 @@ test(
         mark('checked, repaired and checked again');
 
         // ---- The last invoice, one payment for both, and the end.
+        await clock.ahead(32 * DAY + 1);
         const last = await bill(dayAt(32 * DAY + 1));
         assert.deepEqual(
           [last.amounts, last.number],

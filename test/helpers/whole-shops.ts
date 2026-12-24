@@ -280,15 +280,15 @@ const REPAIRS: ClickedRecordDesign = {
   stock: 'Plan outgoing stock · Take at moving average cost',
   stockBoxes: ['Record the cost of taken stock on each record'],
 };
-const RECEIPT = RENTAL_DESIGNS[3]!;
-/** What the hire shop's owner makes, in this order. */
-export const RENTAL_SHOP = [
-  RENTALS,
-  RATES,
-  RECEIPT,
-  { ...REPAIRS, kind: 'record', entry: 'Repairs' } as const,
-  ...SUPPLY,
-];
+/** What the hire shop's owner makes before the first hire. */
+export const RENTAL_SHOP = [RENTALS, RATES, ...SUPPLY];
+/** And when the first machine breaks down, and the first money comes. */
+export const REPAIR_DESIGN = {
+  ...REPAIRS,
+  kind: 'record',
+  entry: 'Repairs',
+} as const;
+export const RECEIPT_DESIGN = RENTAL_DESIGNS[3]!;
 
 /** A job quoted line by line, opened when agreed, billed and paid. */
 const SERVICE_JOBS: ClickedRecordDesign = {

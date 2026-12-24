@@ -118,3 +118,31 @@ export async function trialByAccount(o: OwnerClicks) {
     [...cents].map(([name, amount]) => [name, (amount / 100).toFixed(2)]),
   );
 }
+
+/**
+ * The sign-in service takes 30 requests from one address in 15 minutes and
+ * then asks a person to wait. An approval on Decisions is four of them, a
+ * customer's access three. A person set up at this pace waits, and so does
+ * the journey: until `needed` more are allowed. Read only.
+ */
+export async function waitToDecide(
+  t: TestContext,
+  { pool, realm }: VisitCompany['f'],
+  needed: number,
+) {
+  const { rows } = await pool.query<{ spent: number; seconds: number }>(
+    `SELECT attempts::int AS spent,
+            extract(epoch FROM window_start + interval '15 minutes' - clock_timestamp())::float8 AS seconds
+       FROM platform.staff_attempts
+      WHERE (tenant_id,environment_id)=($1,$2)
+        AND window_start + interval '15 minutes' > clock_timestamp()
+      ORDER BY attempts DESC LIMIT 1`,
+    [realm.tenantId, realm.environmentId],
+  );
+  const { spent, seconds } = rows[0] ?? { spent: 0, seconds: 0 };
+  const wait = spent + needed > 30 ? Math.ceil(seconds) + 1 : 0;
+  t.diagnostic(
+    `DECISIONS ${String(spent)} of 30 requests used, waits ${String(wait)} s`,
+  );
+  await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+}
