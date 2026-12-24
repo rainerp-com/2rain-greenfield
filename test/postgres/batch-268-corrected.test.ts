@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { slotPeriodRevision } from '../../packages/customization/src/booking-slot-period.js';
 import { done, put, says } from '../helpers/hire-corrections.js';
 import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
 import { preparing } from '../helpers/prepared-bills.js';
@@ -46,6 +47,19 @@ const HIRES = {
   prices: ['30'],
   corrections: true,
 } as const satisfies HireRule;
+const SLOT = `northstar.app:slot.${HIRES.local}_tools`;
+const HOURS = {
+  period: {
+    start: `northstar.app:field.${HIRES.local}_starts_at`,
+    end: `northstar.app:field.${HIRES.local}_ends_at`,
+  },
+};
+const PERIOD = {
+  kind: 'addBookingSlotTasks',
+  slotId: SLOT,
+  revision: slotPeriodRevision(SLOT, HOURS),
+  choices: HOURS,
+} as const;
 const KINDS = { ...MIXERS, corrections: true } as const satisfies HireRule;
 const AGREED = '2026-05-04T10:00';
 const at = (days: number) =>
@@ -178,8 +192,11 @@ test(
             await twice(rows[0]!.line);
             await done((await put(on, 'never')).press());
             await done((await put(on, 'never')).press());
-            await step(on, TOOLS, 'start', at(1));
-            await step(on, TOOLS, 'return', at(6));
+            // Two of its days were invoiced for two.
+            await step(on, TOOLS, 'start', at(5));
+            await on.elapsed(10 * DAY);
+            await step(on, TOOLS, 'return', at(10));
+            await on.elapsed(10 * DAY + HOUR);
             await on.generate();
             assert.deepEqual(
               (await cents(on)).sort(),
@@ -224,8 +241,10 @@ test(
             await note.issue();
             await done((await put(on, 'never')).press());
             await done((await put(on, 'never')).press());
-            await step(on, TOOLS, 'start', at(0));
-            await step(on, TOOLS, 'return', at(7));
+            await step(on, TOOLS, 'start', at(5));
+            await on.elapsed(12 * DAY);
+            await step(on, TOOLS, 'return', at(12));
+            await on.elapsed(12 * DAY + HOUR);
             says(
               await on.generate(),
               'CAD 30.00 was credited on what was billed for the hand-over that was taken back, so that time is charged again. If any of it was goodwill, change the amount on the draft.',
@@ -347,13 +366,14 @@ test(
               publish(other, 'group', ['95.00', '400.00', '900.00']),
             );
             await done((await put(on, 'never', undefined, role)).press());
-            await step(on, role, 'start', at(0));
+            await step(on, role, 'start', at(6));
             await on.elapsed(14 * DAY + HOUR);
             await on.generate();
             const [week1, ...more] = await cents(on);
             assert.equal(week1, '33000', 'an issued invoice changed');
-            // The 28 days began at the prices of the invoice and go on by them.
-            assert.deepEqual(more, ['33000']);
+            // Eight days since day 6 are a week and a day. They began at the
+            // prices of the invoice and go on by them: 420.00 less 330.00.
+            assert.deepEqual(more, ['9000']);
           },
         );
 
@@ -386,7 +406,13 @@ test(
 
         t.diagnostic(await databaseSize(pool));
       },
-      { onTestClock: true, credits: true, prepared: [HIRES.local] },
+      {
+        onTestClock: true,
+        credits: true,
+        prepared: [HIRES.local],
+        // Hold takes its hours from the two dates of the hire.
+        more: [PERIOD],
+      },
     );
   },
 );

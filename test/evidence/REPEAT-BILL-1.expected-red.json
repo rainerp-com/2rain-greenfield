@@ -316,8 +316,8 @@
       "name": "rb1-voided-at-the-new-quantity",
       "claim": "A voided period is billed again for what it was invoiced for (silent harm: February for three units).",
       "file": "packages/canonical-model/src/billing-charge-set.ts",
-      "original": "    .filter((line) => line.issued)\n    .sort(",
-      "replacement": "    .filter((line) => line.issued && !line.released)\n    .sort(",
+      "original": "    .filter((line) => line.issued && !line.undone)\n    .sort(",
+      "replacement": "    .filter((line) => line.issued && !line.undone && !line.released)\n    .sort(",
       "test": {
         "files": ["test/unit/billed-quantity.test.ts"]
       },
@@ -406,8 +406,8 @@
       "name": "rb1-left-stage-unsaid",
       "claim": "A record moved to a stage that is not billed while a period was open is named (harm: its last month is never billed and nobody is told).",
       "file": "packages/postgres-provider/src/prepared-bills.ts",
-      "original": "    return open && isDue(open) && !NOTHING.test(open.billed)\n",
-      "replacement": "    return open && !isDue(open) && !NOTHING.test(open.billed)\n",
+      "original": "      (byHandOf(open) || isDue(open)) &&\n",
+      "replacement": "      !isDue(open) &&\n",
       "test": {
         "files": ["test/unit/ready-to-check.test.ts"]
       },
