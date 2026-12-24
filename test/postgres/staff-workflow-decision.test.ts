@@ -1,4 +1,4 @@
-// postgres-suite: postgres-140 (estimate 350 s)
+// postgres-suite: postgres-302 (estimate 350 s)
 // SIGNIN-YES-1: a person's yes inside a workflow, on the actual identity,
 // verifier, runtime and worker logins of a signed-in store.
 import assert from 'node:assert/strict';
