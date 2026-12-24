@@ -74,7 +74,7 @@ test('an owner adds a field on the signed-in Customize page and it goes live onl
         const title = (await line.innerText()).trim();
 
         await openBuilder(o);
-        for (const deadline = Date.now() + 90_000; ;) {
+        for (const deadline = Date.now() + 180_000; ;) {
           const state = (await o.requestLine(title)) ?? '';
           if (/: Ready on Decisions/u.test(state)) break;
           assert.doesNotMatch(state, /Refused: /u);

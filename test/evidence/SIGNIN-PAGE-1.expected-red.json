@@ -199,6 +199,24 @@
           "expected": "a saved change on a type the person may not read was opened"
         }
       ]
+    },
+    {
+      "name": "customize-closed-shape-refused",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "An open kind in a shape the owner keeps closed is refused on this page: were only the kind compared, a button that starts a workflow would be drafted once buttons are opened and the unit test fails.",
+      "original": "    return everyKindOpened(change, new Set(open[writer]));\n",
+      "replacement": "    return open[writer].includes(change.kind);\n",
+      "test": {
+        "files": ["test/unit/staff-customize.test.ts"],
+        "namePattern": "what the installer opened is added"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "what the installer opened is added, and an automation stays closed",
+          "expected": "a button that starts a workflow is open"
+        }
+      ]
     }
   ]
 }

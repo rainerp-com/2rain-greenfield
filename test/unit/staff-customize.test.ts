@@ -99,7 +99,11 @@ test('what the installer opened is added, and an automation stays closed', () =>
       'byPerson',
     );
   assert.equal(button('operation'), true);
-  assert.equal(button('workflowStart'), false);
+  assert.equal(
+    button('workflowStart'),
+    false,
+    'a button that starts a workflow is open',
+  );
 });
 
 test('no migration, starter or release switches the page or a kind on', () => {
