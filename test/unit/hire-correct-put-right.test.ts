@@ -14,6 +14,7 @@ import {
 import { BOOKING_CORRECTION_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
 import { OPERATION_READER_MAXIMUM } from '../../packages/canonical-model/src/reader-rungs.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import { changeMemberTitle } from '../../packages/customization/src/change-member.js';
 import {
   applyCustomizationPatches,
@@ -81,6 +82,8 @@ const same = (a: Authored, b: Authored, but: readonly string[] = []) => {
   for (const key of Object.keys(b))
     if (!but.includes(key)) assert.deepEqual(a[key], b[key], key);
 };
+/** What the operations' own part of the release asks of a program; the page's
+ * part asks for its own and is not read here. */
 const minimum = (app: Authored) => {
   const authored = { ...app, package: company.base.package };
   const release = nextPlatformRelease(
@@ -88,8 +91,10 @@ const minimum = (app: Authored) => {
     authored as never,
     customPermissionBindings(authored as never),
   );
-  return [...JSON.stringify(release).matchAll(/"minimumVersion":(\d+)/gu)].map(
-    (m) => Number(m[1]),
+  return release.applications.flatMap(({ releaseManifest }) =>
+    releaseManifest.projections
+      .filter((p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog)
+      .map((p) => p.requiredRuntimeCapability.minimumVersion),
   );
 };
 

@@ -269,6 +269,11 @@
           "file": "test/postgres/hire-corrections-bills.test.ts",
           "name": "nothing issued: another return bills the new time, and a hand-over that never was bills nothing",
           "expected": "CAD 300.00 before tax"
+        },
+        {
+          "file": "test/postgres/hire-corrections-bills.test.ts",
+          "name": "before the hire begins: said with its way out before the yes, and that way works",
+          "expected": "After this its charge cannot be worked out"
         }
       ]
     },
