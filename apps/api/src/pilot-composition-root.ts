@@ -245,6 +245,7 @@ export async function createPilotApplication(options: {
       openAccounts,
       dueAgain,
       recordMerges,
+      recordNumbers,
     } = composeServingGateways(
       pool,
       evidence,
@@ -478,6 +479,7 @@ export async function createPilotApplication(options: {
         openAccounts: openAccounts as never,
         dueAgain: dueAgain as never,
         recordMerges: recordMerges as never,
+        recordNumbers: recordNumbers as never,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

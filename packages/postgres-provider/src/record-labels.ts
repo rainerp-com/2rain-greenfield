@@ -5,6 +5,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { calledByNumber } from '../../canonical-model/src/called-by-number.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 
@@ -25,6 +26,8 @@ export const UNTITLED_RECORD = 'a record with no title';
 export interface LabelFields {
   readonly title: string | undefined;
   readonly code: string | undefined;
+  /** NUMBER-OWN-1: the title of a record without the number of its type. */
+  readonly name?: string | undefined;
 }
 
 const isRow = (v: unknown): v is Record<string, unknown> =>
@@ -57,7 +60,15 @@ export function recordLabelFields(
       .filter((k) => k.authority === authority && typeof k.fieldId === 'string')
       .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId as
       string | undefined;
-  return { title: first('advisory'), code: first('identifier') };
+  const name = calledByNumber(
+    view.projections.query.payload,
+    entityId,
+  )?.nameFieldId;
+  return {
+    title: first('advisory'),
+    code: first('identifier'),
+    ...(name && { name }),
+  };
 }
 
 const shown = (row: SemanticRecordDto, field: string | undefined) => {
@@ -74,7 +85,7 @@ export function recordLabel(
   fields: LabelFields,
 ): string {
   if (!row) return UNOPENABLE_RECORD;
-  const title = shown(row, fields.title),
+  const title = shown(row, fields.title) ?? shown(row, fields.name),
     code = shown(row, fields.code);
   if (title && code && title !== code) return `${title} (${code})`;
   if (title ?? code) return (title ?? code)!;
@@ -162,7 +173,12 @@ export function readableOf(
     !row.withheldFieldIds?.includes(field)
       ? field
       : undefined;
-  return { title: may(fields.title), code: may(fields.code) };
+  const name = may(fields.name);
+  return {
+    title: may(fields.title),
+    code: may(fields.code),
+    ...(name && { name }),
+  };
 }
 
 async function readLabelRow(

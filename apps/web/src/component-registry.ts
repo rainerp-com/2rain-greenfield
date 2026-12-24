@@ -127,6 +127,17 @@ import {
   type RecordMergeAsk,
   type RecordMergeStanding,
 } from './record-merge.js';
+import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
+import {
+  AFTER_NEWER_WORDS,
+  giveNumbersHref,
+  leftOutWords,
+  offerWords,
+  records as recordsWord,
+  type GiveNumbersAsk,
+  type NumberingDone,
+  type NumberingOfferNow,
+} from './give-numbers.js';
 import {
   currencyName,
   groupedAmount,
@@ -770,6 +781,8 @@ export type SurfaceDataRenderState =
       readonly compositionTask?: string;
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
+      /** NUMBER-OWN-1: records without a number this person may number. */
+      readonly unnumbered?: NumberingOfferNow;
       readonly status: 'READY';
     }
   | { readonly status: 'EMPTY' }
@@ -1583,7 +1596,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${totalled.note}${dueListLink(context)}${renderDeclaredList(
+      `${feedbackHtml(context.feedback)}${totalled.note}${unnumberedNote(context)}${dueListLink(context)}${renderDeclaredList(
         {
           base: declaredListBase(context),
           chargeRefusal: (record, column) =>
@@ -2374,7 +2387,14 @@ function listRecordTitle(
     ? readCompiledSurfaceDataBinding(linkContext.view, surface).displayFieldId
     : undefined;
   const displayValue = displayFieldId
-    ? (record.displayValues?.[displayFieldId] ?? record.values[displayFieldId])
+    ? labelOrName(
+        linkContext!.view.projections.query.payload,
+        record,
+        displayFieldId,
+        record.displayValues?.[displayFieldId] ??
+          record.values[displayFieldId] ??
+          null,
+      )
     : Object.values(record.displayValues ?? {}).find(
         (value) => typeof value === 'string' && value.trim().length > 0,
       );
@@ -5529,6 +5549,64 @@ function renderDuePanel(context: SurfaceComponentContext): string {
   const { rows, today } = data.due;
   const own = (data.composition?.record ?? data.records[0])?.recordId;
   return `<section class="panel" data-due-panel="due"><h2>Due</h2>${rows.length ? dueTable(rows, context, `Worked out for ${today}`, own) : '<p>Nothing is due again on this record.</p>'}${dueMore(data.due)}</section>`;
+}
+
+/** NUMBER-OWN-1: from a type's list to its records without a number. */
+function unnumberedNote(context: SurfaceComponentContext): string {
+  const offer =
+    context.data?.status === 'READY' ? context.data.unnumbered : undefined;
+  const entityId = surfaceSourceEntityId(context.view, context.surface);
+  if (!offer || !entityId) return '';
+  const company =
+    context.legalEntitySelection?.length === 1
+      ? context.legalEntitySelection[0]!
+      : null;
+  return `<p><a data-give-numbers-link href="${escapeHtml(giveNumbersHref({ entityId, company }))}">Give ${offer.count === 1 ? 'a number to the 1 record' : `numbers to the ${String(offer.count)} records`} without one</a></p>`;
+}
+
+/** NUMBER-OWN-1: how many and which numbers, the press, and what it did. */
+export function giveNumbersBody(
+  ask: GiveNumbersAsk,
+  offer: NumberingOfferNow | null,
+  done: NumberingDone | 'notAllowed' | null,
+  listHref: string | null,
+  requestKey: string,
+): { readonly title: string; readonly html: string } {
+  const title = 'Give numbers';
+  const back = listHref
+    ? `<p><a href="${escapeHtml(listHref)}">Back to the list</a></p>`
+    : '';
+  const page = (html: string) => ({
+    title,
+    html: `<header><h1>${title}</h1></header>${html}${back}`,
+  });
+  if (done === 'notAllowed' || (!done && offer && !offer.mayGive))
+    return page(
+      '<p role="alert" data-numbers-refused="notAllowed">You may not edit these records, so you cannot give them numbers.</p>',
+    );
+  const did = done
+    ? `<p role="status" data-numbers-given="${String(done.given)}">${
+        done.given === 0
+          ? 'No record got a number.'
+          : done.given === 1
+            ? `1 record got its number: ${escapeHtml(done.first!)}.`
+            : `${recordsWord(done.given)} got their number: ${escapeHtml(done.first!)} to ${escapeHtml(done.last!)}.`
+      }</p>${leftOutWords(done.leftOut)
+        .map(
+          (sentence) => `<p data-numbers-left-out>${escapeHtml(sentence)}</p>`,
+        )
+        .join('')}`
+    : '';
+  if (!offer)
+    return page(`${did}<p data-numbers-none>Every record has its number.</p>`);
+  // After a press that reached the end, only records it left out remain.
+  if (done && !done.next) return page(did);
+  const place = done?.next
+    ? `<input type="hidden" name="numbersMade" value="${escapeHtml(done.next.made)}"><input type="hidden" name="numbersAfter" value="${escapeHtml(done.next.recordId)}">`
+    : '';
+  return page(
+    `${did}<p data-numbers-offer="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” ${offer.count === 1 ? 'has' : 'have'} no number. ${escapeHtml(offerWords(offer))} Nothing else on them changes, and the history of each says who gave it.</p><p>${escapeHtml(AFTER_NEWER_WORDS)}</p>${offer.count > 200 ? '<p>One press gives 200 of them; then you can go on with the next.</p>' : ''}<form method="post" action="${escapeHtml(giveNumbersHref(ask))}">${place}<input type="hidden" name="numbersKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">${done ? 'Go on' : offer.count === 1 ? 'Give the number' : 'Give numbers'}</button></form>`,
+  );
 }
 
 /** SERVICE-DUE-1: from a type's list to what is due on it. */

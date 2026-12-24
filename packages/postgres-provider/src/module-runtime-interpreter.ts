@@ -159,7 +159,8 @@ import {
   type TrustedInvocationChannel,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { z } from 'zod';
-import { bareCount, numberEarlierRecords } from './earlier-numbers.js';
+import { calledByNumber } from '../../canonical-model/src/called-by-number.js';
+import { activeNumbering } from './active-numbering.js';
 import {
   recordCreations,
   recordTransitions,
@@ -2752,10 +2753,11 @@ export class PostgresModuleRuntimeInterpreter
   }
 
   async #executeOperation(
-    request: SemanticOperationExecutionRequest,
+    asked: SemanticOperationExecutionRequest,
     authorize?: AuthorizeRecordCompany,
     raised?: RaisedCreateLines,
   ): Promise<SemanticOperationResultEnvelope> {
+    let request = withNumberAsked(asked);
     let policyVersion = request.policyVersion;
     const surfacePayload = request.view.projections.surface.payload;
     let parsedInput = parseMutationInput(
@@ -11033,6 +11035,8 @@ async function assignDocumentNumbers(
   input: MutationInput,
   mode: DocumentNumberMode,
 ): Promise<MutationInput> {
+  if (definition.effect.kind === 'updateRecordEffect')
+    return numberEarlierRecord(client, entity, definition, input);
   const assigned =
     definition.effect.kind === 'createRecordEffect'
       ? (definition.inputContract?.assignedFields ?? [])
@@ -11075,10 +11079,95 @@ async function assignDocumentNumbers(
       entity,
       column,
       field,
-      numberedCompany(entity, field, input),
+      numberedCompany(entity, field, input.systemInput?.value),
     );
   }
   return Object.freeze({ ...input, patch: Object.freeze(patch) });
+}
+
+/** NUMBER-OWN-1: the update of "Give numbers" assigns the field its type's
+ * create assigns, so its change document names the field as that one's does. */
+function withNumberAsked(
+  request: SemanticOperationExecutionRequest,
+): SemanticOperationExecutionRequest {
+  const { definition } = request;
+  const contract = definition.inputContract;
+  if (definition.effect.kind !== 'updateRecordEffect' || !contract)
+    return request;
+  const { recordId } = (request.input ?? {}) as { recordId?: unknown };
+  const asked = activeNumbering(
+    definition.effect.entity.targetId,
+    String(recordId),
+  );
+  return asked
+    ? Object.freeze({
+        ...request,
+        definition: Object.freeze({
+          ...definition,
+          inputContract: Object.freeze({
+            ...contract,
+            assignedFields: Object.freeze([asked]),
+          }),
+        }) as typeof definition,
+      })
+    : request;
+}
+
+/**
+ * NUMBER-OWN-1: "Give numbers" saves an earlier record through its ordinary
+ * update, and only that press asks for a number here. The row is locked and
+ * must still be without one; a number that is there is never written over.
+ */
+async function numberEarlierRecord(
+  client: PoolClient,
+  entity: StorageEntity,
+  definition: SemanticOperationExecutionRequest['definition'],
+  input: MutationInput,
+): Promise<MutationInput> {
+  const asked = activeNumbering(entity.entityId, input.recordId);
+  if (!asked) return input;
+  const field = definition.inputContract?.assignedFields?.find(
+    ({ fieldId }) => fieldId === asked.fieldId,
+  );
+  const column = entity.columns.find(
+    (candidate) => candidate.canonicalFieldId === asked.fieldId,
+  );
+  if (!field || !column)
+    throw failure(
+      'MODULE_FIELD_UNSUPPORTED',
+      'an assigned document number has no compiled text column',
+      asked.fieldId,
+    );
+  const { rows } = await client.query<{ company: string | null }>(
+    `SELECT ${entity.legalEntity ? `${quoted(entity.legalEntity.column)}::text` : 'NULL::text'} AS company
+       FROM north_star_module.${quoted(entity.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${quoted(entity.recordIdentity.column)} = $1
+        AND archived_at IS NULL
+        AND (${quoted(column.physicalName)} IS NULL OR btrim(${quoted(column.physicalName)}) = '')
+        FOR NO KEY UPDATE`,
+    [input.recordId],
+  );
+  if (!rows[0])
+    throw failure(
+      'MODULE_REVISION_CONFLICT',
+      'the record has a number already, or is archived',
+      input.recordId,
+    );
+  return Object.freeze({
+    ...input,
+    patch: Object.freeze({
+      ...input.patch,
+      [field.fieldId]: await nextNumber(
+        client,
+        entity,
+        column,
+        field,
+        numberedCompany(entity, field, rows[0].company),
+      ),
+    }),
+  });
 }
 
 type AssignedField = NonNullable<
@@ -11086,19 +11175,14 @@ type AssignedField = NonNullable<
     SemanticOperationExecutionRequest['definition']['inputContract']
   >['assignedFields']
 >[number];
-type NumberedCompany = { readonly column: string; readonly id: string } | null;
 
-/**
- * The next number of one series, under the series' lock (held to commit).
- * NUMBER-OWN-1: a series may count one company's records only, and may first
- * number the records that have none yet.
- */
+/** The next number of one series, under the series' lock (held to commit). */
 async function nextNumber(
   client: PoolClient,
   entity: StorageEntity,
   column: StorageEntity['columns'][number],
   field: AssignedField,
-  company: NumberedCompany,
+  company: string | null,
 ): Promise<string> {
   await client.query(
     `SELECT pg_advisory_xact_lock(hashtextextended(
@@ -11106,95 +11190,96 @@ async function nextNumber(
          north_star_internal.trusted_environment_id()::text || ':' || $1, 0))`,
     [field.sequenceId],
   );
+  const number = numberText(
+    field,
+    await nextNumberNow(client, entity, field, company),
+  );
+  const maximumLength = column.fieldContract.bounds.maximumLength;
+  if (maximumLength !== null && number.length > maximumLength)
+    throw failure(
+      'MODULE_DOCUMENT_SEQUENCE_EXHAUSTED',
+      'the next document number no longer fits its field',
+      field.fieldId,
+    );
+  return number;
+}
+
+export const numberText = (field: AssignedField, value: bigint): string =>
+  `${field.prefix}-${value.toString().padStart(field.minimumDigits, '0')}`;
+
+/**
+ * What the next number of a series is at this moment: one above the highest
+ * that is there, archived records too, and never below the start.
+ * NUMBER-OWN-1: a series of a company reads that company's records only. It is
+ * given to a record only under the series' lock (`nextNumber`).
+ */
+export async function nextNumberNow(
+  client: PoolClient,
+  entity: StorageEntity,
+  field: AssignedField,
+  company: string | null,
+): Promise<bigint> {
+  const column = entity.columns.find(
+    (candidate) => candidate.canonicalFieldId === field.fieldId,
+  )!;
   const highest = await client.query<{ highest: string | null }>(
     `SELECT max(((regexp_match(${foldedColumnSql(entity, column)}, $1))[1])::numeric)::text AS highest
          FROM north_star_module.${quoted(entity.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()${
-            company === null ? '' : ` AND ${company.column} = $2::uuid`
+            company === null
+              ? ''
+              : ` AND ${quoted(entity.legalEntity!.column)} = $2::uuid`
           }`,
     [
       `^${unicodeCaseFold(field.prefix)}-([0-9]+)$`,
-      ...(company === null ? [] : [company.id]),
+      ...(company === null ? [] : [company]),
     ],
   );
   const observed = highest.rows[0]?.highest ?? null;
-  const first =
-    observed === null || BigInt(observed) < BigInt(field.start)
-      ? BigInt(field.start)
-      : BigInt(observed) + 1n;
-  const maximumLength = column.fieldContract.bounds.maximumLength;
-  const numberAt = (at: number) => {
-    const number = `${field.prefix}-${(first + BigInt(at)).toString().padStart(field.minimumDigits, '0')}`;
-    if (maximumLength !== null && number.length > maximumLength)
-      throw failure(
-        'MODULE_DOCUMENT_SEQUENCE_EXHAUSTED',
-        'the next document number no longer fits its field',
-        field.fieldId,
-      );
-    return number;
-  };
-  return numberAt(
-    field.earlier === 'inOrder'
-      ? await numberEarlierRecords(client, entity, column, company, numberAt)
-      : 0,
-  );
+  return observed === null || BigInt(observed) < BigInt(field.start)
+    ? BigInt(field.start)
+    : BigInt(observed) + 1n;
 }
 
 /**
- * NUMBER-OWN-1: when a change goes live that gives earlier records a number,
- * they get it at once, each company in a transaction of its own. What this
- * leaves out (a record being saved at that moment, a lost connection) the next
- * create numbers, so nothing here has to be complete.
+ * NUMBER-OWN-1: the highest number with a prefix in a field, per company (one
+ * entry for a shared type), archived records too. The field may be one no live
+ * release has: without its column there is no number.
  */
-export async function numberEarlierAtGoLive(
-  pool: Pool,
-  context: TrustedRequestContext,
-  operations: readonly RegisteredOperationDefinition[],
+export async function highestNumbers(
+  client: PoolClient,
   storage: StorageTargetPayloadV1,
-): Promise<number> {
-  let given = 0;
-  for (const operation of operations) {
-    if (
-      operation.lifecycle !== 'active' ||
-      operation.effect.kind !== 'createRecordEffect'
-    )
-      continue;
-    const entity = requiredEntity(storage, operation.effect.entity.targetId);
-    for (const field of operation.inputContract?.assignedFields ?? []) {
-      const column = entity.columns.find(
-        (candidate) => candidate.canonicalFieldId === field.fieldId,
-      );
-      if (field.earlier !== 'inOrder' || !column) continue;
-      const inScope = <T>(run: (client: PoolClient) => Promise<T>) =>
-        withTrustedRequestTransaction(pool, context, (client) =>
-          withModuleRuntimeRole(client, () => run(client)),
-        );
-      const companies: NumberedCompany[] =
-        field.scope === 'legalEntity' && entity.legalEntity
-          ? await inScope(async (client) => {
-              const name = quoted(entity.legalEntity!.column);
-              const { rows } = await client.query<{ id: string }>(
-                `SELECT DISTINCT ${name}::text AS id
-                   FROM north_star_module.${quoted(entity.physicalTableName)}
-                  WHERE tenant_id = north_star_internal.trusted_tenant_id()
-                    AND environment_id = north_star_internal.trusted_environment_id()
-                    AND archived_at IS NULL
-                  ORDER BY 1`,
-              );
-              return rows.map(({ id }) => ({ column: name, id }));
-            })
-          : [null];
-      for (const company of companies)
-        given += await inScope(async (client) => {
-          const before = await bareCount(client, entity, column, company);
-          if (before > 0)
-            await nextNumber(client, entity, column, field, company);
-          return before;
-        });
-    }
-  }
-  return given;
+  entityId: string,
+  fieldId: string,
+  prefix: string,
+): Promise<readonly bigint[]> {
+  const entity = storage.entities.find((one) => one.entityId === entityId);
+  const column = entity?.columns.find((c) => c.canonicalFieldId === fieldId);
+  if (!entity || !column) return [];
+  const { rows: standing } = await client.query(
+    `SELECT 1
+       FROM pg_catalog.pg_attribute a
+       JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'north_star_module' AND c.relname = $1
+        AND a.attname = $2 AND NOT a.attisdropped`,
+    [entity.physicalTableName, column.physicalName],
+  );
+  if (standing.length === 0) return [];
+  return withModuleRuntimeRole(client, async () => {
+    const { rows } = await client.query<{ highest: string | null }>(
+      `SELECT max(((regexp_match(north_star_module.${unicodeCaseFoldFunctionName}(${quoted(column.physicalName)}::text), $1))[1])::numeric)::text AS highest
+         FROM north_star_module.${quoted(entity.physicalTableName)}
+        WHERE tenant_id = north_star_internal.trusted_tenant_id()
+          AND environment_id = north_star_internal.trusted_environment_id()
+        ${entity.legalEntity ? `GROUP BY ${quoted(entity.legalEntity.column)}` : ''}`,
+      [`^${unicodeCaseFold(prefix)}-([0-9]+)$`],
+    );
+    return rows.flatMap(({ highest }) =>
+      highest === null ? [] : [BigInt(highest)],
+    );
+  });
 }
 
 /**
@@ -11205,17 +11290,16 @@ export async function numberEarlierAtGoLive(
 function numberedCompany(
   entity: StorageEntity,
   field: AssignedField,
-  input: MutationInput,
-): NumberedCompany {
+  id: unknown,
+): string | null {
   if (field.scope !== 'legalEntity') return null;
-  const id = input.systemInput?.value;
   if (!entity.legalEntity || typeof id !== 'string')
     throw failure(
       'MODULE_FIELD_UNSUPPORTED',
       'a number counted per company needs the company of the record',
       field.fieldId,
     );
-  return { column: quoted(entity.legalEntity.column), id };
+  return id;
 }
 
 function expandDateTimeInputs(
@@ -13032,7 +13116,9 @@ async function executeQueryOnClient(
               list.relationLabels.length + index,
             ),
           ),
-        ]
+        ].map((plan) =>
+          withNameColumn(request.view.projections.query.payload, plan),
+        )
       : [];
   const progressPlan =
     definition.queryType === 'list' && list
@@ -15391,6 +15477,8 @@ async function readBoardPage(
 
 interface ListRelationPlan {
   readonly labelColumn: StorageEntity['columns'][number];
+  /** NUMBER-OWN-1: what names a record without the number it is called by. */
+  readonly nameColumn?: StorageEntity['columns'][number];
   readonly labelAlias: string;
   /** The relation id or reference id the label is reported and sorted under. */
   readonly labelId: string;
@@ -18082,7 +18170,7 @@ function listSelectList(
   );
   const relationValues = relations.flatMap((plan) => [
     `${qualified(plan.tableAlias, plan.target.recordIdentity.column)} AS ${quoted(plan.recordAlias)}`,
-    `${visibleFieldExpression(plan.labelColumn, plan.tableAlias)} AS ${quoted(plan.labelAlias)}`,
+    `${relationLabelSql(plan)} AS ${quoted(plan.labelAlias)}`,
   ]);
   const progressValues = progress
     ? (['ordered', 'done', 'open'] as const).map(
@@ -18133,7 +18221,7 @@ function listOrderBy(
     const expression = column
       ? listSortExpression(column, sourceAlias)
       : relation
-        ? visibleFieldExpression(relation.labelColumn, relation.tableAlias)
+        ? relationLabelSql(relation)
         : null;
     if (!expression) {
       throw new SharedListContractError(
@@ -18272,6 +18360,29 @@ function toListDto(
     ),
   );
   return Object.freeze({ ...figured, displayValues, relationLabels });
+}
+
+/** NUMBER-OWN-1: a linked record without the number its type is called by goes
+ * by the name it had, as on its own page. */
+function withNameColumn(
+  catalog: unknown,
+  plan: ListRelationPlan,
+): ListRelationPlan {
+  const called = calledByNumber(catalog, plan.target.entityId);
+  const nameColumn =
+    called?.numberFieldId === plan.labelColumn.canonicalFieldId
+      ? plan.target.columns.find(
+          (column) => column.canonicalFieldId === called.nameFieldId,
+        )
+      : undefined;
+  return nameColumn ? Object.freeze({ ...plan, nameColumn }) : plan;
+}
+
+function relationLabelSql(plan: ListRelationPlan): string {
+  const label = visibleFieldExpression(plan.labelColumn, plan.tableAlias);
+  return plan.nameColumn
+    ? `coalesce(nullif(btrim(${label}), ''), ${visibleFieldExpression(plan.nameColumn, plan.tableAlias)})`
+    : label;
 }
 
 function visibleFieldExpression(

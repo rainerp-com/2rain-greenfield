@@ -1,4 +1,5 @@
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
+import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
 import { billStopSentences } from './bill-stage-words.js';
@@ -703,6 +704,20 @@ export function referenceLabel(
     : text(value);
 }
 
+/** What a linked record is called by: its label field, or the name it had while
+ * the number its type is called by is missing (NUMBER-OWN-1). */
+const labelOf = (
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  fieldId: string,
+) =>
+  labelOrName(
+    view.projections.query.payload,
+    record,
+    fieldId,
+    recordValue(record, fieldId),
+  );
+
 /** SHARED-NAMES-1: a field of a names-only record that is not its name. */
 const fieldHidden = (record: SemanticRecordDto, fieldId: string): boolean =>
   record.namesOnly === true && !(fieldId in record.values);
@@ -814,7 +829,7 @@ async function present(
     cells[column.columnId] = referenceLabel(
       view,
       column.reference.labelField.targetId,
-      recordValue(result.records[0]!, column.reference.labelField.targetId),
+      labelOf(view, result.records[0]!, column.reference.labelField.targetId),
     );
   }
   return { record, cells };
@@ -3863,7 +3878,8 @@ async function derivedInputValue(
       fieldHidden(result.records[0]!, declared.reference.labelField.targetId)
     )
       return null;
-    const derived = recordValue(
+    const derived = labelOf(
+      view,
       result.records[0]!,
       declared.reference.labelField.targetId,
     );

@@ -2,7 +2,7 @@
  * Customize patch application, editor (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
-import { calledByNumber } from '../own-numbering.js';
+import { calledByNumber } from '../../../canonical-model/src/called-by-number.js';
 import {
   type Json,
   LIST_COLUMN_DISPLAY_LIMIT,
@@ -70,7 +70,7 @@ export function linkTarget(authored: Readonly<Json>, entityId: string) {
         'textFieldType',
   );
   // NUMBER-OWN-1: records called by their number are linked by it too.
-  const called = calledByNumber(authored, entityId);
+  const called = calledByNumber(authored, entityId)?.numberFieldId;
   const fieldId =
     usable.find((id) => id === called) ??
     usable.find((id) => id.endsWith('_name')) ??

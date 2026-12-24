@@ -1,8 +1,8 @@
+import { NUMBER_NAME_KEY } from '../../../canonical-model/src/called-by-number.js';
 import type { ChangeKindApplyContext } from '../change-kinds/descriptor.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   firstNumber,
-  NUMBER_NAME_KEY,
   nameKeys,
   numberingFields,
   numberingProblem,

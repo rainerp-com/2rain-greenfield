@@ -128,6 +128,10 @@ import {
   returnedAmountProblem,
 } from '@north-star/customization';
 import {
+  changedNumberings,
+  startProblem,
+} from '../../customization/src/own-numbering.js';
+import {
   PROJECTION_FAMILY_IDS,
   SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS,
   type CompilerSemanticProfileVersion,
@@ -149,7 +153,7 @@ import {
 } from '../../canonical-model/src/structure.js';
 import { storedStructureCycle } from './structure-read.js';
 import {
-  numberEarlierAtGoLive,
+  highestNumbers,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
@@ -283,6 +287,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_CHANGE_NOT_FOUND'
   | 'CUSTOMIZE_DRAFT_STALE'
   | 'CUSTOMIZE_DUPLICATE_LABEL'
+  | 'CUSTOMIZE_NUMBERING_INVALID'
   | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
   // UNIT-STOCK-2: a unit is out whose way back into stock the change removes.
   | 'CUSTOMIZE_STOCK_UNITS_OUT'
@@ -3474,6 +3479,13 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_DUPLICATE_LABEL',
         message: returned,
       };
+    const inUse = await this.#numbersInUse(context, prepared.live, candidate);
+    if (inUse)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_NUMBERING_INVALID',
+        message: inUse,
+      };
     // LABOUR-COST-1: compared with the live release after the label keys are
     // chosen, so it reads the change that is recorded.
     const opened = openedByName(
@@ -4814,6 +4826,7 @@ export class PostgresCustomizationService {
       // EXT-FIELDS-1: drafted again, the author reads the sentence.
       if (await this.#returnedAmounts(context, parent, candidate))
         return 'STALE';
+      if (await this.#numbersInUse(context, parent, candidate)) return 'STALE';
       // Review R2: the stored bytes re-admitted as the author would have
       // drafted them: the stored kind is the parsed kind, the bytes are the
       // canonical form, recording and pinning them again changes nothing,
@@ -5566,6 +5579,15 @@ export class PostgresCustomizationService {
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_DUPLICATE_LABEL',
           returned,
+        );
+      // NUMBER-OWN-1: somebody may have typed a higher number meanwhile.
+      const inUse = upgrade
+        ? null
+        : await this.#numbersInUse(context, parent, candidate);
+      if (inUse)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_NUMBERING_INVALID',
+          inUse,
         );
       // ADR-0094 gaps b and c (X12): a stored computation never lands on a
       // record type that already holds rows. PUBLISH-RETRY-1: this release's
@@ -6606,47 +6628,11 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_ACTIVATION_UNVERIFIED',
         'the verified pointer changed during reconciliation',
       );
-    // NUMBER-OWN-1: the release is live whatever becomes of this; a record it
-    // leaves without a number gets one before the next one is created.
-    await this.#numberEarlier(system, expectedReleaseId).catch(() => undefined);
     return Object.freeze({
       releaseId: expectedReleaseId,
       releaseRoot,
       status,
     });
-  }
-
-  /** NUMBER-OWN-1: earlier records of a type the live release numbers "in
-   * order" get theirs now. A release that numbers none is not even loaded. */
-  async #numberEarlier(
-    context: TrustedRequestContext,
-    releaseId: MintedUuid,
-  ): Promise<void> {
-    const { rows } = await withTrustedRequestTransaction(
-      this.connection.runtimePool,
-      context,
-      (client) =>
-        client.query<{ asks: boolean }>(
-          `SELECT position(convert_to('"earlier":"inOrder"', 'UTF8') IN revision.desired_state) > 0 AS asks
-             FROM platform.tenant_releases AS release
-             JOIN platform.app_package_revisions AS revision
-               ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
-            WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = $3`,
-          [context.tenantId, context.environmentId, releaseId],
-        ),
-    );
-    if (!rows[0]?.asks) return;
-    const { compiled } = await this.#loadRelease(context, releaseId);
-    await numberEarlierAtGoLive(
-      this.connection.runtimePool,
-      context,
-      parsePinnedOperationCatalog(
-        projectionBinding(compiled, PROJECTION_FAMILY_IDS.operationCatalog)
-          .payload,
-      ),
-      projectionBinding(compiled, PROJECTION_FAMILY_IDS.storageTarget)
-        .payload as StorageTargetPayloadV1,
-    );
   }
 
   async #releaseIdForRoot(
@@ -7065,6 +7051,41 @@ export class PostgresCustomizationService {
         return new Uint8Array(result.rows[0]!.desired_state);
       },
     );
+  }
+
+  /**
+   * NUMBER-OWN-1: the first number the approver reads is the next one, so a
+   * start at or below a number that is there already is refused in words. The
+   * column may stand from a release that was rolled back, so the table is
+   * asked, not the live design; numbers typed later only move the next one up.
+   */
+  async #numbersInUse(
+    context: TrustedRequestContext,
+    live: { readonly normalizedDefinitionBytes: Uint8Array },
+    candidate: Pick<ParsedRelease, 'compiled' | 'normalizedDefinitionBytes'>,
+  ): Promise<string | null> {
+    const added = changedNumberings(
+      parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
+      parseNormalizedApplicationPackageJson(
+        candidate.normalizedDefinitionBytes,
+      ),
+    );
+    if (added.length === 0) return null;
+    const storage = projectionBinding(
+      candidate.compiled,
+      PROJECTION_FAMILY_IDS.storageTarget,
+    ).payload as StorageTargetPayloadV1;
+    for (const { entityId, fieldId, label, numbering } of added) {
+      const highest = await withTrustedRequestTransaction(
+        this.connection.runtimePool,
+        context,
+        (client) =>
+          highestNumbers(client, storage, entityId, fieldId, numbering.prefix),
+      );
+      const problem = startProblem(label, numbering, highest);
+      if (problem) return problem;
+    }
+    return null;
   }
 
   /**

@@ -67,14 +67,14 @@ export const NUMBERED = {
     entity: entity(JOBS),
     field: field(`${JOBS}_job_number`),
     prefix: 'J',
-    start: '0101',
+    start: '0201',
     earlier: 'inOrder',
   }),
   agreements: step('Agreements are numbered', {
     entity: entity(AGREEMENTS),
     field: field(`${AGREEMENTS}_agreement_number`),
     prefix: 'A',
-    start: '0001',
+    start: '0151',
     earlier: 'keep',
   }),
   zones: step('Zones are numbered', {

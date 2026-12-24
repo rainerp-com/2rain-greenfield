@@ -37,9 +37,6 @@ const ref = (value: unknown) =>
 const active = (row: Row) => row.lifecycle !== 'retired';
 const own = (id: string) => /:entity\.custom_/u.test(id);
 
-/** The key of a type's name that the number was put before. */
-export const NUMBER_NAME_KEY = 'number';
-
 /** An owner's own create-time number on a field, if it has one. */
 export function ownNumbering(field: Row): OwnNumbering | undefined {
   const numbering = field.numbering as
@@ -64,25 +61,6 @@ export function nameKeys(def: Row, entityId: string): readonly string[] {
     .filter((key) => key.authority === 'advisory')
     .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))
     .map((key) => ref(key.field));
-}
-
-/** The number a type's records are called by, when the owner chose that: from
- * a design, or from the query catalog of a release. */
-export function calledByNumber(
-  source: unknown,
-  entityId: string,
-): string | undefined {
-  const suffix = `:resolve-key.${entityId.split(':entity.').at(-1)!}_${NUMBER_NAME_KEY}`;
-  const key = rows((source ?? {}) as Row, 'queries')
-    .filter(
-      (q) =>
-        active(q) &&
-        q.queryType === 'resolve' &&
-        (q.sourceEntityId ?? ref(q.sourceEntity)) === entityId,
-    )
-    .flatMap((q) => (q.resolveMatchKeys ?? []) as readonly Row[])
-    .find((k) => String(k.matchKeyId).endsWith(suffix));
-  return key && String(key.fieldId ?? ref(key.field));
 }
 
 /** Why records of this type cannot be numbered by themselves, or null. */
@@ -192,58 +170,100 @@ export function numberingOffers(def: Readonly<Row>): NumberingOffer[] {
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
+export interface ChangedNumbering {
+  readonly entityId: string;
+  readonly fieldId: string;
+  readonly label: string;
+  readonly numbering: OwnNumbering;
+}
+/** Fields a change starts to number, or numbers with other letters or another
+ * first number: the ones whose first number somebody is about to approve. */
+export function changedNumberings(
+  from: unknown,
+  to: unknown,
+): readonly ChangedNumbering[] {
+  const before = new Map(
+    rows(from as Row, 'fields').map((f) => [f.fieldId, ownNumbering(f)]),
+  );
+  return rows(to as Row, 'fields').flatMap((field) => {
+    const numbering = ownNumbering(field);
+    const was = before.get(field.fieldId);
+    return !numbering ||
+      (was?.prefix === numbering.prefix && was.start === numbering.start)
+      ? []
+      : [
+          {
+            entityId: ref(field.entity),
+            fieldId: String(field.fieldId),
+            label: String(field.label),
+            numbering,
+          },
+        ];
+  });
+}
+
+/** Why a first number is not the next one, in words; null when it is. */
+export function startProblem(
+  label: string,
+  numbering: OwnNumbering,
+  highest: readonly bigint[],
+): string | null {
+  const top = highest.reduce((a, b) => (b > a ? b : a), 0n);
+  if (top < BigInt(numbering.start)) return null;
+  const show = (n: bigint) =>
+    `${numbering.prefix}-${n.toString().padStart(numbering.minimumDigits, '0')}`;
+  return top + 1n > 999_999_999n
+    ? `${show(top)} is already in “${label}”, and no number can follow it. Choose other letters than ${numbering.prefix}, or correct that number first.`
+    : `${show(top)} is already in “${label}” (archived records count too), so the numbers cannot start at ${show(BigInt(numbering.start))}. Start at ${show(top + 1n).slice(numbering.prefix.length + 1)} or higher, choose other letters, or correct that number first if it is a mistake.`;
+}
+
 /** What a change does to the numbers, for whoever approves it. */
-export function numberingChanges(
-  from: Row,
-  to: Row,
-): {
-  readonly sentences: readonly string[];
-  /** Going live gives records that are there already a number. */
-  readonly numbersEarlier: boolean;
-} {
+export function numberingChangeSentences(from: Row, to: Row): string[] {
   const out: string[] = [];
-  let numbersEarlier = false;
   const before = new Map(
     rows(from, 'fields').map((f) => [String(f.fieldId), f]),
   );
   const existed = new Set(rows(from, 'entities').map((e) => e.entityId));
-  const typeOf = (def: Row, field: Row) =>
-    String(
-      rows(def, 'entities').find((e) => e.entityId === ref(field.entity))
-        ?.label,
-    );
+  const fresh = new Set(changedNumberings(from, to).map((c) => c.fieldId));
   for (const field of rows(to, 'fields')) {
     const id = String(field.fieldId);
     const old = before.get(id);
     const was = old && ownNumbering(old);
     const now = ownNumbering(field);
     const entityId = ref(field.entity);
-    const type = typeOf(to, field);
+    const type = String(
+      rows(to, 'entities').find((e) => e.entityId === entityId)?.label,
+    );
     const label = String(field.label);
     if (was && !now)
       out.push(
-        `${type} is no longer numbered by itself. Every number already given stays in “${label}”, which a person can type in again. If the number is changed by hand and numbering is added again later, a number that no record carries any more may be given a second time.`,
+        `${type} is no longer numbered by itself. Every number already given stays in “${label}”, which a person can type in again. If a number is typed over by hand and numbering is added again later, a number that no record carries any more can be given a second time.`,
       );
     if (!now || JSON.stringify(was) === JSON.stringify(now)) continue;
-    const series =
-      now.scope === 'legalEntity'
-        ? 'Each company has its own numbers, so two companies may each have ' +
-          firstNumber(now)
-        : 'All companies share one series';
-    out.push(
-      `${type} is numbered by itself in “${label}”: ${firstNumber(now)}, then ${firstNumber(now, 1)}. A record gets its number once, when it is first saved. Nobody can type or change it, not by hand, by a file or by the assistant, and no two records get the same one. ${series}. The next number follows the highest one with ${now.prefix}- that is already there, also on an archived record.`,
-    );
-    if (existed.has(entityId)) {
-      if (now.earlier) numbersEarlier = true;
-      const typed = old
-        ? `A number typed in “${label}” until now stays as it is, also when two records have the same one. `
-        : '';
+    if (fresh.has(id))
       out.push(
-        now.earlier === 'inOrder'
-          ? `${typed}${type} records that are there already and have no number get one when this goes live, in the order they were made; archived ones do not. This changes those records, and rolling back does not take the numbers away.`
-          : `${typed}${type} records that are there already and have no number stay without one.`,
+        `${type} is numbered by itself in “${label}”: the next record gets ${firstNumber(now)}, then ${firstNumber(now, 1)}. A record gets its number once, when it is first saved. Nobody can type or change it, not by hand, by a file or by the assistant, and no two records get the same one. ${
+          now.scope === 'legalEntity'
+            ? `Each company has its own numbers from ${firstNumber(now)}, so two companies may have the same one.`
+            : 'All companies share one series.'
+        } Should somebody type a higher ${now.prefix}- number before this goes live, the numbers go on after it.`,
       );
-    }
+    if (!existed.has(entityId)) continue;
+    if (old && fresh.has(id) && !was)
+      out.push(
+        `A number typed in “${label}” until now stays as it is, also when two records have the same one.`,
+      );
+    if (was && was.earlier === now.earlier) continue;
+    out.push(
+      now.earlier
+        ? `${type} records that are there already and have no number keep none until somebody who may edit them presses “Give numbers” on their list. It shows how many they are and which numbers they get, then gives them, the oldest record first. They go on after the highest number there is then, so an older record can get a higher number than a newer one. Archived records get none.`
+        : `${type} records that are there already and have no number stay without one.`,
+      ...(was
+        ? []
+        : [
+            `Bring in old ${type} records with their numbers from a file before this goes live: afterwards a file cannot fill “${label}”, and says so.`,
+          ]),
+    );
   }
   for (const entity of rows(to, 'entities')) {
     const entityId = String(entity.entityId);
@@ -254,8 +274,8 @@ export function numberingChanges(
     if (!field || !ownNumbering(field) || !second || name === earlier) continue;
     const old = rows(to, 'fields').find((f) => f.fieldId === second);
     out.push(
-      `${String(entity.label)} records are called by their number from now on, on pages, in lists, in links and where one is chosen; “${String(old?.label)}” stays on the page and still finds them.${ownNumbering(field)!.earlier ? '' : ' A record without a number then shows no name.'}`,
+      `${String(entity.label)} records are called by their number from now on, on pages, in lists, in links and where one is chosen. “${String(old?.label)}” stays on the page, still finds them, and is their name while they have no number.`,
     );
   }
-  return { sentences: out, numbersEarlier };
+  return out;
 }

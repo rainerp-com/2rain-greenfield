@@ -405,6 +405,7 @@ export async function startComposedApplication(
         openAccounts: runtime.openAccounts as never,
         dueAgain: runtime.dueAgain as never,
         recordMerges: runtime.recordMerges as never,
+        recordNumbers: runtime.recordNumbers as never,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,
