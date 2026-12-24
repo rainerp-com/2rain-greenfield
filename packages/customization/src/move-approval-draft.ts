@@ -16,6 +16,7 @@ import {
   type CustomizationPatch,
   type SingleCustomizationPatch,
 } from './patch.js';
+import { plainWords } from './refused-words.js';
 import { approvalSentences, type DiffDefinition } from './render.js';
 import {
   lineStockChangeSentences,
@@ -425,14 +426,21 @@ export function composeMoveApproval(
     | { readonly to: VersionedNormalizedApplicationPackage }
     | { readonly message: string } => {
     const applied = applyCustomizationPatches(authored, [patch]);
-    if (applied.status !== 'applied') return { message: applied.message };
+    if (applied.status !== 'applied')
+      return { message: plainWords(applied.message, { definition }) };
     const to = normalizeApplicationPackage(
       applied.authored as Parameters<typeof normalizeApplicationPackage>[0],
     );
     const problem =
       moveApprovalProblem(to) ??
       (saving ? newNamedApproverProblem(definition, to) : null);
-    if (problem) return { message: problem.rule };
+    if (problem)
+      return {
+        message: plainWords(problem.rule, {
+          definition: to,
+          subject: problem.subject,
+        }),
+      };
     // TOTALS-KEPT-1: said here in words, where compile answers with a code.
     const stock = lineStockApprovalProblem(to, choice.entity);
     return stock ? { message: stock } : { to };

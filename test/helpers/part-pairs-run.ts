@@ -15,6 +15,7 @@ import {
   compileCustomizationCandidate,
   createChainApplier,
   pinCompiledPostings,
+  plainWords,
   refusedWords,
   type ChainApplier,
   type CustomizationPatch,
@@ -125,10 +126,10 @@ export const normalized = (authored: Row) =>
   normalizeApplicationPackage(structuredClone(authored) as never);
 
 /** What the person reads of a refused application, or the error's own text. */
-const ruleOf = (error: unknown): string => {
+const ruleOf = (error: unknown, definition: unknown): string => {
   const { diagnostics } = error as { diagnostics?: readonly Row[] };
   return (
-    refusedWords(diagnostics ?? []) ??
+    refusedWords(diagnostics ?? [], definition) ??
     `${(error as Error).constructor.name}: ${textOf(error)}`
   );
 };
@@ -159,8 +160,8 @@ export function applyOn(
         : {
             said:
               result.status === 'refused'
-                ? `${result.code}: ${result.message}`
-                : `UNSUPPORTED: ${result.message}`,
+                ? `${result.code}: ${plainWords(result.message, { definition: companyAuthored() })}`
+                : plainWords(result.message),
           };
     } catch (error) {
       return {
@@ -182,7 +183,7 @@ export function applyOn(
     pinned = pinCompiledPostings(change, normalized(once.authored) as never);
   } catch (error) {
     // The application as a whole is refused before it is compiled.
-    return { said: ruleOf(error) };
+    return { said: ruleOf(error, once.authored) };
   }
   return pinned ? attempt(pinned) : { said: 'NOT PINNED' };
 }

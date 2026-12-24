@@ -1632,6 +1632,10 @@ function lineCreditOf(
     : undefined;
 }
 
+/** PAIRS-FIX-1: why a credit of an invoice's own lines is not offered. */
+export const LINE_CREDIT_LEFT_OUT =
+  'Line by line, a credit takes back chosen lines of one invoice, never more than was billed. It is not possible for an invoice with sales tax, or whose lines choose their own account, name a job or are recognized over months. Credit such an invoice against one account instead, where it is offered.';
+
 /** Both the document and its counterparty must be readable. Direction
  * and counterparty are taken from the bound debit, never from form data. */
 export function staffSettlementTargets(

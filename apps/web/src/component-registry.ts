@@ -299,6 +299,7 @@ import {
 } from './shared-names-page.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
+  LINE_CREDIT_LEFT_OUT,
   OWNER_BUILT_BESIDE_BOX,
   SHARED_NAMES_LABEL,
 } from '@north-star/customization';
@@ -4526,7 +4527,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '</select></label>' +
           uncreditable +
           (creditable.some((choice) => choice.direction !== 'payable')
-            ? '<p>Line by line, a credit takes back chosen lines of one invoice, never more than was billed. It is not possible for an invoice with sales tax, or whose lines choose their own account or name a job.</p>'
+            ? `<p>${escapeHtml(LINE_CREDIT_LEFT_OUT)}</p>`
             : '') +
           (creditable.some((choice) => choice.direction === 'payable') &&
           creditable.some((choice) => choice.direction !== 'payable')

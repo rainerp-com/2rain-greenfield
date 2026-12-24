@@ -41,6 +41,7 @@ import {
   draftResourceRowsRevision,
   draftResourceStatusChange,
   draftSettlement,
+  LINE_CREDIT_LEFT_OUT,
   draftSlotExchange,
   draftSlotPeriod,
   draftSlotStock,
@@ -1114,7 +1115,7 @@ part(
 );
 /** The form asks for the account only where the lines of a bill choose it. */
 const accountOf = (offer: LineBillingTarget) =>
-  offer.roles?.find((r) => r.id.endsWith('revenue'))?.id;
+  offer.roles?.find((r) => r.id.endsWith('other_income'))?.id;
 part(
   'raise.bill',
   'An order bills its lines',
@@ -1178,7 +1179,7 @@ part(
       rounding: 'exact',
       detail: 'entry',
       ...(offer.roles && {
-        roleId: offer.roles.find((r) => r.id.endsWith('revenue'))!.id,
+        roleId: offer.roles.find((r) => r.id.endsWith('other_income'))!.id,
       }),
     });
   },
@@ -1205,7 +1206,7 @@ part(
           quantity: { fieldId: field(`${JOB}_count`) },
           price: { fieldId: field(`${JOB}_rate`) },
           ...(collectTargets(authored).find((t) => t.invoice === entity(BILL))
-            ?.roles && { roleId: role('revenue') }),
+            ?.roles && { roleId: role('other_income') }),
         },
       ],
     }),
@@ -1241,7 +1242,7 @@ const accountAsked = (authored: Row) => {
   )
     .find((t) => t.record === entity(ORDER))
     ?.invoices.find(
-      (i) => i.target === entity(BILL) && i.roleId?.endsWith('revenue'),
+      (i) => i.target === entity(BILL) && i.roleId?.endsWith('other_income'),
     )?.roleId;
   return roleId === undefined ? {} : { roleId };
 };
@@ -1389,7 +1390,13 @@ const settles = (label: string, more: Row) => (authored: Row) => {
     target: entity(BILL),
     ...more,
   } as never);
-  if (!change) throw new Error(`NOT OFFERED: ${label} for bills`);
+  // The form offers other accounts, and says why its lines are no choice.
+  if (!change)
+    throw new Error(
+      more.creditRole === CREDIT_INVOICE_LINES
+        ? LINE_CREDIT_LEFT_OUT
+        : `NOT OFFERED: ${label} for bills`,
+    );
   return change;
 };
 const SETTLE = [
@@ -2083,11 +2090,17 @@ const operationWhere = (
       what,
     ).operationId,
   );
-const bookingOp = (authored: Row, verb: string) =>
-  operationWhere(authored, `${verb} of the unit`, (op) => {
+const bookingOp = (authored: Row, verb: string) => {
+  // The form lists no such step and says why, for a unit that is only planned.
+  const why = linkedStepTargets(authored)
+    .find((t) => t.entityId === entity(JOB))
+    ?.leftOut?.find((one) => one.booking)?.why;
+  if (why) throw new Error(why);
+  return operationWhere(authored, `${verb} of the unit`, (op) => {
     const b = op.booking as Row | undefined;
     return b?.operation === verb && b.ownerEntity === entity(ORDER);
   });
+};
 const clockOp = (authored: Row, verb: string) =>
   operationWhere(authored, `${verb} on jobs`, (op) => {
     const c = op.timeClock as Row | undefined;
