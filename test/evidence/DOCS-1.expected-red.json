@@ -544,7 +544,7 @@
       "claim": "Attachment downloads keep the exact issued category restriction.",
       "file": "db/migrations/0060_generated_document_sources.sql",
       "original": "    AND EXISTS (SELECT FROM platform.document_file_policy(fields,v.field_id,v.category_id,\n        b.content_type,b.byte_length) policy\n      WHERE policy IS NOT NULL AND (policy->>'retention') IS NOT DISTINCT FROM v.retention_class)\n$$;",
-      "replacement": "    AND (v.field_id IS NULL OR fields->'fields' @> jsonb_build_array(jsonb_build_object('fieldId',v.field_id)))\n$$$$;",
+      "replacement": "    AND (v.field_id IS NULL OR fields->'fields' @> jsonb_build_array(jsonb_build_object('fieldId',v.field_id)))\n$$;",
       "test": {
         "files": ["test/postgres/document-attachments.test.ts"],
         "namePattern": "^live Customize adds file fields with category and count contracts to tenant and first-party records$"
