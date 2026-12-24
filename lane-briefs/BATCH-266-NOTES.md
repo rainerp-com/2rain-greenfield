@@ -22,3 +22,6 @@ Reader 202 and shards 302/303 provisional; its ci.yml hand edit is replaced by t
 
 ## Batch 263's last commit (01:15Z)
 `0e71c4137` on packet/BATCH-263: one test widened and one record line; no product file. It reaches you through BATCH-264 or main.
+
+## CLOSED (02:35Z)
+This batch stays at the pieces that are joined at d4c3587a7. PRICE-KIND-1, HIRE-CORRECT-1, REPEAT-BILL-1 and HIRE-RIGHT-1 go into BATCH-268. Go on with the long gates and the record; the join review runs.
