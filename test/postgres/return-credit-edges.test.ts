@@ -193,13 +193,18 @@ test('what came back is credited where it was billed, and never twice', async (t
         async () => {
           const s = await sold('Two bills', '5', '100');
           await w.back(s.id, s.slip, [[s.line, '5']], true);
-          // Fixture state: the first bill's claim is another button's, so the
-          // same line can be billed a second time (as slips billed one by one).
+          // Fixture state: two bills of one whole line, as they could be made
+          // before MANY-MAKERS-1 (0273) and still stand. The first bill's claim
+          // is another button's, and is out of sight while the second is made.
           await w.tamper(
-            `UPDATE platform.open_item_supplied_lines SET supply_key = 'fixture ' || supply_key WHERE item_id=$1`,
+            `UPDATE platform.open_item_supplied_lines SET supply_key = 'fixture ' || supply_key, consume_once = false WHERE item_id=$1`,
             [s.invoice.id],
           );
           const second = await w.billed(s.id);
+          await w.tamper(
+            `UPDATE platform.open_item_supplied_lines SET consume_once = true WHERE item_id=$1`,
+            [s.invoice.id],
+          );
           const slip = await w.ship(s.id);
           await w.back(s.id, slip, [[s.line, '2']]);
           // 7 back of 10 billed, 3 with the customer: 5 on the newest for
