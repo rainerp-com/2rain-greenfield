@@ -43,3 +43,8 @@ Full text: claude/review-JOB-RIGHT-1. "Drop" is cured. Three points, then done.
 Tests: Hours done, a task finished on an agreed job; the same section with a money total beside it: Drop still refused, 10,000.00 stands.
 Push `fix(JOB-RIGHT-1): round 2, code final`; only this is read again.
 Then merge origin/packet/BATCH-265 yourself (it has `STAFF_KINDS_AFTER_OWN_REVIEW`: `declareKeptWhile` and `declareKeptLinks` stand there, closed); by hand: `refusalForMoveCode`, the first imports of semantic-operation-gateway.ts (`readBackWithoutGuardedFields` from 265), both calls of `after.totals` hand on `preparation.kept`, read `prepareMutationOnClient`. Push `merge(JOB-RIGHT-1): BATCH-265, code final`, then `docs(JOB-RIGHT-1): record BUILT`.
+
+## Round 2 ACCEPTED at d1f075b15 (04:10Z). Left: your merge of BATCH-265 and the record
+Full text: claude/review-JOB-RIGHT-1. Merge origin/packet/BATCH-265 as the round 2 ruling says. Also keep `rollups` and `fields` in `GuardMoveLabels` (or refusals name no figure), `rederived` in the input of `rederiveLine`, and the compiled rule's new key `held`. db/schema.snapshot.json on a cluster with --locale=en_US.utf8.
+In the record as limits: a section's own total in MONEY that only shows progress ("Cost of finished tasks") also blocks Finish on an agreed job; a held total over records that only link to the section is refused in words; a plain edit, also of a note, is refused early.
+Push `merge(JOB-RIGHT-1): BATCH-265, code final` (read once), then `docs(JOB-RIGHT-1): record BUILT`. No long local gates; the batch's full CI does them.
