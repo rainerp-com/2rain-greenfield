@@ -51,6 +51,11 @@
       "kills": [
         {
           "file": "test/postgres/customer-link-days.test.ts",
+          "name": "the customer opens it, comes back on day 13, reads that the estimate changed, and approves the new one",
+          "expected": "the earlier link is still open"
+        },
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
           "name": "withdrawn, answered, overtaken and past its time answer like an address that never existed",
           "expected": "two links stayed open"
         }
@@ -213,6 +218,11 @@
         "namePattern": "^LINK-DAYS-1$"
       },
       "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "the customer opens it, comes back on day 13, reads that the estimate changed, and approves the new one",
+          "expected": "the page of the first day is still open"
+        },
         {
           "file": "test/postgres/customer-link-days.test.ts",
           "name": "the same invitation opens again with the same passkey, for nobody else, one page at a time, until it is answered",
