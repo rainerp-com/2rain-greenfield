@@ -1,4 +1,4 @@
-// postgres-suite: postgres-304 (estimate 240 s)
+// postgres-suite: postgres-309 (estimate 240 s)
 /**
  * HIRE-RIGHT-1, as a person meets it, on hires of pumps that are stock: a
  * hand-over typed late on the record's own page and who had the pump since; a
