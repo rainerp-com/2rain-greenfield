@@ -1,6 +1,10 @@
 import type { Pool } from 'pg';
 
 import {
+  agentDelegationOf,
+  standingAuthorityOf,
+} from '../../runtime/src/request-context.js';
+import {
   authorizeCurrentPolicy,
   trustedContextForRequestRuntimeView,
   type CurrentPolicyGateway,
@@ -11,6 +15,7 @@ import { LEDGER_ACCOUNT_PUT_CAPABILITY } from './ledger-capability-executor.js';
 import { withTrustedRequestRead } from './request-context.js';
 import {
   PostgresTaxCatalog,
+  TaxCatalogRefusal,
   TAX_CATALOG_READ_BINDING,
   TAX_CATALOG_RESOURCE_ID,
   TAX_CATALOG_WRITE_BINDING,
@@ -36,6 +41,12 @@ export interface TaxSettingsScreens extends Pick<
   PostgresTaxCatalog,
   'readSettings' | 'review' | 'confirm'
 > {
+  /**
+   * Every yes of the page passes here first, for the catalog and for the
+   * account of a tax: only a person gives it. An AI employee may prepare a
+   * review within its asker's rights; it never confirms one.
+   */
+  requirePerson(view: RequestRuntimeView): void;
   /** Whether the menu names the page for this person. */
   offered(view: RequestRuntimeView): Promise<boolean>;
   standing(
@@ -113,12 +124,21 @@ export function taxSettingsScreens(
       );
     return { all, rows, put: operation.permissionId };
   };
+  const requirePerson = (view: RequestRuntimeView) => {
+    // The runtime's own two claims of somebody other than a person acting.
+    const context = trustedContextForRequestRuntimeView(view);
+    if (agentDelegationOf(context) ?? standingAuthorityOf(context))
+      throw new TaxCatalogRefusal('tax.personRequired');
+  };
   return {
+    requirePerson,
     readSettings: (view, company) => catalog.readSettings(view, company),
     review: (view, action, proposal, company) =>
       catalog.review(view, action, proposal, company),
-    confirm: (view, reviewed, company) =>
-      catalog.confirm(view, reviewed, company),
+    async confirm(view, reviewed, company) {
+      requirePerson(view);
+      return catalog.confirm(view, reviewed, company);
+    },
     putAccount: (view) => accountOperation(view)?.operationId ?? null,
     async offered(view) {
       if (!accountOperation(view)) return false;

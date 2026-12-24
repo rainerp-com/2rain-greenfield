@@ -58,6 +58,8 @@ export const TAX_WORDS = {
   own: 'You keep the tax numbers and the accounts of this company. Places, taxes and rates are shared by all companies, so only a person who may set up the accounts of all of them can enter those.',
   waiting:
     'You may set up the accounts, but the right to enter sales tax has not reached you yet. If you are the owner, it comes by itself with the next change to your application that goes live: open Customize, make any change, have it approved, and come back here once it is live. If you are not the owner, ask the owner to give you your role again.',
+  person:
+    'Only a person can say yes to this. An AI employee may prepare it; a person then looks at it and confirms it.',
   changed:
     'Somebody else changed this after you opened it. Compare “Now” with what you typed before you say yes.',
 } as const;
@@ -880,6 +882,12 @@ export function taxRefusal(error: unknown, args?: Values): string | null {
   if (error instanceof Typed) return error.message;
   if (
     error instanceof Error &&
+    'reason' in error &&
+    error.reason === 'tax.personRequired'
+  )
+    return TAX_WORDS.person;
+  if (
+    error instanceof Error &&
     error.name === 'TaxCatalogRefusal' &&
     'sentence' in error
   )
@@ -1118,7 +1126,8 @@ export async function taxSettingsPage(
       const at = await base();
       if (!at.settings.accounts) return { kind: 'denied' };
       input = accountInput(at.settings, company, submission);
-      if (step === 'confirm')
+      if (step === 'confirm') {
+        screens.requirePerson(view);
         return (await deps.accountConfirm(
           operationId!,
           input,
@@ -1126,6 +1135,7 @@ export async function taxSettingsPage(
         ))
           ? done
           : main('The account was not chosen. Look at it again, then confirm.');
+      }
       if (step !== 'review') return { kind: 'denied' };
       const grant = await deps.accountReview(operationId!, input);
       if (grant === null) return { kind: 'denied' };

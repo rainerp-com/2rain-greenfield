@@ -142,6 +142,7 @@ test('SALES-TAX-T2 clicks', { timeout: 900_000 }, async (t) => {
           grants: readonly Grant[],
           companyId: string | null = null,
           during?: TestContext,
+          principal = buyer,
         ) => {
           const role = randomUUID();
           const membership = randomUUID();
@@ -156,7 +157,7 @@ test('SALES-TAX-T2 clicks', { timeout: 900_000 }, async (t) => {
           );
           await pool.query(
             'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,$3,$4,$5,$6)',
-            [tenant, environment, membership, buyer, role, companyId],
+            [tenant, environment, membership, principal, role, companyId],
           );
           // Also when the case fails, so that the next one starts without it.
           during?.after(async () => {
@@ -546,6 +547,53 @@ test('SALES-TAX-T2 clicks', { timeout: 900_000 }, async (t) => {
               day: '2026-01-15',
               own: true,
             });
+          },
+        );
+
+        await t.test(
+          'an AI employee prepares and never says yes',
+          async (during) => {
+            const manager = {
+              headers: { cookie: 'northstar-demo-actor=manager' },
+            };
+            const { aiEmployees, taxSettings, entry } = app.runtime;
+            const ai = await aiEmployees.create(manager, 'Tax helper');
+            await hold([...ordinary, ...putAccount], null, during, ai);
+            const session = await aiEmployees.open(manager, ai, one);
+            const said = (work: Promise<unknown>) =>
+              work.then(
+                () => 'done',
+                (error: { reason?: string }) => error.reason ?? String(error),
+              );
+            const places = async () =>
+              (
+                await pool.query<{ n: number }>(
+                  "SELECT count(*)::int AS n FROM platform.tax_places WHERE label = 'Place 7'",
+                )
+              ).rows[0]!.n;
+            const reviewed = await session.entry.run(manager, (view) =>
+              taxSettings.review(view, 'putPlace', { label: 'Place 7' }, one),
+            );
+            assert.equal(
+              await said(
+                session.entry.run(manager, (view) =>
+                  taxSettings.confirm(view, reviewed, one),
+                ),
+              ),
+              'tax.personRequired',
+            );
+            assert.equal(await places(), 0);
+            // A review is its maker's own: the person looks at it anew.
+            assert.equal(
+              await said(
+                entry.run(manager, (view) =>
+                  taxSettings.confirm(view, reviewed, one),
+                ),
+              ),
+              'tax.reviewUnavailable',
+            );
+            assert.equal(await places(), 0);
+            await session.end();
           },
         );
 

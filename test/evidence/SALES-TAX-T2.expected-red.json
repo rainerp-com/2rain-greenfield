@@ -288,6 +288,40 @@
           "expected": "Expected values to be strictly equal"
         }
       ]
+    },
+    {
+      "name": "t2-yes-of-a-person",
+      "claim": "An AI employee with the right may prepare a change of the tax settings and never confirms it.",
+      "file": "packages/postgres-provider/src/tax-settings-page.ts",
+      "original": "agentDelegationOf(context) ?? standingAuthorityOf(context)",
+      "replacement": "standingAuthorityOf(context)",
+      "test": {
+        "files": ["test/postgres/sales-tax-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-clicks.test.ts",
+          "name": "an AI employee prepares and never says yes",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-account-yes-of-a-person",
+      "claim": "The yes for the account of a tax passes the same check for a person.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "        screens.requirePerson(view);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/sales-tax-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "the yes for an account comes from a person",
+          "expected": "'alert' in refused"
+        }
+      ]
     }
   ]
 }

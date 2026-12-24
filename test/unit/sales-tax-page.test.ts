@@ -11,6 +11,7 @@ import {
   stillMissing,
   taxProposal,
   taxRefusal,
+  taxSettingsPage,
   versionWords,
 } from '../../apps/web/src/tax-settings.js';
 import type { TaxSettings } from '../../packages/postgres-provider/src/tax-catalog.js';
@@ -448,6 +449,57 @@ test('an account is chosen with Put account, of the kind of its use', () => {
   assert.throws(() =>
     accountInput(settings(), company, { tax: 'tax-a', use: 'other' }),
   );
+});
+
+test('the yes for an account comes from a person', async () => {
+  const asked: string[] = [];
+  const page = (person: boolean) =>
+    taxSettingsPage(
+      { principalId: COMPANY } as never,
+      new URL('http://page.local/?salesTax'),
+      {
+        companies: [company],
+        today: () => Promise.resolve({ day: TODAY, own: true }),
+        accountReview: () => Promise.resolve('grant'),
+        accountConfirm: () => {
+          asked.push(person ? 'person' : 'AI employee');
+          return Promise.resolve(true);
+        },
+        screens: {
+          standing: () =>
+            Promise.resolve({
+              allCompanies: true,
+              ready: [COMPANY],
+              waiting: [],
+            }),
+          readSettings: () => Promise.resolve(settings()),
+          putAccount: () => 'example.app:operation.put_account',
+          requirePerson: () => {
+            if (!person)
+              throw Object.assign(new Error('tax.personRequired'), {
+                reason: 'tax.personRequired',
+              });
+          },
+        } as never,
+      },
+      {
+        company: COMPANY,
+        taxForm: 'account',
+        taxStep: 'confirm',
+        tax: 'tax-a',
+        use: 'collected',
+        account: '2310',
+        label: 'Tax A collected',
+        there: 'no',
+        grant: 'grant',
+      },
+    );
+  const refused = await page(false);
+  assert.ok('alert' in refused);
+  assert.match(refused.alert ?? '', /Only a person can say yes/u);
+  assert.deepEqual(asked, []);
+  assert.equal((await page(true)).kind, 'go');
+  assert.deepEqual(asked, ['person']);
 });
 
 test('the page is composed in the local demo and not in the real sign-in', () => {
