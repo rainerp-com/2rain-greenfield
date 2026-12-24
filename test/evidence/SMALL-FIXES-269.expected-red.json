@@ -35,6 +35,28 @@
           "expected": "the list never opens for what was typed before the page started"
         }
       ]
+    },
+    {
+      "name": "sf269-archive-refused-elsewhere",
+      "claim": "An archive refused for a booking is answered on the record's own page, beside the button that cancels the booking.",
+      "file": "apps/web/src/validation-refusal.ts",
+      "original": "  'MODULE_ARCHIVE_BOOKED',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/resource-allocation-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation-writers.test.ts",
+          "name": "document stock and line stock: a parts slip holding a Bay is neither confirmed nor discarded; once the Bay is given back both go through",
+          "expected": "the refusal of an archive stands on a page without the way out"
+        },
+        {
+          "file": "test/postgres/resource-allocation-writers.test.ts",
+          "name": "posting: a receipt holding a Bay is not issued (no journal); once the Bay is given back it posts",
+          "expected": "the refusal of an archive stands on a page without the way out"
+        }
+      ]
     }
   ]
 }

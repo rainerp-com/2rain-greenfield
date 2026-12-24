@@ -6,6 +6,7 @@
  * neither until each has a review of its own (BATCH-268). A booking ends a day
  * later than was agreed, and its record with it. The tool is handed over by mistake:
  * one button takes that back, with a reason, and it is handed over again.
+ * Archive is refused on the record's own page while it is booked or out.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -65,6 +66,26 @@ test(
         const opens = await clickBooking(o);
         mark('booked');
 
+        // SMALL-FIXES-269: Archive is refused in words on the same page, with
+        // the button that is the way out.
+        const stays = async (why: string, wayOut: string) => {
+          await open();
+          await o.press('Archive');
+          await o.press('Confirm Archive');
+          const said = await o.text();
+          assert.ok(said.includes(`${why} Nothing was changed.`), said);
+          assert.equal(await o.heading(), VISIT, 'not the page of the record');
+          assert.ok(
+            await o.offers(wayOut),
+            `the refused archive does not offer ${wayOut}`,
+          );
+        };
+        await stays(
+          'This record still has a booking. Cancel the booking first, then archive the record.',
+          'Cancel Tool',
+        );
+        mark('not archived while booked');
+
         const longer = await task('Change dates of Tool', [['End', later]]);
         assert.ok(
           longer.includes(
@@ -95,6 +116,11 @@ test(
         await open();
         assert.ok(await o.offers('Return Tool'));
         mark('taken back, and out again');
+        await stays(
+          'What this record booked is still out. Return it first.',
+          'Return Tool',
+        );
+        mark('not archived while out');
       }),
     );
   },

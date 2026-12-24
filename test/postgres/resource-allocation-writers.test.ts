@@ -64,7 +64,10 @@ import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { hostChange, lineStockMember } from '../helpers/line-stock-fixture.js';
 import { declareItem } from '../helpers/open-item-fixture.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
-import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
+import {
+  renderSurfaceRuntimeWithData,
+  submitSurfaceRuntimeIntent,
+} from '../../apps/web/src/surface-runtime.js';
 
 type Row = Record<string, unknown>;
 type World = AgentWorld & { close(): Promise<void> };
@@ -288,17 +291,47 @@ async function archiveRefusedForItsBooking(
   // On a page with stages the booking's buttons are in its actions menu.
   const type = `custom_${owner}`;
   const { queryGateway, operationGateway, operationMediation } = w.runtime;
+  const gateways = { queryGateway, operationGateway, operationMediation };
+  const url = `/?surface=${encodeURIComponent(id(`surface.${type}_detail`))}&record=${recordId}&${encodeURIComponent(id(`parameter.${type}_get_legal_entity_scope`))}=${COMPANY}`;
   const page = await w.runtime.entry.run(MANAGER, (view) =>
-    renderSurfaceRuntimeWithData(
-      view,
-      `/?surface=${encodeURIComponent(id(`surface.${type}_detail`))}&record=${recordId}&${encodeURIComponent(id(`parameter.${type}_get_legal_entity_scope`))}=${COMPANY}`,
-      { queryGateway, operationGateway, operationMediation },
-    ),
+    renderSurfaceRuntimeWithData(view, url, gateways),
   );
+  const cancel = /<(?:button|a)[^>]*>Cancel Bay<\/(?:button|a)>/u;
   assert.match(
     page.html,
-    /<(?:button|a)[^>]*>Cancel Bay<\/(?:button|a)>/u,
+    cancel,
     'the page offers no way to cancel the booking',
+  );
+  // SMALL-FIXES-269: Archive pressed and confirmed on that page is answered on
+  // it, in words, beside the button that cancels the booking.
+  const operation = id(`operation.${type}_archive`);
+  const press = async (html: string, holding: string) => {
+    const form = html
+      .split('<form')
+      .find((one) => one.split('</form>')[0]!.includes(holding));
+    assert.ok(form, `the page of the ${owner} offers no Archive`);
+    const fields = Object.fromEntries(
+      [
+        ...form
+          .split('</form>')[0]!
+          .matchAll(/<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/gu),
+      ].map(([, name, value]) => [name!, value!]),
+    );
+    return w.runtime.entry.run(MANAGER, (view) =>
+      submitSurfaceRuntimeIntent(view, url, fields, gateways),
+    );
+  };
+  const review = await press(page.html, `value="${operation}"`);
+  const answer = await press(review.html, 'confirmationGrant');
+  assert.equal(answer.statusCode, 422, answer.html.slice(0, 2000));
+  assert.ok(
+    answer.html.includes(refused.message),
+    'the page does not say why the record stays',
+  );
+  assert.match(
+    answer.html,
+    cancel,
+    'the refusal of an archive stands on a page without the way out',
   );
 }
 
