@@ -799,7 +799,9 @@ export function liveMoveSteps(design: unknown): LiveMoveStep[] {
             step.operationKind === 'move'
               ? stepEdge(source, String(step.operationId))
               : null;
-          if (!edge) return [];
+          // COMPANY-RULES-1: whoever has the record after a rule's step is no
+          // question for the owner: it takes nothing.
+          if (!edge || step.rule) return [];
           const entity = String(targetOf(machine.entity));
           const relation = rows(source, 'relations').find(
             (r) => r.relationId === step.relationId,

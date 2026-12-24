@@ -30,10 +30,17 @@ import {
   requireSameRuleInputs,
   rulesOnMove,
 } from '../../packages/postgres-provider/src/company-rule-press.js';
+import {
+  stepDoes,
+  stepOutcome,
+  type StepDoes,
+} from '../../packages/canonical-model/src/record-hold.js';
+import { linkedMoveLine } from '../../apps/web/src/linked-step-review.js';
 import { compileLogicBlock } from '../../packages/postgres-provider/src/logic-block-compile.js';
 import {
   LOGIC_BLOCK_EVALUATION_SLOTS,
   LogicBlockEvaluationSlots,
+  runLogicBlockIsolate,
   type LogicBlockRun,
 } from '../../packages/postgres-provider/src/logic-block-runtime.js';
 import {
@@ -121,12 +128,6 @@ test('an engine that returns anything but the declared yes or no, breaks, runs o
     ['too long', async () => ({ kind: 'time-limit' })],
     ['too much work', async () => ({ kind: 'cpu-limit' })],
     ['broken', async () => ({ kind: 'execution-failed' })],
-    [
-      'gone',
-      async () => {
-        throw new Error('the worker did not start');
-      },
-    ],
     [
       'two answers',
       async () => done({ service: true, charge: (turn += 1) % 2 === 0 }),
@@ -223,6 +224,44 @@ test('rules have places of their own; a full or slow server says to press again,
     undefined,
   );
   release!();
+  // An engine that does not start is the server's fault, not the rule's.
+  const ended = await runLogicBlockIsolate(block.compiled!.executable, '{}', {
+    engine: 'file:///there/is/no/engine.js',
+  });
+  assert.deepEqual(ended, { kind: 'not-started' });
+  for (const execute of [
+    async () => ended,
+    async (): Promise<LogicBlockRun> => {
+      throw new Error('Logic block isolate startup expired');
+    },
+  ])
+    await assert.rejects(
+      askRules(read('251'), { tenant: 't', slots, execute }),
+      busy,
+      'a server that cannot start the engine offers the action without the rule',
+    );
+  // A rule that itself runs too long is another thing: it failed.
+  const endless = compiled({
+    block: {
+      body: 'if (input.hours > 90000) { while (true) { /* never ends */ } } const over = input.hours > 2500; return { service: over, charge: over };',
+    },
+  });
+  assert.equal(
+    (await askRules(read('9001', rulesOf(endless)), { tenant: 't', slots }))
+      .failed,
+    true,
+  );
+  assert.deepEqual(
+    await runLogicBlockIsolate(
+      endless.compiled!.executable,
+      '{"hours":90010}',
+      {
+        instructionBudget: Number.MAX_SAFE_INTEGER,
+        wallMs: 50,
+      },
+    ),
+    { kind: 'time-limit' },
+  );
   // Past the time for all rules of one press; the place is held to its end.
   let finish: (run: LogicBlockRun) => void = () => undefined;
   const slow = askRules(read('251'), {
@@ -331,7 +370,7 @@ test('a rule’s move into a stage that stops bookings never takes the other rec
   const returned = moveOf(RETURNED_OP);
   const does = (source: unknown) =>
     stepOf(catalog, source as never, HIRE_LOADER, service.effect as never).does;
-  assert.equal(does(returned), 'lets', 'a rule’s move takes the other record');
+  assert.equal(does(returned), 'asked', 'a rule’s move takes the other record');
   assert.deepEqual(holdLinks(catalog), []);
   // The same step as the action's own takes it, as before.
   const own = {
@@ -349,6 +388,57 @@ test('a rule’s move into a stage that stops bookings never takes the other rec
   const other = catalog.map((op) => (op === (returned as never) ? own : op));
   assert.equal(holdLinks(other as never).length, 1);
   assert.deepEqual(finishedLinks(catalog, returned.effect as never), []);
+});
+
+test('a step a rule asks for is its own move or already done, wherever the record stands; an action’s own steps are what they were', () => {
+  const stopped = new Set(['service', 'repair']);
+  const edge = { from: 'ready', to: 'service' };
+  const at = (does: StepDoes, state: string, has: boolean, others: boolean) =>
+    stepOutcome(does, edge, stopped, { state, has, had: has, others });
+  for (const has of [false, true])
+    for (const others of [false, true])
+      for (const [state, expected] of [
+        ['ready', others ? 'held' : 'move'],
+        ['service', 'alreadyMoved'],
+        ['hired', 'wrongState'],
+        ['repair', 'wrongState'],
+      ] as const)
+        assert.equal(
+          at('asked', state, has, others),
+          expected,
+          `${state}, has ${String(has)}, others ${String(others)}`,
+        );
+  assert.equal(stepDoes({ ...edge, asked: true }, false, stopped), 'asked');
+  assert.equal(stepDoes({ ...edge, asked: true }, true, stopped), 'asked');
+  assert.equal(stepDoes(edge, false, stopped), 'keeps');
+  assert.equal(at('lets', 'hired', false, false), 'free');
+  assert.equal(at('lets', 'repair', true, false), 'elsewhere');
+  // The words name the unit, where it stands, and where the rule wants it.
+  assert.equal(
+    linkedMoveLine(
+      {
+        kind: 'move',
+        stepId: 's',
+        operationId: 'o',
+        targetEntityId: 'e',
+        targetRecordId: 'r',
+        outcome: 'wrongState',
+        asked: true,
+        fromStateId: 'Ready',
+        toStateId: 'In service',
+        currentStateId: 'On hire',
+        heldBy: [{ entityId: 'h', recordId: null }],
+      },
+      {
+        step: 'Needs service',
+        target: 'Loader',
+        targetName: '7',
+        state: String,
+        heldBy: [null],
+      },
+    ),
+    'A rule asks to move Loader 7 from Ready to In service (Needs service), but it is On hire, and another record you cannot see still holds it. Nothing is done: finish that first, or ask whoever manages Customize to change the rule.',
+  );
 });
 
 test('the words: what the rule read and asks for, and what an earlier press made', () => {

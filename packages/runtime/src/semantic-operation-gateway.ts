@@ -966,6 +966,8 @@ export interface LinkedMoveReviewLine {
   }[];
   /** STEPS-1 (d): the action goes on when the linked record refuses it. */
   readonly whenRefused?: 'goOn';
+  /** COMPANY-RULES-1: a company rule asks for this step. */
+  readonly asked?: true;
   readonly fromStateId?: string;
   readonly toStateId?: string;
   /** B's current state, when the viewer may read B. */

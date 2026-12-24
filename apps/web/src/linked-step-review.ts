@@ -157,6 +157,10 @@ export function stateLabelFromId(
   return cap(tail.replace(/[._-]+/gu, ' '));
 }
 
+/** Where the linked record stands, and who has it. */
+const standsNow = (line: LinkedMoveReviewLine, names: LinkedMoveNames) =>
+  `${names.state(line.currentStateId)}${line.heldBy?.length ? `, and ${stillHeldBy(names.heldBy ?? [null])}` : ''}`;
+
 /**
  * LINKED-STEP-MOVE (note §2 preview, §4 refusals): the plain line a person
  * reads above the button for a move step, or instead of it.
@@ -208,6 +212,9 @@ export function linkedMoveLine(
       } Confirming finishes this record's part, and this record no longer holds it.`;
     }
     case 'wrongState':
+      // COMPANY-RULES-1: this very move, or nothing of the action.
+      if (line.asked)
+        return `A rule asks to move ${b} from ${from} to ${to} (${step}), but it is ${standsNow(line, names)}. Nothing is done: ${line.heldBy?.length ? 'finish that first' : `bring it to ${from} first`}, or ask whoever manages Customize to change the rule.`;
       if (line.heldBy?.length)
         return `${cap(b)} is ${names.state(line.currentStateId)}: ${stillHeldBy(names.heldBy ?? [null])}, so this record can't take it again (${step}). Finish that first.`;
       return `${cap(b)} is ${names.state(line.currentStateId)}, so it can't be moved to ${to} (${step}). Move it back to ${from} first, or ask whoever manages Customize to change this step.`;

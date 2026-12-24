@@ -202,10 +202,11 @@ const busy = () => new CompanyRuleStop(COMPANY_RULE_SENTENCES.busy);
 
 /**
  * Asks the rules one after another. Waiting for a place and all runs together
- * take `budgetMs` at most; past it the person is told to press again, and is
- * never offered the action without its rules because a server was slow. A rule
- * that fails by itself (it never ends, breaks, answers otherwise than declared,
- * or gives two answers) is another thing: then no rule's step is offered.
+ * take `budgetMs` at most; past it, or when the engine does not start, the
+ * person is told to press again, and is never offered the action without its
+ * rules because of the server. A rule that fails by itself is another thing: it
+ * never ends (its second is counted from the moment it runs), breaks, answers
+ * otherwise than declared, or gives two answers. Then no rule's step is offered.
  */
 export async function askRules(
   { revision, inputs, reads }: ReturnType<typeof readRules>,
@@ -230,7 +231,13 @@ export async function askRules(
           options.execute ? { execute: options.execute } : {},
         ).catch(() => null);
         if (
-          evaluation?.status === 'refused' &&
+          !evaluation ||
+          (evaluation.status === 'refused' &&
+            evaluation.code === 'LOGIC_BLOCK_NOT_STARTED')
+        )
+          throw busy();
+        if (
+          evaluation.status === 'refused' &&
           evaluation.code === 'LOGIC_BLOCK_INPUT_INVALID'
         )
           throw new CompanyRuleStop(
@@ -238,7 +245,7 @@ export async function askRules(
           );
         const steps = rule.use.proposes!.steps;
         const said =
-          evaluation?.status === 'evaluated' ? evaluation.values : null;
+          evaluation.status === 'evaluated' ? evaluation.values : null;
         if (!said || steps.some(({ port }) => typeof said[port] !== 'boolean'))
           return {
             failed: true,

@@ -67,6 +67,17 @@ function billedHires(): Patch[] {
           (one.fields as Row[]).push({ label, type: 'decimal', scale: 1 });
       return [one, links(own, 'Client', BILLABLE.client)] as never[];
     }
+    // A loader has a third stage in which it can be booked, and a second one in
+    // which it cannot, with a way of its own from there into service.
+    if (one.kind === 'declareLifecycle' && one.entity === LOADER) {
+      (one.states as Row[]).push({ label: 'On hire' }, { label: 'In repair' });
+      (one.transitions as Row[]).push(
+        { from: 'Ready', to: 'On hire', label: 'Send out' },
+        { from: 'Ready', to: 'In repair', label: 'Break down' },
+        { from: 'In repair', to: 'In service', label: 'Parts arrived' },
+      );
+      return [one] as never[];
+    }
     // A hire that has its loader by a step of its own, and one that is called
     // off: what it has it then lets go of, whatever a rule there answers.
     if (one.kind === 'declareLifecycle' && one.entity === HIRE) {
@@ -74,6 +85,7 @@ function billedHires(): Patch[] {
       (one.transitions as Row[]).push(
         { from: 'Out', to: 'On site', label: 'Take to site' },
         { from: 'On site', to: 'Called off', label: 'Call off', cancels: true },
+        { from: 'On site', to: 'Returned', label: 'Bring back' },
       );
       return [one] as never[];
     }
@@ -145,7 +157,7 @@ function bookedLoaders(before: readonly Patch[]): Patch[] {
         action: 'declare',
         resourceEntity: LOADER,
         fieldId: id('derived_state_field.machine.custom_loader'),
-        values: [IN_SERVICE],
+        values: [IN_SERVICE, id('state.custom_loader_in_repair')],
       },
     }) as Patch,
   );
@@ -310,6 +322,27 @@ export const callOffRule = () =>
       },
     },
   });
+
+/** A third rule, whose move brings a loader out of service again. */
+export const bringBackRule = () => {
+  const steps = [
+    proposed('free', id('operation.custom_loader_action_service_done'), {
+      relationId: HIRE_LOADER,
+      operationKind: 'move',
+    }),
+  ];
+  return cleaningRule({
+    steps,
+    block: { logicBlockId: 'bring-back-rule', label: 'Bring back rule' },
+    use: {
+      proposes: {
+        transitionId: id('transition.custom_hire_bring_back'),
+        position: 1,
+        steps,
+      },
+    },
+  });
+};
 
 type Runtime = {
   readonly entry: {

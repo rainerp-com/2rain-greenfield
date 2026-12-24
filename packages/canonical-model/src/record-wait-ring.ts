@@ -52,8 +52,8 @@ export interface RingStep {
   readonly keeps?: true;
   /** The action goes on without it when the linked record refuses. */
   readonly goesOn?: true;
-  /** COMPANY-RULES-1: a rule's step never makes this record have the other. */
-  readonly neverTakes?: true;
+  /** COMPANY-RULES-1: a rule asks for it (`StepDoes`). */
+  readonly asked?: true;
 }
 export interface RingType {
   readonly entityId: string;

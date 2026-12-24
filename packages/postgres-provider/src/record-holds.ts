@@ -249,8 +249,7 @@ export function stepOf(
     step.entity.targetId,
     step.stateFieldId,
   );
-  // COMPANY-RULES-1: a rule's step takes nothing (`stepDoes`).
-  const ruled =
+  const asked =
     source.effect.linkedSteps?.some(
       (one) => one.rule !== undefined && one.relationId === relationId,
     ) === true;
@@ -264,8 +263,10 @@ export function stepOf(
           (one) =>
             one.operationKind === 'move' && one.relationId === relationId,
         )?.keeps,
+        // COMPANY-RULES-1: a kind of its own.
+        asked,
       },
-      source.effect.cancels === true || ruled,
+      source.effect.cancels === true,
       stopped,
     ),
   };

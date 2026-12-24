@@ -453,11 +453,9 @@ function letsGo(
       one.operationId === step.operationId &&
       one.effect.kind === 'transitionStateEffect',
   );
-  return (
-    target !== undefined &&
-    step.relationId !== undefined &&
-    stepOf(catalog, source, step.relationId, target.effect).does === 'lets'
-  );
+  if (target === undefined || step.relationId === undefined) return false;
+  const { does } = stepOf(catalog, source, step.relationId, target.effect);
+  return does === 'lets' || does === 'asked';
 }
 
 /** Of all a record has, what a person can and must give back first. */

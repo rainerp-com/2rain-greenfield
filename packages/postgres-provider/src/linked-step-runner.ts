@@ -490,7 +490,8 @@ export function moveStepOn(
         : { outcome: 'letGo', stays: 'noMove' };
     }
     case 'wrongState':
-      return { outcome };
+      // COMPANY-RULES-1: refused, with where it stands and who has it.
+      return { outcome, ...(does === 'asked' ? heldBy : {}) };
     case 'stillHeld':
     case 'goesOn':
       return { outcome, ...heldBy };
@@ -812,6 +813,7 @@ async function reviewMoveStep(
       ...(step.whenRefused ? { whenRefused: step.whenRefused } : {}),
       ...(done.heldBy ? { heldBy: done.heldBy } : {}),
       ...(done.stays ? { stays: done.stays } : {}),
+      ...(step.rule ? { asked: true as const } : {}),
       // Left undone, it is let go of all the same: whoever may moves it.
       ...(undone && done.does === 'lets' ? { stays: 'byHand' as const } : {}),
       // The move a person reads about is the one that runs, or that they
@@ -1735,7 +1737,7 @@ export async function runLinkedMove(
   // STEPS-1 (d): the step stays undone. The right was asked above all the
   // same: a missing right refuses everything. A record that lets go lets go
   // also then: it goes on, and would have B for ever.
-  const lets = now.does === 'lets' || letsGoOfAll;
+  const lets = now.does === 'lets' || now.does === 'asked' || letsGoOfAll;
   const stays = async (reason: LinkedStepRefusal, message?: string) => {
     if (lets) await hold('letGo');
     return undone(reason, message);

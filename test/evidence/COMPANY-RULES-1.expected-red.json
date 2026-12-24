@@ -322,8 +322,8 @@
       "name": "company-rule-takes-hold",
       "claim": "A rule’s move into a stage that stops bookings never makes the pressed record have the other one: the database does not see such a step. The mutant lets it take hold; the loader could never leave service.",
       "file": "packages/postgres-provider/src/record-holds.ts",
-      "original": "      source.effect.cancels === true || ruled,",
-      "replacement": "      source.effect.cancels === true || (ruled && !ruled),",
+      "original": "        // COMPANY-RULES-1: a kind of its own.\n        asked,",
+      "replacement": "        asked: false,",
       "test": {
         "files": ["test/unit/company-rule-press.test.ts"]
       },
@@ -412,7 +412,7 @@
       "claim": "A charge the person was told still stands is looked at again at the yes. The mutant does not look; the hire is returned with no charge at all.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "    if (told.expect !== 'raisedBefore') continue;",
-      "replacement": "    if (told.expect !== 'notProposed' || !told.failed) continue;",
+      "replacement": "    if (told.expect !== 'raisedBefore' || compiled) continue;",
       "test": {
         "files": ["test/postgres/company-rule-press.test.ts"],
         "namePattern": "^a person presses an action with a company rule"
@@ -508,6 +508,46 @@
           "file": "test/postgres/company-rule-release.test.ts",
           "name": "customer A puts a rule on, takes it off and puts it on again, and customer B’s stored release stays byte for byte the same",
           "expected": "a move with a linked step must refuse an ordinary grant"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-older-kind",
+      "claim": "A step a rule asks for is its own move or already done; anything else refuses the whole press. The mutant gives it the older kind, of a step that gives a record back: the hire is returned with a loader left On hire, another action is pressed than the one approved, and a loader another hire has is passed over.",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "original": "  if (step.asked) return 'asked';",
+      "replacement": "  if (step.asked) return 'lets';",
+      "test": {
+        "files": ["test/postgres/company-rule-press.test.ts"],
+        "namePattern": "^a person presses an action with a company rule"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-press.test.ts",
+          "name": "what a rule asks for is that very move or already done: a loader that stands anywhere else refuses the whole press",
+          "expected": "a yes is offered although the loader would not go to service"
+        },
+        {
+          "file": "test/postgres/company-rule-press.test.ts",
+          "name": "a rule’s move lets go of a loader the hire has, and never moves one that another hire still has",
+          "expected": "a yes is offered for a loader another hire still has"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-not-started-is-failed",
+      "claim": "An engine that does not start is no failure of the rule. The mutant calls it one, and offers the action without the charge.",
+      "file": "packages/postgres-provider/src/company-rule-press.ts",
+      "original": "            evaluation.code === 'LOGIC_BLOCK_NOT_STARTED')",
+      "replacement": "            evaluation.code === 'LOGIC_BLOCK_BUSY')",
+      "test": {
+        "files": ["test/unit/company-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule-press.test.ts",
+          "name": "rules have places of their own; a full or slow server says to press again, never to go on without the rule",
+          "expected": "a server that cannot start the engine offers the action without the rule"
         }
       ]
     }

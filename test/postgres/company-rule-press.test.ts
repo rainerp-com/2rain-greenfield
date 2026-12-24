@@ -18,6 +18,7 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { BILLABLE } from '../helpers/billable-fixture.js';
 import { cleaningRule, RETURNED_OP } from '../helpers/company-rule-fixture.js';
 import {
+  bringBackRule,
   callOffRule,
   COLLECT_OP,
   customerARelease,
@@ -80,7 +81,7 @@ test(
         try {
           const a = await customer(
             'rule-a',
-            customerARelease([rule(), callOffRule()]).compiled,
+            customerARelease([rule(), callOffRule(), bringBackRule()]).compiled,
           );
           const { world } = a;
           const acme = (
@@ -531,6 +532,144 @@ test(
                 act('custom_loader', loader, 'service_done'),
                 'the called off hire still has the loader',
               );
+            },
+          );
+
+          /** Everything a press could have changed of these records. */
+          const all = async (...records: (readonly [string, string])[]) =>
+            JSON.stringify([
+              await Promise.all(
+                records.map(async ([local, recordId]) => {
+                  const { revision, values } = await world.read(
+                    local,
+                    recordId,
+                  );
+                  return [revision, values];
+                }),
+              ),
+              (
+                await pool.query(
+                  `SELECT (SELECT count(*) FROM platform.docgen_raised_records) AS raised,
+                          (SELECT count(*) FROM platform.record_holds WHERE let_go_at IS NULL) AS held,
+                          (SELECT count(*) FROM platform.booking_history) AS bookings,
+                          (SELECT count(*) FROM platform.inventory_movement_facts) AS stock`,
+                )
+              ).rows,
+            ]);
+          const refusedWhole = async (
+            id: string,
+            loader: string,
+            action: string,
+            words: RegExp,
+            what: string,
+          ) => {
+            const before = await all(
+              ['custom_hire', id],
+              ['custom_loader', loader],
+            );
+            const shown = await a.page('custom_hire', action, id);
+            assert.doesNotMatch(shown.html, /confirmationGrant/u, what);
+            assert.equal(shown.statusCode, 422, what);
+            assert.match(shown.text, words);
+            assert.equal(
+              await all(['custom_hire', id], ['custom_loader', loader]),
+              before,
+            );
+          };
+
+          await t.test(
+            'what a rule asks for is that very move or already done: a loader that stands anywhere else refuses the whole press',
+            async () => {
+              // On hire, where it can be booked: never “finish all the same”.
+              const away = await loaderOf('away');
+              await act('custom_loader', away, 'send_out');
+              await refusedWhole(
+                await hire('H-away', '251', away),
+                away,
+                RETURNED_OP,
+                /A rule asks to move Loader Loader away from Ready to In service \(Needs service\), but it is On hire\. Nothing is done: bring it to Ready first/u,
+                'a yes is offered although the loader would not go to service',
+              );
+              // In repair, from where another action leads into service.
+              const broken = await loaderOf('broken');
+              await act('custom_loader', broken, 'break_down');
+              await refusedWhole(
+                await hire('H-broken', '251', broken),
+                broken,
+                RETURNED_OP,
+                /\(Needs service\), but it is In repair\. Nothing is done: bring it to Ready first/u,
+                'a yes is offered for an action nobody approved',
+              );
+              // In service already: said, and the press goes on.
+              const there = await loaderOf('there');
+              await act('custom_loader', there, 'needs_service');
+              const id = await hire('H-there', '251', there);
+              const shown = await press(id);
+              assert.equal(shown.statusCode, 200, shown.html);
+              assert.match(
+                shown.text,
+                /Loader Loader there was already In service\. Confirming records that; it is not moved again\./u,
+              );
+              assert.ok((await shown.confirm()).statusCode < 400);
+              assert.equal(await a.stage('custom_hire', id), 'returned');
+              assert.equal(await a.stage('custom_loader', there), 'in_service');
+              assert.equal((await a.raised(id)).length, 1);
+              // Moved away between the reading and the yes.
+              const late = await loaderOf('late');
+              const other = await hire('H-late', '251', late);
+              const prepared = await a.review(RETURNED_OP, other);
+              assert.ok(prepared.grant);
+              await act('custom_loader', late, 'send_out');
+              const answer = await a.confirm(RETURNED_OP, prepared);
+              assert.equal(answer.outcome, 'MODULE_LINKED_STEP_REFUSED:stale');
+              assert.equal(await a.stage('custom_hire', other), 'out');
+              assert.equal(await a.stage('custom_loader', late), 'on_hire');
+              assert.deepEqual(await a.raised(other), []);
+            },
+          );
+
+          await t.test(
+            'a rule’s move lets go of a loader the hire has, and never moves one that another hire still has',
+            async () => {
+              const site = 'northstar.app:operation.custom_hire_action_';
+              const onSite = async (name: string, loader: string) => {
+                const id = await hire(name, '251', loader);
+                const shown = await a.page(
+                  'custom_hire',
+                  `${site}take_to_site`,
+                  id,
+                );
+                assert.ok((await shown.confirm()).statusCode < 400);
+                return id;
+              };
+              const loader = await loaderOf('shared');
+              const first = await onSite('H-first', loader);
+              const second = await onSite('H-second', loader);
+              await refusedWhole(
+                first,
+                loader,
+                `${site}bring_back`,
+                /A rule asks to move Loader Loader shared from In service to Ready \(Service done\), but it is In service, and Hire H-second still holds it\. Nothing is done: finish that first/u,
+                'a yes is offered for a loader another hire still has',
+              );
+              await (
+                await a.page('custom_hire', `${site}call_off`, second)
+              ).confirm();
+              const shown = await a.page(
+                'custom_hire',
+                `${site}bring_back`,
+                first,
+              );
+              assert.equal(shown.statusCode, 200, shown.html);
+              assert.ok((await shown.confirm()).statusCode < 400);
+              assert.equal(await a.stage('custom_hire', first), 'returned');
+              assert.equal(await a.stage('custom_loader', loader), 'ready');
+              const { rows } = await pool.query<{ held: string }>(
+                `SELECT count(*)::text AS held FROM platform.record_holds
+                  WHERE tenant_id=$1 AND held_id=$2 AND let_go_at IS NULL`,
+                [a.tenantId, loader],
+              );
+              assert.equal(rows[0]!.held, '0', 'the hire still has the loader');
             },
           );
 
