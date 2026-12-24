@@ -1,12 +1,10 @@
 import { entityWords, timeClockSentence } from './time-clock.js';
-import {
-  readTimeCorrection,
-  renderCorrectionForm,
-  renderCorrectionReview,
-} from './time-correction.js';
+import { readTimeCorrection } from './time-correction.js';
 import {
   correctedRecordWords,
   correctTimeOperation,
+  renderCorrectionForm,
+  renderCorrectionReview,
   loadTimeEntries,
 } from './surface-composition.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';

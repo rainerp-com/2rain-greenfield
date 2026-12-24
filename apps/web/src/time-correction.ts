@@ -1,7 +1,8 @@
 /**
  * CLOCK-FIX-1: the page on which a person named for it corrects or removes one
  * time entry: what is recorded, what it becomes, and what follows, before the
- * yes. Pure words and HTML; `time_apply` decides under its locks.
+ * yes. Pure words; `surface-composition.ts` renders them, and `time_apply`
+ * decides under its locks.
  */
 import {
   duration,
@@ -9,14 +10,6 @@ import {
   wallTime,
   type TimeEntryRowView,
 } from './time-clock.js';
-
-const h = (value: unknown) =>
-  String(value)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
 
 /** One entry that was put right, every version of it, oldest first. */
 export interface CorrectedEntryView {
@@ -54,7 +47,7 @@ export function instantOf(typed: string, zone: string | null): Date | null {
   return wallMinute(found.toISOString(), zone) === wall ? found : null;
 }
 
-const span = (
+export const timeSpanWords = (
   from: string,
   to: string | null,
   zone: string | null,
@@ -66,32 +59,14 @@ const span = (
       : `${wallDay(to, zone) === wallDay(from, zone) ? '' : `${wallDay(to, zone)} `}${wallTime(to, zone)}`
   }${seconds === null ? '' : ` (${duration(seconds)})`}`;
 
-const CAUSES = {
+/** What happened to an entry, per version of it. */
+export const TIME_VERSION_WORDS = {
   clockIn: 'Clocked in',
   clockOut: 'Clocked out',
   correct: 'Corrected',
   add: 'Added',
   void: 'Removed',
 } as const;
-
-/** What was put right on a record: every version stays readable. */
-export function renderCorrections(
-  corrected: readonly CorrectedEntryView[],
-): string {
-  if (!corrected.length) return '';
-  const rows = corrected
-    .flatMap((entry) =>
-      entry.revisions.map((one, index) => {
-        const what =
-          one.cause === 'void'
-            ? 'Removed; it counts nowhere any more'
-            : span(one.startedAt, one.endedAt, one.zone, one.seconds);
-        return `<tr data-time-version="${h(entry.entryId)}:${String(one.revision)}"><td>${index ? '' : h(entry.personName)}</td><td>${h(CAUSES[one.cause])}</td><td>${h(what)}</td><td>${h(one.by)}</td><td>${h(`${wallDay(one.at, one.zone)} ${wallTime(one.at, one.zone)}`)}</td><td>${h(one.reason ?? '')}</td></tr>`;
-      }),
-    )
-    .join('');
-  return `<details data-time-corrections><summary>${corrected.length === 1 ? '1 entry was corrected, added or removed' : `${String(corrected.length)} entries were corrected, added or removed`}</summary><table><thead><tr><th scope="col">Who</th><th scope="col">What happened</th><th scope="col">Time</th><th scope="col">By</th><th scope="col">When</th><th scope="col">Reason</th></tr></thead><tbody>${rows}</tbody></table></details>`;
-}
 
 export interface TimeCorrectionForm {
   readonly act: 'correct' | 'remove';
@@ -174,7 +149,7 @@ export function correctionWords(
   readonly rows: readonly (readonly [string, string])[];
   readonly notes: readonly string[];
 } {
-  const was = span(row.startedAt, row.endedAt, row.zone, row.seconds);
+  const was = timeSpanWords(row.startedAt, row.endedAt, row.zone, row.seconds);
   // The same minute keeps the recorded second, as the writer keeps it.
   const at = (typed: string, recorded: string | null) =>
     recorded && wallMinute(recorded, row.zone) === typed
@@ -184,7 +159,7 @@ export function correctionWords(
   if (form.act === 'correct') {
     const from = at(form.startedAt, row.startedAt);
     const to = at(form.endedAt, row.endedAt);
-    now = span(
+    now = timeSpanWords(
       from,
       to,
       row.zone,
@@ -200,41 +175,4 @@ export function correctionWords(
     ],
     notes: correctionNotes(about, form.act),
   };
-}
-
-const hidden = (values: Readonly<Record<string, string>>) =>
-  Object.entries(values)
-    .map(
-      ([name, value]) =>
-        `<input type="hidden" name="${h(name)}" value="${h(value)}">`,
-    )
-    .join('');
-
-export function renderCorrectionForm(
-  action: string,
-  back: string,
-  row: TimeEntryRowView,
-  form: TimeCorrectionForm | null,
-  problem: string | null,
-): string {
-  const typed = form ?? {
-    act: 'correct',
-    startedAt: wallMinute(row.startedAt, row.zone),
-    endedAt: row.endedAt ? wallMinute(row.endedAt, row.zone) : '',
-    reason: '',
-  };
-  const open = row.state === 'open';
-  return `<section class="panel" data-correct-time><p>${h(row.personName)}: ${h(span(row.startedAt, row.endedAt, row.zone, row.seconds))}</p>${problem ? `<div role="alert"><p>${h(problem)}</p></div>` : ''}<form method="post" action="${h(action)}">${hidden({ stage: 'review', revision: String(row.revision) })}<label class="field">From<input type="datetime-local" step="60" name="startedAt" value="${h(typed.startedAt)}"></label><label class="field">To<input type="datetime-local" step="60" name="endedAt" value="${h(typed.endedAt)}"></label>${row.zone ? `<small class="form-hint">Times are in ${h(row.zone)}, the business calendar.</small>` : ''}<label class="field">Reason<input name="reason" maxlength="200" value="${h(typed.reason)}" required></label><button name="act" value="correct">Review correction</button>${open ? '' : ' <button class="secondary-action" name="act" value="remove">Review removal</button>'} <a href="${h(back)}">Leave it as it is</a></form></section>`;
-}
-
-export function renderCorrectionReview(
-  action: string,
-  row: TimeEntryRowView,
-  form: TimeCorrectionForm,
-  about: Parameters<typeof correctionWords>[2],
-  key: string,
-): string {
-  const { rows, notes } = correctionWords(row, form, about);
-  const values = { ...form, revision: String(row.revision) };
-  return `<section class="panel" data-correct-time-review><dl>${rows.map(([name, value]) => `<dt>${h(name)}</dt><dd>${h(value)}</dd>`).join('')}</dl>${notes.map((note) => `<p>${h(note)}</p>`).join('')}<form method="post" action="${h(action)}">${hidden({ ...values, stage: 'confirm', key })}<button>${form.act === 'remove' ? 'Remove this time' : 'Correct this time'}</button></form><form method="post" action="${h(action)}">${hidden({ ...values, stage: 'edit' })}<button class="secondary-action">Edit</button></form></section>`;
 }

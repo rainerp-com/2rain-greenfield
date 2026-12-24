@@ -6,9 +6,13 @@ import { billStopSentences } from './bill-stage-words.js';
 import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
 import {
   correctionNotes,
-  renderCorrections,
+  correctionWords,
+  TIME_VERSION_WORDS,
+  timeSpanWords,
+  wallMinute,
   type CorrectedEntryView,
   type CorrectedRecordWords,
+  type TimeCorrectionForm,
 } from './time-correction.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
@@ -9015,6 +9019,62 @@ export function renderStockNumberTrace(
       ? ''
       : `<p class="panel" data-stock-number-none>${h(`No stock ever moved under ${asked.number}${asked.itemId ? ' for this item' : ''}.`)}</p>`;
   return `${form}${none}${sections}${withheld}${trace.more ? '<p class="panel">Only the first 500 movements are listed.</p>' : ''}`;
+}
+
+/** What was put right on a record: every version stays readable. */
+export function renderCorrections(
+  corrected: readonly CorrectedEntryView[],
+): string {
+  if (!corrected.length) return '';
+  const rows = corrected
+    .flatMap((entry) =>
+      entry.revisions.map((one, index) => {
+        const what =
+          one.cause === 'void'
+            ? 'Removed; it counts nowhere any more'
+            : timeSpanWords(one.startedAt, one.endedAt, one.zone, one.seconds);
+        return `<tr data-time-version="${h(entry.entryId)}:${String(one.revision)}"><td>${index ? '' : h(entry.personName)}</td><td>${h(TIME_VERSION_WORDS[one.cause])}</td><td>${h(what)}</td><td>${h(one.by)}</td><td>${h(`${wallDay(one.at, one.zone)} ${wallTime(one.at, one.zone)}`)}</td><td>${h(one.reason ?? '')}</td></tr>`;
+      }),
+    )
+    .join('');
+  return `<details data-time-corrections><summary>${corrected.length === 1 ? '1 entry was corrected, added or removed' : `${String(corrected.length)} entries were corrected, added or removed`}</summary><table><thead><tr><th scope="col">Who</th><th scope="col">What happened</th><th scope="col">Time</th><th scope="col">By</th><th scope="col">When</th><th scope="col">Reason</th></tr></thead><tbody>${rows}</tbody></table></details>`;
+}
+
+const correctionFields = (values: Readonly<Record<string, string>>) =>
+  Object.entries(values)
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${h(name)}" value="${h(value)}">`,
+    )
+    .join('');
+
+export function renderCorrectionForm(
+  action: string,
+  back: string,
+  row: TimeEntryRowView,
+  form: TimeCorrectionForm | null,
+  problem: string | null,
+): string {
+  const typed = form ?? {
+    act: 'correct',
+    startedAt: wallMinute(row.startedAt, row.zone),
+    endedAt: row.endedAt ? wallMinute(row.endedAt, row.zone) : '',
+    reason: '',
+  };
+  const open = row.state === 'open';
+  return `<section class="panel" data-correct-time><p>${h(row.personName)}: ${h(timeSpanWords(row.startedAt, row.endedAt, row.zone, row.seconds))}</p>${problem ? `<div role="alert"><p>${h(problem)}</p></div>` : ''}<form method="post" action="${h(action)}">${correctionFields({ stage: 'review', revision: String(row.revision) })}<label class="field">From<input type="datetime-local" step="60" name="startedAt" value="${h(typed.startedAt)}"></label><label class="field">To<input type="datetime-local" step="60" name="endedAt" value="${h(typed.endedAt)}"></label>${row.zone ? `<small class="form-hint">Times are in ${h(row.zone)}, the business calendar.</small>` : ''}<label class="field">Reason<input name="reason" maxlength="200" value="${h(typed.reason)}" required></label><button name="act" value="correct">Review correction</button>${open ? '' : ' <button class="secondary-action" name="act" value="remove">Review removal</button>'} <a href="${h(back)}">Leave it as it is</a></form></section>`;
+}
+
+export function renderCorrectionReview(
+  action: string,
+  row: TimeEntryRowView,
+  form: TimeCorrectionForm,
+  about: Parameters<typeof correctionWords>[2],
+  key: string,
+): string {
+  const { rows, notes } = correctionWords(row, form, about);
+  const values = { ...form, revision: String(row.revision) };
+  return `<section class="panel" data-correct-time-review><dl>${rows.map(([name, value]) => `<dt>${h(name)}</dt><dd>${h(value)}</dd>`).join('')}</dl>${notes.map((note) => `<p>${h(note)}</p>`).join('')}<form method="post" action="${h(action)}">${correctionFields({ ...values, stage: 'confirm', key })}<button>${form.act === 'remove' ? 'Remove this time' : 'Correct this time'}</button></form><form method="post" action="${h(action)}">${correctionFields({ ...values, stage: 'edit' })}<button class="secondary-action">Edit</button></form></section>`;
 }
 
 /** The record page's Time list (§6.3), rendered from the read's rows. */
