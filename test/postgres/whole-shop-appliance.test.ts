@@ -1,0 +1,300 @@
+// postgres-suite: postgres-3 (estimate 800 s)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { netByRole } from '../helpers/from-blank-journey.js';
+import { wall } from '../helpers/owner-clicks-contract.js';
+import {
+  companyToday,
+  stockMovements,
+} from '../helpers/owner-clicks-journey.js';
+import {
+  applyTo,
+  issue,
+  money,
+  move,
+  newItem,
+  newParty,
+  task,
+} from '../helpers/three-in-one.js';
+import {
+  linkOwnContact,
+  SHOP_LIMIT,
+  stockAt,
+  trialByAccount,
+  wholeShop,
+} from '../helpers/whole-shops-run.js';
+import {
+  APPLIANCE_SHOP,
+  receiveGoods,
+  startBooks,
+} from '../helpers/whole-shops.js';
+
+/**
+ * WHOLE-SHOPS-1, a business nothing was built for: appliance repair. The
+ * owner alone, from a blank company, on the deployed sign-in, sets it up on
+ * Customize and runs one job: visit, diagnosis, quote, parts ordered for the
+ * job and used, clocked time, a line under warranty at 0.00, invoice, payment.
+ * The amounts were written down first (WHOLE-SHOPS-1-list.md). No clock is
+ * moved. The trade is a test case only (rule 17).
+ */
+const JOB = 'Washer of Customer A';
+/** What the customer is quoted: 85.00 + 95.00 + 120.00 + 0.00 = 300.00. */
+const QUOTED = [
+  ['Visit and diagnosis', '1', '85.00', 'Site visit'],
+  ['New drain pump', '1', '95.00', 'Drain pump'],
+  ['Bench work', '1.5', '120.00', 'Bench hour'],
+  ['Door seal, under warranty', '1', '0.00', 'Door seal'],
+] as const;
+/** What the two parts cost: 42.00 + 18.00 = 60.00. */
+const PARTS = [
+  { item: 'Drain pump', quantity: '1', cost: '42' },
+  { item: 'Door seal', quantity: '1', cost: '18' },
+] as const;
+const FOUND = 'Diagnosis: pump seized, door seal torn. Both to be replaced.';
+
+test(
+  'an owner alone sets up an appliance repair shop and runs one job, to balanced books',
+  SHOP_LIMIT,
+  async (t) => {
+    await wholeShop(t, { designs: APPLIANCE_SHOP }, async (company) => {
+      const { f, o, mark } = company;
+      // ---- Set-up, the rest: books, goods and services, people.
+      await startBooks(o, [
+        ['Receive stock (Arrivals)'],
+        ['Take from stock (Service jobs work lines slip)', '5000'],
+      ]);
+      for (const [sku, name, policy] of [
+        ['PUMP', 'Drain pump', 'Stocked'],
+        ['SEAL', 'Door seal', 'Stocked'],
+        ['LABOUR', 'Bench hour', 'Non-stocked'],
+        ['VISIT', 'Site visit', 'Non-stocked'],
+      ] as const)
+        await newItem(o, { sku, name, policy });
+      for (const [number, name] of [
+        ['S-01', 'Supplier A'],
+        ['C-01', 'Customer A'],
+        ['W-01', 'Pilot owner'],
+      ] as const)
+        await newParty(o, number, name);
+      await linkOwnContact(company);
+      await o.sidebar('Technicians');
+      await o.press('New');
+      await o.fill('Name', 'Pat');
+      await o.press('Save');
+      mark('books, items and contacts');
+
+      // ---- The visit: Pat is booked, goes and comes back.
+      const ends = wall(90);
+      await o.sidebar('Visits');
+      await o.press('New');
+      await o.fill('Name', 'Visit 1');
+      await o.fill('Currency', 'CAD');
+      await o.fill('Customer', 'Customer A');
+      await o.fill('Starts at', wall(0));
+      await o.fill('Ends at', ends);
+      await o.press('Save');
+      await o.sidebar('Visits');
+      await o.open('Visit 1');
+      const visit = o.address();
+      const from = wall(new Date().getSeconds() < 30 ? 1 : 2);
+      await task(o, 'Hold Technicians', {
+        Start: from,
+        End: ends,
+        'Which Technicians': 'Pat',
+      });
+      await task(o, 'Confirm Technicians');
+      while (wall(0) < from)
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      await o.visit(visit);
+      await task(o, 'Hand over Technicians');
+      await task(o, 'Return Technicians');
+      mark('visit');
+
+      // ---- The quote, line by line. Diagnosing is clocked on it, and the
+      // diagnosis is the note of that time: a job has no field for it.
+      await o.sidebar('Service jobs');
+      await o.press('New');
+      await o.fill('Name', JOB);
+      await o.fill('Currency', 'CAD');
+      await o.choose('Location', 'North', 'North depot');
+      await o.choose('Customer', 'Customer', 'Customer A');
+      for (const [index, [words, quantity, charge, item]] of QUOTED.entries()) {
+        const line = `Line ${String(index + 1)} `;
+        if (index) await o.press('Add line');
+        await o.fill(line + 'description', words);
+        await o.fill(line + 'quantity', quantity);
+        await o.fill(line + 'charge', charge);
+        await o.choose(line + 'product', item.split(' ')[0]!, item);
+      }
+      await o.press('Save draft');
+      const job = o.address();
+      assert.deepEqual(
+        (await o.table('Work lines')).rows.map((row) => row.slice(1, 5)),
+        QUOTED.map(([words, quantity, charge, item]) => [
+          words,
+          quantity,
+          `${charge} CAD`,
+          item,
+        ]),
+      );
+      await task(o, 'Clock in as Pilot owner');
+      await task(o, 'Clock out as Pilot owner', { Note: FOUND });
+      assert.ok((await o.text()).includes(FOUND), 'the diagnosis is not shown');
+      // Nobody agreed yet: nothing is billed.
+      assert.ok(!(await o.offers('Bill lines')), 'an unagreed quote is billed');
+      await move(o, 'Open');
+      mark('diagnosed, quoted and agreed');
+
+      // ---- Both parts are ordered from the job, arrive and wait for it.
+      await o.press('Order for this');
+      await o.fill('Name', 'Order 1');
+      await o.fill('Currency', 'CAD');
+      await o.fill('Expected on', companyToday());
+      await o.choose('Supplier', 'Supplier', 'Supplier A');
+      for (const [index, { cost }] of PARTS.entries()) {
+        await o.fill(`Line ${String(index + 1)} unit rate`, cost);
+        await o.fill(`Line ${String(index + 1)} amount`, cost);
+      }
+      await o.press('Save draft');
+      await move(o, 'Open');
+      const arrived = await receiveGoods(
+        o,
+        'Order 1',
+        PARTS.map((part) => ({ ...part, words: `${part.item} for ${JOB}` })),
+        wall(-1),
+      );
+      assert.deepEqual(
+        arrived.map((row) => [row[0], row[2], row[7]]).sort(),
+        [
+          ['Door seal (SEAL)', '1', 'CAD 18.00'],
+          ['Drain pump (PUMP)', '1', 'CAD 42.00'],
+        ],
+        'the parts did not arrive at CAD 42.00 and CAD 18.00',
+      );
+      await o.visit(job);
+      for (const line of ['Line 2 · Drain pump', 'Line 4 · Door seal'])
+        assert.ok(
+          (await o.text()).includes(
+            `${line}: 1 EA here and held for this record.`,
+          ),
+          `${line} is not held for the job`,
+        );
+      assert.deepEqual(await netByRole(f), {
+        accrued_liability: '-6000',
+        inventory_asset: '6000',
+      });
+      mark('parts ordered and received');
+
+      // ---- Used on the job, the free one too; the time of the work.
+      await task(o, 'Take work lines from stock');
+      await o.press('Open work lines slip');
+      await o.press('Take from stock');
+      assert.deepEqual(
+        (await o.preview()).rows.map((row) => [row[0], row[6]]).sort(),
+        [
+          ['Door seal (SEAL)', 'CAD -18.00'],
+          ['Drain pump (PUMP)', 'CAD -42.00'],
+        ],
+        'the parts do not leave at what they cost',
+      );
+      await o.press('Confirm Take from stock');
+      assert.match(await o.text(), /Take from stock complete\./u);
+      await o.visit(job);
+      assert.deepEqual(
+        (await o.tables()).find((table) => table.caption === 'Margin')?.rows,
+        [['CAD', '0.00', '60.00', '0.00', '60.00', '-60.00']],
+        'the job does not show CAD 60.00 of parts as its cost',
+      );
+      await task(o, 'Clock in as Pilot owner');
+      await task(o, 'Clock out as Pilot owner', { Note: 'Fitted and tested.' });
+      assert.deepEqual(await stockAt(o), {}, 'a part is left in stock');
+      mark('parts used and time clocked');
+
+      // ---- The invoice. TODAY MISSING: a line at 0.00 is left out of it and
+      // named, so the owner types it; this turns red once it is billed.
+      await o.visit(job);
+      await o.press('Bill lines');
+      await o.press('Review Bill lines');
+      await o.press('Confirm Bill lines');
+      assert.match(
+        await o.text(),
+        /Bill lines: done, with notes Door seal, under warranty on Washer of Customer A is 0\.00 and was not billed\./u,
+      );
+      await o.sidebar('Service invoice');
+      await o.openRow('Customer A', 'Draft');
+      const invoice = o.address();
+      await o.press('Edit');
+      await o.press('Add line');
+      await o.fill('Line 4 item', 'Door seal, under warranty');
+      await o.fill('Line 4 amount', '0.00');
+      await o.fill('Document date', companyToday());
+      await o.press('Save draft');
+      const issued = await issue(o);
+      assert.deepEqual(
+        [issued.number, issued.rows.map((row) => [row[0], ...row.slice(-2)])],
+        [
+          'SI-000001',
+          [
+            ['1100 Accounts receivable', '300.00', ''],
+            ['4000 Revenue', '', '300.00'],
+          ],
+        ],
+        'the invoice is not 85.00 + 95.00 + 120.00 + 0.00',
+      );
+      await o.visit(invoice);
+      assert.deepEqual(
+        (await o.table('Lines')).rows.map((row) => [row[1], row[2]]).sort(),
+        QUOTED.map(([words, , charge]) => [words, `${charge} CAD`]).sort(),
+        'the invoice does not show the four lines, the warranty at 0.00',
+      );
+      // Pressed again: nothing is billed twice.
+      await o.visit(job);
+      assert.deepEqual(
+        (await o.tables()).find(
+          (table) => table.caption === 'Invoiced from this record',
+        )?.rows,
+        [['CAD', '300.00', '0.00', '60.00']],
+      );
+      mark('invoice');
+
+      // ---- Paid, and the job closed.
+      await money(o, 'Customer payment', {
+        name: 'Card',
+        customer: 'Customer A',
+        amount: '300',
+      });
+      await issue(o);
+      await applyTo(o, `SI-000001 · CAD 300.00`, '300.00').catch(
+        async (error: unknown) => {
+          throw new Error(`${String(error)}\n${await o.text()}`);
+        },
+      );
+      assert.match(await o.text(), /Balance 0\.00 CAD/u);
+      await o.visit(job);
+      await move(o, 'Close');
+      mark('payment and close');
+
+      // ---- Books, on the page first and in storage second.
+      assert.deepEqual(await trialByAccount(o), {
+        'Undeposited funds': '300.00',
+        'Accrued liabilities': '-60.00',
+        'Income less cost': '-240.00',
+      });
+      assert.deepEqual(await netByRole(f), {
+        accrued_liability: '-6000',
+        cost_of_sales: '6000',
+        inventory_asset: '0',
+        receivable: '0',
+        revenue: '-30000',
+        undeposited_funds: '30000',
+      });
+      assert.deepEqual(
+        (await stockMovements(f))
+          .map((m) => Number(m.value))
+          .sort((a, b) => a - b),
+        [-42, -18, 18, 42],
+      );
+      mark('books');
+    });
+  },
+);

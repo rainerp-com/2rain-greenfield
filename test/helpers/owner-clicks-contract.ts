@@ -299,6 +299,8 @@ export async function visitCompany(
     readonly refused?: Readonly<Record<string, number>>;
     /** WHOLE-SHOPS-1: the signed-in Customize page is switched on. */
     readonly customize?: true;
+    /** WHOLE-SHOPS-1: the owner's page, before anything is clicked. */
+    readonly onPage?: (page: Page) => void;
     /** WHOLE-SHOPS-1: told of each finished phase and its seconds. */
     readonly onMark?: (phase: string, seconds: number) => void;
   },
@@ -333,6 +335,7 @@ export async function visitCompany(
           return clicks;
         };
         const { page } = await ownerPageFor(browser, f);
+        choice.onPage?.(page);
         requests.splice(0);
         const o = await clicksOn('owner', page);
         await clickFirstLocation(o);
