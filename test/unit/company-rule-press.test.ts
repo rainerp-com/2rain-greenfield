@@ -331,7 +331,7 @@ test('a rule’s move into a stage that stops bookings never takes the other rec
   const returned = moveOf(RETURNED_OP);
   const does = (source: unknown) =>
     stepOf(catalog, source as never, HIRE_LOADER, service.effect as never).does;
-  assert.equal(does(returned), 'lets');
+  assert.equal(does(returned), 'lets', 'a rule’s move takes the other record');
   assert.deepEqual(holdLinks(catalog), []);
   // The same step as the action's own takes it, as before.
   const own = {

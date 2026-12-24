@@ -27,6 +27,7 @@ import {
   RETURNED_OP,
 } from '../helpers/company-rule-fixture.js';
 import {
+  callOffRule,
   COLLECT_OP,
   customerAChanges,
   hirePresses,
@@ -86,6 +87,7 @@ test(
           const a = await customer('rule-a');
           for (const change of customerAChanges()) await a.ship(change);
           await a.ship(rule());
+          await a.ship(callOffRule());
           const { world } = a;
           const acme = (
             await world.invoke('custom_client_create', {
@@ -169,13 +171,13 @@ test(
                   ),
                 );
                 assert.ok((await shown.confirm()).statusCode < 400);
-                assert.equal(await a.stage('custom_hire', id), 'returned');
-                assert.equal(await a.stage('custom_loader', loader), 'ready');
                 assert.deepEqual(
                   await a.raised(id),
                   [],
                   `${hours} hours were charged`,
                 );
+                assert.equal(await a.stage('custom_hire', id), 'returned');
+                assert.equal(await a.stage('custom_loader', loader), 'ready');
                 assert.deepEqual(
                   (await a.history(id)).map(({ outcome }) => outcome),
                   ['notProposed', 'notProposed'],
@@ -488,6 +490,43 @@ test(
                 );
               }
               await untouched(id, null);
+            },
+          );
+
+          await t.test(
+            'a hire that is called off lets its loader go, also when the rule there asks for no move',
+            async () => {
+              const loader = await loaderOf('S');
+              const id = await hire('H-site', '249', loader);
+              const yes = async (action: string) => {
+                const shown = await a.page(
+                  'custom_hire',
+                  `northstar.app:operation.custom_hire_action_${action}`,
+                  id,
+                );
+                assert.equal(shown.statusCode, 200, shown.html);
+                assert.ok((await shown.confirm()).statusCode < 400);
+                return shown.text;
+              };
+              await yes('take_to_site');
+              assert.equal(
+                await a.stage('custom_loader', loader),
+                'in_service',
+              );
+              // While the hire has it, nobody moves it on.
+              await assert.rejects(
+                act('custom_loader', loader, 'service_done'),
+                /H-site/u,
+              );
+              assert.match(
+                await yes('call_off'),
+                /Call off rule \(Hours used 249\): nothing to add\./u,
+              );
+              assert.equal(await a.stage('custom_hire', id), 'called_off');
+              await assert.doesNotReject(
+                act('custom_loader', loader, 'service_done'),
+                'the called off hire still has the loader',
+              );
             },
           );
 

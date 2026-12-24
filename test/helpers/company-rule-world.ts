@@ -24,10 +24,14 @@ import { COMPANY, type AgentWorld } from '../agent/agent-world.js';
 import { BILLABLE, billableTypes } from './billable-fixture.js';
 import {
   CHARGE,
+  cleaningRule,
   HIRE,
+  HIRE_LOADER,
   hireBase,
   hireDesign,
   LOADER,
+  NEEDS_SERVICE,
+  proposed,
   type Row,
 } from './company-rule-fixture.js';
 
@@ -57,6 +61,16 @@ function billedHires(): Patch[] {
       (one.fields as Row[]).push({ label: 'Currency', type: 'currency' });
       const own = one.label === 'Hire' ? HIRE : CHARGE;
       return [one, links(own, 'Client', BILLABLE.client)] as never[];
+    }
+    // A hire that has its loader by a step of its own, and one that is called
+    // off: what it has it then lets go of, whatever a rule there answers.
+    if (one.kind === 'declareLifecycle' && one.entity === HIRE) {
+      (one.states as Row[]).push({ label: 'On site' }, { label: 'Called off' });
+      (one.transitions as Row[]).push(
+        { from: 'Out', to: 'On site', label: 'Take to site' },
+        { from: 'On site', to: 'Called off', label: 'Call off', cancels: true },
+      );
+      return [one] as never[];
     }
     if (one.kind === 'declareDocumentGeneration') {
       const target = one.target as { header: Row[] };
@@ -165,8 +179,39 @@ export function customerAChanges(): readonly Patch[] {
   const client = billableTypes()[0] as unknown as Patch;
   const hires = billedHires();
   const design = [client, set(hires.slice(0, 7)), set(hires.slice(7))];
-  return [...design, set(bookedLoaders(design)), collectCharges];
+  const toSite = {
+    kind: 'addLinkedStep',
+    entity: HIRE,
+    action: 'Take to site',
+    link: HIRE_LOADER,
+    operation: NEEDS_SERVICE,
+  } as unknown as Patch;
+  return [...design, set([...bookedLoaders(design), toSite]), collectCharges];
 }
+
+/** A second rule, on the action that calls a hire off. */
+export const callOffRule = () =>
+  cleaningRule({
+    steps: [
+      proposed('late', NEEDS_SERVICE, {
+        relationId: HIRE_LOADER,
+        operationKind: 'move',
+      }),
+    ],
+    block: { logicBlockId: 'call-off-rule', label: 'Call off rule' },
+    use: {
+      proposes: {
+        transitionId: id('transition.custom_hire_call_off'),
+        position: 1,
+        steps: [
+          proposed('late', NEEDS_SERVICE, {
+            relationId: HIRE_LOADER,
+            operationKind: 'move',
+          }),
+        ],
+      },
+    },
+  });
 
 type Runtime = {
   readonly entry: {
