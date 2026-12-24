@@ -1067,6 +1067,10 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'platform.workflow_lock_runnable_effect($1,$1,$1,1,$1)',
         [some],
       ],
+      'north_star_internal.staff_workflow_deciders': [
+        "nullif(EXISTS (SELECT FROM north_star_internal.staff_workflow_deciders($1,$2,$4,'none','{}',$3)),false)",
+        [tenantId, environmentId, p, some],
+      ],
       // Asked by name of an account, a role or a seat alone.
       'platform.staff_has_role': [
         'platform.staff_has_role($1,$2,$3,NULL)',

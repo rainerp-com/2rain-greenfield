@@ -743,13 +743,14 @@ export class StaffIdentity {
   }
   async decisionKinds() {
     // SCHED-3A: scheduled work is switched off, so no page offers its decision.
+    // SIGNIN-YES-1: nor a workflow step; a waiting one brings its own choice.
     return (
       await this.pool.query<{
         kind: string;
         outcomes: string[];
         label: string;
       }>(
-        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' ORDER BY display_order,kind",
+        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' ORDER BY display_order,kind",
       )
     ).rows;
   }
