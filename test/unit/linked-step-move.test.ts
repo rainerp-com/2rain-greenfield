@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { mergedSteps } from '../../packages/canonical-model/src/merged-steps.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   linkedMoveLine,
@@ -84,7 +85,7 @@ test('addLinkedStep naming a move writes a move step (operationKind, .move id) a
       operationKind: 'move',
     },
   ]);
-  assert.ok(declaresLinkedMove(d));
+  assert.ok(declaresLinkedMove(mergedSteps(d)));
   const compiled = compiledLinkedSteps(d as never);
   assert.equal(compiled.problem, null);
   assert.deepEqual(compiled.moves.get(completeOp), [

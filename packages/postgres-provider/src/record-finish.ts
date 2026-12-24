@@ -255,7 +255,8 @@ function wayBack(
   const steps = (edge: Edge) =>
     (edge.move?.effect.linkedSteps ?? []).flatMap((step) => {
       const target =
-        step.operationKind === 'move' && step.relationId
+        // COMPANY-RULES-1: a rule may answer no: nothing is known of its step.
+        step.operationKind === 'move' && step.relationId && !step.rule
           ? catalog.find(
               (one): one is Move =>
                 live(one) &&
@@ -452,11 +453,9 @@ function letsGo(
       one.operationId === step.operationId &&
       one.effect.kind === 'transitionStateEffect',
   );
-  return (
-    target !== undefined &&
-    step.relationId !== undefined &&
-    stepOf(catalog, source, step.relationId, target.effect).does === 'lets'
-  );
+  if (target === undefined || step.relationId === undefined) return false;
+  const { does } = stepOf(catalog, source, step.relationId, target.effect);
+  return does === 'lets' || does === 'asked';
 }
 
 /** Of all a record has, what a person can and must give back first. */

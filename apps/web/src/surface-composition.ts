@@ -3611,6 +3611,46 @@ export async function recordDisplayName(
   return null;
 }
 
+/** COMPANY-RULES-1: one record through this person's own read of its page. */
+export async function readShownRecord(
+  view: RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateways: { readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'> },
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<SemanticRecordDto | null> {
+  const query = surfaces
+    .filter(({ surfaceRole }) => surfaceRole === 'record')
+    .flatMap((surface) => {
+      try {
+        const read = readCompiledSurfaceDataBinding(view, surface).query;
+        return read.queryType === 'get' && read.sourceEntityId === entityId
+          ? [read]
+          : [];
+      } catch {
+        return [];
+      }
+    })[0];
+  if (!query) return null;
+  const scope = query.legalEntityScope;
+  return gateways.queryGateway
+    .invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        includeArchived: false,
+        recordId,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company],
+        }),
+      },
+    })
+    .then((result) => result.records[0] ?? null)
+    .catch(() => null);
+}
+
 /** LINE-HOST-1: the record a line belongs to, by name; null when it cannot
  * be read by this person, and for a record of its own. */
 export const lineRecordOf = (
@@ -8131,8 +8171,12 @@ export function depositChangedSentence(error: unknown): string | null {
  * what each step produced.
  */
 function withoutLabour(record: SemanticRecordDto): SemanticRecordDto {
-  const kept: { labourCost?: unknown } = { ...record };
+  const kept: { labourCost?: unknown; finishedGoods?: unknown } = {
+    ...record,
+  };
   delete kept.labourCost;
+  // MAKE-STOCK-1: nor what a record's goods cost.
+  delete kept.finishedGoods;
   return kept as unknown as SemanticRecordDto;
 }
 /** What a Task's journal stores of a step's read-back. */
@@ -9218,6 +9262,9 @@ export function stepDraftPages(
   gateways: Pick<CompositionGateways, 'queryGateway' | 'operationGateway'>,
   company: string,
   typeLabel: (entityId: string) => string,
+  /** COMPANY-RULES-1: steps a rule asks for; their record's own fields are
+   * shown as well, because the rule's yes is about one figure of it. */
+  ruled: ReadonlySet<string> = new Set(),
 ): {
   readonly describe: DescribeStepDraft;
   readonly html: () => string;
@@ -9281,6 +9328,25 @@ export function stepDraftPages(
       if (!record) {
         parts.push(hidden);
         return undefined;
+      }
+      if (ruled.has(draft.stepId)) {
+        const labels = recordApprovalFieldLabels(view);
+        const own = Object.entries(record.values).filter(
+          ([fieldId, value]) => value !== null && labels.has(fieldId),
+        );
+        parts.push(
+          `<section data-step-draft="${h(draft.entityId)}"><h2>${h(label)}</h2>${reviewPairs(
+            own.map(([fieldId]) => labels.get(fieldId)!),
+            [
+              own.map(([fieldId, value]) =>
+                String(
+                  record.displayValues?.[fieldId] ??
+                    displayFieldValue(view, record, fieldId, value),
+                ),
+              ),
+            ],
+          )}</section>`,
+        );
       }
       const lines = composition.children.filter(
         ({ parent }) =>

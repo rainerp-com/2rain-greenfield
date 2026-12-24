@@ -848,16 +848,7 @@ export function applyResourceRowsRevision(
       !(existing.declaredEffects as string[]).includes('read'))
   )
     return { cause: 'capability', subject: BOOKING_WINDOW_CAPABILITY, words };
-  if (!existing)
-    requirements.push({
-      kind: 'capabilityRequirement',
-      schemaVersion: 'v6',
-      capabilityId: BOOKING_WINDOW_CAPABILITY,
-      capabilityVersion: 1,
-      supportStatus: 'supported',
-      declaredEffects: ['read'],
-      requiredProjections: ['operation', 'policy', 'query', 'storage'],
-    });
+  if (!existing) requirements.push(WINDOW_REQUIREMENT());
   if (!writeRowsSurface(source, patch, current))
     return { cause: 'noList', subject: body.listSurfaceId, words };
   // The final gate: the compiler's own check (§1.4).
@@ -897,6 +888,87 @@ export function applyResourceRowsRevision(
   }
   return null;
 }
+
+/**
+ * SHOP-PLAN-1: the booking diary of a resource type for a plan that takes
+ * booked time off. The same two reads the rows calendar makes, with the same
+ * IDs, behind the same existing permissions; one already there is verified.
+ * The owner is `preferred` when it books the resource, else the first that
+ * does. Null: no role of the resource has its bookings list.
+ */
+export function bookingDiary(
+  source: Catalog,
+  resourceEntity: string,
+  preferred: string,
+): {
+  readonly row: NonNullable<ReturnType<typeof resourceSource>>;
+  readonly queryId: string;
+  /** Adds what is missing; the ID of a read that is there but differs. */
+  readonly ensure: () => string | null;
+} | null {
+  const owners = [
+    ...new Set(
+      declaredRoles(source)
+        .filter((r) => r.resourceEntity === resourceEntity)
+        .map((r) => r.ownerEntity)
+        .sort(),
+    ),
+  ];
+  const owner = [
+    ...owners.filter((o) => o === preferred),
+    ...owners.filter((o) => o !== preferred),
+  ].find((o) => hasBookings(source, o) && ownerList(source, o));
+  const row = resourceSource(source, resourceEntity);
+  if (!owner || !row) return null;
+  const { frame } = ownerList(source, owner)!;
+  const body = { ...frame, sources: [] } as unknown as TimelineBody;
+  const slot = { ...row } as Parameters<typeof mintWindow>[2];
+  return {
+    row,
+    queryId: bookingWindowIds(owner, resourceEntity).queryId,
+    ensure: () => {
+      const queries = source.queries as Row[];
+      const permissions = (source.permissions ?? []) as Row[];
+      for (const [minted, entity] of [
+        [mintDetail(source, body), owner],
+        [mintWindow(source, body, slot), resourceEntity],
+      ] as const) {
+        if (!minted) return resourceEntity;
+        const present = queries.find((q) => q.queryId === minted.queryId);
+        if (!present) queries.push(minted);
+        else if (!intact(permissions, present, minted, entity))
+          return String(minted.queryId);
+      }
+      return requireBookingWindow(source);
+    },
+  };
+}
+/** The app reads booking diaries, or the ID that stands in the way. */
+function requireBookingWindow(source: Catalog): string | null {
+  const requirements = (source.capabilityRequirements ?? []) as Row[];
+  const existing = requirements.find(
+    (row) => row.capabilityId === BOOKING_WINDOW_CAPABILITY,
+  );
+  if (!existing) {
+    requirements.push(WINDOW_REQUIREMENT());
+    return null;
+  }
+  return active(existing) &&
+    existing.capabilityVersion === 1 &&
+    existing.supportStatus === 'supported' &&
+    (existing.declaredEffects as string[]).includes('read')
+    ? null
+    : BOOKING_WINDOW_CAPABILITY;
+}
+const WINDOW_REQUIREMENT = (): Row => ({
+  kind: 'capabilityRequirement',
+  schemaVersion: 'v6',
+  capabilityId: BOOKING_WINDOW_CAPABILITY,
+  capabilityVersion: 1,
+  supportStatus: 'supported',
+  declaredEffects: ['read'],
+  requiredProjections: ['operation', 'policy', 'query', 'storage'],
+});
 
 /**
  * The surface: the bytes of `applyCalendarRevision`, rows in place of

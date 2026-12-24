@@ -52,6 +52,7 @@ import {
   type LineWordsOffer,
   type WordedButton,
 } from './line-words-draft.js';
+import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
 import { oncePerRelease } from './release-authored.js';
 import {
@@ -998,6 +999,9 @@ export interface LineBillingTarget {
   readonly discounts?: readonly DiscountChoice[];
   /** BILL-LINES-STAGE-1: the stages of the record; absent without any. */
   readonly stages?: readonly BillStage[];
+  /** PAIRS-FIX-1: the accounts a line of this bill may choose, when it
+   * chooses one; absent, the bill has one account for every line. */
+  readonly roles?: readonly GenerationChoice[];
   readonly description: string;
   /** BILL-TAKEN-1: `amount` is the price of one unit, billed for what the
    * lines took from stock; `describe` is the bill line's text field. */
@@ -1022,11 +1026,14 @@ export function lineBillingMember(
     total,
     states,
     words,
+    roleId,
   }: {
     readonly total?: string | undefined;
     readonly states?: readonly string[] | undefined;
     /** INVOICE-WORDS-1: never for a line of what was taken. */
     readonly words?: LineWords | undefined;
+    /** PAIRS-FIX-1: the account its lines are posted to, when they choose. */
+    readonly roleId?: string | undefined;
   } = {},
 ) {
   return DeclareDocumentGenerationSchema.parse({
@@ -1049,6 +1056,7 @@ export function lineBillingMember(
             ...(t.taken.describe !== undefined && {
               describe: t.taken.describe,
             }),
+            ...(roleId !== undefined && { role: { roleId } }),
           }
         : {
             kind: 'relation',
@@ -1057,6 +1065,7 @@ export function lineBillingMember(
             ...(t.copy && { copy: t.copy }),
             ...(words && !t.share && { words }),
             ...(t.share && { share: t.share }),
+            ...(roleId !== undefined && { role: { roleId } }),
           },
       earned: { kind: t.taken ? 'taken' : 'pressDay' },
     },
@@ -1117,7 +1126,6 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
       invoice.side !== 'debit' ||
       !invoice.lines ||
       invoice.scale < 2 ||
-      invoice.posting?.counterRole.lineRoleFieldId ||
       operation.tax?.lineTaxCodeFieldId
     )
       continue;
@@ -1127,6 +1135,13 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
         ?.targetEntity,
     );
     if (!doc || !party || !isTenantId(invoice.entityId)) continue;
+    const { posting } = invoice;
+    const roles = posting?.counterRole.lineRoleFieldId
+      ? posting.counterRole.allowedRoleIds.map((id) => ({
+          id,
+          label: postingRoleLabel(id),
+        }))
+      : undefined;
     // The bill line's first text field, in page order, says what was taken.
     const describe = fields
       .filter(
@@ -1270,6 +1285,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             ...(discounts.length && { discounts }),
             ...(words && { words }),
             ...(stages.length && { stages }),
+            ...(roles && { roles }),
             description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}`,
             ...(taken && {
               taken: {
@@ -1283,6 +1299,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
               def,
               lineBillingMember(choice, 'Bill lines', {
                 words: words?.suggested,
+                roleId: roles?.[0]?.id,
               }),
             ) === null
           )
@@ -1410,6 +1427,8 @@ export function draftLineBilling(
   totalFieldId?: string,
   whenStates?: readonly string[],
   words?: LineWords | null,
+  /** PAIRS-FIX-1: the account of its lines, on a bill whose lines choose. */
+  roleId?: string,
 ) {
   const target = targets.find((t) => lineBillingKey(t) === key);
   if (!target)
@@ -1443,11 +1462,20 @@ export function draftLineBilling(
     ),
   ];
   const said = chosenWords(target.words, words);
+  const role = target.roles?.find((r) => r.id === roleId);
+  if (target.roles && !role)
+    throw new Error(
+      `The lines of this bill choose their account. Choose the one these lines are posted to: ${target.roles.map((r) => r.label).join(', ')}.`,
+    );
+  if (!target.roles && roleId !== undefined)
+    throw new Error(
+      'This bill has one account for every line; leave the account out.',
+    );
   return {
     member: lineBillingMember(
       { ...target, ...(copy.length && { copy }) },
       label,
-      { total: total?.id, states, words: said },
+      { total: total?.id, states, words: said, roleId: role?.id },
     ),
     description: target.description,
     /** What each line will say, said beside the preview. */
@@ -1460,6 +1488,8 @@ export function draftLineBilling(
     total: total
       ? `The page and the press say when a line’s ${total.label} is not its quantity times its price per unit. The price per unit is what is billed.${fixedTotalWords([total])}`
       : null,
+    /** PAIRS-FIX-1: the chosen account, said beside the preview. */
+    account: role ? `Each line is posted to ${role.label}.` : null,
     /** In which stages it is billed, said beside the preview. */
     stages: billStagesSentence(target.stages, states),
     /** The pairs that were chosen, said beside the preview. */
@@ -1514,6 +1544,8 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   buttonWords: ButtonWords.optional(),
   // BILL-TAKEN-1: which listed amount is the line's total.
   billTotal: id.optional(),
+  // PAIRS-FIX-1: which listed account its lines are posted to.
+  billRole: id.optional(),
   // RATED-SOURCES-1: the Customize screen's collect form (collect-draft.ts).
   collect: CollectDraft.optional(),
   // HOURS-TO-BILL-1: the Customize screen's clocked-time form.
@@ -1541,6 +1573,7 @@ const BillingDraft = z.strictObject({
   billDiscounts: BillDiscounts.optional(),
   billWords: LineWordsSchema.nullable().optional(),
   billTotal: id.optional(),
+  billRole: id.optional(),
   whenStates: z.array(id).min(1).max(12).optional(),
 });
 
@@ -1613,7 +1646,7 @@ export function draftDocumentGenerationFromInput(
   const parsed = BillingDraft.safeParse(input);
   if (!parsed.success)
     throw new Error(
-      'A billing button has only kind, label, billMapping (a listed billing key, copied exactly), billDiscounts (one answer for each listed discount field), billTotal (one of the listed line totals), whenStates (listed stages it is billed in) and billWords (what each line says).',
+      'A billing button has only kind, label, billMapping (a listed billing key, copied exactly), billDiscounts (one answer for each listed discount field), billTotal (one of the listed line totals), billRole (one of the listed accounts), whenStates (listed stages it is billed in) and billWords (what each line says).',
     );
   return draftLineBilling(
     billingOffers(targets),
@@ -1625,5 +1658,6 @@ export function draftDocumentGenerationFromInput(
     parsed.data.billTotal,
     parsed.data.whenStates,
     parsed.data.billWords,
+    parsed.data.billRole,
   ).member;
 }

@@ -80,6 +80,7 @@ import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import { STAFF_PART_CLOSED } from './staff-review-kinds.js';
 import { servingPointersSql } from './verified-release-generation.js';
 import { customizeChangeTitleFromPayload } from './change-title.js';
 import { starterChanges, staffStarter } from './staff-starter.js';
@@ -563,6 +564,9 @@ export type StaffDocumentProposal =
   // SIGNIN-KEY-1: the company's spending limit allowed no call.
   | { status: 'noLimit' | 'limitReached' };
 
+/** Boxes of "Add to a record type" that wait for a name of their own. */
+const STOCK_BOXES = ['finishedGoods', 'goodsBack'] as const;
+
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
 // in the same snapshot as the record, never a revision supplied by the page.
@@ -585,6 +589,8 @@ export function staffFieldPreview(
       actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
       releaseId: string,
     ) => void;
+    /** SIGNIN-KINDS-1: what was opened for this customer; absent: nothing. */
+    readonly openedKinds?: PostgresCustomizationService['staffOpenedKinds'];
     /** STARTER-INSTALL-1: ready-made apps, as data (composition root). */
     readonly starters?: readonly StarterDefinition[];
   },
@@ -861,7 +867,7 @@ export function staffFieldPreview(
       // BUILDER-EXISTING-1: what the record types the owner built do not have
       // yet: all this author can open on a plain open, the chosen one after.
       // An invoice goes to a customer type this author can read, or to none.
-      const additionOffers = distinctStaffReferences(referenceChoices)
+      let additionOffers = distinctStaffReferences(referenceChoices)
         .filter(
           (c) =>
             target.label === undefined || c.target === target.additions?.target,
@@ -873,6 +879,27 @@ export function staffFieldPreview(
           );
           return offer ? [offer] : [];
         });
+      // BATCH-267: a part that nobody opened here is not offered, in words.
+      if (
+        additionOffers.some((o) =>
+          STOCK_BOXES.some((box) => o[box]?.state === 'offered'),
+        )
+      ) {
+        const opened = await drafts?.openedKinds?.(context);
+        const closed = {
+          state: 'unavailable' as const,
+          why: STAFF_PART_CLOSED,
+          choices: [],
+        };
+        additionOffers = additionOffers.map((offer) => ({
+          ...offer,
+          ...Object.fromEntries(
+            STOCK_BOXES.filter(
+              (box) => offer[box]?.state === 'offered' && !opened?.has(box),
+            ).map((box) => [box, closed]),
+          ),
+        }));
+      }
       const addable = ({ target: type, boxes }: StaffRecordAdditions) => {
         const offer = additionOffers.find((o) => o.entityId === type);
         return (
@@ -886,7 +913,11 @@ export function staffFieldPreview(
           (boxes.orderedOn === undefined ||
             !!offer.orderedOn?.choices.some(
               (c) => c.recordType === boxes.orderedOn?.recordType,
-            ))
+            )) &&
+          STOCK_BOXES.every(
+            (box) =>
+              boxes[box] === undefined || offer[box]?.state === 'offered',
+          )
         );
       };
       const choices = {

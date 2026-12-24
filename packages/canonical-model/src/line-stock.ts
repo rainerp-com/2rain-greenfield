@@ -1218,6 +1218,19 @@ export function lineStockApprovalProblem(
   return undefined;
 }
 
+/** The same words for the record whose Take is `operationId`. */
+export function lineStockApprovalProblemOf(
+  definition: unknown,
+  operationId: string,
+): string | undefined {
+  const { lineStock } =
+    rows(definition, 'operations').find((o) => o.operationId === operationId) ??
+    {};
+  return record(lineStock) && record(lineStock.host)
+    ? lineStockApprovalProblem(definition, String(lineStock.host.entity))
+    : undefined;
+}
+
 /**
  * The declaration check (design §6, the rules compile, activation and load
  * repeat): a reason code, or null. `guardable` is the compiler's per-machine

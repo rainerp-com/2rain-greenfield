@@ -3,8 +3,9 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { Pool, PoolClient } from 'pg';
 
 import {
-  ReviewedLinkedSteps,
+  RuleInputDigests,
   isReviewedLinkedMove,
+  runsStep,
   type CompiledLinkedStep,
   isReviewedLinkedAction,
   reviewedFamily,
@@ -12,6 +13,9 @@ import {
   linkableBooking,
   staysWhereItIs,
   type ReviewedLinkedAction,
+  type ReviewedEntry,
+  type ReviewedNotProposed,
+  type ReviewedRaisedBefore,
   type ReviewedStep,
   type ReviewedLinkedMove,
   type ReviewedLinkedStep,
@@ -32,11 +36,19 @@ import type {
   LinkedStepPreview,
   LinkedStepPreviewRequest,
   LinkedStepReviewLine,
+  RaisedBefore,
   RegisteredTransitionOperationDefinition,
   SemanticOperationExecutionRequest,
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
+import {
+  COMPANY_RULE_SENTENCES,
+  CompanyRuleStop,
+  entriesOfList,
+  ruledSteps,
+} from '../../runtime/src/company-rules.js';
+import { raisedStanding } from './company-rule-raised.js';
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
@@ -539,7 +551,8 @@ export function moveStepOn(
         : { outcome: 'letGo', stays: 'noMove' };
     }
     case 'wrongState':
-      return { outcome };
+      // COMPANY-RULES-1: refused, with where it stands and who has it.
+      return { outcome, ...(does === 'asked' ? heldBy : {}) };
     case 'stillHeld':
     case 'goesOn':
       return { outcome, ...heldBy };
@@ -862,6 +875,7 @@ async function reviewMoveStep(
       ...(step.whenRefused ? { whenRefused: step.whenRefused } : {}),
       ...(done.heldBy ? { heldBy: done.heldBy } : {}),
       ...(done.stays ? { stays: done.stays } : {}),
+      ...(step.rule ? { asked: true as const } : {}),
       // Left undone, it is let go of all the same: whoever may moves it.
       ...(undone && done.does === 'lets' ? { stays: 'byHand' as const } : {}),
       // The move a person reads about is the one that runs, or that they
@@ -1351,7 +1365,8 @@ export async function previewLinkedSteps(
   const lines: LinkedStepReviewLine[] = [];
   const moveLines: LinkedMoveReviewLine[] = [];
   const actionLines: LinkedActionReviewLine[] = [];
-  const reviewed: ReviewedStep[] = [];
+  const reviewed: ReviewedEntry[] = [];
+  const raised: RaisedBefore[] = [];
   const read = {
     client,
     storage,
@@ -1361,12 +1376,82 @@ export async function previewLinkedSteps(
     verifying,
   };
   let revision = 0;
+  // COMPANY-RULES-1: without an answer no step of a rule is reviewed. The rules
+  // read the record earlier, in a read of their own: it is that very record, or
+  // the person looks again. The release check asks no rule (`askCompanyRules`)
+  // and reads every step as proposed.
+  const rules = request.asked;
+  if (!verifying && ruledSteps(steps).length) {
+    const now = await withModuleRole(() =>
+      readActionTarget(
+        client,
+        storage,
+        { stepId: steps[0]!.stepId, targetEntityId: entityId },
+        request.recordId,
+      ),
+    );
+    if (!rules || !now || now.company !== request.company)
+      throw new LinkedStepRefusalError('unavailable', steps[0]!.stepId);
+    if (now.revision !== rules.revision)
+      return {
+        recordId: request.recordId,
+        expectedRevision: now.revision,
+        lines: [],
+        stopped: new CompanyRuleStop(COMPANY_RULE_SENTENCES.changed),
+      };
+    revision = now.revision;
+  }
   const acts = new Set<string>();
   // The records this list will have moved: a later move or hand-over that was
   // reviewed on such a record as it is now would find another stage.
   const moved = new Set<string>();
   const set = new Set<string>();
   for (const step of steps) {
+    if (step.rule && rules) {
+      const yes = rules.answers[step.stepId] === true;
+      // What its button made once and still stands: told either way, and never
+      // made a second time. Only a rule's step gets this answer; every other
+      // press of such a button refuses.
+      const stands =
+        stepFamily(step) === 'action'
+          ? await raisedStanding(
+              client,
+              storage,
+              request.view.projections.surface.payload,
+              step,
+              { recordId: request.recordId, company: request.company },
+              withModuleRole,
+              { asked: yes },
+            )
+          : null;
+      if (stands)
+        raised.push({
+          stepId: step.stepId,
+          operationId: step.operationId,
+          entityId: stands.entityId,
+          recordId: stands.recordId,
+          asked: yes,
+          copies: stands.copies,
+        });
+      // A step nobody asks for asks for nothing: no link, right or revision.
+      if (!yes || stands) {
+        reviewed.push(
+          yes && stands
+            ? {
+                stepId: step.stepId,
+                expect: 'raisedBefore',
+                raisedRecordId: stands.recordId,
+                raisedRevision: stands.revision,
+              }
+            : {
+                stepId: step.stepId,
+                expect: 'notProposed',
+                ...(rules.failed ? { failed: true as const } : {}),
+              },
+        );
+        continue;
+      }
+    }
     // STEPS-2 (b), (c): what it posts is made by the list itself: there is no
     // record to read yet. The rehearsal makes it, and reads its figures.
     if (step.madeBy) {
@@ -1456,6 +1541,8 @@ export async function previewLinkedSteps(
     ...(moveLines.length ? { moveLines } : {}),
     ...(actionLines.length ? { actionLines } : {}),
     ...(steps.length > 1 ? { order: steps.map(({ stepId }) => stepId) } : {}),
+    ...(rules ? { asked: rules } : {}),
+    ...(raised.length ? { raised } : {}),
     ...(reviewed.length === steps.length && steps.length > 0
       ? { linkedSteps: reviewed }
       : {}),
@@ -1475,7 +1562,15 @@ export interface PreparedLinkedStep {
 }
 export interface LinkedStepPlan {
   readonly human: string;
+  /** The steps this press does. */
   readonly steps: readonly PreparedLinkedStep[];
+  /** COMPANY-RULES-1: the rules' steps it does not do. */
+  readonly left?: readonly {
+    readonly compiled: CompiledLinkedStep;
+    readonly told: ReviewedNotProposed | ReviewedRaisedBefore;
+  }[];
+  /** COMPANY-RULES-1: what the rules read, as the person's yes holds it. */
+  readonly read?: RuleInputDigests | undefined;
 }
 
 /**
@@ -1541,7 +1636,8 @@ export async function prepareLinkedSteps(
     recordId,
     token,
   );
-  const parsed = ReviewedLinkedSteps.safeParse(reviewedInput.linkedSteps);
+  const entries = entriesOfList(compiled, reviewedInput.linkedSteps);
+  const read = RuleInputDigests.optional().safeParse(reviewedInput.ruleInputs);
   const human =
     actor.actor.approvingHumanId ??
     (actor.actor.executionPrincipal.kind === 'HUMAN'
@@ -1550,9 +1646,9 @@ export async function prepareLinkedSteps(
   if (
     !grantId ||
     !human ||
-    !parsed.success ||
-    parsed.data.length !== compiled.length ||
-    parsed.data.some((step, index) => step.stepId !== compiled[index]!.stepId)
+    !entries ||
+    !read.success ||
+    (read.data === undefined) !== (ruledSteps(compiled).length === 0)
   )
     throw new LinkedStepRefusalError(
       'stale',
@@ -1560,8 +1656,13 @@ export async function prepareLinkedSteps(
       'booking.approvalRequired',
     );
   const steps: PreparedLinkedStep[] = [];
-  for (const [index, reviewed] of parsed.data.entries()) {
+  const left: NonNullable<LinkedStepPlan['left']>[number][] = [];
+  for (const [index, reviewed] of entries.entries()) {
     const step = compiled[index]!;
+    if (!runsStep(reviewed)) {
+      left.push({ compiled: step, told: reviewed });
+      continue;
+    }
     // LINKED-STEP-MOVE (note §3.2): a move is a module write, not an engine
     // call; nothing is attested. The kinds must agree with the release.
     if (reviewedFamily(reviewed) !== stepFamily(step))
@@ -1648,7 +1749,43 @@ export async function prepareLinkedSteps(
       command,
     });
   }
-  return { human, steps };
+  return { human, steps, left, read: read.data };
+}
+
+/**
+ * COMPANY-RULES-1, in the press's transaction: each record that a rule asks for
+ * and that stood when the person read the review stands still, as it was, until
+ * the press is done. Gone or changed: nothing happens and the person looks
+ * again.
+ */
+export async function checkRaisedBefore(
+  client: PoolClient,
+  storage: StorageLike,
+  view: LinkedStepPreviewRequest['view'],
+  plan: LinkedStepPlan,
+  source: { readonly recordId: string; readonly company: string | null },
+  withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+): Promise<void> {
+  for (const { compiled, told } of plan.left ?? []) {
+    if (told.expect !== 'raisedBefore') continue;
+    const stands =
+      source.company === null
+        ? null
+        : await raisedStanding(
+            client,
+            storage,
+            view.projections.surface.payload,
+            compiled,
+            { recordId: source.recordId, company: source.company },
+            withModuleRole,
+            { share: true },
+          );
+    if (
+      stands?.recordId !== told.raisedRecordId ||
+      stands.revision !== told.raisedRevision
+    )
+      throw new LinkedStepRefusalError('stale', compiled.stepId);
+  }
 }
 
 export type LinkedStepRunOutcome =
@@ -1918,6 +2055,8 @@ export async function runLinkedMove(
   // would keep B back.
   if (lets) await hold('letGo');
   else if (now.does === 'keeps') await hold('took');
+  // COMPANY-RULES-1: only with its own move, or where that is done already.
+  if (now.does === 'asked' && !letsGoOfAll) await hold('letGo');
   let command: AcceptedMutationCommand | null = null;
   if (reviewed.expect === 'move') {
     try {

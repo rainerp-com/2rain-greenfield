@@ -27,6 +27,12 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { canonicalize } from '../../packages/canonical-model/src/canonicalize.js';
+import {
+  logicBlockForm,
+  logicBlockFromForm,
+} from '../../packages/customization/src/logic-block-draft.js';
+import { RENTAL_CHARGE } from '../helpers/logic-block-fixture.js';
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
@@ -803,6 +809,9 @@ const BILLED = {
 const GAP_STAFF_SETTLEMENT = (fn: string) =>
   `The contextual staff builder drafts this with ${fn} over its readable picker lists; the drafter has no changeSet selection for it. Follow-up: a guided selection rebuilt with ${fn}, like supplierSettlement.`;
 
+const inOrder = (value: unknown): unknown =>
+  JSON.parse(canonicalize(value as never));
+
 export const MATRIX: Readonly<Record<string, Variation>> = {
   // ---------------------------------------------- Customize screen forms
   'screen addAddressField': {
@@ -999,6 +1008,10 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'screen addTimelineViewRevision': {
     kind: 'addTimelineViewRevision',
     status: { via: 'draftTimelineViewFromInput' },
+  },
+  'screen addWorkPlan': {
+    kind: 'addWorkPlan',
+    status: { via: 'draftWorkPlan' },
   },
   'screen addValidation': {
     kind: 'addValidation',
@@ -1316,11 +1329,25 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     status: { exception: true },
   },
   'screen saveListView': { kind: 'saveListView', status: { member: true } },
-  // SANDBOXED-LOGIC-1: the calculation form and the drafter both emit the
-  // `saveLogicBlock` member itself (its bytes: test/unit/logic-block.test.ts).
+  // SANDBOXED-LOGIC-1: the calculation form and the drafter emit the same
+  // bytes. COMPANY-RULES-1: both through the calculation's schema, which knows
+  // no company rule, so the drafter's input is not the member's own schema.
   'screen saveLogicBlock': {
     kind: 'saveLogicBlock',
-    status: { member: true },
+    status: {
+      measured: async () => ({
+        // Canonical key order, as the change is recorded.
+        builder: inOrder(logicBlockFromForm(logicBlockForm(RENTAL_CHARGE))),
+        ai: parsed(
+          inOrder(
+            await aiPatch(linkFixture.targets, 'saveLogicBlock', {
+              kind: 'saveLogicBlock',
+              block: RENTAL_CHARGE,
+            }),
+          ),
+        ),
+      }),
+    },
   },
   'screen setTimeClockRules': {
     kind: 'setTimeClockRules',
@@ -1566,6 +1593,11 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // Customize page; parity is asserted in due-again-customize.test.ts.
   'addMeterReading',
   'declareDue',
+  // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
+  // asserted in declare-document-email-customize.test.ts and case EM01.
+  'declareDocumentEmail',
+  // COMPANY-RULES-1: slice 4 brings the form that takes a rule off.
+  'removeCompanyRule',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [
@@ -1601,12 +1633,14 @@ test('every change kind is in the matrix, a no-builder kind, or a frozen excepti
   assert.deepEqual(missing, []);
 });
 
-test('the six drafter exceptions are frozen, and the matrix exceptions are among them', () => {
+test('the seven drafter exceptions are frozen, and the matrix exceptions are among them', () => {
   assert.deepEqual(Object.keys(DRAFTER_EXCEPTIONS).sort(), [
     'addTimeEntries',
     'addWorkLog',
     'declareItemFlow',
     'declareOpenItemCarryIn',
+    // COMPANY-RULES-1: until slice 4 the platform team takes a rule off.
+    'removeCompanyRule',
     'retireSignatureSlot',
     'setTimeClockRules',
   ]);

@@ -10,6 +10,7 @@ import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/
 import { STOCK_SEND_BACK_BINDING_VERSION } from '../../../canonical-model/src/document-posting-schema.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { statePrecondition } from './editor.js';
+import { editOnlyDrafts } from './lifecycle-receive.js';
 import {
   type Json,
   type Outcome,
@@ -32,6 +33,11 @@ export const GOODS_BACK_WORDS = {
   out: { state: 'Sent back', action: 'Send goods back' },
   in: { state: 'Back in stock', action: 'Take goods in again' },
 } as const;
+/** MAKE-STOCK-1: finished goods go back to the record that made them. */
+export const FINISH_UNDO_WORDS = {
+  state: 'Out of stock',
+  action: 'Take out of stock again',
+} as const;
 
 export function sendLifecycleStockBack(
   authored: Json,
@@ -41,7 +47,20 @@ export function sendLifecycleStockBack(
 ): Outcome | null {
   const invalid = (message: string) =>
     refusal('CUSTOMIZE_LINE_STOCK_INVALID', message);
-  const words = GOODS_BACK_WORDS[choice.direction];
+  const operations = list(authored, 'operations');
+  const original = operations.find(
+    (o) => o.operationId === choice.operation && o.lifecycle !== 'retired',
+  );
+  const block = DocumentPostingBinding.safeParse(original?.documentPosting);
+  // Finished goods came in against no order line, so none opens again.
+  const finished = block.success && 'gathers' in block.data;
+  if (finished && choice.direction !== 'out')
+    return invalid(
+      'Finished goods are put into stock by finishing them again.',
+    );
+  const words = finished
+    ? FINISH_UNDO_WORDS
+    : GOODS_BACK_WORDS[choice.direction];
   const [ready, reopen] = patch.transitions;
   const { progress } = patch;
   if (
@@ -55,20 +74,17 @@ export function sendLifecycleStockBack(
     reopen?.label !== 'Reopen' ||
     reopen.from !== 'Ready' ||
     reopen.to !== 'Draft' ||
-    progress?.apply !== 'Mark ready' ||
-    progress.undo !== 'Reopen' ||
-    progress.quantity !== choice.quantity ||
-    progress.referenceMatch ||
-    progress.cap.kind !== (choice.direction === 'out' ? 'reduce' : 'again')
+    (finished
+      ? progress !== undefined
+      : progress?.apply !== 'Mark ready' ||
+        progress.undo !== 'Reopen' ||
+        progress.quantity !== choice.quantity ||
+        progress.referenceMatch ||
+        progress.cap.kind !== (choice.direction === 'out' ? 'reduce' : 'again'))
   )
     return invalid(
       'Count the lines on the order when the document is marked ready. Only sending the goods can finish it.',
     );
-  const operations = list(authored, 'operations');
-  const original = operations.find(
-    (o) => o.operationId === choice.operation && o.lifecycle !== 'retired',
-  );
-  const block = DocumentPostingBinding.safeParse(original?.documentPosting);
   if (
     !block.success ||
     !('effect' in block.data) ||
@@ -98,6 +114,9 @@ export function sendLifecycleStockBack(
     targetId,
     schemaVersion: version,
   });
+  // No order line is counted here, so nothing else keeps its lines as read.
+  if (finished && !editOnlyDrafts(authored, header, stateField))
+    return invalid('Choose a document with standard draft editing.');
   const permissionId = id('permission', 'action_move_goods');
   push(authored, 'permissions', {
     kind: 'permissionDefinition',

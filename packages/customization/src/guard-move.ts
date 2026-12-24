@@ -16,6 +16,10 @@
  * prefix and only then names the blocking record (note §2.5, A8).
  */
 import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
+import {
   clockedLines,
   LINE_HOURS_SENTENCES,
   type LineHoursSource,
@@ -1069,18 +1073,20 @@ export function moveConditionLines(from: Source, to: Source): string[] {
   const said = (one: { actions: string[]; itself: string[] } | undefined) =>
     JSON.stringify([one?.actions, one?.itself]);
   /** FACTS-1: a rule or a linked step changed, and there are too many. */
-  const waits = (source: Source) =>
-    JSON.stringify(
-      (source.stateMachines ?? [])
+  const waits = (source: Source) => {
+    const design = mergedSteps(source);
+    return JSON.stringify(
+      (design.stateMachines ?? [])
         .filter((machine) => machine.lifecycle !== 'retired')
         .flatMap((machine) =>
           ((machine.transitions ?? []) as Row[]).map((move) => [
             move.transitionId,
             move.conditions ?? [],
-            move.linkedSteps ?? [],
+            stepsOfMove(design, move),
           ]),
         ),
     );
+  };
   const unchecked =
     waits(from) !== waits(to) && mutualWaitUnchecked(to)
       ? [MUTUAL_WAIT_UNCHECKED]

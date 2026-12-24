@@ -500,11 +500,12 @@ export function bindRatePlan(
   const find = (table: Json[], key: string, value: string) =>
     table.find((row) => row[key] === value)!;
   const workGet = find(workQueries, 'queryId', String(get.queryId));
-  const workUpdate = find(
-    workOperations,
-    'operationId',
-    String(update.operationId),
-  );
+  // PAIRS-FIX-1: the price actions and Generate are copies of Edit without
+  // its approval, which is about edits and stays on Edit.
+  const workUpdate = {
+    ...find(workOperations, 'operationId', String(update.operationId)),
+  };
+  delete workUpdate.changeApproval;
   // Dedicated grants: the quote reads under its own copy of the type's read
   // grant, the price actions write under their own copy of its update grant.
   workPermissions.push(

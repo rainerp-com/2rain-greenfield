@@ -10,7 +10,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import {
   PROJECTION_FAMILY_IDS,
@@ -40,6 +40,7 @@ import {
   type RegisteredCapabilityOperationAuthorization as Authorization,
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
   type RegisteredCapabilityOperationExecutionRequest as Execution,
+  type RegisteredCapabilityOperationDefinition as Definition,
   type RegisteredCapabilityOperationExecutor,
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -78,8 +79,53 @@ function refused(reason: string = INVALID): never {
   });
 }
 
+/**
+ * What differs between the presses on an issued document. Everything else is
+ * the same for each: the stored company decides, the person's confirmation is
+ * spent once, the policy still holds, one audit row and one event are written.
+ */
+export interface DocumentPress {
+  readonly capabilityId: string;
+  /** The document type this operation is for; undefined: not this press. */
+  readonly entityOf: (definition: Definition) => string | undefined;
+  /** For a document that is no record of a declared type: its stored company,
+   * and the record that is read back. */
+  readonly locate?: {
+    readonly applies: (definition: Definition) => boolean;
+    readonly read: (
+      client: PoolClient,
+      recordId: string,
+    ) => Promise<
+      { readonly company: string; readonly readBackId: string } | undefined
+    >;
+  };
+  readonly accepts: (definition: Definition, said: unknown) => boolean;
+  /** What the confirmation keeps for good: the input, or less than it. */
+  readonly confirmed: (input: unknown) => unknown;
+  /** Refuses in words what only this person's rights can say. */
+  readonly admit?: (
+    context: PostgresCapabilityOperationExecutorContext,
+    view: RequestRuntimeView,
+    definition: Definition,
+    company: string,
+  ) => Promise<void>;
+  /** Writes behind the document's lock what was confirmed. */
+  readonly write: (
+    client: PoolClient,
+    grant: string,
+    recordId: string,
+    input: unknown,
+  ) => Promise<{
+    readonly revision: number;
+    /** For the audit row; never personal data that is kept elsewhere. */
+    readonly facts: Readonly<Record<string, string>>;
+    readonly metadata: Readonly<Record<string, string>>;
+  }>;
+}
+
 interface Prepared {
   readonly request: Preparation;
+  readonly entityId: string;
   readonly company: string;
   readonly recordId: string;
 }
@@ -92,26 +138,26 @@ type Written = {
   readonly sentTo?: string;
 };
 
-class DocumentSendExecutor implements RegisteredCapabilityOperationExecutor {
-  readonly capabilityId = DOCUMENT_SEND_CAPABILITY;
+class DocumentPressExecutor implements RegisteredCapabilityOperationExecutor {
+  readonly capabilityId: string;
   readonly #prepared = new WeakMap<Authorization, Prepared>();
   readonly #storage: OpenItemStorage;
   constructor(
     private readonly context: PostgresCapabilityOperationExecutorContext,
     storage: StorageTargetPayloadV1,
+    private readonly press: DocumentPress,
   ) {
+    this.capabilityId = press.capabilityId;
     this.#storage = new OpenItemStorage(storage);
   }
 
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
-    const binding = request.definition.documentSend;
+    const entityId = this.press.entityOf(request.definition);
     const { input } = request;
     const scope = request.readBackDefinition.legalEntityScope;
     if (
-      !binding ||
+      !entityId ||
       request.readBackDefinition.queryType !== 'get' ||
-      request.readBackDefinition.sourceEntityId !== binding.entityId ||
-      scope?.cardinality !== 'exactlyOne' ||
       !object(input) ||
       Object.keys(input).some(
         (key) => !['recordId', 'expectedRevision', 'arguments'].includes(key),
@@ -120,47 +166,61 @@ class DocumentSendExecutor implements RegisteredCapabilityOperationExecutor {
       !UUID.test(input.recordId) ||
       !Number.isSafeInteger(input.expectedRevision) ||
       Number(input.expectedRevision) < 1 ||
-      !(
-        binding.action === 'sent'
-          ? DocumentSentArguments
-          : DocumentNotSentArguments
-      ).safeParse(input.arguments).success
+      !this.press.accepts(request.definition, input.arguments)
     )
       return refused();
     const recordId = input.recordId;
-    const entity = this.#storage.entity(binding.entityId);
     // The company is the document's stored one, never an input: a person of
     // one company naming another's document is decided for the document's.
-    const company = await withTrustedRequestTransaction(
+    const { locate } = this.press;
+    const elsewhere = locate?.applies(request.definition) ?? false;
+    if (
+      !elsewhere &&
+      (request.readBackDefinition.sourceEntityId !== entityId ||
+        scope?.cardinality !== 'exactlyOne')
+    )
+      return refused();
+    const found = await withTrustedRequestTransaction(
       this.context.pool,
       request.context,
-      (client) =>
-        withModuleRuntimeRole(
-          client,
-          async () =>
-            (
-              await client.query<{ company: string }>(
-                `SELECT ${this.#storage.company(entity)}::text AS company FROM ${this.#storage.table(entity)}
-                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL`,
-                [
-                  request.context.tenantId,
-                  request.context.environmentId,
-                  recordId,
-                ],
-              )
-            ).rows[0]?.company,
-        ),
+      async (client) => {
+        if (elsewhere) return locate!.read(client, recordId);
+        const entity = this.#storage.entity(entityId);
+        const { rows } = await withModuleRuntimeRole(client, () =>
+          client.query<{ company: string }>(
+            `SELECT ${this.#storage.company(entity)}::text AS company FROM ${this.#storage.table(entity)}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL`,
+            [request.context.tenantId, request.context.environmentId, recordId],
+          ),
+        );
+        return rows[0] && { company: rows[0].company, readBackId: recordId };
+      },
     );
-    if (!company) return refused('openItem.recordMissing');
+    if (!found) return refused('openItem.recordMissing');
+    const { company } = found;
+    await this.press.admit?.(
+      this.context,
+      request.view,
+      request.definition,
+      company,
+    );
     const authorization: Authorization = Object.freeze({
       decisionInput: Object.freeze({ legalEntityId: company }),
       legalEntityReadScopeIds: Object.freeze([company]),
       readBackArguments: Object.freeze({
-        [scope.operand.parameterId]: company,
-        recordId,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company],
+        }),
+        recordId: found.readBackId,
       }),
     });
-    this.#prepared.set(authorization, { request, company, recordId });
+    this.#prepared.set(authorization, {
+      request,
+      entityId,
+      company,
+      recordId,
+    });
     return authorization;
   }
 
@@ -198,7 +258,7 @@ class DocumentSendExecutor implements RegisteredCapabilityOperationExecutor {
       view.pointer.fence,
       definition.operationId,
       request.idempotencyKey,
-      JSON.stringify(request.input),
+      JSON.stringify(this.press.confirmed(request.input)),
       request.channel,
     ] as const;
     await this.context.approvalPool.query(
@@ -249,31 +309,21 @@ class DocumentSendExecutor implements RegisteredCapabilityOperationExecutor {
           request.policyVersion
         )
           return refused('openItem.policyChanged');
-        const written = await client
-          .query<{ result: Written }>(
-            'SELECT platform.open_item_send_apply($1,$2) AS result',
-            [grant, recordId],
-          )
-          .then(
-            ({ rows }) => rows[0]!.result,
-            (error: unknown) => {
-              const reason =
-                error instanceof Error &&
-                /^openItem\.[A-Za-z]+$/u.exec(error.message)?.[0];
-              if (reason) return refused(reason);
-              throw error;
-            },
-          );
-        const facts = Object.fromEntries(
-          (['sentOn', 'way', 'sentTo', 'reason'] as const).flatMap((key) =>
-            written[key] === undefined ? [] : [[key, written[key]!]],
-          ),
-        );
+        const written = await this.press
+          .write(client, grant, recordId, request.input)
+          .catch((error: unknown) => {
+            const reason =
+              error instanceof Error &&
+              /^openItem\.[A-Za-z]+$/u.exec(error.message)?.[0];
+            if (reason) return refused(reason);
+            throw error;
+          });
+        const { facts } = written;
         const metadata = Object.fromEntries(
           Object.entries({
             legalEntityId: company,
             operationId: definition.operationId,
-            sendNo: String(written.sendNo),
+            ...written.metadata,
             ...facts,
           }).map(([key, value]) => [
             key,
@@ -301,7 +351,7 @@ class DocumentSendExecutor implements RegisteredCapabilityOperationExecutor {
             change: {
               changeDocumentId: randomUUID(),
               recordId,
-              recordType: definition.documentSend!.entityId,
+              recordType: prepared.entityId,
               revision: written.revision,
               changes: Object.entries(facts).map(([key, value]) => ({
                 classification: 'INTERNAL' as const,
@@ -357,22 +407,52 @@ class DocumentSendExecutor implements RegisteredCapabilityOperationExecutor {
   }
 }
 
-export const DOCUMENT_SEND_FACTORY: PostgresCapabilityOperationExecutorFactory =
+export const documentPressFactory = (
+  press: DocumentPress,
+): PostgresCapabilityOperationExecutorFactory =>
   Object.freeze({
-    capabilityId: DOCUMENT_SEND_CAPABILITY,
+    capabilityId: press.capabilityId,
     singleUseConfirmation: true,
     verificationRefusal: {
       code: 'SEMANTIC_OPERATION_INPUT_INVALID',
       reason: INVALID,
     },
     create(context: PostgresCapabilityOperationExecutorContext) {
-      return new DocumentSendExecutor(
+      return new DocumentPressExecutor(
         context,
         context.projection(PROJECTION_FAMILY_IDS.storageTarget)
           .payload as StorageTargetPayloadV1,
+        press,
       );
     },
   });
+
+export const DOCUMENT_SEND_FACTORY = documentPressFactory({
+  capabilityId: DOCUMENT_SEND_CAPABILITY,
+  entityOf: (definition) => definition.documentSend?.entityId,
+  accepts: (definition, said) =>
+    (definition.documentSend?.action === 'sent'
+      ? DocumentSentArguments
+      : DocumentNotSentArguments
+    ).safeParse(said).success,
+  confirmed: (input) => input,
+  async write(client, grant, recordId) {
+    const { rows } = await client.query<{ result: Written }>(
+      'SELECT platform.open_item_send_apply($1,$2) AS result',
+      [grant, recordId],
+    );
+    const written = rows[0]!.result;
+    return {
+      revision: written.revision,
+      metadata: { sendNo: String(written.sendNo) },
+      facts: Object.fromEntries(
+        (['sentOn', 'way', 'sentTo', 'reason'] as const).flatMap((key) =>
+          written[key] === undefined ? [] : [[key, written[key]!]],
+        ),
+      ),
+    };
+  },
+});
 
 /**
  * What was recorded for these documents, newest first. The caller read each

@@ -38,6 +38,13 @@ import { relationLabels } from './relation-labels.js';
 import { returnCreditMembers } from './return-credit-draft.js';
 import { oncePerRelease } from './release-authored.js';
 import {
+  draftFinishedGoods,
+  finishedGoodsSource,
+  NOTHING_MADE,
+  savedFinishedGoods,
+  type FinishedGoodsBox,
+} from './finished-goods-draft.js';
+import {
   draftGoodsBack,
   goodsBackSource,
   NO_COSTED_ARRIVAL,
@@ -70,6 +77,8 @@ export interface RecordAdditions {
   };
   /** SUPPLIER-CREDIT-1: goods of an arrival can go back; alone in its change. */
   readonly goodsBack?: GoodsBackChoice;
+  /** MAKE-STOCK-1: what it makes goes into stock; alone in its change. */
+  readonly finishedGoods?: FinishedGoodsBox;
   readonly invoice?: {
     readonly label: string;
     readonly prefix: string;
@@ -117,6 +126,16 @@ export interface RecordAdditionOffers {
   };
   /** Only on a record type that receives stock at its own cost. */
   readonly goodsBack?: RecordAdditionOffer;
+  /** MAKE-STOCK-1: only on a record type whose parts are taken at cost. */
+  readonly finishedGoods?: RecordAdditionOffer & {
+    /** Its own item link and number, when it has both already. */
+    readonly choices: readonly {
+      readonly item: string;
+      readonly quantity: string;
+      readonly itemLabel: string;
+      readonly quantityLabel: string;
+    }[];
+  };
   /** What else to know before billing here; `stockCaution` goes with the
    * box `recordCost` alone. */
   readonly billingCautions: readonly string[];
@@ -481,6 +500,26 @@ function additionOffersOf(
         : goods === NO_COSTED_ARRIVAL
           ? undefined
           : no(goods);
+  const making = finishedGoodsSource(base, entityId);
+  // Its parts' cost must stand on the record: the change brings that too.
+  const makingCost = typeof cost === 'string' ? cost : null;
+  const linkLabel = relationLabels(base);
+  const finishedGoods: RecordAdditionOffers['finishedGoods'] =
+    making === 'present'
+      ? { state: 'present', choices: [] }
+      : typeof making !== 'string'
+        ? makingCost
+          ? { ...no(makingCost), choices: [] }
+          : {
+              ...OFFERED,
+              choices: making.choices.map((c) => ({
+                ...c,
+                itemLabel: linkLabel(c.item),
+              })),
+            }
+        : making === NOTHING_MADE
+          ? undefined
+          : { ...no(making), choices: [] };
   return {
     entityId,
     label: String(entity.label),
@@ -506,6 +545,7 @@ function additionOffersOf(
     ...(returnCredit && { returnCredit }),
     ...(orderedOn && { orderedOn }),
     ...(goodsBack && { goodsBack }),
+    ...(finishedGoods && { finishedGoods }),
     invoice: billed(base, entityId)
       ? { state: 'present', choices: [] }
       : !amounts.length
@@ -638,10 +678,17 @@ export function draftRecordAdditions(
   if (
     !offers ||
     !choice ||
-    !keysOf(choice, [...ADDITION_BOXES, 'orderedOn', 'goodsBack', 'invoice']) ||
+    !keysOf(choice, [
+      ...ADDITION_BOXES,
+      'orderedOn',
+      'goodsBack',
+      'finishedGoods',
+      'invoice',
+    ]) ||
     (ADDITION_BOXES.every((box) => choice[box] === undefined) &&
       choice.orderedOn === undefined &&
       choice.goodsBack === undefined &&
+      choice.finishedGoods === undefined &&
       choice.invoice === undefined)
   )
     return null;
@@ -650,6 +697,14 @@ export function draftRecordAdditions(
       offers.goodsBack?.state === 'offered'
       ? draftGoodsBack(authored, entityId, choice.goodsBack)
       : null;
+  if (choice.finishedGoods !== undefined) {
+    const cost = costMembers(authored, entityId);
+    return Object.keys(choice).length === 1 &&
+      offers.finishedGoods?.state === 'offered' &&
+      typeof cost !== 'string'
+      ? draftFinishedGoods(authored, entityId, choice.finishedGoods, cost)
+      : null;
+  }
   for (const box of ADDITION_BOXES)
     if (
       choice[box] !== undefined &&
@@ -738,6 +793,17 @@ export function savedRecordAdditions(
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return undefined;
   const members = parsed.patch.patches;
+  const making = savedFinishedGoods(members);
+  if (making) {
+    const boxes = { finishedGoods: making.box };
+    const again = parseCustomizationPatch(
+      draftRecordAdditions(authored, making.target, boxes),
+    );
+    return again.status === 'parsed' &&
+      isDeepStrictEqual(preparePatchForRecording(again.patch), patch)
+      ? { target: making.target, boxes }
+      : undefined;
+  }
   const goods = savedGoodsBack(members);
   if (goods) {
     const boxes = { goodsBack: goods.choice };

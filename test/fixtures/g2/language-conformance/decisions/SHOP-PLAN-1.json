@@ -1,0 +1,16 @@
+{
+  "packet": "SHOP-PLAN-1",
+  "rationale": {
+    "unobserved": "The two made-up shops of the packet declare every optional field of a planned-work source, and its tests also draft a plan without them; the served workshop reads each one on PostgreSQL.",
+    "observedOutsideRelationScope": "The first-party sample projections omit the optional calendarResourceRows layout."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].afterRelationId.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].dueFieldId.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].earliestFieldId.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].fixedFieldId.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].priorityFieldId.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].resourceHoursFieldId.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].sinceFieldId.$presence"
+  ]
+}

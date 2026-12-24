@@ -44,9 +44,15 @@ export async function readCostObjectProfitAndLoss(
     rows: [labour],
   } = await client.query<{
     labour: SemanticRecordDto['labourCost'] | null;
+    finished: SemanticRecordDto['finishedGoods'] | null;
   }>(
-    'SELECT north_star_internal.labour_cost_for_record($1,$2,$3,$4) AS labour',
+    // MAKE-STOCK-1: beside it, what the record makes and what still stands on it.
+    'SELECT north_star_internal.labour_cost_for_record($1,$2,$3,$4) AS labour,north_star_internal.stock_finish_standing($1,$2,$3,$4) AS finished',
     [releaseId, record.entityId, record.recordId, company],
   );
-  return labour?.labour ? { ...withPl, labourCost: labour.labour } : withPl;
+  return {
+    ...withPl,
+    ...(labour?.labour && { labourCost: labour.labour }),
+    ...(labour?.finished && { finishedGoods: labour.finished }),
+  };
 }

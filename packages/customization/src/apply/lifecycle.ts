@@ -45,6 +45,15 @@ import {
   version,
 } from './shared.js';
 
+/** Whether a live "Lines take stock" setting stands on this record type. */
+const takesStock = (authored: Json, entityId: string): boolean =>
+  list(authored, 'operations').some(
+    (o) =>
+      o.lifecycle !== 'retired' &&
+      ((o.lineStock as Json | undefined)?.host as Json | undefined)?.entity ===
+        entityId,
+  );
+
 /**
  * LINE-ROWS-1 (G6c): a published lifecycle grows add-only. Existing states,
  * actions, their ids, labels, order and the initial state are never touched;
@@ -59,18 +68,12 @@ export function extendLifecycle(
   // HOLD-EDIT-1: a record type that takes stock has every fact its binding
   // derives from the lifecycle derived again after the lifecycle changes,
   // with the owner's answer (`stock`) on what each move does to held stock.
-  const takesStock = list(authored, 'operations').some(
-    (o) =>
-      o.lifecycle !== 'retired' &&
-      ((o.lineStock as Json | undefined)?.host as Json | undefined)?.entity ===
-        patch.entity,
-  );
   const extend = () =>
     extendLifecycleShape(authored, patch) ??
     (patch.editableIn
       ? editableStages(authored, patch.entity, patch.editableIn)
       : null);
-  if (!takesStock && !patch.stock) return extend();
+  if (!takesStock(authored, patch.entity) && !patch.stock) return extend();
   const before = structuredClone(authored);
   const shaped = extend();
   if (shaped) return shaped;
@@ -567,7 +570,26 @@ function lineLifecycleSurface(
     });
 }
 
+/**
+ * PAIRS-FIX-1: a record type whose lines already take stock gets its stages
+ * afterwards. Its stock setting is derived again from them, as
+ * `extendLifecycle` does, so the order in which the two were added does not
+ * matter. A record type without such lines is untouched.
+ */
 export function declareLifecycle(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareLifecycle' }>,
+): Outcome | null {
+  if (!takesStock(authored, patch.entity))
+    return declareLifecycleShape(authored, patch);
+  const before = structuredClone(authored);
+  return (
+    declareLifecycleShape(authored, patch) ??
+    redeclareLineStock(authored, before, patch.entity, undefined)
+  );
+}
+
+function declareLifecycleShape(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'declareLifecycle' }>,
 ): Outcome | null {

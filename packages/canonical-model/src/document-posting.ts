@@ -465,6 +465,46 @@ export function documentPostingDeclarationProblem(
       )
         return refuse('costObjectLink');
     }
+    // MAKE-STOCK-1: the record finished goods were made on carries a cost, and
+    // says itself which item it makes and how many.
+    if ('gathers' in b) {
+      const named = pkg.relations.find(
+        (r) => r.relationId === b.roles.costObject,
+      );
+      const order = named?.targetEntity.targetId;
+      const item = pkg.relations.find((r) => r.relationId === b.gathers.item);
+      const quantity = pkg.fields.find((f) => f.fieldId === b.gathers.quantity);
+      const received = pkg.relations.find((r) => r.relationId === b.roles.item);
+      const type = quantity?.fieldType as
+        { kind: string; scale?: number; precision?: number } | undefined;
+      if (
+        !order ||
+        !pkg.costObjects?.some((row) => row.entityId === order) ||
+        item?.lifecycle !== 'active' ||
+        item.sourceEntity.targetId !== order ||
+        item.targetEntity.targetId !== received?.targetEntity.targetId ||
+        item.cardinality !== 'manyToOne' ||
+        item.ownership !== 'reference' ||
+        !context.storedLink(item) ||
+        quantity?.lifecycle !== 'active' ||
+        quantity.entity.targetId !== order ||
+        (type?.kind !== 'exactDecimalFieldType' &&
+          type?.kind !== 'integerFieldType')
+      )
+        return refuse('gathers');
+      const used = pkg.fields.find((f) => f.fieldId === b.gathers.usedFor);
+      const adds = pkg.operations.find(
+        (o) => o.operationId === b.gathers.addCost,
+      ) as { lifecycle: string; stockCost?: { act?: string } } | undefined;
+      if (
+        used?.lifecycle !== 'active' ||
+        used.entity.targetId !== header.entityId ||
+        (used.fieldType as { kind: string }).kind !== 'exactDecimalFieldType' ||
+        adds?.lifecycle !== 'active' ||
+        adds.stockCost?.act !== 'add'
+      )
+        return refuse('gathers');
+    }
     // ME-3a: one to four kinds, strictly sorted, each a declared kind (the
     // cost object keeps X21's company-owned rule), each a stored to-one link
     // from the header or the line. The schema caps a release at four kinds.

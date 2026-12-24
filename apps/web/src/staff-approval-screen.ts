@@ -15,6 +15,12 @@ export interface StaffApprovalChoice {
   /** Absent: anyone who may approve. */
   readonly roleKey?: string;
   readonly requesterMayDecide: boolean;
+  /** PAIRS-FIX-1: where Take works, asked when the record takes stock. */
+  readonly stock?: {
+    readonly takeIn: readonly string[];
+    /** Those of them that may take before the approval. */
+    readonly early: readonly string[];
+  };
 }
 
 export interface StaffApprovalOffer {
@@ -35,6 +41,14 @@ export interface StaffApprovalOffer {
   }[];
   /** READ-RIGHT-1: live roles that may approve what they may not read. */
   readonly blind?: readonly string[];
+  /** PAIRS-FIX-1: the stages to answer for, when the approval asks. */
+  readonly stockQuestion?: {
+    readonly label: string;
+    readonly stages: readonly {
+      readonly label: string;
+      readonly approved: boolean;
+    }[];
+  };
 }
 
 /** Nothing was saved or sent; the page says why. */
@@ -95,13 +109,54 @@ export interface StaffApprovalScreen extends StaffApprovalOffer {
   readonly offer?: string;
 }
 
+/** One answer for each stage of a lifecycle (at most twelve). */
+export const STAFF_APPROVAL_STAGES = [
+  'previewApprovalTake1',
+  'previewApprovalTake2',
+  'previewApprovalTake3',
+  'previewApprovalTake4',
+  'previewApprovalTake5',
+  'previewApprovalTake6',
+  'previewApprovalTake7',
+  'previewApprovalTake8',
+  'previewApprovalTake9',
+  'previewApprovalTake10',
+  'previewApprovalTake11',
+  'previewApprovalTake12',
+] as const;
+
 /** The form's own controls, beside previewBase and previewLabel. */
 export const STAFF_APPROVAL_CONTROLS = [
   'previewApprovalMove',
   'previewApprovalNeed',
   'previewApprovalRole',
   'previewApprovalAsker',
+  ...STAFF_APPROVAL_STAGES,
 ] as const;
+
+/** `no|Draft`, `yes|Agreed`, `early|Draft`: undefined when none is posted. */
+function stageAnswers(
+  form: Readonly<Record<string, string>>,
+): StaffApprovalChoice['stock'] | null | undefined {
+  const posted = STAFF_APPROVAL_STAGES.flatMap((name) => form[name] ?? []);
+  if (!posted.length) return undefined;
+  const answers = posted.map((value) => {
+    const at = value.indexOf('|');
+    return { how: value.slice(0, at), stage: value.slice(at + 1) };
+  });
+  if (
+    answers.some(
+      ({ how, stage }) =>
+        !['no', 'yes', 'early'].includes(how) ||
+        !stage.trim() ||
+        stage.length > 200,
+    )
+  )
+    return null;
+  const of = (...hows: readonly string[]) =>
+    answers.flatMap(({ how, stage }) => (hows.includes(how) ? [stage] : []));
+  return { takeIn: of('yes', 'early'), early: of('early') };
+}
 
 /** Undefined: another form. Null: not a form this page renders. */
 export function previewApproval(
@@ -130,12 +185,15 @@ export function previewApproval(
     return null;
   // Who approves says nothing about a move that needs no approval.
   const required = need === 'yes';
+  const stock = stageAnswers(form);
+  if (stock === null) return null;
   return {
     entity,
     action,
     required,
     ...(required && roleKey && { roleKey }),
     requesterMayDecide: required && asker === 'yes',
+    ...(required && stock && { stock }),
   };
 }
 
@@ -148,6 +206,8 @@ export function sameApproval(
     a.action === b.action &&
     a.required === b.required &&
     a.roleKey === b.roleKey &&
-    a.requesterMayDecide === b.requesterMayDecide
+    a.requesterMayDecide === b.requesterMayDecide &&
+    JSON.stringify([a.stock?.takeIn, a.stock?.early]) ===
+      JSON.stringify([b.stock?.takeIn, b.stock?.early])
   );
 }

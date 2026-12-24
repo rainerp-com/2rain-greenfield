@@ -3,6 +3,7 @@ import { declareEnteredUnits } from './entered-units.js';
 /** The normal lifecycle readies the document. Only the stock engine can
  * post it and reach Received, after a separate review of the frozen lines. */
 import {
+  STOCK_FINISH_BINDING_VERSION,
   STOCK_RECEIVE_BINDING_VERSION,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
 } from '../../../canonical-model/src/document-posting-schema.js';
@@ -17,6 +18,7 @@ import {
   namespaceOf,
   push,
   refusal,
+  slug,
   version,
 } from './shared.js';
 
@@ -29,6 +31,37 @@ const target = (ref: unknown) =>
 const invalid = (message: string) =>
   refusal('CUSTOMIZE_LINE_STOCK_INVALID', message);
 
+/** A stock document is edited in draft only; false when it is edited another way. */
+export function editOnlyDrafts(
+  authored: Json,
+  header: string,
+  stateField: string,
+): boolean {
+  const id = (kind: string, suffix: string) =>
+    header.replace(':entity.', ':' + kind + '.') + '_' + suffix;
+  for (const action of ['update', 'archive', 'restore']) {
+    const edit = list(authored, 'operations').find(
+      (o) => o.operationId === id('operation', action),
+    );
+    const effect = edit?.effect as Json | undefined;
+    if (
+      !edit ||
+      edit.precondition !== undefined ||
+      effect?.kind !== action + 'RecordEffect' ||
+      target(effect.entity) !== header
+    )
+      return false;
+    edit.precondition = statePrecondition(stateField, id('state', 'draft'));
+  }
+  return true;
+}
+
+/** MAKE-STOCK-1: the words of a document that puts finished goods into stock. */
+export const FINISH_WORDS = {
+  state: 'In stock',
+  action: 'Put into stock',
+} as const;
+
 export function receiveLifecycleStock(
   authored: Json,
   patch: Lifecycle,
@@ -37,6 +70,19 @@ export function receiveLifecycleStock(
 ): Outcome | null {
   const [move, reopen] = patch.transitions;
   const progress = patch.progress;
+  const { gathers } = choice;
+  // Finished goods count against the record that made them, never against the
+  // lines of an order, and may go back to draft until they are in stock.
+  if (gathers && progress)
+    return invalid('Finished goods are not counted against order lines.');
+  const again = progress !== undefined || gathers !== undefined;
+  if (
+    gathers &&
+    (reopen?.label !== 'Reopen' ||
+      reopen.from !== 'Ready' ||
+      reopen.to !== 'Draft')
+  )
+    return invalid('Let finished goods go back to draft with “Reopen”.');
   if (
     progress &&
     (progress.apply !== 'Mark ready' ||
@@ -58,8 +104,8 @@ export function receiveLifecycleStock(
     patch.states.length !== 3 ||
     patch.states[0]?.label !== 'Draft' ||
     patch.states[1]?.label !== 'Ready' ||
-    patch.states[2]?.label !== 'Received' ||
-    patch.transitions.length !== (progress ? 2 : 1) ||
+    patch.states[2]?.label !== (gathers ? FINISH_WORDS.state : 'Received') ||
+    patch.transitions.length !== (again ? 2 : 1) ||
     move?.label !== 'Mark ready' ||
     move.from !== 'Draft' ||
     move.to !== 'Ready'
@@ -148,6 +194,50 @@ export function receiveLifecycleStock(
       'Choose a text field of the line for its lot or serial number.',
     );
 
+  if (gathers) {
+    const item = relations.find(
+      (r) => r.relationId === gathers.item && r.lifecycle !== 'retired',
+    );
+    const count = fields.find(
+      (f) => f.fieldId === gathers.quantity && f.lifecycle !== 'retired',
+    );
+    if (
+      target(item?.sourceEntity) !== source ||
+      target(item?.targetEntity) !== namespace + ':entity.item' ||
+      item?.ownership !== 'reference' ||
+      item.cardinality !== 'manyToOne' ||
+      target(count?.entity) !== source ||
+      !['exactDecimalFieldType', 'integerFieldType'].includes(
+        String((count?.fieldType as Json | undefined)?.kind),
+      )
+    )
+      return invalid(
+        'Choose the record’s own link to the item it makes, and its own number of how many.',
+      );
+    if (
+      !fields.some(
+        (f) =>
+          f.fieldId === gathers.usedFor &&
+          target(f.entity) === header &&
+          f.lifecycle !== 'retired' &&
+          (f.fieldType as Json).kind === 'exactDecimalFieldType',
+      ) ||
+      !list(authored, 'operations').some(
+        (o) =>
+          o.operationId === gathers.addCost &&
+          o.lifecycle !== 'retired' &&
+          (o.stockCost as Json | undefined)?.act === 'add',
+      )
+    )
+      return invalid(
+        'Let the costs of a supplier bill be added to stock first: a finish asks for that right too.',
+      );
+    if (!list(authored, 'costObjects').some((c) => c.entityId === source))
+      return invalid(
+        'Let costs be recorded on the record first: finished goods take their cost from it.',
+      );
+  }
+
   const { unitCost } = choice;
   const priced = unitCost !== undefined;
   if (
@@ -201,23 +291,10 @@ export function receiveLifecycleStock(
     targetId,
     schemaVersion: version,
   });
-  const operations = list(authored, 'operations');
-  for (const action of ['update', 'archive', 'restore']) {
-    const edit = operations.find(
-      (o) => o.operationId === id('operation', action),
-    );
-    const effect = edit?.effect as Json | undefined;
-    if (
-      !edit ||
-      edit.precondition !== undefined ||
-      effect?.kind !== action + 'RecordEffect' ||
-      target(effect.entity) !== header
-    )
-      return invalid('Choose a document with standard draft editing.');
-    edit.precondition = statePrecondition(stateField, id('state', 'draft'));
-  }
+  if (!editOnlyDrafts(authored, header, stateField))
+    return invalid('Choose a document with standard draft editing.');
   const permissionId = id('permission', 'action_receive_stock');
-  const label = 'Receive stock';
+  const label = gathers ? FINISH_WORDS.action : 'Receive stock';
   push(authored, 'permissions', {
     kind: 'permissionDefinition',
     permissionId,
@@ -227,8 +304,9 @@ export function receiveLifecycleStock(
     schemaVersion: version,
   });
   const engine = INVENTORY_DOCUMENT_POSTING_ENGINE.capabilityId;
-  const { lines, enteredUnits, ...roles } = choice;
+  const { lines, enteredUnits, gathers: _gathers, ...roles } = choice;
   void enteredUnits;
+  void _gathers;
   const from = id('state', 'ready');
   // The record command bar discovers the reviewed operation by its read-back
   // query and uses the same confirmation screen as other stock postings.
@@ -241,17 +319,26 @@ export function receiveLifecycleStock(
     precondition: statePrecondition(stateField, from),
     confirmation: 'humanRequired',
     documentPosting: {
-      bindingVersion: priced
-        ? STOCK_PRICED_RECEIVE_BINDING_VERSION
-        : STOCK_RECEIVE_BINDING_VERSION,
+      bindingVersion: gathers
+        ? STOCK_FINISH_BINDING_VERSION
+        : priced
+          ? STOCK_PRICED_RECEIVE_BINDING_VERSION
+          : STOCK_RECEIVE_BINDING_VERSION,
       engine,
       header: { entity: header },
       lines: { relation: lines },
-      state: { field: stateField, from, to: id('state', 'received') },
+      state: {
+        field: stateField,
+        from,
+        to: id('state', gathers ? slug(FINISH_WORDS.state) : 'received'),
+      },
       roles,
       options: {},
       effect: 'receive',
-      ...(priced ? { costing: 'actual' } : { costing: 'quantityOnly' }),
+      ...(priced || gathers
+        ? { costing: 'actual' }
+        : { costing: 'quantityOnly' }),
+      ...(gathers && { gathers }),
     },
     effect: {
       kind: 'registeredCapabilityEffect',

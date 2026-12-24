@@ -6,8 +6,8 @@
       "name": "evidence-download-gap",
       "claim": "An omitted group of shards leaves an evidence artifact without a download.",
       "file": ".github/workflows/ci.yml",
-      "original": "pattern: reachability-*[0]-",
-      "replacement": "pattern: reachability-*[x]-",
+      "original": "pattern: reachability-*[!13579][0]-",
+      "replacement": "pattern: reachability-*[!13579][x]-",
       "test": {
         "files": ["test/architecture/test-reachability.test.ts"],
         "namePattern": "CI assigns each executed-file artifact to one bounded download"
@@ -24,8 +24,8 @@
       "name": "evidence-download-twice",
       "claim": "Overlapping download patterns assign a shard twice.",
       "file": ".github/workflows/ci.yml",
-      "original": "pattern: reachability-*[0]-",
-      "replacement": "pattern: reachability-*[02]-",
+      "original": "pattern: reachability-*[!13579][0]-",
+      "replacement": "pattern: reachability-*[!13579][02]-",
       "test": {
         "files": ["test/architecture/test-reachability.test.ts"],
         "namePattern": "CI assigns each executed-file artifact to one bounded download"
@@ -42,8 +42,8 @@
       "name": "evidence-download-unbounded",
       "claim": "Even with complete coverage, combining too many downloads in one step exceeds the batch limit.",
       "file": ".github/workflows/ci.yml",
-      "original": "pattern: reachability-*[!13579][1]-${{ github.sha }}-attempt-${{ github.run_attempt }}\n          path: test-results/reachability\n          merge-multiple: true\n      - name: Download executed-file evidence (1, after an odd digit)\n        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4\n        with:\n          pattern: reachability-*[13579][1]-${{ github.sha }}-attempt-${{ github.run_attempt }}\n          path: test-results/reachability\n          merge-multiple: true\n      - name: Download executed-file evidence (2, after an even digit or none)\n        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4\n        with:\n          pattern: reachability-*[!13579][2]-${{ github.sha }}-attempt-${{ github.run_attempt }}\n          path: test-results/reachability\n          merge-multiple: true\n      - name: Download executed-file evidence (2, after an odd digit)\n        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4\n        with:\n          pattern: reachability-*[13579][2]",
-      "replacement": "pattern: reachability-*[12]",
+      "original": "pattern: reachability-*[!13579][9]-${{ github.sha }}-attempt-${{ github.run_attempt }}\n          path: test-results/reachability\n          merge-multiple: true\n      - name: Download executed-file evidence (9, after an odd digit)\n        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4\n        with:\n          pattern: reachability-*[13579][9]",
+      "replacement": "pattern: reachability-*[9]",
       "test": {
         "files": ["test/architecture/test-reachability.test.ts"],
         "namePattern": "CI assigns each executed-file artifact to one bounded download"

@@ -856,6 +856,14 @@ function applyRefusal(
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
       observed: outcome.message,
     };
+  // COMPANY-RULES-1: the rule it takes off is not there.
+  if (patch.kind === 'removeCompanyRule')
+    return {
+      code: 'RETIRED_TARGET',
+      subject: patch.logicBlockId,
+      expected: { companyRule: patch.logicBlockId },
+      observed: outcome.message,
+    };
   // LABOUR-COST-1: the permission a "given by name" mark names.
   if (patch.kind === 'declarePermissionByName')
     return {

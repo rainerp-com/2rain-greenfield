@@ -1,3 +1,8 @@
+import {
+  finishMoney,
+  finishSentence,
+  finishUndoSentence,
+} from '../../canonical-model/src/stock-finish.js';
 import { itemMergedSentence } from './inventory-posting-error.js';
 import { stockInBooks } from './record-merge-carry.js';
 import { mergedInto } from './record-merge-state.js';
@@ -285,12 +290,15 @@ export class DocumentStockExecutor {
             request.view.release.releaseId,
             image.lines,
             image.part?.positions,
+            image.original?.transaction,
+            request.recordId,
           ),
         ),
       );
     };
     const valued =
       binding.block.costing !== 'quantityOnly' ? await reviewCost() : undefined;
+    const gathered = valued?.gathered;
     const journalSummary = () => {
       if (!valued?.stockJournal) return '';
       const hold = ' Closed books or inactive accounts hold the journal.';
@@ -497,28 +505,41 @@ export class DocumentStockExecutor {
                 costDigest: valued.digest,
                 figuresDigest: valued.figuresDigest,
                 ...(valued.stockJournal ? { stockJournal: true } : {}),
+                ...(gathered ? { gatheredDigest: gathered.digest } : {}),
               }
             : {}),
         },
       },
-      summary:
-        (binding.block.effect === 'receive'
-          ? (binding.block.costing === 'actual'
-              ? 'Receive stock at actual cost effective '
-              : 'Receive stock without a cost effective ') + image.effectiveAt
-          : image.original
-            ? binding.block.effect === 'sendBack'
-              ? `Send goods from ${original ?? UNOPENABLE_RECORD} back to the supplier effective ${image.effectiveAt}`
-              : binding.block.effect === 'takeBack'
-                ? `Take goods of return ${original ?? UNOPENABLE_RECORD} in again effective ${image.effectiveAt}`
-                : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
-            : 'Issue stock effective ' + image.effectiveAt) +
-        withSentence(
-          image.part
-            ? partSummary().replace(/([^.])$/u, '$1.') + answers()
-            : journalSummary(),
-          await carriedSummary(),
-        ),
+      summary: gathered
+        ? (gathered.act === 'finish'
+            ? finishSentence(gathered, {
+                item: items.get(image.lines[0]!.itemId)!,
+                place: locations.get(image.lines[0]!.locationId)!,
+                record: costs.get(image.lines[0]!.costId)!,
+              })
+            : finishUndoSentence(
+                gathered,
+                costs.get(image.lines[0]!.costId)!,
+              )) +
+          ` Dated ${gathered.date}.` +
+          (await carriedSummary())
+        : (binding.block.effect === 'receive'
+            ? (binding.block.costing === 'actual'
+                ? 'Receive stock at actual cost effective '
+                : 'Receive stock without a cost effective ') + image.effectiveAt
+            : image.original
+              ? binding.block.effect === 'sendBack'
+                ? `Send goods from ${original ?? UNOPENABLE_RECORD} back to the supplier effective ${image.effectiveAt}`
+                : binding.block.effect === 'takeBack'
+                  ? `Take goods of return ${original ?? UNOPENABLE_RECORD} in again effective ${image.effectiveAt}`
+                  : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
+              : 'Issue stock effective ' + image.effectiveAt) +
+          withSentence(
+            image.part
+              ? partSummary().replace(/([^.])$/u, '$1.') + answers()
+              : journalSummary(),
+            await carriedSummary(),
+          ),
       columns: [
         'Item',
         'Location',
@@ -536,7 +557,11 @@ export class DocumentStockExecutor {
         'Base unit',
         'Cost object',
         ...(binding.price ? ['Unit cost'] : []),
-        ...(valued ? ['Coverage', 'Frozen value', 'Uncovered quantity'] : []),
+        ...(gathered
+          ? ['Value']
+          : valued
+            ? ['Coverage', 'Frozen value', 'Uncovered quantity']
+            : []),
       ],
       rows: image.lines.map((l) => [
         items.get(l.itemId)!,
@@ -547,31 +572,33 @@ export class DocumentStockExecutor {
         l.unitId,
         costs.get(l.costId)!,
         ...(binding.price ? [l.currency + ' ' + l.unitCost] : []),
-        ...(valued
-          ? (() => {
-              const c = valued.costs[l.id]!;
-              return [
-                c.coverageReason
-                  ? c.disposition + ' · ' + c.coverageReason
-                  : c.disposition,
-                c.components
-                  .map(
-                    (x) =>
-                      x.currency +
-                      ' ' +
-                      display(
-                        fraction(
-                          BigInt(x.minorDelta),
-                          10n ** BigInt(x.minorScale),
+        ...(gathered
+          ? [finishMoney(gathered.amount, gathered)]
+          : valued
+            ? (() => {
+                const c = valued.costs[l.id]!;
+                return [
+                  c.coverageReason
+                    ? c.disposition + ' · ' + c.coverageReason
+                    : c.disposition,
+                  c.components
+                    .map(
+                      (x) =>
+                        x.currency +
+                        ' ' +
+                        display(
+                          fraction(
+                            BigInt(x.minorDelta),
+                            10n ** BigInt(x.minorScale),
+                          ),
+                          x.minorScale,
                         ),
-                        x.minorScale,
-                      ),
-                  )
-                  .join(' · ') || 'Unstated',
-                c.unvaluedQuantityDelta.n + '/' + c.unvaluedQuantityDelta.d,
-              ];
-            })()
-          : []),
+                    )
+                    .join(' · ') || 'Unstated',
+                  c.unvaluedQuantityDelta.n + '/' + c.unvaluedQuantityDelta.d,
+                ];
+              })()
+            : []),
       ]),
     };
   }
@@ -588,9 +615,16 @@ export class DocumentStockExecutor {
       ('stockJournal' in v.arguments &&
         (v.arguments.stockJournal !== true ||
           binding.block.costing === 'quantityOnly')) ||
+      // MAKE-STOCK-1: the person's yes names the cost they read, and only a
+      // finish or its undo has one.
+      (binding.gathered !== undefined) !== 'gatheredDigest' in v.arguments ||
+      (binding.gathered !== undefined &&
+        (typeof v.arguments.gatheredDigest !== 'string' ||
+          !/^[a-f0-9]{64}$/u.test(v.arguments.gatheredDigest))) ||
       (binding.block.costing !== 'quantityOnly'
         ? Object.keys(v.arguments).length !==
-            (v.arguments.stockJournal === true ? 5 : 4) ||
+            (v.arguments.stockJournal === true ? 5 : 4) +
+              (binding.gathered ? 1 : 0) ||
           typeof v.arguments.figuresDigest !== 'string' ||
           !/^[a-f0-9]{64}$/u.test(v.arguments.figuresDigest) ||
           typeof v.arguments.costDigest !== 'string' ||
@@ -711,6 +745,9 @@ export class DocumentStockExecutor {
             ? {
                 costDigest: p.image.costDigest,
                 figuresDigest: request.input.arguments.figuresDigest,
+                ...(p.binding.gathered && {
+                  gathered: request.input.arguments.gatheredDigest,
+                }),
                 ...(request.input.arguments.stockJournal === true
                   ? { stockJournal: true }
                   : {}),

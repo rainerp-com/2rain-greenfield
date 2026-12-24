@@ -7,6 +7,7 @@ import {
   STOCK_TRANSFER_BINDING_VERSION,
   STOCK_PART_RETURN_BINDING_VERSION,
   STOCK_SEND_BACK_BINDING_VERSION,
+  STOCK_FINISH_BINDING_VERSION,
 } from './document-posting-schema.js';
 import type {
   DocumentPostingEngine,
@@ -121,6 +122,10 @@ export const STOCK_NUMBER_OPERATION_READER = 155;
 /** SUPPLIER-CREDIT-1: a runtime below this rung cannot send an arrival back. */
 export const STOCK_SEND_BACK_OPERATION_READER = 158;
 
+/** MAKE-STOCK-1: a runtime below this rung cannot put finished goods into
+ * stock at what their order cost. Provisional, renumbered at merge. */
+export const STOCK_FINISH_OPERATION_READER = 201;
+
 export function declaresDocumentStock(operation: object): boolean {
   if (!('documentPosting' in operation)) return false;
   const block = operation.documentPosting;
@@ -135,7 +140,8 @@ export function declaresDocumentStock(operation: object): boolean {
       block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION ||
       block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION ||
       block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION ||
-      block.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION)
+      block.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION ||
+      block.bindingVersion === STOCK_FINISH_BINDING_VERSION)
   );
 }
 

@@ -1,9 +1,26 @@
+import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
 import {
   journalReversalWords,
   reversalsWaitingWords,
   type JournalReversalPanel,
   type ReversalsWaiting,
 } from './journal-reversal.js';
+import {
+  draftValues,
+  emailOutcome,
+  reminderValues,
+  type EmailDraft,
+  type ReminderRow,
+} from './document-email.js';
+import {
+  DOCUMENT_EMAIL_LABEL,
+  EMAIL_ADDRESS_MAXIMUM,
+  EMAIL_SUBJECT_MAXIMUM,
+  EMAIL_WORDS_MAXIMUM,
+  type DocumentEmailArguments,
+  type DocumentEmailRecord,
+} from '../../../packages/canonical-model/src/document-email.js';
+import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
 import {
   hasWords,
   waitingWords,
@@ -83,6 +100,7 @@ import {
 import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import {
+  recordedBy,
   renderSendingFilter,
   withSentColumn,
   type ListSending,
@@ -305,12 +323,14 @@ import {
 } from './shared-names-page.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
+  LINE_CREDIT_LEFT_OUT,
   OWNER_BUILT_BESIDE_BOX,
   SHARED_NAMES_LABEL,
 } from '@north-star/customization';
-import type {
-  StaffApprovalChoice,
-  StaffApprovalScreen,
+import {
+  STAFF_APPROVAL_STAGES,
+  type StaffApprovalChoice,
+  type StaffApprovalScreen,
 } from './staff-approval-screen.js';
 import {
   invoiceKey,
@@ -2437,7 +2457,51 @@ function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
     hidden('previewApprovalMove', moveValue(choice)) +
     hidden('previewApprovalNeed', choice.required ? 'yes' : 'no') +
     hidden('previewApprovalRole', choice.roleKey ?? '') +
-    (choice.requesterMayDecide ? hidden('previewApprovalAsker', 'yes') : '')
+    (choice.requesterMayDecide ? hidden('previewApprovalAsker', 'yes') : '') +
+    (choice.stock?.takeIn ?? [])
+      .map((stage, at) =>
+        hidden(
+          STAFF_APPROVAL_STAGES[at]!,
+          `${choice.stock!.early.includes(stage) ? 'early' : 'yes'}|${stage}`,
+        ),
+      )
+      .join('')
+  );
+}
+
+/** PAIRS-FIX-1: in which stages Take works, one answer for each stage. */
+function approvalStockQuestion(screen: StaffApprovalScreen): string {
+  const { stockQuestion } = screen;
+  if (!stockQuestion) return '';
+  const chosen = (screen.request ?? screen.saved)?.stock;
+  const answer = (stage: string) =>
+    !chosen
+      ? undefined
+      : chosen.early.includes(stage)
+        ? 'early'
+        : chosen.takeIn.includes(stage)
+          ? 'yes'
+          : 'no';
+  return (
+    `<fieldset data-approval-stock><legend>In which stages may ${escapeHtml(stockQuestion.label)} take goods from stock?</legend>` +
+    '<p>Both answers go live together with the approval, or neither does.</p>' +
+    stockQuestion.stages
+      .slice(0, STAFF_APPROVAL_STAGES.length)
+      .map(({ label, approved }, at) => {
+        const option = (how: string, words: string) =>
+          `<option value="${escapeHtml(`${how}|${label}`)}"${answer(label) === how ? ' selected' : ''}>${escapeHtml(words)}</option>`;
+        return (
+          `<label>${escapeHtml(label)}${approved ? ' (after the approval)' : ''}<select name="${STAFF_APPROVAL_STAGES[at]!}" required>` +
+          '<option value="">Choose</option>' +
+          option('no', 'Nothing is taken here') +
+          (approved
+            ? option('yes', 'Take works here')
+            : option('early', 'Take works here, before the approval')) +
+          '</select></label>'
+        );
+      })
+      .join('') +
+    '</fieldset>'
   );
 }
 
@@ -2498,6 +2562,7 @@ export function approvalForm(
       )
       .join('') +
     `</select></label>${refusal('move')}` +
+    approvalStockQuestion(screen) +
     `<fieldset><legend>Before the move runs</legend>${need('yes', 'It needs an approval')}${need('no', 'It needs no approval')}</fieldset>` +
     `<label>Who approves<select name="previewApprovalRole"${described('approver')}>` +
     option('', 'Anyone who may approve it', filled?.roleKey === undefined) +
@@ -2950,7 +3015,21 @@ function recordAdditionTerms(
   additions: RecordAdditions,
 ): string {
   const type = `<strong>${escapeHtml(offers.label)}</strong>`;
-  const { invoice, goodsBack } = additions;
+  const { invoice, goodsBack, finishedGoods } = additions;
+  if (finishedGoods) {
+    const made = escapeHtml(finishedGoods.label);
+    const undone = escapeHtml(finishedGoods.undoLabel);
+    return (
+      `<p>${type} gets the button <strong>Finish</strong>. It makes a draft <strong>${made}</strong> with what the record makes, how many and where; change the quantity, the place and the serial number there. <strong>Put into stock</strong> then shows what these goods cost before anybody confirms.</p>` +
+      `<p>They cost what the record cost: the parts taken from stock for it, less what was put back, and the supplier bills whose lines name it. Nothing else counts. Hours of your own staff are not in the books, so they are not in it. When only some are finished, they take their share and the rest stays for the others; on the draft a person can say for how many the cost so far was.</p>` +
+      '<p>Confirming debits inventory and credits the cost of sales and expense accounts the cost stands on. No new account is used, and no bill is made.</p>' +
+      `<p><strong>${made}</strong> gets the button <strong>Take out of stock again</strong>. It makes a draft <strong>${undone}</strong> that is the exact mirror. It is refused once stock of that item left.</p>` +
+      `<p>Whoever confirms either needs two rights: to put goods into stock on <strong>${made}</strong>, and to add a cost of a supplier bill to stock. With stock accounting, an administrator must enable both actions once on the company page. Without it they are refused.</p>` +
+      (finishedGoods.makes
+        ? ''
+        : `<p>${type} gains an optional link, Makes, and an optional number, How many. Records that exist already have neither until somebody fills them in.</p>`)
+    );
+  }
   if (goodsBack) {
     const out = escapeHtml(goodsBack.label);
     const back = escapeHtml(goodsBack.againLabel);
@@ -3029,6 +3108,7 @@ function recordAdditionForm(
     orderedOn: order,
     invoice: bill,
     goodsBack: goods,
+    finishedGoods: making,
   } = offers;
   const boxes = [
     time,
@@ -3067,6 +3147,9 @@ function recordAdditionForm(
     ...(order?.state === 'present' ? ['ordering for its lines'] : []),
     ...(bill.state === 'present' ? ['billing of its lines'] : []),
     ...(goods?.state === 'present' ? ['goods that can go back'] : []),
+    ...(making?.state === 'present'
+      ? ['finished goods that go into stock']
+      : []),
   ];
   return (
     (present.length
@@ -3160,7 +3243,36 @@ function recordAdditionForm(
     (boxes.some((offer) => offer.state === 'offered')
       ? '<button type="submit">Preview additions</button></form>'
       : '</div>') +
-    goodsBackForm(base, offers, given?.goodsBack)
+    goodsBackForm(base, offers, given?.goodsBack) +
+    finishedGoodsForm(base, offers, given?.finishedGoods)
+  );
+}
+
+/** MAKE-STOCK-1: a change of its own, so a form of its own. */
+function finishedGoodsForm(
+  base: string,
+  offers: RecordAdditionOffers,
+  given: RecordAdditions['finishedGoods'],
+): string {
+  const { finishedGoods: offer } = offers;
+  if (!offer || offer.state === 'present') return '';
+  if (offer.state !== 'offered')
+    return `<p data-addition-unavailable><strong>What it makes goes into stock:</strong> not possible yet. ${escapeHtml(offer.why ?? '')}</p>`;
+  const chosen = given?.makes && `${given.makes.item}|${given.makes.quantity}`;
+  return (
+    '<h3>What it makes goes into stock</h3><p>Two new record types: one puts finished goods into stock at what the record cost, one takes them out again.</p>' +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="${escapeHtml(offers.entityId)}">` +
+    '<label>What it makes, and how many<select name="previewAddMakes"><option value="new">Add an item link “Makes” and a number “How many”</option>' +
+    offer.choices
+      .map(({ item, quantity, itemLabel, quantityLabel }) => {
+        const value = `${item}|${quantity}`;
+        return `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(`${itemLabel} · ${quantityLabel}`)}</option>`;
+      })
+      .join('') +
+    '</select></label>' +
+    `<label>Record of finished goods<input name="previewAddFinished" maxlength="80" required value="${escapeHtml(given?.label ?? 'Finished goods')}"></label>` +
+    `<label>Record of goods taken out again<input name="previewAddFinishUndone" maxlength="80" required value="${escapeHtml(given?.undoLabel ?? 'Finish undone')}"></label>` +
+    '<button type="submit">Preview finished goods</button></form>'
   );
 }
 
@@ -3226,6 +3338,13 @@ function recordAdditionControls(
       previewAddOrderedOn: additions.orderedOn?.recordType,
       previewAddGoodsBack: additions.goodsBack?.label,
       previewAddGoodsAgain: additions.goodsBack?.againLabel,
+      previewAddFinished: additions.finishedGoods?.label,
+      previewAddFinishUndone: additions.finishedGoods?.undoLabel,
+      previewAddMakes:
+        additions.finishedGoods &&
+        (additions.finishedGoods.makes
+          ? `${additions.finishedGoods.makes.item}|${additions.finishedGoods.makes.quantity}`
+          : 'new'),
       previewAddBill: invoice?.label,
       previewAddBillPrefix: invoice?.prefix,
       previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,
@@ -4515,7 +4634,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '</select></label>' +
           uncreditable +
           (creditable.some((choice) => choice.direction !== 'payable')
-            ? '<p>Line by line, a credit takes back chosen lines of one invoice, never more than was billed. It is not possible for an invoice with sales tax, or whose lines choose their own account or name a job.</p>'
+            ? `<p>${escapeHtml(LINE_CREDIT_LEFT_OUT)}</p>`
             : '') +
           (creditable.some((choice) => choice.direction === 'payable') &&
           creditable.some((choice) => choice.direction !== 'payable')
@@ -5741,6 +5860,13 @@ function renderCostObjectProfitAndLoss(
   return (
     '<section class="panel"><h2>Profit and loss</h2>' +
     body +
+    (record?.finishedGoods
+      ? '<div class="finished-goods">' +
+        finishStandingWords(record.finishedGoods)
+          .map((words) => '<p>' + escapeHtml(words) + '</p>')
+          .join('') +
+        '</div>'
+      : '') +
     invoiced +
     renderLabourCost(record) +
     linked +
@@ -10206,4 +10332,120 @@ function reviewRequestSentence(status: string, reason: string): string {
     '</span>' +
     escapeHtml(ready[2]!)
   );
+}
+
+// SEND-MAIL-1: "Send by email" on a document, and the list of reminders.
+
+const emailHidden = (values: Readonly<Record<string, string | number>>) =>
+  Object.entries(values)
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(String(value))}">`,
+    )
+    .join('');
+/** One email of the history: who, when, to whom, what, and what became of it. */
+function emailLine(email: DocumentEmailRecord): string {
+  const outcome = emailOutcome(email);
+  const who = `${email.reminder === null ? '' : `Reminder, ${String(email.reminder)} days after it was due. `}Approved by ${recordedBy(email.approvedBy)} on ${email.approvedOn}, to ${email.said ? email.said.to : `(${NAME_NOT_SHOWN})`}, with ${email.fileName}.`;
+  return `<li data-email-outcome="${escapeHtml(email.outcome)}"><strong>${escapeHtml(outcome)}</strong> ${escapeHtml(who)}${email.said ? `<details><summary>${escapeHtml(email.said.subject)}</summary><p class="work-log-body">${escapeHtml(email.said.words)}</p></details>` : ''}</li>`;
+}
+
+/** "Email" on the document's page. */
+export function renderEmailPanel(input: {
+  /** Null: they could not be read. */
+  readonly emails: readonly DocumentEmailRecord[] | null;
+  /** A statement's edition: which one, on a page that shows several. */
+  readonly statement?: { readonly id: string; readonly label: string };
+  /** It is in a stage it may be sent in. */
+  readonly sendable: boolean;
+  readonly may: boolean;
+  readonly path: string;
+  readonly revision: number;
+  readonly sender: Pick<MailSender, 'nothingLeaves'>;
+}): string {
+  const { emails } = input;
+  if (!input.sendable && !emails?.length) return '';
+  const unsigned = emails?.some(({ outcome }) => outcome === 'signature');
+  const waiting = emails?.some(
+    ({ outcome }) => outcome === 'waiting' || outcome === 'handing',
+  );
+  const offer = !input.sendable
+    ? ''
+    : emails === null
+      ? '<p>Whether this document was sent by email cannot be shown now. Try again.</p>'
+      : !input.may
+        ? '<p>Only somebody who may issue this document can send it.</p>'
+        : waiting
+          ? '<p>The last email is still on its way. You can send another when it is known what became of it.</p>'
+          : `<form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: input.revision, ...(input.statement && { statement: input.statement.id }) })}<button type="submit">${DOCUMENT_EMAIL_LABEL}</button></form><p>You read the address, the words and the PDF first. ${escapeHtml(input.sender.nothingLeaves ?? 'It goes only after your yes.')}</p>`;
+  const sign = unsigned
+    ? '<p data-email-signature><strong>Your yes is recorded, and nothing has gone yet.</strong> Open Decisions, choose “Send a document by email” and sign it with your passkey within the hour.</p>'
+    : '';
+  return `<section class="panel" aria-label="Email" data-document-email><h2>Email${input.statement ? ` · ${escapeHtml(input.statement.label)}` : ''}</h2>${sign}${offer}${emails?.length ? `<ul>${emails.map(emailLine).join('')}</ul>` : ''}</section>`;
+}
+
+const noticeHtml = (notices: readonly string[]) =>
+  notices
+    .map(
+      (notice) => `<p role="note"><strong>${escapeHtml(notice)}</strong></p>`,
+    )
+    .join('');
+
+export function renderEmailForm(input: {
+  readonly statement: string | null;
+  readonly draft: EmailDraft;
+  readonly path: string;
+  readonly fileHref: string;
+  readonly fileName: string;
+  readonly customer: string;
+  /** What is known, or missing, about the customer's own address. */
+  readonly address: string;
+  readonly notices: readonly string[];
+}): string {
+  const { draft } = input;
+  return `<h1>${DOCUMENT_EMAIL_LABEL}</h1>${noticeHtml(input.notices)}<p>To ${escapeHtml(input.customer)}. ${escapeHtml(input.address)}</p><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'review', ...draftValues(draft), ...(input.statement && { statement: input.statement }) })}<div class="form-fields"><label><span>Email address</span><input name="to" type="text" inputmode="email" maxlength="${String(EMAIL_ADDRESS_MAXIMUM)}" value="${escapeHtml(draft.to)}" autocomplete="off" required></label><label><span>Subject</span><input name="subject" maxlength="${String(EMAIL_SUBJECT_MAXIMUM)}" value="${escapeHtml(draft.subject)}" autocomplete="off" required></label><label><span>Words</span><textarea name="words" rows="10" maxlength="${String(EMAIL_WORDS_MAXIMUM)}" required>\n${escapeHtml(draft.words)}</textarea></label></div><p>Attached: <a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></p><button class="primary-action" type="submit">Review the email</button><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a></form>`;
+}
+
+/** The email exactly as it will go, and the yes. */
+export function renderEmailReview(input: {
+  readonly statement: string | null;
+  readonly draft: EmailDraft;
+  readonly said: DocumentEmailArguments;
+  readonly path: string;
+  readonly fileHref: string;
+  readonly fileName: string;
+  readonly source: string;
+  readonly notices: readonly string[];
+  readonly grant: string;
+}): string {
+  const { draft, said } = input;
+  const { toFieldId, reminder, owed, ...rest } = said;
+  const which = input.statement ? { statement: input.statement } : {};
+  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(said.to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, ...rest, ...reminderValues({ reminder, owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: said.to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
+}
+
+/** The unpaid documents due for a reminder today; each is approved by itself. */
+export function renderReminders(input: {
+  readonly label: string;
+  readonly rows: readonly ReminderRow[];
+  /** More are due that this person may read. */
+  readonly more: boolean;
+  readonly back: string;
+  readonly may: boolean;
+  readonly sender: Pick<MailSender, 'nothingLeaves'>;
+}): string {
+  const h = escapeHtml;
+  const days = (count: number) =>
+    `${String(count)} ${count === 1 ? 'day' : 'days'}`;
+  const rows = input.rows
+    .map(
+      (row) =>
+        `<tr><td><a href="${h(row.path)}">${h(row.name)}</a></td><td>${h(row.customer ?? NAME_NOT_SHOWN)}</td><td>${h(row.owed)}</td><td>${h(row.due)}, ${h(days(row.late))} late</td><td>${h(days(row.days))} after it was due${row.last ? `<br><strong data-last-reminder>${h(row.last)}</strong>` : ''}${row.noAddress ? `<br><strong data-no-address>${h(row.noAddress)}</strong>` : ''}</td><td>${input.may ? `<form method="post" action="${h(row.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: row.revision, remind: row.days })}<button type="submit">Read and approve</button></form>` : ''}</td></tr>`,
+    )
+    .join('');
+  return `<h1>Reminders to send</h1><p>${h(input.label)} that are not fully paid. Nothing goes by itself: read each one and say yes to it.</p>${noticeHtml(input.sender.nothingLeaves ? [input.sender.nothingLeaves] : [])}${input.may ? '' : '<p>Only somebody who may issue this document can send a reminder.</p>'}${
+    rows
+      ? `<table data-email-reminders><thead><tr><th>Document</th><th>Customer</th><th>Still to pay</th><th>Due</th><th>Reminder</th><th></th></tr></thead><tbody>${rows}</tbody></table>${input.more ? `<p>These are the ${String(input.rows.length)} that are latest. More are due; they follow when these are done.</p>` : ''}`
+      : '<p data-no-reminders>No reminder is due today.</p>'
+  }<a class="secondary-action" href="${h(input.back)}">Back to the list</a>`;
 }

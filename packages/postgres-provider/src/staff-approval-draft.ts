@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
   composeMoveApproval,
+  moveApprovalStockQuestion,
   moveApprovalTargets,
   releaseAuthored,
   savedMoveApproval,
@@ -22,6 +23,7 @@ import type {
   StaffReviewWithheld,
 } from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
+import { STAFF_PART_CLOSED } from './staff-review-kinds.js';
 import {
   staffReviewNotSent,
   staffReviewOffer,
@@ -54,6 +56,8 @@ export function staffApprovalDraft(
     readonly submit?: StaffReviewSubmit;
     /** The sentence shown in place of "Send for review". */
     readonly withheld?: StaffReviewWithheld;
+    /** What was opened for this customer; absent: nothing. */
+    readonly openedKinds?: PostgresCustomizationService['staffOpenedKinds'];
   },
 ) {
   return async (
@@ -93,7 +97,10 @@ export function staffApprovalDraft(
                     AND parent.release_id = $3
                     AND parent.app_package_revision_id = saved.parent_revision_id
                   WHERE saved.tenant_id = $1 AND saved.environment_id = $2
-                    AND saved.authored_by = $4 AND saved.patch_kind = 'requireApproval'
+                    AND saved.authored_by = $4 AND (saved.patch_kind = 'requireApproval'
+                      -- PAIRS-FIX-1: an approval saved with where Take works.
+                      OR (saved.patch_kind = 'changeSet'
+                        AND convert_from(saved.payload,'UTF8')::jsonb#>>'{patches,0,kind}' = 'requireApproval'))
                     AND saved.channel IN ('visualBuilder','conversationalAi')
                     AND saved.resulting_release_id <> $3
                   ORDER BY saved.created_at DESC, saved.patch_id
@@ -156,12 +163,39 @@ export function staffApprovalDraft(
           entity === choice.entity &&
           moves.some(({ action }) => action === choice.action),
       );
+    // BATCH-267: in which stages goods are taken is a stock part of its own.
+    const stockOpen = async () =>
+      (await drafts.openedKinds?.(context))?.has('approvalStock') === true;
     if (request === undefined) {
-      const saved = source.saved
+      const found = source.saved
         .map(savedMoveApproval)
         .find((choice) => choice !== undefined && offered(choice));
-      return { status: 'ready' as const, ...offer, ...(saved && { saved }) };
+      const saved = found?.stock && !(await stockOpen()) ? undefined : found;
+      // PAIRS-FIX-1: the saved answers stand beside the saved approval.
+      const stockQuestion = saved?.stock
+        ? moveApprovalStockQuestion(releaseAuthored(definition), saved)
+        : undefined;
+      return {
+        status: 'ready' as const,
+        ...offer,
+        ...(saved && { saved }),
+        ...(stockQuestion && { stockQuestion }),
+      };
     }
+    // PAIRS-FIX-1: the one question left open is asked on this form.
+    const stockQuestion = offered(request)
+      ? moveApprovalStockQuestion(releaseAuthored(definition), request)
+      : undefined;
+    if ((stockQuestion || request.stock) && !(await stockOpen()))
+      return {
+        status: 'invalid' as const,
+        ...offer,
+        refusal: {
+          field: 'move' as const,
+          message: `This record takes goods from stock, so its approval also has to say in which stages goods may be taken. ${STAFF_PART_CLOSED}`,
+        },
+      };
+    const asked = stockQuestion && { stockQuestion };
     const composed = offered(request)
       ? composeMoveApproval(definition, releaseAuthored(definition), request)
       : {
@@ -173,6 +207,7 @@ export function staffApprovalDraft(
       return {
         status: 'invalid' as const,
         ...offer,
+        ...asked,
         refusal: { field: composed.field, message: composed.message },
       };
     const generation = {
@@ -209,6 +244,7 @@ export function staffApprovalDraft(
     return {
       status: 'preview' as const,
       ...offer,
+      ...asked,
       stored: composed.stored,
       sentences: composed.sentences,
       draft: {

@@ -339,7 +339,8 @@ test('the assistant and the Customize form propose the same calculation, through
   );
   assert.ok(customization.DRAFTER_KIND_NAMES.includes('saveLogicBlock'));
   assert.ok(!('saveLogicBlock' in customization.DRAFTER_EXCEPTIONS));
-  assert.equal(Object.keys(customization.DRAFTER_EXCEPTIONS).length, 6);
+  // COMPANY-RULES-1: `removeCompanyRule` is the seventh.
+  assert.equal(Object.keys(customization.DRAFTER_EXCEPTIONS).length, 7);
   // The owner edits an example in the same form; a bad line is named.
   assert.match(
     String(

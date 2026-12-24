@@ -1,3 +1,4 @@
+import { plainWords, refusedWords } from './refused-words.js';
 import {
   replayCustomizationPatches,
   type ReplayFailure,
@@ -165,14 +166,21 @@ export function compileCustomizationCandidate(input: {
         preview?.add,
         input.recorded,
       );
-  if (applied.status !== 'applied') return applied;
+  if (applied.status !== 'applied')
+    // PAIRS-FIX-1: the code stays; the person reads the sentence.
+    return 'message' in applied
+      ? {
+          ...applied,
+          message: plainWords(applied.message, { definition: input.base }),
+        }
+      : applied;
   let normalizedDefinitionBytes: Uint8Array;
   try {
     normalizedDefinitionBytes = new TextEncoder().encode(
       canonicalizeNormalized(normalizeApplicationPackage(applied.authored)),
     );
   } catch (error) {
-    return rejected(error);
+    return rejected(error, applied.authored);
   }
   const normalized = parseNormalizedApplicationPackageJson(
     normalizedDefinitionBytes,
@@ -222,12 +230,14 @@ export function compileCustomizationCandidate(input: {
       input.sandbox ? { untrustedDefinitionSandbox: input.sandbox } : {},
     );
   } catch (error) {
-    return rejected(error);
+    return rejected(error, normalized);
   }
   if (result.status !== 'compiled') {
     return Object.freeze({
       diagnostics: result.diagnostics,
-      message: 'the compiler refused the customized application',
+      message:
+        refusedWords(result.diagnostics, normalized) ??
+        'the compiler refused the customized application',
       status: 'rejected' as const,
     });
   }
@@ -305,14 +315,19 @@ function definitionOf(bytes: Uint8Array): DiffDefinition {
   ) as unknown as DiffDefinition;
 }
 
-function rejected(error: unknown): CustomizationCompileFailure {
+function rejected(
+  error: unknown,
+  definition?: unknown,
+): CustomizationCompileFailure {
   const diagnostics =
     typeof error === 'object' && error !== null && 'diagnostics' in error
       ? ((error as { diagnostics: unknown[] }).diagnostics ?? [])
       : [];
   return Object.freeze({
     diagnostics,
-    message: error instanceof Error ? error.message : String(error),
+    message:
+      refusedWords(diagnostics, definition) ??
+      (error instanceof Error ? error.message : String(error)),
     status: 'rejected' as const,
   });
 }
