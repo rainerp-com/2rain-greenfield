@@ -303,6 +303,11 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
           );
 
         // The moved clock, and a staff session that is live at that moment.
+        const realClock = (
+          await f.pool.query<{ body: string }>(
+            "SELECT pg_get_functiondef('platform.staff_observed_time()'::regprocedure) AS body",
+          )
+        ).rows[0]!.body;
         await f.pool.query(
           'CREATE TABLE public.moved_clock(shift interval NOT NULL)',
         );
@@ -921,6 +926,10 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
           'a published change ends the links: the approver reads how many, and the sender finds each record and sends one new link',
           async () => {
             await clock(null);
+            // The real clock again: a change does not go live over a table the
+            // product does not know.
+            await f.pool.query(realClock);
+            await f.pool.query('DROP TABLE public.moved_clock');
             const waiting = await estimate('Still waiting'),
               repriced = await estimate('Repriced since'),
               decided = await estimate('Already answered');
