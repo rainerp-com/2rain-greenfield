@@ -1975,14 +1975,14 @@ part(
   'declareRoleReads',
   {
     kind: 'declareRoleReads',
-    role: 'mechanic-driver',
+    roleKey: 'mechanic-driver',
     entity: entity(UNIT),
     hiddenFields: [field(`${UNIT}_built_on`)],
   },
 );
 part('role.own', 'A role sees only its own jobs', 'declareRoleReads', {
   kind: 'declareRoleReads',
-  role: 'mechanic-driver',
+  roleKey: 'mechanic-driver',
   entity: entity(JOB),
   hiddenFields: [],
   ownBy: relation(`${JOB}_worker`),

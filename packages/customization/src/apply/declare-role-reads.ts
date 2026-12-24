@@ -20,7 +20,7 @@ export function applyRoleReads(
   const refuse = (sentence: string) =>
     refusal('CUSTOMIZE_ROLE_READS_INVALID', sentence);
   const role = restrictableRoles(authored).find(
-    ({ roleKey }) => roleKey === patch.role,
+    ({ roleKey }) => roleKey === patch.roleKey,
   );
   if (!role)
     return refuse(
@@ -40,7 +40,7 @@ export function applyRoleReads(
     );
   const all = (authored.roleReads ?? []) as RoleReadDeclaration[];
   const mine = (one: RoleReadDeclaration) =>
-    one.roleKey === patch.role && one.entityId === patch.entity;
+    one.roleKey === patch.roleKey && one.entityId === patch.entity;
   const before = all.find(mine);
   const hidden = [...new Set(patch.hiddenFields)].sort(compareCodeUnits);
   if (
@@ -58,7 +58,7 @@ export function applyRoleReads(
       ? [
           {
             schemaVersion: version,
-            roleKey: patch.role,
+            roleKey: patch.roleKey,
             entityId: patch.entity,
             ...(hidden.length && { hiddenFieldIds: hidden }),
             ...(patch.ownBy && { ownRelationId: patch.ownBy }),

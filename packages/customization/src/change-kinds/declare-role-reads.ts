@@ -16,7 +16,7 @@ interface Choice {
 }
 /** One role and one record type, with what may be kept from the role. */
 export interface RoleReadsOffer {
-  readonly role: string;
+  readonly roleKey: string;
   readonly roleLabel: string;
   readonly entity: string;
   readonly label: string;
@@ -28,7 +28,7 @@ export interface RoleReadsOffer {
   readonly ownBy?: string;
 }
 
-const roleKey = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
+const stableRole = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
 /**
  * READ-SCOPE-1. The persisted member, and the drafter's input as it is. It
  * states all that is kept from one role on one record type; nothing chosen
@@ -36,7 +36,7 @@ const roleKey = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
  */
 export const RoleReadsPatch = z.strictObject({
   kind: z.literal('declareRoleReads'),
-  role: roleKey,
+  roleKey: stableRole,
   entity: draftId,
   /** Fields the company added to the type, which the role no longer sees. */
   hiddenFields: z.array(draftId).max(64),
@@ -79,7 +79,7 @@ export function roleReadsOffers(
           (one) => one.roleKey === role.roleKey && one.entityId === type.entity,
         );
         return {
-          role: role.roleKey,
+          roleKey: role.roleKey,
           roleLabel: role.label,
           ...type,
           hidden: entry?.hiddenFieldIds ?? [],
@@ -110,11 +110,11 @@ export const roleReadsKind = defineChangeKind({
   drafter: {
     input: RoleReadsPatch,
     guidance:
-      'Use declareRoleReads when the owner wants to keep a field from a role ("technicians must not see the purchase price") or to let a role see only its own records ("a technician sees only the jobs they are on"). role and entity are one listed pair; hiddenFields lists the field IDs the role no longer sees, on pages, lists, searches, reports, exports and through the assistant, together with everything worked out from them; ownBy is a listed link from that record type to a person, and the role then sees only records, and their lines, that name the signed-in person there. State everything that is kept from the role on this record type, also what is kept already (hidden, ownBy). It gives nobody a right.',
+      'Use declareRoleReads when the owner wants to keep a field from a role ("technicians must not see the purchase price") or to let a role see only its own records ("a technician sees only the jobs they are on"). roleKey and entity are one listed pair; hiddenFields lists the field IDs the role no longer sees, on pages, lists, searches, reports, exports and through the assistant, together with everything worked out from them; ownBy is a listed link from that record type to a person, and the role then sees only records, and their lines, that name the signed-in person there. State everything that is kept from the role on this record type, also what is kept already (hidden, ownBy). It gives nobody a right.',
     examples: [
       {
         kind: 'declareRoleReads',
-        role: 'technician',
+        roleKey: 'technician',
         entity: 'northstar.app:entity.custom_example',
         hiddenFields: ['northstar.app:field.custom_example_purchase_price'],
       },
@@ -152,7 +152,7 @@ export const roleReadsKind = defineChangeKind({
       },
     ],
     offerInput: (offer) => ({
-      role: (offer as RoleReadsOffer).role,
+      roleKey: (offer as RoleReadsOffer).roleKey,
       entity: (offer as RoleReadsOffer).entity,
     }),
     offerLabel: (offer) => {

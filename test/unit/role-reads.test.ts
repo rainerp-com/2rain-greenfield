@@ -87,7 +87,7 @@ test('a role with every permission, a built-in field and a link to no person are
     ['mechanic-driver', 'technician'],
   );
   assert.match(
-    shop({ ...hide(MACHINE, PRICE), role: 'admin' }).said!,
+    shop({ ...hide(MACHINE, PRICE), roleKey: 'admin' }).said!,
     /A role with every permission, and the owner, cannot be kept from anything/u,
   );
   assert.match(
@@ -271,7 +271,7 @@ test('taking off a formula of a hidden field says that its values stay to be see
 test('the form and the assistant give the same change over listed choices', () => {
   const { authored } = shop(hide(MACHINE, PRICE));
   const offer = roleReadsOffers(authored).find(
-    (one) => one.role === 'technician' && one.entity === entity(MACHINE),
+    (one) => one.roleKey === 'technician' && one.entity === entity(MACHINE),
   )!;
   assert.deepEqual(offer.hidden, [PRICE]);
   assert.ok(offer.fields.some(({ id }) => id === PRICE));
@@ -284,7 +284,7 @@ test('the form and the assistant give the same change over listed choices', () =
   assert.deepEqual(RoleReadsPatch.parse(fromForm), hide(MACHINE, PRICE));
   assert.deepEqual(drafter.input.parse(fromForm), hide(MACHINE, PRICE));
   const jobs = roleReadsOffers(authored).find(
-    (one) => one.role === 'technician' && one.entity === entity(JOB),
+    (one) => one.roleKey === 'technician' && one.entity === entity(JOB),
   )!;
   assert.deepEqual(
     jobs.people.map(({ id }) => id),

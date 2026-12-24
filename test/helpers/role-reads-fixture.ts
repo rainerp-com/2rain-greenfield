@@ -136,7 +136,7 @@ export const technicianRole = (authored: Row) => ({
 });
 export const hide = (type: string, ...fields: readonly string[]) => ({
   kind: 'declareRoleReads',
-  role: TECHNICIAN,
+  roleKey: TECHNICIAN,
   entity: entity(type),
   hiddenFields: fields,
 });

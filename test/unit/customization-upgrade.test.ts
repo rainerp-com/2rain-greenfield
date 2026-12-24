@@ -1728,7 +1728,7 @@ const cases = {
     conflict: retiredKept,
     change: {
       kind: 'declareRoleReads',
-      role: 'mechanic-driver',
+      roleKey: 'mechanic-driver',
       entity: KEPT.while.entity,
       hiddenFields: [id('field.custom_sections_amount')],
     },
