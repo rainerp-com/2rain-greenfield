@@ -1,7 +1,7 @@
 Verdict: ACCEPT
-ba06c2b804e8c1fd693b31f6701d1f4f5bbb534f
+170bca64abc3fd2bcf1a441468a54b19efa61b84
 
-JOIN review, base origin/main b2e761bc9. Reading only: git diffs, each merge done again by git and compared with what was committed, and text scripts over the joined tree. No test, control or database was run. The accepted pieces were not reviewed again.
+JOIN review, base origin/main b2e761bc9. Reading only: git diffs, each merge done again by git and compared with what was committed, and text scripts over the joined tree. No test, control or database was run. The accepted pieces were not reviewed again. Parts 1 to 7 were read at ba06c2b80 and their numbers are of that tree; what came after it is in "SALES-TAX-T1 joined".
 
 ## Blocking defects
 None.
@@ -45,20 +45,32 @@ None.
 ## 7. company-rule-pins.json
 Only `schema` and `words` of customer B moved, as in both pieces. Release, targets, prompt and diff are main's. In the source the two new sentences and the two new optional fields are the only cause. The two hashes themselves were not worked out again.
 
+## SALES-TAX-T1 joined (170bca64a, read against ba06c2b80 and T1 fecad92b8): agree
+- **Migration.** `0296_tax_settings.sql` is T1's 0294 byte for byte; it names no migration number inside. 296 files, no gap, no double number.
+- **Functions.** 0296 restates ten: `tax_granted`, `tax_version_after_assessed`, `tax_put_code`, `tax_may_write`, `tax_review`, `tax_confirm`, `tax_read_codes`, `tax_read_code`, `tax_compute_document`, `ledger_apply_account_put`. No function is changed by both T1 and 0294 or 0295, so the join could lose no clause; each last text is T1's accepted one. `staff_part_waits`, `staff_kind_never_opened`, `staff_change_admitted` have the same text as before.
+- **Database picture.** It is ba06c2b80's plus exactly T1's lines, none more, none less (so main plus the three migrations). The table manifest says 344: one more, `tax_places`.
+- **`ledger-capability-executor.ts`.** Both stand: Put account has `taxId`, `taxUse`, `expectedTaxAccount` and the four tax rights; the recognition run has `ends`, the shares before the yes and the review call with its fourth value. T1's hunks are the same as in the piece but for one number in a comment.
+- **`merge-points-at.test.ts`.** `tax_places` is in NO_RECORD; `ledger_recognition_runs` stays in HISTORY and out of NO_RECORD.
+- **Controls.** 6,889 = 6,853 + 38 of T1 - 2 that T1 took away with the old rule. Compared three ways, every control is what main, the batch and T1 make together. 70 moved from 0294 to 0296 (38 SALES-TAX-T1, 19 TAX-EVIDENCE-1-s1, 7 ACCOUNTING-1-s1a-ii, 6 TAX-2) and only their file changed. The 13 that mean `0294_prepaid_costs` did not move (7 PREPAID-SPREAD-1, 6 DEFERRED-REVENUE-1). No file names `0294_tax_settings` any more. No name twice, every original text once in its file, none on a function that 0296 replaced.
+- **LINK-DAYS-1's two controls** (249c73681) lost the doubled dollar sign: they still break the same `RETURN NULL` in the same two functions of 0295, and expect the same.
+- **CLASSIFIED.** 2,092 controls name a migration, 39 are pinned by hand, so 2,053: the number in the file. It is also 2018 + 35. The one new pin (`t1-rights-no-wider`) is a seed row of 0296 that nothing later touches.
+- **Shards.** `tax-settings` is alone in 456 (123 s); `tax-catalog` keeps main's 136. 1 to 456 once each in `package.json`, `run-matrix.sh` and `ci.yml`; 228 and 228 jobs (limit 250). The longest file is estimated at 1,040 s (limit 1,068 s).
+- **Closed in the real sign-in: still.** `declareDocumentTax` and `addPostingRule` stay never opened, in the worker and in SQL; `taxCode` stays closed for good on its three kinds, in both lists. T1 brings no page: only its test makes the class that reads and writes tax settings.
+- Two small notes of round 1 are done (the comment in `staff-review-kinds.ts`, the capital letter).
+- Not blocking: T1's 38 controls and the 32 older ones that moved ran on T1's own tree, not on this one. The batch record should show them, or the CI gate, on the joined tree.
+
 ## Notes, not blocking
 - a. WHOLE-SHOPS-1's record says the run of the new control "is in BATCH-269's record". That record is not on the branch yet. Before the merge: write it, with the red and the restored run, and with the four closed-part controls run on this tree.
 - b. The appliance journey now presses three times more and opens two pages more. It took 1,008 s on the lane's machine and its tag says 1,000 s; the packer refuses a file above 1,068 s. Read its measured time before feeding times in.
-- c. `staff-review-kinds.ts:212` still names 0293 for the SQL list; the last text is in 0295. WHOLE-SHOPS-1's record has a sentence that starts with a small letter ("the Staff page").
 
-## If the sales tax pieces T1 and T2 are joined next
-Read at T1 fecad92b8, T2 b9bb0eaa7, T3A 37c7c22a2.
-- **Files.** T1's `0294_tax_settings.sql` becomes 0296. T2 and T3A still carry an OLDER copy of it (without `tax_granted`, `tax_id` and the one-name rule): take T1's round 2 and never theirs. T3A's `0295_document_tax_credits.sql` becomes 0297. Git will not report these clashes. All controls of T1, T2 and T3A that name the files move with them (ACCOUNTING-1-s1a-ii, TAX-2, TAX-EVIDENCE-1-s1, G12-*, MONEY-TO-BANK-1, CREDIT-PART-1 and their own).
-- **Functions.** T1 restates `tax_granted`, `tax_version_after_assessed`, `tax_put_code`, `tax_may_write`, `tax_review`, `tax_confirm`, `tax_read_codes`, `tax_read_code`, `tax_compute_document`, `ledger_apply_account_put`. T3A restates `open_item_invoice_credits`, `open_item_post_base_plan`, `open_item_post_preview`, `open_item_assess_tax`, `open_item_issue_posting_review` and `north_star_internal.open_item_post`. None is restated by 0294 or 0295 of this batch. Take care: 0294 restates `platform.open_item_post` (another function with the same name) and `open_item_post_scheduled_plan`, which T3A's plan calls. None of the three touches `staff_part_waits` or `onNoForm`: keep them as they are.
+## If the sales tax pieces T2 and T3A are joined next
+T1 is in. Read at T2 b9bb0eaa7, T3A 37c7c22a2; look again if they moved.
+- **Files.** Both still carry an OLDER copy of T1's migration as 0294 (without `tax_granted`, `tax_id` and the one-name rule): keep 0296, never take theirs. T3A's `0295_document_tax_credits.sql` becomes 0297. Git will not report these clashes. Their controls move too, but never by a bare "0294" or "0295": those are PREPAID-SPREAD-1's and LINK-DAYS-1's.
+- **Functions.** T3A restates `open_item_invoice_credits`, `open_item_post_base_plan`, `open_item_post_preview`, `open_item_assess_tax`, `open_item_issue_posting_review` and `north_star_internal.open_item_post`; none is restated by 0294, 0295 or 0296. Take care: 0294 restates `platform.open_item_post` (another function with the same name) and `open_item_post_scheduled_plan`, which T3A's plan calls. Neither piece touches `staff_part_waits` or `onNoForm`: keep them as they are.
 - **Locks (T3A).** A taxed credit locks the invoice's tax row, then 0294 locks its months; a void locks the months first and may then need the tax row. Ask it with the race test of PREPAID (credit note and void at one moment) on a TAXED invoice over time. Not proven either way.
-- **Numbers.** T3A's reader 219 becomes 221, also in `line-host.test.ts`. T2's shard 356 and T3A's 356 to 358 become 456 and later. CLASSIFIED: add up the differences.
-- **T1 meets this batch in** `ledger-capability-executor.ts` (other actions), `merge-points-at.test.ts` (`tax_places`), the database picture, CLASSIFIED, `ci.yml`.
-- **T2 also in** `surface-runtime.ts`, `component-registry.ts`, `ledger-styles.ts` (new stylesheet address, so the goldens are made again), hygiene and producer lists, `package.json`, `run-matrix.sh`.
-- **T3A also in** `render.ts`, the pins, `part-pairs.json` and the guarantees (conflicts); `open-item.ts`, `document-posting-engines.ts`, `reader-rungs.ts`, `targets.ts`, `ai-draft*.ts`, `customize-screen.ts`, `plain-refusals.ts`, `document-attachments.ts`, `open-item-capability-executor.ts` (merge silently: read them by hand).
+- **Numbers.** T3A's reader 219 becomes 221, also in `line-host.test.ts`. T2's shard 356 and T3A's 356 to 358 become 457 and later. CLASSIFIED: add up the differences.
+- **T2 meets this batch in** `surface-runtime.ts`, `component-registry.ts`, `ledger-styles.ts` (new stylesheet address, so the goldens are made again), hygiene and producer lists, `package.json`, `run-matrix.sh`.
+- **T3A meets it in** `render.ts`, the pins, `part-pairs.json` and the guarantees (conflicts); `open-item.ts`, `document-posting-engines.ts`, `reader-rungs.ts`, `targets.ts`, `ai-draft*.ts`, `customize-screen.ts`, `plain-refusals.ts`, `document-attachments.ts`, `open-item-capability-executor.ts` (merge silently: read them by hand).
 
 ## Not verified
-Any run: CI (queued or running when I read), controls, journeys, a database built from the migrations, the two pin hashes, CLASSIFIED as the gate counts it, and that `ci.yml` is what its generator writes.
+Any run: CI (queued or running when I read), controls, journeys, a database built from the migrations, the two pin hashes, CLASSIFIED as the gate itself counts it (I counted the same way with a script), and that `ci.yml` is what its generator writes.
