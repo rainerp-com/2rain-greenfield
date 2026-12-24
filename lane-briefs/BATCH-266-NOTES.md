@@ -38,3 +38,6 @@ Push `fix(BATCH-266): review points, code final` after 1 to 3, and `docs(BATCH-2
 
 ## The database picture is in the wrong sort order (03:02Z), GitHub turns red on it
 In db/schema.snapshot.json the two `attest_booking_approval` stand the other way round than on GitHub's image (the overload with `released uuid` comes first). Cause: a cluster with another locale. Use `initdb --locale=en_US.utf8` (FIX-252.md, "database picture"), regenerate the picture as the last step and run check:schema. A merge of BATCH-264 brings its picture right; do not keep your own side. Four CI jobs fail otherwise.
+
+## DELIVER-UNIT-1 a2e9d243f (record BUILT, 03:00Z): merge it once
+Since d270fae1b only one older control that follows the definition it mutates, and the record. If you already re-pointed that control yourself, keep the version that goes red on your tree.
