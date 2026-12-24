@@ -29,3 +29,16 @@ B4. After a void the NEWEST agreement counts for the days it names; an older one
 Test on PostgreSQL, to the cent: a lower and a higher price, twice changed, back to the first price, each with a draft, an issued bill, a voided bill, early 28-day billing (origin/packet/FEE-28-1 is accepted: read it) and a swap. A random check beside the examples: for a lower price the total is never more than without the change. One control for each of B1 to B4.
 The smaller points in the same round (prices frozen at the hand-over shown on the page; one true sentence about when the price starts; a percentage taken off the right day's prices; two equal prices are named), and real results where the record says @@CONTROLS@@ and @@GATES@@.
 Push fix(PRICE-KIND-1): round 1, code final.
+
+## Ruling after code review round 2 (REVISE at 300d7c9ea, one narrow point; no wrong charge found)
+Full text: claude/review-PRICE-KIND-1.
+1. **P1.** Under the one-stretch rule, when the kind's price rises from 330.00 to 350.00 on 5 May while a pump is out, that hire's prices page says "this record is charged ... 350.00" although every bill stays, rightly, at 330.00 (`chosenAt` / `changesAfter` in rate-prices.ts). The page asks the SAME question as the bill: it shows 330.00 for this hire, and in its own line that 350.00 counts for hires that start later. One test that reads the page and the bill of one hire beside each other, one control. The engine does not change.
+2. After a void, the page sentence names a later agreement that still stands. 3. Real results for `@@CONTROLS@@` and `@@GATES@@`.
+Push `fix(PRICE-KIND-1): round 2, code final`: only this is read again.
+
+## Then merge PAUSE-RENT-1 yourself (ACCEPTED; newest origin/packet/PAUSE-RENT-1)
+- `cost()` in `pricedInside` caches by the end of the time only: the key holds ALL charged spans, or a pause that ends after the review gives a wrong cached answer and the 28-day price is billed too early or too late.
+- `timeSoFar` and `untilNow` see pauses, or Confirm names another next bill than Generate makes.
+- Tests to the cent: a pause entered later inside billed time; a pause across the day the price changes; 789.00 without a pause stays.
+- Its migration keeps its place, yours moves up.
+Push `merge(PRICE-KIND-1): PAUSE-RENT-1, code final`. Then the record, `docs(PRICE-KIND-1): record BUILT`.
