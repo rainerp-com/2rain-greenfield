@@ -336,6 +336,12 @@ import {
   CHANGE_APPROVAL_STALE,
   MOVE_APPROVAL_REQUIRED,
 } from '../../canonical-model/src/move-approval.js';
+import type { ApprovalAmountNow } from '../../canonical-model/src/approval-amount.js';
+import {
+  formatCents,
+  frozenRate,
+  orderTotalCents,
+} from './commercial-amounts.js';
 import {
   approvalCompanyPredicate,
   consumeMoveApproval,
@@ -2336,6 +2342,14 @@ export class PostgresModuleRuntimeInterpreter
               view: request.view,
               definition,
               input: { recordId, expectedRevision },
+              ...this.#approvalAmount(
+                client,
+                storage,
+                request.view,
+                definition,
+                recordId,
+                company,
+              ),
             },
             recordId,
             company,
@@ -2592,6 +2606,29 @@ export class PostgresModuleRuntimeInterpreter
     });
   }
 
+  /** APPROVE-BY-AMOUNT-1: how the gate reads what a record adds up to. */
+  #approvalAmount(
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    view: RequestRuntimeView,
+    definition: RegisteredTransitionOperationDefinition,
+    recordId: string,
+    company: string | null,
+  ) {
+    return {
+      amountNow: () =>
+        readApprovalAmount(
+          client,
+          storage,
+          view,
+          definition,
+          recordId,
+          company,
+        ),
+      asksEverybody: this.#documentNumbers === 'verificationSentinel',
+    };
+  }
+
   /**
    * STEPS-2: whether a standing approval covers the action as it is now AND the
    * figures its list would post. It uses none up.
@@ -2613,7 +2650,19 @@ export class PostgresModuleRuntimeInterpreter
             client,
             storage,
             requiredEntity(storage, definition.effect.entity.targetId),
-            { view, definition, input },
+            {
+              view,
+              definition,
+              input,
+              ...this.#approvalAmount(
+                client,
+                storage,
+                view,
+                definition,
+                input.recordId as string,
+                company,
+              ),
+            },
             input.recordId as string,
             company,
           ),
@@ -6619,6 +6668,134 @@ async function readStoredTotals(
 }
 
 /**
+ * APPROVE-BY-AMOUNT-1: what the record adds up to now, as its page works it
+ * out, from its own rows in this transaction. The caller holds the record's row
+ * lock, which every writer of its lines takes too. Nobody's right to read is
+ * asked: the figure decides who must approve, and is shown to nobody from here.
+ */
+export async function readApprovalAmount(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  definition: RegisteredTransitionOperationDefinition,
+  recordId: string,
+  company: string | null,
+): Promise<ApprovalAmountNow> {
+  const { effect } = definition;
+  const declared = effect.approval?.amount;
+  const nothing: ApprovalAmountNow = { amount: null, currency: null };
+  if (!declared) return nothing;
+  const entity = requiredEntity(storage, effect.entity.targetId);
+  const record = await loadRawRecord(
+    client,
+    entity,
+    recordId,
+    false,
+    [],
+    false,
+    company,
+  );
+  if (!record) return nothing;
+  const text = (value: unknown) =>
+    typeof value === 'string' && value !== '' ? value : null;
+  const currency = declared.currencyFieldId
+    ? text(record.values[declared.currencyFieldId])
+    : (declared.currencyCode ?? null);
+  if (declared.source === 'field')
+    return { amount: text(record.values[declared.fieldId]), currency };
+  if (declared.source === 'orderTotal') {
+    const cents = await pricedOrderTotal(
+      client,
+      storage,
+      entity,
+      record.values,
+      recordId,
+      company,
+    );
+    return { amount: cents === null ? null : formatCents(cents), currency };
+  }
+  const query = registeredSemanticQueryFromPinnedView(view, declared.queryId);
+  if (query?.queryType !== 'get') return nothing;
+  const made = new Set(declared.totalIds);
+  const totals = (query.rollups ?? []).filter(({ fieldId }) =>
+    made.has(fieldId),
+  );
+  const derived = (query.derivedTotals ?? []).filter(({ fieldId }) =>
+    made.has(fieldId),
+  );
+  if (totals.length + derived.length !== made.size) return nothing;
+  const read = await readStoredTotals(
+    client,
+    storage,
+    entity,
+    totals,
+    record,
+    company,
+  );
+  const { values } = withRollups(
+    { ...toDto(entity, record, query.selections), values: record.values },
+    { ...record, rollupValues: read as Record<string, string | null> },
+    { authorized: totals.map(({ fieldId }) => fieldId), withheld: [] },
+    derived,
+  );
+  return { amount: text(values[declared.fieldId]), currency };
+}
+
+/** An order's total from its live lines, taxes and charges, in cents. */
+async function pricedOrderTotal(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  header: Readonly<Record<string, ImmutableJsonValue>>,
+  recordId: string,
+  company: string | null,
+): Promise<bigint | null> {
+  const field = (name: string) =>
+    `${entity.entityId.replace(':entity.', ':field.')}_${name}`;
+  const relation = storage.relations.find(
+    (one) =>
+      one.ownership === 'parentScopedChild' &&
+      one.targetEntityId === entity.entityId &&
+      one.sourceEntityId === `${entity.entityId}_line`,
+  );
+  const lines = relation && requiredEntity(storage, relation.sourceEntityId);
+  if (!lines) return null;
+  const values: unknown[] = [recordId];
+  const { rows } = await client.query<QueryResultRow>(
+    `SELECT * FROM north_star_module.${quoted(lines.physicalTableName)} AS l
+      WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
+        AND l.environment_id = north_star_internal.trusted_environment_id()
+        AND l.${quoted(relation.relationColumn.physicalName)} = $1
+        AND l.${quoted(lines.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(lines, company, values, 'l.')}`,
+    values,
+  );
+  const column = (row: QueryResultRow, name: string): unknown => {
+    const found = lines.columns.find(
+      (one) => one.canonicalFieldId === field(`line_${name}`),
+    );
+    return found ? row[found.physicalName] : null;
+  };
+  return orderTotalCents(
+    rows.map((row) => ({
+      quantity: column(row, 'ordered_quantity'),
+      unitPrice: column(row, 'unit_price'),
+      discountPercent: column(row, 'discount_percent'),
+      taxRatePercent: frozenRate(
+        column(row, 'tax_code_id'),
+        column(row, 'tax_rate_percent'),
+      ),
+    })),
+    ['freight', 'other_fee'].map((charge) => ({
+      amount: header[field(`${charge}_amount`)],
+      taxRatePercent: frozenRate(
+        header[field(`${charge}_tax_code_id`)],
+        header[field(`${charge}_tax_rate_percent`)],
+      ),
+    })),
+  );
+}
+
+/**
  * JOB-RIGHT-1: the held figures of a record that stays as it was agreed
  * (`heldFigures`, compiled into the rule): its own totals and which lines count
  * in each, the stored money made of them, and what the linked record takes from
@@ -9097,6 +9274,16 @@ async function prepareMutationBody(
           request.definition as RegisteredTransitionOperationDefinition,
         input: request.input,
         resolvedDateTimes: moveDateTimeArguments(entity, input.patch),
+        amountNow: () =>
+          readApprovalAmount(
+            client,
+            storage,
+            request.view,
+            request.definition as RegisteredTransitionOperationDefinition,
+            input.recordId,
+            input.editCompany ?? null,
+          ),
+        asksEverybody: verifying,
       },
       input.recordId,
       input.editCompany,

@@ -56,6 +56,20 @@ export interface RecordApprovalRequest {
     readonly stepId: string;
     readonly shown: string;
   })[];
+  /**
+   * APPROVE-BY-AMOUNT-1: which step of an approval by amount this is, of how
+   * many, and the amount it was asked for; null when the reader may not see it.
+   */
+  readonly amountStep?: {
+    readonly step: number;
+    readonly of: number;
+    readonly amount: string | null;
+    readonly currency: string | null;
+  };
+  /** The reader may not see the amount, so they cannot approve it. */
+  readonly amountHidden?: true;
+  /** The reader could decide it, but had a part in an earlier step. */
+  readonly viewerDecidedBefore?: true;
   readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
   readonly decidedBy: string | null;
   readonly decisionReason: string | null;
@@ -197,8 +211,13 @@ function whoDecides(
  * can be replaced. Never an approval that stands.
  */
 export function approvalFormOffered(
-  request: Pick<RecordApprovalRequest, 'lapsed' | 'status' | 'viewerMayDecide'>,
+  request: Pick<
+    RecordApprovalRequest,
+    'lapsed' | 'status' | 'viewerDecidedBefore' | 'viewerMayDecide'
+  >,
 ): boolean {
+  // Whoever had a part in an earlier step may still say no to this one.
+  if (request.viewerDecidedBefore) return request.status === 'PENDING';
   return (
     request.viewerMayDecide === true &&
     (request.status === 'PENDING' ||
@@ -257,8 +276,29 @@ export interface RecordApprovalGateway {
     | 'readUnavailable'
     | 'readUndeclared'
     | 'linkedReadRequired'
+    | 'nextStep'
+    | 'earlierStep'
+    | 'sameDecider'
+    | 'amountReadRequired'
   >;
+  /**
+   * APPROVE-BY-AMOUNT-1: how many approvals the action asks for as the record is
+   * now; null when its amount cannot be worked out; undefined for an approval
+   * without amounts, or to whoever may not do the action.
+   */
+  stepsNeeded?(
+    view: RequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    companyId?: string | null,
+  ): Promise<number | null | undefined>;
 }
+
+/** APPROVE-BY-AMOUNT-1: said to an approver who may not see the amount. */
+export const APPROVAL_AMOUNT_HIDDEN_SENTENCE =
+  'You may not see the amount of this record, and this approval goes by the amount, so you cannot approve it. You can decline it, or somebody who may see the amount approves it. To change this, the owner adds the permission to read the record and its lines to your staff role in Customize, and then gives you that role again.';
+export const APPROVAL_DECIDED_BEFORE_SENTENCE =
+  'You asked for or approved an earlier step of this, so somebody else decides this one.';
 
 /**
  * BATCH-250A (LABOUR-COST-1 review M2, ruling): whoever may not read a record

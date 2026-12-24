@@ -278,7 +278,9 @@ export {
 } from './surface-list.js';
 export * from './surface-presentation.js';
 export {
+  ApprovalAmountSchema,
   ApprovalApproverSchema,
+  ApprovalStepSchema,
   type ApprovalApprover,
   SurfacePresentationRevisionSchema,
   CompiledPresentationSchema,

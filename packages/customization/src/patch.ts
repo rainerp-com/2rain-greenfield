@@ -56,7 +56,9 @@ import {
   FormulaValidationRuleDefinitionSchema,
   canonicalize,
   OperationRoleKeySchema,
+  ApprovalAmountSchema,
   ApprovalApproverSchema,
+  ApprovalStepSchema,
   type CalculatedDisplayField,
   type FormulaValidationRule,
 } from '@north-star/canonical-model';
@@ -398,8 +400,32 @@ const requireApproval = z
     // application). Given on an approval that already exists, it changes who
     // approves and nothing else.
     approver: ApprovalApproverSchema.optional(),
+    // APPROVE-BY-AMOUNT-1: what the record adds up to, and who approves from
+    // which amount, in this order. On an approval that exists, it replaces who
+    // approves.
+    amount: ApprovalAmountSchema.optional(),
+    steps: z.array(ApprovalStepSchema).min(1).max(3).optional(),
     required: z.boolean().optional(),
   })
+  .refine(
+    (patch) => (patch.amount === undefined) === (patch.steps === undefined),
+    {
+      message: 'an approval by amount names the amount and who approves',
+    },
+  )
+  .refine(
+    (patch) =>
+      !patch.steps ||
+      (patch.action !== undefined &&
+        patch.required !== false &&
+        !patch.approver &&
+        !patch.argumentFields &&
+        patch.requesterMayDecide !== true),
+    {
+      message:
+        'an approval by amount is put on one action, names who approves in its steps only, and the person who asks does not decide',
+    },
+  )
   .refine((patch) => !patch.approver || patch.required !== false, {
     message: 'an approver belongs to an approval that is put on',
   })

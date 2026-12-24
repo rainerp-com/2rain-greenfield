@@ -93,6 +93,11 @@ import {
 import { ProgressOperation } from '../../canonical-model/src/progress.js';
 import { authorizedDateTimeWorkingCompany } from './date-time-working-company.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
+import {
+  approvalStepsProblem,
+  type CompiledApprovalAmount,
+  type CompiledApprovalStep,
+} from '../../canonical-model/src/approval-amount.js';
 import type { CompiledApprover } from '../../canonical-model/src/move-approval.js';
 import {
   createHash,
@@ -371,6 +376,9 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
       readonly deciderPermissionId: string;
       readonly deciderResourceId: string;
       readonly requesterMayDecide: boolean;
+      /** APPROVE-BY-AMOUNT-1: who approves from which amount, in order. */
+      readonly amount?: CompiledApprovalAmount;
+      readonly steps?: readonly CompiledApprovalStep[];
     };
     /** LINKED-STEP S1: the confirmed move also does this step on B. */
     readonly linkedSteps?: readonly CompiledLinkedStep[];
@@ -6342,6 +6350,10 @@ export function assertPinnedOperationDefinition(
           ...(Object.hasOwn(approval, 'argumentFieldIds')
             ? ['argumentFieldIds']
             : []),
+          ...(Object.hasOwn(approval, 'amount') ||
+          Object.hasOwn(approval, 'steps')
+            ? ['amount', 'steps']
+            : []),
           'deciderPermissionId',
           'deciderResourceId',
           'requesterMayDecide',
@@ -6362,6 +6374,8 @@ export function assertPinnedOperationDefinition(
       );
       if (typeof approval.requesterMayDecide !== 'boolean')
         throw invalid('a move approval states whether the requester decides');
+      if (Object.hasOwn(approval, 'steps'))
+        assertCompiledSteps(approval, invalid);
     }
     // Every nested reference is checked to the same depth the record arm
     // below checks its entity. Leaving `schemaVersion` untyped and the two
@@ -7071,6 +7085,56 @@ function assertCompiledApprover(
     !/^[a-z][a-z0-9-]{0,63}$/u.test(approver.roleKey)
   )
     throw invalid('an approver role names a staff role key');
+}
+
+/** APPROVE-BY-AMOUNT-1: closed and fully typed, or the catalog is refused. */
+function assertCompiledSteps(
+  approval: Record<string, unknown>,
+  invalid: (message: string) => Error,
+): void {
+  const { amount, steps } = approval;
+  if (
+    approval.approver !== undefined ||
+    approval.requesterMayDecide !== false ||
+    !isRecord(amount) ||
+    !Array.isArray(steps) ||
+    steps.length < 1 ||
+    steps.length > 3
+  )
+    throw invalid('an approval by amount names its amount and its steps');
+  assertExactKeys(
+    amount,
+    [
+      'source',
+      'fieldId',
+      'queryId',
+      ...['currencyCode', 'currencyFieldId', 'totalIds'].filter((key) =>
+        Object.hasOwn(amount, key),
+      ),
+    ],
+    invalid,
+  );
+  assertCanonicalId(amount.fieldId, 'approval amount fieldId', invalid);
+  assertCanonicalId(amount.queryId, 'approval amount queryId', invalid);
+  if (
+    !['field', 'total', 'orderTotal'].includes(String(amount.source)) ||
+    (amount.source === 'total') !== Array.isArray(amount.totalIds) ||
+    (amount.currencyCode !== undefined &&
+      !/^[A-Z]{3}$/u.test(String(amount.currencyCode))) ||
+    (amount.currencyFieldId !== undefined && amount.currencyCode === undefined)
+  )
+    throw invalid('the amount of an approval is malformed');
+  for (const step of steps) {
+    if (!isRecord(step)) throw invalid('an approval step is malformed');
+    assertExactKeys(step, ['above', 'approver'], invalid);
+    if (!/^(?:0|[1-9]\d{0,14})\.\d{2}$/u.test(String(step.above)))
+      throw invalid('an approval step states the amount it starts above');
+    if (isRecord(step.approver) && step.approver.kind === 'owner')
+      assertExactKeys(step.approver, ['kind'], invalid);
+    else assertCompiledApprover(step.approver, invalid);
+  }
+  if (approvalStepsProblem(steps as CompiledApprovalStep[]))
+    throw invalid('the steps of an approval are out of order');
 }
 
 function assertExactKeys(

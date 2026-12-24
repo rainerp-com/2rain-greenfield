@@ -167,9 +167,19 @@ function namedApproverProblems(
 ): readonly NamedApproverProblem[] {
   const byName = byNameOnlyPermissions(revision);
   const found: NamedApproverProblem[] = [];
-  for (const [subject, approval] of [...bound.moves, ...bound.changes]) {
-    if (!approval.approver) continue;
-    const { roleKey } = approval.approver;
+  // APPROVE-BY-AMOUNT-1: each step's role is held to the same.
+  const namings = [...bound.moves, ...bound.changes].flatMap(
+    ([subject, approval]) =>
+      [
+        approval.approver,
+        ...(approval.steps ?? []).map(({ approver }) => approver),
+      ].flatMap((approver) =>
+        approver?.kind === 'role'
+          ? [[subject, approval, approver.roleKey] as const]
+          : [],
+      ),
+  );
+  for (const [subject, approval, roleKey] of namings) {
     const role = revision.staffRoles?.find((one) => one.roleKey === roleKey) as
       | {
           readonly label: string;

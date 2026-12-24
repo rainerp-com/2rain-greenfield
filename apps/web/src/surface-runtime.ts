@@ -355,6 +355,8 @@ import type {
 import {
   APPROVAL_READ_CHANGE_SENTENCE,
   APPROVAL_READ_UNDECLARED_SENTENCE,
+  APPROVAL_AMOUNT_HIDDEN_SENTENCE,
+  APPROVAL_DECIDED_BEFORE_SENTENCE,
   APPROVAL_READ_UNAVAILABLE_SENTENCE,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { pinnedRecordReadQuery } from '../../../packages/runtime/src/record-read-state.js';
@@ -8787,6 +8789,16 @@ async function submitSurfaceRuntimeIntentInContext(
       // This version is already asked for or approved, perhaps by someone
       // whose request this person is not shown: go on to the confirmation,
       // which moves nothing without a usable approval.
+      // APPROVE-BY-AMOUNT-1: the amount changed since the page: nobody is asked.
+      if (ref.subject === MOVE_APPROVAL_NOT_NEEDED) return 'confirm';
+      if (ref.subject === MOVE_APPROVAL_AMOUNT_UNKNOWN)
+        return renderMoveApproval(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+          'amountUnknown',
+        );
       if (ref.subject !== MOVE_APPROVAL_ALREADY_REQUESTED)
         return renderApplicationDiagnostic(
           ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
@@ -8808,6 +8820,18 @@ async function submitSurfaceRuntimeIntentInContext(
     readonly step: MoveApprovalStep | null;
     readonly declined: string | null;
   }> => {
+    // APPROVE-BY-AMOUNT-1: asked of the record as it is now. A small amount goes
+    // on to the ordinary confirmation, where the press asks once more.
+    const needed = approvalMove!.byAmount
+      ? await gateways.recordApprovals!.stepsNeeded?.(
+          view,
+          operation.operationId,
+          submission.recordId ?? '',
+          approvalCompany,
+        )
+      : undefined;
+    if (needed === 0) return { step: null, declined: null };
+    if (needed === null) return { step: 'amountUnknown', declined: null };
     let declined: string | null = null;
     const step = await gateways
       .recordApprovals!.history(view, {
@@ -8824,7 +8848,16 @@ async function submitSurfaceRuntimeIntentInContext(
         // never hides a newer request. An approval goes on to the ordinary
         // confirmation, which uses it only if it is for this version.
         const open = own.findLast(
-          ({ status }) => status === 'APPROVED' || status === 'PENDING',
+          ({ status, amountStep }, at) =>
+            status === 'PENDING' ||
+            // A yes to one step is not the yes to the action while a later
+            // step was declined.
+            (status === 'APPROVED' &&
+              !(
+                amountStep &&
+                amountStep.step < amountStep.of &&
+                own[at + 1]?.status === 'DECLINED'
+              )),
         );
         if (open) return open.status === 'APPROVED' ? null : 'waiting';
         const last = own.at(-1);
@@ -14783,17 +14816,25 @@ function renderConfirmationTransition(
 /** The button that asks for an approval posts this beside the move itself. */
 const ASK_APPROVAL_FIELD = 'askApproval';
 
-type MoveApprovalStep = 'ask' | 'waiting' | 'asked' | 'unusable';
+type MoveApprovalStep =
+  | 'ask'
+  | 'waiting'
+  | 'asked'
+  | 'unusable'
+  /** APPROVE-BY-AMOUNT-1: nobody can say what the record adds up to. */
+  | 'amountUnknown';
 
 /** The approval service's refusal of a second request for one version. */
 const MOVE_APPROVAL_ALREADY_REQUESTED =
   'MODULE_MOVE_APPROVAL_ALREADY_REQUESTED';
+const MOVE_APPROVAL_NOT_NEEDED = 'MODULE_MOVE_APPROVAL_NOT_NEEDED';
+const MOVE_APPROVAL_AMOUNT_UNKNOWN = 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN';
 
 /** The record type of an active move that needs an approval, or undefined. */
 function moveNeedingApproval(
   view: RuntimeViewContract.RequestRuntimeView,
   operationId: string,
-): { readonly entityId: string } | undefined {
+): { readonly entityId: string; readonly byAmount: boolean } | undefined {
   const effect = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).find(
@@ -14801,7 +14842,10 @@ function moveNeedingApproval(
       candidate.operationId === operationId && candidate.lifecycle === 'active',
   )?.effect;
   return effect?.kind === 'transitionStateEffect' && effect.approval
-    ? { entityId: effect.entity.targetId }
+    ? {
+        entityId: effect.entity.targetId,
+        byAmount: effect.approval.steps !== undefined,
+      }
     : undefined;
 }
 
@@ -14830,17 +14874,19 @@ function renderMoveApproval(
   );
   const label = escapeHtml(operation.label);
   const title =
-    step === 'ask' || step === 'unusable'
+    step === 'ask' || step === 'unusable' || step === 'amountUnknown'
       ? `${label} needs an approval`
       : step === 'asked'
         ? 'Approval asked for'
         : `${label} is waiting for approval`;
   const text =
-    step === 'unusable'
-      ? 'There is no approval that can be used for this record as it is now. The request may still be waiting for a decision. If the record or the application changed after it was approved, or whoever approved it may no longer do so, that approval does not count.'
-      : step === 'ask'
-        ? 'Someone who may approve it must say yes first. Asking changes nothing on the record. If the record changes before you use the approval, ask again.'
-        : 'Nothing has changed on the record yet. Whoever may approve it finds the request under Record approvals in the account menu. Once it is approved, press the same button on the record again.';
+    step === 'amountUnknown'
+      ? 'Who must approve depends on the amount of this record, and that amount cannot be worked out yet. Fill in the missing price or amount on the record first. Nothing was changed.'
+      : step === 'unusable'
+        ? 'There is no approval that can be used for this record as it is now. The request may still be waiting for a decision. If the record or the application changed after it was approved, or whoever approved it may no longer do so, that approval does not count.'
+        : step === 'ask'
+          ? 'Someone who may approve it must say yes first. Asking changes nothing on the record. If the record changes before you use the approval, ask again.'
+          : 'Nothing has changed on the record yet. Whoever may approve it finds the request under Record approvals in the account menu. Once it is approved, press the same button on the record again.';
   const more =
     step === 'waiting'
       ? '<p>If the record or the application changed after that request, it no longer counts. Ask again.</p>'
@@ -14858,8 +14904,9 @@ function renderMoveApproval(
     )
     .join('');
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1>${warning ? `<p role="alert" data-move-warning>${escapeHtml(warning)}</p>` : ''}<p>${text}</p>${about ? `<p data-linked-step="review">The approval also covers its linked step. ${escapeHtml(about)}</p>` : ''}${tables}${more}${step !== 'asked' ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">${step === 'waiting' ? 'Ask again' : 'Ask for approval'}</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
-    statusCode: step === 'unusable' ? 409 : 200,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${title} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-approval="${step}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${title}</h1>${warning ? `<p role="alert" data-move-warning>${escapeHtml(warning)}</p>` : ''}<p>${text}</p>${about ? `<p data-linked-step="review">The approval also covers its linked step. ${escapeHtml(about)}</p>` : ''}${tables}${more}${step !== 'asked' && step !== 'amountUnknown' ? `<form method="post" action="${action}">${preserved}<input type="hidden" name="${ASK_APPROVAL_FIELD}" value="yes"><button class="primary-action" type="submit">${step === 'waiting' ? 'Ask again' : 'Ask for approval'}</button><a class="secondary-action" href="${action}">Back to record</a></form>` : `<p><a class="primary-action" href="${action}">Back to record</a></p>`}</main></body></html>`,
+    statusCode:
+      step === 'unusable' ? 409 : step === 'amountUnknown' ? 422 : 200,
   });
 }
 
@@ -15548,6 +15595,12 @@ export function renderRecordApprovals(
     readUnavailable: APPROVAL_READ_UNAVAILABLE_SENTENCE,
     readUndeclared: APPROVAL_READ_UNDECLARED_SENTENCE,
     linkedReadRequired: APPROVAL_STEP_READ_REQUIRED_SENTENCE,
+    nextStep:
+      'Your approval is saved. This amount also needs the next approver, who finds the request here now.',
+    earlierStep:
+      'An earlier step of this approval no longer counts. It is replaced first, on the record.',
+    sameDecider: APPROVAL_DECIDED_BEFORE_SENTENCE,
+    amountReadRequired: APPROVAL_AMOUNT_HIDDEN_SENTENCE,
     invalid: 'Choose a decision and enter a reason of up to 1,000 characters.',
   };
   const fieldLabels = recordApprovalFieldLabels(view);

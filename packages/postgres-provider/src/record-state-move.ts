@@ -32,6 +32,7 @@
  * (X18): while the header is in one of the approval's states, a capability
  * writes the field only as it declared, within its bound.
  */
+import { movesBelowLimits } from './move-approval.js';
 import type { PoolClient } from 'pg';
 import {
   CAPABILITY_MOVE_UNDECLARED,
@@ -160,7 +161,21 @@ export async function assertRecordStateMove(
         operation.effect.transition.targetId,
       ],
     );
-    if (consumed.rows[0]?.consumed !== true)
+    if (
+      consumed.rows[0]?.consumed !== true &&
+      // APPROVE-BY-AMOUNT-1: or the gate of this very move, in this transaction,
+      // found that the amount needs nobody. A capability never asks it.
+      !(
+        effect.kind === 'transitionStateEffect' &&
+        operation.effect.approval?.steps &&
+        (await movesBelowLimits(
+          client,
+          move.entityId,
+          move.recordId,
+          operation.effect.transition.targetId,
+        ))
+      )
+    )
       refused(
         MOVE_APPROVAL_REQUIRED,
         'This action needs an approval of the current version of the record.',
