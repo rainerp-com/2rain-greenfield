@@ -34,3 +34,8 @@ If this is more than a day's work or touches the kernel: do NOT build it here. T
 R1. The record is brought to this commit: 19 or more controls, gates, digests, no "the run stops in words" where it no longer does.
 N7: a record moved to an unbilled stage is named. The three small new notes as far as they are words.
 One control for M1. Push fix(REPEAT-BILL-1): round 2, code final.
+
+## Round 3: ACCEPTED at 98b2b60a8 (01:22Z). Left, then you are done
+1. The record: which way was built for added units (it stops in words), 21 controls with real results, gates, digests, limits.
+2. Try 2, 2, then 3 units on a single "per 4 weeks" price at a 28-day border. The ruling wants it billed. If it is refused there although the first two weeks are settled, cure it when the cure is a few lines, with a test; if not, write it as a limit with the sentence a person reads. Say which in your last commit.
+Push `docs(REPEAT-BILL-1): record BUILT`.
