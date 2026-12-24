@@ -1,17 +1,17 @@
 # BATCH-264 — two journal entries in one press and their undo, a second bill button, a billed charge that stays, percentages billed with an early 28 days
 
-Status: IN PROGRESS (all five pieces joined; the long gates are running)
-CI tier: pending full
+Status: BUILT (all pieces joined; first full CI on 4203ad9ce: 336 jobs green, 4 red of one cause, cured after it; the final head's own full run must be green before the queue)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51490789579
 Branch `packet/BATCH-264` from `origin/packet/BATCH-263` `fe176fb12` (`origin/main` holds 261 only, so it is not merged again). Integrator lane: no new feature. Critical by content: the posting kernel, money that is billed, one workflow file.
 
 ## Merges, each its own commit
 1. LEDGER-ENTRIES-1 `4e26e9f7d`. 2. LEDGER-ENTRIES-2 `e838c1f83`. 3. MANY-MAKERS-1 `70aa142bb` = `80afd3c7b` "migrations joined". 4. BILLED-CHARGE-1 `3ab6bf574`. 5. FEE-28-1 `e2ea586cf` = `f8524433b` "all five pieces joined"; its record `25cdc30fa` after it.
 
 ## Numbers
-- **Migrations.** 0272 ledger_entry_plans, 0273 ledger_mirror_plans, 0274 docgen_raised_apart (0272 in its lane), 0275 billed_whole_once (0273 in its lane). 4 and 5 bring none. Looked at by hand: no function is replaced by two of the four; `ledger_write_entry` starts from 0210, `open_item_supply_lines` from 0262, the three of the once-store from 0160, each the last one on this branch. The snapshot made anew on 275 is byte for byte the merged one. Next free: 0276.
+- **Migrations.** 0272 ledger_entry_plans, 0273 ledger_mirror_plans, 0274 docgen_raised_apart (0272 in its lane), 0275 billed_whole_once (0273 in its lane). 4 and 5 bring none. Looked at by hand: no function is replaced by two of the four; `ledger_write_entry` starts from 0210, `open_item_supply_lines` from 0262, the three of the once-store from 0160, each the last one on this branch. The snapshot was right in content, but its two `attest_booking_approval` stood in the order of the sandbox's locale; it is made anew on GitHub's image. Next free: 0276.
 - **Readers.** BILLING_REACHED_PERCENTAGE 196, DOCGEN_PER_LINKED 199; 194, 195, 197 and 198 are other lanes'. `line-host.test.ts` lists 191, 192, 193, 196, 199.
-- **Shards.** @@SHARDS@@ The recorded seconds need 302 shards of 480 s at least, so no packing gets under the 301 that one download per last digit allows (33 suites end in 2). FEE-28-1's cure is taken: that download is two, by the digit before it; the limit of 32 and its test are untouched. This changes `.github/workflows/ci.yml`: a Critical read before the queue.
-- Tables 331, CLASSIFIED @@CLASSIFIED@@.
+- **Shards.** 305 shards. The recorded seconds need 302 shards of 480 s at least, so no packing gets under the 301 that one download per last digit allows (33 suites end in 2). FEE-28-1's cure is taken: that download is two, by the digit before it; the limit of 32 and its test are untouched. This changes `.github/workflows/ci.yml`: a Critical read before the queue.
+- Tables 331, CLASSIFIED 1869.
 
 ## Joined by meaning
 - **`openDraftsOf`** was changed by both sides: LEDGER-ENTRIES-1 moved its query into `draftedRows`, which its plan of locks reads too; MANY-MAKERS-1 made the query a cheaper one of drafts only. `draftedRows` now holds the cheaper one, so a press and the plan look for the same drafts.
@@ -35,10 +35,13 @@ One hire, one customer, four ways onto one type of invoice. Day 100, week 400, 2
 - Back on day 30: 200.00 + 24.00 + 4.00 = **228.00**, nothing else; the books hold 1,859.50. `open_item_billed_twice` is empty throughout.
 
 ## Gates
-@@GATES@@
+- First full run https://github.com/rainerp-com/2rain-greenfield/actions/runs/51490789579 on 4203ad9ce: 336 jobs green. Red: shards 1, 59, 276 and 285, each only "physical schema differs from schema.snapshot.json", and with them the two summary jobs. Cause: the order named under Numbers, no difference in the database.
+- After the cure, on GitHub's image locally: `check:schema` PASS (275 migrations applied and verified); `expected-red validate` OK.
+- The final head runs in full once more in its pull request (364); only that run counts for the queue, and it is named in a comment there.
 
 ## Controls for GitHub (80 new, 1 of this record, 63 re-pointed)
-@@CONTROLS@@
+- Run https://github.com/rainerp-com/2rain-greenfield/actions/runs/51491586243 on 4203ad9ce, 144 controls; the result is named in the pull request before the queue.
+- `ci9-shard-estimate-table-drift` failed there for another reason than the declared one: since the matrix is in two jobs the test says "the two PostgreSQL matrices together do not hold every shard once". The control names that sentence now; red and restored locally.
 
 ## Listed
 - Issue by hand of a draft whose line stood on two bills from before 0275, beside a list that bills that very line: the database ends one of the two ("try again"), nothing is written. No company has such a line before the first install.
@@ -46,7 +49,8 @@ One hire, one customer, four ways onto one type of invoice. Day 100, week 400, 2
 - What each piece's own record lists as open.
 
 ## Not verified
-@@NOTVERIFIED@@
+- The integrator lane's own long local gates: it had not reported them when this was written; the full CI run stands in their place.
+- No browser walk of a press with two entries: it is covered by PostgreSQL tests and the page tests.
 
 ## For the owner, two sentences each
 - **Two entries in one press.** A company that keeps its stock in the books can now take parts at their cost and issue the invoice with one press. Both are posted or neither, and nobody else posts in that company for the moment it takes.

@@ -1,7 +1,7 @@
 # LEDGER-ENTRIES-2 — one press that takes back a press with two entries
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 264; its full CI run is named there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51490789579
 Lane 2026-12-23, `packet/LEDGER-ENTRIES-2` from `packet/LEDGER-ENTRIES-1`. Tier: Critical (the posting kernel). Migration 0273, no reader. No account, tax, screen or Customize choice. One EXECUTE for the runtime login, on `platform.ledger_plan_mirrors`: it takes locks and gives no right. Used by at least two trades: a rental company that takes back "unit lost and billed", a repair shop that takes back "parts taken and job invoiced".
 
 ## What it does
