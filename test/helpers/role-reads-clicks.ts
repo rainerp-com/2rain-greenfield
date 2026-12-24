@@ -15,6 +15,7 @@ import {
   MACHINE,
   ownJobs,
   PRICE,
+  relation,
   roleReadsRelease,
   TASK,
   TECHNICIAN,
@@ -22,7 +23,8 @@ import {
 } from './role-reads-fixture.js';
 import { roleReadsWorld } from './role-reads-world.js';
 
-const CHOICES = [hide(MACHINE, PRICE), ownJobs];
+const RATE = field(`${TASK}_rate`);
+const CHOICES = [hide(MACHINE, PRICE), hide(TASK, RATE), ownJobs];
 const FIGURES = /731\.25|168\.75/u;
 
 export async function technicianShop() {
@@ -37,7 +39,7 @@ export async function technicianShop() {
     const id = await w.made(JOB, { name, value }, { machine, technician });
     await w.made(
       TASK,
-      { line_number: '1', what: `Task of ${name}`, hours: '2' },
+      { line_number: '1', what: `Task of ${name}`, hours: '2', rate: '417.35' },
       { parent: id },
     );
     return {
@@ -45,7 +47,7 @@ export async function technicianShop() {
       visit: await w.made(VISIT, { name: `Visit ${value}` }, { job: id }),
     };
   };
-  await job('Alpha', '200', w.ben.worker);
+  const his = await job('Alpha', '200', w.ben.worker);
   const hers = await job('Bravo', '3000', w.ana.worker);
   const app = await startComposedApplication({
     databaseUrl: w.world.databaseUrl,
@@ -53,12 +55,20 @@ export async function technicianShop() {
     tenantSlug: w.world.tenantSlug,
     compiledApplication: roleReadsRelease(...CHOICES),
   });
-  return { w, machine, hers, baseUrl: app.baseUrl, end: () => app.close() };
+  return {
+    w,
+    machine,
+    his,
+    hers,
+    baseUrl: app.baseUrl,
+    end: () => app.close(),
+  };
 }
 
 export async function technicianClicks({
   w,
   machine,
+  his,
   hers,
   baseUrl,
 }: Awaited<ReturnType<typeof technicianShop>>) {
@@ -143,6 +153,22 @@ export async function technicianClicks({
       .context()
       .request.get(at(`${JOB}_detail`, { record: hers.id }));
     assert.doesNotMatch(await other.text(), /Bravo|3,?000/u);
+
+    // Saving a line does not empty the rate that is not shown to him.
+    await o.visit(at(`${JOB}_form`, { record: his.id }));
+    assert.doesNotMatch(await html(), /417\.35/u);
+    await page.getByLabel('Line 1 hours', { exact: true }).fill('3');
+    await o.press('Save draft');
+    const [line] = (
+      await w.list(w.ana, TASK, {
+        parentScope: {
+          recordId: his.id,
+          relationId: relation(`${TASK}_parent`),
+        },
+      })
+    ).records;
+    assert.equal(Number(line!.values[field(`${TASK}_hours`)]), 3);
+    assert.equal(Number(line!.values[RATE]), 417.35);
 
     // A new job starts with the technician, and says what naming another means.
     await o.visit(at(`${JOB}_form`));

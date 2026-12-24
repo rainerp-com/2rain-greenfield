@@ -75,6 +75,7 @@ export const SHOP: readonly unknown[] = [
       fields: [
         { label: 'What', type: 'text', required: true },
         { ...number('Hours'), required: true },
+        number('Rate'),
       ],
     },
     {

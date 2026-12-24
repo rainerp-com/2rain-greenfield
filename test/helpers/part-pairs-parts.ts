@@ -1968,6 +1968,25 @@ part('role.byName', 'Orders are seen by name only', 'declarePermissionByName', {
   permission: `${NS}:permission.${ORDER}_read`,
   mark: 'byName',
 });
+// READ-SCOPE-1: of a role the shipped application has.
+part(
+  'role.hides',
+  'A role does not see when a unit was built',
+  'declareRoleReads',
+  {
+    kind: 'declareRoleReads',
+    role: 'mechanic-driver',
+    entity: entity(UNIT),
+    hiddenFields: [field(`${UNIT}_built_on`)],
+  },
+);
+part('role.own', 'A role sees only its own jobs', 'declareRoleReads', {
+  kind: 'declareRoleReads',
+  role: 'mechanic-driver',
+  entity: entity(JOB),
+  hiddenFields: [],
+  ownBy: relation(`${JOB}_worker`),
+});
 part('role.narrow', 'One role loses an action', 'narrowPermission', {
   kind: 'narrowPermission',
   roleKey: 'local-demo-full-release',

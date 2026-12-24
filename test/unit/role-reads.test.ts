@@ -257,6 +257,17 @@ test('the approver reads who no longer sees what, and when it is given back', ()
   );
 });
 
+test('taking off a formula of a hidden field says that its values stay to be seen', () => {
+  const { authored } = shop(hide(MACHINE, PRICE));
+  const formulas = (authored.derivedDecimals as Row[]).filter(
+    ({ fieldId }) => fieldId !== MARGIN,
+  );
+  assert.match(
+    roleReadLines(authored, { ...authored, derivedDecimals: formulas }).join(),
+    /“Technician” sees “Margin” of Machines again.* “Margin” keeps the values that were worked out from “Purchase price”, which stays hidden: hide it as well if they are not to be seen\./u,
+  );
+});
+
 test('the form and the assistant give the same change over listed choices', () => {
   const { authored } = shop(hide(MACHINE, PRICE));
   const offer = roleReadsOffers(authored).find(
