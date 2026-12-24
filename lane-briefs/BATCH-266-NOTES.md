@@ -46,3 +46,6 @@ CREDIT-AHEAD-1 a8d6fb46e (one test since your merge) and later its record: merge
 
 ## 04:00Z: review points ACCEPTED at eac0a22d6. Do not wait for long local gates
 The pull request's full run does them again. As soon as BATCH-265 says `record BUILT` (soon), merge it with point 5 of the join review (closed lists), run the files that meet, check:schema, validate, regen-shared --check, typecheck, architecture tests; then the record with what you really have. Push `merge(BATCH-266): BATCH-265, code final`, then `docs(BATCH-266): record BUILT`.
+
+## PAUSE-RENT-1 18611cec2 is MISSING here (04:25Z): merge it before BUILT
+A function moved unchanged (`unreadPauseEdges` into canonical-model); without it test/architecture/module-press-law is red (two tests) in the full CI. Take origin/packet/PAUSE-RENT-1 (98d46c49d), keep YOUR shard packing and evidence downloads, then run ALL of test/architecture once.
