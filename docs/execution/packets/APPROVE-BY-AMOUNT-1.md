@@ -1,6 +1,6 @@
 # APPROVE-BY-AMOUNT-1 — who must approve from which amount, and in which order
 
-Status: IN PROGRESS
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Lane 2026-12-24, `packet/APPROVE-BY-AMOUNT-1` from `28e63b0b0`. Part 4 of the everyday map. Critical: rights, money, migration. No new role, right, grant for a person or table.
 
@@ -36,5 +36,21 @@ Lane 2026-12-24, `packet/APPROVE-BY-AMOUNT-1` from `28e63b0b0`. Part 4 of the ev
 ## Customer B
 `company-rule-pins.json`: two digests moved, the assistant's schema and its description of `requireApproval`. New are only the keys `amount` and `steps` and the sentences about them; without those two keys the schema has its old bytes. Release, offers, prompt and approver's text of a company without the part are unchanged.
 
+## Controls (`test/evidence/APPROVE-BY-AMOUNT-1.expected-red.json`, 9)
+All run red and restored here: `aba-limit-exact`, `aba-currency-not-compared`, `aba-unknown-amount-waits`, `aba-closed-worker`, `aba-every-step-used`, `aba-amount-read`, `aba-other-owner`, `aba-closed-database`, `aba-owner-seat`. A change after the yes is held by the older `x30-consume-image`.
+18 older controls point at the text of 0294 now, and `x30-state-writer-approved-edge` at today's lines (APPROVAL-FORM-2, BATCH-254, BATCH-268, OWNER-APPROVER-1, PAIRS-FIX-1, SIGNIN-KINDS-1, THREE-IN-ONE-1, X30-APPROVAL-BLOCK, X42-S2). They name live text; they were not run red here.
+
+## Gates (sandbox: Node 22.22.2, PostgreSQL 16, vendored zone data)
+- New on PostgreSQL: `approve-by-amount` 6/6, `approve-by-amount-people` 7/7, the clicked journey `owner-clicks-approve-by-amount` 1/1 (the owner and Sam at two computers, Chromium; 1,000.00, 1,000.01 and 12,000.00).
+- Older on PostgreSQL, all green: named-approver 6, -lapse 5, -standing 1, x30-approval-block 30, x30-approval-validation 6, purchase-approvals 1, approval-composes 11, approved-linked-step 8, step-posting-approval 5, signed-move-approval 4, staff-company-memberships 18, staff-open-kinds 1, staff-review-approval-change 1, pairs-fix-approval 1. The first two runs of -standing hit its own 20 minutes with four jobs on this machine; by itself it passed.
+- Unit: the new file 8/8; the 13 files nearest to the change, with it, 185/185; customization 78/78; booked-record-draft 31/31. Gateways 52/52, language conformance and table list 32/32.
+- Architecture 422 of 429, then `write-fence-placement` green with the new read named in it. The other six are the sandbox-only ones OWNER-APPROVER-1 lists: container guard 3, lock deadline 1, lease 2.
+- Typecheck, eslint, prettier, `regen-shared --check`, `check:schema` (294 migrations), `check-expected-red.sh`: clean. Preflight: every step green, three of them only when run again by themselves after a fix (language coverage, expected-red, changed contracts).
+- Not run: full CI, the browser specs, the other unit and PostgreSQL files, the fresh-tenant replay picture (no release changed), a second reader.
+
 ## Follow-ups
 A stand-in. Amounts on the approval of edits. A refusal on the form for a role that cannot see the amount. A total of other records. A Task shows Confirm and Request approval side by side, whatever the amount: Confirm works where nobody is needed.
+
+## Test it yourself
+As the owner, after `staff open-kinds approvalAmount --ruling "<whose yes, when>"`: Customize, "Approval of a move", pick a move that needs an approval, choose its amount, 1,000.00 with a role and 10,000.00 with The owner; preview, save, send, approve. Press the move on records of 1,000.00, 1,000.01 and 12,000.00. Or run (about 7 min):
+`PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/owner-clicks-approve-by-amount.test.ts`
