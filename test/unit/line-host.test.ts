@@ -223,7 +223,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     206,
     WORK_PLAN_READER,
     COMPANY_RULE_OPERATION_READER,
-    215,
+    BOOKING_LATER_OPERATION_READER,
     217,
     218,
   ];

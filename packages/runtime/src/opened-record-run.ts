@@ -261,9 +261,6 @@ export const WORDED: ReadonlySet<string> = new Set([
   'MODULE_BOOKED_DATE_KEPT',
   'MODULE_ARCHIVE_BOOKED',
   'MODULE_MOVE_BOOKINGS_OPEN',
-  // HIRE-RIGHT-1: a date that is also a booking's; an archive of what is booked.
-  'MODULE_BOOKED_DATE_KEPT',
-  'MODULE_ARCHIVE_BOOKED',
   'MODULE_FIELD_VALUE_NOT_ALLOWED',
   'MODULE_UNIQUE_VIOLATION',
   'MODULE_VALIDATION_REFUSED',

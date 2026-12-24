@@ -9,9 +9,7 @@
       "original": "expected_rev=prior_fact.revision-1",
       "replacement": "expected_rev<prior_fact.revision",
       "test": {
-        "files": [
-          "test/postgres/proof-hire-stock.test.ts"
-        ]
+        "files": ["test/postgres/proof-hire-stock.test.ts"]
       },
       "kills": [
         {
@@ -28,9 +26,7 @@
       "original": "NOT (command='start' AND prior_fact.state='noShow'",
       "replacement": "NOT (false AND prior_fact.state='noShow'",
       "test": {
-        "files": [
-          "test/postgres/proof-hire-stock.test.ts"
-        ]
+        "files": ["test/postgres/proof-hire-stock.test.ts"]
       },
       "kills": [
         {
@@ -57,9 +53,7 @@
       "original": "NEW.kind='unit' AND NEW.state IN ('hold','confirmed') AND lower(NEW.occupied_interval)>decision",
       "replacement": "NEW.kind='unit'",
       "test": {
-        "files": [
-          "test/postgres/proof-hire-stock.test.ts"
-        ]
+        "files": ["test/postgres/proof-hire-stock.test.ts"]
       },
       "kills": [
         {
@@ -76,9 +70,7 @@
       "original": "operand||jsonb_build_object('values',operand->'later')",
       "replacement": "operand",
       "test": {
-        "files": [
-          "test/postgres/proof-hire-stock.test.ts"
-        ]
+        "files": ["test/postgres/proof-hire-stock.test.ts"]
       },
       "kills": [
         {
@@ -110,9 +102,7 @@
       "original": "  if (!roles.length) return null;",
       "replacement": "  if (roles.length >= 0) return null;",
       "test": {
-        "files": [
-          "test/postgres/proof-hire-stock.test.ts"
-        ]
+        "files": ["test/postgres/proof-hire-stock.test.ts"]
       },
       "kills": [
         {
@@ -129,9 +119,7 @@
       "original": "          error.message !== 'booking.activeAllocation'",
       "replacement": "          error.message !== 'booking.never'",
       "test": {
-        "files": [
-          "test/postgres/proof-hire-stock.test.ts"
-        ]
+        "files": ["test/postgres/proof-hire-stock.test.ts"]
       },
       "kills": [
         {
@@ -148,9 +136,7 @@
       "original": "because: because === 'not free then' ? null : because,",
       "replacement": "because: null,",
       "test": {
-        "files": [
-          "test/postgres/hire-right.test.ts"
-        ]
+        "files": ["test/postgres/hire-right.test.ts"]
       },
       "kills": [
         {
@@ -167,9 +153,7 @@
       "original": "      if (inUse) return refusedInWords('openItem.notOpen', inUse);",
       "replacement": "      if (inUse) return refused('openItem.notOpen');",
       "test": {
-        "files": [
-          "test/postgres/builder-payable.test.ts"
-        ]
+        "files": ["test/postgres/builder-payable.test.ts"]
       },
       "kills": [
         {
@@ -186,9 +170,7 @@
       "original": "scalar: { kind: 'boolean', value: false } }",
       "replacement": "scalar: { kind: 'boolean', value: true } }",
       "test": {
-        "files": [
-          "test/unit/hire-right.test.ts"
-        ]
+        "files": ["test/unit/hire-right.test.ts"]
       },
       "kills": [
         {
@@ -205,9 +187,7 @@
       "original": "type.kind === 'boolean' ? UNANSWERED : { status: 'absent' }",
       "replacement": "{ status: 'absent' }",
       "test": {
-        "files": [
-          "test/unit/hire-right.test.ts"
-        ]
+        "files": ["test/unit/hire-right.test.ts"]
       },
       "kills": [
         {
@@ -224,9 +204,7 @@
       "original": ".filter((state) => left.has(state));",
       "replacement": ".filter((state) => left.size > 0 || state);",
       "test": {
-        "files": [
-          "test/unit/hire-right.test.ts"
-        ]
+        "files": ["test/unit/hire-right.test.ts"]
       },
       "kills": [
         {
@@ -248,9 +226,7 @@
       "original": "if (hasLaterBookings(revision)) declared.push(BOOKING_LATER_OPERATION_READER);",
       "replacement": "if (!hasLaterBookings(revision)) declared.push();",
       "test": {
-        "files": [
-          "test/unit/hire-right.test.ts"
-        ]
+        "files": ["test/unit/hire-right.test.ts"]
       },
       "kills": [
         {
@@ -267,9 +243,7 @@
       "original": "OR (slots IS NOT NULL AND over AND north_star_internal.booking_may_go_out_late(",
       "replacement": "OR (false AND over AND north_star_internal.booking_may_go_out_late(",
       "test": {
-        "files": [
-          "test/postgres/hire-right.test.ts"
-        ]
+        "files": ["test/postgres/hire-right.test.ts"]
       },
       "kills": [
         {
@@ -286,9 +260,7 @@
       "original": "IF command='start' AND prior_fact.state='noShow' AND NOT north_star_internal",
       "replacement": "IF false AND prior_fact.state='noShow' AND NOT north_star_internal",
       "test": {
-        "files": [
-          "test/postgres/hire-right.test.ts"
-        ]
+        "files": ["test/postgres/hire-right.test.ts"]
       },
       "kills": [
         {
@@ -305,9 +277,7 @@
       "original": "IF live_id IS NULL AND role_binding->>'operation'='start' THEN",
       "replacement": "IF false AND live_id IS NULL AND role_binding->>'operation'='start' THEN",
       "test": {
-        "files": [
-          "test/postgres/hire-right-delivery.test.ts"
-        ]
+        "files": ["test/postgres/hire-right-delivery.test.ts"]
       },
       "kills": [
         {
