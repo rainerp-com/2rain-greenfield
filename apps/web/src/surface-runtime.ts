@@ -16671,8 +16671,11 @@ interface ShellMenu {
   readonly unusedList: string | null;
 }
 const loadedShellMenus = new WeakMap<object, ShellMenu>();
-/** Lists seen with a record. No record is ever deleted, so it stays so. */
-const usedLists = new Set<string>();
+/**
+ * Lists seen with a record, by the gateway that read them. No record is ever
+ * deleted, so it stays so for as long as that gateway serves.
+ */
+const usedLists = new WeakMap<SemanticQueryGateway, Set<string>>();
 
 export async function loadShellMenu(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -16704,7 +16707,7 @@ async function unusedTaxCodes(
   const queryId = list.dataSourceQueryId;
   const key = `${view.tenantId} ${view.environmentId} ${queryId}`;
   if (
-    usedLists.has(key) ||
+    usedLists.get(gateway)?.has(key) ||
     // Who may not read the list cannot be told that it is empty.
     (await gateway.previewEligibility(view, queryId, null)) !== 'eligible'
   )
@@ -16728,7 +16731,7 @@ async function unusedTaxCodes(
     }),
   );
   if (listCoverage.totalCount === 0) return list.surfaceId;
-  usedLists.add(key);
+  usedLists.set(gateway, (usedLists.get(gateway) ?? new Set()).add(key));
   return null;
 }
 
