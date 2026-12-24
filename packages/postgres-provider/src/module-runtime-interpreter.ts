@@ -11208,6 +11208,19 @@ export const numberText = (field: AssignedField, value: bigint): string =>
   `${field.prefix}-${value.toString().padStart(field.minimumDigits, '0')}`;
 
 /**
+ * A number with these letters as somebody may have typed it: in either case,
+ * and with the two signs that fold to a letter (the long s, the Kelvin sign).
+ */
+export const typedNumberPattern = (prefix: string): string =>
+  `^${[...prefix]
+    .map((sign) => {
+      const lower = sign.toLowerCase();
+      const more = sign === 'S' ? '\u017f' : sign === 'K' ? '\u212a' : '';
+      return lower === sign ? sign : `[${sign}${lower}${more}]`;
+    })
+    .join('')}-([0-9]+)$`;
+
+/**
  * What the next number of a series is at this moment: one above the highest
  * that is there, archived records too, and never below the start.
  * NUMBER-OWN-1: a series of a company reads that company's records only. It is
@@ -11222,11 +11235,15 @@ export async function nextNumberNow(
   const column = entity.columns.find(
     (candidate) => candidate.canonicalFieldId === field.fieldId,
   )!;
-  // An owner's own series has an index on the typed text, so that is folded
-  // here; the first-party series read the stored fold, as they always did.
-  const text = field.scope
-    ? `north_star_module.${unicodeCaseFoldFunctionName}(${quoted(column.physicalName)}::text)`
-    : foldedColumnSql(entity, column);
+  // An owner's own series has an index on the typed text, so that is read, by
+  // a pattern that takes what the fold takes; the first-party series read the
+  // stored fold, as they always did.
+  const [text, pattern] = field.scope
+    ? [quoted(column.physicalName), typedNumberPattern(field.prefix)]
+    : [
+        foldedColumnSql(entity, column),
+        `^${unicodeCaseFold(field.prefix)}-([0-9]+)$`,
+      ];
   const highest = await client.query<{ highest: string | null }>(
     `SELECT max(((regexp_match(${text}, $1))[1])::numeric)::text AS highest
          FROM north_star_module.${quoted(entity.physicalTableName)}
@@ -11236,10 +11253,7 @@ export async function nextNumberNow(
               ? ''
               : ` AND ${quoted(entity.legalEntity!.column)} = $2::uuid`
           }`,
-    [
-      `^${unicodeCaseFold(field.prefix)}-([0-9]+)$`,
-      ...(company === null ? [] : [company]),
-    ],
+    [pattern, ...(company === null ? [] : [company])],
   );
   const observed = highest.rows[0]?.highest ?? null;
   return observed === null || BigInt(observed) < BigInt(field.start)
@@ -11274,12 +11288,12 @@ export async function highestNumbers(
   if (standing.length === 0) return [];
   return withModuleRuntimeRole(client, async () => {
     const { rows } = await client.query<{ highest: string | null }>(
-      `SELECT max(((regexp_match(north_star_module.${unicodeCaseFoldFunctionName}(${quoted(column.physicalName)}::text), $1))[1])::numeric)::text AS highest
+      `SELECT max(((regexp_match(${quoted(column.physicalName)}, $1))[1])::numeric)::text AS highest
          FROM north_star_module.${quoted(entity.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
         ${entity.legalEntity ? `GROUP BY ${quoted(entity.legalEntity.column)}` : ''}`,
-      [`^${unicodeCaseFold(prefix)}-([0-9]+)$`],
+      [typedNumberPattern(prefix)],
     );
     return rows.flatMap(({ highest }) =>
       highest === null ? [] : [BigInt(highest)],

@@ -6,7 +6,7 @@
  *
  * One company has 50,000 numbered records, another one 200,000. It prints the
  * plan of the query that finds the highest number, how many rows of the other
- * company it read, and the time of a create and of the list's offer.
+ * company it read, and the time of a create and of what the list asks.
  */
 import console from 'node:console';
 import { randomUUID } from 'node:crypto';
@@ -122,7 +122,7 @@ withEphemeralPostgres(
       await pool.query(`VACUUM ANALYZE north_star_module."${table}"`);
       const { rows: plan } = await pool.query<{ 'QUERY PLAN': string }>(
         `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)
-         SELECT max(((regexp_match(north_star_module.nsm_unicode_case_fold_v1("${number}"::text), '^j-([0-9]+)$'))[1])::numeric)::text
+         SELECT max(((regexp_match("${number}", '^[Jj]-([0-9]+)$'))[1])::numeric)::text
            FROM north_star_module."${table}"
           WHERE tenant_id = '${String(row!.tenant_id)}' AND environment_id = '${String(row!.environment_id)}'
             AND legal_entity_id = '${COMPANY}'`,
@@ -135,17 +135,23 @@ withEphemeralPostgres(
         times.push(performance.now() - start);
       }
       console.log(`a create: ${middle(times).toFixed(0)} ms`);
-      const page: number[] = [];
+      const offers: number[] = [];
       for (let round = 0; round < 5; round += 1) {
         const start = performance.now();
-        await (
-          await fetch(`${app.baseUrl}/?surface=${N}surface.${JOBS}_list`, {
-            headers: { cookie: 'northstar-demo-actor=manager' },
-          })
-        ).text();
-        page.push(performance.now() - start);
+        await app.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          (view) =>
+            app.runtime.recordNumbers.offer(
+              view,
+              `${N}entity.${JOBS}`,
+              COMPANY,
+            ),
+        );
+        offers.push(performance.now() - start);
       }
-      console.log(`the list: ${middle(page).toFixed(0)} ms`);
+      console.log(
+        `asked by the list, none without a number: ${middle(offers).toFixed(0)} ms`,
+      );
       const many = performance.now();
       await Promise.all(
         Array.from({ length: 20 }, (_, at) =>
