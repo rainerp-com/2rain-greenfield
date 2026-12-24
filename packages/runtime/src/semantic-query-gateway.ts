@@ -496,6 +496,11 @@ export interface SemanticQueryExecutionRequest {
   readonly parameterValues: Readonly<Record<string, ImmutableJsonValue>>;
   /** ADR-0094: a get's on-read totals, authorized or withheld per request. */
   readonly rollups?: AuthorizedRollups;
+  /**
+   * READ-SCOPE-1: the types of which the person sees only their own records:
+   * a link the get is asked to state tells nothing of another one.
+   */
+  readonly ownRecords?: OwnRecords;
   readonly view: IssuedRequestRuntimeView;
 }
 
@@ -2331,6 +2336,7 @@ export class SemanticQueryGateway {
             ? { readDiary: (ask: DiaryAsk) => this.#readDiary(view, ask) }
             : {}),
           ...(rollups ? { rollups } : {}),
+          ...(own.size ? { ownRecords: own } : {}),
           view,
         }),
       );

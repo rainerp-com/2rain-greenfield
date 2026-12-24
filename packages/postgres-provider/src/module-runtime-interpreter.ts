@@ -2671,31 +2671,9 @@ export class PostgresModuleRuntimeInterpreter
     return withRecordRead(this.pool, request.context, async (client) => {
       const storage = await this.#loadPinnedStorageTarget(client, request);
       return withModuleRuntimeRole(client, async () => {
-        for (const { recordId, plans } of request.records) {
-          if (!UUID_TEXT.test(recordId)) return false;
-          const entity = requiredEntity(storage, plans[0]!.entityId);
-          const values: unknown[] = [recordId.toLowerCase()];
-          const predicates = [
-            'tenant_id = north_star_internal.trusted_tenant_id()',
-            'environment_id = north_star_internal.trusted_environment_id()',
-            `${quoted(entity.recordIdentity.column)} = $1::uuid`,
-          ];
-          appendQueryFilterPredicates(
-            entity,
-            plans.map((plan) => resolveOwnRecords(storage, plan)),
-            values,
-            predicates,
-          );
-          // One ID can stand in two companies: then both must be theirs.
-          const at = predicates.slice(0, 3).join(' AND ');
-          const { rows } = await client.query<{ own: boolean | null }>(
-            `SELECT bool_and(${predicates.slice(3).join(' AND ')}) AS own
-               FROM north_star_module.${quoted(entity.physicalTableName)}
-              WHERE ${at}`,
-            values,
-          );
-          if (rows[0]?.own !== true) return false;
-        }
+        for (const { recordId, plans } of request.records)
+          if (!(await isOwnRecord(client, storage, recordId, plans)))
+            return false;
         return true;
       });
     });
@@ -13091,6 +13069,18 @@ async function executeQueryOnClient(
         targets,
         rollupPlans,
       );
+      const others = new Set<string>();
+      const own = 'ownRecords' in request ? request.ownRecords : undefined;
+      for (const { relationId, targetEntityId } of own ? targets : []) {
+        const linked = record?.relationTargets?.[relationId];
+        const plans = own!.get(targetEntityId);
+        if (
+          linked &&
+          plans &&
+          !(await isOwnRecord(client, storage, linked, plans))
+        )
+          others.add(relationId);
+      }
       const dto =
         record &&
         withRollups(
@@ -13098,6 +13088,7 @@ async function executeQueryOnClient(
             toDto(entity, record, definition.selections),
             record,
             targets,
+            others,
           ),
           record,
           'rollups' in request ? request.rollups : undefined,
@@ -18693,6 +18684,37 @@ function appendQueryFilterPredicates(
 
 const UUID_TEXT = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
 
+/**
+ * READ-SCOPE-1: whether one record meets the condition every read of its type
+ * is put under. One ID can stand in two companies: then both must be theirs.
+ */
+async function isOwnRecord(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  recordId: string,
+  plans: readonly OwnRecordsPlan[],
+): Promise<boolean> {
+  if (!UUID_TEXT.test(recordId)) return false;
+  const entity = requiredEntity(storage, plans[0]!.entityId);
+  const values: unknown[] = [recordId.toLowerCase()];
+  const own: string[] = [];
+  appendQueryFilterPredicates(
+    entity,
+    plans.map((plan) => resolveOwnRecords(storage, plan)),
+    values,
+    own,
+  );
+  const { rows } = await client.query<{ own: boolean | null }>(
+    `SELECT bool_and(${own.join(' AND ')}) AS own
+       FROM north_star_module.${quoted(entity.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${quoted(entity.recordIdentity.column)} = $1::uuid`,
+    values,
+  );
+  return rows[0]?.own === true;
+}
+
 /** READ-SCOPE-1: an `OwnRecordsPlan` with the columns of this release. */
 interface ResolvedOwnRecords extends OwnRecordsPlan {
   /** The column that names the person, on the record itself or its parent. */
@@ -19161,6 +19183,7 @@ async function loadScopedRawRecord(
 
 interface RelationTargetPlan {
   readonly column: string;
+  readonly targetEntityId: string;
   readonly relationId: string;
 }
 
@@ -19198,6 +19221,7 @@ export function relationTargetPlans(
       return Object.freeze({
         column: relation.relationColumn.physicalName,
         relationId: relation.relationId,
+        targetEntityId: relation.targetEntityId,
       });
     }),
   );
@@ -19208,6 +19232,8 @@ function withRelationTargets(
   dto: SemanticRecordDto,
   record: RawRecord,
   targets: readonly RelationTargetPlan[],
+  /** READ-SCOPE-1: links to a record that is not the person's own. */
+  others: ReadonlySet<string> = new Set(),
 ): SemanticRecordDto {
   if (!targets.length) return dto;
   return Object.freeze({
@@ -19217,8 +19243,12 @@ function withRelationTargets(
         targets.map((target) => [
           target.relationId,
           Object.freeze({
-            label: null,
-            recordId: record.relationTargets?.[target.relationId] ?? null,
+            ...(others.has(target.relationId)
+              ? { label: NOT_VISIBLE_TO_YOU, recordId: null }
+              : {
+                  label: null,
+                  recordId: record.relationTargets?.[target.relationId] ?? null,
+                }),
           }),
         ]),
       ),

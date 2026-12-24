@@ -1,4 +1,4 @@
-// postgres-suite: postgres-360 (estimate 150 s)
+// postgres-suite: postgres-356 (estimate 150 s)
 /**
  * READ-SCOPE-1 on PostgreSQL. A field the company hides from a role is gone
  * from every answer, and nothing a person of that role asks or saves tells
@@ -25,6 +25,7 @@ import {
   TECHNICIAN,
   VISIT,
 } from '../helpers/role-reads-fixture.js';
+import { SCOPE } from '../helpers/time-clock-world.js';
 import { names, roleReadsWorld } from '../helpers/role-reads-world.js';
 
 const WORTH = /worth_of_jobs/u;
@@ -224,6 +225,23 @@ test('a link to it says that it is not visible, and no name can be searched or s
     recordId: w.mine,
   });
   assert.deepEqual(told.get('Visit to Bravo'), {
+    label: NOT_VISIBLE_TO_YOU,
+    recordId: null,
+  });
+  // The record itself, asked for its link, tells neither name nor ID.
+  const stated = async (who: typeof w.ben, name: string) =>
+    (
+      await w.ask(who, `${VISIT}_get`, {
+        recordId: visits.records.find(
+          (one) => one.values[field(`${VISIT}_name`)] === name,
+        )!.recordId,
+        [SCOPE(VISIT)]: COMPANY,
+        relationTargets: [relation(`${VISIT}_job`)],
+      })
+    ).records[0]!.relationLabels![relation(`${VISIT}_job`)];
+  assert.equal((await stated(w.ana, 'Visit to Bravo'))!.recordId, w.hers);
+  assert.equal((await stated(w.ben, 'Visit to Alpha'))!.recordId, w.mine);
+  assert.deepEqual(await stated(w.ben, 'Visit to Bravo'), {
     label: NOT_VISIBLE_TO_YOU,
     recordId: null,
   });

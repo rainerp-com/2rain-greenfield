@@ -766,6 +766,11 @@ async function present(
           : 'Unavailable';
       continue;
     }
+    // READ-SCOPE-1: there is a link, and it leads to another person's record.
+    if (record.relationLabels?.[column.field]?.label === NOT_VISIBLE_TO_YOU) {
+      cells[column.columnId] = NOT_VISIBLE_TO_YOU;
+      continue;
+    }
     const value = recordValue(record, column.field);
     if (!column.reference || value === null) {
       cells[column.columnId] =

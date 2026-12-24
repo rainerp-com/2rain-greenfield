@@ -377,6 +377,7 @@ const suiteDefinitions = [
       'test/unit/return-credit.test.ts',
       'test/unit/returned-unit.test.ts',
       'test/unit/reverse-on-surface.test.ts',
+      'test/unit/role-reads.test.ts',
       'test/unit/rollups-nested.test.ts',
       'test/unit/sales-definition.test.ts',
       'test/unit/schedule-spread.test.ts',

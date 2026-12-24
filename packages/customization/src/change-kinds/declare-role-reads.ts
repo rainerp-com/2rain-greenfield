@@ -131,7 +131,9 @@ export const roleReadsKind = defineChangeKind({
         options: (offer) =>
           (offer as RoleReadsOffer).fields.map((field) => ({
             value: field.id,
-            label: field.label,
+            label: (offer as RoleReadsOffer).hidden.includes(field.id)
+              ? `${field.label} (hidden now)`
+              : field.label,
           })),
       },
       {
@@ -142,7 +144,10 @@ export const roleReadsKind = defineChangeKind({
         options: (offer) =>
           (offer as RoleReadsOffer).people.map((link) => ({
             value: link.id,
-            label: link.label,
+            label:
+              (offer as RoleReadsOffer).ownBy === link.id
+                ? `${link.label} (chosen now)`
+                : link.label,
           })),
       },
     ],
