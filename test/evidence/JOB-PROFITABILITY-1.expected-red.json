@@ -5,7 +5,7 @@
     {
       "name": "jp1-line-keeps-link",
       "claim": "A fresh posted line stores its dimension link.",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "ELSE (set_ids->>(north_star_internal.ledger_dimension_join(a->'costObject',a->'dimensions')::text))::uuid END",
       "replacement": "ELSE NULL::uuid END",
       "test": {
@@ -32,7 +32,7 @@
     {
       "name": "jp1-reversal-keeps-link",
       "claim": "A reversal line stores the original line's dimension link.",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "CASE WHEN original_entry IS NOT NULL THEN (original_sets->>((a->>'n')::integer-1))::uuid",
       "replacement": "CASE WHEN original_entry IS NOT NULL THEN NULL::uuid",
       "test": {

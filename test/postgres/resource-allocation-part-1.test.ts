@@ -1,4 +1,4 @@
-// postgres-suite: postgres-138 (estimate 305 s)
+// postgres-suite: postgres-148 (estimate 305 s)
 /**
  * CI-SPEED-1: part 1 of 4 of resource-allocation.test.ts, split by top-level
  * test with no test changed; the shared world is ../helpers/resource-allocation-suite.ts.

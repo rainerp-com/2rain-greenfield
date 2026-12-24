@@ -115,6 +115,25 @@ export async function acquireStockIdentityLocks(
   return targets;
 }
 
+/**
+ * LEDGER-ENTRIES-1: whether this transaction holds these keys, asked where it
+ * may no longer wait for one: a key it holds is given again, a free one is
+ * taken, and one that somebody else holds answers no at once.
+ */
+export async function holdsStockIdentities(
+  client: PoolClient,
+  identities: readonly ScopedStockIdentityV1[],
+): Promise<boolean> {
+  for (const { identityKey } of planStockIdentityLocks(identities)) {
+    const { rows } = await client.query<{ held: boolean }>(
+      'SELECT pg_try_advisory_xact_lock($1::integer, $2::integer) AS held',
+      [STOCK_IDENTITY_LOCK_NAMESPACE, identityKey],
+    );
+    if (!rows[0]!.held) return false;
+  }
+  return true;
+}
+
 function validateAndCopyIdentity(
   identity: ScopedStockIdentityV1,
 ): ScopedStockIdentityV1 {

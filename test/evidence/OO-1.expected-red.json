@@ -5,7 +5,7 @@
     {
       "name": "oo-1-opening-control-admission",
       "claim": "Only a carry-in (or its pre-seal void) puts an opening line on a control account: an opening draft never touches receivables or payables (red 2).",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "          AND coalesce(provenance->>'reasonCode','') IN ('openItem.carryIn','openItem.carryInVoid')\n          AND coalesce(line->>'roleId', acct.kind_role_id) = acct.kind_role_id",
       "replacement": "          AND coalesce(line->>'roleId', acct.kind_role_id) = acct.kind_role_id",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "oo-1-control-role-subledger",
       "claim": "A carry-in's control line is receivable<->customer or payable<->supplier only (amendment 10).",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "          AND (acct.kind_role_id, acct.control_subledger_id) IN (\n            ('northstar.ledger:role.receivable','northstar.ledger:subledger.customer'),",
       "replacement": "          AND (acct.kind_role_id, acct.control_subledger_id) IN (\n            ('northstar.ledger:role.customer_credit','northstar.ledger:subledger.customer'),\n            ('northstar.ledger:role.receivable','northstar.ledger:subledger.customer'),",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "oo-1-opening-counter",
       "claim": "A carry-in's other side is opening balance equity: it never counts revenue or expense again (D2).",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "          AND acct.kind_role_id <> 'northstar.ledger:role.opening_balance' THEN",
       "replacement": "          AND false THEN",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "oo-1-opening-date",
       "claim": "Every opening entry is dated the cut-over day C = books start - 1 (red 3).",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "  IF kind = 'opening' AND entry_day IS DISTINCT FROM period.books_start - 1 THEN",
       "replacement": "  IF false AND kind = 'opening' AND entry_day IS DISTINCT FROM period.books_start - 1 THEN",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "oo-1-sealed",
       "claim": "Once the cut-over is sealed no opening entry posts (red 4).",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "  IF kind = 'opening' AND period.cutover_sealed_at IS NOT NULL THEN RAISE EXCEPTION 'ledger.cutoverSealed'; END IF;",
       "replacement": "  IF false THEN RAISE EXCEPTION 'ledger.cutoverSealed'; END IF;",
       "test": {
@@ -361,7 +361,7 @@
     {
       "name": "train10-writer-reversal-obligation",
       "claim": "TRAIN-10 writer order: the last writer (0155) keeps REVERSE-1's rule that only a scheduled obligation for the exact day authorizes a reversal.",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "  IF kind = 'reversal' AND NOT EXISTS (SELECT FROM platform.ledger_scheduled_reversals r",
       "replacement": "  IF false AND NOT EXISTS (SELECT FROM platform.ledger_scheduled_reversals r",
       "test": {
@@ -378,7 +378,7 @@
     {
       "name": "train10-writer-opening-date",
       "claim": "TRAIN-10 writer order: the last writer (0155) keeps OO-1's rule that an opening entry is dated the cut-over day C = books start - 1.",
-      "file": "db/migrations/0210_posting_rule_step.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "  IF kind = 'opening' AND entry_day IS DISTINCT FROM period.books_start - 1 THEN",
       "replacement": "  IF false AND entry_day IS DISTINCT FROM period.books_start - 1 THEN",
       "test": {

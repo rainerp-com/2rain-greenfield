@@ -25,6 +25,8 @@ import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/s
 
 type Values = Record<string, ImmutableJsonValue>;
 
+const PUT_BACK_SLIP = `${NS}:operation.custom_work_order_lines_stock_return_put_back`;
+
 /** What a person reads of a page. */
 export const textOf = (html: string) =>
   html
@@ -336,6 +338,7 @@ export async function stepPostingWorld(
       },
     );
     await enrolled.enable(TAKE_SLIP);
+    await enrolled.enable(PUT_BACK_SLIP);
     const supplier = await admin.query<{ id: string }>(
       `SELECT record_id::text AS id FROM ${table(`${NS}:entity.party`)} LIMIT 1`,
     );
@@ -467,7 +470,6 @@ export async function stepPostingWorld(
     );
   };
   const BACK = `${NS}:entity.custom_work_order_lines_stock_return`;
-  const PUT_BACK_SLIP = `${NS}:operation.custom_work_order_lines_stock_return_put_back`;
   /** The one of its type that waits for Confirm. */
   const waits = (entityId: string) => {
     const local = entityId.split('.').at(-1)!;
@@ -537,6 +539,7 @@ export async function stepPostingWorld(
     );
   return {
     ...s,
+    master,
     item,
     van,
     client,
@@ -559,6 +562,7 @@ export async function stepPostingWorld(
     putBack,
     takeByHand,
     stockReads,
+    storage: plan,
     table,
     column,
     relation,

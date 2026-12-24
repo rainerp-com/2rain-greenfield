@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 60 s)
+// postgres-suite: postgres-302 (estimate 60 s)
 /**
  * BOM-3a, design read amendment 9: the acyclic check sits on the single
  * line-write path, so a writer that is not a person typing a line is held to

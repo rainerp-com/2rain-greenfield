@@ -1,4 +1,4 @@
-// postgres-suite: postgres-150 (estimate 80 s)
+// postgres-suite: postgres-84 (estimate 80 s)
 /**
  * SHARED-LISTS-2: a role held in one company opens the lists of its own work,
  * with the names it may not read marked as such, and opens home in its own

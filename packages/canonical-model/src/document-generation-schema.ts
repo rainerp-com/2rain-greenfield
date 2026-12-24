@@ -387,6 +387,15 @@ export interface DocumentGenerationCreateTarget {
    * (line -> source); the header map may read the line's fields and links.
    */
   readonly perLine?: { readonly relationId: string } | undefined;
+  /**
+   * MANY-MAKERS-1: one target record per live record that names this one by
+   * `relationId` (that record -> source), is in one of `stateIds` and has none
+   * yet. The header map may read the linked record's fields and links, and the
+   * link back names the linked record.
+   */
+  readonly perLinked?:
+    | { readonly relationId: string; readonly stateIds: readonly string[] }
+    | undefined;
   readonly repeat: 'once' | 'eachPress';
 }
 
@@ -466,6 +475,12 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
           })
           .optional(),
         perLine: z.strictObject({ relationId: canonicalId }).optional(),
+        perLinked: z
+          .strictObject({
+            relationId: canonicalId,
+            stateIds: z.array(canonicalId).min(1).max(12),
+          })
+          .optional(),
         repeat: z.enum(['once', 'eachPress']),
       }),
       z.strictObject({

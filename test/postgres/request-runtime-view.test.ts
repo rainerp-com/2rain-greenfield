@@ -1,4 +1,4 @@
-// postgres-suite: postgres-84 (estimate 441 s)
+// postgres-suite: postgres-63 (estimate 441 s)
 import { stockIssueFixture } from '../helpers/document-stock-fixture.js';
 import { postingSnapshotPool } from '../helpers/posting-release-snapshot.js';
 import type { Authored } from '../helpers/open-item-fixture.js';

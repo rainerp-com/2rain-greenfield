@@ -1,4 +1,4 @@
-// postgres-suite: postgres-291 (estimate 150 s)
+// postgres-suite: postgres-131 (estimate 150 s)
 /**
  * BOOKED-NUMBER-1, review round 1: what bookings keep is an addition to a list
  * of lot and serial numbers, never a condition for it. A bookable type with a

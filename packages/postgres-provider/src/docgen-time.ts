@@ -59,6 +59,7 @@ import {
   draftReads,
   draftWords,
   invoiceTypesOf,
+  lockRecordDraft,
   openDraftsOf,
 } from './docgen-open-drafts.js';
 import {
@@ -383,6 +384,15 @@ export async function executeBillTime(
       await client.query(
         "SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen.time:' || $1, 0))",
         [JSON.stringify([...scope, source.entityId, sourceId])],
+      );
+      // MANY-MAKERS-1: and the key of the draft the record's buttons share.
+      await lockRecordDraft(
+        client,
+        scope,
+        company,
+        source.entityId,
+        bill.documentEntityId,
+        sourceId,
       );
       const head = (
         await withModuleRuntimeRole(client, () =>

@@ -1,0 +1,480 @@
+{
+  "version": 1,
+  "packet": "LEDGER-ENTRIES-1",
+  "entries": [
+    {
+      "name": "entry-outside-the-plan",
+      "claim": "In a transaction with a plan, an entry whose rows are not in it is refused. The mutant asks only the marker, so an entry of a series nobody locked is written.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "  IF NOT planned OR (planned IS NULL",
+      "replacement": "  IF (planned IS NULL",
+      "test": {
+        "files": ["test/postgres/ledger-entry-plans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "the tripwire: no plan, another company, another series, another kind, and a plan that comes late are each refused",
+          "expected": "an entry of a company not in the plan"
+        }
+      ]
+    },
+    {
+      "name": "plan-books-row-left-out",
+      "claim": "The books row of the company is held before the first entry. Without it the two transactions of two entries stop each other.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "(t, e, company) FOR NO KEY UPDATE;\n",
+      "replacement": "(t, e, company);\n",
+      "test": {
+        "files": ["test/postgres/ledger-entry-plans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "beside a posting of one entry, which knows nothing of plans: it waits before it holds anything the list needs",
+          "expected": "deadlock detected"
+        },
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "the plan holds the very key Issue by hand takes for a series, and the books alone: a second plan waits instead of sharing",
+          "expected": "the books row can be shared"
+        }
+      ]
+    },
+    {
+      "name": "plan-books-row-shared",
+      "claim": "The books row is held alone. Shared, two plans go on together and wait for each other at the counter.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "(t, e, company) FOR NO KEY UPDATE;\n",
+      "replacement": "(t, e, company) FOR SHARE;\n",
+      "test": {
+        "files": ["test/postgres/ledger-entry-plans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "beside a posting of one entry, which knows nothing of plans: it waits before it holds anything the list needs",
+          "expected": "deadlock detected"
+        },
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "the plan holds the very key Issue by hand takes for a series, and the books alone: a second plan waits instead of sharing",
+          "expected": "the books row can be shared"
+        }
+      ]
+    },
+    {
+      "name": "plan-series-key-left-out",
+      "claim": "The plan holds the key Issue by hand takes for the number series. The mutant takes another key, so Issue holds the series and waits for the books of the plan.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "'northstar.openitem:number:' || t",
+      "replacement": "'northstar.openitem:numbers:' || t",
+      "test": {
+        "files": ["test/postgres/ledger-entry-plans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "the plan holds the very key Issue by hand takes for a series, and the books alone: a second plan waits instead of sharing",
+          "expected": "another key than Issue"
+        }
+      ]
+    },
+    {
+      "name": "plan-second-company",
+      "claim": "One plan, one company: a second is refused by name and not locked out of order.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "  IF stored.company_id <> company THEN",
+      "replacement": "  IF false AND stored.company_id <> company THEN",
+      "test": {
+        "files": ["test/postgres/ledger-entry-plans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "two companies in one transaction are refused by name, and nothing of either stays",
+          "expected": "ledger\\.planOneCompany"
+        }
+      ]
+    },
+    {
+      "name": "plan-after-a-hidden-entry",
+      "claim": "A plan after an entry is refused also when the marker setting was cleared: the counter’s own row tells.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "n.xmin = pg_current_xact_id()::xid",
+      "replacement": "n.xmin = '0'::xid",
+      "test": {
+        "files": ["test/postgres/ledger-entry-plans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "the tripwire: no plan, another company, another series, another kind, and a plan that comes late are each refused",
+          "expected": "a plan after an entry whose marker was cleared"
+        }
+      ]
+    },
+    {
+      "name": "planned-credit-side",
+      "claim": "A credit note and a receipt carry the reason of Issue and lock more rows than the plan names: only the debit of the receivable is an invoice.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "AND l->>'side' = 'D')",
+      "replacement": "AND l->>'side' IN ('D','C'))",
+      "test": {
+        "files": ["test/postgres/ledger-entry-plans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "the tripwire: no plan, another company, another series, another kind, and a plan that comes late are each refused",
+          "expected": "a credit note or a receipt, whose series is in the plan"
+        }
+      ]
+    },
+    {
+      "name": "planned-supplier-bill",
+      "claim": "A supplier’s bill locks clearing rows the plan does not name.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "NOT EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable')",
+      "replacement": "NOT EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.nobody')",
+      "test": {
+        "files": ["test/postgres/ledger-entry-plans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "the tripwire: no plan, another company, another series, another kind, and a plan that comes late are each refused",
+          "expected": "a supplier’s bill"
+        }
+      ]
+    },
+    {
+      "name": "planned-series",
+      "claim": "The series of the invoice’s own number is one the plan locked.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": " AND n.sequence_id = ANY (s.sequences))",
+      "replacement": ")",
+      "test": {
+        "files": ["test/postgres/ledger-entry-plans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "the tripwire: no plan, another company, another series, another kind, and a plan that comes late are each refused",
+          "expected": "a number of a series not in the plan"
+        }
+      ]
+    },
+    {
+      "name": "planned-origin-key",
+      "claim": "An invoice that bills what was taken holds the key of its order line, which no plan has.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "AND o.origin_line_id IS NOT NULL AND o.released_at IS NULL)",
+      "replacement": "AND o.origin_line_id IS NULL AND o.released_at IS NULL)",
+      "test": {
+        "files": ["test/postgres/ledger-entry-plans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "the tripwire: no plan, another company, another series, another kind, and a plan that comes late are each refused",
+          "expected": "an invoice that bills what was taken"
+        }
+      ]
+    },
+    {
+      "name": "second-entry-balance",
+      "claim": "Each entry balances on its own, the second one too.",
+      "file": "db/migrations/0071_ledger_journal_core.sql",
+      "original": "RAISE EXCEPTION 'ledger.unbalanced",
+      "replacement": "RAISE NOTICE 'ledger.unbalanced",
+      "test": {
+        "files": ["test/postgres/ledger-entry-plans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-entry-plans.test.ts",
+          "name": "the second entry is refused: the first is gone too, and no number is used",
+          "expected": "the second entry does not balance and was written"
+        }
+      ]
+    },
+    {
+      "name": "plan-item-row-left-out",
+      "claim": "The item rows are held before the books. Without them freight has the item and wants the books, and the list the other way round.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "ORDER BY record_id FOR NO KEY UPDATE) i'",
+      "replacement": "ORDER BY record_id) i'",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.1: beside freight added to the same item (stock_cost_lock): he goes on, then the list posts both",
+          "expected": "40P01"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.4: beside a slip by hand of an item that the job only names: he goes on, then the list posts both",
+          "expected": "40P01"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.p: once the list has its plan it waits for nobody: whatever row of the application another person can still take, the list does not want it",
+          "expected": "it waits: "
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.c: the plan itself: it holds the item and the stock period of the company, nothing where only one entry is written, and it covers a slip only with each of its items",
+          "expected": "the item is free"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "the database ended nobody in L1 to E6",
+          "expected": "2 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "plan-item-row-shared",
+      "claim": "Item rows are held as the stock engine takes them. Shared, two holders each keep a share and wait for the other.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "ORDER BY record_id FOR NO KEY UPDATE) i'",
+      "replacement": "ORDER BY record_id FOR KEY SHARE) i'",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.1: beside freight added to the same item (stock_cost_lock): he goes on, then the list posts both",
+          "expected": "40P01"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.4: beside a slip by hand of an item that the job only names: he goes on, then the list posts both",
+          "expected": "40P01"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.c: the plan itself: it holds the item and the stock period of the company, nothing where only one entry is written, and it covers a slip only with each of its items",
+          "expected": "two plans could share a row"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "the database ended nobody in L1 to E6",
+          "expected": "2 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "plan-period-row-left-out",
+      "claim": "The stock period row of the company is held before the books, as a slip by hand holds it.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "' AND archived_at IS NULL FOR NO KEY UPDATE) p'",
+      "replacement": "' AND archived_at IS NULL) p'",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.2: beside a slip by hand of another part, which has the stock period: he goes on, then the list posts both",
+          "expected": "40P01"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.p: once the list has its plan it waits for nobody: whatever row of the application another person can still take, the list does not want it",
+          "expected": "it waits: "
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.c: the plan itself: it holds the item and the stock period of the company, nothing where only one entry is written, and it covers a slip only with each of its items",
+          "expected": "the period is free"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "the database ended nobody in L1 to E6",
+          "expected": "1 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "planned-slip-item",
+      "claim": "A slip is in the plan only when each item it took is.",
+      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "original": "(m.effect <> 'issue' OR m.item_id <> ALL (s.items))",
+      "replacement": "(m.effect <> 'issue')",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.c: the plan itself: it holds the item and the stock period of the company, nothing where only one entry is written, and it covers a slip only with each of its items",
+          "expected": "an item outside the plan"
+        }
+      ]
+    },
+    {
+      "name": "named-records-left-out",
+      "claim": "What a list’s steps only name (the customer, an item on a record they make) is locked before the plan. The mutant names nobody.",
+      "file": "packages/postgres-provider/src/entry-plan.ts",
+      "original": "  return [...named.values()];\n",
+      "replacement": "  return [];\n",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.4: beside a slip by hand of an item that the job only names: he goes on, then the list posts both",
+          "expected": "40P01"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.5: beside a list of another job that also changes the client: he goes on, then the list posts both",
+          "expected": "MODULE_LINKED_STEP_REFUSED:tryAgain"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.p: once the list has its plan it waits for nobody: whatever row of the application another person can still take, the list does not want it",
+          "expected": "it waits: "
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "the database ended nobody in L1 to E6",
+          "expected": "2 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "stock-key-not-asked-again",
+      "claim": "A line that got another item after the stock was locked stops the list at once; it never waits for that stock behind the rows it holds. The mutant goes on whoever has the stock.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "  return (await holdsStockIdentities(client, identities))\n",
+      "replacement": "  return (await holdsStockIdentities(client, identities)) !== null\n",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.s: a line gets another item after the stock was locked, and somebody has that stock: the review says try again and does not wait",
+          "expected": "it waits for that stock"
+        }
+      ]
+    },
+    {
+      "name": "loser-at-the-invoice",
+      "claim": "Who loses against a list at the same draft reads that nothing was done and that he may try again, not that he has no right.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "        error.message === 'openItem.unavailable'\n      )\n        return {",
+      "replacement": "        error.message === 'openItem.gone'\n      )\n        return {",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "B5: Issue by hand of the very draft that the list bills onto, and the list comes first: he is done, the other one reads that it changed and does nothing, and the database ends nobody",
+          "expected": "Access denied"
+        }
+      ]
+    },
+    {
+      "name": "plan-series-key-beside-issue",
+      "claim": "Issue by hand holds the number series and then wants the books. The mutant’s plan takes another key, holds the books and then wants the series.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "'northstar.openitem:number:' || t",
+      "replacement": "'northstar.openitem:numbers:' || t",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "L2: somebody opens the review of such a list while another person issues an invoice of the same customer: the invoice is issued, and the review answers",
+          "expected": "stopped each other"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.3: beside Issue by hand, which has the number series: he goes on, then the list posts both",
+          "expected": "MODULE_LINKED_STEP_REFUSED:tryAgain"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "the database ended nobody in L1 to E6",
+          "expected": "[1-9] !== 0"
+        }
+      ]
+    },
+    {
+      "name": "plan-period-row-shared",
+      "claim": "The stock period row is held alone, as the stock engine takes it: shared, two plans go on together and wait for each other there.",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "original": "' AND archived_at IS NULL FOR NO KEY UPDATE) p'",
+      "replacement": "' AND archived_at IS NULL FOR SHARE) p'",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.c: the plan itself: it holds the item and the stock period of the company, nothing where only one entry is written, and it covers a slip only with each of its items",
+          "expected": "two plans could share a row"
+        }
+      ]
+    },
+    {
+      "name": "named-item-left-out",
+      "claim": "An item that only a record of the list names, on no line of the slip, is held by the plan. The mutant plans the items of the slip alone.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          ...[...drafted, ...names]\n",
+      "replacement": "          ...[...drafted]\n",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.4: beside a slip by hand of an item that the job only names: he goes on, then the list posts both",
+          "expected": "40P01"
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.p: once the list has its plan it waits for nobody: whatever row of the application another person can still take, the list does not want it",
+          "expected": "it waits: "
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "the database ended nobody in L1 to E6",
+          "expected": "1 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "open-draft-not-first",
+      "claim": "The open draft a bill goes onto is locked before every other row, as Bill and Issue by hand lock it. The mutant meets it at the bill, behind the books.",
+      "file": "packages/postgres-provider/src/entry-plan.ts",
+      "original": "        ORDER BY record_id FOR NO KEY UPDATE`,\n",
+      "replacement": "        ORDER BY record_id`,\n",
+      "test": {
+        "files": ["test/postgres/step-posting-locks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "E3.p: once the list has its plan it waits for nobody: whatever row of the application another person can still take, the list does not want it",
+          "expected": "it waits: "
+        },
+        {
+          "file": "test/postgres/step-posting-locks.test.ts",
+          "name": "B5: Issue by hand of the very draft that the list bills onto, and the list comes first: he is done, the other one reads that it changed and does nothing, and the database ends nobody",
+          "expected": "they stopped each other"
+        }
+      ]
+    }
+  ]
+}

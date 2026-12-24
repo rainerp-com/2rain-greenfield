@@ -258,7 +258,7 @@ export const billChoosing = (
       to: field(`${document}_lines_${to!}`),
     })),
   });
-/** Every Bill button the PostgreSQL journey presses. */
+/** Every Bill button the PostgreSQL journey presses; each order on one type. */
 export const supplyButtons = () => [
   billOrder('priced_order', 'priced_invoice'),
   billOrder('plain_order', 'priced_invoice'),
@@ -274,6 +274,15 @@ export const supplyButtons = () => [
     'quantity',
     'unit_price',
   ]),
+  // Round 3: Net with its rebate, Amount without one; and on an order with
+  // two discounts off one price, the customer's own and (wrong) our supplier's.
+  billChoosing('mixed_order', 'priced_invoice', 'net', 'rebate_percent'),
+  billChoosing('mixed_order', 'short_invoice', 'amount'),
+  billChoosing('both_order', 'priced_invoice', 'amount', 'percent_off'),
+  billChoosing('both_order', 'short_invoice', 'amount', 'buying_discount'),
+  // Last, so the check of a change being saved is asked of it: MANY-MAKERS-1
+  // refuses a new button onto a second type of invoice. The ones above stand
+  // as buttons recorded before that rule, which stay.
   billOrder('cost_order', 'priced_invoice', [
     'item',
     'quantity',
@@ -281,12 +290,6 @@ export const supplyButtons = () => [
     'amount_off',
     'no_charge',
   ]),
-  // Round 3: Net with its rebate, Amount without one; and on an order with
-  // two discounts off one price, the customer's own and (wrong) our supplier's.
-  billChoosing('mixed_order', 'priced_invoice', 'net', 'rebate_percent'),
-  billChoosing('mixed_order', 'short_invoice', 'amount'),
-  billChoosing('both_order', 'priced_invoice', 'amount', 'percent_off'),
-  billChoosing('both_order', 'short_invoice', 'amount', 'buying_discount'),
 ];
 
 export const applyTo = (on: unknown, members: readonly unknown[]) =>

@@ -101,8 +101,8 @@ from readings of its own, and the price forms do not offer it: one meter for bot
 
 The most connected blocks are Records, Roles and the Assistant. The least connected are
 Documents, signatures and customer links (12), Due again and meters (11), Counted and matched quantity (9), Costs (9), Bookings (8) gaps.
-Linked steps had 7 and have 6 (STEPS-2: an action issues the invoice it bills). One limit is the journal's, not the step's: where the stock
-is in the books, one action cannot take parts at cost and issue the invoice (one entry in a transaction, ADR-0093; STEPS-TWO-ENTRIES-1).
+Linked steps had 7 and have 6 (STEPS-2: an action issues the invoice it bills). Since LEDGER-ENTRIES-1 one action also
+takes parts at cost and issues the invoice where the stock is in the books; with a credit or a supplier's document it cannot (ADR-0093).
 
 **None breaks any more.** Linked steps + Bookings did: of two jobs that took the same unit out of service, the first to
 finish freed it for both. Since BOOKING-EDGES-1 who has a unit is stored, and it is free when both let it go

@@ -617,13 +617,20 @@ export type SuppliedLineProblem =
       readonly state: string | null;
       readonly states: readonly string[];
     }
+  /** Another, issued bill holds the same line whole (0275). */
+  | {
+      readonly kind: 'twice';
+      readonly bill: string;
+      /** The type of that bill; absent when this application has it no more. */
+      readonly billType?: string;
+    }
   /** What it was billed from moved on. */
   | { readonly kind: 'source' };
 
 /** Which reason speaks when an invoice has several: the lowest. */
 export const LINE_REFUSAL_ORDER: Readonly<
   Record<SuppliedLineProblem['kind'], number>
-> = { edited: 0, removed: 0, header: 0, stage: 1, source: 2 };
+> = { edited: 0, removed: 0, header: 0, stage: 1, twice: 2, source: 3 };
 
 const REFUSED = 'openItem.lineSourceChanged';
 const NAME_CHARACTERS = 60;
@@ -764,6 +771,8 @@ export function suppliedLineRefusal(asked: {
         return `The customer or the currency of this invoice is not the one ${name === undefined ? 'its lines were' : `${line} was`} billed for. Put the earlier customer and currency back, then issue it.`;
       case 'stage':
         return `What ${name === undefined ? 'a line of this invoice' : line} was billed from is ${stage!.is}: the invoice can be issued once it is ${stage!.names}. ${stage!.way ? `Press ${stage!.way.join(', then ')} first.` : `No action takes it there. Use ${button} again to take the line off this invoice.`}`;
+      case 'twice':
+        return `${line} is already billed on ${name === undefined ? 'another bill' : why.bill}. Void that bill first, or remove this draft and use ${button} again: it bills the rest.`;
       case 'source':
         return `What ${name === undefined ? 'a line of this invoice' : line} was billed from changed after the line was drafted. Use ${button} again to draft it as it is now, then issue the invoice.`;
     }
@@ -779,6 +788,7 @@ export function suppliedLineRefusal(asked: {
       about: [
         asked.line.entityId,
         ...(why.kind === 'stage' ? [why.entityId] : []),
+        ...(why.kind === 'twice' && why.billType ? [why.billType] : []),
       ],
       stage: stage !== undefined,
     },
