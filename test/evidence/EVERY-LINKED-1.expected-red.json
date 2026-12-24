@@ -243,6 +243,11 @@
         },
         {
           "file": "test/postgres/record-stays.test.ts",
+          "name": "at the same moment, whichever comes first: never a closed job with an open task",
+          "expected": "both went through"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
           "name": "a task made or reopened while the job closes waits for it, and is then refused",
           "expected": "is finished, and it was finished only because"
         },

@@ -394,6 +394,18 @@ test(
                   `both went through: ${String(closed)} | ${String(other)}`,
                 );
               }
+              // And plainly one after the other, on a machine of any speed.
+              for (const how of ['made', 'reopened']) {
+                const one = await job(`Race after, ${how}`);
+                const finished = await done(`Race task after, ${how}`, one);
+                await move(JOB, one, 'close');
+                const other = await said(
+                  how === 'made'
+                    ? task('New after', one)
+                    : once(TASK, finished, 'redo'),
+                );
+                assert.notEqual(other, 'done', `both went through: ${how}`);
+              }
             },
           );
 
