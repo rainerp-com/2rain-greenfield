@@ -1,10 +1,10 @@
 # LOOKUP-KEEP-1 — a field that starts from a linked record, may be typed over, and stays
 
-Status: BUILDING (code final not declared; open gates are named below)
+Status: BUILDING (code final, round 2, after the REVISE of the review; controls and gates are still running)
 CI tier: none yet
 Branch `packet/LOOKUP-KEEP-1` from `origin/main` 28e63b0b0 (batches 251 to 268, EXT-FIELDS-1 in it). Critical: money. Design b40544ac1, read and ACCEPTED with rulings D1 to D7; all are built in.
 
-**Open question for the owner.** A selling price made of a cost is hidden from people without the cost right, also when somebody typed over it. May such people see the selling price, never the cost, the mark-up or the evidence? That is a wider sight, so it is not built. The evidence is withheld on its own, so it can be added without a change of the engine.
+Owner's answer to the earlier open question: a company may show such a price by a tick, never the cost, the mark-up or the evidence. Lane READ-SCOPE-1 builds that tick; here the price stays hidden with its sources.
 
 ## What it is
 `resolvedValues` has a second kind of source, `kind: "start"`: a field, a link, a field of the linked record; and optionally a mark-up table of the owner, a lowest value (another field of the same linked record), and what applies where there is nothing (a field of another link, or a set amount). The price list kind is as it was. Customize writes it with one change kind, `declareStartingValue`, by form or by the assistant.
@@ -42,4 +42,4 @@ Repair (hourly price, parts), rental (delivery charge of a site), distribution (
 Both texts were printed and compared with main. Release, assistant's prompt and approver's text: the same bytes. New are only `startingValueOffers`, this kind's schema and sentence, and its name in the list of kinds.
 
 ## Numbers
-No migration. Operation reader 211. PostgreSQL shards 356 to 359. No permission, grant, account or tax. The pair list has one new part, `record.starts`: tried with every other part in both orders, no new refusal.
+No migration. Operation reader 211. PostgreSQL shards 356 to 362. No permission, grant, account or tax. The pair list has one new part, `record.starts`: tried with every other part in both orders, no new refusal.
