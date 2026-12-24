@@ -1113,7 +1113,7 @@ test(
             const i = await requested(a.record, await publish(a.record));
             const [signed] = await signNow(i);
             await startSealer(sealer, { once: true });
-            const headers = { cookie: 'northstar-demo-actor=buyer' };
+            const headers = { cookie: 'northstar-demo-actor=manager' };
             const them = await f.app.runtime.entry.run({ headers }, (v) =>
               Promise.resolve(v.principalId),
             );

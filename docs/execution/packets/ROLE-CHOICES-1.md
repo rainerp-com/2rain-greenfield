@@ -2,7 +2,7 @@
 
 Status: DESIGN ACCEPTED, building (work in progress)
 CI tier: pending full
-Branch `packet/ROLE-CHOICES-1` from `origin/main` 28e63b0b0. Critical: rights. Migration 0294 here (the stream must have no gap; 0302 is reserved for it at the join), operation reader 219. Design read by `claude/review-ROLE-CHOICES-1`: ACCEPT, D1 to D7, each answered below. The owner's yes of 24 December: each company decides for itself, off until chosen, read in words by the approver.
+Branch `packet/ROLE-CHOICES-1` from `origin/main` 28e63b0b0. Critical: rights. Migration 0294 here (the stream must have no gap; 0302 is reserved for it at the join), operation reader 219. Design read by `claude/review-ROLE-CHOICES-1`: ACCEPT, D1 to D7; full review round 1: REVISE, B1 to B3 and the smaller points; each answered below. The owner's yes of 24 December: each company decides for itself, off until chosen, read in words by the approver.
 
 ## Exists, missing, slice
 - **Existed:** a role is a reviewed list of rights, sealed into a version, held in one company; the box for shared names (0240); standard cost hidden by its own rule; the owner seat's file rights (0233).
@@ -12,13 +12,13 @@ Branch `packet/ROLE-CHOICES-1` from `origin/main` 28e63b0b0. Critical: rights. M
 ## The ticks
 | Tick | Opens | Never opens |
 |---|---|---|
-| Customers and suppliers (contacts) | contacts whole, with roles and addresses, credit limit and hold | fields the company added, files, what they owe, any change |
+| Customers and suppliers (contacts) | contacts whole, with roles and addresses, credit limit and hold | fields and links the company added, files, what they owe |
 | Items | items whole, with aliases | the standard costs, whatever else the person may read |
 | Locations | locations whole | the same |
 | Takes stock without seeing its cost | the Take and Put back that the role already names | the cost; without the button's own right it gives nothing, and says so |
-| Opens files | view and download on records of its company the role may read | files of shared records; a paper made here from records the role may not read; voiding a signature |
-| Adds files | upload and attach on those types (the PDF of a record too) | needs "opens files" |
-| Report figures | the field rights of every field the role may read, and each report over a list it may read | export; costs |
+| Opens files | files people added to records of its company the role may read; that a customer link was sent and used | files of shared records; a PDF made here, signed or not, and its signer; voiding |
+| Adds files | upload and attach on those types | making a PDF; needs "opens files" |
+| Report figures | the field rights of every field the role may read, and each report over a list it has the view right for | export; costs; a report over a list only a tick shows |
 
 ## Built
 1. **Rights in the version.** `staff_choice_grants` turns ticks into ordinary grants, `staff_role_catalog` adds them. A role without ticks keeps its version byte for byte. Each shared type has a right of its own, because the database keeps one resource for a right of a role.
@@ -34,6 +34,12 @@ Branch `packet/ROLE-CHOICES-1` from `origin/main` 28e63b0b0. Critical: rights. M
 - **D3** Customize names who still holds the older version and links to Decisions.
 - **D4** a missing or not final cost refuses such a person in one fixed sentence; every other refusal of the calculation loses its words too, but for three that name no figure. Slip and print were read in the journey.
 - **D5** tested; the form and the approver's text say it, and that putting back needs its own button and the right to view returns. **D6** tested with the change of rights open while the press waits: the press fails, nothing moves. **D7** said in the tick's sentence.
+
+## Round 2: the full review
+- **B1** `document_sources_held` asks the read of every source a paper was made from, by the design it was made with, so a later design closes no old paper to the owner. Asked by the bundle and by the lines of the Signatures section, for earlier signatures too: file, name, signer and time (`contract-signatures`, new subtest: record read, lines not; then lines read; the owner before and after a design change).
+- **B2** the texts say it: a PDF made here cannot be made or opened by a role yet. The refusal is said in words (`COMPANY_NAME_NOT_READ`). **Question for the owner:** may a role read the name of its own company, so that it can make and open the PDF of a record it reads whole? Not built.
+- **B3** a second closed list, `sharedRecordRelationIds`: a link the company added is refused in a list (column, sort, scope, from the other end), cut from a record, left out of the page, not followed by a report, and named in the form and the approver's text (`role-choices-links`).
+- **Smaller:** a list tick says that a stock button the role may press works with the list too (receive and send back included). A failing `staff_role_waiting` leaves the form as it is; 200 names are followed by "and more people". A company that never ticked a box reads nothing about them while they are closed, and no "newer version" note. The box of figures says that the role is given again after each new field or report. The files test names the exact refusal, with a location too. Five controls more.
 
 ## Roles that live today
 Nothing changes for any of them, tested byte for byte. "All rights" (Admin) cannot carry a tick and keeps what it has; the form says that who needs one gets a role of chosen rights. A tick given works from the moment the role is given again; a tick taken off is lost at the go-live, also on an open page.
@@ -51,6 +57,9 @@ Nothing changes for any of them, tested byte for byte. "All rights" (Admin) cann
 **Re-pointed to 0294, not run here, 39** (functions restated with their text): in APPROVAL-FORM-2, BATCH-268, BUILDER-ISSUE-BOOKS-1, BUILDER-PENDING-1, BUILDER-REVIEW-1, DOC-GRANTS-1, LABOUR-COST-1, OWNER-SEAT-1 and -2, RETURN-PART-1, ROLE-PUBLISH-SIGNED-1, SHARED-NAMES-1, SIGNIN-KINDS-1, STAFF-APPROVAL-MERGE-1, STAFF-DRAFTS-1, STOCK-ACCOUNT-SETUP-1, UNIT-STOCK-1 and -2, X9-RECEIVE-BOOKS-1, X9-S2-RETURN; and `not-enabled-tells-everyone` with its new words.
 
 ## For the integrator
+- **`staff_part_waits`:** BATCH-269 restates it (0294 to 0296 on its way to main). Take THAT text and add only the row `roleChoices`; the text here is 0293's and would reopen what 269 closes. Compare every restated function again with the then-last text.
+- **Reader 219 and 220 are taken:** give `ROLE_CHOICES_OPERATION_READER` the next free number.
+- `staff-review-kinds.ts`: keep both sides (`partsHeld` and 269's two clauses in `onNoForm`). READ-SCOPE-1: `rolesIn` takes `granted`, never the rows with ticks; `hidden` is the union with `notShownFields`; `linkShown` stands after its refusal. LOOKUP-KEEP-1: totals in `answeredFields` stay; a starting value read with a tick alone gives shown fields only. The renumbering moves the file in every re-pointed control, the snapshot, the pairs and the pins.
 - READ-SCOPE-1 is in the query gateway too. This packet's part there: `showsSharedRecord` and the few lines that ask it, `previewSharedRecord`, and `linkShown` in `authorizeReportBody`.
 - Part list: `role.ticks` goes with every part in both orders; no refusal, no answer taken away. Shards are provisional; packing moved four older files (header line only).
 - `company-rule-pins.json`: two digests moved, both of the drafter. New is only the optional `choices` list of a staff role and its sentence; company B's release, forms, prompt and approver's text are byte for byte the same.
