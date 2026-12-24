@@ -227,7 +227,7 @@
         {
           "file": "test/postgres/price-kind.test.ts",
           "name": "one customer, a small and a large one on the same list page: each has its own price",
-          "expected": "each has its own price"
+          "expected": "a record of the page took the price of another kind"
         }
       ]
     },
