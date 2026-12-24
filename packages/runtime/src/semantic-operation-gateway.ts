@@ -3703,7 +3703,12 @@ export class SemanticOperationGateway {
     } catch (error) {
       const failure =
         isPassingFault(error) && !(error instanceof StepActionRefusal)
-          ? new StepActionRefusal('tryAgain', steps[0]!, error)
+          ? new StepActionRefusal(
+              'tryAgain',
+              // A rule's list may hold moves only, and is rehearsed all the same.
+              steps[0] ?? definition.effect.linkedSteps[0]!,
+              error,
+            )
           : error;
       if (rehearse) throw failure;
       // What was recorded inside went back with the rest: say it again.
