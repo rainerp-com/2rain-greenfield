@@ -99,8 +99,8 @@
       "name": "pk1-agreed-late-unused",
       "claim": "A price agreed once a part is billed counts from the first time not billed (silent harm: it is shown and never charged).",
       "file": "packages/canonical-model/src/billing-selection.ts",
-      "original": "          instant(t.effectiveFrom) > opening,",
-      "replacement": "          instant(t.effectiveFrom) < opening,",
+      "original": "    .filter((at) => at > opening)",
+      "replacement": "    .filter((at) => at < opening)",
       "test": {
         "files": ["test/unit/price-kind.test.ts"]
       },
@@ -116,8 +116,8 @@
       "name": "pk1-taken-back-still-charged",
       "claim": "An agreed price that was taken back is no longer charged (silent harm: the customer keeps a price nobody agrees to).",
       "file": "packages/canonical-model/src/billing-selection.ts",
-      "original": "    if (!isFor(s, customer, thing) || t.takenBack) continue;",
-      "replacement": "    if (!isFor(s, customer, thing)) continue;",
+      "original": "  return head && !head.takenBack ? head : null;",
+      "replacement": "  return head ?? null;",
       "test": {
         "files": ["test/unit/price-kind.test.ts"]
       },
@@ -269,8 +269,8 @@
       "name": "pk1-percentage-of-old-prices",
       "claim": "A percentage reviewed on prices that changed since is not published until it is reviewed again (silent harm: 10% off a price that no longer holds).",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "        ...(percentage ? [own.priced?.before] : []),",
-      "replacement": "        ...(percentage ? [] : []),",
+      "original": "    ...(percentage ? [own.priced?.before] : []),",
+      "replacement": "    ...(percentage ? [] : []),",
       "test": {
         "files": ["test/postgres/price-kind-work.test.ts"]
       },
@@ -279,6 +279,142 @@
           "file": "test/postgres/price-kind-work.test.ts",
           "name": "two people at once: a price published after the review stops the confirmation, and a bill made meanwhile keeps its price",
           "expected": "303 !== 422"
+        }
+      ]
+    },
+    {
+      "name": "pk1-counts-anew",
+      "claim": "A price agreed in mid-hire charges the time since as all of it less the billed part, never from zero again (silent harm: a discount makes the hire dearer, 1,086.00 for 789.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "        then = prices[k]!.cost(spans, at);",
+      "replacement": "        then = prices[k]!.cost([], at);",
+      "test": {
+        "files": ["test/unit/price-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "pk1-lower-costs-more",
+      "claim": "With no higher price the record never comes to more than without the change (silent harm: a lower day price makes the week dearer).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      if (!lower[k]) return now;",
+      "replacement": "      if (k) return now;",
+      "test": {
+        "files": ["test/unit/price-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "pk1-day-not-true",
+      "claim": "The agreed price counts from the day that was said, also inside a month of a rule priced month by month (silent harm: 630.00 where 350.00 was promised).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "        const since = changes.filter((at) => w.start < at && at < w.end);",
+      "replacement": "        const since = changes.filter((at) => w.start < at && at < 0);",
+      "test": {
+        "files": ["test/unit/price-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "pk1-percentage-of-first-rate",
+      "claim": "A percentage agreed later follows its new rate from its day (silent harm: a fee that was waived is still charged).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "        const { version, values } = terms(part.opening).table;",
+      "replacement": "        const { version, values } = terms(base.opening).table;",
+      "test": {
+        "files": ["test/unit/price-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "pk1-older-agreement-wins",
+      "claim": "The newest agreement counts for the days it names (silent harm: after a void an older one is charged and cannot be seen).",
+      "file": "packages/canonical-model/src/billing-selection.ts",
+      "original": "        instant(b.publishedAt) - instant(a.publishedAt) ||\n        instant(b.effectiveFrom) - instant(a.effectiveFrom),",
+      "replacement": "        instant(b.effectiveFrom) - instant(a.effectiveFrom) ||\n        instant(b.publishedAt) - instant(a.publishedAt),",
+      "test": {
+        "files": ["test/unit/price-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "pk1-draft-keeps-old-price",
+      "claim": "A price only a draft was made at never outlives a later agreement (silent harm: 450.00 agreed and shown, 500.00 charged).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "  if (live.length && !agreed) return coverage.termPins;",
+      "replacement": "  if (live.length) return coverage.termPins;",
+      "test": {
+        "files": ["test/postgres/price-kind-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-kind-agreed.test.ts",
+          "name": "agreed while a draft lies there: the draft cannot go out, and the next one is made at the last price",
+          "expected": "the draft kept the price before the last one agreed"
+        }
+      ]
+    },
+    {
+      "name": "pk1-old-draft-issued",
+      "claim": "A draft made before the last agreement is never issued (silent harm: it goes out at the price before).",
+      "file": "db/migrations/0272_priced_by.sql",
+      "original": "  RETURN coalesce(newest,'')=version; END $$;",
+      "replacement": "  RETURN true; END $$;",
+      "test": {
+        "files": ["test/postgres/price-kind-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-kind-agreed.test.ts",
+          "name": "somebody presses Generate between the review and the yes: the review is shown again",
+          "expected": "a draft at the price before was issued"
+        }
+      ]
+    },
+    {
+      "name": "pk1-charged-between",
+      "claim": "Charges drafted between the review and the yes are looked at again first (silent harm: a person says yes to figures that no longer hold).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  (kind === 'record' && own.priced ? `.${digestOf(own.priced.charges)}` : '');",
+      "replacement": "  (kind === 'record' && own.priced ? '.' : '');",
+      "test": {
+        "files": ["test/postgres/price-kind-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-kind-agreed.test.ts",
+          "name": "somebody presses Generate between the review and the yes: the review is shown again",
+          "expected": "published without a new look"
         }
       ]
     }

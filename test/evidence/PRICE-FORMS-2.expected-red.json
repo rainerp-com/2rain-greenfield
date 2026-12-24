@@ -262,8 +262,8 @@
       "name": "pf2-older-review-confirmed",
       "claim": "A price or list reviewed before another one was published is reviewed again (silent harm: “the list given last comes first” was read, and another list comes first).",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "          ) !== priceShown\n",
-      "replacement": "          ) === undefined\n",
+      "original": "        if (!now.published(text) && still !== priceShown)",
+      "replacement": "        if (!now.published(text) && still === undefined)",
       "test": {
         "files": ["test/postgres/customer-price-form.test.ts"]
       },

@@ -187,7 +187,7 @@ test(
             );
             await assert.rejects(
               on.issue(),
-              /changed since/u,
+              /openItem\.lineSourceChanged/u,
               'a draft at an earlier price was issued',
             );
             await on.generate();
@@ -233,7 +233,7 @@ test(
             await confirm(on, again);
             await assert.rejects(
               on.issue(),
-              /changed since/u,
+              /openItem\.lineSourceChanged/u,
               'a draft at the price before was issued',
             );
             await on.generate();
