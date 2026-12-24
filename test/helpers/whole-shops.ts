@@ -282,7 +282,7 @@ const REPAIRS: ClickedRecordDesign = {
 };
 const CHECKS: ClickedRecordDesign = {
   name: 'Unit checks',
-  title: 'Unit checks: new record type and 2 more changes',
+  title: 'Unit checks: new record type and 3 more changes',
   header: { type: 'Machines', name: 'Machine' },
   lines: 'Questions',
   value: 'Passes',
