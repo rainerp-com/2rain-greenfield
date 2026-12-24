@@ -649,6 +649,12 @@ function calculate(
         )
       : null;
   const rating = term ?? calendar;
+  const windowsThrough = (end: number) =>
+    plan.pricingWindow !== 'serviceTerm'
+      ? pricingWindows(calendar, plan.pricingWindow, end, serviceEnd)
+      : term
+        ? continuousWindow(term, end, serviceEnd)
+        : [];
   const thing = pricedThing(plan, e);
   if (e.priced && !thing)
     throw new Error('Only a plan priced by something names what it prices');
@@ -661,12 +667,6 @@ function calculate(
         asOf,
       )
     : [];
-  const windowsThrough = (end: number) =>
-    plan.pricingWindow !== 'serviceTerm'
-      ? pricingWindows(calendar, plan.pricingWindow, end, serviceEnd)
-      : term
-        ? continuousWindow(term, end, serviceEnd)
-        : [];
   const windows = windowsThrough(through);
   // The prices of the window: those of its opening, or those that already
   // billed a part of it, also when a correction moved the opening since.
