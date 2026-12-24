@@ -1,67 +1,64 @@
-Verdict: REVISE
-b37e3bf138c93a4dc12a7693e37dcfc5e500f5b6
-# NUMBER-OWN-1: independent review (reading only; tip b37e3bf13 against 28e63b0b0; nothing was run)
+Verdict: ACCEPT
+aefae72cf0cd3db9756474870c87b904c7cb63eb
+# NUMBER-OWN-1: independent review, round 2 (reading only; b37e3bf13..aefae72cf; nothing was run)
 
-The core is sound: one lock for each series, held to commit; the highest number is read after the lock, archived records too, in the record's own company; no input can carry a number; "Give numbers" goes through the type's own Edit, one transaction for each record, with a history line. Three defects stand in the way. Each needs a small fix.
+The three blocking points of round 1 are repaired in the right place, each with a test and a control. I found no silent defect of medium or higher severity in the repairs. The merge still waits for the lane's gates and for the final record: it says DESIGN, and part of it is no longer true (see "The record must say"). Round 1 in full: commit f423cdf61 on this branch.
 
-## Blocking
+## Round 2: the points of round 1
+| Point | State | Where |
+|---|---|---|
+| B1 more than 10,000 records | done | The index is gone. The number stays outside the stored search key (`compiler/src/storage.ts:941, 1012`), so no step with the 10,000 limit runs for it, whoever's rows they are. `own-numbering-large.test.ts`: 12,000 own and 10,001 rows of another customer stand there first; then draft, yes, live, create, for a new field and for a typed one. Control `no1-many-records`. The times are missing in the record. |
+| B2 white space hides a number | done | `BLANK` on both sides in `typedNumberPattern` (`module-runtime-interpreter.ts:11211-11225`), used for the next number and for the start. The stored text is not changed. A real file import is tested ("A-0101 ", " a-0150"). Control `no1-white-space-counts`. |
+| B3 number unique over all companies | done | `give-numbers.ts:135`: whose records and whose right (`company`) is now apart from which series (`series`). Tested with two blanks in each of two companies, after the other company's R-0009. Control `no1-press-stays-in-its-company`. |
+| N1 other forms are not mentioned | done | Counted at the draft and written into the change (`customization-service.ts:7080`, `own-numbering.ts:312`). A count sent by the author is taken off (tested with 77). |
+| N2 the refusal tells another company's number | done | `own-numbering.ts:264`; control `no1-other-company-told`. A must still start above B's highest: it is said, not solved. |
+| N3 second numbered field, same key ID | done | `free()` in `apply/declare-numbering.ts:216`; `called-by-number.ts:42-48` finds the real name. Tested. |
+| N4 a move asks for the field | done, both ways | `writerOf` (`own-numbering.ts:187`) and `apply/approval.ts:191`. Tested. |
+| N5 only the digits change | done | `own-numbering.ts:308`. Tested. |
+| N6 a linked list no longer finds by the old name | not done | `searchPredicate` still reads one label of a linked record. Small; name it in the record. |
+| N7 count read before the right | done | `give-numbers.ts:248`, 403 on the page. |
+| N8 an unknown error loses the count of a press | not done | `give-numbers.ts:327`. Nothing is lost, the next press goes on. Small. |
+| N9 the record | not done | See below. |
 
-**B1. A type with more than 10,000 records cannot go live with numbering, and nobody is told before the approval.**
-`packages/compiler/src/storage.ts:1128-1142` adds a `reportAccess` index for the number. On a type that is live already, that index is `deferredOnlineFamily`, and `module-storage-materializer.ts:1574-1603` refuses it above 10,000 rows (`report-index-build.ts:8`; the environment variable can only lower the limit). The count covers every tenant, because the table name is a digest of the type's ID (`module_table_exceeds`, migration 0061).
-The check that says this early, `previewReportIndexes`, is asked only about `publishedReports` (`customization-service.ts:3560, 4932, 6194`), so never about numbering.
-- Example 1: a customer has 12,000 jobs. The draft is accepted, the approver reads "the next record gets J-0101" and approves. Go-live then stops with "... exceeds the locking index ceiling of 10000 rows and requires an online build", after the attempt has begun. By migration 0219's own account, an attempt that fails for good holds back the company's later storage reviews until it is settled.
-- Example 2: customer A has 5 jobs and customer B 10,001, both in `custom_jobs`. A cannot number its 5.
-- Ruling D6 speaks of 50,000 records of one company. The measuring script does not see this: `test/performance/own-number-next.ts` installs the type with numbering already on and only then inserts the 50,000 rows.
-- Fix: numbering must work on a type of any size. Either build the index without holding writes, or leave it out where the table is too large (the query is correct without it) and measure that case. If a limit remains, refuse in words at the draft and again at the approval.
-- Test: 10,001 rows first, then draft, approve, go live, create, "Give numbers".
+Proofs that were missing:
+- Done: never written over (control `no1-number-written-over`); the right to press (`no1-right-to-press`); a file import before and after go-live; an automation, stepped again without a second record; the press on a type every company shares.
+- Not done: a repeating draft, a copy, a customer's link. No test and no word yet. By reading, every create goes through the two calls of `assignDocumentNumbers` (`module-runtime-interpreter.ts:2077, 3079`). The record must name each way, or say that it does not exist for these types.
+- Not done: which control holds D7 (the old release at go-live). The test is there, in `own-numbering-typed.test.ts`.
 
-**B2. A typed number with a space at its end is not seen, so a second record gets the same number.**
-`typedNumberPattern` (`module-runtime-interpreter.ts`) is `^[Jj]-([0-9]+)$`. The same pattern decides the next number and whether a start is free (`highestNumbers`). Nothing trims a typed text: not the form (`surface-runtime.ts:11418-11419`), not the file import (`record-import-csv.ts`, `finishCell`).
-- Example: old jobs come in from a spreadsheet as `J-0101 ` to `J-0150 `. The approver's text itself says to bring old records in from a file first. Start 0101 is accepted, because no number is seen, and the next job gets `J-0101`. Two jobs then read J-0101 on every page. The unique key does not help: the folded texts differ by the space.
-- This breaks "no two records get the same one", in silence.
-- Fix: let the pattern take white space before and after (`^[[:space:]]*...[[:space:]]*$`), in this one place for both uses.
-- Test and control: `J-0150 ` and ` j-0150` stored; start 0101 is refused and names 0151; after start 0151 the next is J-0151. The control takes the white space out of the pattern.
-- `J0150` and `J 0150` (no dash) are not seen either. They are different texts, so I do not block on them, but see N1.
+## Round 2: the repairs, read for new faults
+- **Two at once.** Unchanged: the series' lock is held to commit, and the highest is read after it. White space can only make the highest higher. No way found to one number twice. A number is left out only when somebody has typed a higher one, and that is said.
+- **Two companies.** A series per company reads its own company's records only. One series for all reads all. The press never leaves its company. Right in both directions.
+- **Far more than 10,000 records.** Live goes through. The preparation is one database transaction, so a stop half way leaves nothing behind; it waits at most 5 seconds for a table that is in use, then gives up and can be sent again. A new field writes the whole table once, and saves of that type wait meanwhile, for every customer in that table. Every new unique field does that today.
+- **Spaces, capitals, zeros.** `A-0101 `, ` a-0150`, `J-150` and `J-0150` all count by their value. `A0160` and `A 0170` do not, and the approver reads how many.
+- **Rollback and live again.** The table is asked, not the live design, so the start is refused if a number is there. A number that was in the search key stays in it, one beside it stays beside; the search finds both (tested before and after taking it off).
+- **Older tests and controls: none weaker.** I counted each `original` of the 15 controls here and of SALES-PARITY: once each. In SALES-PARITY only the expected words of one control moved to today's sentence for the same unique key; its mutation is the same. The browser test became stronger: it used `search=`, which filtered nothing, and now uses `q=` and checks that the other job is not found.
 
-**B3. "Get one in order" does nothing on a company-owned type whose number field is unique across all companies.**
-`apply/declare-numbering.ts:129-132` gives such a field scope `tenant`. The list of a company-owned type always passes its company (`surface-runtime.ts:1866, 2597-2606`), and `give-numbers.ts:125` answers null when a `tenant` series comes with a company.
-- Example: Jobs belong to a company; "Job number" is optional and "unique everywhere"; 40 jobs have none. The owner picks "Get one by a press on their list". The approver reads that somebody presses "Give numbers" on the list. The link never appears, and the page's address with the company says "Every record has its number", which is false. Nobody can type a number either, because the field has left every input. The 40 jobs stay without one.
-- Fix: tell apart the company whose records are listed and the series that is counted. A company-owned type always takes a company, for the records and for the right; the series alone is counted over all of them.
-- Test: two companies, such a field, two blanks in each; the press in company A numbers A's two only, after the highest of both.
+## Smaller points of round 2 (not blocking)
+- S1. **Time.** Without the index, a typed field has no index that starts with the company. The database then goes through all records of the customer, the other companies' too, at every create and under the lock. Nothing of them is shown, but D6 ("company B's records are not read") no longer holds as written. The coordinator allowed slower; the record must say how slow.
+- S2. **A press costs 200 such reads**, and 12,000 old records need 61 presses, 50,000 need 250. `own-number-next.ts` measures a create and what the list asks, but not a press. Measure one press with 50,000 and 200,000 rows. If it takes longer than about half a minute, that is a named next step.
+- S3. The second half of `besideKey` (`storage.ts:947-953`) is not limited to numbered fields. Any field whose folded text was stored but was not in the key now stays outside for good, for example one cut by the limit of 12 that would later move up. The search still finds it. The storage plan of such a type differs from what the same change gave before, so a change drafted before this release and approved after it could be answered "not reproducible". Rare, and no customer is live; one line in the record.
+- S4. The number of values that do not count is summed over all companies, so somebody who knows one company learns a count of the others. No value is shown.
+- S5. "Every record has its number" is still said when the address names no company, or a type that is not numbered (`component-registry.ts:5645`). The list never links there.
+- S6. Taking numbering off puts the field into every import page of the type, also one that never had it (`apply/declare-numbering.ts:199`).
+- S7. No-break and zero-width spaces are in the pattern, but only plain spaces are tested. One more line in the file of the edges test proves them.
 
-## Smaller points (not blocking)
-- N1. Values in the chosen field that hold digits but do not count (`J0150`, `J 0150`, `J-0150A`) are not mentioned. One sentence to the approver, "12 values do not have the form J-0000 and are not counted", would show a wrong start in time.
-- N2. The start is compared with the highest number of ALL companies (`startProblem`, `highestNumbers` grouped by company). If company B stands at J-0900 and A at J-0150, the owner must start at 0901, so A jumps from 0150 to 0901, and the refusal shows B's number to somebody who may only know A. The sentence should at least say that it is another company's.
-- N3. Numbered in "Job number" and called by it, then taken off, then numbered in another field with name "yes": the name key and the selection are written a second time under the same IDs (`callByNumber`), so the package check refuses with `CANON_ID_DUPLICATE`, not in words a person can use. Replace the old key.
-- N4. `writerOf` does not look at the values a move asks for (`argumentFields` of a transition or its approval). If "Accept" asks for "Job number", numbering is accepted and the move goes on naming a field its input no longer has. Refuse it in words as for buttons.
-- N5. Changing only the number of digits (start `101` in place of `0101`) gets no sentence for the approver.
-- N6. After the change a list of visits shows "Gate" for a job without a number, but searching that list for "Gate" no longer finds the visit: `searchPredicate` reads only the number for a linked record.
-- N7. `?numbers=...&company=<any ID>` reads the count before it asks for the right. A person without the right in that company learns from 403 or "Every record has its number" whether it has blank records. Ask the right first.
-- N8. An error with no known reason (for example two deadlocks in a row) ends the press with an error page, without saying how many were given. Nothing is lost; the next press goes on.
-- N9. The design's point 3 ("no storage changes" on an existing field) and point 4 (numbered at the next create) are no longer true; the final record must say what is built.
-
-## Claims without a test or control that proves them
-- D1: no control for "a number that is there is never written over" (the condition in `numberEarlierRecord`), and none for the right to press. Both have tests.
-- D3: tested are the page, the assistant's channel, a button, a move that presses it, a move that opens a record, and a repeated request. Not tested: a repeating draft, a copy, a file import that really runs, a customer's link, an automation. By reading, all creates of a header record pass `assignDocumentNumbers`; the record should list each way or say that it does not exist for these types.
-- D4: the words are tested on a hand-made import state, not by a file after go-live. A header other than the field's label ("Job No.") is not told; the column is shown for a choice.
-- D6: the script exists; the plan and the times are not in the record yet. See B1.
-- D7: a good test (the old release's save is waited for, a late page is refused). No control: say which older one holds it.
-- "Give numbers" on a type every company shares is never pressed in a test.
-
-## Controls
-Each `original` occurs once, and the nine mutations remove what they name. The three older numbering controls (SALES-PARITY) keep the same mutation at the moved place.
-
-## Checked and found right
-- Two at once: the transaction is read committed and the maximum is read after the lock; twelve at once are tested without a unique key. A rolled-back or repeated create uses nothing up.
-- Taken off and added again: the start is checked against the table, also after a rollback.
-- Built-in types and invoices: `nextNumberNow` without a scope sends the same text and pattern as before; the number at Issue is untouched. The index and the name rule touch only an owner's numbering.
-- Reader 210 is asked for only by a release with an own scope; an older server also refuses the unknown key.
-- The key `declareNumbering` is on the closed list of the real sign-in; the database admits only named kinds.
-- The old name: types an owner built have no "names only" readers, so the stand-in name opens nothing new.
-- Lines and platform-made types are refused; layouts, pop-ups, steps, rules and buttons added later leave out or refuse a numbered field.
+## The record must say
+1. Status and tier, the tip, and the green runs with their numbers; the 15 controls with the run that proved them red.
+2. Point 2: "no storage changes" is wrong. A new field adds a column, its folded text and a unique key; a typed one that becomes the name adds an index. The search key is not rebuilt.
+3. Point 4, point 5 and the last line of "decided unless told otherwise" describe numbering at the next create without history. Built is: a press "Give numbers", 200 at a time, each record saved by the type's own Edit with a history line, oldest first, after the highest there is; locked ones are left out and said.
+4. The rulings D1 to D7, each with its test and control. For D3 a list of every way a record is made (form, assistant, button, move, opened record, repeated request, import, automation, repeating draft, copy, customer's link).
+5. D6 and B1: the plan of the query and the times of `own-number-next.ts`, for a typed and for a new field: draft, yes, live, a create before and after, what the list asks, twenty at once, one press. And that other companies' rows of the same customer are gone through where no index serves.
+6. What does not count (J0150, J 0150), that the start stands above the highest of ALL companies, and that a file after go-live cannot bring numbers.
+7. What stays open: N6, N8, S3, and numbers given at a later stage.
+8. Reader 210, no migration, closed in the real sign-in.
 
 ## For the join
-Reader 210; `company-rule-pins.json` (targets, schema, words); `kept-records.test.ts` moved to shard 357; `ci.yml` and `package.json` are derived files; the list of doors that mint a grant has one more.
+- **Migration:** none; nothing under `db/` changed.
+- **Reader 210** (`OWN_NUMBERING_OPERATION_READER`): free on main b2e761bc9 and on the nine other row branches I looked at. Main already reads up to 218, so the highest number of the reader does not move, but 210 must be on its list.
+- **`staff_part_waits` (0293) and `onNoForm`:** nothing to add. `declareNumbering` is closed as a whole kind (`STAFF_KINDS_AFTER_OWN_REVIEW`), and no ready form writes it. If a form ever does, or its own review opens it, both need an answer for `earlier: inOrder` and `remove`.
+- **Conflicts with main:** `ci.yml`, `package.json`, `run-matrix.sh`, `reachability-producers.ts`, and line 1 of `kept-records.test.ts` (main: shard 215, here: 357). Main already has shards to 369, so take main's numbers and place this row's test files again.
+- `scripts/new-change-kind.mjs` starts after `numberingKind`: another row that adds a change kind moves the same lines.
+- `company-rule-pins.json` moves again with every row that changes the schema or the words.
 
 ## Not verified
-No test was run. Company B's bytes: only that the pins moved, not the two texts. Whether a saved form layout that places the number field still compiles after numbering.
+No test or control was run. The times. Company B's two pin texts. Whether a saved form layout that places the number field still compiles after numbering.
