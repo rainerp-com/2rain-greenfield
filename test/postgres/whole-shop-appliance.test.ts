@@ -281,10 +281,10 @@ test(
         amount: '300',
       });
       await issue(o);
-      await applyTo(o, `SI-000001 · CAD 300.00`, '300.00').catch(
-        async (error: unknown) => {
-          throw new Error(`${String(error)}\n${await o.text()}`);
-        },
+      await applyTo(
+        o,
+        `Customer A · CAD 300.00 on ${companyToday()} · SI-000001 · CAD 300.00`,
+        '300.00',
       );
       assert.match(await o.text(), /Balance 0\.00 CAD/u);
       await o.visit(job);
