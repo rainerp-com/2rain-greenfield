@@ -4,7 +4,7 @@ Order: as listed. A piece that is late is left out and comes later.
 Migration 0272 and reader 203 provisional; `CLASSIFIED` was 1830 there: the generator counts it again.
 ## SHOP-PLAN-1: JOIN NOW at 8dc19b0c1 (ACCEPTED, record BUILT)
 Its 0272 and 0273 are renumbered in order; the TIME-TOTALS-1 and LINE-HOST-1 controls and the snapshot move with them. 0273 stops with an error if another piece changed the two places in `booking_resource_window`. Keep both sides in link-set-dependents.ts and surface-runtime-seam.ts. Reader 207 provisional.
-## COMPANY-RULES-1, slices 1 and 2 together: WAIT (round 1 of slice 2). Only with BILLED-CHARGE-1 (264 has it).
+## COMPANY-RULES-1, slices 1 and 2 together: JOIN NOW at 1eaa41d8e (ACCEPTED), after MAKE-STOCK-1; what to do by hand stands in the last section
 ## MAKE-STOCK-1: JOIN NOW at 67b935fff or later (ACCEPTED with its merge of BATCH-264; its record follows)
 Its migration 0276 takes the next free number on your tip (0284 at f58df3e15), with its control files and finished-goods.test.ts. No source file conflicts; ten generated or list files do. Readers 201 and 202 stay unless taken. Settle the counts from the source, pack the shards again and regenerate db/schema.snapshot.json although it merges cleanly (cluster with --locale=en_US.utf8, or GitHub turns red). `mirror-undo-made` green and its seven new controls red on your tip. Finished goods stay closed for a signed-in owner (their own full review).
 ## JOB-RIGHT-1: WAIT (round 2; its own lane merges BATCH-265)
@@ -19,3 +19,13 @@ With HIRE-RIGHT-1: `loadPinnedStorageTarget`, `plainRefusalSentence`, the import
 
 ## 03:20Z: one more piece before this batch closes
 MAKE-STOCK-1 is JOIN NOW since 03:15Z (see its section); join it, then push `merge(BATCH-267): all pieces joined, MAKE-STOCK-1 too`: the join review starts there. COMPANY-RULES-1 is being reread now: when its section says JOIN NOW before you have pushed that commit, take it as well, otherwise it goes into the next batch. JOB-RIGHT-1 goes into the next batch.
+
+## 03:35Z: COMPANY-RULES-1 is JOIN NOW too, then this batch closes
+Full text: claude/review-COMPANY-RULES-1 (read by code only; you run it).
+1. **Money, `raisedStanding` (company-rule-raised.ts:41) beside MANY-MAKERS-1.** It looks only at the type of record made: when a 60.00 parts charge stands, the rule's 150.00 wash charge from ANOTHER line table is not made, and at 249 hours the page even advises removing the parts charge. Use `platform.docgen_raised_against` with the button's own line table; when the rule says no, name only a record this button made. PostgreSQL test with two buttons, one control.
+2. `removeCompanyRule` goes into both never-opened lists, `STAFF_KINDS_NEVER_OPENED` and `staff_kind_never_opened` (0277).
+3. `refused-words.ts` 73, 108, 240 and the two new reads in customization/src/linked-step.ts take the MERGED step list.
+4. Keep both sides in `step-list-words.ts` and `ai-builder-parity.test.ts`. Customer B's pins: if they differ, first say WHY in the record, then retake them; a difference that company A's change causes is a STOP.
+5. `linked-doc-admission` names text that is gone on your tip already: cure it. Then `expected-red.mjs validate`.
+No migration; 0284 stays MAKE-STOCK-1's. Its record names both slices and stays short; no switch is opened.
+Then push `merge(BATCH-267): all pieces joined, MAKE-STOCK-1 and COMPANY-RULES-1 too`: the join review starts there.
