@@ -149,7 +149,7 @@
     {
       "name": "hc1-stock-alone",
       "claim": "No door puts a booking right without its stock: at commit stock must say of the unit what its use says.",
-      "file": "db/migrations/0272_booking_corrections.sql",
+      "file": "db/migrations/0273_booking_corrections.sql",
       "original": "IF NOT north_star_internal.booking_stock_true(NEW.tenant_id",
       "replacement": "IF false AND NOT north_star_internal.booking_stock_true(NEW.tenant_id",
       "test": {
@@ -274,6 +274,11 @@
           "file": "test/postgres/hire-corrections-bills.test.ts",
           "name": "before the hire begins: said with its way out before the yes, and that way works",
           "expected": "After this its charge cannot be worked out"
+        },
+        {
+          "file": "test/postgres/hire-corrections-bills.test.ts",
+          "name": "issued: the invoice stays, what is too much is said to the cent, and once credited nothing more is asked",
+          "expected": "Price: CAD 150.00 before tax"
         }
       ]
     },
@@ -316,7 +321,7 @@
     {
       "name": "hc1-down-time-ended",
       "claim": "A return that never happened ended no down time: 210.00 and not 300.00.",
-      "file": "db/migrations/0272_booking_corrections.sql",
+      "file": "db/migrations/0273_booking_corrections.sql",
       "original": "          prev_ev.effective_end:=NULL; PERFORM north_star_internal.booking_write_evidence(f,prev_ev,decision); END LOOP;",
       "replacement": "          PERFORM north_star_internal.booking_write_evidence(f,prev_ev,decision); END LOOP;",
       "test": {
@@ -333,7 +338,7 @@
     {
       "name": "hc1-return-aged-by-hand-over",
       "claim": "How long ago a return may be put right counts from the return.",
-      "file": "db/migrations/0272_booking_corrections.sql",
+      "file": "db/migrations/0273_booking_corrections.sql",
       "original": "THEN coalesce(ev.effective_end,ev.effective_start) ELSE",
       "replacement": "THEN ev.effective_start ELSE",
       "test": {
@@ -361,12 +366,12 @@
         {
           "file": "test/postgres/hire-corrections-owed.test.ts",
           "name": "the credited charge of a booking that was called off takes nothing off the next one: 150.00 is drafted",
-          "expected": "15000|Nothing new to charge|preparedId|credit"
+          "expected": "issuedChargesUnmatched|15000|credit"
         },
         {
           "file": "test/postgres/hire-corrections-owed.test.ts",
           "name": "what of that charge is not credited yet is said beside the next one, and never taken off it",
-          "expected": "15000|earlier booking|credit"
+          "expected": "issuedChargesUnmatched|15000|credit"
         }
       ]
     },
@@ -427,7 +432,7 @@
     {
       "name": "hc1-down-time-by-revision",
       "claim": "Down time is found by the event that ended it with the use, also after the hand-over was corrected.",
-      "file": "db/migrations/0272_booking_corrections.sql",
+      "file": "db/migrations/0273_booking_corrections.sql",
       "original": "AND effective_end=ev.effective_end AND north_star_internal.booking_ended_with_use(p) LOOP",
       "replacement": "AND effective_end=ev.effective_end AND booking_revision=ev.booking_revision LOOP",
       "test": {

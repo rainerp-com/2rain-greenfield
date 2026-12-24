@@ -144,6 +144,14 @@ const fulfilment = commitment.extend({
    * (UNIT-EXCHANGE-1). The declared stock operation (documentStock/v6) that
    * moves the unit's stock in the same transaction, under its own permission. */
   stock: z.strictObject({ operationId: id }).optional(),
+  /** PAUSE-RENT-1: on a role's `pause`, `resume` and `correctActuals`. They
+   * record pauses and nothing else: the correction only takes one back, so a
+   * role whose units are stock may have it too; an entry may be as late as the
+   * role's use may be corrected (`maxCorrectionAgeDays`), and later than its
+   * hand-overs only by who holds the steward permission. `chargeStops`, on its
+   * `pause` and `resume` only: the charge stops although the unit is still
+   * out, now or on a planned day, until its return or until it goes on. */
+  records: z.enum(['pauses', 'chargeStops']).optional(),
 });
 const kit = commitment.extend({
   bindingVersion: z.literal('booking.kit/v1'),
@@ -390,6 +398,25 @@ const bookingUnitStock = z.object({
   ),
 });
 export type BookingUnitStock = z.infer<typeof bookingUnitStock>;
+/** PAUSE-RENT-1: the pauses of the booking of one role, in order. */
+const bookingPauses = z.object({
+  slotId: z.string(),
+  bookingId: z.string(),
+  revision: z.number().int().positive(),
+  state: z.enum(['inUse', 'returned']),
+  /** The booking engine's own clock, which says whether a stop has begun. */
+  now: z.string(),
+  times: z.array(
+    z.object({
+      id: z.string(),
+      revision: z.number().int().positive(),
+      start: z.string(),
+      end: z.string().nullable(),
+      reason: z.string(),
+    }),
+  ),
+});
+export type BookingPauses = z.infer<typeof bookingPauses>;
 /** The same from a unit's side, beside its availability (0254). */
 export const UnitExchangesAnswer = z.object({
   zone: z.string().nullable().optional(),
@@ -423,6 +450,9 @@ export const BookingOwnerLiveSchema = z.object({
   undone: z.array(z.string()).optional(),
   /** What its charges ask of the corrections of a role's use. */
   corrected: z.array(bookingCorrected).optional(),
+  /** PAUSE-RENT-1: by role that records them, the booking that is out or came
+   * back last, with its pauses. Absent when no role of this record does. */
+  pauses: z.array(bookingPauses).optional(),
 });
 
 /** BOOKING-SLOT-UI T1: the interval value a Task input binds whole. */

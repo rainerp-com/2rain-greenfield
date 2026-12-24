@@ -146,6 +146,24 @@ export {
   type SlotExchangeTarget,
 } from './booking-slot-exchange.js';
 export {
+  SLOT_PAUSE_SENTENCES,
+  draftSlotPause,
+  slotPauseIds,
+  slotPauseRevision,
+  slotPauseSentence,
+  slotPauseTargets,
+  type SlotPauseTarget,
+} from './booking-slot-pause.js';
+export {
+  SLOT_STOP_SENTENCES,
+  draftSlotStop,
+  slotStopIds,
+  slotStopRevision,
+  slotStopSentence,
+  slotStopTargets,
+  type SlotStopTarget,
+} from './booking-slot-stop.js';
+export {
   BOOKING_SLOT_REFUSALS,
   availabilityIds,
   bookableResourceTargets,

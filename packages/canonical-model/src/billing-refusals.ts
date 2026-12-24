@@ -109,6 +109,21 @@ export function issuedChargesUnmatched(
   );
 }
 
+/** PAUSE-RENT-1: hours billed by meter readings are told apart by time only
+ * where a reading stands. A pause without one at its two ends would leave the
+ * hours beside it off the bill, so it is asked for instead. `missing`: when. */
+export function pauseNeedsReadings(zone: string, missing: readonly string[]) {
+  const times = new Intl.ListFormat('en-GB').format(
+    missing.map(reading(zone, true)),
+  );
+  return new BillingReviewRefusal(
+    'billing.pauseNeedsReadings',
+    'Billing meter readings do not reach a pause',
+    `It is marked as down for a while, and its hours are billed by meter readings, so a reading is needed at ${times}. Enter ${missing.length === 1 ? 'it' : 'them'} on this record, or take the down time off and bill these hours by hand, then generate charges again.`,
+    { zone },
+  );
+}
+
 const quotedNames = (names: readonly string[]) =>
   names.map((name) => `“${name}”`).join(' or ');
 
@@ -125,6 +140,7 @@ const EDITS_RECORD: ReadonlySet<BillingReviewRefusal['code']> = new Set([
   'billing.quantityInvalid',
   'billing.quantitiesDisagree',
   'billing.periodTooLong',
+  'billing.pauseNeedsReadings',
 ]);
 
 /**

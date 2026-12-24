@@ -212,6 +212,31 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: false,
       ofStatedTime: true,
     },
+    // PAUSE-RENT-1: down time that is no stretch of time, or one more beside
+    // one that still goes on; and an entry somebody took off in between.
+    'booking.invalidPause': {
+      sentence: () =>
+        'It is marked as down already, or that is no stretch of time: it has to work again after it stopped. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.lateEntryNeedsCorrectionRight': {
+      sentence: () =>
+        'That is longer ago than a hand-over may be entered late. Whoever may correct hand-overs and returns can enter it. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.stopInvoiced': {
+      sentence: () =>
+        'An issued invoice has settled time after that already, so the charge cannot start again from then. Choose the moment that invoice was issued, or the day it ends if that was earlier, and bill the time before by hand. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.staleEvidence': {
+      sentence: () =>
+        'That entry was changed or taken off since you opened this. Open the record again. Nothing was changed.',
+      returnsToEntry: false,
+    },
     'booking.historicalOverlap': {
       sentence: (w) =>
         `${w.unit} was out on, or kept for, another booking at that time. Nothing was changed.`,
@@ -333,11 +358,6 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: false,
     },
     // HIRE-CORRECT-1: a hand-over or a return that is put right.
-    'booking.staleEvidence': {
-      sentence: () =>
-        'What was recorded of this booking changed since you opened it. Nothing was changed. Check it and try again.',
-      returnsToEntry: false,
-    },
     'booking.correctionReasonRequired': {
       sentence: () => 'A correction needs a reason. Nothing was changed.',
       returnsToEntry: false,
@@ -562,6 +582,8 @@ export function bookingVerb(operation: string): string {
         start: 'hand over',
         return: 'return',
         swap: 'exchange',
+        pause: 'mark as down',
+        resume: 'mark as working again',
         correctActuals: 'correct',
       } as Record<string, string>
     )[operation] ?? operation

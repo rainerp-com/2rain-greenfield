@@ -13,6 +13,7 @@
  * - T6: plain sentences for booking refusals; marked rows return the Task to
  *   its entry step keeping the inputs.
  */
+import { pauseNotice, pauseValue } from './booking-pauses.js';
 import { stateLabelFromId } from './linked-step-review.js';
 import { bookingStateLimit } from '../../../packages/canonical-model/src/booking.js';
 import {
@@ -31,6 +32,7 @@ import {
   ResourceAvailabilityAnswer,
   type BookingExchange,
   type BookingRecorded,
+  type BookingPauses,
   type LiveBooking,
   type ResourceAvailability,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
@@ -78,6 +80,8 @@ export type LiveBookings =
       readonly exchanged?: readonly BookingExchange[];
       /** HIRE-CORRECT-1: what is recorded of a role's last use, by role. */
       readonly recorded?: readonly BookingRecorded[];
+      /** PAUSE-RENT-1: by role that records them, when it did not work. */
+      readonly pauses?: ReadonlyMap<string, BookingPauses>;
     }
   | { readonly status: 'unavailable'; readonly cause: BookingReadCause };
 
@@ -278,6 +282,9 @@ export async function loadLiveBookings(
       titles,
       ...(answer.exchanged && { exchanged: answer.exchanged }),
       ...(answer.corrections && { recorded: answer.corrections }),
+      ...(answer.pauses && {
+        pauses: new Map(answer.pauses.map((one) => [one.slotId, one])),
+      }),
     };
   } catch (error) {
     return { status: 'unavailable', cause: bookingReadCause(error) };
@@ -463,6 +470,15 @@ export function bookingValue(
     return last?.[field] ?? null;
   if (field === 'recorded') {
     return !last ? null : last.state === 'inUse' ? 'out' : 'returned';
+  }
+  switch (field) {
+    case 'pauseState':
+    case 'pausedBookingId':
+    case 'pausedRevision':
+    case 'lastPauseId':
+    case 'lastPauseRevision':
+    case 'stopState':
+      return pauseValue(bookings.pauses?.get(slotId), field);
   }
   const booking = bookings.slots.get(slotId);
   if (field === 'state')
@@ -1059,7 +1075,13 @@ export function bookingNotices(
     const cause = bookings?.cause ?? 'failed';
     return [{ kind: cause, sentence: bookingReadSentence(cause, owner) }];
   }
-  return [...bookings.slots.values()].flatMap((b) => {
+  // PAUSE-RENT-1: when it did not work, also after it came back.
+  const down = [...(bookings.pauses ?? [])].flatMap(([slotId, of]) => {
+    const said = pauseNotice(of, bookings.zone);
+    const role = slotBinding(view, slotId)?.roleLabel ?? 'This role';
+    return said ? [{ kind: 'downTime', sentence: `${role}: ${said}` }] : [];
+  });
+  const others = [...bookings.slots.values()].flatMap((b) => {
     const role = slotBinding(view, b.slotId)?.roleLabel ?? 'This role';
     if (b.groupId)
       return [
@@ -1098,6 +1120,7 @@ export function bookingNotices(
       },
     ];
   });
+  return [...others, ...down];
 }
 
 // ---- BOOKING-EDGES-1 (N3): the hours the record itself says ----
@@ -1358,6 +1381,7 @@ export interface StepBooking {
   readonly operation?: string;
   readonly slotId?: string;
   readonly stock?: { readonly operationId: string };
+  readonly records?: string;
 }
 export function firstStepBooking(
   view: RequestRuntimeView,
@@ -1375,7 +1399,15 @@ export function firstStepBooking(
 export interface StatableMove {
   readonly stepId: string;
   readonly operation:
-    'start' | 'return' | 'swap' | 'correctStart' | 'correctEnd';
+    | 'start'
+    | 'return'
+    | 'swap'
+    | 'correctStart'
+    | 'correctEnd'
+    | 'pause'
+    | 'resume'
+    | 'stop'
+    | 'goOn';
   readonly noteInputId: string;
   /** HIRE-CORRECT-1: the input of the Task that takes the moment itself; its
    * step binds it. Left out, the moment is the step's `effectiveAt`. */
@@ -1448,12 +1480,20 @@ export function statableMove(
     booking.kind !== 'class' &&
     (booking.operation === 'start' ||
       booking.operation === 'return' ||
+      // PAUSE-RENT-1: when it stopped working, and when it worked again.
+      booking.operation === 'pause' ||
+      booking.operation === 'resume' ||
       (booking.operation === 'swap' && state === 'inUse')) &&
     note?.source === 'input' &&
     !bound('effectiveAt')
     ? {
         stepId: step.stepId,
-        operation: booking.operation,
+        operation:
+          booking.records !== 'chargeStops'
+            ? booking.operation
+            : booking.operation === 'pause'
+              ? 'stop'
+              : 'goOn',
         noteInputId: note.inputId,
       }
     : null;
@@ -1524,8 +1564,16 @@ export function whenWords(
     swap: 'Exchanged',
     correctStart: 'Really handed over',
     correctEnd: 'Really came back',
+    pause: 'Down',
+    resume: 'Works again',
+    stop: 'The charge stops',
+    goOn: 'The charge goes on',
   }[operation];
   if (!instant || !zone) return `${verb} at the moment this is confirmed.`;
+  return `${verb} ${momentWords(instant, zone)}.`;
+}
+/** "on Tuesday 5 May 2026 at 09:00 (America/Denver)", from the instant. */
+export function momentWords(instant: string, zone: string): string {
   const at = zoned(instant, zone);
   const day = new Intl.DateTimeFormat('en-GB', {
     timeZone: zone,
@@ -1542,7 +1590,7 @@ export function whenWords(
     const one = resolveTypedEntry(civil, zone, o);
     return one.status === 'resolved' && one.instant === instant;
   });
-  return `${verb} on ${day} at ${at.slice(11)}${which === undefined ? '' : ` ${offsetLabel(which)}`} (${zone}).`;
+  return `on ${day} at ${at.slice(11)}${which === undefined ? '' : ` ${offsetLabel(which)}`} (${zone})`;
 }
 
 /** How a reviewed interval reads: both wall times, offsets when chosen, the zone by name. */

@@ -123,7 +123,8 @@ function trackedRoles(source: unknown): TrackedRole[] {
       const correction = ops.find(
         (op) =>
           bookingOf(op)!.slotId === b.slotId &&
-          bookingOf(op)!.operation === 'correctActuals',
+          bookingOf(op)!.operation === 'correctActuals' &&
+          bookingOf(op)!.records === undefined,
       );
       return back
         ? [

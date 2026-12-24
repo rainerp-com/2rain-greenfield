@@ -14,6 +14,7 @@ import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import { WAIVER } from '../helpers/billing-drafts-fixture.js';
+import { AGREEMENT } from '../helpers/role-binding-fixture.js';
 import { line, NOTE_LINES } from '../helpers/open-item-fixture.js';
 import {
   CODE_FIELD,
@@ -172,6 +173,26 @@ test(
               [time.note, 'TEST-GST', false],
               'a line whose stored code no longer matches the plan must be re-drafted (rent taxed at a code the plan no longer supplies)',
             );
+          },
+        );
+
+        await t.test(
+          'FEE-28-1: a percentage without a tax code of its own is refused, never taxed as its time',
+          async () => {
+            const s = await w.service('Uncoded Hire', 'TEST-GST');
+            const agreements = w.physical(AGREEMENT);
+            await w.pool.query(
+              `UPDATE ${agreements.table} SET ${agreements.column(CODE_FIELD)}=''
+                WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+              [w.tenant, w.environment, s.hire.recordId],
+            );
+            const said = await w.generate(s.hire.recordId);
+            assert.deepEqual(
+              await s.lines(),
+              [],
+              'a percentage takes the tax code of its time',
+            );
+            assert.match(said, /billing\.lineTaxCodeMissing/u);
           },
         );
 

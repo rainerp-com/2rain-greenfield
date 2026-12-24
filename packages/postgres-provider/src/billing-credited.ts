@@ -154,6 +154,19 @@ export async function creditNotesOnLines(
   }));
 }
 
+/** PAUSE-RENT-1: the same while time goes on. Later bills take off the running
+ * time themselves; `credited` is what was given back of the rest (`ended`). */
+export function endedStillTooMuch<
+  Over extends { readonly cents: string; readonly ended?: string },
+>(over: Over, credited: bigint): Over | null {
+  const ended = BigInt(over.ended ?? '0');
+  const left = credited < ended ? ended - credited : 0n;
+  const cents = BigInt(over.cents) - ended + left;
+  return cents > 0n
+    ? { ...over, cents: String(cents), ended: String(left) }
+    : null;
+}
+
 /** What is still too much once credits were given; null when they cover it. */
 export function stillTooMuch<
   Over extends { readonly cents: string; readonly goesOn: boolean },

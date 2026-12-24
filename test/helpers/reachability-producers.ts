@@ -171,6 +171,7 @@ export const reachabilityProducers = [
     'test/unit/step-field.test.ts',
     'test/unit/step-posting.test.ts',
     'test/unit/hire-correct-put-right.test.ts',
+    'test/unit/pause-rent-amounts.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -301,6 +302,7 @@ export const reachabilityProducers = [
     'test/unit/step-posting-words.test.ts',
     'test/unit/steps-beside-others.test.ts',
     'test/unit/hire-correct-stock.test.ts',
+    'test/unit/pause-rent-customize.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -430,6 +432,7 @@ export const reachabilityProducers = [
     'test/unit/stock-lists-without-orders.test.ts',
     'test/unit/line-hours-words.test.ts',
     'test/unit/hire-correct-customize.test.ts',
+    'test/unit/reached-percentages.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

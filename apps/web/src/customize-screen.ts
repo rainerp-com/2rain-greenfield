@@ -141,6 +141,18 @@ import {
   type SlotExchangeTarget,
 } from '../../../packages/customization/src/booking-slot-exchange.js';
 import {
+  draftSlotPause,
+  slotPauseSentence,
+  slotPauseStopSentence,
+  type SlotPauseTarget,
+} from '../../../packages/customization/src/booking-slot-pause.js';
+import {
+  draftSlotStop,
+  slotStopRemovedSentence,
+  slotStopSentence,
+  type SlotStopTarget,
+} from '../../../packages/customization/src/booking-slot-stop.js';
+import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogMessage,
@@ -334,6 +346,8 @@ interface CustomizationTargets {
   readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
   readonly bookingSlotDates?: ServiceTargets['bookingSlotDates'];
   readonly bookingSlotCorrections?: ServiceTargets['bookingSlotCorrections'];
+  readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
+  readonly bookingSlotChargeStop?: ServiceTargets['bookingSlotChargeStop'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -1627,6 +1641,42 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.downTimeAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotPause((await loadTargets()).bookingSlotDownTime ?? [], {
+                action:
+                  submission.downTimeAction === 'stopDownTime'
+                    ? 'stopDownTime'
+                    : 'recordDownTime',
+                slotId: String(submission.slotId ?? ''),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.chargeStopAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotStop((await loadTargets()).bookingSlotChargeStop ?? [], {
+                action:
+                  submission.chargeStopAction === 'removeChargeStop'
+                    ? 'removeChargeStop'
+                    : 'allowChargeStop',
+                slotId: String(submission.slotId ?? ''),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -2618,6 +2668,8 @@ function overviewGroups(
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
         bookingSlotDatesForms(targets.bookingSlotDates ?? []),
         bookingSlotCorrectionsForms(targets.bookingSlotCorrections ?? []),
+        bookingSlotPauseForms(targets.bookingSlotDownTime ?? []),
+        bookingSlotStopForms(targets.bookingSlotChargeStop ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourceStatusForms(targets.bookingRules?.blocks ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
@@ -4325,6 +4377,14 @@ function describe(patch: PatchSummary): string {
         return choices.corrections
           ? 'A recorded hand-over or return can be put right on its page'
           : 'A recorded hand-over or return can no longer be put right on its page';
+      if (choices && 'downTime' in choices)
+        return choices.downTime
+          ? 'Time the booked record did not work can be recorded, and is not charged'
+          : 'Time the booked record did not work can no longer be recorded';
+      if (choices && 'chargeStop' in choices)
+        return choices.chargeStop
+          ? 'The charge can stop before the booked record is back'
+          : 'The charge can no longer stop before the booked record is back';
       return choices && 'stock' in choices
         ? choices.stock
           ? 'Hand over and Return move stock'
@@ -7434,6 +7494,31 @@ function bookingSlotCorrectionsForms(
     .join('');
 }
 
+/** PAUSE-RENT-1: whether a role's charge can stop before the return. */
+function bookingSlotStopForms(targets: readonly SlotStopTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      if (!t.allowed && t.problem)
+        return `<fieldset class="panel"><legend>Stop the charge before the return: ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const [action, legend, words, button] = t.allowed
+        ? ([
+            'removeChargeStop',
+            `No more stop before the return: ${name}`,
+            slotStopRemovedSentence(t),
+            'Review removal',
+          ] as const)
+        : ([
+            'allowChargeStop',
+            `Stop the charge before the return: ${name}`,
+            slotStopSentence(t),
+            'Review stop',
+          ] as const);
+      return `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="chargeStopAction" value="${action}"><button>${button}</button></fieldset></form>`;
+    })
+    .join('');
+}
+
 /** HIRE-CORRECT-1: whether the page changes the dates of a role's booking, and
  * which two dates of the record follow. */
 function bookingSlotDatesForms(targets: readonly SlotDatesTarget[]): string {
@@ -7448,6 +7533,31 @@ function bookingSlotDatesForms(targets: readonly SlotDatesTarget[]): string {
       const pick = (label: string, field: string, chosen: string | undefined) =>
         `<label>${label} <select name="${field}"><option value="">None: only the booking changes</option>${t.dates.map((d) => `<option value="${escapeHtml(d.id)}"${d.id === chosen ? ' selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}</select></label>`;
       return `<form method="post"><fieldset class="panel"><legend>Change the dates of ${name}</legend><p>${escapeHtml(slotDatesWords(t, t.suggested))}</p>${head}<input type="hidden" name="datesAction" value="allowDates">${t.dates.length > 1 ? `${pick('Date that follows the start', 'datesStart', t.suggested?.start)}${pick('Date that follows the end', 'datesEnd', t.suggested?.end)}` : ''}<button>Review change of dates</button></fieldset></form>`;
+    })
+    .join('');
+}
+
+/** PAUSE-RENT-1: whether it is recorded when a role's booked record is down. */
+function bookingSlotPauseForms(targets: readonly SlotPauseTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      if (!t.recorded && t.problem)
+        return `<fieldset class="panel"><legend>Down time of ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const [action, legend, words, button] = t.recorded
+        ? ([
+            'stopDownTime',
+            `Stop recording down time of ${name}`,
+            slotPauseStopSentence(t),
+            'Review removal',
+          ] as const)
+        : ([
+            'recordDownTime',
+            `Down time of ${name}`,
+            slotPauseSentence(t),
+            'Review down time',
+          ] as const);
+      return `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="downTimeAction" value="${action}"><button>${button}</button></fieldset></form>`;
     })
     .join('');
 }

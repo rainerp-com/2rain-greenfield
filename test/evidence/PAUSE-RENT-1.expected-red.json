@@ -1,0 +1,379 @@
+{
+  "version": 1,
+  "packet": "PAUSE-RENT-1",
+  "entries": [
+    {
+      "name": "pr1-advance-time-not-seen",
+      "claim": "A rule that bills time in advance never reads the use, so a page that says “not charged” would be untrue. Left out of the check, both go live together.",
+      "file": "packages/canonical-model/src/billing-pauses.ts",
+      "original": "        rule.time.some((c) => c.timing?.when === 'advance'),",
+      "replacement": "        false,",
+      "test": {
+        "files": ["test/unit/pause-rent-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/pause-rent-customize.test.ts",
+          "name": "time billed in advance never sees a pause either: refused by the same check",
+          "expected": "'Daily'"
+        }
+      ]
+    },
+    {
+      "name": "pr1-dated-rule-not-seen",
+      "claim": "A rule that charges the agreed dates never reads the use either: silent harm, down time is charged.",
+      "file": "packages/canonical-model/src/billing-pauses.ts",
+      "original": "        !billingEvidenceQuery(rule.source) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/pause-rent-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/pause-rent-customize.test.ts",
+          "name": "a rule that charges the agreed dates and down time are refused together, whichever came first",
+          "expected": "agreed dates or in advance"
+        }
+      ]
+    },
+    {
+      "name": "pr1-stop-beside-agreed-end",
+      "claim": "A stop beside a rule to the agreed end is refused: with it the customer pays neither what the rule nor what the stop says.",
+      "file": "packages/canonical-model/src/billing-pauses.ts",
+      "original": "      return early?.bill === 'agreedEnd' || early?.minimumTerm !== undefined;",
+      "replacement": "      return early?.minimumTerm !== undefined;",
+      "test": {
+        "files": ["test/unit/pause-rent-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/pause-rent-customize.test.ts",
+          "name": "a stop beside a rule that charges to the agreed end is refused, whichever came first; down time beside it is not",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "pr1-older-runtime-reads-it",
+      "claim": "An older runtime does not know the key and is told so by number, before it reads the release.",
+      "file": "packages/canonical-model/src/booking.ts",
+      "original": "      record(op) && record(op.booking) && op.booking.records !== undefined,",
+      "replacement": "      record(op) && record(op.booking) && op.booking.records === null,",
+      "test": {
+        "files": ["test/unit/pause-rent-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/pause-rent-customize.test.ts",
+          "name": "it adds three Tasks under rights that exist, and compiles",
+          "expected": "evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "pr1-correction-lost-between-bills",
+      "claim": "Down time entered after a bill comes off a later one. Without the search the later periods are never billed less.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  while (cycle && isPaused(use) && !addsToBills(quote)) {",
+      "replacement": "  while (cycle && !isPaused(use) && !addsToBills(quote)) {",
+      "test": {
+        "files": ["test/postgres/pause-rent-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pause-rent-credit.test.ts",
+          "name": "down for more than the next week: the week after takes the rest off",
+          "expected": "'18000'"
+        }
+      ]
+    },
+    {
+      "name": "pr1-meter-hours-dropped",
+      "claim": "Hours a meter counts are never left off the bill without a word when a pause has no readings at its ends.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  if (unread.length) throw pauseNeedsReadings(evidence.zone, unread);",
+      "replacement": "  if (unread.length > 99) throw pauseNeedsReadings(evidence.zone, unread);",
+      "test": {
+        "files": ["test/unit/pause-rent-amounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/pause-rent-amounts.test.ts",
+          "name": "hours a meter counts: a pause without a reading at both its ends is refused, never left off the bill",
+          "expected": "a reading is needed at 6 May"
+        }
+      ]
+    },
+    {
+      "name": "pr1-settled-named-twice",
+      "claim": "A line says that it settles down time of an earlier bill only when it does.",
+      "file": "packages/customization/src/pause-words.ts",
+      "original": "    line.corrects &&",
+      "replacement": "    line.earlier &&",
+      "test": {
+        "files": ["test/unit/pause-rent-amounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/pause-rent-amounts.test.ts",
+          "name": "a line says what it settles of an earlier bill, and only then",
+          "expected": "is settled here"
+        }
+      ]
+    },
+    {
+      "name": "pr1-pause-still-charged",
+      "claim": "Silent harm: time marked as down is charged.",
+      "file": "packages/canonical-model/src/booking.ts",
+      "original": "      pauses: facts(b.bookingId, 'pause').map((r) => ({",
+      "replacement": "      pauses: facts(b.bookingId, 'nothing').map((r) => ({",
+      "test": {
+        "files": ["test/postgres/pause-rent.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pause-rent.test.ts",
+          "name": "a pause recorded on a booking takes its time off the charge",
+          "expected": "210\\.00"
+        }
+      ]
+    },
+    {
+      "name": "pr1-late-entry-without-right",
+      "claim": "An entry later than a hand-over may be entered needs the right to correct; without the check whoever hands over changes last month’s charge.",
+      "file": "db/migrations/0272_booking_down_time.sql",
+      "original": "RAISE EXCEPTION 'booking.lateEntryNeedsCorrectionRight'; END; END IF;",
+      "replacement": "NULL; END; END IF;",
+      "test": {
+        "files": ["test/postgres/pause-rent-safe.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pause-rent-safe.test.ts",
+          "name": "later than a hand-over may be entered needs the right to correct them; the undo always does",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/pause-rent-safe.test.ts",
+          "name": "a release without the choice refuses the buttons and still leaves the time out",
+          "expected": "booking\\.staleRevision"
+        }
+      ]
+    },
+    {
+      "name": "pr1-exchange-leaves-it-open",
+      "claim": "“Works again” in the exchange ends the down time; without it the new one goes out for free.",
+      "file": "db/migrations/0272_booking_down_time.sql",
+      "original": "        PERFORM north_star_internal.booking_close_pause(f,'serviceInterrupted',effective,decision); END IF;\n      PERFORM north_star_internal.booking_check_handover(dest",
+      "replacement": "        NULL; END IF;\n      PERFORM north_star_internal.booking_check_handover(dest",
+      "test": {
+        "files": ["test/postgres/pause-rent-exchange.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pause-rent-exchange.test.ts",
+          "name": "ended by the exchange: one day is not charged, 19 x 30.00 = 570.00",
+          "expected": "1 day not charged: unit down"
+        }
+      ]
+    },
+    {
+      "name": "pr1-credit-counted-nowhere",
+      "claim": "A credit beside down time that was taken off again is named with its amount; silent harm: 60.00 is never billed.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "      creditedBeside: twice > 0n ?",
+      "replacement": "      creditedBeside: twice < 0n ?",
+      "test": {
+        "files": ["test/postgres/pause-rent-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pause-rent-credit.test.ts",
+          "name": "over: a credit is owed, given once, and named when the down time is taken off again",
+          "expected": "Nothing new to charge"
+        }
+      ]
+    },
+    {
+      "name": "pr1-wait-refused",
+      "claim": "While the time goes on, more billed than owed is no refusal and asks for no credit, so the money goes back once.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "      settled || waits || overBilled !== undefined,",
+      "replacement": "      settled || overBilled !== undefined,",
+      "test": {
+        "files": ["test/postgres/pause-rent-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pause-rent-credit.test.ts",
+          "name": "on day 8 nothing is refused and no credit is asked for; on day 14 the bill is 150.00",
+          "expected": "already issued more than the record now owes"
+        }
+      ]
+    },
+    {
+      "name": "pr1-return-refused-by-plan",
+      "claim": "A stop that was planned for later never stands in the way of the return.",
+      "file": "db/migrations/0272_booking_down_time.sql",
+      "original": "AND p.effective_end IS NULL AND NOT p.voided AND p.effective_start>effective LOOP",
+      "replacement": "AND p.effective_end IS NULL AND NOT p.voided AND p.effective_start IS NULL LOOP",
+      "test": {
+        "files": ["test/postgres/charge-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-stop.test.ts",
+          "name": "planned and taken back: 10 x 30.00 = 300.00; back before it: the return goes through, 9 x 30.00 = 270.00",
+          "expected": "booking\\.inconsistentTimeline"
+        }
+      ]
+    },
+    {
+      "name": "pr1-go-on-inside-a-bill",
+      "claim": "The charge does not start again inside time that had passed when an invoice was issued: that invoice would be wrong and nobody told.",
+      "file": "db/migrations/0272_booking_down_time.sql",
+      "original": "        IF north_star_internal.booking_time_invoiced(f,effective) THEN RAISE EXCEPTION 'booking.stopInvoiced'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/charge-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-stop.test.ts",
+          "name": "the charge cannot start again inside time an issued invoice has settled",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pr1-undo-reaches-a-stop",
+      "claim": "The button that takes down time off does not take a stop off, which has a check of its own against issued invoices.",
+      "file": "db/migrations/0272_booking_down_time.sql",
+      "original": "      OR ev.reason<>'serviceInterrupted'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/charge-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-stop.test.ts",
+          "name": "planned for day 12, moved to day 11, back on day 20: 11 x 30.00 = 330.00",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pr1-early-bill-blocks",
+      "claim": "An invoice issued early settled only the time that had passed: silent harm, the charge of a unit that is used on cannot start again and 500.00 is never billed.",
+      "file": "db/migrations/0272_booking_down_time.sql",
+      "original": "least(l.period_end,d.issued_at)>at_time",
+      "replacement": "l.period_end>at_time",
+      "test": {
+        "files": ["test/postgres/charge-stop-early.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "billed on day 17, stopped on day 18, kept from day 20, back on day 40: 38 days, 1,700.00 and 204.00",
+          "expected": "booking\\.stopInvoiced"
+        },
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "started again on the day it stopped: all 40 days, 1,800.00 and 216.00",
+          "expected": "booking\\.stopInvoiced"
+        },
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "entered after day 28: from day 20 it is 38 days, from day 30 it is 28",
+          "expected": "booking\\.stopInvoiced"
+        },
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "stopped and started twice: 35 days, 1,400.00 and 168.00",
+          "expected": "booking\\.stopInvoiced"
+        },
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "time that had passed when the bill was issued stays settled",
+          "expected": "booking\\.stopInvoiced"
+        },
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "Issue and “charge again” pressed at the same moment: one of them, or the other first",
+          "expected": "booking\\.stopInvoiced"
+        }
+      ]
+    },
+    {
+      "name": "pr1-costless-period-hides-the-next",
+      "claim": "A period whose time costs nothing more does not read as if nothing after it were due.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  while (cycle && isPaused(use) && !addsToBills(quote)) {",
+      "replacement": "  while (\n    cycle &&\n    isPaused(use) &&\n    takesBack(quote) &&\n    !addsToBills(quote)\n  ) {",
+      "test": {
+        "files": ["test/postgres/charge-stop-early.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "billed on day 17, stopped on day 18, kept from day 20, back on day 40: 38 days, 1,700.00 and 204.00",
+          "expected": "1120"
+        },
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "entered after day 28: from day 20 it is 38 days, from day 30 it is 28",
+          "expected": "1120"
+        },
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "stopped and started twice: 35 days, 1,400.00 and 168.00",
+          "expected": "1120"
+        },
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "the early bill voided first: the same 1,700.00 and 204.00",
+          "expected": "1120"
+        }
+      ]
+    },
+    {
+      "name": "pr1-late-readings-asked-last",
+      "claim": "Down time entered after a bill with metered hours asks for the missing readings, never for another start of the record.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "  if (unread.length) throw pauseNeedsReadings(e.zone, unread);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/pause-rent-readings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pause-rent-readings.test.ts",
+          "name": "refused until both readings are there, naming the ones that are missing; then billed on",
+          "expected": "Change its start back"
+        },
+        {
+          "file": "test/postgres/pause-rent-readings.test.ts",
+          "name": "the same when it is back: readings first, then the credit of the two days",
+          "expected": "a reading is needed at"
+        }
+      ]
+    },
+    {
+      "name": "pr1-ended-hours-left-to-the-next-bill",
+      "claim": "Too much for use in a period that is over is never said to come off the next bill: nobody would credit it.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "goesOn && ended > 0n &&",
+      "replacement": "goesOn && ended < 0n &&",
+      "test": {
+        "files": ["test/postgres/pause-rent-readings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pause-rent-readings.test.ts",
+          "name": "refused until both readings are there, naming the ones that are missing; then billed on",
+          "expected": "Billed 80\\.00 more"
+        }
+      ]
+    }
+  ]
+}

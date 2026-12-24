@@ -119,8 +119,8 @@ const datesArg = 'ownerDates';
 const callKeys = {
   start: evidenceArgs,
   return: [...evidenceArgs, 'returnedQuantity'],
-  swap: [...evidenceArgs, 'replacementResourceId'],
-  pause: [...evidenceArgs, 'pauseReason'],
+  swap: [...evidenceArgs, 'replacementResourceId', 'endPause'],
+  pause: [...evidenceArgs, 'pauseReason', 'until'],
   resume: evidenceArgs,
   noShow: ['bookingId', 'bookingRevision', 'reason'],
   changeQuantity: ['bookingId', 'bookingRevision', 'quantity'],
@@ -1305,6 +1305,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
         'booking' in op &&
         op.booking?.slotId === booking.slotId &&
         op.booking.operation === 'correctActuals' &&
+        op.booking.records === undefined &&
         movesStock(op.booking) !== undefined,
     );
     if (!corrected) return undefined;
@@ -1718,7 +1719,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     command: Readonly<Record<string, ImmutableJsonValue>>,
   ): Promise<((client: PoolClient) => Promise<void>) | undefined> {
     const { booking } = request.definition;
-    if (booking?.operation !== 'correctActuals') return undefined;
+    // PAUSE-RENT-1: taking down time off corrects no hand-over and no return.
+    if (booking?.operation !== 'correctActuals' || booking.records)
+      return undefined;
     const { recordId } = request.input as { readonly recordId: string };
     const surface = request.view.projections.surface.payload;
     const plans =

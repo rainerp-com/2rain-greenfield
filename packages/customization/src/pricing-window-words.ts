@@ -17,6 +17,13 @@ export const EACH_PERIOD_WORDS =
  * wording for the form, the preview, the approver and the drafter. */
 export const PRICE_REACHED_WORDS =
   'As soon as the time so far costs what the whole period costs, its price can no longer change, and the whole period can be billed then instead of at its end, also before an agreed end. Coming back later in that period costs nothing more and gives nothing back. A period whose price is not reached earlier is billed when it ends. The first period begins at the agreed start. When a period is a number of days, one also ends each time that many days have been charged, counted from the first moment that is charged, so a late hand-over does not hold its price back.';
+/** FEE-28-1: percentages of the time beside such prices, for the form and its
+ * preview. */
+export const PERCENTAGES_WORDS =
+  'Each is charged on the time this rule charges, on the same invoice, and on nothing else on it. It is worked out on all the time since the start, rounded to the cent, less what is billed of it already. It counts as income in the same place as the time. The percentages are entered with the prices; a customer with 0 is not charged it.';
+/** What a rule made again with other percentages leaves alone. */
+export const PERCENTAGES_REMADE_WORDS =
+  'If a rule of this name billed before with other percentages, or with none, records it has issued invoices for are not billed by it: void those invoices first, or bill the rest of those records by hand.';
 export const PRICE_LENGTH_WORDS =
   'A day is the time to the same clock time on the next day; a month runs from the day it begins to the same date of the next month.';
 /** When a new price reaches time that is already charged, per rule: on the

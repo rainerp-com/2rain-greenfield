@@ -79,7 +79,8 @@ export async function correctedUse(
         op.lifecycle === 'active' &&
         'booking' in op &&
         op.booking?.slotId === source.subjectId &&
-        op.booking.operation === 'correctActuals',
+        op.booking.operation === 'correctActuals' &&
+        op.booking.records === undefined,
     )
   )
     return null;

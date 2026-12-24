@@ -24,6 +24,7 @@ import {
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   compileOpenItems,
@@ -181,6 +182,7 @@ const agreementPatches = (
   possession = false,
   handBuilt = false,
   atEnd = false,
+  meter = false,
 ) => [
   ...roleBindingPatches.filter(
     (patch) =>
@@ -198,6 +200,7 @@ const agreementPatches = (
   },
   ...(possession ? [equipmentType] : []),
   ...(handBuilt ? [jobType] : []),
+  ...(meter ? meterFieldPatches() : []),
 ];
 
 export interface BillingDraftsOptions {
@@ -265,6 +268,11 @@ export interface BillingDraftsOptions {
     /** BOOKED-STOCK-1: the role's exchange (the engine's `swap`), which no
      * Customize member makes yet, as a hand-built release has it. */
     readonly exchange?: boolean;
+    /** PAUSE-RENT-1: the role records down time, by the product's own member. */
+    readonly pause?: boolean;
+    /** PAUSE-RENT-1: its hours are billed too, by readings on the agreement:
+     * `included` a week, `hourly` for each one over (METER_READINGS). */
+    readonly meter?: boolean;
     /** BILLING-MANY-1: a second tracked role on the agreement, Attachment. */
     readonly attachment?: boolean;
     /** LINKED-STEP-S2: a Pickup linked to its agreement, whose Complete also
@@ -341,6 +349,7 @@ export function possessionSlotPatches(
     ...(options.attachment
       ? [another(AGREEMENT, 'attachment', 'Attachment')]
       : []),
+    ...(options.pause ? [slotPauseMember(POSSESSION_SLOT, true)] : []),
   ];
 }
 
@@ -480,6 +489,58 @@ export function bindRatePlanMember(options: BillingDraftsOptions = {}) {
   };
 }
 
+/** PAUSE-RENT-1: the readings an agreement has room for, each a figure and the
+ * moment it was taken. */
+export const METER_READINGS = [1, 2, 3, 4, 5].map((n) => ({
+  readingFieldId: `${NS}:field.custom_agreement_hours_${String(n)}`,
+  instantFieldId: `${NS}:field.custom_agreement_hours_${String(n)}_at`,
+}));
+const meterFieldPatches = () =>
+  METER_READINGS.flatMap((_, n) =>
+    [
+      { label: '', type: 'quantity', unit: 'h', scale: 1 },
+      { label: ' at', type: 'date' },
+    ].map(({ label, ...type }) => ({
+      kind: 'addField',
+      entity: AGREEMENT,
+      field: { label: `Hours ${String(n + 1)}${label}`, ...type },
+      screens: 'record',
+    })),
+  );
+/** The weekly plan with a meter beside its time, as an authored release has
+ * it: no Customize member binds readings yet. */
+function addMeter(authored: Authored) {
+  const plan = (authored.billingPlans as Authored[]).find(
+    (p) => p.id === WEEKLY_PLAN,
+  )!;
+  const fieldOf = (id: string) =>
+    (authored.fields as Authored[]).find((f) => f.fieldId === id)!;
+  const unit = fieldOf(METER_READINGS[0]!.readingFieldId).fieldType.baseUnit
+    .targetId as string;
+  // The moment of a reading is a stored instant, which no Customize field is.
+  const instant = fieldOf(`${NS}:field.sales_order_order_date`);
+  for (const { instantFieldId } of METER_READINGS)
+    fieldOf(instantFieldId).fieldType = structuredClone(instant.fieldType);
+  plan.slots.push(
+    { kind: 'money', id: 'hourly', currency: 'CAD', scale: 2 },
+    { kind: 'quantity', id: 'included', unit, scale: 1 },
+  );
+  plan.components.push({
+    id: 'hours',
+    kind: 'meter',
+    stage: 'afterCapBeforeTax',
+    taxClassification: 'standard',
+    streamId: 'hours',
+    unit,
+    overageRate: 'hourly',
+    allowanceProration: 'none',
+    allowanceBasis: { kind: 'perCycle', quantity: 'included' },
+  });
+  plan.bindings.meterReadings = [
+    { streamId: 'hours', unit, readings: METER_READINGS },
+  ];
+}
+
 export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
   authored: Authored;
   bindings: { action: string; permissionId: string; resource: string }[];
@@ -490,6 +551,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
       options.possession !== undefined,
       options.possession?.handBuilt ?? false,
       options.atEnd ?? false,
+      options.possession?.meter ?? false,
     ),
     ...(options.tax && { tax: options.tax }),
     ...(options.posting && { posting: true }),
@@ -544,6 +606,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
       addHandBuiltOperations(bound.authored as Authored);
     if (options.possession?.exchange)
       addExchangeOperation(bound.authored as Authored);
+    if (options.possession?.meter) addMeter(bound.authored as Authored);
     return withPostingMap(bound.authored as Authored, bindings, options);
   }
   bindPlan(authored, bindings, WEEKLY_PLAN, 'agreement', headerInterval);
