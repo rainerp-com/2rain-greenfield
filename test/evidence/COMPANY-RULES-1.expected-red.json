@@ -496,7 +496,7 @@
     },
     {
       "name": "company-rule-guest-in-release-check",
-      "claim": "The release check presses every action on a made-up record and asks no rule. The mutant asks it; A’s release is refused for the empty hours.",
+      "claim": "The release check presses every action on a made-up record and asks no rule. The mutant asks it; the rule proposes nothing for a thousand million hours, and A's release is refused.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "    if (this.#documentNumbers === 'verificationSentinel') return null;\n    const { effect } = request.definition;",
       "replacement": "    const { effect } = request.definition;",

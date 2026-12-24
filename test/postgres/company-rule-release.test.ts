@@ -34,6 +34,14 @@ import {
 const stateField = (local: string) =>
   `northstar.app:derived_state_field.machine.${local}`;
 
+/** The release check makes up a hire of up to a thousand million hours: this
+ * rule proposes nothing for it, and must be admitted all the same. */
+const rule = cleaningRule({
+  block: {
+    body: 'const over = input.hours > 2500 && input.hours <= 90000; return { service: over, charge: over };',
+  },
+});
+
 test(
   'customer A puts a rule on, takes it off and puts it on again, and customer B’s stored release stays byte for byte the same',
   { timeout: 900_000 },
@@ -115,7 +123,7 @@ test(
 
           // The assistant writes none, and nobody makes one of a set.
           const byAssistant = await a.opened.service.draft(
-            cleaningRule(),
+            rule,
             'conversationalAi',
           );
           assert.equal(
@@ -124,7 +132,7 @@ test(
             'company rules here',
           );
 
-          const drafted = await a.ship(cleaningRule());
+          const drafted = await a.ship(rule);
           assert.match(
             drafted.renderedDiff,
             /Adds company rule “Cleaning rule”/u,
@@ -226,7 +234,7 @@ test(
             'northstar.app:state.custom_loader_ready',
           );
           // And on again: the same definition as before.
-          await a.ship(cleaningRule());
+          await a.ship(rule);
           assert.equal((await a.stored()).definition, ruled.definition);
           assert.deepEqual(
             await b.stored(),
