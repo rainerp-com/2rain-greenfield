@@ -384,7 +384,7 @@
     {
       "name": "tax-shared-code-tenant-wide",
       "claim": "Only a tenant-wide membership changes a tenant-shared code (T2).",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0294_tax_settings.sql",
       "original": "WHEN 'tenant' THEN m.legal_entity_id IS NULL",
       "replacement": "WHEN 'tenant' THEN true",
       "test": {
@@ -401,9 +401,9 @@
     {
       "name": "tax-company-scope",
       "claim": "A company-scoped principal reads and writes only its own company, the company taken from the stored row.",
-      "file": "db/migrations/0072_tax_catalog.sql",
-      "original": "ELSE (m.legal_entity_id IS NULL OR m.legal_entity_id = company) END)",
-      "replacement": "ELSE true END)",
+      "file": "db/migrations/0294_tax_settings.sql",
+      "original": "ELSE (m.legal_entity_id IS NULL OR m.legal_entity_id = company) END",
+      "replacement": "ELSE true END",
       "test": {
         "files": ["test/postgres/tax-catalog.test.ts"]
       },

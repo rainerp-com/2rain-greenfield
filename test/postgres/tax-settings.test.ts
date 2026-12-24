@@ -377,6 +377,7 @@ test(
             );
           const numberOne = await number(one, 'ONE-111');
           const numberTwo = await number(two, 'TWO-222');
+          const numbersOfTwo = [numberTwo];
 
           await t.test('100.00 on 31 January at 10 % is 10.00', async () => {
             assert.equal(
@@ -484,6 +485,109 @@ test(
                   enter('putCode', code('Y', '2026-01-01', [taxA(), taxA()])),
                 ),
                 'The same tax is in this code twice. Take one out.',
+              );
+            },
+          );
+          await t.test(
+            'one place has a tax name once, so one tax is never charged twice',
+            async () => {
+              const taken =
+                'This place already has a tax with this name. Use that tax, or give this one another name.';
+              const again = (label: string, place = placeId) =>
+                rate('tax-a2', label, place, '10');
+              assert.equal(
+                await said(
+                  enter(
+                    'putCode',
+                    code('Y', '2026-01-01', [taxA(), again(' tax a')]),
+                  ),
+                ),
+                taken,
+                'a second tax of one name was entered in one place',
+              );
+              assert.equal(
+                await said(
+                  enter('nameTax', { componentId: 'tax-b', label: 'TAX A' }),
+                ),
+                taken,
+                'a second tax of one name was entered in one place',
+              );
+              const other = String(
+                (await enter('putPlace', { label: 'Place 7' })).placeId,
+              );
+              assert.equal(
+                await said(
+                  enter(
+                    'putCode',
+                    code('A7', '2026-01-01', [again('Tax A', other)]),
+                  ),
+                ),
+                'done',
+              );
+            },
+          );
+          await t.test(
+            'a value only the table refuses is refused in words too',
+            async () => {
+              const checkCode =
+                'Check the tax code: a short code in capital letters and digits, a name, and a start day.';
+              const checkTaxes =
+                'Check the taxes: each needs a name, a place, a rate and the share claimed back, both from 0 to 100.';
+              const checkNumber =
+                'Check the tax number: a number, a place and a first day, and a last day after it if there is one.';
+              const day = '2026-01-01';
+              for (const [proposal, sentence] of [
+                [code('Y', day, [taxA('110')]), checkTaxes],
+                [
+                  code('Y', day, [rate('tax-y', 'Y', placeId, '1', '101')]),
+                  checkTaxes,
+                ],
+                [
+                  code('Y', day, [
+                    rate('tax-y', 'Y'.repeat(121), placeId, '1'),
+                  ]),
+                  checkTaxes,
+                ],
+                [code('gst', day, [taxA()]), checkCode],
+                [{ ...code('Y', day, [taxA()]), label: ' ' }, checkCode],
+              ] as const)
+                assert.equal(
+                  await said(enter('putCode', proposal)),
+                  sentence,
+                  'a tax refusal came out without words',
+                );
+              const place = String(
+                (await enter('putPlace', { label: 'Place 8' })).placeId,
+              );
+              const facts = {
+                companyId: one,
+                jurisdictionId: place,
+                registrationNumber: 'ONE-8',
+                effectiveFrom: day,
+              };
+              for (const proposal of [
+                { ...facts, effectiveTo: day },
+                { ...facts, effectiveTo: '2025-12-31' },
+                { ...facts, registrationNumber: '8'.repeat(65) },
+                { registrationId: numberOne, effectiveTo: day },
+              ])
+                assert.equal(
+                  await said(enter('putRegistration', proposal, one)),
+                  checkNumber,
+                  'a tax refusal came out without words',
+                );
+              assert.equal(
+                await said(
+                  enter(
+                    'correctNumber',
+                    {
+                      registrationId: numberOne,
+                      registrationNumber: '8'.repeat(65),
+                    },
+                    one,
+                  ),
+                ),
+                checkNumber,
               );
             },
           );
@@ -597,7 +701,7 @@ test(
                 [
                   'A bill dated 2026-01-31 carries this tax name, so it can no longer be corrected. Enter a new tax instead.',
                   'A bill dated 2026-01-31 carries this tax number, so it can no longer be corrected. End it on a day, and enter the right number from that day.',
-                  'A bill dated 2026-01-31 carries this place, so its name can no longer be corrected. Enter a new place instead.',
+                  'A bill dated 2026-01-31 carries this place, so its name can no longer be corrected. Enter a new place, and its taxes with it, instead.',
                 ],
                 'a fact on a live bill was changed',
               );
@@ -610,57 +714,162 @@ test(
             },
           );
           await t.test(
+            'an ID in another spelling is the same number: a change in between is told, and the history keeps it',
+            async () => {
+              const bare = numberTwo.replaceAll('-', '').toUpperCase();
+              const correct = (registrationId: string, text: string) =>
+                [
+                  'correctNumber',
+                  { registrationId, registrationNumber: text },
+                ] as const;
+              const looked = await review(
+                'manager',
+                ...correct(bare, 'TWO-5'),
+                two,
+              );
+              await enter(...correct(numberTwo, 'TWO-6'), two);
+              assert.equal(
+                await said(confirm('manager', looked, two)),
+                'Somebody else changed this after you looked at it. Look at it again, then confirm.',
+                'a change in between was overwritten unseen',
+              );
+              await enter(...correct(`{${bare}}`, 'TWO-7'), two);
+              const place = String(
+                (await enter('putPlace', { label: 'Place 6' })).placeId,
+              );
+              const entered = {
+                jurisdictionId: place,
+                registrationNumber: 'TWO-66',
+                effectiveFrom: '2026-01-01',
+              };
+              const made = await enter(
+                'putRegistration',
+                { ...entered, companyId: `{${two.toUpperCase()}}` },
+                two,
+              );
+              numbersOfTwo.push(String(made.registrationId));
+              const kept = (await settings(two)).history;
+              assert.deepEqual(
+                [kept[0]!.details, kept[2]!.details],
+                [
+                  { ...entered, companyId: two },
+                  {
+                    registrationId: numberTwo,
+                    registrationNumber: 'TWO-7',
+                    prior: { registrationNumber: 'TWO-6', effectiveTo: null },
+                  },
+                ],
+                'an ID was kept in the spelling it was typed in',
+              );
+              // What was kept before this rule is compared as an ID as well.
+              const older = {
+                registrationId: bare,
+                registrationNumber: 'TWO-0',
+              };
+              await pool.query(
+                `INSERT INTO platform.tax_catalog_receipts(tenant_id,environment_id,receipt_id,principal_id,action,digest,details)
+                   VALUES ($1,$2,gen_random_uuid(),gen_random_uuid(),'correctNumber','older',$3),
+                          ($1,$2,gen_random_uuid(),gen_random_uuid(),'putRegistration','older',$4)`,
+                [
+                  tenant,
+                  environment,
+                  JSON.stringify(older),
+                  JSON.stringify({ companyId: two.replaceAll('-', '') }),
+                ],
+              );
+              const olderShown = (id: string) =>
+                settings(id).then(
+                  (read) =>
+                    read.history.filter(
+                      (row) =>
+                        row.details.registrationId === bare ||
+                        row.details.companyId === two.replaceAll('-', ''),
+                    ).length,
+                );
+              assert.deepEqual(
+                [await olderShown(two), await olderShown(one)],
+                [2, 0],
+                'the history compares the spelling of an ID',
+              );
+              const state = await pool.query<{ s: object }>(
+                "SELECT north_star_internal.tax_subject_state($1,$2,'correctNumber',$3) AS s",
+                [tenant, environment, JSON.stringify(older)],
+              );
+              assert.deepEqual(
+                state.rows[0]!.s,
+                { registrationNumber: 'TWO-7', effectiveTo: null },
+                'the stored number is looked up by the spelling of its ID',
+              );
+            },
+          );
+          await t.test(
             'a correction waits for a bill being issued, and then finds it',
             async () => {
-              const place = String(
-                (await enter('putPlace', { label: 'Place 3' })).placeId,
-              );
-              const own = await number(one, 'ONE-3', place);
-              await enter(
-                'putCode',
-                code('W', '2026-01-01', [rate('tax-w', 'Tax W', place, '10')]),
-              );
-              const client = await pool.connect();
-              try {
-                await client.query('BEGIN');
-                await billIn(client, {
-                  company: one,
-                  code: 'W',
-                  day: '2026-01-31',
-                });
-                const named = await review('manager', 'nameTax', {
-                  componentId: 'tax-w',
-                  label: 'Tax V',
-                });
-                const numbered = await review(
-                  'manager',
-                  'correctNumber',
-                  { registrationId: own, registrationNumber: 'ONE-4' },
-                  one,
+              // One kind at a time, each with a bill of its own: only one catalog
+              // change runs at once, so together one would wait for another.
+              for (const kind of ['name', 'number', 'place'] as const) {
+                const place = String(
+                  (await enter('putPlace', { label: `Waits for ${kind}` }))
+                    .placeId,
                 );
-                const answers = Promise.all([
-                  said(confirm('manager', named)),
-                  said(confirm('manager', numbered, one)),
-                ]);
-                const early = await Promise.race([
-                  answers,
-                  new Promise((resolve) => setTimeout(resolve, 500, 'waiting')),
-                ]);
-                assert.equal(
-                  early,
-                  'waiting',
-                  'a correction slipped past a bill being issued',
+                const own = await number(one, `ONE-3 ${kind}`, place);
+                const tax = `tax-w-${kind}`;
+                await enter(
+                  'putCode',
+                  code(`W-${kind.toUpperCase()}`, '2026-01-01', [
+                    rate(tax, 'Tax W', place, '10'),
+                  ]),
                 );
-                await client.query('COMMIT');
-                for (const answer of await answers)
-                  assert.match(
-                    answer,
-                    /^A bill dated 2026-01-31 carries/u,
-                    'a correction slipped past a bill being issued',
+                const client = await pool.connect();
+                try {
+                  await client.query('BEGIN');
+                  await billIn(client, {
+                    company: one,
+                    code: `W-${kind.toUpperCase()}`,
+                    day: '2026-01-31',
+                  });
+                  const id = kind === 'number' ? one : null;
+                  const reviewed =
+                    kind === 'name'
+                      ? await review('manager', 'nameTax', {
+                          componentId: tax,
+                          label: 'Tax V',
+                        })
+                      : kind === 'number'
+                        ? await review(
+                            'manager',
+                            'correctNumber',
+                            {
+                              registrationId: own,
+                              registrationNumber: 'ONE-4',
+                            },
+                            id,
+                          )
+                        : await review('manager', 'putPlace', {
+                            placeId: place,
+                            label: 'Place 3',
+                          });
+                  const answer = said(confirm('manager', reviewed, id));
+                  assert.equal(
+                    await Promise.race([
+                      answer,
+                      new Promise((resolve) =>
+                        setTimeout(resolve, 500, 'waiting'),
+                      ),
+                    ]),
+                    'waiting',
+                    `a correction slipped past a bill being issued (${kind})`,
                   );
-              } finally {
-                await client.query('ROLLBACK');
-                client.release();
+                  await client.query('COMMIT');
+                  assert.match(
+                    await answer,
+                    /^A bill dated 2026-01-31 carries/u,
+                    `a correction slipped past a bill being issued (${kind})`,
+                  );
+                } finally {
+                  await client.query('ROLLBACK');
+                  client.release();
+                }
               }
             },
           );
@@ -1026,12 +1235,14 @@ test(
               ];
               const text = JSON.stringify(second);
               assert.deepEqual(
-                second.numbers.map((row) => row.registrationId),
-                [numberTwo],
+                second.numbers.map((row) => row.registrationId).sort(),
+                numbersOfTwo.sort(),
                 "another company's number shows",
               );
               assert.ok(
-                first.numbers.every((r) => r.registrationId !== numberTwo),
+                first.numbers.every(
+                  (r) => !numbersOfTwo.includes(r.registrationId),
+                ),
               );
               assert.ok(
                 !/ONE-|N-4/u.test(text),

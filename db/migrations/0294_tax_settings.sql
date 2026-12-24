@@ -15,7 +15,10 @@
 -- 5. Rights (owner, 2026-12-24): the capability `ledger_account_put` brings the
 --    four rights to read and enter rates and numbers. No role, permission,
 --    ledger role or account kind is new. The tax's account rides on
---    "Put account" itself (`taxId`, `taxUse`).
+--    "Put account" itself (`taxId`, `taxUse`). An AI employee has a tax right
+--    only where the person who asks has it too.
+-- 6. One place has a tax name once: two taxes of one name in one code would
+--    charge one tax twice.
 --
 -- Lock order of a confirm: pointer, policy epoch, review, the catalog's
 -- advisory lock, then one class of catalog rows (codes in code-ID order, or
@@ -57,6 +60,43 @@ CREATE TRIGGER tax_registrations_place_known BEFORE INSERT ON platform.tax_regis
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.tax_place_known();
 
 ALTER TABLE platform.tax_catalog_versions DROP CONSTRAINT tax_catalog_versions_one_per_day;
+CREATE UNIQUE INDEX tax_components_one_name
+  ON platform.tax_components (tenant_id, environment_id, jurisdiction_id, lower(btrim(label)));
+
+-- An ID in any spelling PostgreSQL reads; null when it is none.
+CREATE FUNCTION north_star_internal.tax_id(spelled text) RETURNS uuid
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN pg_input_is_valid(spelled, 'uuid') THEN spelled::uuid END
+$$;
+
+-- 0072's check, with ledger_may's clause (0157): an AI employee acts within the
+-- grants of the person who asked, in the company it was opened for. A right for
+-- the whole group needs a person who holds it for the whole group.
+CREATE OR REPLACE FUNCTION north_star_internal.tax_granted(company uuid, permission text, scope text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.current_policy_memberships m
+    JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+    JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+    WHERE (m.tenant_id, m.environment_id, m.principal_id) = (north_star_internal.trusted_tenant_id(),
+          north_star_internal.trusted_environment_id(), nullif(current_setting('north_star.principal_id', true), '')::uuid)
+      AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+      AND (g.permission_id, g.resource_id) = (permission, 'northstar.tax:capability.tax_catalog')
+      AND CASE scope WHEN 'any' THEN true
+        WHEN 'tenant' THEN m.legal_entity_id IS NULL
+        ELSE (m.legal_entity_id IS NULL OR m.legal_entity_id = company) END
+      AND (NOT platform.is_ai_employee(m.tenant_id, m.environment_id, m.principal_id)
+        OR EXISTS (
+          SELECT FROM platform.ai_employee_issuances i
+          WHERE (i.tenant_id, i.environment_id, i.principal_id) = (m.tenant_id, m.environment_id, m.principal_id)
+            AND i.issuance_id = nullif(current_setting('north_star.ai_issuance_id', true), '')::uuid
+            AND (scope IN ('any', 'tenant') OR i.company_id = company)
+            AND platform.ai_employee_may_act(i.issuance_id, i.human_id, i.company_id)
+            AND EXISTS (
+              SELECT FROM platform.ai_employee_person_grants(i.issuance_id, permission, 'northstar.tax:capability.tax_catalog') asker
+              WHERE asker.legal_entity_id IS NULL OR (scope <> 'tenant' AND asker.legal_entity_id = i.company_id)
+            )
+        )))
+$$;
 
 -- The day of the newest live bill that carries this tax, this registration or
 -- this place; null when none does.
@@ -164,9 +204,11 @@ DECLARE
           AND jsonb_typeof(part->'ratePercent') = 'string' AND part->>'ratePercent' ~ '^[0-9]{1,3}(\.[0-9]{1,6})?$'
           AND jsonb_typeof(part->'recoverablePercent') = 'string'
           AND part->>'recoverablePercent' ~ '^[0-9]{1,3}(\.[0-9]{1,6})?$') IS NOT TRUE
-        THEN RAISE EXCEPTION 'tax.invalidComponent'; END IF;
-      INSERT INTO platform.tax_components(tenant_id, environment_id, component_id, jurisdiction_id, label)
-        VALUES (t, e, part->>'componentId', part->>'jurisdictionId', btrim(part->>'label')) ON CONFLICT DO NOTHING;
+        THEN RAISE EXCEPTION 'tax.invalidComponent'; END IF; BEGIN
+        INSERT INTO platform.tax_components(tenant_id, environment_id, component_id, jurisdiction_id, label)
+          VALUES (t, e, part->>'componentId', part->>'jurisdictionId', btrim(part->>'label'))
+          ON CONFLICT (tenant_id, environment_id, component_id) DO NOTHING;
+      EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'tax.taxNameTaken'; END;
       SELECT * INTO STRICT held FROM platform.tax_components
         WHERE (tenant_id, environment_id, component_id) = (t, e, part->>'componentId');
       IF held.jurisdiction_id <> part->>'jurisdictionId' THEN RAISE EXCEPTION 'tax.componentJurisdiction'; END IF;
@@ -212,10 +254,11 @@ DECLARE chosen text; BEGIN
       AND jsonb_typeof(proposal->'componentId') = 'string' AND jsonb_typeof(proposal->'label') = 'string'
       AND length(btrim(proposal->>'label')) BETWEEN 1 AND 120) IS NOT TRUE THEN RAISE EXCEPTION 'tax.invalidComponent'; END IF;
   PERFORM 1 FROM platform.tax_catalog_codes c WHERE (c.tenant_id, c.environment_id) = (t, e)
-    ORDER BY c.code_id FOR UPDATE;
-  UPDATE platform.tax_components c SET label = btrim(proposal->>'label')
-    WHERE (c.tenant_id, c.environment_id, c.component_id) = (t, e, proposal->>'componentId')
-      AND c.label <> btrim(proposal->>'label') RETURNING c.component_id INTO chosen;
+    ORDER BY c.code_id FOR UPDATE; BEGIN
+    UPDATE platform.tax_components c SET label = btrim(proposal->>'label')
+      WHERE (c.tenant_id, c.environment_id, c.component_id) = (t, e, proposal->>'componentId')
+        AND c.label <> btrim(proposal->>'label') RETURNING c.component_id INTO chosen;
+  EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'tax.taxNameTaken'; END;
   IF chosen IS NULL THEN RAISE EXCEPTION 'tax.nothingToCorrect'; END IF;
   RETURN jsonb_build_object('componentId', chosen); END $$;
 
@@ -248,11 +291,11 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       FROM platform.tax_components k WHERE (k.tenant_id, k.environment_id, k.component_id) = (t, e, proposal->>'componentId'))
     WHEN proposal ? 'registrationId' THEN (SELECT jsonb_build_object('registrationNumber', g.registration_number, 'effectiveTo', g.effective_to)
       FROM platform.tax_registrations g WHERE (g.tenant_id, g.environment_id) = (t, e)
-        AND g.registration_id::text = lower(proposal->>'registrationId'))
+        AND g.registration_id = north_star_internal.tax_id(proposal->>'registrationId'))
     ELSE (SELECT jsonb_agg(jsonb_build_object('registrationId', g.registration_id, 'registrationNumber', g.registration_number,
           'effectiveFrom', g.effective_from, 'effectiveTo', g.effective_to) ORDER BY g.registration_id)
       FROM platform.tax_registrations g WHERE (g.tenant_id, g.environment_id, g.jurisdiction_id) = (t, e, proposal->>'jurisdictionId')
-        AND g.company_id::text = lower(proposal->>'companyId')) END, '{}'::jsonb)
+        AND g.company_id = north_star_internal.tax_id(proposal->>'companyId')) END, '{}'::jsonb)
 $$;
 
 -- The versions a new one puts out of use altogether (they start on its day or
@@ -298,6 +341,9 @@ DECLARE
   IF (t IS NOT NULL AND e IS NOT NULL AND p IS NOT NULL AND requested_action IN ('putCode', 'putRegistration', 'putPlace', 'nameTax', 'correctNumber')
       AND jsonb_typeof(proposal) = 'object' AND octet_length(proposal::text) <= 16384) IS NOT TRUE
     THEN RAISE EXCEPTION 'tax.unavailable'; END IF;
+  -- From here on an ID has one spelling: it is reviewed, digested and kept so.
+  SELECT proposal || coalesce(jsonb_object_agg(k, north_star_internal.tax_id(proposal->>k)), '{}'::jsonb) INTO proposal
+    FROM unnest(ARRAY['registrationId', 'companyId']) k WHERE north_star_internal.tax_id(proposal->>k) IS NOT NULL;
   PERFORM FROM platform.active_release_pointers
     WHERE (tenant_id, environment_id, release_id, fence) = (t, e, released, expected_fence);
   IF NOT FOUND THEN RAISE EXCEPTION 'tax.staleRelease'; END IF;
@@ -319,7 +365,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   p uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid;
-  r platform.tax_catalog_reviews; receipt uuid := gen_random_uuid(); state jsonb; done jsonb; BEGIN
+  r platform.tax_catalog_reviews; receipt uuid := gen_random_uuid(); state jsonb; done jsonb; refused_by text; BEGIN
   SELECT * INTO r FROM platform.tax_catalog_reviews
     WHERE (tenant_id, environment_id, review_id, principal_id) = (t, e, review, p);
   IF NOT FOUND OR r.digest IS DISTINCT FROM reviewed_digest THEN RAISE EXCEPTION 'tax.reviewUnavailable'; END IF;
@@ -346,15 +392,23 @@ DECLARE
       action, digest, details)
     VALUES (t, e, receipt, p, r.release_id, r.fence, r.action, r.digest,
       r.proposal || CASE WHEN r.action IN ('nameTax', 'correctNumber') OR r.proposal ? 'placeId'
-        THEN jsonb_build_object('prior', state) ELSE '{}'::jsonb END);
+        THEN jsonb_build_object('prior', state) ELSE '{}'::jsonb END); BEGIN
   CASE r.action
     WHEN 'putCode' THEN done := north_star_internal.tax_put_code(t, e, r.proposal, receipt);
     WHEN 'putPlace' THEN done := north_star_internal.tax_put_place(t, e, r.proposal);
     WHEN 'nameTax' THEN done := north_star_internal.tax_name_tax(t, e, r.proposal);
     WHEN 'correctNumber' THEN done := north_star_internal.tax_correct_number(t, e, r.proposal);
-    ELSE BEGIN
-      done := north_star_internal.tax_put_registration(t, e, r.proposal, receipt);
-    EXCEPTION WHEN exclusion_violation THEN RAISE EXCEPTION 'tax.registrationOverlap'; END; END CASE;
+    ELSE done := north_star_internal.tax_put_registration(t, e, r.proposal, receipt); END CASE;
+  EXCEPTION
+    WHEN exclusion_violation THEN RAISE EXCEPTION 'tax.registrationOverlap';
+    -- A value that only the table refuses (a rate above 100, a code in small
+    -- letters, a last day on or before the first) still has its reason.
+    WHEN check_violation THEN GET STACKED DIAGNOSTICS refused_by = TABLE_NAME;
+      CASE refused_by
+        WHEN 'tax_catalog_codes' THEN RAISE EXCEPTION 'tax.invalidCode';
+        WHEN 'tax_components', 'tax_catalog_version_components' THEN RAISE EXCEPTION 'tax.invalidComponent';
+        WHEN 'tax_registrations' THEN RAISE EXCEPTION 'tax.invalidRegistration';
+        ELSE RAISE; END CASE; END;
   RETURN done || jsonb_build_object('receiptId', receipt); END $$;
 
 -- 0072's and 0081's readings, with the newest version in force on the day.
@@ -571,8 +625,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           AND CASE WHEN q.action IN ('putCode', 'putPlace', 'nameTax', 'starter') THEN true
             WHEN q.details ? 'registrationId' THEN EXISTS (SELECT FROM platform.tax_registrations g
               WHERE (g.tenant_id, g.environment_id, g.company_id) = (t, e, company)
-                AND g.registration_id::text = lower(q.details->>'registrationId'))
-            ELSE lower(q.details->>'companyId') = company::text END
+                AND g.registration_id = north_star_internal.tax_id(q.details->>'registrationId'))
+            ELSE north_star_internal.tax_id(q.details->>'companyId') = company END
         ORDER BY q.recorded_at DESC, q.receipt_id LIMIT 200) h)); END $$;
 
 -- The account chosen for each tax in one company, for a person who may set up
@@ -710,5 +764,6 @@ REVOKE ALL ON FUNCTION north_star_internal.tax_place_known(),
   north_star_internal.tax_correct_number(uuid,uuid,jsonb),
   north_star_internal.tax_subject_state(uuid,uuid,text,jsonb),
   north_star_internal.tax_replaced_versions(uuid,uuid,text,jsonb),
+  north_star_internal.tax_id(text),
   platform.tax_settings_read(uuid), platform.ledger_tax_accounts(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.tax_settings_read(uuid), platform.ledger_tax_accounts(uuid) TO north_star_runtime;
