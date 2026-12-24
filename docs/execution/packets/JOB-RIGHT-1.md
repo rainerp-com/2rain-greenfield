@@ -1,7 +1,7 @@
 # JOB-RIGHT-1 — What was agreed stays, no second way past the books, a type ends without its old work, and a job says what is still out
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined in BATCH-268; its full CI is recorded there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51566997513
 Branch `packet/JOB-RIGHT-1` from `packet/BATCH-263` fe176fb12, with PROOF-1 and PAIRS-1 merged (tests and lists). Critical: money. Rounds 1 and 2 answer the reviews of b89fcc1b5 and a5ae6cb30; code ACCEPTED at d1f075b15, then BATCH-265 merged (e11cba8c2). The design read (a7aac582b) said GO with answers; all are built in.
 
 ## Start

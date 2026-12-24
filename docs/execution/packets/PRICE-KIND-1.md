@@ -1,7 +1,7 @@
 # PRICE-KIND-1 — a price for a kind, for one thing, for one customer or for one record; a price left out is not charged
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined in BATCH-268; its full CI is recorded there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51566997513
 Branch `packet/PRICE-KIND-1` from `packet/BATCH-263` 088454c48, with `packet/BATCH-266` 21e1eead9 merged. Code final 7259cc66d, ACCEPTED in review round 4; after it only tests, controls and this record. Money: Critical. Migration `0279_priced_by`, surface reader 206, four PostgreSQL files. No table, permission, ledger account, tax rule or dependency.
 
 ## What it is

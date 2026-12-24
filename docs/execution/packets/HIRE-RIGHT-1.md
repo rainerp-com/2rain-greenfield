@@ -1,7 +1,7 @@
 # HIRE-RIGHT-1: six faults a database run found in hiring
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined in BATCH-268; its full CI is recorded there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51566997513
 Branch `packet/HIRE-RIGHT-1` from `packet/BATCH-263` `fe176fb12`, with `packet/PROOF-1` merged (tests only). Critical: bookings, stock, money. Released from the hold by the owner on 2026-12-23, for exactly this gap.
 Trades that use it: equipment or vehicle hire, and repair shops (a loan unit, a job's invoice). No trade word is in the code.
 

@@ -1,7 +1,7 @@
 # BATCH-268 — hiring, the rest: prices that differ, invoices that repeat, dates and hand-overs put right, what was agreed stays
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined; first full CI on 3a4d1866c: 274 jobs green, five red and cured, 113 stopped before their end; the final head's own full run must be green before the queue)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51566997513
 Branch `packet/BATCH-268` from `origin/packet/BATCH-266`, merged with `origin/packet/BATCH-267` `e8fd8d741` (it holds BATCH-266 and BATCH-265, their final heads). Integrator lane: no new feature. Critical by content: money that is billed, repeated and credited, bookings and stock, who may keep a record from changing, the sign-in's wall of parts, one workflow file.
 
 ## Merges, each its own commit
@@ -41,7 +41,7 @@ PostgreSQL 16, Node 22.22.2, the machine's Chromium. The long gates are the pull
 - **Before the last sentence on goodwill** (`2002c3409`): `hire-corrections` 7/0, `prepared-bills` 5/0, `hire-corrections-down` 5/0, `hire-corrections-bills` 5/0, `hire-corrections-edges` 7/0, `hire-corrections-ahead` 3/0, `prepared-bills-safety` 10/0, `prepared-bills-changes` 6/0, `prepared-bills-quantity` 8/0, `owner-clicks-ready-to-check` 1/0; the page budget 1/0, no ceiling moved.
 - **On the first tree with BATCH-267** (70ef896f7 and just after): `staff-open-kinds` 1/0, `pairs-fix-approval` 1/0, `owner-clicks-price-kind` 1/0, `staff-open-sets` 1/0, `hire-corrections-delivered` 1/0, `hire-right` 8/0, `hire-corrections-dates` 1/0, `hire-corrections-books` 1/0, `hire-corrections-linked` 1/0, `hire-corrections-check` 1/0, `hire-corrections-rollback` 1/0.
 - **On the last tree** (after `ec46fe36f`): `supplier-credit-design-clicks` 1/0, `supplier-credit-note-clicks` 1/0, `hire-dates` 6/0, `proof-repair-money` 10/0, `owner-clicks-finish` 1/0, `staff-finished-goods-closed` 1/0, `batch-268-prepared-price` 6/0.
-- **After the first full run** (lane FULL-268): `resource-allocation-writers` 3/0, `three-in-one-rates` 1/0, `three-in-one-long-rates` 1/0, `owner-clicks-price-kind` 1/0, `company-rule` 18/0, `web-surface-generic-styling-ratchet` 5/0, `semantic-gateways` 52/0, the first journey of `customize-inspection` 1/0; typecheck, eslint, prettier, `regen-shared --check`. No page read changed, so the page budget was not run again.
+- **After the first full run** (lane FULL-268): `resource-allocation-writers` 3/0, `three-in-one-rates` 1/0, `three-in-one-long-rates` 1/0, `owner-clicks-price-kind` 1/0, `company-rule` 18/0, `web-surface-generic-styling-ratchet` 5/0, `semantic-gateways` 52/0, the first journey of `customize-inspection` 1/0; typecheck, eslint, prettier, `regen-shared --check`. No page read changed, so the page budget was not run again. Customer B's texts were read a second time by the orchestrator: no choice, schema or sentence is gone; five sentences gained the names of the new blocks.
 - **Architecture**, the whole folder: 41 of 44 files green. Red only what this sandbox cannot do: `dependency-boundaries` (3 cases) and `repository-hygiene` (1) need a real Docker, `test-lock-observability` (2) fails for user root. `test-reachability` is green. Integration: the whole folder green. `compile-perf-combined` 5/0 alone; its cold run took 70 of the 90 seconds allowed, and beside three databases it ran out of them.
 - Pair list 65 and the unit files that pin counts, lists or words: green. Typecheck, production build, eslint and prettier on touched files, `check:schema`, `regen-shared --check`, expected-red `validate` (6,810), `git diff --check origin/main...HEAD`: green.
 
@@ -60,7 +60,7 @@ PostgreSQL 16, Node 22.22.2, the machine's Chromium. The long gates are the pull
 - Under a rule priced by period, with a hand-over more than a period late and a rise in between, "10 % off" is taken from the first period's price (81.00, not 90.00), shown before the yes. S29, closing the hire of a lost unit, is not cured.
 
 ## Not verified
-Full CI. The other PostgreSQL files (824 in all), the rest of the unit suite, the compiler and agent suites, the browser suites. Of the 143 new controls only those named above were run here, and none of the re-pointed ones but `linked-doc-admission`. A second goodwill and two take-backs have no test. `fresh-tenant-full-replay-schema.snapshot.json` was not made again: it follows the shipped release, which this batch does not touch.
+A green full CI of the final head. The other PostgreSQL files (824 in all), the rest of the unit suite, the compiler and agent suites, the browser suites. The controls ran on GitHub at f8f94a506: 222 of 235 right. The other 13 all noticed the break; 12 named too few tests or old words and were corrected (lane CONTROLS-268), one was taken out. The corrected ones run again at the final head. A second goodwill and two take-backs have no test. `fresh-tenant-full-replay-schema.snapshot.json` was not made again: it follows the shipped release, which this batch does not touch.
 
 ## For the owner, two sentences each
 - **Prices that differ.** A price can be set for a kind of machine, for one machine, for one customer or for one hire, and the invoice says which one it used. A price you leave out is not charged, unless you say it comes from the general list.
