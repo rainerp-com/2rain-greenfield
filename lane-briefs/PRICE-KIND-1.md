@@ -19,3 +19,13 @@ GO WITH CHANGES (line 1 of claude/review-PRICE-KIND-1 says REVISE only because t
 - Unit, kind and the prices found are frozen at the hand-over. A new table for that is allowed (no question needed); it is storage, so say so in the record.
 - A price agreed on the record AFTER the first bill counts from the first period not yet invoiced, and the page says from when.
 - You join after PAUSE-RENT-1 and before HIRE-CORRECT-1.
+
+## RULING after code review round 1 (REVISE at 2a46457ee), 24 December
+Read the whole review: origin/claude/review-PRICE-KIND-1.
+B1. A price agreed while a draft lies there is what the next Generate charges: the draft is remade at the agreed price, or the agreement is refused in words until the draft is gone. Never shown and not charged. Also when a colleague presses Generate between Review and Confirm: Confirm then shows the review again.
+B2. The promised day is true under EVERY rule, also one priced period by period and one with a single time price: 90.00 a day billed weekly, 50.00 agreed from day 8: week 2 is 350.00. A percentage fee changed later follows its new rate from its day.
+B3. DECIDED: (a). The hire stays ONE stretch; days and weeks never start counting again. What is still to charge = the whole time at the new prices less what the time already billed costs at the new prices. The example: 789.00 in all, never 1,086.00. Issued invoices stay as they are. The rest is never below 0.00; if the new price makes it 0.00 for some days, the page says so. The confirmation shows, before the yes, what the hire comes to so far and what the next bill will be for the time already known.
+B4. After a void the NEWEST agreement counts for the days it names; an older one never beats it. The page lists the agreements with their days and lets the same right take back one that is not billed yet.
+Test on PostgreSQL, to the cent: a lower and a higher price, twice changed, back to the first price, each with a draft, an issued bill, a voided bill, early 28-day billing (origin/packet/FEE-28-1 is accepted: read it) and a swap. A random check beside the examples: for a lower price the total is never more than without the change. One control for each of B1 to B4.
+The smaller points in the same round (prices frozen at the hand-over shown on the page; one true sentence about when the price starts; a percentage taken off the right day's prices; two equal prices are named), and real results where the record says @@CONTROLS@@ and @@GATES@@.
+Push fix(PRICE-KIND-1): round 1, code final.
