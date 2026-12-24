@@ -3,7 +3,7 @@ Order: as listed. A piece that is late is left out and comes later; the order of
 
 ## 1. DELIVER-UNIT-1: JOIN NOW at cd0025a59 or later (ACCEPTED at 77da84051)
 Its migration (0273 there) and reader 197 are provisional; the control files of DELIVER-UNIT-1 and X9-S1B-KERNEL name the file. It replaces `booking_linked_state`: if another piece restates it, join the two bodies. The unit's stock keys stay first in the lock plan of LEDGER-ENTRIES-1. Its record gets real gate results.
-## 2. EVERY-LINKED-1: JOIN NOW at 3a7695b46 or later (ACCEPTED)
+## 2. EVERY-LINKED-1: JOIN NOW at 999d1baff or later (ACCEPTED, record BUILT)
 It contains MANY-MAKERS-1 and BILLED-CHARGE-1 (264 has them, with 0274 and 0275): its own 0274 comes after 0275 and starts from 0275's text of the two functions. A line billed by a "Bill lines" button made in Customize was free to change after Issue: with this piece it is held; prove it on the joined tree.
 ## 3. PAUSE-RENT-1: JOIN NOW at cf70dc058 or later (ACCEPTED; one small fix and its record follow: merge them when they are there)
 Its migration is renumbered after EVERY-LINKED-1's.
