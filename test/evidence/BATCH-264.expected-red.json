@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "packet": "BATCH-264",
+  "entries": [
+    {
+      "name": "batch-264-charge-beside-rent-changes",
+      "claim": "Wrong amount: a charge collected onto the invoice of a hire stays as it was billed while that invoice is issued, beside the time and its percentages. With the price left out of what the line was made from, the record says 165.00 and the issued invoice 150.00.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "      ...(price.kind === 'field' ? [price.fieldId] : []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/charges-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charges-together.test.ts",
+          "name": "edited or archived after Issue: the line and the charge are refused, the charge by the number of its invoice; a note is not",
+          "expected": "billed at another amount than the record has"
+        },
+        {
+          "file": "test/postgres/charges-together.test.ts",
+          "name": "another customer, no eco fee, the charge on an invoice of its own: 1,120.00, 325.50 and 150.00 are 1,595.50; voided, corrected and billed again 1,267.50",
+          "expected": "what an issued invoice says was changed"
+        }
+      ]
+    }
+  ]
+}

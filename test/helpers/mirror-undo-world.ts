@@ -48,8 +48,9 @@ const PUT_BACK = `${NS}:operation.custom_work_order_lines_stock_return_put_back`
 const BACK = `${NS}:entity.custom_work_order_lines_stock_return`;
 const ana = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
-/** With a payment and a credit note of the invoice's own lines. */
-export function undoRelease() {
+/** With a payment and a credit note of the invoice's own lines. `late`: parts
+ * also come back while the job is closed. */
+export function undoRelease(late = false) {
   let before = postingBefore(
     [
       {
@@ -59,7 +60,7 @@ export function undoRelease() {
         allowedRoleIds: ['northstar.ledger:role.revenue'],
       },
     ],
-    { costed: true, ways: true, untaxed: true },
+    { costed: true, ways: true, untaxed: true, late },
   );
   for (const [label, use, prefix, creditRole] of [
     ['Receipt', 'Receipt use', 'RC', undefined],
@@ -131,8 +132,8 @@ const words = (error: unknown): string => {
   return said.join(' < ');
 };
 
-export async function mirrorUndoWorld(name: string) {
-  const s = await stepPostingWorld(name, undoRelease());
+export async function mirrorUndoWorld(name: string, late = false) {
+  const s = await stepPostingWorld(name, undoRelease(late));
   const { admin, company, world, table, relation } = s;
   await s.books();
   await s.costedStock();
@@ -170,7 +171,7 @@ export async function mirrorUndoWorld(name: string) {
     )
   ).rows[0]!.day;
   /** A job with one unit on it, charged at 11,300.00, not finished. */
-  const open = async (label: string) => {
+  const open = async (label: string, item = unit) => {
     const id = await s.create(
       'work_order',
       { name: label, currency: 'CAD', po_number: 'PO-1' },
@@ -185,13 +186,13 @@ export async function mirrorUndoWorld(name: string) {
         amount: '11300',
         done_on: '2026-01-05',
       },
-      { parent: id, item: unit },
+      { parent: id, item },
     );
     return id;
   };
   /** Finish: the two entries in one press (LEDGER-ENTRIES-1). */
-  const sell = async (label: string) => {
-    const id = await open(label);
+  const sell = async (label: string, item = unit) => {
+    const id = await open(label, item);
     const prepared = await s.review('work_order', 'finish', id);
     assert.ok(prepared.grant, JSON.stringify(prepared.review));
     const done = await s.confirm('work_order', 'finish', prepared);
@@ -396,6 +397,125 @@ export async function mirrorUndoWorld(name: string) {
     assert.equal(await (await reviewed(TAKE_SLIP, slip))(), 'done');
     return id;
   };
+  const post = async (
+    kind: string,
+    values: Record<string, string>,
+    relations: Record<string, string>,
+  ) => {
+    const draft = await world.create(kind, values, relations);
+    const posted = await world.invoke(`${kind}_post`, {
+      recordId: draft.recordId,
+      expectedRevision: draft.revision,
+    });
+    assert.equal(posted.outcome, 'succeeded', JSON.stringify(posted));
+    return draft;
+  };
+  const option = (local: string) => `${NS}:option.${local}`;
+  /** One of a new part at 9,400.00, its order billed, paid and closed: once it
+   * is sold nothing of it is open any more. */
+  const buyOne = async (sku: string) => {
+    const item = await s.master('item', {
+      [`${NS}:field.item_sku`]: sku,
+      [`${NS}:field.item_name`]: 'Unit that goes',
+    });
+    const at = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    const order = await world.create(
+      'purchase_order',
+      { supplier_party_id: supplier, order_date: at, currency: 'CAD' },
+      {},
+    );
+    const line = await world.create(
+      'purchase_order_line',
+      {
+        line_number: '1',
+        item_id: item,
+        ordered_quantity: '1',
+        unit_price: '9400',
+        tax_rate_percent: '0',
+      },
+      { order: order.recordId },
+    );
+    const press = async (does: string) => {
+      const done = await world.invoke(`purchase_order_${does}`, {
+        recordId: order.recordId,
+        expectedRevision: (await world.read('purchase_order', order.recordId))
+          .revision,
+      });
+      assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+    };
+    await press('release');
+    const receipt = await world.create(
+      'goods_receipt',
+      {
+        state: option('goods_receipt_state_draft'),
+        kind: option('goods_receipt_kind_initial'),
+        effective_at: at,
+        location_id: s.van,
+        reason_code: 'RECEIVE',
+        reason_narrative: 'One unit',
+      },
+      { order: order.recordId },
+    );
+    await world.create(
+      'goods_receipt_line',
+      {
+        line_number: '1',
+        item_id: item,
+        quantity: '1',
+        unit_id: 'EA',
+        cost_status: option('goods_receipt_line_cost_status_known'),
+        unit_cost: '9400',
+        currency: 'CAD',
+      },
+      { receipt: receipt.recordId, order_line: line.recordId },
+    );
+    const came = await world.invoke('goods_receipt_post', {
+      recordId: receipt.recordId,
+      expectedRevision: receipt.revision,
+    });
+    assert.equal(came.outcome, 'succeeded', JSON.stringify(came));
+    const bill = await post(
+      'vendor_bill',
+      {
+        state: option('vendor_bill_state_draft'),
+        bill_date: at,
+        supplier_total: '9400',
+      },
+      { order: order.recordId },
+    );
+    await post(
+      'vendor_payment',
+      {
+        state: option('vendor_payment_state_draft'),
+        payment_date: at,
+        amount: '9400',
+        method: option('vendor_payment_method_cheque'),
+      },
+      { bill: bill.recordId },
+    );
+    await press('close');
+    return item;
+  };
+  /** Two cards of one part made one, by the person's own preview and yes. */
+  const mergeParts = async (duplicateId: string, keepId: string) => {
+    const pair = { entityId: `${NS}:entity.item`, duplicateId, keepId };
+    const seen = await gateways.entry.run(ana, (view) =>
+      gateways.recordMerges.preview(view, pair),
+    );
+    assert.ok(
+      seen.kind === 'preview' && seen.confirmation,
+      JSON.stringify(seen),
+    );
+    const { confirmation } = seen;
+    const answer = await gateways.entry.run(ana, (view) =>
+      gateways.recordMerges.confirm(view, {
+        ...pair,
+        ...confirmation,
+        requestKey: randomUUID(),
+      }),
+    );
+    assert.equal(answer.kind, 'merged', JSON.stringify(answer));
+  };
   let shelf: string | undefined;
   /** One unit goes to another place, with no money moved; its press. */
   const transfer = async () => {
@@ -450,15 +570,18 @@ export async function mirrorUndoWorld(name: string) {
     client: PoolClient,
     scope: { readonly tenantId: string; readonly environmentId: string },
     undo: Undo,
+    /** The part the unit was merged into since. */
+    leadsTo: readonly string[] = [],
   ) => {
-    await acquireStockIdentityLocks(client, [
-      {
+    await acquireStockIdentityLocks(
+      client,
+      [unit, ...leadsTo].map((itemId) => ({
         ...{ tenantId: scope.tenantId, environmentId: scope.environmentId },
         legalEntityId: company,
-        itemId: unit,
+        itemId,
         locationId: s.van,
-      },
-    ]);
+      })),
+    );
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
       counterpartyLockText(scope, company, s.client),
     ]);
@@ -609,6 +732,8 @@ export async function mirrorUndoWorld(name: string) {
     sellByHand,
     transfer,
     lock,
+    buyOne,
+    mergeParts,
     undoBoth,
     journal,
     balances,

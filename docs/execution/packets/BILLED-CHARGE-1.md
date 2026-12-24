@@ -52,15 +52,18 @@ Each run red for its declared reason and restored on the final code (e72342602, 
 - `bc1-void-does-not-free`: released lines counted; the charge stays held after the void.
 - `bc1-billed-stage-left`: the stage question, for a person's move and for an engine's.
 
+All five were run a second time, in another sandbox, on e1bf8ba74: the same kills, each restored.
+
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
 - **PostgreSQL, final code:** `billed-charge` 9 subtests, all passed (about six minutes alone, eleven beside three others); `billable-sources` 10/0, `docgen-bill` 21/0, `resource-allocation-part-2` 4/0, `merge-owed` 6/0, `priced-supply` 4/0 (tests passed/failed).
-- **PostgreSQL before the stage correction, not run again:** `rated-sources` 10/0, `docgen-raise` 27/0, `posted-freeze` 1/0.
+- **PostgreSQL, the corrected code, second sandbox:** 30 neighbouring files, 282 passed, 0 failed: `bill-stages`, `billable-sources`, `booked-stages-billing`, `builder-line-billing`, `cancel-effects`, `cancel-effects-lines`, `credit-invoice-lines`, `docgen-bill`, `docgen-raise`, `invoice-words`, `invoice-words-charges`, `merge-owed`, `merge-records`, `merge-taken`, `module-runtime`, `posted-freeze`, `rated-sources`, `ready-to-bill`, `ready-to-bill-refusals`, `record-invoiced`, `resource-allocation-writers`, `return-credit-edges`, `return-credit-money`, `starter-install`, `step-list`, `step-posting-approval`, `three-in-one-together`, `time-billing`, `time-billing-invoice-type`, `x30-approval-block`.
 - **Unit:** the 29 files that name this code and `record-state-writers`: 414 passed, 3 failed for the stub view in `cancel-effects` (see Decisions), 21/0 after it was completed. On the final code: `billed-charge`, `cancel-effects`, `steps-that-stay`, `record-state-writers` 42/0.
+- **Unit, second sandbox, the corrected code:** the 53 files that name this code or its neighbours, 833 passed, 0 failed.
 - **Architecture:** `block-pairs`, `repository-hygiene`, `expected-red-live-target` pass, but for the known `matrix lock ...` case that needs a real docker.
 - Clean: typecheck and the production build's configuration, eslint and prettier on touched files, `regen-shared --check`, `check:boundaries`, `check:app-release`, `check:demo-release`, expected-red `validate` (6273 entries).
 
 ## Not verified
-Full CI, `check:schema`, the browser specs, a changed customer link, tax code, calculated price or pair of times on PostgreSQL (what is compared is unit-tested), the sentence clicked on a page (its mapping is unit-tested), a real stock document that Collect bills (its stage check is unit-tested), an import and a workflow run end to end (both enter by the same gateway).
+Full CI, `check:schema`, `check:reachability` and `check:language-coverage` (both need a whole CI run's evidence), the browser specs, a changed customer link, tax code, calculated price or pair of times on PostgreSQL (what is compared is unit-tested), the sentence clicked on a page (its mapping is unit-tested), a real stock document that Collect bills (its stage check is unit-tested), an import and a workflow run end to end (both enter by the same gateway).
 
 ## Test it yourself
 1. `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH; node --import tsx --test test/postgres/billed-charge.test.ts` (about six minutes).
