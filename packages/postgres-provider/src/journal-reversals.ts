@@ -13,7 +13,10 @@ import {
   parsePinnedOperationCatalog,
   type OperationReview,
 } from '../../runtime/src/semantic-operation-gateway.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  withTrustedRequestRead,
+  withTrustedRequestTransaction,
+} from './request-context.js';
 
 /**
  * SIGNIN-CARE-1: the reversal a posted journal named ("Reverse on"), put in
@@ -180,13 +183,14 @@ export const waitingReversals = async (
 
 /** What the pages read: one journal's reversal and every one that waits, for a
  * person who may post journals, and the journals that stop a close, for a
- * person who may close. */
+ * person who may close. What a page shows joins the page's read snapshot; what
+ * stopped a close is read afresh, after the refusal. */
 export function journalReversalsRead(pool: Pool) {
   const read = <T>(
     view: RequestRuntimeView,
     run: (client: PoolClient) => Promise<T>,
   ) =>
-    withTrustedRequestTransaction(
+    withTrustedRequestRead(
       pool,
       trustedContextForRequestRuntimeView(view),
       run,
@@ -232,31 +236,35 @@ export function journalReversalsRead(pool: Pool) {
     waiting: (view: RequestRuntimeView, company?: string) =>
       read(view, (client) => waitingReversals(client, company)),
     due: (view: RequestRuntimeView, company: string, through: string) =>
-      read(view, async (client) => {
-        const { due } = (
-          await client.query<{
-            due: {
-              total: number;
-              journals: readonly ({
-                entryNumber: number;
-                reverseOn: string;
-                entityId: string;
-                recordId: string;
-              } & Tried)[];
-            };
-          }>('SELECT platform.ledger_reversals_due($1,$2::date) AS due', [
-            company,
-            through,
-          ])
-        ).rows[0]!;
-        return {
-          total: due.total,
-          journals: due.journals.map(({ reason, triedAt, ...journal }) => ({
-            ...journal,
-            ...tried({ ...(reason !== undefined && { reason, triedAt }) }),
-          })),
-        };
-      }),
+      withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) => {
+          const { due } = (
+            await client.query<{
+              due: {
+                total: number;
+                journals: readonly ({
+                  entryNumber: number;
+                  reverseOn: string;
+                  entityId: string;
+                  recordId: string;
+                } & Tried)[];
+              };
+            }>('SELECT platform.ledger_reversals_due($1,$2::date) AS due', [
+              company,
+              through,
+            ])
+          ).rows[0]!;
+          return {
+            total: due.total,
+            journals: due.journals.map(({ reason, triedAt, ...journal }) => ({
+              ...journal,
+              ...tried({ ...(reason !== undefined && { reason, triedAt }) }),
+            })),
+          };
+        },
+      ),
   };
 }
 
