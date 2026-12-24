@@ -1,16 +1,16 @@
 # BATCH-264 — two journal entries in one press and their undo, a second bill button, a billed charge that stays, percentages billed with an early 28 days
 
-Status: IN PROGRESS (all five pieces joined; the long gates are running)
-CI tier: pending full
-Branch `packet/BATCH-264` from `origin/packet/BATCH-263` `fe176fb12` (`origin/main` holds 261 only, so it is not merged again). Integrator lane: no new feature. Critical by content: the posting kernel, money that is billed, one workflow file.
+Status: BUILT (all pieces joined; first full CI on 4203ad9ce: 336 jobs green, 4 red of one cause, cured after it; the final head's own full run must be green before the queue)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51490789579
+Branch `packet/BATCH-264` from `origin/packet/BATCH-263` `fe176fb12`; the finished records of 3 to 5 and BATCH-263 `0e71c4137` came after. Integrator lane: no new feature. Critical by content: the posting kernel, money that is billed, one workflow file.
 
 ## Merges, each its own commit
-1. LEDGER-ENTRIES-1 `4e26e9f7d`. 2. LEDGER-ENTRIES-2 `e838c1f83`. 3. MANY-MAKERS-1 `70aa142bb` = `80afd3c7b` "migrations joined". 4. BILLED-CHARGE-1 `3ab6bf574`. 5. FEE-28-1 `e2ea586cf` = `f8524433b` "all five pieces joined"; the finished records of 3 to 5 (`ff01e6a21`, `f7aad4128`, `25cdc30fa`) and BATCH-263's last test (`0e71c4137`) after it. Join review: ACCEPT at `5b6e929a5` (`claude/review-BATCH-264`); what it left for the lane is below.
+1. LEDGER-ENTRIES-1 `4e26e9f7d`. 2. LEDGER-ENTRIES-2 `e838c1f83`. 3. MANY-MAKERS-1 `70aa142bb` = `80afd3c7b` "migrations joined". 4. BILLED-CHARGE-1 `3ab6bf574`. 5. FEE-28-1 `e2ea586cf` = `f8524433b` "all five pieces joined"; its record `25cdc30fa` after it.
 
 ## Numbers
-- **Migrations.** 0272 ledger_entry_plans, 0273 ledger_mirror_plans, 0274 docgen_raised_apart (0272 in its lane), 0275 billed_whole_once (0273 in its lane). 4 and 5 bring none. Looked at by hand: `ledger_entry_planned` is made in 0272 and replaced in 0273, no other function stands in two of the four; `ledger_write_entry` starts from 0210, `open_item_supply_lines` from 0262, the three of the once-store from 0160, each the last one on this branch. Both schema snapshots made anew on 275: no difference. Next free: 0276.
+- **Migrations.** 0272 ledger_entry_plans, 0273 ledger_mirror_plans, 0274 docgen_raised_apart (0272 in its lane), 0275 billed_whole_once (0273 in its lane). 4 and 5 bring none. Looked at by hand: `ledger_entry_planned` is made in 0272 and replaced in 0273, no other function stands in two of the four; `ledger_write_entry` starts from 0210, `open_item_supply_lines` from 0262, the three of the once-store from 0160, each the last one on this branch. The snapshot was right in content (compared without order: equal), but its two `attest_booking_approval` stood in the order of the sandbox's locale, which the lane did not notice; it is made anew on GitHub's image. The full-replay snapshot made anew: no difference. Next free: 0276.
 - **Readers.** BILLING_REACHED_PERCENTAGE 196, DOCGEN_PER_LINKED 199; 194, 195, 197 and 198 are other lanes'. `line-host.test.ts` lists 191, 192, 193, 196, 199.
-- **Shards.** Packed again from scratch (`--repack`): 704 files in 304 shards, none of several files above 480 s, the longest single file 946 s. The recorded seconds fill 303 shards of 480 s, so no packing gets down to the 301 that one download per last digit allows (above it 33 suites end in 2). FEE-28-1's cure is taken: that download is two, by the digit before it; the limit of 32 and its test are untouched. This changes `.github/workflows/ci.yml`: a Critical read before the queue.
+- **Shards.** 304 shards (152 in each of the two jobs), 704 files, packed from scratch. The recorded seconds fill 303 shards of 480 s, so no packing gets down to the 301 that one download per last digit allows (above it 33 suites end in 2). FEE-28-1's cure is taken: that download is two, by the digit before it; the limit of 32 and its test are untouched. This changes `.github/workflows/ci.yml`: a Critical read before the queue.
 - Tables 331, CLASSIFIED 1869.
 
 ## Joined by meaning
@@ -33,13 +33,21 @@ One hire, one customer, four ways onto one type of invoice. Day 100, week 400, 2
 - A line and the charge changed or archived after Issue: refused, the charge with the number of its invoice; a note is saved.
 - Both voided (books 0.00), the cost made 41.00 and the rate 110.00, pressed in the other order: **1,305.00** and **326.50**, once.
 - Back on day 30: 200.00 + 24.00 + 4.00 = **228.00**, nothing else; the books hold 1,859.50. `open_item_billed_twice` is empty throughout.
-- **The review's example**, another customer without the second percentage, the charge on an invoice of its own: 1,120.00 + 325.50 + 150.00 = **1,595.50** issued; a second press adds nothing; the charge and the hours line changed or archived: refused. Return corrected to 9 days: "Billed 448.00 (with its percentages) more". Voided and billed again: 672.00 + 415.50 + 180.00 = **1,267.50**.
+- **The join review's example**, another customer without the second percentage, the charge on an invoice of its own: 1,120.00 + 325.50 + 150.00 = **1,595.50** issued; a second press adds nothing; the charge and the hours line changed or archived: refused. Return corrected to 9 days: "Billed 448.00 (with its percentages) more". Voided and billed again: 672.00 + 415.50 + 180.00 = **1,267.50**.
 
 ## Gates
-@@GATES@@
+- **The lane's own, in its sandbox** (Node 22.22.2, PostgreSQL 16 through `fake-docker.sh`), on this code; between the runs only a comment, tests, tags and records changed. Typecheck, the production build, eslint and prettier on touched files, `regen-shared --check`, boundaries, app release: clean.
+  - PostgreSQL and browser: 101 files, 746 tests, 0 failed: every file the pieces brought or changed, `charges-together`, `mirror-undo-merged`, all `step-*`, `return-credit*`, `docgen-*`, `invoice-words*`, `bill-at-cap*`, `bill-taken*` and `three-in-one-*`, `has-now-finish`, and most of the ledger and `line-stock-hold` files. Three failed at first from the machine alone and passed when it was less busy: both `many-makers-clicks*` (a click waited 20 s), `bill-at-cap-late` (ended for memory).
+  - Unit: all files. `language-conformance-ledger` (ended for memory) and `logistics-discovery` (a 90 s limit) passed when run again; `compile-perf-combined` ran apart. Integration 475 and compiler 237 tests, 0 failed.
+  - Architecture: 420 passed, 6 failed, the same six as BATCH-263 records (a real Docker, a user who is not root).
+  - `batch-264-charge-beside-rent-changes` red for its declared reason and restored.
+- First full run https://github.com/rainerp-com/2rain-greenfield/actions/runs/51490789579 on 4203ad9ce: 336 jobs green. Red: shards 1, 59, 276 and 285, each only "physical schema differs from schema.snapshot.json", and with them the two summary jobs. Cause: the order named under Numbers, no difference in the database.
+- After the cure, on GitHub's image locally: `check:schema` PASS (275 migrations applied and verified); `expected-red validate` OK.
+- The final head runs in full once more in its pull request (364); only that run counts for the queue, and it is named in a comment there.
 
 ## Controls for GitHub (80 new, 1 of this record, 63 re-pointed)
-@@CONTROLS@@
+- Run https://github.com/rainerp-com/2rain-greenfield/actions/runs/51491586243 on 4203ad9ce, 144 controls; the result is named in the pull request before the queue.
+- `ci9-shard-estimate-table-drift` failed there for another reason than the declared one: since the matrix is in two jobs the test says "the two PostgreSQL matrices together do not hold every shard once". The control names that sentence now; red and restored locally.
 
 ## Listed
 - Issue by hand of a draft whose line stood on two bills from before 0275, beside a list that bills that very line: the database ends one of the two ("try again"), nothing is written. No company has such a line before the first install.
@@ -47,7 +55,8 @@ One hire, one customer, four ways onto one type of invoice. Day 100, week 400, 2
 - What each piece's own record lists as open.
 
 ## Not verified
-@@NOTVERIFIED@@
+- In the lane: the other controls (GitHub's), and `billing-*`, `charge-so-far*`, `early-out*`, `rate-*` files but three; FEE-28-1's lane ran those that touch it, and the full run holds them all.
+- No browser walk of a press with two entries: it is covered by PostgreSQL tests and the page tests.
 
 ## For the owner, two sentences each
 - **Two entries in one press.** A company that keeps its stock in the books can now take parts at their cost and issue the invoice with one press. Both are posted or neither, and nobody else posts in that company for the moment it takes.
