@@ -1,3 +1,4 @@
+import { optionalPriceSlots } from '../../canonical-model/src/billing-selection.js';
 import {
   BILLING_LINE_WORDS_LIMIT,
   BillingListAssignmentSchema,
@@ -437,6 +438,9 @@ export function priceProposalFields(
   return fields;
 }
 
+/** A price agreed on a record holds for the whole record, so it has no first
+ * day of its own: this one is before every record. */
+export const AGREED_FOR_ALL_OF_IT = '2000-01-01T00:00:00.000Z';
 /**
  * The text stored in a proposal field, in words. It is what somebody last
  * entered on this record, published or not, and the words say so. `customer`
@@ -476,7 +480,11 @@ export function priceProposalWords(
   if (
     !table.success ||
     table.data.currency !== plan.currency ||
-    plan.slots.some((slot) => table.data.values[slot.id] === undefined)
+    plan.slots.some(
+      (slot) =>
+        table.data.values[slot.id] === undefined &&
+        !optionalPriceSlots(plan).has(slot.id),
+    )
   )
     return unreadable;
   const { selector } = table.data;
@@ -495,5 +503,12 @@ export function priceProposalWords(
               customerGroup: 'one customer and one kind',
               listGroup: 'one kind on a price list',
             }[selector.kind];
-  return `Last entered here: ${priceWords(plan, table.data).join(', ')} for ${whom}, ${span(table.data)}. ${seen}`;
+  const prices = priceWords(plan, table.data).join(', ');
+  // A price agreed on a record names no first day when it is all of it.
+  const days =
+    selector.kind === 'record' &&
+    table.data.effectiveFrom === AGREED_FOR_ALL_OF_IT
+      ? 'all of it'
+      : span(table.data);
+  return `Last entered here: ${table.data.takenBack ? `take back ${prices}` : prices} for ${whom}, ${days}. ${seen}`;
 }

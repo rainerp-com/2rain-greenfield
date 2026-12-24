@@ -226,6 +226,26 @@ DECLARE
     statement_timestamp()
   FROM (SELECT DISTINCT u AS customer FROM unnest(customers) u) c; END $$;
 
+-- Agreeing a price on a record and issuing a draft that bills it wait for each other here, so no
+-- draft goes out at a price agreed before the last one. Always the last lock either takes.
+CREATE FUNCTION north_star_internal.billing_agreed_lock(billed uuid) RETURNS void
+LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT pg_advisory_xact_lock(hashtextextended('northstar.billing.agreed:'||north_star_internal.trusted_tenant_id()::text||':'
+    ||north_star_internal.trusted_environment_id()::text||':'||billed::text,0)) $$;
+-- Whether the price a draft line was worked out under is still the last one agreed on the record,
+-- or taken back. It answers yes or no and never which.
+CREATE FUNCTION platform.billing_agreed_stands(billed uuid, plan_hash text, version text) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE newest text; BEGIN
+  PERFORM north_star_internal.billing_agreed_lock(billed);
+  SELECT p.version_id INTO newest FROM platform.billing_rate_tables p
+    WHERE (p.tenant_id,p.environment_id,p.plan_digest)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),plan_hash)
+      AND p.selector->>'kind'='record' AND p.selector->>'recordId'=billed::text
+    ORDER BY date_trunc('milliseconds',p.published_at) DESC,p.version_id DESC LIMIT 1;
+  RETURN coalesce(newest,'')=version; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.billing_agreed_lock(uuid), platform.billing_agreed_stands(uuid,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.billing_agreed_stands(uuid,text,text) TO north_star_runtime;
+
 -- Whether what a price is for is this plan's to price, and a live record of this company (or of
 -- a type every company shares). A plan without `pricedBy` has none of these prices, and one with
 -- it no price for a customer alone.
@@ -300,6 +320,7 @@ DECLARE
   IF body->'selector'->>'kind'='record' THEN
     IF body->'selector'->>'recordId' IS DISTINCT FROM publication.record_id THEN RAISE EXCEPTION 'BILLING_TERMS_INVALID'; END IF;
     PERFORM platform.billing_coverage_lock(publication.company,publication.record_type,publication.record_id::uuid,plan->>'id');
+    PERFORM north_star_internal.billing_agreed_lock(publication.record_id::uuid);
     IF EXISTS (SELECT FROM jsonb_array_elements(platform.billing_coverage_state(publication.company,publication.record_type,publication.record_id::uuid,plan->>'id')->'lines') l
       WHERE (l->>'issued')::boolean AND NOT (l->>'released')::boolean AND (l->>'periodEnd')::timestamptz>(body->>'effectiveFrom')::timestamptz) THEN RAISE EXCEPTION 'BILLING_PRICE_ALREADY_BILLED'; END IF; END IF;
   IF publication.event_type='northstar.billing:event.list_assigned' AND body->>'schemaVersion'='northstar.billing-list-assignment/v1' THEN

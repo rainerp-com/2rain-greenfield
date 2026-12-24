@@ -792,7 +792,15 @@ async function openHires(
         ).rows[0]!.id;
       const issue = async () => {
         const id = await invoice();
-        const total = (await lines(id)).reduce((all, l) => all + +l.cents, 0);
+        // A draft made anew has taken its earlier lines off.
+        const { rows: off } = await pool.query<{ line: string }>(
+          'SELECT line_id::text AS line FROM platform.open_item_supplied_lines WHERE released_at IS NOT NULL',
+        );
+        const gone = new Set(off.map((row) => row.line));
+        const standing = (await lines(id)).filter(
+          ({ line }) => !gone.has(line),
+        );
+        const total = standing.reduce((all, l) => all + +l.cents, 0);
         // The company's business day, never the UTC date.
         const { tenantId, environmentId } = app.runtime.identity;
         const today = (
@@ -811,7 +819,7 @@ async function openHires(
         });
         assert.equal(dated.outcome, 'succeeded', JSON.stringify(dated));
         const drafted = await Promise.all(
-          (await lines(id)).map(({ line }) =>
+          standing.map(({ line }) =>
             world.read('custom_hire_invoice_lines', line),
           ),
         );

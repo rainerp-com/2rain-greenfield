@@ -117,7 +117,17 @@ import {
   timeChargeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
-import type { PriceSource } from '../../canonical-model/src/billing-selection.js';
+import { ratePlanDigest } from './billing-terms.js';
+import { equalPricesWords } from '../../customization/src/price-source-words.js';
+import {
+  AmbiguousPrices,
+  newestOnRecord,
+  type PriceSource,
+} from '../../canonical-model/src/billing-selection.js';
+import {
+  AGREED_PRICE_BINDING,
+  agreedPriceCursor,
+} from './agreed-price-fence.js';
 import { pricedNames } from './priced-names.js';
 import { billedCustomerName } from './rate-prices.js';
 import { serviceUseFence, serviceUseSameThings } from './service-use-fence.js';
@@ -291,7 +301,10 @@ export async function refuseChargedBefore(
       !now.documentArchived &&
       now.revision === charge.lineRevision &&
       (due
-        ? sameFence(charge.fence, due.current)
+        ? sameFence(
+            { ...charge.fence, agreed: undefined },
+            { ...due.current, agreed: undefined },
+          )
         : charge.fence.revision === o.expectedRevision)
     );
   };
@@ -400,7 +413,9 @@ export function bindingRefusal(error: unknown): string | null {
       ? null
       : (error.sentence ?? REASONS[error.code] ?? UNWORDED);
   const worded = Object.hasOwn(REASONS, error.message)
-    ? REASONS[error.message]!
+    ? error instanceof AmbiguousPrices
+      ? `${REASONS[error.message]!}: ${equalPricesWords(error.tables)}`
+      : REASONS[error.message]!
     : null;
   return REVIEW_CODES.has(code)
     ? (worded ?? UNWORDED)
@@ -859,10 +874,12 @@ export async function reviewChargeBinding(
     x: Awaited<ReturnType<typeof billingServiceReview>>,
   ): BillingSourceFence => {
     if (x.kind !== 'review') throw unbound();
+    const agreed = newestOnRecord(x.evidence.tables)?.version;
     return {
       recordId: x.source.recordId,
       revision: x.source.revision,
       cursor: x.use?.cursor ?? String(x.source.revision),
+      ...(agreed !== undefined && { agreed }),
       ...(x.source.parent && {
         parent: {
           recordId: x.source.parent.recordId,
@@ -2143,33 +2160,50 @@ function generateExecutor(
                 operationId: r.definition.operationId,
                 requestKey: r.idempotencyKey,
                 said,
-                rows: supplies.flatMap(({ plan, lines, sources, reviewed }) =>
-                  lines.map((line) => ({
-                    legalEntityId: company,
-                    itemId: documentId!,
-                    lineId: line.lineId,
-                    lineRevision: 1,
-                    // BILL-AT-CAP-1: a period billed once its price is
-                    // reached is earned already: its whole amount is what the
-                    // time until the review costs by itself.
-                    earnedPeriodEnd:
-                      reviewed.evidence.owed === undefined
-                        ? line.periodEnd
-                        : earlier(line.periodEnd, reviewed.evidence.asOf),
-                    counterpartyId: customerId,
-                    currency,
-                    // The idempotence key: one live draft line per charge.
-                    supplyKey: JSON.stringify([
-                      entity.entityId,
-                      recordId,
-                      plan.id,
-                      line.componentId,
-                      line.occurrence,
-                      line.periodEnd,
-                    ]),
-                    sources,
-                    useFences: reviewed.use ? [reviewed.use] : [],
-                  })),
+                rows: supplies.flatMap(
+                  ({ plan, lines, sources, reviewed, current: fenced }) =>
+                    lines.map((line) => ({
+                      legalEntityId: company,
+                      itemId: documentId!,
+                      lineId: line.lineId,
+                      lineRevision: 1,
+                      // BILL-AT-CAP-1: a period billed once its price is
+                      // reached is earned already: its whole amount is what the
+                      // time until the review costs by itself.
+                      earnedPeriodEnd:
+                        reviewed.evidence.owed === undefined
+                          ? line.periodEnd
+                          : earlier(line.periodEnd, reviewed.evidence.asOf),
+                      counterpartyId: customerId,
+                      currency,
+                      // The idempotence key: one live draft line per charge.
+                      supplyKey: JSON.stringify([
+                        entity.entityId,
+                        recordId,
+                        plan.id,
+                        line.componentId,
+                        line.occurrence,
+                        line.periodEnd,
+                      ]),
+                      sources,
+                      useFences: [
+                        ...(reviewed.use ? [reviewed.use] : []),
+                        ...(plan.bindings?.pricedBy
+                          ? [
+                              {
+                                binding: AGREED_PRICE_BINDING,
+                                queryId: r.readBackDefinition.queryId,
+                                entityId: entity.entityId,
+                                recordId,
+                                cursor: agreedPriceCursor(
+                                  ratePlanDigest(plan),
+                                  fenced.agreed,
+                                ),
+                              },
+                            ]
+                          : []),
+                      ],
+                    })),
                 ),
                 withdrawn: withdraw,
               });

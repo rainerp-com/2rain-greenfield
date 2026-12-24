@@ -63,6 +63,18 @@ export function pricedForWords(
   }
 }
 
+/** The names of prices that stand equal, so that a person can follow one. */
+export const equalPricesWords = (
+  tables: readonly Pick<BillingRateTable, 'selector' | 'effectiveFrom'>[],
+  names: PricedNames = {},
+): string =>
+  tables
+    .map(
+      ({ selector, effectiveFrom }) =>
+        `“${pricedForWords(selector, names)}” from ${effectiveFrom.slice(0, 10)}`,
+    )
+    .join(' and ');
+
 /** Why the price for everyone is used where a closer one was possible. */
 export function noCloserWords(
   has: { readonly item: boolean; readonly group: boolean },

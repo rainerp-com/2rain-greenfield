@@ -22,6 +22,7 @@ import {
 } from '../../canonical-model/src/billing-charge-set.js';
 import { reading } from '../../canonical-model/src/billing-refusals.js';
 import {
+  centsAmount,
   chargeSoFarOf,
   type ChargeSoFar,
   type ChargesSoFar,
@@ -55,7 +56,11 @@ import {
   type StoredCoverage,
 } from './billing-generate.js';
 import { billingPageFacts } from './billing-page-facts.js';
-import { billingPlansIn, upcomingCharge } from './billing-quote.js';
+import {
+  askingWhatItComesTo,
+  billingPlansIn,
+  upcomingCharge,
+} from './billing-quote.js';
 import { readPageRows } from './charge-page.js';
 import {
   joinOrOpenReadSnapshot,
@@ -368,6 +373,9 @@ export function chargesSoFar(
       /** MERGE-RECORDS-1: these records are finished. A refusal also says what
        * it leaves open, where that is known. */
       readonly finished?: boolean;
+      /** PRICE-KIND-1: also what the time until now comes to under this rule,
+       * as if a price agreed on the one record asked were published. */
+      readonly comesTo?: { readonly planId: string; readonly price?: object };
     },
   ): Promise<ChargesSoFar> {
     const { company, records } = input;
@@ -589,6 +597,31 @@ export function chargesSoFar(
           })),
         );
         const fact = facts?.get(recordId);
+        if (charge.status === 'charge' && input.comesTo) {
+          const of = reviews.find((r) => r.plan.id === input.comesTo!.planId);
+          const { soFar } = of?.reviewed ?? {};
+          return of && soFar && soFar !== 'asked'
+            ? {
+                ...charge,
+                comesTo: {
+                  total: centsAmount(BigInt(soFar.total)),
+                  next: centsAmount(BigInt(soFar.unbilled)),
+                  billed: centsAmount(
+                    liveCoverage(of.coverage, of.current).live.reduce(
+                      (sum, line) => sum + BigInt(line.cents),
+                      0n,
+                    ),
+                  ),
+                  drafts: charges.some(
+                    (line) =>
+                      line.planId === of.plan.id &&
+                      !line.issued &&
+                      !line.released,
+                  ),
+                },
+              }
+            : charge;
+        }
         if (charge.status !== 'charge' || !fact) return charge;
         const billed = reviews
           .flatMap((r) => r.periods)
@@ -698,6 +731,17 @@ export function chargesSoFar(
       view: RequestRuntimeView,
       input: Parameters<typeof readPage>[1],
     ): Promise<ChargesSoFar> =>
-      joinOrOpenReadSnapshot(pool, () => readPage(view, input)),
+      joinOrOpenReadSnapshot(pool, () =>
+        input.comesTo
+          ? askingWhatItComesTo(
+              input.comesTo.price && {
+                planId: input.comesTo.planId,
+                recordId: input.records[0]!.recordId,
+                table: input.comesTo.price,
+              },
+              () => readPage(view, { ...input, anyStage: true }),
+            )
+          : readPage(view, input),
+      ),
   };
 }

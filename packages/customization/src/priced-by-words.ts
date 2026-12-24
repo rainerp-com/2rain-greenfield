@@ -37,6 +37,49 @@ export const GAPS_WORDS = {
 export const PRICED_BOOKED_WORDS =
   'It goes by the one that was handed over first: another one given in exchange keeps the price, unless a person agrees a price for the record.';
 
+/** What a price agreed on a record in the middle of it does to what is still
+ * to be charged, by the terms of the rule. */
+export const agreedInsideWords = (plan: {
+  readonly components: readonly {
+    readonly kind: string;
+    readonly minimumScope?: unknown;
+    readonly occurrence?: unknown;
+  }[];
+}): string =>
+  [
+    'Days, weeks and months are not counted anew from that day: what is still to be charged is all of the time at these prices, less what the time before that day costs at them.',
+    ...(plan.components.some(
+      ({ kind, occurrence }) =>
+        kind === 'meter' ||
+        (kind === 'fixed' &&
+          (occurrence as { kind?: unknown } | undefined)?.kind === 'recurring'),
+    )
+      ? ['A fee for a period that began before that day keeps its price.']
+      : []),
+    ...(plan.components.some((c) => c.minimumScope === 'perEnrollment')
+      ? ['The least amount for the whole time stays what it was.']
+      : []),
+  ].join(' ');
+/** What it comes to, before anybody says yes. */
+export const agreedAmountWords = (
+  currency: string,
+  now: {
+    readonly total: string;
+    readonly billed: string;
+    readonly next: string;
+  },
+  without: string | null,
+): string =>
+  `With this the record comes to ${currency} ${now.total} for the time until now: ${currency} ${now.billed} is on issued invoices, and the next bill for that time is ${currency} ${now.next}.${
+    /[1-9]/u.test(now.next) || !/[1-9]/u.test(now.billed)
+      ? ''
+      : ' So nothing more is charged for it.'
+  }${without === null || without === now.total ? '' : ` Without this it is ${currency} ${without}.`}`;
+export const AGREED_AMOUNT_UNKNOWN =
+  'What the record comes to with this cannot be shown to you here.';
+export const DRAFT_REMADE_WORDS =
+  'A draft invoice of this record was made at the prices before. It cannot be issued then: press Generate charges again and it is made anew.';
+
 /** What the approver and the author read of it. */
 export const pricedBySentences = (
   what: string,

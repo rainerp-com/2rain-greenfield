@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Pool } from 'pg';
 import {
   BillingPlansSchema,
@@ -74,6 +75,7 @@ import { serviceUseFence } from './service-use-fence.js';
 import {
   dueArrearsCycle,
   reviewArrearsCharges,
+  type TimeSoFar,
 } from '../../domain/src/billing/arrears.js';
 import {
   withTrustedRequestCheck,
@@ -225,6 +227,7 @@ export type BillingServiceReview =
       readonly use: ReviewSide['use'];
       readonly period: ReviewSide['period'];
       readonly owed: OwedThrough | undefined;
+      readonly soFar: ReviewSide['soFar'];
       readonly source: {
         readonly entityId: string;
         readonly recordId: string;
@@ -248,6 +251,22 @@ export function billingQuoteReadModel(
   };
 }
 
+/** PRICE-KIND-1: a price not published yet, on one record under one rule. */
+export interface SupposedPrice {
+  readonly planId: string;
+  readonly recordId: string;
+  readonly table: object;
+}
+const comesTo = new AsyncLocalStorage<{
+  readonly price?: SupposedPrice | undefined;
+}>();
+/** The reviews made in `read` also say what the time until now comes to
+ * (`soFar`), as if `price` were published. Nothing is. */
+export const askingWhatItComesTo = <T>(
+  price: SupposedPrice | undefined,
+  read: () => Promise<T>,
+): Promise<T> => comesTo.run({ price }, read);
+
 /**
  * RUNNING-CHARGE-2: on a page, a row's first review is the one its quote just
  * made (no prior coverage, the same evidence), so it is made once. Outside a
@@ -267,7 +286,9 @@ export function billingServiceReview(
         wayToEdit(view, row.entityId, row.values),
       );
     });
-  return prior === undefined && issued === undefined
+  return prior === undefined &&
+    issued === undefined &&
+    comesTo.getStore() === undefined
     ? rowRead(
         `review:${view.requestId}:${definition.queryId}:${String(result.records[0]?.recordId)}:${canonicalize(args)}`,
         review,
@@ -491,6 +512,14 @@ async function reviewService(
     // No price was ever published for the plan (an empty list does not parse
     // as evidence); a price that does not reach the date is the domain's.
     if (!snapshot.tables.length) throw new Error('No published rate table');
+    const supposed = comesTo.getStore()?.price;
+    const tables =
+      supposed?.recordId === base.recordId && supposed.planId === p.id
+        ? [
+            ...snapshot.tables,
+            { ...supposed.table, publishedAt: snapshot.as_of.toISOString() },
+          ]
+        : snapshot.tables;
     const assignments = snapshot.assignments.map((row) => {
       if (!row || typeof row !== 'object' || !('publishedAt' in row))
         throw new Error('Missing assignment publication');
@@ -548,7 +577,7 @@ async function reviewService(
           meterReadings: meterReadingsOf(b.meterReadings, row.values, revision),
         }),
         usage: [],
-        tables: snapshot.tables,
+        tables,
         assignments,
         ...(b.pricedBy && {
           priced: {
@@ -590,6 +619,7 @@ async function reviewService(
         checkpoint: prior !== undefined,
         ...(billedFrom && { billedFrom }),
         ...(issuedFrom !== undefined && { issuedFrom }),
+        ...(comesTo.getStore() && { soFar: 'asked' as const }),
       });
       let side = sideOf(prior?.billedFrom);
       const reviewed = () =>
@@ -650,6 +680,7 @@ async function reviewService(
         use: side.use,
         period: side.period,
         owed: side.owed,
+        soFar: side.soFar,
         source: {
           entityId: row.entityId,
           recordId: row.recordId,
@@ -831,6 +862,8 @@ export interface ReviewSide {
   period?: BilledUse;
   /** What a due review owed through earlier instants. */
   owed?: OwedThrough | undefined;
+  /** `askingWhatItComesTo`: asked for, then the answer. */
+  soFar?: 'asked' | TimeSoFar | null | undefined;
 }
 
 /** BILLING-G8: the billed record's cumulative readings. A pair with either
