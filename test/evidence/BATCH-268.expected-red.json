@@ -122,7 +122,7 @@
     {
       "name": "batch-268-prepared-closed-for-staff",
       "claim": "A signed-in owner cannot open invoices that prepare themselves before their own review (silent harm: a new right to something that runs with nobody watching).",
-      "file": "db/migrations/0285_prepared_bills.sql",
+      "file": "db/migrations/0287_booking_corrections.sql",
       "original": "      ('declarePreparedBills','$.**.prepare'),\n",
       "replacement": "",
       "test": {
