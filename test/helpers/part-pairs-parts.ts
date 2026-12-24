@@ -2364,7 +2364,7 @@ part(
     {
       kind: 'declareStartingValue',
       entity: entity(JOB),
-      field: field(`${JOB}_rate`),
+      fieldId: field(`${JOB}_rate`),
       from: `${relation(`${JOB}_unit`)} ${field(`${UNIT}_usual_rate`)}`,
     },
   ]),

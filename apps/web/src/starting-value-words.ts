@@ -2,6 +2,7 @@ import {
   startingValues,
   type CompiledStartingValue,
 } from '../../../packages/canonical-model/src/starting-value-schema.js';
+import { escapeHtml } from './html.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 type Rules = ReadonlyMap<string, CompiledStartingValue>;
@@ -39,4 +40,21 @@ export function startsAsNote(
     rule &&
     `Leave it empty and it is filled in when you save, from “${rule.names.source}”. What you type stays, unless it is the same amount: then another link replaces it.`
   );
+}
+
+/** The same under the fields of an editor, which has no line for each. */
+export function startsAsNotes(
+  view: RequestRuntimeView,
+  fields: readonly { readonly fieldId: string; readonly label: string }[],
+): string {
+  return fields
+    .flatMap(({ fieldId, label }) => {
+      const note = startsAsNote(view, fieldId);
+      return note
+        ? [
+            `<p class="form-hint" data-starts-as>${escapeHtml(`${label}: ${note}`)}</p>`,
+          ]
+        : [];
+    })
+    .join('');
 }

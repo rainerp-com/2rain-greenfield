@@ -1,3 +1,4 @@
+import { startsAsNotes } from './starting-value-words.js';
 import { pricedValues } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { namesField } from '../../../packages/canonical-model/src/item-costs.js';
 import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
@@ -3845,8 +3846,8 @@ async function editorResponse(
         }${steps}<form id="draft-editor-form" method="post" action="${h(action)}" data-document-editor novalidate>
       <button class="sr-only" name="draftAction" value="refresh" tabindex="-1" data-draft-default>Update draft</button>
       <input type="hidden" name="draftSession" value="${h(buffer.id)}"><input type="hidden" name="draftVersion" value="${buffer.version}">
-      ${layout ? `<div class="form-fields draft-header">${header}</div>` : `<fieldset><legend>${h(definition.headerLabel ?? 'Document details')}</legend><div class="form-fields draft-header">${header}</div></fieldset>`}</form></section>`,
-        sections: `<section class="panel draft-lines-panel" aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}</section>`,
+      ${layout ? `<div class="form-fields draft-header">${header}</div>` : `<fieldset><legend>${h(definition.headerLabel ?? 'Document details')}</legend><div class="form-fields draft-header">${header}</div></fieldset>`}${startsAsNotes(view, definition.headerFields)}</form></section>`,
+        sections: `<section class="panel draft-lines-panel" aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}${startsAsNotes(view, definition.lineFields)}</section>`,
         commandBar: `<section class="panel"><div class="command-bar"><p data-save-boundary>${h(definition.saveDescription ?? 'Saving keeps this document as a draft.')}</p>${orderAnyway}${commands}</div></section>`,
       },
     };

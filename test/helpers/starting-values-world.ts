@@ -36,12 +36,21 @@ export function startingWorld(w: ProofWorld) {
       patch: typed({ [OWN_PRICE]: price }),
     });
   const job = (values: Json = {}, of?: string) =>
-    w.create(JOBS, { name: 'Job', ...typed(values) }, of ? { customer: of } : {});
+    w.create(
+      JOBS,
+      { name: 'Job', ...typed(values) },
+      of ? { customer: of } : {},
+    );
   const part = (parent: string, material?: string, values: Json = {}) => {
     lines += 1;
     return w.create(
       PARTS,
-      { line_number: String(lines), task: 'Fit', quantity: '1', ...typed(values) },
+      {
+        line_number: String(lines),
+        task: 'Fit',
+        quantity: '1',
+        ...typed(values),
+      },
       { parent, ...(material ? { material } : {}) },
     );
   };
@@ -78,5 +87,16 @@ export function startingWorld(w: ProofWorld) {
   };
   const hourly = (id: string) => shown(JOBS, id, 'hourly_price');
   const selling = (id: string) => shown(PARTS, id, 'selling_price');
-  return { edit, customer, priceOf, job, part, material, band, shown, hourly, selling };
+  return {
+    edit,
+    customer,
+    priceOf,
+    job,
+    part,
+    material,
+    band,
+    shown,
+    hourly,
+    selling,
+  };
 }

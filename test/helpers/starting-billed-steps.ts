@@ -38,7 +38,7 @@ export const SETUP = [
 export const START = step('A line starts at the rate of its client', {
   kind: 'declareStartingValue',
   entity: CHARGE.jobLines,
-  field: RATE,
+  fieldId: RATE,
   from: `${N}relation.${LINES}_client ${N}field.custom_client_agreed_rate`,
 });
 const V = 'v6';

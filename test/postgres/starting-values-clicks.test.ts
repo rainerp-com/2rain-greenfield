@@ -9,6 +9,7 @@
  * Jobs and customers are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 
@@ -75,9 +76,9 @@ test(
               .selectOption({ label: 'Hourly price of Jobs' });
             await form.getByRole('button', { name: 'Continue' }).click();
             await page
-              .getByLabel('It starts as', { exact: true })
+              .locator('select[name="from"]')
               .selectOption({ label: 'Hourly price of the Customer' });
-            await page.getByLabel('or as this set amount').fill('95.00');
+            await page.locator('input[name="otherwiseAmount"]').fill('95.00');
             await page.getByRole('button', { name: 'Draft change' }).click();
             assert.match(
               await said(),
@@ -96,13 +97,15 @@ test(
           });
 
           const world = worldOver(app.runtime, String(c.database));
-          const customer = (
-            await world.create('party', { number: 'C-1', name: 'Agreed' })
-          ).recordId;
-          await world.invoke('party_update', {
+          const customer = randomUUID();
+          await world.invoke('party_create', {
             recordId: customer,
-            expectedRevision: (await world.read('party', customer)).revision,
-            patch: { [OWN_PRICE]: '85' },
+            values: {
+              [`${N}field.party_number`]: 'C-1',
+              [`${N}field.party_name`]: 'Agreed',
+              [OWN_PRICE]: '85',
+            },
+            relations: {},
           });
           const open = (id: string, role: string) =>
             page.goto(

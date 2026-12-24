@@ -38,7 +38,7 @@ export function applyStartingValue(
   );
   const field = list(authored, 'fields').find(
     (row) =>
-      row.fieldId === patch.field &&
+      row.fieldId === patch.fieldId &&
       targetOf(row.entity) === patch.entity &&
       row.lifecycle !== 'retired',
   );
@@ -47,7 +47,7 @@ export function applyStartingValue(
   const label = String(field.label);
   const all = (authored.resolvedValues ?? []) as Json[];
   const known = all.findIndex(
-    (rule) => startingValues([rule]).length > 0 && rule.fieldId === patch.field,
+    (rule) => startingValues([rule]).length > 0 && rule.fieldId === patch.fieldId,
   );
   if (patch.remove) {
     if (known < 0) return fail(`“${label}” does not start from another record.`);
@@ -115,7 +115,7 @@ export function applyStartingValue(
     kind: 'start',
     schemaVersion: version,
     entityId: patch.entity,
-    fieldId: patch.field,
+    fieldId: patch.fieldId,
     relationId: from.relationId,
     sourceFieldId: from.fieldId,
     ...(otherwise
@@ -160,7 +160,7 @@ export function applyStartingValue(
   if (after.status === 'unknown' && before.status !== 'unknown')
     return fail('Choose from the listed fields and mark-ups, as they are listed.');
   return after.status === 'refused' &&
-    (after.subjectId === patch.field || before.status === 'bound')
+    (after.subjectId === patch.fieldId || before.status === 'bound')
     ? fail(after.message)
     : null;
 }

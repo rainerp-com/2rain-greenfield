@@ -177,7 +177,7 @@ export const DOOR_STEPS = [
     draft: () => ({
       kind: 'declareStartingValue',
       entity: entity(CALLS),
-      field: field(`${CALLS}_hourly_price`),
+      fieldId: field(`${CALLS}_hourly_price`),
       from: `${relation(`${CALLS}_customer`)} ${OWN_PRICE}`,
     }),
   },
@@ -199,14 +199,14 @@ export const OWN_PRICE = field('custom_party_hourly_price');
 export const hourlyRule = {
   kind: 'declareStartingValue',
   entity: entity(JOBS),
-  field: HOURLY,
+  fieldId: HOURLY,
   from: `${relation(`${JOBS}_customer`)} ${OWN_PRICE}`,
   otherwiseAmount: '95.00',
 };
 export const sellingRule = {
   kind: 'declareStartingValue',
   entity: entity(PARTS),
-  field: SELLING,
+  fieldId: SELLING,
   from: `${relation(`${PARTS}_material`)} ${field(`${MATERIALS}_cost`)}`,
   markUp: [
     entity(BANDS),
@@ -227,11 +227,11 @@ export const STARTING_SETUP = [
   },
 ];
 export const STARTING_RULES = [
+  { name: 'A part sells at its cost and a mark-up', draft: () => sellingRule },
   {
     name: 'A job starts at the price of its customer',
     draft: () => hourlyRule,
   },
-  { name: 'A part sells at its cost and a mark-up', draft: () => sellingRule },
 ];
 
 /** A second price of a part, made of what the item itself costs to buy. */
@@ -251,7 +251,7 @@ export const ITEM_TYPES = changeSet([
 export const itemRule = {
   kind: 'declareStartingValue',
   entity: entity(PARTS),
-  field: ITEM_PRICE,
+  fieldId: ITEM_PRICE,
   from: `${itemLink} ${field('item_standard_cost_cad')}`,
   markUp: sellingRule.markUp,
   atLeast: `${itemLink} ${field('item_price_cad')}`,

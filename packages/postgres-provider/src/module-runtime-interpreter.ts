@@ -6387,6 +6387,20 @@ async function resolveStartingValues(
       else
         throw failure('MODULE_STARTING_VALUE_REFUSED', error.message, fieldId);
     }
+    // A field that must be filled is not saved empty: said in words, before
+    // the table refuses it.
+    if (
+      follows &&
+      found.value === null &&
+      entity.columns.some(
+        (column) => column.canonicalFieldId === fieldId && !column.nullable,
+      )
+    )
+      throw failure(
+        'MODULE_STARTING_VALUE_REFUSED',
+        `${found.basis ?? 'Nothing was found'}, and this field must be filled. Type the value yourself.`,
+        fieldId,
+      );
     patch[referenceValueFieldId] = found.value;
     if (follows) {
       patch[fieldId] = found.value;

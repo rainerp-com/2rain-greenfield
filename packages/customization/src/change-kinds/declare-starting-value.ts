@@ -21,7 +21,7 @@ const joined = (parts: number) =>
 export const StartingValuePatch = z.strictObject({
   kind: z.literal('declareStartingValue'),
   entity: draftId,
-  field: draftId,
+  fieldId: draftId,
   /** "link field" of the offer's sources. */
   from: joined(2).optional(),
   /** "record type, up to, percentage" of the offer's mark-ups. */
@@ -65,7 +65,7 @@ export const startingValueKind = defineChangeKind({
       {
         kind: 'declareStartingValue',
         entity: 'northstar.app:entity.custom_example_jobs',
-        field: 'northstar.app:field.custom_example_jobs_hourly_price',
+        fieldId: 'northstar.app:field.custom_example_jobs_hourly_price',
         from: 'northstar.app:relation.custom_example_jobs_customer northstar.app:field.custom_party_hourly_price',
         otherwiseAmount: '95.00',
       },
@@ -113,7 +113,7 @@ export const startingValueKind = defineChangeKind({
     ],
     offerInput: (offer) => ({
       entity: offered(offer).entityId,
-      field: offered(offer).fieldId,
+      fieldId: offered(offer).fieldId,
     }),
     offerLabel: (offer) => {
       const { label, now } = offered(offer);

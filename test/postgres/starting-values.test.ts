@@ -309,8 +309,7 @@ test('a field that starts from a linked record', { timeout: 900_000 }, (t) =>
         async () => {
           const typed = await s.job({ hourly_price: '80' }, agreed);
           const looked = await s.job({}, agreed);
-          // The mark-up, then the hourly rule.
-          for (const _ of STARTING_RULES) await w.service.rollback();
+          await w.service.rollback();
           const read = async (id: string) =>
             Number((await w.world.read(JOBS, id)).values[HOURLY]);
           assert.equal(await read(typed), 80);
@@ -322,6 +321,9 @@ test('a field that starts from a linked record', { timeout: 900_000 }, (t) =>
           );
           await s.edit(JOBS, looked, { note: 'Older release' });
           assert.equal(await read(looked), 85);
+          // The mark-up, live before it, still answers: 10 % up to 50.00.
+          const part = await s.part(bare, await s.material('20.00'));
+          assert.equal((await s.selling(part))[0], '22.00');
         },
       );
     },

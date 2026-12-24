@@ -48,12 +48,12 @@
       "replacement": "    ofCompany = `AND ${parameter(params, company)}::uuid IS NOT NULL`;",
       "test": {
         "files": [
-          "test/postgres/starting-values-links.test.ts"
+          "test/postgres/starting-values-rights.test.ts"
         ]
       },
       "kills": [
         {
-          "file": "test/postgres/starting-values-links.test.ts",
+          "file": "test/postgres/starting-values-rights.test.ts",
           "name": "the mark-ups of one company never price a part of another",
           "expected": "MODULE_STARTING_VALUE_REFUSED|Two records of"
         }
@@ -118,12 +118,12 @@
       "replacement": "      .filter(({ from }) => namesField(from, costs) && false)\n",
       "test": {
         "files": [
-          "test/postgres/starting-values-links.test.ts"
+          "test/postgres/starting-values-rights.test.ts"
         ]
       },
       "kills": [
         {
-          "file": "test/postgres/starting-values-links.test.ts",
+          "file": "test/postgres/starting-values-rights.test.ts",
           "name": "a price made of a cost, or of an agreed price, is shown to nobody who may not see those",
           "expected": "the price tells what the item costs"
         }
@@ -137,12 +137,12 @@
       "replacement": "",
       "test": {
         "files": [
-          "test/postgres/starting-values-links.test.ts"
+          "test/postgres/starting-values-rights.test.ts"
         ]
       },
       "kills": [
         {
-          "file": "test/postgres/starting-values-links.test.ts",
+          "file": "test/postgres/starting-values-rights.test.ts",
           "name": "a price made of a cost, or of an agreed price, is shown to nobody who may not see those",
           "expected": "the price tells what the item costs"
         }
@@ -156,12 +156,12 @@
       "replacement": "",
       "test": {
         "files": [
-          "test/postgres/starting-values-links.test.ts"
+          "test/postgres/starting-values-rights.test.ts"
         ]
       },
       "kills": [
         {
-          "file": "test/postgres/starting-values-links.test.ts",
+          "file": "test/postgres/starting-values-rights.test.ts",
           "name": "a price made of a cost, or of an agreed price, is shown to nobody who may not see those",
           "expected": "the job tells the price agreed with its customer"
         }

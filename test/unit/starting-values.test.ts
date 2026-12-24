@@ -213,7 +213,7 @@ test('the rule asks for reader 211, and is taken off again', () => {
   const off = authored(hourlyRule, {
     kind: 'declareStartingValue',
     entity: hourlyRule.entity,
-    field: HOURLY,
+    fieldId: HOURLY,
     remove: 'yes',
   });
   assert.equal(declaresStartingValues(off), false);
@@ -225,7 +225,7 @@ test('the rule asks for reader 211, and is taken off again', () => {
         {
           kind: 'declareStartingValue',
           entity: hourlyRule.entity,
-          field: HOURLY,
+          fieldId: HOURLY,
           remove: 'yes',
         },
         hourlyRule,
@@ -277,7 +277,7 @@ test('what cannot hold is refused in words', () => {
   );
   assert.match(refused(hourlyRule, hourlyRule), /already starts as this/u);
   assert.match(
-    refused(LABOUR, { ...hourlyRule, field: LABOUR.value.fieldId }),
+    refused(LABOUR, { ...hourlyRule, fieldId: LABOUR.value.fieldId }),
     /not also computed/u,
   );
   const usd = {
