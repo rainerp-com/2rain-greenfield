@@ -96,7 +96,7 @@
       "name": "board-hides-held-money",
       "file": "apps/web/src/board.ts",
       "claim": "A move made from a board names the money still held for the record: were the warning dropped from the board's own review page, the owner would close the record from its card without a word.",
-      "original": "    const warning = await heldWarning();\n",
+      "original": "    const warning = await heldWarning(operation.operationId);\n",
       "replacement": "    const warning = '' as string | undefined;\n",
       "test": {
         "files": ["test/postgres/board-held-money.test.ts"],

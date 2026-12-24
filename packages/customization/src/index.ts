@@ -105,6 +105,7 @@ export * from './ai-draft-kinds.js';
 export {
   draftResourceBlock,
   draftResourceEligibility,
+  draftResourceStatusChange,
 } from './booking-rules.js';
 export { draftBookingClass } from './booking-class.js';
 export {
@@ -174,11 +175,21 @@ export * from './time-clock.js';
 export * from './work-log.js';
 export * from './contract-draft.js';
 export * from './guard-move.js';
+export * from './record-fact-draft.js';
 export * from './document-generation.js';
 export * from './learn-guide.js';
 export * from './linked-step.js';
+export {
+  draftOpenedRecord,
+  draftOpenedRecordRemoval,
+  openedRecordRemovals,
+  openedRecordTargets,
+  type OpenedRecordRemoval,
+  type OpenedRecordTarget,
+} from './opened-record.js';
 export * from './line-stock-draft.js';
 export * from './move-kind.js';
+export * from './edit-stages.js';
 export * from './line-stock-edit-draft.js';
 export { HOLD_EDIT_SENTENCES } from './apply/line-stock-edit.js';
 export {
@@ -194,3 +205,10 @@ export * from './logic-block-draft.js';
 export * from './logic-block-review.js';
 export * from './change-member.js';
 export * from './change-set-preview.js';
+export {
+  draftSlotPeriod,
+  slotPeriodRevision,
+  slotPeriodSentence,
+  slotPeriodTargets,
+  type SlotPeriodTarget,
+} from './booking-slot-period.js';

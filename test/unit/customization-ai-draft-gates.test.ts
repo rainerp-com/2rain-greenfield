@@ -149,6 +149,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_DUE_INVALID: false,
   // FREIGHT-COST-1: only a listed supplier bill can be named.
   CUSTOMIZE_STOCK_COSTS_INVALID: false,
+  CUSTOMIZE_OPENED_STAGES_CONFLICT: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

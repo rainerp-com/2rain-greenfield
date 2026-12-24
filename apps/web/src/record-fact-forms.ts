@@ -1,0 +1,76 @@
+/**
+ * FACTS-1: the forms for what an action waits for beyond the record itself:
+ * the records that link to it, and a count of its lines.
+ */
+import type { GuardMoveTarget } from '../../../packages/customization/src/guard-move.js';
+import type { RecordFactRequirement } from '../../../packages/customization/src/record-fact-draft.js';
+
+/** What was chosen on one of the forms, or null when it is not on offer. */
+export function recordFactSubmission(
+  target: GuardMoveTarget,
+  form: Readonly<Record<string, unknown>>,
+): RecordFactRequirement | null {
+  if (form.requires === 'countedInFull') {
+    const count = target.counts?.find((one) => one.measureId === form.count);
+    return count ? { kind: 'countedInFull', count: count.measureId } : null;
+  }
+  const from =
+    form.requires === 'linkedHereIn'
+      ? target.linkedHere?.find((one) => one.relationId === form.linkedHere)
+      : undefined;
+  const states = (from?.states ?? []).filter(
+    (state) => form[`stage:${state.id}`] !== undefined,
+  );
+  return from && states.length
+    ? {
+        kind: 'linkedHereIn',
+        link: from.relationId,
+        states: states.map((state) => state.label),
+        ...(form.whenNone === 'allow' ? { whenNone: 'allow' as const } : {}),
+      }
+    : null;
+}
+
+/** One form in words and fields; `customize-screen.ts` draws it. */
+export interface RecordFactForm {
+  readonly legend: string;
+  readonly about: string;
+  readonly requires: RecordFactRequirement['kind'];
+  readonly given: readonly [name: string, value: string];
+  /** What is ticked, after the sentence that asks for it. */
+  readonly ask?: string;
+  readonly boxes: readonly {
+    readonly name: string;
+    readonly value?: string;
+    readonly label: string;
+  }[];
+}
+export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
+  return [
+    ...(target.linkedHere ?? []).map((from): RecordFactForm => ({
+      legend: `${target.label} waits for every ${from.label} record`,
+      about: `Before an action on ${target.label}, every ${from.label} record that links to it is looked at. The ones in another stage are named only to a person who may read them.`,
+      requires: 'linkedHereIn',
+      given: ['linkedHere', from.relationId],
+      ask: `Every ${from.label} record must be:`,
+      boxes: [
+        ...from.states.map((state) => ({
+          name: `stage:${state.id}`,
+          label: state.label,
+        })),
+        {
+          name: 'whenNone',
+          value: 'allow',
+          label: `A ${target.label} without any ${from.label} record may still go ahead`,
+        },
+      ],
+    })),
+    ...(target.counts ?? []).map((count): RecordFactForm => ({
+      legend: `${target.label} waits until its ${count.linesLabel} are counted in full`,
+      about: `Before an action on ${target.label}, what is left on each line is looked at, as counted by ${count.countedBy}. What is left is named only to a person who may read all that decides it; for anybody else it counts as not finished.`,
+      requires: 'countedInFull',
+      given: ['count', count.measureId],
+      boxes: [],
+    })),
+  ];
+}

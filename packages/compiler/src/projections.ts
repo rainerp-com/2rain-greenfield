@@ -2,6 +2,11 @@ import {
   bindDueAgain,
   declaresDueAgain,
 } from '../../canonical-model/src/due-again.js';
+import {
+  compiledMoveConditions,
+  doneByOwnStep,
+  type MoveConditionDefinition,
+} from '../../canonical-model/src/move-condition.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
@@ -10,6 +15,7 @@ import {
 } from '../../canonical-model/src/stock-numbers.js';
 import {
   BOOKING_LIVE_SURFACE_READER,
+  BOOKING_PERIOD_SURFACE_READER,
   BOOKING_TASK_SURFACE_READER,
 } from '../../canonical-model/src/booking-binding-schema.js';
 import {
@@ -1625,6 +1631,8 @@ function compiledCapabilityEffect(
 function resolvedEffect(
   effect: NormalizedApplicationPackage['operations'][number]['effect'],
   packageRevision: NormalizedApplicationPackage,
+  /** FACTS-1: the package as written, with its counts and read models. */
+  original: unknown,
 ): unknown {
   if (effect.kind !== 'transitionStateEffect') return effect;
   const machine = packageRevision.stateMachines.find((candidate) =>
@@ -1636,12 +1644,35 @@ function resolvedEffect(
   const transition = machine.transitions.find(
     (candidate) => candidate.transitionId === effect.transition.targetId,
   )!;
+  const conditions = compiledMoveConditions(
+    packageRevision,
+    machine,
+    transition,
+    original,
+  );
+  // A condition that is declared and not compiled would let the move through.
+  const declared = (
+    (transition as { conditions?: readonly MoveConditionDefinition[] })
+      .conditions ?? []
+  ).filter(
+    (condition) => !doneByOwnStep(packageRevision, transition, condition),
+  );
+  // A retired type makes no move, and its conditions are not checked either.
+  if (
+    machine.lifecycle !== 'retired' &&
+    declared.length !== (conditions?.length ?? 0)
+  )
+    throw new Error(
+      `a condition of ${transition.transitionId} could not be compiled`,
+    );
   return {
     // CANCEL-EFFECTS-1: a move the owner marked as cancelling says so in its
     // compiled effect, so the writer refuses a cancellation that would leave
     // the record's bookings open. Absent stays absent: every unmarked move
     // keeps its bytes.
     ...(transition.meaning === 'cancels' ? { cancels: true } : {}),
+    // BOOKING-EDGES-1: what the writer looks at before this move.
+    ...(conditions ? { conditions } : {}),
     entity: machine.entity,
     fromStateId: transition.fromState.targetId,
     kind: effect.kind,
@@ -1806,6 +1837,10 @@ function operationCatalogPayload(
         ...('stockCost' in operation && operation.stockCost
           ? { stockCost: operation.stockCost }
           : {}),
+        // GREEN-TAG-1: the record this confirmed step also opens.
+        ...('opens' in operation && operation.opens
+          ? { opens: operation.opens }
+          : {}),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.
@@ -1822,6 +1857,7 @@ function operationCatalogPayload(
                 ...(resolvedEffect(
                   operation.effect,
                   packageRevision,
+                  original,
                 ) as object),
               }
             : capabilityDeclarations.operations.has(operation.operationId) &&
@@ -1830,7 +1866,7 @@ function operationCatalogPayload(
                   operation.effect,
                   capabilityDeclarations.operations.get(operation.operationId)!,
                 )
-              : resolvedEffect(operation.effect, packageRevision),
+              : resolvedEffect(operation.effect, packageRevision, original),
         ),
         ...(progress.status === 'bound' &&
           progress.operations.has(operation.operationId) && {
@@ -2229,6 +2265,13 @@ function surfaceManifestPayload(
       (surface) => 'popupActions' in surface && surface.popupActions,
     )
       ? POPUP_READER
+      : 0,
+    [...compositions.values()].some((value) =>
+      value?.actions.some((action) =>
+        action.inputs.some((input) => input.periodFrom),
+      ),
+    )
+      ? BOOKING_PERIOD_SURFACE_READER
       : 0,
     // BOOKING-SLOT-UI (§2.1): a booking value needs the live bookings read;
     // an interval input alone needs the Task reader that renders it.
@@ -3549,8 +3592,9 @@ function verificationPlanPayload(
   // LINKED-STEP S1 (P7, A9): every move with a linked step is witnessed:
   // no ordinary grant, and a review on a fresh record with no booking
   // returns no token. It never creates a booking, attests or hands over.
+  // STEPS-1: once per move, however many steps it does.
   for (const [operationId, ends] of [
-    ...compiledLinkedSteps(packageRevision).endpoints,
+    ...new Map(compiledLinkedSteps(packageRevision).endpoints),
   ].sort(([left], [right]) => (left < right ? -1 : 1)))
     addScenario({
       entityId: ends.sourceEntityId,

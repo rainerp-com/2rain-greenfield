@@ -275,14 +275,61 @@ function permissionWords(
         : [],
     ),
   );
+  const buttoned = named.map(([permissionId, words]) => {
+    const button = buttons.get(permissionId);
+    return [
+      permissionId,
+      (same.get(words) ?? 0) > 1 && button ? `${words}: ${button}` : words,
+    ] as const;
+  });
+  return distinctWords(definition, labels, buttoned);
+}
+
+/**
+ * BOOKING-EDGES-1 (C1): no two boxes read the same. What is still shared
+ * after the button's name is told apart by what the permission is for: the
+ * price rule a charge read belongs to, or the record type a button is on; and
+ * as a last resort by the permission's own ID, which is never shared.
+ */
+function distinctWords(
+  definition: VersionedNormalizedApplicationPackage,
+  labels: ReadonlyMap<string, string>,
+  named: readonly (readonly [string, string])[],
+): ReadonlyMap<string, string> {
+  const about = new Map<string, string>();
+  const plans = 'billingPlans' in definition ? definition.billingPlans : null;
+  for (const query of definition.queries) {
+    const plan = plans?.find((p) => p.bindings?.quoteQueryId === query.queryId);
+    if (plan) about.set(query.permission.targetId, `charge of ${plan.id}`);
+  }
+  const generations =
+    'documentGenerations' in definition ? definition.documentGenerations : null;
+  for (const one of generations ?? []) {
+    const button = definition.operations.find(
+      (operation) => operation.operationId === one.operationId,
+    );
+    const source = labels.get(one.sourceEntityId);
+    if (button && source) about.set(button.permission.targetId, `on ${source}`);
+  }
+  const active = new Set<string>(
+    definition.permissions
+      .filter((permission) => permission.lifecycle === 'active')
+      .map((permission) => permission.permissionId),
+  );
+  const shared = (entries: readonly (readonly [string, string])[]) => {
+    const count = new Map<string, number>();
+    for (const [id, words] of entries)
+      if (active.has(id)) count.set(words, (count.get(words) ?? 0) + 1);
+    return (words: string) => (count.get(words) ?? 0) > 1;
+  };
+  const isShared = shared(named);
+  const told = named.map(([id, words]) => {
+    const more = about.get(id);
+    return [id, isShared(words) && more ? `${words}, ${more}` : words] as const;
+  });
+  const still = shared(told);
   return new Map(
-    named.map(([permissionId, words]) => {
-      const button = buttons.get(permissionId);
-      return [
-        permissionId,
-        (same.get(words) ?? 0) > 1 && button ? `${words}: ${button}` : words,
-      ] as const;
-    }),
+    told.map(([id, words]) => [id, still(words) ? `${words} [${id}]` : words]),
   );
 }
 

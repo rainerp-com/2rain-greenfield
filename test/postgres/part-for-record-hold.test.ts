@@ -1,4 +1,4 @@
-// postgres-suite: postgres-269 (estimate 200 s)
+// postgres-suite: postgres-228 (estimate 200 s)
 /**
  * PART-FOR-JOB-1 on PostgreSQL: a part ordered for a record's line is held for
  * that line when its receipt is confirmed, never more than the line still

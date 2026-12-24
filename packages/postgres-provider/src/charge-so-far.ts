@@ -10,6 +10,7 @@ import type { Pool } from 'pg';
 import {
   billingEvidenceQuery,
   hasBillingPriceReached,
+  MOST_PERIODS,
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
 import { chargeStagesOf } from '../../canonical-model/src/charge-stages.js';
@@ -40,7 +41,6 @@ import {
   chargeGroup,
   isChargeStopped,
   stoppedSentence,
-  MOST_PERIODS,
   pressedOnList,
   untilNothingIsDue,
   type DraftedPeriod,

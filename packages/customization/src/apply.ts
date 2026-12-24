@@ -2,7 +2,12 @@ import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
 import { changeMemberTitle } from './change-member.js';
-import { retiredBookingRules, isBookingRule } from './booking-rules.js';
+import {
+  askingSteps,
+  isBookingRule,
+  retiredBookingRules,
+  undecidedSteps,
+} from './booking-rules.js';
 import { declareBookingRule } from './apply/booking-rule.js';
 import { retiredBookingClasses } from './booking-class.js';
 import { retiredBookableResources } from './booking-slot.js';
@@ -91,6 +96,8 @@ import {
 } from './apply/shared.js';
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
+import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
+import { mutualWaits } from '../../canonical-model/src/record-hold.js';
 import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
 import {
   applyDescribed,
@@ -180,6 +187,13 @@ export function applyCustomizationPatches(
    * runs.
    */
   onLastSetMember?: (memberIndex: number, authored: Readonly<Json>) => void,
+  /**
+   * BOOKING-EDGES-1 (review round 9): every change here is a recorded one,
+   * applied again. What this packet newly asks of a change is asked when it
+   * is saved, never of a recorded one: a company whose older change would be
+   * refused today could otherwise never save another.
+   */
+  recorded = false,
 ): CustomizationApplication {
   const decisions = chainDecisions(patches, origins);
   const resumed = onLastSetMember
@@ -195,9 +209,22 @@ export function applyCustomizationPatches(
   const authored = resumed?.authored ?? (structuredClone(base) as Json);
   const previous: SingleCustomizationPatch[] = resumed?.previous ?? [];
   if (applier && !resumed) applier.work.fullReplays += 1;
+  /** BOOKING-EDGES-1: what waited for each other before the last change. */
+  let waitedBefore: ReturnType<typeof mutualWaits> | undefined;
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
     const change = patches[index]!;
     const members = change.kind === 'changeSet' ? change.patches : [change];
+    if (!recorded && index === patches.length - 1)
+      waitedBefore = mutualWaits(authored);
+    // BOOKING-EDGES-1: which steps asked who has the record before a change
+    // that is being saved; a recorded change is applied as it was accepted.
+    const askedBefore =
+      !recorded &&
+      checkLinksOnLastChange &&
+      index === patches.length - 1 &&
+      members.some((m) => m.kind === 'declareResourceBlock')
+        ? askingSteps(authored)
+        : undefined;
     // SHARED-RECORD-TYPE-1: a "use an existing record type" choice is
     // resolved into ordinary members before drafting; never applied as is.
     if (change.kind === 'changeSet' && change.reuse)
@@ -258,6 +285,18 @@ export function applyCustomizationPatches(
           patchIndex: index,
           ...memberOf(change, memberIndex),
         });
+      const undecided =
+        askedBefore &&
+        isBookingRule(effectivePatch) &&
+        undecidedSteps(askedBefore, authored, effectivePatch);
+      if (undecided)
+        return Object.freeze({
+          status: 'refused' as const,
+          code: 'CUSTOMIZE_BOOKING_RULE_CONFLICT' as const,
+          message: undecided,
+          patchIndex: index,
+          ...memberOf(change, memberIndex),
+        });
       previous.push(effectivePatch);
       // LABOUR-COST-1 (owner ruling 4): a permission minted for a record
       // type given by name only is born given by name only.
@@ -272,7 +311,7 @@ export function applyCustomizationPatches(
   }
   // BILL-TAKEN-1: whichever way a new button was made, it names the line
   // total it compares with. A change already recorded is replayed as it is.
-  if (checkLinksOnLastChange && patches.length) {
+  if (!recorded && checkLinksOnLastChange && patches.length) {
     const last = patches.at(-1)!;
     const message = unnamedTakenTotal(
       authored,
@@ -309,6 +348,40 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_TARGET_NOT_FOUND' as const,
         message: headerReads.message,
+        patchIndex: patches.length - 1,
+      });
+    // BOOKING-EDGES-1: two records that would wait for each other for good,
+    // whichever of the two changes came last; the compiler asks it again. One
+    // that was so before this change stops nothing: it may be live. Nor is a
+    // recorded change asked.
+    const waits = recorded ? [] : mutualWaits(authored);
+    if (waits.length && !waitedBefore)
+      return applyCustomizationPatches(
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+      );
+    const waiting = waits.find(
+      (one) => !waitedBefore?.some((before) => before.rule === one.rule),
+    );
+    if (waiting)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_GUARD_MOVE_INVALID' as const,
+        message: waiting.rule,
+        patchIndex: patches.length - 1,
+      });
+    // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a
+    // customer's signature or decision added after its stages were opened.
+    // Asked of the change being saved, not of a recorded one.
+    const settled = recorded ? null : openedStagesProblem(authored);
+    if (settled)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_OPENED_STAGES_CONFLICT' as const,
+        message: settled.rule,
         patchIndex: patches.length - 1,
       });
   }

@@ -1,0 +1,528 @@
+{
+  "version": 1,
+  "packet": "GREEN-TAG-1",
+  "entries": [
+    {
+      "name": "gt-opened-without-its-first-move",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "The unit leaves booking in the return's own confirmation: were the opened check left in its first stage, the unit would be bookable while its check is open.",
+      "original": "        if (opens.moves)\n",
+      "replacement": "        if (opens.moves && !result)\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-rules.test.ts"],
+        "namePattern": "a return opens one check with the questions of the kind and puts the unit out of booking, once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-rules.test.ts",
+          "name": "a return opens one check with the questions of the kind and puts the unit out of booking, once",
+          "expected": "in_repair"
+        }
+      ]
+    },
+    {
+      "name": "gt-failed-line-lets-go",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "A line that must pass and has no good answer stops the release: were only its presence asked, the unit would be hired out past a failed line.",
+      "original": "  const unmet = rows.filter((row) => !row.met);",
+      "replacement": "  const unmet = rows.filter((row) => !row.met && row.answer === null);",
+      "test": {
+        "files": ["test/postgres/returned-unit-rules.test.ts"],
+        "namePattern": "a check releases the unit only when every question that must pass has a good answer"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-rules.test.ts",
+          "name": "a check releases the unit only when every question that must pass has a good answer",
+          "expected": "Ready is not possible now"
+        }
+      ]
+    },
+    {
+      "name": "gt-key-not-from-the-step",
+      "file": "packages/runtime/src/opened-record-run.ts",
+      "claim": "One return opens one check, also when the same confirmation arrives twice: the opened record's key comes from the step's own.",
+      "original": "    .update(`northstar.opened-record/v1\\u0000${requestKey}\\u0000${part}`)",
+      "replacement": "    .update(`northstar.opened-record/v1\\u0000${String(process.hrtime.bigint())}\\u0000${part}`)",
+      "test": {
+        "files": ["test/postgres/returned-unit-rules.test.ts"],
+        "namePattern": "a return opens one check with the questions of the kind and puts the unit out of booking, once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-rules.test.ts",
+          "name": "a return opens one check with the questions of the kind and puts the unit out of booking, once",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "gt-refused-part-left-out",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "All or nothing: were the refusal of the opened record passed over, the unit would come back bookable with no check and nobody told.",
+      "original": "            throw partRefusal(step, plan.label, kind, error, move) ?? error;",
+      "replacement": "            if (!partRefusal(step, plan.label, kind, error, move)) throw error;",
+      "test": {
+        "files": ["test/postgres/returned-unit-rules.test.ts"],
+        "namePattern": "a return whose check cannot be opened is refused in words and changes nothing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-rules.test.ts",
+          "name": "a return whose check cannot be opened is refused in words and changes nothing",
+          "expected": "was not recorded, because it also opens"
+        }
+      ]
+    },
+    {
+      "name": "gt-repair-lets-go-for-another",
+      "file": "packages/postgres-provider/src/record-holds.ts",
+      "claim": "A repair lets go of its own hold only, and can finish although another record has the unit: were that other holder not found, the review would promise to bring the unit back and the last step would be refused for good.",
+      "original": "  return rows[0]!.holds;\n",
+      "replacement": "  const { holds } = rows[0]!;\n  return asking\n    ? {\n        ...holds,\n        holders: holds.holders.filter((one) => one.recordId === asking.recordId),\n      }\n    : holds;\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-rules.test.ts"],
+        "namePattern": "not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-rules.test.ts",
+          "name": "not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only",
+          "expected": "linkedStep.stale"
+        }
+      ]
+    },
+    {
+      "name": "gt-parts-not-asked",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "A repair does not finish while parts it asked for are not taken: the cost would be missing and the work unfinished.",
+      "original": "      (one.status.kind === 'toTake' || one.status.kind === 'toPutBack')",
+      "replacement": "      one.status.kind === 'toPutBack'",
+      "test": {
+        "files": ["test/postgres/returned-unit-rules.test.ts"],
+        "namePattern": "not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-rules.test.ts",
+          "name": "not usable opens one repair with what failed; the repair waits for its own work and lets go of its own hold only",
+          "expected": "has 2 not taken from stock"
+        }
+      ]
+    },
+    {
+      "name": "gt-running-clock-let-through",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "A repair does not finish while somebody is clocked in on it.",
+      "original": "  if (clocks === 0) return null;\n",
+      "replacement": "  if (clocks <= 1) return null;\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-repair.test.ts"],
+        "namePattern": "a unit that is not usable is repaired, and the repair lets it go when its own work is settled"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-repair.test.ts",
+          "name": "a unit that is not usable is repaired, and the repair lets it go when its own work is settled",
+          "expected": "Someone is still clocked in"
+        }
+      ]
+    },
+    {
+      "name": "gt-settled-then-edited",
+      "file": "packages/compiler/src/compiler.ts",
+      "claim": "No release lets a record be edited after its approval: were the compiler not to ask, a quote approved at 100 could be raised to 1,000 with the approval still standing.",
+      "original": "  const openedStages = openedStagesProblem(packageRevision);\n",
+      "replacement": "  const openedStages = null as ReturnType<typeof openedStagesProblem>;\n",
+      "test": {
+        "files": ["test/unit/opened-stages.test.ts"],
+        "namePattern": "the compiler refuses a release with both, however it was composed"
+      },
+      "kills": [
+        {
+          "file": "test/unit/opened-stages.test.ts",
+          "name": "the compiler refuses a release with both, however it was composed",
+          "expected": "a release in which an approved quote can be edited was accepted"
+        }
+      ]
+    },
+    {
+      "name": "gt-settled-after-opening",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "An approval added after the stages were opened is refused while the owner drafts it, as the other order is.",
+      "original": "    const settled = recorded ? null : openedStagesProblem(authored);\n",
+      "replacement": "    const settled = null as ReturnType<typeof openedStagesProblem>;\n",
+      "test": {
+        "files": ["test/unit/opened-stages.test.ts"],
+        "namePattern": "a move that needs an approval and further stages for editing refuse each other in both orders"
+      },
+      "kills": [
+        {
+          "file": "test/unit/opened-stages.test.ts",
+          "name": "a move that needs an approval and further stages for editing refuse each other in both orders",
+          "expected": "the stage came first"
+        }
+      ]
+    },
+    {
+      "name": "gt-assistant-opens-unread",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "The assistant opens no second record that the person's yes did not name: without this check a confirmed step would also open one nobody had read about.",
+      "original": "      if (invocation.channel === 'AGENT' && !named)\n",
+      "replacement": "      if (invocation.channel === 'AGENT' && !named && !this.executor)\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-assistant.test.ts"],
+        "namePattern": "a record opened by an ordinary first move is named in the plan too"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-assistant.test.ts",
+          "name": "a record opened by an ordinary first move is named in the plan too",
+          "expected": "the assistant opened a record nobody had read about"
+        }
+      ]
+    },
+    {
+      "name": "gt-stated-time-second-connection",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "claim": "Six people who return stocked units with a stated time at one moment all get an answer: a read that asked the pool again while the step holds its transaction would stand still for ever.",
+      "original": "      const { rows } = await withTrustedRequestRead(\n        this.service.pool,\n        context,\n        (client) =>\n          client.query<{ at: string }>(\n",
+      "replacement": "      const { rows } = await ((_pool, _context, run) => run(this.service.pool))(\n        this.service.pool,\n        context,\n        (client) =>\n          client.query<{ at: string }>(\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-stock.test.ts"],
+        "namePattern": "a return with a stated time asks for no second connection, alone or six at once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-stock.test.ts",
+          "name": "a return with a stated time asks for no second connection, alone or six at once",
+          "expected": "stood still"
+        }
+      ]
+    },
+    {
+      "name": "gt-approved-line-edited",
+      "file": "packages/canonical-model/src/opened-stages.ts",
+      "claim": "Extra work approved at 100 is never set to 1,000 with the approval still standing: were only the record's own stages asked, an owner could open a later stage for editing beside a line that is approved.",
+      "original": "  const machines = rows(revision, 'stateMachines').filter(live);\n  for (const type of own)\n",
+      "replacement": "  const machines = rows(revision, 'stateMachines').filter(live);\n  for (const type of own.slice(0, 1))\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-approvals.test.ts"],
+        "namePattern": "extra work approved at 100 while the unit is in repair is not set to 1,000 afterwards"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-approvals.test.ts",
+          "name": "extra work approved at 100 while the unit is in repair is not set to 1,000 afterwards",
+          "expected": "extra work approved at 100 was set to 1,000"
+        }
+      ]
+    },
+    {
+      "name": "gt-first-move-approval-unsaid",
+      "file": "packages/runtime/src/opened-record-run.ts",
+      "claim": "A return stopped by a missing approval says that an approval is missing, and which: no person is sent to look for a stage or a right that is not the reason.",
+      "original": "  if (has('needsApproval'))\n",
+      "replacement": "  if (has('needsNothing'))\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-approvals.test.ts"],
+        "namePattern": "a return whose first move waits for an approval says so, and is recorded once it is given"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-approvals.test.ts",
+          "name": "a return whose first move waits for an approval says so, and is recorded once it is given",
+          "expected": "needs an approval for"
+        }
+      ]
+    },
+    {
+      "name": "gt-right-that-would-not-help",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "A right is named as missing only where it would help: a unit in a stage the first move cannot start from is refused by its stage.",
+      "original": "      const stage =\n        line.outcome === 'wrongState' && line.whenRefused !== 'goOn';\n",
+      "replacement": "      const stage = line.outcome === 'linkEmpty';\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-assistant.test.ts"],
+        "namePattern": "a refusal names no right that would not help, and the next first move is tried"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-assistant.test.ts",
+          "name": "a refusal names no right that would not help, and the next first move is tried",
+          "expected": "in a stage none of the first moves"
+        }
+      ]
+    },
+    {
+      "name": "gt-refused-check-keeps-the-stock",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "claim": "A return whose check is refused takes its stock movement back with it: posted on a connection of its own, the unit would be on hand again although nothing was recorded.",
+      "original": "      joined?.client ?? (await writerConnection(this.pool, context));\n",
+      "replacement": "      joined?.client ?? (await this.pool.connect());\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-stock.test.ts"],
+        "namePattern": "a return whose check is refused leaves the unit out, in the booking and in stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-stock.test.ts",
+          "name": "a return whose check is refused leaves the unit out, in the booking and in stock",
+          "expected": "the stock came back although the return was refused"
+        }
+      ]
+    },
+    {
+      "name": "gt-part-after-the-release",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A part asked for while its repair is released is refused, or the release is: a finished repair never has a part nobody will take.",
+      "original": "      requirePrecondition(guard.precondition, parent.values, 'parent');\n",
+      "replacement": "      void guard;\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-moment.test.ts"],
+        "namePattern": "a part asked for at the moment of the release is refused, or the release is"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-moment.test.ts",
+          "name": "a part asked for at the moment of the release is refused, or the release is",
+          "expected": "not exactly one of the release and the part won"
+        }
+      ]
+    },
+    {
+      "name": "gt-opened-has-nothing",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "The record a step opens has the unit from that moment: were the hold not passed on, a unit in the workshop could be freed by hand while its job is open.",
+      "original": "        await host.takeOver({ ...asked, opens, openedId, before });\n",
+      "replacement": "        void host.takeOver;\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-holds.test.ts"],
+        "namePattern": "a record opened without a step of its own has the unit from the same moment, and lets go when it is finished"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-holds.test.ts",
+          "name": "a record opened without a step of its own has the unit from the same moment, and lets go when it is finished",
+          "expected": "the opened record does not have the unit"
+        }
+      ]
+    },
+    {
+      "name": "gt-opener-keeps-the-unit",
+      "file": "db/migrations/0266_opened_record_holds.sql",
+      "claim": "The record that passes a unit on lets it go at that moment: kept by both, the unit would wait for a record that has nothing left to do with it.",
+      "original": "        OR (what = 'opened' AND (o.holder_id, o.relation_id, o.held_id) = (opener, opener_link, held))) ORDER BY o.held_id",
+      "replacement": "        OR (what = 'never' AND (o.holder_id, o.relation_id, o.held_id) = (opener, opener_link, held))) ORDER BY o.held_id",
+      "test": {
+        "files": ["test/postgres/returned-unit-holds.test.ts"],
+        "namePattern": "a record that opens a further one passes the unit on although it is not finished, and one without any step on the unit has it until it is"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-holds.test.ts",
+          "name": "a record that opens a further one passes the unit on although it is not finished, and one without any step on the unit has it until it is",
+          "expected": "the record that passed the unit on still has it"
+        }
+      ]
+    },
+    {
+      "name": "gt-finished-keeps-the-unit",
+      "file": "db/migrations/0266_opened_record_holds.sql",
+      "claim": "A finished record that a step opened lets its unit go: without a step of its own nothing else would, and the unit could never be booked again.",
+      "original": "    IF what = 'moved' AND EXISTS (SELECT FROM platform.record_holds o",
+      "replacement": "    IF what = 'never' AND EXISTS (SELECT FROM platform.record_holds o",
+      "test": {
+        "files": ["test/postgres/returned-unit-holds.test.ts"],
+        "namePattern": "a record opened without a step of its own has the unit from the same moment, and lets go when it is finished"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-holds.test.ts",
+          "name": "a record opened without a step of its own has the unit from the same moment, and lets go when it is finished",
+          "expected": "a finished record keeps its unit for ever"
+        }
+      ]
+    },
+    {
+      "name": "gt-opened-moves-untold",
+      "file": "packages/postgres-provider/src/record-holds.ts",
+      "claim": "An opened record without a step on the unit tells its hold of its own moves: untold, the hold would stop counting at the first of them and the unit could be freed.",
+      "original": "  for (let grown = true; grown;) {\n",
+      "replacement": "  for (let grown = links.size < 0; grown;) {\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-holds.test.ts"],
+        "namePattern": "a record that opens a further one passes the unit on although it is not finished, and one without any step on the unit has it until it is"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-holds.test.ts",
+          "name": "a record that opens a further one passes the unit on although it is not finished, and one without any step on the unit has it until it is",
+          "expected": "the unit was freed while a record has it"
+        }
+      ]
+    },
+    {
+      "name": "gt-note-passes-the-hold-on",
+      "file": "packages/postgres-provider/src/record-holds.ts",
+      "claim": "A check that lets a unit out with a note passes no hold on, also when another record keeps the unit in: the repair it opens would otherwise stop a unit nobody has to repair.",
+      "original": "  (step ? from.stopped.has(step.to) : had);\n",
+      "replacement": "  had;\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-holds.test.ts"],
+        "namePattern": "a check that lets the unit out with a note passes nothing on, also when another record keeps it in"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-holds.test.ts",
+          "name": "a check that lets the unit out with a note passes nothing on, also when another record keeps it in",
+          "expected": "a repair that holds nothing holds the unit"
+        }
+      ]
+    },
+    {
+      "name": "gt-other-holder-unsaid",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "claim": "A person who returns a unit another record has reads that before the yes.",
+      "original": "  if (others(now.holders).length)\n",
+      "replacement": "  if (others(now.holders).length > 9)\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-holds.test.ts"],
+        "namePattern": "a unit another job has when it comes back: said before the yes, named only to who may read it, free when all let go"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-holds.test.ts",
+          "name": "a unit another job has when it comes back: said before the yes, named only to who may read it, free when all let go",
+          "expected": "takes Fleet units Loader H4"
+        }
+      ]
+    },
+    {
+      "name": "gt-holder-told-to-anybody",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "Who has a unit is told only to a person who may read that record, also where the step cannot be made: its record ID went out before anybody asked.",
+      "original": "      if (stage && !line.heldBy) {\n",
+      "replacement": "      if (stage) {\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-back.test.ts"],
+        "namePattern": "who has the unit is not told to a person who may not read that record, also where the step cannot be made"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-back.test.ts",
+          "name": "who has the unit is not told to a person who may not read that record, also where the step cannot be made",
+          "expected": "a record was named to somebody who may not read it"
+        }
+      ]
+    },
+    {
+      "name": "gt-opened-about-the-signed-unit",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "claim": "After an exchange a record opens its check about the unit it has now: about the one it signed for, the check would release a unit that is out and stop none.",
+      "original": "      return stands[pair.from] ?? cell;\n",
+      "replacement": "      return cell;\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-exchange.test.ts"],
+        "namePattern": "the unit that comes back in an exchange gets its check, and the record ends with a check of the one it has \\(no stock\\)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-exchange.test.ts",
+          "name": "the unit that comes back in an exchange gets its check, and the record ends with a check of the one it has (no stock)",
+          "expected": "recordHold.notOpened"
+        }
+      ]
+    },
+    {
+      "name": "gt-exchange-before-the-hand-over",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "claim": "An exchange before the hand-over brings nothing back, so it opens no check: asked for one all the same, the exchange itself would be refused for the check of a unit that was never out.",
+      "original": "      live?.state === 'inUse' &&\n      live.bookingId === request.bookingId &&\n",
+      "replacement": "      live?.bookingId === request.bookingId &&\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-exchange.test.ts"],
+        "namePattern": "the unit that comes back in an exchange gets its check, and the record ends with a check of the one it has \\(no stock\\)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-exchange.test.ts",
+          "name": "the unit that comes back in an exchange gets its check, and the record ends with a check of the one it has (no stock)",
+          "expected": "was not recorded, because it also opens a Loan checks record"
+        }
+      ]
+    },
+    {
+      "name": "gt-exchange-second-connection",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "claim": "An exchange that moves stock and opens a check asks for no second connection: enough people at one moment would stand still for ever.",
+      "original": "    const client = await writerConnection(this.pool, context);\n",
+      "replacement": "    const client = await this.pool.connect();\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-exchange.test.ts"],
+        "namePattern": "the unit that comes back in an exchange gets its check, and the record ends with a check of the one it has \\(stock moves too\\)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-exchange.test.ts",
+          "name": "the unit that comes back in an exchange gets its check, and the record ends with a check of the one it has (stock moves too)",
+          "expected": "stood still"
+        }
+      ]
+    },
+    {
+      "name": "gt-locked-stage-opened",
+      "file": "packages/canonical-model/src/opened-stages.ts",
+      "claim": "A stage the owner locked is never opened for editing: signed and agreed terms would be changed where the owner said nobody can.",
+      "original": "    if (both.length)\n",
+      "replacement": "    if (both.length > 9)\n",
+      "test": {
+        "files": ["test/unit/opened-stages.test.ts"],
+        "namePattern": "a stage the owner locked is not opened for editing, whichever is said first, and the compiler says why"
+      },
+      "kills": [
+        {
+          "file": "test/unit/opened-stages.test.ts",
+          "name": "a stage the owner locked is not opened for editing, whichever is said first, and the compiler says why",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "gt-recorded-change-asked",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "The question about opened stages is asked of the change being saved: asked of a recorded one, a company could be locked out of Customize for ever.",
+      "original": "    const settled = recorded ? null : openedStagesProblem(authored);\n",
+      "replacement": "    const settled = openedStagesProblem(authored);\n",
+      "test": {
+        "files": ["test/unit/opened-stages.test.ts"],
+        "namePattern": "only the change being saved is asked: a recorded one is applied as it was accepted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/opened-stages.test.ts",
+          "name": "only the change being saved is asked: a recorded one is applied as it was accepted",
+          "expected": "a recorded change locks its company out of Customize"
+        }
+      ]
+    },
+    {
+      "name": "gt-unit-asked-after-the-step",
+      "file": "packages/postgres-provider/src/opened-records.ts",
+      "claim": "The check is about the unit the record had until this press: asked again after the step let it go, the check opens about the unit given away and the one that came in is released by anybody.",
+      "original": "      : request.before.stands;\n",
+      "replacement": "      : await standsFor(client, storage, request, catalog);\n",
+      "test": {
+        "files": ["test/postgres/returned-unit-exchange-over.test.ts"],
+        "namePattern": "after an exchange the check is about the unit the record had: the booking is cancelled, the first unit still out"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-unit-exchange-over.test.ts",
+          "name": "after an exchange the check is about the unit the record had: the booking is cancelled, the first unit still out",
+          "expected": "the check is about the unit the record gave away"
+        }
+      ]
+    }
+  ]
+}
