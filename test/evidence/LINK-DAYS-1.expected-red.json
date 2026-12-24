@@ -6,8 +6,8 @@
       "name": "link-days-elapsed-hours",
       "claim": "The limit is 336 elapsed hours: with calendar days a link of 14 days could not be sent before the clock change of spring.",
       "file": "db/migrations/0294_link_days.sql",
-      "original": "interval '336 hours'",
-      "replacement": "interval '14 days'",
+      "original": "  AND expires_at<=issued_at+interval '336 hours'",
+      "replacement": "  AND expires_at<=issued_at+interval '14 days'",
       "test": {
         "files": ["test/postgres/customer-link-days.test.ts"],
         "namePattern": "^LINK-DAYS-1$"
@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/customer-link-days.test.ts",
           "name": "the customer opens it, comes back on day 13, reads that the estimate changed, and approves the new one",
-          "expected": "Timeout"
+          "expected": "the page does not say This has changed"
         },
         {
           "file": "test/postgres/customer-link-days.test.ts",
@@ -253,6 +253,52 @@
           "file": "test/postgres/customer-link-days.test.ts",
           "name": "the same invitation opens again with the same passkey, for nobody else, one page at a time, until it is answered",
           "expected": "an answer was taken on a later day without the passkey"
+        },
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "an answer needs the passkey of the same day in the company’s own time zone, and the page names that zone",
+          "expected": "opened 12T23:40, answered 13T00:10"
+        }
+      ]
+    },
+    {
+      "name": "link-days-list-asks-the-right",
+      "claim": "“Links to send again” names a record only to a person who may send that link.",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "\n      OR NOT coalesce((SELECT can_issue FROM platform.contact_command_authority(co,entity,g.record_id)),false);",
+      "replacement": ";",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "a published change ends the links: the approver reads how many, and the sender finds each record and sends one new link",
+          "expected": "a person who may not send these links read the records"
+        }
+      ]
+    },
+    {
+      "name": "link-days-company-zone",
+      "claim": "The day of an answer, and the day and hour on the page, are those of the company’s own time zone.",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "  SELECT coalesce((SELECT v.time_zone FROM",
+      "replacement": "  SELECT coalesce((SELECT 'UTC'::text FROM",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "the customer opens it, comes back on day 13, reads that the estimate changed, and approves the new one",
+          "expected": "the page names another day, hour or zone"
+        },
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "an answer needs the passkey of the same day in the company’s own time zone, and the page names that zone",
+          "expected": "January 26, 2027"
         }
       ]
     }

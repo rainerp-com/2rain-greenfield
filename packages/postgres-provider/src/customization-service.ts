@@ -1,3 +1,5 @@
+import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
+import { readOpenCustomerLinks } from './open-customer-links.js';
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
@@ -2242,19 +2244,14 @@ export class PostgresCustomizationService {
    * LINK-DAYS-1: the other open customer links of this tenant and environment.
    * Every publish and Roll back ends them too. Null when it cannot be read.
    */
-  async openCustomerLinkCount(
+  async openCustomerLinks(
     actor?: TrustedRequestContext,
-  ): Promise<number | null> {
+  ): Promise<OpenCustomerLinks | null> {
     const context = await this.#context(actor);
     return withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
-      async (client) =>
-        (
-          await client.query<{ count: number | null }>(
-            'SELECT platform.open_customer_link_count() AS count',
-          )
-        ).rows[0]?.count ?? null,
+      readOpenCustomerLinks,
     );
   }
 

@@ -385,7 +385,7 @@ export interface RenderedReleaseDiff {
  */
 /** LINK-DAYS-1: what the approver says yes to when a link lasts for days. */
 const LINK_DAYS_WORDS =
-  'Until then the customer can open it again with the same passkey, as often as they need, and answers once. The page stays open at most 24 hours at a time, and an answer on a later day asks for the passkey again. The company can withdraw it at any time. When the record changes after it was sent, the earlier version can no longer be approved or declined. A newer link for the same record ends the earlier one, and so does every change published in Customize: the list of these records then shows “Links to send again”, and nothing is sent by itself.';
+  'What the company risks: the customer can accept the amount as it was sent until the last day, and whoever holds the customer’s unlocked device while the page is open can read it and answer until midnight. Until the link ends, the customer can open it again with the same passkey, as often as they need, and answers once. The page stays open at most 24 hours at a time, and an answer on a later day asks for the passkey again. The company can withdraw it at any time. When the record or the company’s own details change after it was sent, the earlier version can no longer be approved or declined. A newer link for the same record and person ends the earlier one, and so does every change published in Customize: the list of these records then shows “Links to send again”, and nothing is sent by itself.';
 const customerLinkAccess = (label: string, fields: readonly string[]) =>
   `Access change: when this goes live, the person in the owner seat gets the right to enroll the customer and to send “${label}”, showing ${
     fields.length

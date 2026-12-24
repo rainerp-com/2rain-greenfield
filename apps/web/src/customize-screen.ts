@@ -548,7 +548,10 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import { displayInstant } from './date-time-field.js';
 import { workPlanForm, workPlanSubmission } from './work-plan-form.js';
-import { customerLinksEndSentence } from '../../../packages/canonical-model/src/documents.js';
+import {
+  customerLinksEndSentence,
+  type OpenCustomerLinks,
+} from '../../../packages/canonical-model/src/documents.js';
 import { escapeHtml } from './html.js';
 import { formulaFields, NEW_VALUE } from './customize-formula.js';
 import {
@@ -687,7 +690,9 @@ export interface CustomizeScreenService {
     actor?: TrustedRequestContext,
   ): Promise<number | null>;
   /** LINK-DAYS-1: the other open customer links, which any change ends. */
-  openCustomerLinkCount?(actor?: TrustedRequestContext): Promise<number | null>;
+  openCustomerLinks?(
+    actor?: TrustedRequestContext,
+  ): Promise<OpenCustomerLinks | null>;
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.3): retire a signature slot and its links. */
   draftSlotRetire?(
     fieldId: string,
@@ -3512,10 +3517,10 @@ async function invitationWarning(
         verb,
       ),
     );
-  if (service.openCustomerLinkCount)
+  if (service.openCustomerLinks)
     said.push(
       customerLinksEndSentence(
-        await service.openCustomerLinkCount(actor).catch(() => null),
+        await service.openCustomerLinks(actor).catch(() => null),
       ),
     );
   return said

@@ -227,16 +227,22 @@ test('the approver reads the days and what ends them; a link of hours reads as b
 });
 
 test('the approver of any change reads how many customer links end with it', () => {
-  assert.equal(customerLinksEndSentence(0), '');
+  const said = (links: number, ofDays: number) =>
+    customerLinksEndSentence({ links, ofDays });
+  assert.equal(said(0, 0), '');
   assert.match(
     customerLinksEndSentence(null),
     /^Open links to customers, if there are any, end when this goes live\./u,
   );
-  assert.match(
-    customerLinksEndSentence(1),
-    /^1 open link to customers ends when this goes live\. Nothing is sent by itself/u,
+  assert.equal(
+    said(1, 0),
+    '1 open link to customers ends when this goes live. Nothing is sent by itself.',
+    'a company without links of days reads about a list it does not have',
   );
-  assert.match(customerLinksEndSentence(3), /^3 open links to customers end /u);
+  assert.match(
+    said(3, 1),
+    /^3 open links to customers end .* stand under “Links to send again”/u,
+  );
   assert.ok(CUSTOMER_LINK_DAYS_SURFACE_READER <= SURFACE_READER_MAXIMUM);
 });
 

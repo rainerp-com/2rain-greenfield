@@ -31,6 +31,7 @@ import {
   openedKinds,
   partWaits,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { readOpenCustomerLinks } from '../../packages/postgres-provider/src/open-customer-links.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
@@ -38,6 +39,10 @@ const TYPE = 'custom_repair_estimate',
   LINES = TYPE + '_lines';
 const HOUR = 3_600_000,
   DAY = 24 * HOUR;
+// The company's own zone, declared below, and ten in the morning there: the
+// parts stand at fixed hours, so no hour of the day turns them red.
+const ZONE = 'America/Toronto';
+const MORNING = Date.parse('2027-01-12T10:00:00-05:00');
 const CHANGED =
   'This has changed since the link was sent, so this version can no longer be approved or declined. A new link follows from the person who sent it.';
 
@@ -258,7 +263,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
             assert.match(review, /for up to 14 days\./u);
             assert.match(
               review,
-              /open it again with the same passkey, .* answers once\. .* The company can withdraw it at any time\./u,
+              /What the company risks: the customer can accept the amount as it was sent until the last day, .* open it again with the same passkey, .* The company can withdraw it at any time\./u,
             );
             for (const step of ['Approve', 'Activate now']) {
               await page
@@ -319,10 +324,10 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
           SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
           'SELECT clock_timestamp()+shift FROM public.moved_clock'`,
         );
-        const clock = async (at: number | null) => {
+        const clock = async (at: number) => {
           await f.pool.query(
-            `UPDATE public.moved_clock SET shift=make_interval(secs=>coalesce($1::double precision-extract(epoch FROM clock_timestamp()),0))`,
-            [at === null ? null : at / 1000],
+            `UPDATE public.moved_clock SET shift=make_interval(secs=>$1::double precision-extract(epoch FROM clock_timestamp())::double precision)`,
+            [at / 1000],
           );
           await f.pool.query(
             `UPDATE platform.staff_sessions SET authenticated_at=n,last_activity=n,absolute_deadline=n+interval '1 hour'
@@ -330,6 +335,17 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
             [digest(f.staffSession)],
           );
         };
+
+        const calendar = randomUUID();
+        await f.pool.query(
+          'INSERT INTO platform.business_calendars(calendar_id,tenant_id,environment_id,company_id) VALUES($1,$2,$3,$4)',
+          [calendar, ...scope, company],
+        );
+        await f.pool.query(
+          `INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary)
+          VALUES($1,$2,1,'2020-01-01',$3,'00:00')`,
+          [tenantId, calendar, ZONE],
+        );
 
         const revisionOf = async (type: string, record: string) => {
           const { tab, rev } = (
@@ -472,11 +488,20 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
           return { context, page };
         };
         const status = (page: Page, text: string | RegExp) =>
-          page.getByRole('status').filter({ hasText: text }).waitFor();
+          page
+            .getByRole('status')
+            .filter({ hasText: text })
+            .waitFor()
+            .catch(async () => {
+              assert.fail(
+                `the page does not say ${String(text)}: ${await page.innerText('main')}`,
+              );
+            });
 
         await t.test(
           'the customer opens it, comes back on day 13, reads that the estimate changed, and approves the new one',
           async () => {
+            await clock(MORNING);
             const { context, page } = await passkeyPage();
             const first = await estimate('Lift repair');
             const enrolled = await f.staffAction(
@@ -502,8 +527,14 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               .getByRole('heading', { name: 'Approve estimate' })
               .waitFor();
             await page
-              .getByText(/^Open until \w+, \w+ \d+, \d{4}, \d\d:\d\d \(/u)
+              .getByRole('heading', { name: 'Approve estimate' })
               .waitFor();
+            assert.ok(
+              (await page.innerText('main')).includes(
+                `Open until Tuesday, January 26, 2027, 10:00 (${ZONE}).`,
+              ),
+              'the page names another day, hour or zone',
+            );
             const cookie = (await context.cookies(origin)).find(
               (c) => c.name === '__Host-contact-session',
             )!;
@@ -512,7 +543,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
 
             // Day 13: the first page is closed, the same invitation from the
             // customer's own messages opens again with the same passkey.
-            await clock(Date.now() + 12.5 * DAY);
+            await clock(MORNING + 12 * DAY);
             assert.equal((await page.reload())?.status(), 403);
             await page.goto('about:blank');
             await page.goto(sent.url);
@@ -528,7 +559,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
             await page
               .getByRole('heading', { name: 'Approve estimate' })
               .waitFor();
-            await clock(Date.now() + (12.5 * 24 + 23.5) * HOUR);
+            await clock(MORNING + 12 * DAY + 23 * HOUR);
             await review();
             await status(page, PASSKEY);
             assert.equal(await approve.isVisible(), false);
@@ -572,14 +603,14 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               [versionId],
             );
             await context.close();
-            await clock(null);
+            await clock(MORNING);
           },
         );
 
         await t.test(
           '14 days are 336 hours: days 13, 14 and 15, over the clock change of spring',
           async () => {
-            await clock(null);
+            await clock(MORNING);
             // Toronto goes from UTC-5 to UTC-4 on 14 March 2027, inside these
             // 14 days, and the database reckons in that time zone. (Alberta
             // no longer changes its clocks.)
@@ -646,14 +677,14 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
                 day + ' took an answer',
               );
             }
-            await clock(null);
+            await clock(MORNING);
           },
         );
 
         await t.test(
           'a changed estimate cannot be approved at the old amount, and only a waiting one is called changed',
           async () => {
-            await clock(null);
+            await clock(MORNING);
             const said = async (sent: Sent, handle: string) =>
               (
                 await f.reader.query<{ asks: string | null }>(
@@ -696,7 +727,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
         await t.test(
           'withdrawn, answered, overtaken and past its time answer like an address that never existed',
           async () => {
-            await clock(null);
+            await clock(MORNING);
             const call = (
               method: string,
               path: string,
@@ -837,14 +868,14 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
             await clock(pastLink.claims.exp * 1000 + 1);
             assert.deepEqual(await task(pastLink.claims.grant, past), nobody);
             assert.deepEqual(await prompt(pastLink.token), noPrompt);
-            await clock(null);
+            await clock(MORNING);
           },
         );
 
         await t.test(
           'the same invitation opens again with the same passkey, for nobody else, one page at a time, until it is answered',
           async () => {
-            await clock(null);
+            await clock(MORNING);
             await f.enroll(f.other.recordId);
             const e = await estimate('Opened often');
             const sent = await send(e);
@@ -858,8 +889,8 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               null,
               'another person opened it',
             );
-            const now = Date.now();
-            await clock(now + 23.9 * HOUR);
+            const now = MORNING;
+            await clock(now + 23 * HOUR);
             assert.ok(await seen(second));
             assert.equal(
               await answer(sent, second),
@@ -876,7 +907,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               'an answered link opened again',
             );
             // A link of up to 24 hours still opens once.
-            await clock(null);
+            await clock(MORNING);
             const read = await f.issue();
             assert.ok(await f.redeem(read, await f.account(f.morgan)));
             assert.equal(await f.redeem(read, await f.account(f.morgan)), null);
@@ -884,9 +915,46 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
         );
 
         await t.test(
+          'an answer needs the passkey of the same day in the company’s own time zone, and the page names that zone',
+          async () => {
+            // Midnight in Toronto is 05:00 UTC; midnight UTC is 19:00 there.
+            const at = (hour: string) => Date.parse(`2027-01-${hour}:00-05:00`);
+            for (const [opened, answers, taken] of [
+              ['12T23:40', '12T23:50', true],
+              ['12T23:40', '13T00:10', false],
+              ['12T18:50', '12T19:10', true],
+            ] as const) {
+              await clock(at(opened));
+              const e = await estimate(`Opened ${opened}, ${answers}`);
+              const sent = await send(e);
+              const handle = (await open(sent))!;
+              const { rows } = await f.reader.query<{ until: string }>(
+                "SELECT task #>> '{link,until}' AS until FROM platform.contact_task($1,$2,$3,$4,$5)",
+                [
+                  ...scope,
+                  digest(handle),
+                  f.realm.generation,
+                  sent.claims.grant,
+                ],
+              );
+              assert.equal(
+                rows[0]!.until,
+                `Tuesday, January 26, 2027, ${opened.slice(3)} (${ZONE})`,
+              );
+              await clock(at(answers));
+              assert.equal(
+                await answer(sent, handle),
+                taken,
+                `opened ${opened}, answered ${answers}`,
+              );
+            }
+          },
+        );
+
+        await t.test(
           'the database refuses days for any other link, and the real sign-in keeps days closed',
           async () => {
-            await clock(null);
+            await clock(MORNING);
             const read = await f.issue();
             const copy = (definitionId: string, life: string) =>
               f.pool.query(
@@ -936,7 +1004,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
         await t.test(
           'a published change ends the links: the approver reads how many, and the sender finds each record and sends one new link',
           async () => {
-            await clock(null);
+            await clock(Date.now());
             // The real clock again: a change does not go live over a table the
             // product does not know.
             await f.pool.query(realClock);
@@ -951,14 +1019,14 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
             ] as const;
             await reprice(repriced, '900');
             assert.ok(await answer(links[2], (await open(links[2]))!));
-            const count = (await f.customize.service.openCustomerLinkCount())!;
-            assert.ok(count >= 2);
-            const asked = await scoped(f.identityPool, f.staff, (c) =>
-              c.query<{ count: number }>(
-                'SELECT platform.open_customer_link_count() AS count',
-              ),
+            const counted = (await f.customize.service.openCustomerLinks())!;
+            assert.ok(counted.ofDays >= 2 && counted.links >= counted.ofDays);
+            const count = counted.links;
+            // The number the Decisions page of the sign-in service reads.
+            assert.deepEqual(
+              await scoped(f.identityPool, f.staff, readOpenCustomerLinks),
+              counted,
             );
-            assert.equal(asked.rows[0]!.count, count);
 
             const draft = await f.customize.service.draft(
               {
@@ -1039,6 +1107,34 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
                 /It has changed since\./u,
               );
               assert.equal(await row('Already answered').count(), 0);
+              const listed = (companyId: string = company) =>
+                f.app.runtime.entry
+                  .run({}, (view) =>
+                    f.app.runtime.documents!.contactLinksEnded!(view, {
+                      companyId,
+                      entityId: id('entity.' + TYPE),
+                    }),
+                  )
+                  .then((links) => links.map((link) => link.record));
+              assert.ok((await listed()).includes('Still waiting'));
+              assert.deepEqual(await listed(randomUUID()), []);
+              const right = await f.pool.query(
+                `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,
+                scope,
+              );
+              try {
+                assert.deepEqual(
+                  await listed(),
+                  [],
+                  'a person who may not send these links read the records',
+                );
+              } finally {
+                for (const grant of right.rows as Record<string, unknown>[])
+                  await f.pool.query(
+                    'INSERT INTO platform.current_policy_permission_grants SELECT * FROM jsonb_populate_record(NULL::platform.current_policy_permission_grants,$1)',
+                    [JSON.stringify(grant)],
+                  );
+              }
               const href = (await row('Still waiting')
                 .getByRole('link', { name: 'Send a new link' })
                 .getAttribute('href'))!;

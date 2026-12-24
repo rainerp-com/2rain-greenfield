@@ -1,3 +1,4 @@
+import { readOpenCustomerLinks } from '../../../packages/postgres-provider/src/open-customer-links.js';
 import { customerLinksEndSentence } from '../../../packages/canonical-model/src/documents.js';
 import {
   NAMES_PAGE,
@@ -636,15 +637,7 @@ export class StaffIdentity {
     // itself, so it stands beside what is signed, never in it.
     const links =
       input.kind === 'release' || input.kind === 'customize'
-        ? customerLinksEndSentence(
-            (
-              await this.scoped((c) =>
-                c.query<{ count: number | null }>(
-                  'SELECT platform.open_customer_link_count() AS count',
-                ),
-              )
-            ).rows[0]?.count ?? null,
-          )
+        ? customerLinksEndSentence(await this.scoped(readOpenCustomerLinks))
         : '';
     return {
       ...reviewed,

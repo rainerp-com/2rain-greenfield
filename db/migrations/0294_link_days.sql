@@ -159,18 +159,24 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; observed timesta
       AND p.projection_family_id='northstar.compiler:projection-family.documents' AND value->>'definitionId'=g.definition_id; END $$;
 
 -- Every change that goes live ends every open customer link (a link belongs to one release). How
--- many, for whoever approves the change; links that ask for a signature are counted by 0138.
--- Only a number, of the caller's own tenant and environment.
-CREATE FUNCTION platform.open_customer_link_count() RETURNS integer
+-- many, and how many of them are links of days, for whoever approves the change; links that ask
+-- for a signature are counted by 0138. Only two numbers, of the caller's own tenant and
+-- environment. NULL when the time cannot be told, so nobody reads "none" by mistake.
+CREATE FUNCTION platform.open_customer_link_count() RETURNS TABLE(links integer,of_days integer)
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT count(*)::integer FROM (SELECT platform.staff_observed_time() AS at) clock,platform.document_identity() i
-    JOIN platform.active_release_pointers p USING(tenant_id,environment_id)
-    JOIN platform.contact_grants g USING(tenant_id,environment_id,release_id,fence)
-    JOIN platform.contact_realms r USING(tenant_id,environment_id,restore_generation)
-    JOIN platform.contact_accounts a USING(tenant_id,environment_id,company_id,account_id,generation)
-    WHERE g.obligation_id IS NULL AND g.revoked_at IS NULL AND g.expires_at>clock.at AND NOT platform.contact_grant_answered(g)
+  SELECT CASE WHEN clock.at IS NOT NULL THEN count(g.*)::integer END,
+    CASE WHEN clock.at IS NOT NULL THEN (count(g.*) FILTER (WHERE platform.contact_grant_of_days(g)))::integer END
+    FROM (SELECT platform.staff_observed_time() AS at) clock CROSS JOIN platform.document_identity() i
+    LEFT JOIN (platform.contact_grants g
+        JOIN platform.active_release_pointers p USING(tenant_id,environment_id,release_id,fence)
+        JOIN platform.contact_realms r USING(tenant_id,environment_id,restore_generation)
+        JOIN platform.contact_accounts a USING(tenant_id,environment_id,company_id,account_id,generation))
+      ON (g.tenant_id,g.environment_id)=(i.tenant_id,i.environment_id) AND g.obligation_id IS NULL AND g.revoked_at IS NULL
+        AND g.expires_at>clock.at AND NOT platform.contact_grant_answered(g)
+    GROUP BY clock.at
 $$;
 
+CREATE INDEX contact_grants_recent ON platform.contact_grants(tenant_id,environment_id,company_id,entity_id,issued_at);
 -- The links of days a newer release ended while the record still waits for its answer, for a person
 -- who may send that link on that record (contact_command_authority, 0116). `version` is what can be
 -- sent again as it is; NULL when the record has changed and a new document is owed first.
@@ -183,6 +189,7 @@ DECLARE i record; p platform.active_release_pointers; g platform.contact_grants;
   SELECT * INTO p FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(i.tenant_id,i.environment_id);
   FOR g IN SELECT DISTINCT ON (x.record_id,x.definition_id) x.* FROM platform.contact_grants x
     WHERE (x.tenant_id,x.environment_id,x.company_id,x.entity_id)=(i.tenant_id,i.environment_id,co,entity)
+      AND x.issued_at>observed-interval '336 hours' -- an older one has ended, and every newer one is here
     ORDER BY x.record_id,x.definition_id,x.issued_at DESC,x.grant_id LOOP
     CONTINUE WHEN g.revoked_at IS NOT NULL OR (g.expires_at>observed) IS NOT TRUE OR NOT platform.contact_grant_of_days(g)
       OR (g.release_id,g.fence)=(p.release_id,p.fence) OR platform.contact_grant_answered(g)
