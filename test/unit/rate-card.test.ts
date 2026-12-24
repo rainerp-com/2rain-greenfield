@@ -12,6 +12,8 @@ import {
   staffDesignChoice,
   staffDesignControls,
 } from '../../apps/web/src/staff-design-screen.js';
+import { BillingPlanSchema } from '../../packages/canonical-model/src/billing.js';
+import { normalizeBillingPlan } from '../../packages/canonical-model/src/billing-normalization.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
@@ -34,8 +36,10 @@ import {
 } from '../../packages/customization/src/index.js';
 import {
   CALENDAR_MONTH_WORDS,
+  calendarMonthWords,
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
+  PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from '../../packages/customization/src/pricing-window-words.js';
 import {
@@ -48,6 +52,14 @@ import {
   priceRuleExample,
   rateSetNotes,
 } from '../../packages/postgres-provider/src/rate-set-notes.js';
+import {
+  at,
+  inPieces,
+  planFor,
+  review,
+  type Prices,
+  type Terms,
+} from '../helpers/rate-start.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app:';
@@ -716,6 +728,7 @@ test('the approver and the assistant read the same words about the pricing windo
 });
 
 test('billing by calendar month is offered, and form, preview, approver and assistant say the same', () => {
+  const all = CALENDAR_MONTH_WORDS;
   for (const also of [[], ['day', 'week']] as const) {
     const choice = rule({ unit: 'month', also, schedule: 'calendarMonth' });
     const drafted = stored(
@@ -739,10 +752,11 @@ test('billing by calendar month is offered, and form, preview, approver and assi
       ['approver', text],
       ['assistant', DRAFTER_KINDS.addRatePlanVersion.guidance],
     ] as const)
-      assert.ok(
-        said.includes(CALENDAR_MONTH_WORDS),
-        `the ${who} does not read how a calendar month is billed`,
-      );
+      for (const sentence of [all.cut, all.whole, all.together])
+        assert.ok(
+          said.includes(sentence),
+          `the ${who} does not read how a calendar month is billed`,
+        );
     const posted = { kind: 'priceRule' as const, ...choice };
     if (also.length)
       assert.deepEqual(
@@ -757,7 +771,157 @@ test('billing by calendar month is offered, and form, preview, approver and assi
   assert.ok(
     !priceRuleSentences(first.authored, rule({ schedule: 'month' }))
       .join('\n')
-      .includes(CALENDAR_MONTH_WORDS),
+      .includes(CALENDAR_MONTH_WORDS.cut),
+  );
+  // Without a price per month nothing is said of what a month costs.
+  const days = priceRuleSentences(
+    first.authored,
+    rule({ unit: 'day', also: ['week'], schedule: 'calendarMonth' }),
+  ).join('\n');
+  assert.ok(days.includes(all.cut), days);
+  assert.ok(!days.includes(all.whole), days);
+});
+
+/** What the approver of a live design reads when this plan is added. */
+const approverReads = (ratePlan: object) => {
+  const from = normalizeApplicationPackage(first.authored);
+  return renderReleaseDiff({
+    diff: { changes: [] },
+    storage: [],
+    from,
+    to: {
+      ...from,
+      billingPlans: [
+        ...((from as { billingPlans?: readonly unknown[] }).billingPlans ?? []),
+        normalizeBillingPlan(BillingPlanSchema.parse(ratePlan)),
+      ],
+    },
+  } as never).text;
+};
+const billedByMonth = (
+  prices: Prices,
+  terms: Terms,
+  from: string,
+  to: string,
+) => {
+  const use = {
+    prices,
+    terms,
+    agreed: at(from),
+    out: at(from),
+    back: at(to),
+    schedule: 'calendarMonth' as const,
+  };
+  return {
+    use,
+    bills: inPieces(use).map((cents) => Number(cents) / 100),
+    text: approverReads(planFor(prices, 'calendarMonth', false, terms).plan),
+  };
+};
+const says = (text: string, wanted: readonly string[]) => {
+  const { within, ...others } = CALENDAR_MONTH_WORDS;
+  assert.deepEqual(
+    [...Object.values(others), ...Object.values(within)].filter((sentence) =>
+      text.includes(sentence),
+    ),
+    wanted,
+    `the approver reads what this plan does not do, or not what it does: ${text}`,
+  );
+};
+
+test('part months by the day: 2,483.87, and no word of a month charged whole', () => {
+  const w = CALENDAR_MONTH_WORDS;
+  for (const [time, more] of [
+    [{ partial: { month: 'prorate' } }, [w.together]],
+    [{ partialTime: 'prorateShortestTail' }, [w.together]],
+    [{ combination: { rule: 'prorate' } }, []],
+  ] as const) {
+    const { bills, text } = billedByMonth(
+      { month: 1000 },
+      { time },
+      '2027-01-01T00:00',
+      '2027-03-16T00:00',
+    );
+    assert.deepEqual(bills, [1000, 1000, 483.87]);
+    says(text, [w.cut, w.share, ...more]);
+    assert.ok(!text.includes('wholeStarted'), text);
+  }
+  // Declared whole under the same combination, it is charged whole.
+  const whole = billedByMonth(
+    { month: 1000 },
+    { time: { combination: { rule: 'prorate' }, partial: { month: 'whole' } } },
+    '2027-01-01T00:00',
+    '2027-03-16T00:00',
+  );
+  assert.deepEqual(whole.bills, [1000, 1000, 1000]);
+  says(whole.text, [w.cut, w.whole]);
+});
+
+test('a price per month inside 4 weeks: 1,200.00 for January, as the approver reads', () => {
+  const w = CALENDAR_MONTH_WORDS;
+  const { bills, text } = billedByMonth(
+    { day: 100, month: 1000 },
+    { plan: { pricingWindow: 'fourWeek' } },
+    '2027-01-01T00:00',
+    '2027-01-31T00:00',
+  );
+  assert.deepEqual(bills, [1200]);
+  says(text, [w.cut, w.together, w.within.fourWeek]);
+});
+
+test('billed as soon as the price is reached: before the first of the month, as the approver reads', () => {
+  const w = CALENDAR_MONTH_WORDS;
+  const { use, text } = billedByMonth(
+    { day: 100, month: 1000 },
+    {
+      plan: {
+        schedule: {
+          kind: 'calendarMonth',
+          boundaryMinutes: 0,
+          orWhen: 'priceReached',
+        },
+      },
+    },
+    '2027-01-05T00:00',
+    '2027-03-01T00:00',
+  );
+  // Nine started days are 900.00; the tenth reaches the price of the month.
+  assert.equal(review(use, at('2027-01-13T12:00')).status, 'notDue');
+  const early = review(use, at('2027-01-14T12:00'));
+  assert.ok(early.status === 'due');
+  assert.equal(early.quote.lines[0]!.differenceCents, '100000');
+  assert.equal(
+    early.cycle!.end,
+    new Date(at('2027-02-01T00:00')).toISOString(),
+  );
+  says(text, [w.cutOrReached, w.whole, w.together]);
+  assert.ok(text.includes(PRICE_REACHED_WORDS), text);
+});
+
+test('a cap, a ladder and time paid in advance get only the sentences that are true of them', () => {
+  const w = CALENDAR_MONTH_WORDS;
+  const read = (prices: Prices, terms: Terms) =>
+    approverReads(planFor(prices, 'calendarMonth', false, terms).plan);
+  says(
+    read(
+      { day: 100, month: 1000 },
+      { time: { cap: { rate: 'day', times: 5 } } },
+    ),
+    [w.cut, w.together],
+  );
+  const ladder = read(
+    { day: 100, month: 1000 },
+    { time: { combination: { rule: 'ladder', capAtNextTier: false } } },
+  );
+  says(ladder, [w.cut]);
+  assert.ok(!ladder.includes('Best price'), ladder);
+  // A plan billed in advance needs a bound source, so its words are asked alone.
+  assert.deepEqual(
+    calendarMonthWords(
+      { schedule: { kind: 'calendarMonth', boundaryMinutes: 0 } },
+      { rates: { month: 'm' }, timing: { when: 'advance' } },
+    ),
+    [w.cutInAdvance, w.whole],
   );
 });
 

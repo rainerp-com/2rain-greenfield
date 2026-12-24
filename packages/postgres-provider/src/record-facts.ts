@@ -20,6 +20,7 @@ import {
   type FactCatalogs,
   type FactRead,
 } from '../../canonical-model/src/record-fact.js';
+import { showsText } from '../../canonical-model/src/given-text.js';
 import { clockedOn } from '../../canonical-model/src/has-now-words.js';
 import { LineStockBinding } from '../../canonical-model/src/line-stock.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
@@ -722,7 +723,7 @@ const countedFact: Answer<'countedInFull'> = async (asked) => {
 };
 
 /** FORM-GAPS-1: a text of this record, read from the row as the move leaves
- * it. Blanks are no text. */
+ * it. Blanks and characters nobody sees are no text. */
 const textFact: Answer<'textGiven'> = async ({
   client,
   storage,
@@ -735,15 +736,15 @@ const textFact: Answer<'textGiven'> = async ({
   );
   if (!own || !column)
     throw new Error(`move condition ${condition.fieldId} has no storage`);
-  const { rows } = await client.query<{ given: boolean }>(
-    `SELECT COALESCE(s.${q(column.physicalName)}::text ~ '[^[:space:]]', false) AS given
+  const { rows } = await client.query<{ given: string | null }>(
+    `SELECT s.${q(column.physicalName)}::text AS given
        FROM north_star_module.${q(own.physicalTableName)} s
       WHERE s.tenant_id = north_star_internal.trusted_tenant_id()
         AND s.environment_id = north_star_internal.trusted_environment_id()
         AND s.${q(own.recordIdentity.column)} = $1`,
     [given.recordId],
   );
-  return rows[0]?.given
+  return showsText(rows[0]?.given)
     ? null
     : tells(
         MOVE_CONDITION_SENTENCES.textGiven(given.subject, condition.fieldLabel),

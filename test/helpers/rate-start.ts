@@ -28,26 +28,35 @@ export const SETS: readonly Prices[] = [
 type Schedule =
   'end' | 'days7' | 'days28' | 'days28Reached' | 'month' | 'calendarMonth';
 
+/** What a plan of the assistant may state and the form never drafts. */
+export interface Terms {
+  readonly plan?: object;
+  readonly time?: object;
+}
 const compiled = new Map<string, ReturnType<typeof compileRatePlan>>();
 export function planFor(
   prices: Prices,
   schedule: Schedule,
   eachPeriod = false,
+  terms: Terms = {},
 ) {
-  const key = JSON.stringify([prices, schedule, eachPeriod]);
+  const key = JSON.stringify([prices, schedule, eachPeriod, terms]);
   let plan = compiled.get(key);
   if (!plan) {
     const [unit, ...also] = Object.keys(prices) as TimePriceUnit[];
-    plan = compileRatePlan(
-      pricePlan({
-        name: 'Time rates',
-        unit: unit!,
-        also,
-        eachPeriod,
-        schedule,
-        currency: 'CAD',
-      }),
-    );
+    const drafted = pricePlan({
+      name: 'Time rates',
+      unit: unit!,
+      also,
+      eachPeriod,
+      schedule,
+      currency: 'CAD',
+    });
+    plan = compileRatePlan({
+      ...drafted,
+      ...terms.plan,
+      components: drafted.components.map((c) => ({ ...c, ...terms.time })),
+    });
     compiled.set(key, plan);
   }
   return plan;
@@ -62,6 +71,7 @@ export interface Use {
   readonly back: number;
   readonly schedule?: Schedule;
   readonly eachPeriod?: boolean;
+  readonly terms?: Terms;
   /** The agreed end when it still counts after an earlier return: by itself
    * (a rule without an early-return choice), or with all the time until it
    * charged (`charged`, "Charge until the agreed end"). */
@@ -91,6 +101,7 @@ export function review(use: Use, asOf: number, prior?: Prior) {
     use.prices,
     use.schedule ?? 'end',
     use.eachPeriod,
+    use.terms,
   );
   const iso = (at: number) => new Date(at).toISOString();
   const table = (version: string, from: string, prices: Prices) => ({

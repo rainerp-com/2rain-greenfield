@@ -2753,7 +2753,7 @@ function priceRuleForm(
         ),
       ],
       values.designSchedule,
-    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p><p>${escapeHtml(CALENDAR_MONTH_WORDS)}</p>` +
+    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p><p>${escapeHtml([CALENDAR_MONTH_WORDS.cut, CALENDAR_MONTH_WORDS.whole, CALENDAR_MONTH_WORDS.together].join(' '))}</p>` +
     pick('Who pays', 'designCustomer', rule.customers) +
     pick('Record currency', 'designCurrencyField', rule.currencies) +
     pick(

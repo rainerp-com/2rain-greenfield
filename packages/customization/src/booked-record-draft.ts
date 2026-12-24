@@ -50,7 +50,7 @@ import {
   type StockLinkNames,
 } from './stocked-booking-draft.js';
 import {
-  CALENDAR_MONTH_WORDS,
+  calendarMonthWords,
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PRICE_REACHED_WORDS,
@@ -1264,9 +1264,11 @@ export function priceRuleSentences(
       : []),
     `When it is billed: ${PRICE_SCHEDULE_WORDS[choice.schedule].toLowerCase()}. Days are counted in ${choice.zone.trim()}.`,
     ...(choice.schedule === 'days28Reached' ? [PRICE_REACHED_WORDS] : []),
-    ...(choice.schedule === 'calendarMonth' && !fee
-      ? [CALENDAR_MONTH_WORDS]
-      : []),
+    ...pricePlan(choice).components.flatMap((component) =>
+      component.kind === 'time'
+        ? calendarMonthWords(pricePlan(choice), component)
+        : [],
+    ),
     'newLabel' in choice.invoice
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,

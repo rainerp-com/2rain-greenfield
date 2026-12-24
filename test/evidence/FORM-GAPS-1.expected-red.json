@@ -32,9 +32,9 @@
     {
       "name": "fg-calendar-month-words",
       "file": "packages/customization/src/render.ts",
-      "claim": "The approver reads that a started month is charged whole and where the bills are cut, in the words of the form.",
-      "original": "          plan.schedule.boundaryMinutes === 0\n",
-      "replacement": "          plan.schedule.boundaryMinutes === 1\n",
+      "claim": "The approver reads where the bills are cut and, for a rule of the form, that a started month is charged whole, in the words of the form.",
+      "original": "            .map((sentence) => `${sentence} `)\n",
+      "replacement": "            .map(() => '')\n",
       "test": {
         "files": ["test/unit/rate-card.test.ts"],
         "namePattern": "billing by calendar month is offered"
@@ -44,6 +44,52 @@
           "file": "test/unit/rate-card.test.ts",
           "name": "billing by calendar month is offered, and form, preview, approver and assistant say the same",
           "expected": "the approver does not read how a calendar month is billed"
+        }
+      ]
+    },
+    {
+      "name": "fg-calendar-month-cost",
+      "file": "packages/customization/src/pricing-window-words.ts",
+      "claim": "The approver reads that a started month is charged whole only for a plan that does so: part months by the day bill 2,483.87 and not 3,000.00, and a month price inside 4 weeks bills January at 1,200.00.",
+      "original": "    ...(monthly && !share && !within && !time.cap && rule !== 'ladder'\n",
+      "replacement": "    ...(monthly\n",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"],
+        "namePattern": "part months by the day|inside 4 weeks|a cap, a ladder"
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "part months by the day: 2,483.87, and no word of a month charged whole",
+          "expected": "the approver reads what this plan does not do, or not what it does"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a price per month inside 4 weeks: 1,200.00 for January, as the approver reads",
+          "expected": "the approver reads what this plan does not do, or not what it does"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a cap, a ladder and time paid in advance get only the sentences that are true of them",
+          "expected": "the approver reads what this plan does not do, or not what it does"
+        }
+      ]
+    },
+    {
+      "name": "fg-calendar-month-early",
+      "file": "packages/customization/src/pricing-window-words.ts",
+      "claim": "Where a period is billed as soon as its price is reached, the approver does not read that each bill ends on the first of a month.",
+      "original": "      : schedule.orWhen\n",
+      "replacement": "      : !schedule\n",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"],
+        "namePattern": "billed as soon as the price is reached"
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "billed as soon as the price is reached: before the first of the month, as the approver reads",
+          "expected": "the approver reads what this plan does not do, or not what it does"
         }
       ]
     },
@@ -112,7 +158,7 @@
       "name": "fg-reason-required",
       "file": "packages/postgres-provider/src/record-facts.ts",
       "claim": "Cancel without its reason is refused by the one state writer, whichever way it is made.",
-      "original": "  return rows[0]?.given\n",
+      "original": "  return showsText(rows[0]?.given)\n",
       "replacement": "  return rows[0]\n",
       "test": {
         "files": ["test/postgres/given-text.test.ts"]
@@ -148,9 +194,9 @@
     {
       "name": "fg-reason-blank",
       "file": "packages/postgres-provider/src/record-facts.ts",
-      "claim": "Blanks are no reason.",
-      "original": "::text ~ '[^[:space:]]', false)",
-      "replacement": "::text ~ '.', false)",
+      "claim": "Blanks, and characters nobody sees, are no reason.",
+      "original": "  return showsText(rows[0]?.given)\n",
+      "replacement": "  return rows[0]?.given\n",
       "test": {
         "files": ["test/postgres/given-text.test.ts"]
       },
@@ -174,6 +220,24 @@
           "file": "test/postgres/given-text.test.ts",
           "name": "the assistant: Cancel asks, Expire does not",
           "expected": "cancelled without a reason from the assistant"
+        }
+      ]
+    },
+    {
+      "name": "fg-reason-invisible",
+      "file": "packages/canonical-model/src/given-text.ts",
+      "claim": "A letter that draws nothing, such as a filler, is no reason.",
+      "original": "(?![\\p{Default_Ignorable_Code_Point}\\u2800])",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/given-text.test.ts"],
+        "namePattern": "a reason shows something"
+      },
+      "kills": [
+        {
+          "file": "test/unit/given-text.test.ts",
+          "name": "a reason shows something, and the form says when it can be emptied later",
+          "expected": "a reason: "
         }
       ]
     }

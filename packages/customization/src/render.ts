@@ -167,7 +167,8 @@ import type {
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
-  CALENDAR_MONTH_WORDS,
+  calendarMonthWords,
+  combinationWords,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -618,13 +619,13 @@ export function renderReleaseDiff(input: {
         const offers = Object.entries(c.rates)
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
+        const added = combinationWords(c);
         terms =
           (hasBillingPriceReached(plan) ? `${PRICE_REACHED_WORDS} ` : '') +
-          (plan.schedule.kind === 'calendarMonth' &&
-          plan.schedule.boundaryMinutes === 0
-            ? `${CALENDAR_MONTH_WORDS} `
-            : '') +
-          `Best price across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. Tail policy ${c.partialTime}.` +
+          calendarMonthWords(plan, c)
+            .map((sentence) => `${sentence} `)
+            .join('') +
+          `${added.lead} across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. ${added.tail}` +
           (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
             (plan.pricingWindow === 'month' ||

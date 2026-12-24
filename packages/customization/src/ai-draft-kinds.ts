@@ -371,7 +371,19 @@ export const DRAFTER_KINDS = {
       ' For several time prices the usual long price is fourWeek (28 days), before the calendar month, and with it the usual schedule is {kind: "fixedDays", days: 28, orWhen: "priceReached"}: invoice at least every 28 days, and as soon as the 28-day price is reached. Use orWhen only beside a fourWeek price; it needs serviceTerm, several time prices in the only component, and no cap, minimum, discount, metered use or advance billing. Tell the person: ' +
       PRICE_REACHED_WORDS +
       ' When the business asks to be billed by calendar month, at the end of each month or on the first of the month, the schedule is {kind: "calendarMonth", boundaryMinutes: 0}, with one time price or several; {kind: "anniversary", months: 1} is every month from the start instead. Tell the person: ' +
-      CALENDAR_MONTH_WORDS +
+      CALENDAR_MONTH_WORDS.cut +
+      ' Say these only where the plan is so. With orWhen, instead of that: ' +
+      CALENDAR_MONTH_WORDS.cutOrReached +
+      ' With time billed in advance, instead of that: ' +
+      CALENDAR_MONTH_WORDS.cutInAdvance +
+      ' With a month price, no cap and no ladder, when neither partial, partialTime nor the prorate combination charges a month pro rata and pricingWindow is month or serviceTerm: ' +
+      CALENDAR_MONTH_WORDS.whole +
+      ' With a month price charged pro rata: ' +
+      CALENDAR_MONTH_WORDS.share +
+      ' With a month price and pricingWindow fourWeek: ' +
+      CALENDAR_MONTH_WORDS.within.fourWeek +
+      ' With the cheapest combination, billed in arrears: ' +
+      CALENDAR_MONTH_WORDS.together +
       ' A cap can be a multiple of a rate ({rate, times}). A fee charged per seat, desk or unit sets perQuantity.',
   },
   addRecordType: {

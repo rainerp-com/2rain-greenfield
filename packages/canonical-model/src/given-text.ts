@@ -13,6 +13,15 @@ import { active, rows, stateFieldIdOf, target } from './record-fact.js';
 const NOT_EDITABLE =
   'an action that asks for a text leaves a stage in which the record can be edited, so that a person can write it';
 
+/** Whether a text shows anything when it is read: spaces, and characters that
+ * draw nothing (a zero-width space, a filler), are no text. Decided here and
+ * not in SQL, where it would depend on the locale of the database. */
+export const showsText = (text: unknown): boolean =>
+  typeof text === 'string' &&
+  /(?![\p{Default_Ignorable_Code_Point}\u2800])[\p{L}\p{N}\p{P}\p{S}]/u.test(
+    text,
+  );
+
 /** Whether a person can write on a record of this type in this stage. */
 export function writableIn(
   revision: unknown,

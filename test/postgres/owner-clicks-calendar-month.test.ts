@@ -47,7 +47,8 @@ const MONTHLY = {
   says: [
     'Rent charges one CAD price per month on each of the Rental orders.',
     'When it is billed: every calendar month, on its first day.',
-    CALENDAR_MONTH_WORDS,
+    CALENDAR_MONTH_WORDS.cut,
+    CALENDAR_MONTH_WORDS.whole,
   ],
 };
 
@@ -80,15 +81,13 @@ test('FORM-GAPS-1: an owner makes a rule billed by calendar month by clicking', 
             title,
             true,
             design === MONTHLY
-              ? [
-                  new RegExp(
-                    CALENDAR_MONTH_WORDS.replace(
-                      /[.*+?^${}()|[\]\\]/gu,
-                      '\\$&',
+              ? [CALENDAR_MONTH_WORDS.cut, CALENDAR_MONTH_WORDS.whole].map(
+                  (sentence) =>
+                    new RegExp(
+                      sentence.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'),
+                      'u',
                     ),
-                    'u',
-                  ),
-                ]
+                )
               : [],
           );
           await waitUntilLive(o, title, design.entry);

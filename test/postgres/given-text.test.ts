@@ -267,7 +267,7 @@ test(
           };
           for (const [way, press] of Object.entries(ways))
             await t.test(`${way}: Cancel asks, Expire does not`, async () => {
-              for (const reason of [undefined, '   ']) {
+              for (const reason of [undefined, '   ', '\u200b\u3164\u00a0']) {
                 const one = await ticket(reason);
                 const was = await read(one.recordId);
                 const said = await press(one.recordId, CANCEL);

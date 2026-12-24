@@ -18,9 +18,129 @@ export const EACH_PERIOD_WORDS =
 export const PRICE_REACHED_WORDS =
   'As soon as the time so far costs what the whole period costs, its price can no longer change, and the whole period can be billed then instead of at its end, also before an agreed end. Coming back later in that period costs nothing more and gives nothing back. A period whose price is not reached earlier is billed when it ends. The first period begins at the agreed start. When a period is a number of days, one also ends each time that many days have been charged, counted from the first moment that is charged, so a late hand-over does not hold its price back.';
 /** FORM-GAPS-1: billing cut at the calendar month, in one wording for the
- * form, the preview, the approver and the drafter. */
-export const CALENDAR_MONTH_WORDS =
-  'Billed by calendar month: each bill ends at midnight at the start of the first day of a month, in the time zone of the rule, and charges the time up to then. The first bill can cover less than a month, and so can the last one, which ends when the time ends. This sets when it is billed, not what a month costs: a price per month still runs from the day it begins to the same date of the next month, or to the last day of a shorter month, and a started month is charged whole. Together the bills come to what one bill at the end would charge.';
+ * form, the preview, the approver and the drafter. Each sentence is true of
+ * some plans only: `calendarMonthWords` says which a plan gets. */
+export const CALENDAR_MONTH_WORDS = {
+  /** When the bills are cut. */
+  cut: 'Billed by calendar month: each bill ends at midnight at the start of the first day of a month, in the time zone of the rule, and charges the time up to then. The first bill can cover less than a month, and so can the last one, which ends when the time ends. This sets when it is billed, not what a month costs.',
+  /** The same beside `PRICE_REACHED_WORDS`: a bill can come earlier. */
+  cutOrReached:
+    'The periods are calendar months: each ends at midnight at the start of the first day of a month, in the time zone of the rule, and the last one when the time ends. The first period can be shorter than a month. Each is billed when it ends, or earlier, as soon as its price is reached. This sets when it is billed, not what a month costs.',
+  /** The same for time billed before it is used. */
+  cutInAdvance:
+    'Billed by calendar month, in advance: each period is billed when it begins, the first at the agreed start. A period ends at midnight at the start of the first day of a month, in the time zone of the rule, or at the agreed end. Time used after the agreed end is billed afterwards. This sets when it is billed, not what a month costs.',
+  /** What a month costs, where a started one is charged whole. */
+  whole:
+    'Where a price per month is charged, it runs from the day it begins to the same date of the next month, or to the last day of a shorter month, and it is charged whole, also when the time ends before that.',
+  /** Where a month partly used is charged for that part. */
+  share:
+    'Where a price per month is charged, a month that is only partly used costs its share of that price: the time used out of the days of the month.',
+  /** A price per month inside a shorter pricing window. */
+  within: {
+    day: 'Each day from the agreed start is priced on its own: a price per month covers at most that one day here, not a calendar month, and the time after it is priced again.',
+    week: 'Each week from the agreed start is priced on its own: a price per month covers at most that one week here, not a calendar month, and the time after it is priced again.',
+    fourWeek:
+      'Each 4 weeks from the agreed start are priced on their own: a price per month covers at most those 4 weeks here, not a calendar month, and the time after them is priced again.',
+  },
+  together:
+    'Together the bills charge for the time what one bill at the end would charge.',
+} as const;
+
+/** What the sentences read of a plan, as it is written or as it is stored. */
+interface TimePlan {
+  readonly schedule: {
+    readonly kind: string;
+    readonly boundaryMinutes?: number | undefined;
+    readonly orWhen?: string | undefined;
+  };
+  readonly pricingWindow?: string | undefined;
+}
+interface TimeTerms {
+  readonly rates?: object | undefined;
+  readonly combination?:
+    | { readonly rule: string; readonly capAtNextTier?: boolean | undefined }
+    | undefined;
+  readonly partial?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly partialTime?: string | undefined;
+  readonly cap?: unknown;
+  readonly timing?: { readonly when: string } | undefined;
+}
+const LONGEST_FIRST = ['month', 'fourWeek', 'week', 'day', 'hour'];
+/** Whether a price is charged for the part used of its last period, as the
+ * engine decides it (`prorates` in cover.ts). */
+const chargesShare = (time: TimeTerms, period: string) =>
+  time.partial?.[period]
+    ? time.partial[period] === 'prorate'
+    : time.combination?.rule === 'prorate' ||
+      (time.partialTime === 'prorateShortestTail' &&
+        period ===
+          LONGEST_FIRST.filter((one) => one in (time.rates ?? {})).at(-1));
+
+/** What is true of this plan's time when it is billed by calendar month;
+ * nothing for a plan billed another way. */
+export function calendarMonthWords(plan: TimePlan, time: TimeTerms): string[] {
+  const { schedule, pricingWindow: window = 'month' } = plan;
+  if (schedule.kind !== 'calendarMonth' || schedule.boundaryMinutes !== 0)
+    return [];
+  const words = CALENDAR_MONTH_WORDS;
+  const rule = time.combination?.rule ?? 'bestPrice';
+  const advance = time.timing?.when === 'advance';
+  const monthly = 'month' in (time.rates ?? {});
+  const within =
+    window in words.within
+      ? words.within[window as keyof typeof words.within]
+      : undefined;
+  const share = chargesShare(time, 'month');
+  return [
+    advance
+      ? words.cutInAdvance
+      : schedule.orWhen
+        ? words.cutOrReached
+        : words.cut,
+    ...(monthly && within ? [within] : []),
+    ...(monthly && share ? [words.share] : []),
+    // A cap can charge less than the whole month, and a ladder charges what
+    // is left after whole months by the shorter prices.
+    ...(monthly && !share && !within && !time.cap && rule !== 'ladder'
+      ? [words.whole]
+      : []),
+    // Another way of adding up can cost less for more time, and what is paid
+    // in advance is kept.
+    ...(rule === 'bestPrice' && !advance ? [words.together] : []),
+  ];
+}
+
+/** How the prices of a time charge add up and what a part of a period costs,
+ * for the approver. */
+export function combinationWords(time: TimeTerms): {
+  readonly lead: string;
+  readonly tail: string;
+} {
+  const rule = time.combination?.rule;
+  const lead =
+    rule === 'ladder'
+      ? 'Whole periods of the longest price first, then of the shorter ones,'
+      : rule === 'prorate'
+        ? 'The longest price of which one whole period fits (else the shortest), for all the time,'
+        : 'Best price';
+  const kept = time.combination?.capAtNextTier
+    ? 'The shorter prices never cost more than one more period of the price above them. '
+    : '';
+  return {
+    lead,
+    tail:
+      time.partial || rule === 'prorate'
+        ? `${kept}A period only partly used: ${LONGEST_FIRST.filter(
+            (period) => period in (time.rates ?? {}),
+          )
+            .map(
+              (period) =>
+                `${period} ${chargesShare(time, period) ? 'charged for the part used' : 'charged whole'}`,
+            )
+            .join(', ')}.`
+        : `${kept}Tail policy ${time.partialTime ?? 'wholeStarted'}.`,
+  };
+}
 export const PRICE_LENGTH_WORDS =
   'A day is the time to the same clock time on the next day; a month runs from the day it begins to the same date of the next month.';
 /** When a new price reaches time that is already charged, per rule: on the

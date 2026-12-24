@@ -138,7 +138,7 @@ export function recordFactCondition(
 /** FORM-GAPS-1: how a text is asked for, in one wording for the form, the
  * approver and the assistant. */
 export const TEXT_GIVEN_WORDS =
-  'The person writes it on the record first, then makes the action; a text written there before counts too. Only this action asks for it: another action into the same stage does not. It is asked wherever the action is made: on the page, from a list or a board, as a step of another action, or by the assistant.';
+  'The person writes it on the record first, then makes the action; a text written there before counts too. Only this action asks for it: another action into the same stage does not. It is asked wherever the action is made: on the page, from a list or a board, as a step of another action, or by the assistant. Where the record can still be edited in the stage the action leads to, the text can be changed or emptied afterwards.';
 /** The sentence the form, the assistant and the approver read. */
 export function recordFactSentence(
   source: unknown,

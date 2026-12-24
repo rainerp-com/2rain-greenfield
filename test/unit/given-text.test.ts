@@ -14,7 +14,10 @@ import {
   ownWorkSubmission,
 } from '../../apps/web/src/customize-screen.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
-import { givenTextProblem } from '../../packages/canonical-model/src/given-text.js';
+import {
+  givenTextProblem,
+  showsText,
+} from '../../packages/canonical-model/src/given-text.js';
 import {
   declaresGivenText,
   GIVEN_TEXT_OPERATION_READER,
@@ -157,6 +160,27 @@ test('the form, the assistant and the approver say the same', async () => {
   assert.deepEqual(moveConditionLines(before as never, withRule as never), [
     `Cancel on Tickets is refused while “Reason” on the record is empty. ${TEXT_GIVEN_WORDS}`,
   ]);
+});
+
+test('a reason shows something, and the form says when it can be emptied later', () => {
+  for (const nothing of [
+    null,
+    undefined,
+    '',
+    ' \t\n',
+    '\u00a0\u2003',
+    '\u200b\u2060\ufeff',
+    '\u3164\uffa0\u115f\u2800',
+    '\u00ad\u200e\u202e\ufe0f',
+    '\u0301',
+  ])
+    assert.ok(!showsText(nothing), `a reason: ${JSON.stringify(nothing)}`);
+  for (const something of ['x', '7', '-', '\u200bno', '\u6b20', '👍', ' é '])
+    assert.ok(showsText(something), `no reason: ${something}`);
+  assert.match(
+    TEXT_GIVEN_WORDS,
+    /can still be edited in the stage the action leads to, the text can be changed or emptied afterwards\./u,
+  );
 });
 
 test('what cannot be asked is refused in words', () => {
