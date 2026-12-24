@@ -49,8 +49,13 @@ export async function technicianShop() {
   };
   const his = await job('Alpha', '200', w.ben.worker);
   const hers = await job('Bravo', '3000', w.ana.worker);
+  // The demo's own scanner, so that files can be added.
+  await w.admin.query(
+    `ALTER DATABASE ${new URL(w.world.databaseUrl).pathname.slice(1)} SET north_star.isolated_document_demo = 'on'`,
+  );
   const app = await startComposedApplication({
     databaseUrl: w.world.databaseUrl,
+    documentDemoScanner: true,
     port: 0,
     tenantSlug: w.world.tenantSlug,
     compiledApplication: roleReadsRelease(...CHOICES),
@@ -243,4 +248,80 @@ export async function technicianClicks({
   } finally {
     await close();
   }
+}
+
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGOoBwAAgQCA05RTSgAAAABJRU5ErkJggg==',
+  'base64',
+);
+/** Ben's role may open files as Ana's may. */
+export async function technicianFiles({
+  w,
+  his,
+  hers,
+  baseUrl,
+}: Awaited<ReturnType<typeof technicianShop>>) {
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+     SELECT DISTINCT g.tenant_id, g.environment_id, b.role_id, g.permission_id, g.resource_id
+       FROM platform.current_policy_permission_grants g
+       JOIN platform.current_policy_memberships m USING (tenant_id, environment_id, role_id)
+       JOIN platform.current_policy_memberships b USING (tenant_id, environment_id)
+      WHERE tenant_id = $1 AND environment_id = $2 AND m.principal_id = $3 AND b.principal_id = $4
+        AND g.permission_id LIKE 'northstar.documents:permission.%'
+        AND m.revoked_at IS NULL AND b.revoked_at IS NULL AND g.revoked_at IS NULL
+        AND NOT EXISTS (SELECT FROM platform.current_policy_permission_grants h
+             WHERE (h.tenant_id, h.environment_id, h.role_id, h.permission_id) = (g.tenant_id, g.environment_id, b.role_id, g.permission_id)
+               AND h.revoked_at IS NULL)`,
+    [w.tenant, w.environment, w.ana.principal, w.ben.principal],
+  );
+  await w.roleKey(w.ben, TECHNICIAN);
+  const ask = (
+    actor: 'manager' | 'buyer',
+    record: string,
+    more: Record<string, string>,
+    body?: Buffer,
+  ) =>
+    fetch(
+      `${baseUrl}/documents?${new URLSearchParams({
+        surface: `${NS}:surface.${JOB}_detail`,
+        record,
+        company: COMPANY,
+        ...more,
+      }).toString()}`,
+      {
+        headers: {
+          cookie: `northstar-demo-actor=${actor}`,
+          origin: baseUrl,
+          ...(body && { 'content-type': 'image/png' }),
+        },
+        ...(body && { method: 'POST', body: new Uint8Array(body) }),
+      },
+    );
+  const added = async (record: string, fileName: string) => {
+    const answer = await ask(
+      'manager',
+      record,
+      { mode: 'upload', retryKey: randomUUID(), fileName },
+      PIXEL,
+    );
+    assert.equal(answer.status, 201, await answer.clone().text());
+    const file = (await answer.json()) as { linkId: string; versionId: string };
+    return { mode: 'download', link: file.linkId, version: file.versionId };
+  };
+  const ofHis = await added(his.id, 'alpha.png');
+  const ofHers = await added(hers.id, 'bravo.png');
+  const status = async (...asked: Parameters<typeof ask>) => {
+    const answer = await ask(...asked);
+    return [answer.status, (await answer.text()).includes('bravo')];
+  };
+  // Ana opens both; Ben the one of his own job, so he may open files.
+  assert.deepEqual(await status('manager', hers.id, ofHers), [200, false]);
+  assert.deepEqual(await status('buyer', his.id, ofHis), [200, false]);
+  assert.equal((await ask('buyer', his.id, { mode: 'list' })).status, 200);
+  // Hers: not listed, not opened by its ID, nor by its ID beside his own job.
+  const none = [404, false];
+  assert.deepEqual(await status('buyer', hers.id, { mode: 'list' }), none);
+  assert.deepEqual(await status('buyer', hers.id, ofHers), none);
+  assert.deepEqual(await status('buyer', his.id, ofHers), none);
 }
