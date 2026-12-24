@@ -1288,15 +1288,12 @@ function calculate(
       // bands would need a quantity per instant, so they refuse.
       if (c.perQuantity && coverage.bands.length !== 1)
         throw new Error('A per-quantity fee requires one commercial quantity');
+      const quantity = c.perQuantity ? coverage.bands[0]!.quantity : one;
       // An occurrence invoiced already keeps the quantity it was invoiced for.
       const perOccurrence = (occurrence: string) => {
-        if (!c.perQuantity) return { quantity: one, said: {} };
-        const quantity = quantityOf(
-          c.id,
-          occurrence,
-          coverage.bands[0]!.quantity,
-        );
-        return { quantity, said: { quantity: quantity.toString() } };
+        if (!c.perQuantity) return { units: quantity, said: {} };
+        const units = quantityOf(c.id, occurrence, quantity);
+        return { units, said: { quantity: units.toString() } };
       };
       if (fee.kind === 'oneOff') {
         const period = fee.at === 'serviceStart' ? cycles[0] : cycles.at(-1);
@@ -1304,13 +1301,13 @@ function calculate(
           continue;
         const at = fee.at === 'serviceEnd' ? through : anchor;
         const t = terms(at).table;
-        const { quantity, said } = perOccurrence(occurrenceId(fee.at));
+        const { units, said } = perOccurrence(occurrenceId(fee.at));
         line(
           c,
           occurrenceId(fee.at),
           period.start,
           period.end,
-          decimal(t.values[c.amount]!).times(quantity),
+          decimal(t.values[c.amount]!).times(units),
           [
             {
               rateVersion: t.version,
@@ -1351,7 +1348,7 @@ function calculate(
           );
           const fraction = prorate(ms, o, fee.feeProration),
             t = terms(o.start).table;
-          const { quantity, said } = perOccurrence(
+          const { units, said } = perOccurrence(
             occurrenceId('fee', iso(o.fullStart)),
           );
           line(
@@ -1359,7 +1356,7 @@ function calculate(
             occurrenceId('fee', iso(o.fullStart)),
             o.start,
             o.term ? o.end : o.fullEnd,
-            decimal(t.values[c.amount]!).times(fraction).times(quantity),
+            decimal(t.values[c.amount]!).times(fraction).times(units),
             [
               {
                 timing: 'advance',
@@ -1400,7 +1397,7 @@ function calculate(
         );
         const fraction = prorate(ms, o, fee.feeProration),
           t = terms(o.start).table;
-        const { quantity, said } = perOccurrence(
+        const { units, said } = perOccurrence(
           occurrenceId('fee', iso(o.fullStart)),
         );
         line(
@@ -1408,7 +1405,7 @@ function calculate(
           occurrenceId('fee', iso(o.fullStart)),
           o.start,
           o.end,
-          decimal(t.values[c.amount]!).times(fraction).times(quantity),
+          decimal(t.values[c.amount]!).times(fraction).times(units),
           [
             {
               rateVersion: t.version,
