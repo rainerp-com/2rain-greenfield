@@ -1,4 +1,6 @@
 /** PAIRS-1: every pair of parts that worked still works, share 6 of 6. */
-import { pairsStillWork } from '../helpers/part-pairs-suite.js';
+import test from 'node:test';
 
-pairsStillWork(6);
+import { pairsOfShare } from '../helpers/part-pairs-suite.js';
+
+for (const [name, check] of pairsOfShare(6)) test(name, check);
