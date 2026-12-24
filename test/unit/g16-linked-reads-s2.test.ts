@@ -1076,6 +1076,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/step-notes.ts',
     // STEPS-2: which presses posted, by their operation and key only.
     'packages/postgres-provider/src/step-postings.ts',
+    'packages/postgres-provider/src/stock-count-route.ts',
     'packages/postgres-provider/src/stock-number-trace.ts',
     'packages/postgres-provider/src/supplied-line-words.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
@@ -1097,7 +1098,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'the correction of a bill returns something of a change document',
   );
   // LOT-SERIAL-2: which document moved a number: its type and ID, no value.
-  assert.doesNotMatch(readFileSync(files[8]!, 'utf8'), /\bchanges\b/u);
+  assert.doesNotMatch(readFileSync(files[9]!, 'utf8'), /\bchanges\b/u);
   // STEPS-2: which documents a press posted: their operation, no value.
   assert.doesNotMatch(readFileSync(files[7]!, 'utf8'), /\bchanges\b/u);
   // RETURN-CREDIT-1: when a credit was issued, and whether a line has a first
@@ -1108,7 +1109,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // leftover check takes from a change document only whether it archives the
   // record (one fixed containment) and the legalEntityId it sets; the raw
   // `changes` column never comes back.
-  const verification = readFileSync(files[11]!, 'utf8');
+  const verification = readFileSync(files[12]!, 'utf8');
   assert.match(
     verification,
     /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
@@ -1167,7 +1168,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // INVOICE-WORDS-1: the issue fence asks which fields of a drafted line
   // changed since it was billed. The database compares the values; only the
   // names of the changed fields come back.
-  const words = readFileSync(files[9]!, 'utf8');
+  const words = readFileSync(files[10]!, 'utf8');
   assert.deepEqual(
     words.match(/\.changes\b[^\n]*/gu),
     ['.changes) c', '.changes) c', '.changes) c'],
@@ -1235,7 +1236,26 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(11)) {
+  // OWNER-COUNT-1 (COUNT-BOOKS-1): a count's Review asks only which transaction last changed
+  // one declared field of a line. It returns the record and that transaction,
+  // and tests `changes` for the field's ID alone: no recorded value.
+  const counting = readFileSync(files[8]!, 'utf8');
+  assert.deepEqual(
+    counting.match(/\bd\.changes\b[^\n]*/gu),
+    ['d.changes) c'],
+    'a stock count reads a change document’s values elsewhere',
+  );
+  assert.match(
+    counting,
+    /SELECT DISTINCT ON \(d\.record_id\) d\.record_id AS line, d\.writer_xid::text AS xid\n\s+FROM platform\.trust_business_change_documents d\n[^`]*AND EXISTS \(SELECT FROM jsonb_array_elements\(d\.changes\) c\n\s+WHERE c->>'fieldId' = \$5\)\n\s+ORDER BY d\.record_id, d\.revision DESC`/u,
+    'a stock count returns more than who changed a field when',
+  );
+  assert.deepEqual(
+    counting.match(/\bc->[^\n]*/gu),
+    ["c->>'fieldId' = $5)"],
+    'a stock count reads more than a changed field’s ID',
+  );
+  for (const file of files.slice(12)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,

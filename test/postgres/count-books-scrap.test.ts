@@ -219,7 +219,7 @@ test(
                 assert.match(
                   String(details?.sentence),
                   new RegExp(
-                    `^Line 1, Part 1: fewer would be left than are held for ${order.number}\\. `,
+                    `^Line 1, Part 1: fewer would be left than are held for sales order ${order.number}\\. `,
                     'u',
                   ),
                 );

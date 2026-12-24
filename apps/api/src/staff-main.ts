@@ -628,6 +628,10 @@ async function main() {
           },
         }),
       ...(assistant && chat && { chat: assistant }),
+      // COUNT-BOOKS-1: off until its own review; counts are refused in words.
+      ...(onOffSetting(process.env.STAFF_ERP_COUNT_BOOKS) && {
+        stockDifferences: 'open' as const,
+      }),
       realm,
       // This server installs no additional per-query filters.
       queryPolicyNarrowing: 'none',
