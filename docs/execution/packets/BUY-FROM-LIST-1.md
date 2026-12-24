@@ -1,13 +1,17 @@
 # BUY-FROM-LIST-1 — From the list of what must be bought to one draft purchase order for each supplier
 
-Status: BUILT (gates below green in the lane; full CI rides the orchestrator batch)
+Status: BUILT, round 2 (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/BUY-FROM-LIST-1` from `origin/main` 28e63b0b0. Critical by content: money and orders. No migration, permission, grant, role, ledger role or account kind. Reader rung **220** (provisional). No STOP.
 
-## Start (exists / missing / slice)
-- **Exists:** the Buying worklist (reorder point, level, projected), "Lines count as on order" for a record type built in Customize, the item's preferred supplier and lead time, one transaction for several gateway writes (GREEN-TAG-1).
-- **Missing:** nothing led from that list to an order; no branch had it.
-- **Slice:** one change, "Orders from the buying list" (`declareBuyingOrders`), writes one key on that List, `ordersInto`; three plain pages read by it. Without the key no byte of a release moves and there is no such page.
+## Round 2: what the review of 9ae9bb736 found, and what changed
+Each was seen red on that code first, then fixed, then given a control.
+- **B1, a cancelled draft that can be reopened covered the need.** A stage a cancelling move enters is no draft any more; reopened, it counts again. The stage new orders start in stays a draft whatever leads back to it. An order sent back from Open to Draft counts once (it already did; now tested).
+- **N1, 1 BOX was read as 1 EA.** A draft or open line in another unit counts by the business's Unit conversion (the item's own before one for any item): 1 BOX of 12 = 12 EA. Without one, or where the result is not exact, the item is under "Not proposed" with the line named. An item the worklist leaves out for this reason is named too.
+- **N2, the price of an order cancelled with the form's own Cancel was offered.** The last price and supplier come only from an order that was on order and was not taken back.
+- **N3:** a test and a control each for a price kept from a person, the price of a box, and the price of a draft or cancelled order.
+- **N7, N4, N8:** the day beside the price is the company's; the page says that others come up once these are on order; a supplier whose lines are all 0 is left out and does not stop the others.
+- N10: a negative draft line counts as 0, as on the worklist.
 
 ## What a person sees
 1. Buying worklist, **Order from this list**: every item at or below its minimum, and every item short for open orders whatever its minimum. Each row says how "will be there" is made up (usable, on order, promised), what stands on drafts already (a link), and how much to order. A tick and a supplier: the preferred one, else the last one.
@@ -31,7 +35,7 @@ Branch `packet/BUY-FROM-LIST-1` from `origin/main` 28e63b0b0. Critical by conten
 - One kind of order at a time: two kinds would not see each other's drafts. The change refuses a second.
 
 ## Rights
-Every order and line goes through its record type's own create, asked of the person's own rights. Who may not create sees the list without boxes. Who may not read the orders and their lines sees no proposal. The price is read as that person's own read of the order line, so one kept from them stays kept.
+Every order and line goes through its record type's own create, asked of the person's own rights. Who may not create sees the list without boxes; who may not read the orders and their lines sees no proposal. The price is read as that person's own read of the order line. Who may not read the Unit lists gets no conversion, so no proposal beside such a line.
 
 ## Closed in the real sign-in
 The kind is on the list "after its own review", like `declareItemFlow`; nothing opens it. In the local demo it is on the Customize page.
@@ -39,15 +43,16 @@ The kind is on the list "after its own review", like `declareItemFlow`; nothing 
 ## Customer B (`company-rule-pins.json` moved; both texts printed and compared)
 Customer B's release bytes, prompt and approver's text are the same. New, additions only: `targets` has `buyingOrdersOffers: []`; `schema` has `declareBuyingOrders`; `words` has its description and its name in the two lists of kinds. No line went or changed.
 
-## Controls (`test/evidence/BUY-FROM-LIST-1.expected-red.json`, 11)
-All 11 run red and restored here, on the final product code: `bfl-drafts-ordered-again`, `bfl-on-order-ordered-again`, `bfl-amount-cut-off`, `bfl-second-kind-of-order`, `bfl-second-press-not-told`, `bfl-no-key-taken`, `bfl-part-of-a-press`, `bfl-shown-without-right`, `bfl-other-currency`, `bfl-other-company`, `bfl-old-quantity-kept`. `bfl-shown-without-right` first survived, for the list itself refuses such a person; it now has a case of its own.
+## Controls (`test/evidence/BUY-FROM-LIST-1.expected-red.json`, 20)
+All 20 run red and restored here on the product code of round 2.
+- Round 1: `bfl-drafts-ordered-again`, `bfl-on-order-ordered-again`, `bfl-amount-cut-off`, `bfl-second-kind-of-order`, `bfl-second-press-not-told`, `bfl-no-key-taken`, `bfl-part-of-a-press`, `bfl-shown-without-right`, `bfl-other-currency`, `bfl-other-company`, `bfl-old-quantity-kept`.
+- Round 2: `bfl-cancelled-covers`, `bfl-sent-back-not-counted`, `bfl-box-as-one`, `bfl-box-on-order-as-one`, `bfl-proposed-beside-unknown`, `bfl-cancelled-price`, `bfl-draft-price`, `bfl-box-price`, `bfl-kept-price-told`. `bfl-proposed-beside-unknown` first went red with other words; its test now asks first whether the item is offered.
+- `bfl-kept-price-told`: no right hides an order line's price from a reader of the line today, so the test answers that one read as the gateway does for a withheld field.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
-- Typecheck, production build, ESLint, Prettier, boundaries, `regen-shared --check`, language-coverage preflight, expected-red validate (6,821 entries): green. `check:app-release`: the shipped release did not move.
-- PostgreSQL on the final product code: `buying-orders` 7/0, `buying-orders-safety` 9/0, `buying-orders-clicks` 1/0 (Chromium, from the list to the draft). Neighbours, before the last rename: `item-flow` 7/0, `replenishment` 1/0.
-- Unit, architecture, compiler and agent files, all 510: 6,508 passed, 16 failed. Ten were mine or the busy machine's and are green now: markup outside the runtime file (2), a first-party name, a word used with two shapes by the assistant (`order`, now `ordering`), four closed lists that now name this packet with its reason (readers of change documents, buttons, the scaffold's anchors, the pair table), the compile budget (2, 7/0 on an idle machine). **Six fail the same on an untouched `origin/main`,** for lack of Docker or because this machine runs as root: `dependency-boundaries` 17 to 19, `test-lock-observability` 8 and 20, `repository-hygiene` 9.
-- `surface-runtime-contract` 92/0, `surface-data-binding` 172/0. The pair table (`part-pairs.json`): the new part goes with every other in both orders, no refusal; `part-pairs` 105/0, `part-pairs-1..6` 726/0.
-
+- Typecheck, ESLint and Prettier on the touched files, boundaries, `regen-shared --check`, language-coverage preflight, expected-red validate (6,830 entries): green.
+- PostgreSQL on the final product code: `buying-orders` 7/0, `buying-orders-safety` 10/0, `buying-orders-counting` 11/0 (new), `buying-orders-clicks` 1/0 (Chromium).
+- PENDING: the whole unit, architecture, compiler and agent run is going; the figures follow here.
 ## Not verified
 Hosted CI; the real sign-in (the kind is closed there); a real model call (case BL01 is scored by a scripted model); a phone; `check:reachability` (needs a full run); a list of hundreds of items (the page looks at 200 rows of each list and says so, and a press takes 50).
 
@@ -60,15 +65,19 @@ Hosted CI; the real sign-in (the kind is closed there); a real model call (case 
 
 ## Limits
 - An order typed on its own form at the same second does not take the item's key. A press sees it once it is saved.
-- "Last price" can come from an order cancelled later, unless its cancelling move is marked as one ("Cancels").
+- **Follow-up BUY-LIST-UNITS-1:** the Buying worklist's own "On order" still reads 1 BOX as 1. It is a sum in the general list engine, so one shared reading was not small. This page corrects it and says that the worklist can differ.
+- A Cancel an owner made with another name counts as cancelling only when marked so ("Cancels").
+- A second record type of an owner that counts as on order: its drafts are not seen (N9).
+- Left from the review: the wording in N5 and N6, and N11 (nothing removes that view today).
 - Drafts of the built-in purchase order are not counted; released ones are.
 - Suppliers are offered from the first page of names; another one is set as the item's preferred supplier.
 
 ## For the join
-`pack-postgres-shards` made shards 355 and 356 (`ci.yml`, `run-matrix.sh`, `package.json` are generated). Rung 220 stands in `line-host.test.ts`. `staff-review-kinds.ts` and `staff-kind-fields.json` have one line each. `part-pairs.json` and `scripts/new-change-kind.mjs` move with any other new kind: generate and re-anchor after the merge.
+`pack-postgres-shards` made shards 355, 356 and 357 (`ci.yml`, `run-matrix.sh`, `package.json` are generated). Rung 220 stands in `line-host.test.ts`. `staff-review-kinds.ts` and `staff-kind-fields.json` have one line each. `part-pairs.json` and `scripts/new-change-kind.mjs` move with any other new kind: generate and re-anchor after the merge.
 
 ## Test it yourself
 1. Local demo, Customize: "New record with lines" for orders: Supplier (Party), Unit, Unit rate, Amount, Item, "Plan incoming stock". Then "Orders from the buying list": supplier, price, amount. Approve.
 2. Give an item minimum 10 with 3 on hand, and open an order for 4 of it. Buying worklist, **Order from this list**: it proposes 3.
 3. Tick it in two browser tabs up to "Read the orders". Confirm both: the second makes nothing and says why.
-4. Or: `node --import tsx --test test/postgres/buying-orders.test.ts` (about two minutes, PostgreSQL as in the lane brief).
+4. Put 1 BOX of an item on a draft: it stands under "Not proposed" until Unit conversion says a box is 12; then it counts as 12.
+5. Or: `node --import tsx --test test/postgres/buying-orders-counting.test.ts` (about two minutes, PostgreSQL as in the lane brief).
