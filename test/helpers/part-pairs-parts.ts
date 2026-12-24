@@ -1,0 +1,2229 @@
+/**
+ * PAIRS-1: the parts an owner adds through Customize, one entry for each
+ * change kind and for each option of one that changes what happens. A part is
+ * drafted by the product's own drafting function where there is one, so a
+ * choice the form would not offer is seen as such.
+ *
+ * `slot`: parts with one slot are choices of the same thing (a booking that is
+ * tracked, or only scheduled). `needs` names slots: the pair's other part
+ * fills one when it can, the slot's first part fills it otherwise. A need
+ * with a dot names one part, where only that choice will do.
+ */
+import assert from 'node:assert/strict';
+
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  applyCustomizationPatches,
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  bookingStatesTargets,
+  boardTargets,
+  calendarTargets,
+  composeStaffRole,
+  customizationTargets,
+  draftReport,
+  draftMeasure,
+  draftBoardRevision,
+  draftBookableResource,
+  draftBookingClass,
+  draftBookingSet,
+  draftBookingSlot,
+  draftBookingStates,
+  draftCalendarRevision,
+  draftEditStages,
+  draftLineBilling,
+  draftLinkedStep,
+  draftMapRevision,
+  draftOpenedRecord,
+  draftPriceRule,
+  draftResourceEligibility,
+  draftResourceRowsRevision,
+  draftResourceStatusChange,
+  draftSettlement,
+  draftSlotExchange,
+  draftSlotPeriod,
+  draftSlotStock,
+  draftTimeBilling,
+  draftTimelineViewFromInput,
+  draftWorkLog,
+  editStageTargets,
+  lineBillingKey,
+  lineBillingTargets,
+  linkedStepTargets,
+  mapTargets,
+  openedRecordTargets,
+  slotExchangeTargets,
+  slotPeriodTargets,
+  slotStockTargets,
+  takenBillingTargets,
+  timeBillingTargets,
+  timeEntriesChange,
+  CustomizationPatchSchema,
+  preparePatchForRecording,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { calculatedDisplayDraft } from '../../packages/customization/src/calculated-display-draft.js';
+import {
+  collectTargets,
+  draftCollect,
+} from '../../packages/customization/src/collect-draft.js';
+import {
+  bookingRuleTargets,
+  draftResourcePlanChange,
+  lifecycleStateField,
+} from '../../packages/customization/src/booking-rules.js';
+import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
+import { bookingClassTargets } from '../../packages/customization/src/booking-class.js';
+import { reportTargets } from '../../packages/customization/src/report-revision.js';
+import { returnCreditMembers } from '../../packages/customization/src/return-credit-draft.js';
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
+import { RENTAL_CHARGE } from './logic-block-fixture.js';
+import {
+  BILL,
+  companyAuthored,
+  entity,
+  field,
+  ITEM,
+  JOB,
+  link,
+  listOf,
+  money,
+  NS,
+  operation,
+  ORDER,
+  PARTY,
+  recordType,
+  relation,
+  set,
+  state,
+  transition,
+  UNIT,
+  type Row,
+} from './part-pairs-company.js';
+
+type Chain = readonly CustomizationPatch[];
+export interface Part {
+  readonly id: string;
+  /** What an owner calls it. */
+  readonly label: string;
+  /** The block of `block-pairs.ts` it belongs to. */
+  readonly block: string;
+  readonly kinds: readonly string[];
+  readonly slot?: string;
+  readonly needs?: readonly string[];
+  readonly draft: (authored: Row, chain: Chain) => unknown;
+}
+
+const v = 'v6';
+const LINES = `${ORDER}_lines`;
+const TASKS = `${JOB}_lines`;
+const DELIVERY = 'custom_deliveries';
+const ROLE = 'second-person';
+const normal = (authored: Row) =>
+  normalizeApplicationPackage(structuredClone(authored) as never);
+const rowsOf = (authored: Row, key: string) => (authored[key] ?? []) as Row[];
+const targetOf = (value: unknown) => String((value as Row).targetId);
+const only = <T>(found: readonly T[], what: string): T => {
+  if (found.length < 1) throw new Error(`NOT OFFERED: ${what}`);
+  return found[0]!;
+};
+const action = (type: string, name: string) =>
+  operation(`${type}_action_${name}`);
+const stateField = (authored: Row, type: string) =>
+  lifecycleStateField(
+    String(
+      only(
+        rowsOf(authored, 'stateMachines').filter(
+          (m) => targetOf(m.entity) === entity(type),
+        ),
+        `the stages of ${type}`,
+      ).machineId,
+    ),
+  );
+const role = (name: string) => `northstar.ledger:role.${name}`;
+
+/** The package after more changes, for a drafting function's next step. */
+const after = (chain: Chain, changes: readonly unknown[]): Row => {
+  const result = applyCustomizationPatches(companyAuthored(), [
+    ...chain,
+    ...changes.map((one) =>
+      preparePatchForRecording(CustomizationPatchSchema.parse(one)),
+    ),
+  ]);
+  if (result.status !== 'applied') throw new Error(result.message);
+  return result.authored as Row;
+};
+/** A bill of a supplier for freight, posted to an expense account. */
+function supplierBill(): unknown[] {
+  const own = 'custom_supplier_bills';
+  return [
+    recordType('Supplier bills', [
+      { label: 'Currency', type: 'currency', required: true },
+      { label: 'Number', type: 'text' },
+      { label: 'Document date', type: 'date' },
+      money('Asked', true),
+      ...['Subtotal', 'Total', 'Applied', 'Balance'].map((one) => money(one)),
+    ]),
+    link(own, 'Supplier', PARTY, true),
+    {
+      kind: 'declareLifecycle',
+      entity: entity(own),
+      initial: 'Draft',
+      states: ['Draft', 'Open', 'Partially settled', 'Settled', 'Void'].map(
+        (label) => ({ label }),
+      ),
+      transitions: [
+        { label: 'Issue', from: 'Draft', to: 'Open' },
+        { label: 'Void', from: 'Open', to: 'Void' },
+      ],
+    },
+    {
+      kind: 'declareOpenItem',
+      entity: entity(own),
+      direction: 'payable',
+      side: 'debit',
+      counterparty: relation(`${own}_supplier`),
+      currencyField: field(`${own}_currency`),
+      numberField: field(`${own}_number`),
+      documentDateField: field(`${own}_document_date`),
+      subtotalField: field(`${own}_subtotal`),
+      totalField: field(`${own}_total`),
+      appliedField: field(`${own}_applied`),
+      balanceField: field(`${own}_balance`),
+      amountField: field(`${own}_asked`),
+      states: {
+        draft: state(`${own}_draft`),
+        open: state(`${own}_open`),
+        partiallySettled: state(`${own}_partially_settled`),
+        settled: state(`${own}_settled`),
+        void: state(`${own}_void`),
+      },
+      issue: transition(`${own}_issue`),
+      void: transition(`${own}_void`),
+      numbering: { prefix: 'SB' },
+    },
+    {
+      kind: 'declareOpenItemPosting',
+      entity: entity(own),
+      defaultRoleId: role('expense'),
+      allowedRoleIds: [role('expense')],
+    },
+  ];
+}
+
+const parts: Part[] = [];
+const part = (
+  id: string,
+  label: string,
+  kinds: string | readonly string[],
+  draft: Part['draft'] | object,
+  more: { slot?: string; needs?: readonly string[] } = {},
+) =>
+  parts.push({
+    id,
+    label,
+    block: id.split('.')[0]!,
+    kinds: typeof kinds === 'string' ? [kinds] : kinds,
+    draft: typeof draft === 'function' ? (draft as Part['draft']) : () => draft,
+    ...more,
+  });
+
+// ---- Stages of the order: one choice, made when the stages are made -------
+const orderStages = (more: Row = {}, agreed: Row = {}) => ({
+  kind: 'declareLifecycle',
+  entity: entity(ORDER),
+  initial: 'Draft',
+  states: [
+    { label: 'Draft' },
+    { label: 'Agreed', role: 'inProgress', ...agreed },
+    { label: 'Done', role: 'success' },
+    { label: 'Cancelled', role: 'blocked' },
+  ],
+  transitions: [
+    { label: 'Agree', from: 'Draft', to: 'Agreed' },
+    { label: 'Finish', from: 'Agreed', to: 'Done' },
+    { label: 'Reopen', from: 'Agreed', to: 'Draft' },
+    { label: 'Cancel', from: 'Draft', to: 'Cancelled', cancels: true },
+  ],
+  ...more,
+});
+part('stage.plain', 'Stages on orders', 'declareLifecycle', orderStages(), {
+  slot: 'stages',
+});
+part(
+  'stage.locked',
+  'Stages on orders, not edited once agreed',
+  'declareLifecycle',
+  orderStages({}, { locked: true }),
+  { slot: 'stages' },
+);
+
+// ---- Records, fields, links -----------------------------------------------
+part('record.field', 'One more field on orders', 'addField', {
+  kind: 'addField',
+  entity: entity(ORDER),
+  field: { label: 'Reference', type: 'text' },
+});
+part('record.lineField', 'One more amount on order lines', 'addField', {
+  kind: 'addField',
+  entity: entity(LINES),
+  field: { label: 'Surcharge', type: 'decimal', scale: 2 },
+});
+part('record.billField', 'One more field on bills', 'addField', {
+  kind: 'addField',
+  entity: entity(BILL),
+  field: { label: 'Reference', type: 'text' },
+});
+part('record.itemField', 'One more field on items', 'addField', {
+  kind: 'addField',
+  entity: ITEM,
+  field: { label: 'Brand', type: 'text' },
+});
+part('record.choice', 'One more choice', 'addChoice', {
+  kind: 'addChoice',
+  enumField: field(`${ORDER}_priority`),
+  option: 'Low',
+});
+part('record.moment', 'A date and time on jobs', 'addDateTimeField', {
+  kind: 'addDateTimeField',
+  schemaVersion: 'northstar.date-time-field/v1',
+  target: { kind: 'tenantRecordType', recordTypeId: entity(JOB) },
+  fieldId: field(`${JOB}_expected_at`),
+  label: 'Expected at',
+  required: false,
+  zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+});
+part(
+  'record.address',
+  'An address on orders',
+  'addAddressField',
+  {
+    kind: 'addAddressField',
+    schemaVersion: v,
+    entity: entity(ORDER),
+    fieldId: field(`${ORDER}_site`),
+    label: 'Site',
+    required: false,
+  },
+  { slot: 'address' },
+);
+part(
+  'link.later',
+  'A link from orders to a unit',
+  'addLink',
+  link(ORDER, 'Unit wanted', entity(UNIT)),
+);
+part(
+  'link.line',
+  'A link from order lines to a unit',
+  'addLink',
+  link(LINES, 'For unit', entity(UNIT)),
+);
+part('line.second', 'A second list of lines on orders', 'addLineTable', {
+  kind: 'addLineTable',
+  entity: entity(ORDER),
+  label: 'Extras',
+  fields: [
+    { label: 'What', type: 'text', required: true },
+    { label: 'Charge', type: 'decimal', scale: 2 },
+  ],
+});
+part('line.fill', 'Job tasks filled from the order', 'declareLineFill', {
+  kind: 'declareLineFill',
+  schemaVersion: v,
+  recordType: entity(JOB),
+  lines: relation(`${TASKS}_parent`),
+  sourceLink: relation(`${JOB}_order`),
+  sourceLines: relation(`${LINES}_parent`),
+  quantity: field(`${JOB}_count`),
+  map: [
+    {
+      from: field(`${LINES}_description`),
+      to: field(`${TASKS}_what`),
+      scaled: false,
+    },
+    {
+      from: field(`${LINES}_quantity`),
+      to: field(`${TASKS}_hours`),
+      scaled: true,
+    },
+  ],
+  states: [state(`${JOB}_open`)],
+});
+part(
+  'line.structure',
+  'An order line can be another order',
+  ['addLink', 'declareStructure'],
+  set([
+    link(LINES, 'Inner order', entity(ORDER)),
+    {
+      kind: 'declareStructure',
+      schemaVersion: v,
+      recordType: entity(ORDER),
+      lines: relation(`${LINES}_parent`),
+      child: relation(`${LINES}_inner_order`),
+      quantity: field(`${LINES}_quantity`),
+      item: relation(`${LINES}_product`),
+    },
+  ]),
+);
+
+// ---- Stages changed later --------------------------------------------------
+part(
+  'stage.more',
+  'A further stage on orders',
+  'extendLifecycle',
+  {
+    kind: 'extendLifecycle',
+    entity: entity(ORDER),
+    states: [{ label: 'Paused' }],
+    transitions: [
+      { label: 'Pause', from: 'Agreed', to: 'Paused' },
+      { label: 'Resume', from: 'Paused', to: 'Agreed' },
+    ],
+  },
+  { needs: ['stages'] },
+);
+part(
+  'stage.second',
+  'A second action that agrees an order',
+  'extendLifecycle',
+  {
+    kind: 'extendLifecycle',
+    entity: entity(ORDER),
+    states: [],
+    transitions: [{ label: 'Agree by phone', from: 'Draft', to: 'Agreed' }],
+  },
+  { needs: ['stages'] },
+);
+part(
+  'stage.cancels',
+  'An action means cancelling (jobs: Put back)',
+  'extendLifecycle',
+  {
+    kind: 'extendLifecycle',
+    entity: entity(JOB),
+    states: [{ label: 'Dropped', role: 'blocked' }],
+    transitions: [
+      { label: 'Drop', from: 'Under way', to: 'Dropped', cancels: true },
+    ],
+  },
+);
+const editable = (type: string, stage: string) => (authored: Row) =>
+  draftEditStages(editStageTargets(normal(authored)), entity(type), [stage]);
+part(
+  'stage.editable',
+  'Orders can be edited once agreed',
+  'extendLifecycle',
+  editable(ORDER, 'Agreed'),
+  { needs: ['stages'] },
+);
+part(
+  'stage.editableJob',
+  'Jobs can be edited while under way',
+  'extendLifecycle',
+  editable(JOB, 'Under way'),
+);
+part(
+  'stage.lines',
+  'Stages on each task',
+  'declareLifecycle',
+  {
+    kind: 'declareLifecycle',
+    entity: entity(TASKS),
+    initial: 'To do',
+    states: [{ label: 'To do' }, { label: 'Ready', role: 'success' }],
+    transitions: [
+      { label: 'Mark ready', from: 'To do', to: 'Ready' },
+      { label: 'Not ready', from: 'Ready', to: 'To do' },
+    ],
+  },
+  { slot: 'taskStages' },
+);
+
+// ---- Rules -----------------------------------------------------------------
+part('rule.value', 'A job without a note is refused', 'addValidation', {
+  kind: 'addValidation',
+  rule: {
+    kind: 'validationRule',
+    schemaVersion: v,
+    ruleId: `${NS}:rule.custom_jobs_note`,
+    targetId: entity(JOB),
+    boundOperationIds: [action(JOB, 'start')],
+    trigger: { kind: 'afterDefaultsOrChangedFields', schemaVersion: v },
+    absence: { kind: 'validationThreeValued', schemaVersion: v },
+    effect: 'refuse',
+    existingRecords: 'grandfather',
+    message: 'Write a note before the job starts.',
+    fieldAnchors: [field(`${JOB}_note`)],
+    predicate: {
+      schemaVersion: v,
+      kind: 'required',
+      operand: {
+        schemaVersion: v,
+        kind: 'field',
+        fieldId: field(`${JOB}_note`),
+        select: 'value',
+      },
+    },
+  },
+});
+const waits = (type: string, move: string, requires: Row, more: Row = {}) => ({
+  kind: 'guardMove',
+  entity: entity(type),
+  action: move,
+  requires,
+  ...more,
+});
+part(
+  'rule.linked',
+  'A job starts only when its order is agreed',
+  'guardMove',
+  waits(JOB, 'Start', {
+    kind: 'linkedIn',
+    link: relation(`${JOB}_order`),
+    states: ['Agreed'],
+  }),
+  { needs: ['stages'] },
+);
+part(
+  'rule.linkedWarns',
+  'Starting a job warns when its unit is in repair',
+  'guardMove',
+  waits(
+    JOB,
+    'Start',
+    {
+      kind: 'linkedIn',
+      link: relation(`${JOB}_unit`),
+      states: ['Available'],
+      whenEmpty: 'allow',
+    },
+    { otherwise: 'warn' },
+  ),
+);
+part(
+  'rule.notBooked',
+  'A booked unit is not sent to repair',
+  'guardMove',
+  waits(UNIT, 'Send to repair', { kind: 'notBooked' }),
+  { needs: ['booking'] },
+);
+part(
+  'rule.lineAnswers',
+  'A job finishes when its tasks are good',
+  'guardMove',
+  waits(JOB, 'Finish', {
+    kind: 'linesIn',
+    lines: relation(`${TASKS}_parent`),
+    field: field(`${TASKS}_result`),
+    answers: ['Good'],
+  }),
+);
+part(
+  'rule.partsTaken',
+  'An order finishes when everything was taken',
+  'guardMove',
+  waits(ORDER, 'Finish', { kind: 'partsTaken' }),
+  { needs: ['stages', 'stock'] },
+);
+part(
+  'rule.clocksStopped',
+  'A job finishes when nobody is clocked in',
+  'guardMove',
+  waits(JOB, 'Finish', { kind: 'clocksStopped' }),
+  { needs: ['clock'] },
+);
+part(
+  'rule.linkedHere',
+  'An order finishes when its jobs are finished',
+  'guardMove',
+  waits(ORDER, 'Finish', {
+    kind: 'linkedHereIn',
+    link: relation(`${JOB}_order`),
+    states: ['Finished'],
+    whenNone: 'allow',
+  }),
+  { needs: ['stages'] },
+);
+part(
+  'rule.counted',
+  'An order finishes when all is delivered',
+  'guardMove',
+  (authored) =>
+    waits(ORDER, 'Finish', {
+      kind: 'countedInFull',
+      count: String(
+        only(
+          rowsOf(authored, 'progressMeasures').filter(
+            (m) => m.sourceLineType === entity(LINES),
+          ),
+          'a count of the order lines',
+        ).id,
+      ),
+    }),
+  { needs: ['stages', 'count'] },
+);
+part(
+  'rule.signed',
+  'An order is agreed when the customer signed',
+  'guardMove',
+  waits(ORDER, 'Agree', {
+    kind: 'signed',
+    field: field(`${ORDER}_signature`),
+  }),
+  { needs: ['stages', 'signature'] },
+);
+
+// ---- Approvals -------------------------------------------------------------
+const approve = (type: string, move: string, more: Row = {}) => ({
+  kind: 'requireApproval',
+  entity: entity(type),
+  action: move,
+  ...more,
+});
+part(
+  'approval.order',
+  'Agreeing an order needs approval',
+  'requireApproval',
+  approve(ORDER, 'Agree'),
+  { needs: ['stages'], slot: 'approval' },
+);
+part(
+  'approval.role',
+  'The same, by a named role',
+  'requireApproval',
+  approve(ORDER, 'Agree', { approver: { kind: 'role', roleKey: ROLE } }),
+  { needs: ['stages', 'role'], slot: 'approvalRole' },
+);
+part(
+  'approval.values',
+  'The approver sees values entered for it',
+  'requireApproval',
+  approve(ORDER, 'Agree', { argumentFields: [field(`${ORDER}_note`)] }),
+  { needs: ['stages'], slot: 'approval' },
+);
+part(
+  'approval.edits',
+  'Edits of an agreed order need approval',
+  'requireApproval',
+  {
+    kind: 'requireApproval',
+    entity: entity(ORDER),
+    changes: true,
+    whileIn: ['Agreed'],
+  },
+  { needs: ['stages'] },
+);
+part(
+  'approval.job',
+  'Finishing a job needs approval',
+  'requireApproval',
+  approve(JOB, 'Finish'),
+);
+part(
+  'approval.unit',
+  'Sending a unit to repair needs approval',
+  'requireApproval',
+  approve(UNIT, 'Send to repair'),
+);
+part(
+  'approval.lines',
+  'Marking a task ready needs approval',
+  'requireApproval',
+  approve(TASKS, 'Mark ready'),
+  { needs: ['taskStages'] },
+);
+
+// ---- Bookings ---------------------------------------------------------------
+const books =
+  (
+    owner: string,
+    name: string,
+    label: string,
+    more: Row = {
+      fulfilment: 'tracked',
+      maxBackdateDays: 31,
+    },
+  ) =>
+  (authored: Row) => {
+    const resources = bookableResourceTargets(authored as never);
+    const bookable = rowsOf(authored, 'operations').some(
+      (op) =>
+        (op.booking as Row | undefined)?.resourceEntity === entity(UNIT) &&
+        op.lifecycle !== 'retired',
+    );
+    const resource = bookable
+      ? []
+      : [
+          draftBookableResource(resources, {
+            kind: 'declareBookableResource',
+            bookableResource: { action: 'declare', entityId: entity(UNIT) },
+          }),
+        ];
+    const slot = draftBookingSlot(
+      resources,
+      bookingOwnerTargets(authored as never),
+      {
+        kind: 'declareBookingSlot',
+        bookingSlot: {
+          action: 'declare',
+          ownerEntityId: entity(owner),
+          resourceEntityId: entity(UNIT),
+          role: name,
+          roleLabel: label,
+          // Where a type has more than one right to change it, the form asks.
+          writePermission: `${NS}:permission.${owner}_update`,
+          ...more,
+        },
+      },
+      resource,
+    );
+    return resource.length ? set([...resource, slot]) : slot;
+  };
+const BOOKING = ['declareBookableResource', 'declareBookingSlot'];
+part(
+  'booking.tracked',
+  'An order books a unit, handed over and returned',
+  BOOKING,
+  books(ORDER, 'unit', 'Unit'),
+  { slot: 'booking' },
+);
+part(
+  'booking.scheduled',
+  'An order books a unit, hours only',
+  BOOKING,
+  books(ORDER, 'unit', 'Unit', { fulfilment: 'scheduled' }),
+  { slot: 'booking' },
+);
+part(
+  'booking.line',
+  'A task books a unit',
+  BOOKING,
+  books(TASKS, 'tool', 'Tool', {
+    fulfilment: 'tracked',
+    maxBackdateDays: 31,
+  }),
+);
+part(
+  'booking.job',
+  'A job books a unit, hours only',
+  BOOKING,
+  books(JOB, 'helper', 'Helper', { fulfilment: 'scheduled' }),
+);
+const slotOf = <T extends { readonly slotId: string }>(
+  targets: readonly T[],
+): T =>
+  only(
+    targets.filter((t) => t.slotId.includes(`${ORDER}_unit`)),
+    'the booking of a unit on orders',
+  );
+part(
+  'booking.stages',
+  'A unit is booked only on an agreed order',
+  'limitBookingStates',
+  (authored: Row) => {
+    const targets = bookingStatesTargets(authored);
+    return draftBookingStates(targets, {
+      kind: 'limitBookingStates',
+      bookingStates: {
+        action: 'limit',
+        slotId: slotOf(targets).slotId,
+        states: ['Agreed'],
+        release: true,
+      },
+    })[0];
+  },
+  { needs: ['stages', 'booking'] },
+);
+part(
+  'booking.stock',
+  'Hand over and Return move the unit in stock',
+  'addBookingSlotTasks',
+  (authored: Row) => {
+    const targets = slotStockTargets(authored);
+    return draftSlotStock(targets, {
+      action: 'linkStock',
+      slotId: slotOf(targets).slotId,
+      item: relation(`${UNIT}_stock_item`),
+      location: relation(`${UNIT}_kept_at`),
+      outLocation: relation(`${UNIT}_out_at`),
+    })[0];
+  },
+  { needs: ['booking'] },
+);
+part(
+  'booking.exchange',
+  'The booked unit can be exchanged',
+  'addBookingSlotTasks',
+  (authored: Row) => {
+    const targets = slotExchangeTargets(authored);
+    return draftSlotExchange(targets, {
+      action: 'allowExchange',
+      slotId: slotOf(targets).slotId,
+    });
+  },
+  { needs: ['booking'] },
+);
+part(
+  'booking.period',
+  'The booking takes the dates of the order',
+  'addBookingSlotTasks',
+  (authored: Row) => {
+    const targets = slotPeriodTargets(authored);
+    return draftSlotPeriod(targets, {
+      action: 'takePeriod',
+      slotId: slotOf(targets).slotId,
+      start: field(`${ORDER}_starts_at`),
+      end: field(`${ORDER}_ends_at`),
+    });
+  },
+  { needs: ['booking'] },
+);
+part(
+  'booking.blocked',
+  'A unit in repair cannot be booked',
+  'declareResourceBlock',
+  (authored: Row) =>
+    set(
+      draftResourceStatusChange(
+        bookingRuleTargets(authored as never),
+        entity(UNIT),
+        {
+          fieldId: stateField(authored, UNIT),
+          values: [state(`${UNIT}_in_repair`)],
+        },
+      ),
+    ),
+  { needs: ['booking'] },
+);
+part(
+  'booking.capacity',
+  'A unit holds several bookings at once',
+  'declareResourceBlock',
+  (authored: Row) =>
+    set(
+      draftResourcePlanChange(
+        bookingRuleTargets(authored as never),
+        entity(UNIT),
+        { capacityFieldId: field(`${UNIT}_places`) },
+      ),
+    ),
+  { needs: ['booking'] },
+);
+part(
+  'booking.hours',
+  'Units are booked in working hours only',
+  'declareResourceBlock',
+  (authored: Row) =>
+    set(
+      draftResourcePlanChange(
+        bookingRuleTargets(authored as never),
+        entity(UNIT),
+        { calendar: { days: [1, 2, 3, 4, 5], from: '08:00', to: '17:00' } },
+      ),
+    ),
+  { needs: ['booking'] },
+);
+part(
+  'booking.eligible',
+  'Only a unit that fits may be booked',
+  'declareResourceEligibility',
+  (authored: Row) => {
+    const offers = bookingRuleTargets(authored as never);
+    const hold = only(
+      offers.eligibility.filter((t) =>
+        t.anchors.some((a) => a.ownerEntity === entity(ORDER)),
+      ),
+      'a rule for who may be booked on orders',
+    );
+    return draftResourceEligibility(offers, {
+      kind: 'declareResourceEligibility',
+      eligibility: {
+        action: 'declare',
+        holdOperationId: hold.holdOperationId,
+        condition: {
+          source: 'candidate',
+          required: true,
+          workFields: [field(`${ORDER}_note`)],
+          fieldId: field(`${UNIT}_name`),
+        },
+      },
+    });
+  },
+  { needs: ['booking'] },
+);
+
+part(
+  'booking.set',
+  'Two bookings of an order are made together',
+  [
+    'declareBookingSlot',
+    'addCalendarResourceRowsRevision',
+    'declareBookingSet',
+  ],
+  (authored: Row, chain: Chain) => {
+    const second = books(ORDER, 'spare', 'Spare', { fulfilment: 'scheduled' })(
+      authored,
+    );
+    const slots = [`${NS}:slot.${ORDER}_unit`, `${NS}:slot.${ORDER}_spare`];
+    const rows = draftResourceRowsRevision(after(chain, [second]) as never, {
+      kind: 'addCalendarResourceRowsRevision',
+      label: 'Both units',
+      entity: entity(ORDER),
+      slotIds: slots,
+    });
+    const both = draftBookingSet(after(chain, [second, rows]), {
+      kind: 'declareBookingSet',
+      bookingSet: {
+        action: 'declare',
+        ownerEntityId: entity(ORDER),
+        setKey: 'pair',
+        setLabel: 'Both',
+        slotIds: slots,
+      },
+    });
+    return set([second, rows, both]);
+  },
+  { needs: ['booking.scheduled'] },
+);
+part(
+  'booking.class',
+  'Units are booked as a pool',
+  'declareBookingClass',
+  (authored: Row) =>
+    draftBookingClass(bookingClassTargets(authored as never), {
+      kind: 'declareBookingClass',
+      bookingClass: {
+        action: 'declare',
+        resource: { entityId: ITEM },
+        member: { entityId: entity(UNIT) },
+        owner: {
+          entityId: entity(ORDER),
+          writePermission: `${NS}:permission.${ORDER}_update`,
+        },
+      },
+    }),
+);
+
+// ---- Stock by lines ---------------------------------------------------------
+const takes = (more: Row = {}) => ({
+  kind: 'declareLineStock',
+  schemaVersion: v,
+  recordType: entity(ORDER),
+  lines: relation(`${LINES}_parent`),
+  noun: 'goods',
+  item: relation(`${LINES}_product`),
+  quantity: field(`${LINES}_quantity`),
+  unit: field(`${LINES}_unit`),
+  location: { on: 'line', link: relation(`${LINES}_take_from`) },
+  take: { when: 'button' },
+  costing: 'quantityOnly',
+  ...more,
+});
+part('stock.lines', 'Order lines take stock', 'declareLineStock', takes(), {
+  slot: 'stock',
+});
+part(
+  'stock.cost',
+  'Order lines take stock at cost, on the order',
+  'declareLineStock',
+  takes({ costing: 'withCost', costObjectLink: 'record' }),
+  { slot: 'stock', needs: ['orderCost'] },
+);
+part(
+  'stock.hold',
+  'Agreeing an order holds its stock',
+  'declareLineStock',
+  takes({
+    hold: {
+      on: [action(ORDER, 'agree')],
+      releaseOn: [
+        action(ORDER, 'reopen'),
+        action(ORDER, 'finish'),
+        action(ORDER, 'cancel'),
+      ],
+    },
+  }),
+  { slot: 'stock', needs: ['stages'] },
+);
+part(
+  'stock.stage',
+  'Stock is taken only once the order is agreed',
+  'declareLineStock',
+  takes({ take: { when: 'button', inStates: [state(`${ORDER}_agreed`)] } }),
+  { slot: 'stock', needs: ['stages'] },
+);
+part(
+  'stock.partBack',
+  'A part of what was taken can come back',
+  'declareLineStock',
+  takes({ partReturns: true, costing: 'withCost' }),
+  { slot: 'stock' },
+);
+const flow = (direction: string, more: Row = {}) => ({
+  kind: 'declareItemFlow',
+  schemaVersion: v,
+  label: 'Orders',
+  direction,
+  recordType: entity(ORDER),
+  lines: relation(`${LINES}_parent`),
+  item: relation(`${LINES}_product`),
+  quantity: field(`${LINES}_quantity`),
+  settled: { kind: 'none' },
+  states: [state(`${ORDER}_agreed`)],
+  ...more,
+});
+part(
+  'stock.planned',
+  'Order lines count as planned demand',
+  'declareItemFlow',
+  flow('demand'),
+  { needs: ['stages'], slot: 'flow' },
+);
+part(
+  'stock.plannedLeft',
+  'Only what was not yet taken counts as demand',
+  'declareItemFlow',
+  flow('demand', { settled: { kind: 'lineStock' } }),
+  { needs: ['stages', 'stock'], slot: 'flow' },
+);
+
+// ---- Counting ----------------------------------------------------------------
+part(
+  'count.delivered',
+  'Deliveries count what was ordered',
+  ['addRecordType', 'addLink', 'addLineTable', 'declareLifecycle'],
+  set([
+    recordType('Deliveries', []),
+    link(DELIVERY, 'Order', entity(ORDER)),
+    {
+      kind: 'addLineTable',
+      entity: entity(DELIVERY),
+      label: 'Lines',
+      fields: [
+        {
+          label: 'Delivered',
+          type: 'exactDecimal',
+          precision: 29,
+          scale: 9,
+          required: true,
+        },
+        { label: 'Unit', type: 'text', required: true },
+      ],
+    },
+    link(`${DELIVERY}_lines`, 'Ordered', entity(LINES), true),
+    {
+      kind: 'declareLifecycle',
+      entity: entity(DELIVERY),
+      initial: 'Draft',
+      states: [{ label: 'Draft' }, { label: 'Counted' }],
+      transitions: [
+        { label: 'Confirm', from: 'Draft', to: 'Counted' },
+        { label: 'Take back', from: 'Counted', to: 'Draft' },
+      ],
+      progress: {
+        sourceLink: relation(`${DELIVERY}_lines_ordered`),
+        quantity: field(`${DELIVERY}_lines_delivered`),
+        unit: field(`${DELIVERY}_lines_unit`),
+        apply: 'Confirm',
+        undo: 'Take back',
+        cap: {
+          kind: 'stored',
+          quantity: field(`${LINES}_quantity`),
+          unit: field(`${LINES}_unit`),
+        },
+      },
+    },
+  ]),
+  { slot: 'count' },
+);
+
+// ---- Clocked time, work log ---------------------------------------------------
+const clock = (type: string) => (authored: Row, chain: Chain) =>
+  timeEntriesChange(authored as never, { entityId: entity(type) }, chain);
+const TIME = ['addTimeEntries', 'setTimeClockRules'];
+part('time.job', 'People clock in on jobs', TIME, clock(JOB), {
+  slot: 'clock',
+});
+part('time.order', 'People clock in on orders', TIME, clock(ORDER));
+part('time.task', 'People clock in on a task', TIME, clock(TASKS));
+part(
+  'time.log',
+  'A work log on orders',
+  'addWorkLog',
+  (authored: Row, chain: Chain) =>
+    draftWorkLog(
+      authored as never,
+      { entityId: entity(ORDER), categories: null, writers: 'permitted' },
+      chain,
+    ),
+);
+
+// ---- Buttons that make or bill a record ----------------------------------------
+const makesJob = (more: Row = {}) => ({
+  kind: 'declareDocumentGeneration',
+  schemaVersion: v,
+  label: 'Make job',
+  source: entity(ORDER),
+  target: {
+    kind: 'create',
+    entity: entity(JOB),
+    backLink: relation(`${JOB}_order`),
+    header: [
+      { from: field(`${ORDER}_name`), to: field(`${JOB}_name`) },
+      { from: field(`${ORDER}_currency`), to: field(`${JOB}_currency`) },
+      { from: relation(`${ORDER}_customer`), to: relation(`${JOB}_customer`) },
+    ],
+    repeat: 'once',
+    ...more,
+  },
+});
+part(
+  'raise.once',
+  'An order makes one job',
+  'declareDocumentGeneration',
+  makesJob(),
+  { slot: 'makesJob' },
+);
+part(
+  'raise.lines',
+  'An order makes a job with its lines, each press',
+  'declareDocumentGeneration',
+  makesJob({
+    repeat: 'eachPress',
+    lines: {
+      from: relation(`${LINES}_parent`),
+      to: relation(`${TASKS}_parent`),
+      map: [
+        { from: field(`${LINES}_description`), to: field(`${TASKS}_what`) },
+        { from: field(`${LINES}_amount`), to: field(`${TASKS}_amount`) },
+      ],
+    },
+  }),
+  { slot: 'makesJob' },
+);
+part(
+  'raise.perLine',
+  'An order makes one job for each line',
+  'declareDocumentGeneration',
+  makesJob({ perLine: { relation: relation(`${LINES}_parent`) } }),
+  { slot: 'makesJob' },
+);
+part(
+  'raise.bill',
+  'An order bills its lines',
+  'declareDocumentGeneration',
+  (authored: Row) => {
+    const offers = lineBillingTargets(authored).filter(
+      (t) =>
+        t.source === entity(ORDER) &&
+        t.document === entity(BILL) &&
+        t.amount === field(`${LINES}_amount`),
+    );
+    return draftLineBilling(
+      offers,
+      lineBillingKey(only(offers, 'billing the lines of an order')),
+      'Bill lines',
+    ).member;
+  },
+  { needs: ['posting'], slot: 'billsLines' },
+);
+part(
+  'raise.billTaken',
+  'An order bills what was taken from stock',
+  'declareDocumentGeneration',
+  (authored: Row) => {
+    const offers = takenBillingTargets(authored).filter(
+      (t) => t.source === entity(ORDER) && t.document === entity(BILL),
+    );
+    return draftLineBilling(
+      offers,
+      lineBillingKey(only(offers, 'billing what an order took')),
+      'Bill what was taken',
+      {},
+      field(`${LINES}_amount`),
+    ).member;
+  },
+  { needs: ['posting', 'stock'], slot: 'billsLines' },
+);
+part(
+  'raise.billTime',
+  'A job bills its clocked time',
+  'declareDocumentGeneration',
+  (authored: Row) => {
+    const offers = timeBillingTargets(authored).filter((t) =>
+      t.mapping.startsWith(`["${entity(JOB)}","${entity(BILL)}"`),
+    );
+    const offer = only(offers, 'billing the time of a job');
+    return draftTimeBilling(offers, 'Bill time', {
+      mapping: offer.mapping,
+      rate: only(
+        offer.rates.filter((r) => r.id.includes(field(`${JOB}_rate`))),
+        'the rate of the job',
+      ).id,
+      rounding: 'exact',
+      detail: 'entry',
+    });
+  },
+  { needs: ['posting', 'clock'] },
+);
+part(
+  'raise.collect',
+  'A bill collects finished jobs',
+  'declareDocumentGeneration',
+  (authored: Row) =>
+    draftCollect(collectTargets(authored), 'Collect jobs', {
+      invoice: entity(BILL),
+      period: {
+        from: field(`${BILL}_period_from`),
+        to: field(`${BILL}_period_to`),
+      },
+      sources: [
+        {
+          entity: entity(JOB),
+          counterparty: relation(`${JOB}_customer`),
+          currency: { fieldId: field(`${JOB}_currency`) },
+          states: [state(`${JOB}_finished`)],
+          earned: field(`${JOB}_day`),
+          quantity: { fieldId: field(`${JOB}_count`) },
+          price: { fieldId: field(`${JOB}_rate`) },
+        },
+      ],
+    }),
+  { needs: ['posting'] },
+);
+part(
+  'raise.credit',
+  'A credit note for what came back',
+  ['addField', 'declareDocumentGeneration'],
+  (authored: Row) => {
+    const members = returnCreditMembers(normal(authored), entity(ORDER));
+    if (!members?.length)
+      throw new Error('NOT OFFERED: crediting what came back');
+    return set(members);
+  },
+  {
+    needs: [
+      'stages',
+      'posting',
+      'stock.partBack',
+      'raise.billTaken',
+      'owed.credit',
+    ],
+  },
+);
+
+// ---- Price rules ----------------------------------------------------------------
+const priced =
+  (name: string, unit: string, more: Row = {}, slot = false) =>
+  (authored: Row) =>
+    draftPriceRule(authored, {
+      record: entity(ORDER),
+      name,
+      unit,
+      schedule: 'end',
+      currency: 'CAD',
+      customer: relation(`${ORDER}_customer`),
+      currencyField: field(`${ORDER}_currency`),
+      start: field(`${ORDER}_starts_at`),
+      end: field(`${ORDER}_ends_at`),
+      zone: 'America/Edmonton',
+      ...(slot && { slot: slotOf(slotStockTargets(authored)).slotId }),
+      invoice: { target: entity(BILL) },
+      ...more,
+    } as never);
+const PRICE = ['addRatePlanVersion', 'bindRatePlan'];
+part(
+  'price.day',
+  'A price per day, by the agreed dates',
+  PRICE,
+  priced('Daily rate', 'day'),
+  { needs: ['posting'], slot: 'timePrice' },
+);
+part(
+  'price.booked',
+  'A price per day, week and month, by the booking',
+  PRICE,
+  priced(
+    'Time rates',
+    'day',
+    { also: ['week', 'month'], early: 'actualEnd' },
+    true,
+  ),
+  { needs: ['posting', 'booking'], slot: 'timePrice' },
+);
+part(
+  'price.once',
+  'A fee charged once at the start',
+  PRICE,
+  priced('Delivery fee', 'atStart'),
+  { needs: ['posting'] },
+);
+
+// ---- Money owed, books, tax -------------------------------------------------------
+const posts = (more: Row = {}, roles = ['revenue']) => ({
+  kind: 'declareOpenItemPosting',
+  entity: entity(BILL),
+  defaultRoleId: role(roles[0]!),
+  allowedRoleIds: roles.map(role),
+  ...more,
+});
+part(
+  'books.bill',
+  'Bills are posted to revenue',
+  'declareOpenItemPosting',
+  posts(),
+  { slot: 'posting' },
+);
+part(
+  'books.lineAccount',
+  'Each bill line chooses its account',
+  'declareOpenItemPosting',
+  posts({ lineChoosesAccount: true }, ['revenue', 'other_income']),
+  { slot: 'posting' },
+);
+part(
+  'books.overTime',
+  'Bill lines are recognized over months',
+  'declareOpenItemPosting',
+  posts({ recognizeOverTime: 'periods' }),
+  { slot: 'posting' },
+);
+part(
+  'books.lineJob',
+  'Bill lines name the job they belong to',
+  'declareOpenItemPosting',
+  posts({ costObjectLink: relation(`${BILL}_lines_job`) }),
+  { slot: 'posting', needs: ['jobCost'] },
+);
+part(
+  'books.tax',
+  'Sales tax on bills',
+  'declareDocumentTax',
+  {
+    kind: 'declareDocumentTax',
+    schemaVersion: v,
+    entity: entity(BILL),
+  },
+  { needs: ['posting'] },
+);
+const orderPosts = {
+  kind: 'addPostingRule',
+  schemaVersion: v,
+  entity: entity(ORDER),
+  postStep: transition(`${ORDER}_agree`),
+  reverseStep: transition(`${ORDER}_reopen`),
+  dateField: field(`${ORDER}_day`),
+  currencyField: field(`${ORDER}_currency`),
+  legs: [
+    ['fee_out', 'debit', 'expense'],
+    ['fee_in', 'credit', 'prepaid_expense'],
+  ].map(([legId, side, to]) => ({
+    legId,
+    side,
+    roleId: role(to!),
+    scope: 'header',
+    amount: { kind: 'field', fieldId: field(`${ORDER}_fee`) },
+  })),
+};
+part(
+  'books.order',
+  'Agreeing an order posts its fee',
+  'addPostingRule',
+  orderPosts,
+  { needs: ['stages'], slot: 'orderPosting' },
+);
+part(
+  'books.orderEnds',
+  'Orders stop posting',
+  'endPostingRule',
+  { kind: 'endPostingRule', schemaVersion: v, entity: entity(ORDER) },
+  { needs: ['orderPosting'] },
+);
+part(
+  'owed.carryIn',
+  'Old open bills are brought in',
+  'declareOpenItemCarryIn',
+  {
+    kind: 'declareOpenItemCarryIn',
+    entity: entity(BILL),
+  },
+  { needs: ['posting'] },
+);
+const settles = (label: string, more: Row) => (authored: Row) => {
+  const change = draftSettlement(authored, label, {
+    target: entity(BILL),
+    ...more,
+  } as never);
+  if (!change) throw new Error(`NOT OFFERED: ${label} for bills`);
+  return change;
+};
+const SETTLE = [
+  'addRecordType',
+  'declareOpenItem',
+  'declareOpenItemApplication',
+  'declareOpenItemPosting',
+];
+part(
+  'owed.payment',
+  'Payments on bills',
+  SETTLE,
+  settles('Payments', { applicationLabel: 'Payment uses', prefix: 'PM' }),
+  { needs: ['posting'], slot: 'payment' },
+);
+part(
+  'owed.credit',
+  'Credit notes on bills',
+  SETTLE,
+  settles('Credit notes', {
+    applicationLabel: 'Credit uses',
+    prefix: 'CN',
+    creditRole: CREDIT_INVOICE_LINES,
+  }),
+  { needs: ['posting'], slot: 'creditNote' },
+);
+part(
+  'owed.held',
+  'Money held for an order',
+  SETTLE,
+  (authored: Row) => {
+    const drafted = draftCustomerCreditRefund(authored, 'Deposits held', {
+      credit: entity('custom_payments'),
+      applicationLabel: 'Deposit uses',
+      prefix: 'DH',
+      heldFor: entity(ORDER),
+    }) as { status: string; change?: unknown };
+    if (drafted.status !== 'drafted') throw new Error(JSON.stringify(drafted));
+    return drafted.change;
+  },
+  { needs: ['payment'] },
+);
+
+// ---- Costs ----------------------------------------------------------------------
+const collects = (type: string) => ({
+  kind: 'declareJournalCostObject',
+  entityId: entity(type),
+});
+part(
+  'cost.order',
+  'Orders collect costs',
+  'declareJournalCostObject',
+  collects(ORDER),
+  { slot: 'orderCost' },
+);
+part(
+  'cost.job',
+  'Jobs collect costs',
+  'declareJournalCostObject',
+  collects(JOB),
+  { slot: 'jobCost' },
+);
+part(
+  'cost.unit',
+  'Units collect costs',
+  'declareJournalCostObject',
+  collects(UNIT),
+);
+part(
+  'cost.labour',
+  'Clocked time is valued at pay rates',
+  'declareLabourCost',
+  {
+    kind: 'declareLabourCost',
+    entity: entity(JOB),
+    worker: PARTY,
+  },
+  { needs: ['clock', 'jobCost'] },
+);
+
+part(
+  'cost.freight',
+  'A supplier bill adds its cost to stock',
+  [
+    ...SETTLE.filter((kind) => kind !== 'declareOpenItemApplication'),
+    'declareStockCosts',
+  ],
+  () =>
+    set([
+      ...supplierBill(),
+      {
+        kind: 'declareStockCosts',
+        entity: entity('custom_supplier_bills'),
+      },
+    ]),
+);
+
+// ---- Papers, signatures, customer links --------------------------------------------
+const TEMPLATE = {
+  templateId: `${NS}:template.custom_order_paper`,
+  revisionId: `${NS}:revision.custom_order_paper_1`,
+};
+part(
+  'paper.files',
+  'Files on orders',
+  ['addDocumentField', 'addUploadCategory'],
+  set([
+    {
+      kind: 'addDocumentField',
+      schemaVersion: 'northstar.document-field/v1',
+      type: 'files',
+      entityId: entity(ORDER),
+      fieldId: field(`${ORDER}_photos`),
+      label: 'Photos',
+      maxCount: 10,
+      required: false,
+      allowedCategoryIds: [`${NS}:category.custom_order_photo`],
+    },
+    {
+      kind: 'addUploadCategory',
+      schemaVersion: 'northstar.document-category/v1',
+      categoryId: `${NS}:category.custom_order_photo`,
+      entityId: entity(ORDER),
+      fieldId: field(`${ORDER}_photos`),
+      label: 'Photo',
+      contentTypes: ['image/jpeg'],
+      maxBytes: 5000000,
+      maxCount: 5,
+      required: false,
+      retentionClass: `${NS}:retention.standard`,
+      visibility: 'customer',
+      documentExpiryDate: null,
+    },
+  ]),
+  { slot: 'files' },
+);
+part(
+  'paper.template',
+  'A printed paper of an order',
+  'addDocumentTemplateRevision',
+  {
+    kind: 'addDocumentTemplateRevision',
+    schemaVersion: 'northstar.document-template-revision/v1',
+    ...TEMPLATE,
+    previousRevisionId: null,
+    entityId: entity(ORDER),
+    label: 'Order paper',
+    documentKind: 'quote',
+    headerQueryId: `${NS}:query.${ORDER}_get`,
+    identityFieldId: field(`${ORDER}_name`),
+    currencyFieldId: null,
+    format: {
+      locale: 'en-CA',
+      timeZone: 'America/Edmonton',
+      currency: 'CAD',
+      dateStyle: 'medium',
+      numberGrouping: true,
+      pageSize: 'LETTER',
+    },
+    layout: [
+      { kind: 'heading', text: 'Order' },
+      { kind: 'field', label: 'Name', fieldId: field(`${ORDER}_name`) },
+    ],
+    pageNumbers: true,
+  },
+  { slot: 'paper' },
+);
+part(
+  'paper.signature',
+  'The customer signs an order',
+  'addDocumentField',
+  {
+    kind: 'addDocumentField',
+    schemaVersion: 'northstar.document-field/v1',
+    type: 'signature',
+    entityId: entity(ORDER),
+    fieldId: field(`${ORDER}_signature`),
+    label: 'Customer signature',
+    source: { kind: 'template', templateId: TEMPLATE.templateId },
+    order: 'sequential',
+    completion: { kind: 'none' },
+    signers: [
+      {
+        position: 1,
+        roleId: `${NS}:signer.custom_orders`,
+        label: 'Customer',
+        party: { kind: 'contact', relationId: relation(`${ORDER}_customer`) },
+        capacityLabel: 'Authorized representative',
+      },
+    ],
+    consent: {
+      consentId: `${NS}:consent.custom_orders`,
+      revision: 1,
+      locale: 'en-CA',
+      title: 'Agreement to sign electronically',
+      text: 'By typing my name and pressing Sign I agree to the attached order.',
+    },
+  },
+  { slot: 'signature', needs: ['paper'] },
+);
+const shares = (local: string, purpose: Row) => ({
+  kind: 'declareCustomerLink',
+  schemaVersion: 'northstar.customer-link/v1',
+  definitionId: `${NS}:customer_link.custom_${local}`,
+  label: 'Order for the customer',
+  entityId: entity(ORDER),
+  contactRelationId: relation(`${ORDER}_customer`),
+  maximumLifetimeHours: 24,
+  purpose: {
+    ...TEMPLATE,
+    disclosedFieldIds: [field(`${ORDER}_name`)],
+    includeCompanyName: true,
+    ...purpose,
+  },
+});
+part(
+  'paper.retired',
+  'The printed paper is taken away',
+  'retireDocumentTemplate',
+  {
+    kind: 'retireDocumentTemplate',
+    schemaVersion: 'northstar.document-template-retire/v1',
+    templateId: TEMPLATE.templateId,
+    previousRevisionId: TEMPLATE.revisionId,
+  },
+  { needs: ['paper'] },
+);
+part(
+  'paper.signatureEnds',
+  'The customer no longer signs',
+  'retireSignatureSlot',
+  {
+    kind: 'retireSignatureSlot',
+    schemaVersion: 'northstar.signature-slot-retire/v1',
+    fieldId: field(`${ORDER}_signature`),
+  },
+  { needs: ['signature'] },
+);
+part(
+  'paper.consent',
+  'The words the customer agrees to change',
+  'amendSignatureConsent',
+  {
+    kind: 'amendSignatureConsent',
+    schemaVersion: 'northstar.signature-consent-amend/v1',
+    fieldId: field(`${ORDER}_signature`),
+    fromRevision: 1,
+    revision: 2,
+    locale: 'en-CA',
+    title: 'Agreement to sign electronically',
+    text: 'By typing my name and pressing Sign I agree to this order as printed.',
+  },
+  { needs: ['signature'] },
+);
+part(
+  'paper.view',
+  'The customer reads the order by a link',
+  'declareCustomerLink',
+  shares('order_view', { kind: 'view' }),
+  { needs: ['paper'] },
+);
+part(
+  'paper.decide',
+  'The customer says yes or no by a link',
+  'declareCustomerLink',
+  shares('order_decide', {
+    kind: 'decide',
+    approveOperationId: action(ORDER, 'agree'),
+    declineOperationId: action(ORDER, 'cancel'),
+  }),
+  { needs: ['stages', 'paper'] },
+);
+part(
+  'paper.sign',
+  'The customer signs by a link',
+  'declareCustomerLink',
+  shares('order_sign', {
+    kind: 'sign',
+    fieldId: field(`${ORDER}_signature`),
+    position: 1,
+  }),
+  { needs: ['paper', 'signature'] },
+);
+
+// ---- Automations --------------------------------------------------------------------
+const starts = (id: string, trigger: unknown) => ({
+  kind: 'saveWorkflow',
+  workflow: {
+    schemaVersion: v,
+    workflowId: id,
+    trigger,
+    bodyDigest: 'a'.repeat(64),
+    grants: { operations: [operation(`${JOB}_create`)], queries: [] },
+  },
+});
+part(
+  'auto.created',
+  'A new order makes a job by itself',
+  'saveWorkflow',
+  starts('order-created', {
+    kind: 'recordCreated',
+    triggerVersion: 'v1',
+    recordTypeId: entity(ORDER),
+  }),
+);
+part(
+  'auto.moved',
+  'An agreed order makes a job by itself',
+  'saveWorkflow',
+  starts('order-agreed', {
+    kind: 'recordTransitioned',
+    triggerVersion: 'v1',
+    recordTypeId: entity(ORDER),
+    toStateId: state(`${ORDER}_agreed`),
+  }),
+  { needs: ['stages'] },
+);
+
+// ---- Calculations -------------------------------------------------------------------
+const derives = (type: string, value: Row) => ({
+  kind: 'addDerivedValue',
+  schemaVersion: v,
+  entity: entity(type),
+  value,
+});
+const times = (left: string, right: string) => ({
+  kind: 'arithmetic',
+  operator: 'multiply',
+  left: { kind: 'field', fieldId: field(left) },
+  right: { kind: 'field', fieldId: field(right) },
+});
+part(
+  'calc.total',
+  'An order totals its lines',
+  'addDerivedValue',
+  derives(ORDER, {
+    kind: 'total',
+    label: 'Lines total',
+    showOn: ['page', 'list'],
+    relationId: relation(`${LINES}_parent`),
+    operator: 'sum',
+    aggregandFieldId: field(`${LINES}_amount`),
+  }),
+  { needs: ['amount'] },
+);
+part(
+  'calc.totalPlain',
+  'An order adds up the quantities of its lines',
+  'addDerivedValue',
+  derives(ORDER, {
+    kind: 'total',
+    label: 'Quantity in all',
+    showOn: ['page'],
+    relationId: relation(`${LINES}_parent`),
+    operator: 'sum',
+    aggregandFieldId: field(`${LINES}_quantity`),
+  }),
+);
+part(
+  'calc.totalLinked',
+  'An order totals the counts of its jobs',
+  'addDerivedValue',
+  derives(ORDER, {
+    kind: 'total',
+    label: 'Counted on jobs',
+    showOn: ['page'],
+    relationId: relation(`${JOB}_order`),
+    operator: 'sum',
+    aggregandFieldId: field(`${JOB}_count`),
+  }),
+  { needs: ['jobCount'] },
+);
+part(
+  'calc.totalTime',
+  'A job totals its clocked hours',
+  'addDerivedValue',
+  derives(JOB, {
+    kind: 'total',
+    label: 'Clocked hours',
+    showOn: ['page'],
+    source: { kind: 'timeEntries' },
+  }),
+  { needs: ['clock'] },
+);
+part(
+  'calc.amount',
+  'The amount of a line is worked out',
+  'addDerivedValue',
+  derives(LINES, {
+    kind: 'derived',
+    fieldId: field(`${LINES}_amount`),
+    expression: times(`${LINES}_quantity`, `${LINES}_price`),
+  }),
+  { slot: 'amount' },
+);
+part(
+  'calc.jobCount',
+  'The count of a job is worked out',
+  'addDerivedValue',
+  derives(JOB, {
+    kind: 'derived',
+    fieldId: field(`${JOB}_count`),
+    expression: times(`${JOB}_rate`, `${JOB}_reading`),
+  }),
+  { slot: 'jobCount' },
+);
+part(
+  'calc.display',
+  'A page shows price times quantity',
+  'addCalculatedDisplayField',
+  (authored: Row) =>
+    calculatedDisplayDraft(
+      only(
+        (
+          customizationTargets(normal(authored) as never)
+            .calculatedDisplayTargets ?? []
+        ).filter((t) => t.entityId === entity(JOB)),
+        'a calculated figure on jobs',
+      ),
+      {
+        label: 'Shown sum',
+        operator: 'add',
+        leftFieldId: field(`${JOB}_rate`),
+        rightFieldId: field(`${JOB}_reading`),
+        listSurfaceId: '',
+      },
+    ),
+);
+part('calc.block', 'A calculation of the owner', 'saveLogicBlock', {
+  kind: 'saveLogicBlock',
+  block: RENTAL_CHARGE,
+});
+
+// ---- Due again ------------------------------------------------------------------------
+part(
+  'due.reading',
+  'A job reads the meter of its unit',
+  'addMeterReading',
+  {
+    kind: 'addMeterReading',
+    entity: entity(JOB),
+    meter: 'Hours',
+    link: relation(`${JOB}_unit`),
+    dayField: field(`${JOB}_day`),
+    readingField: field(`${JOB}_reading`),
+    reasonField: field(`${JOB}_reason`),
+  },
+  { slot: 'reading' },
+);
+const due = (more: Row) => ({
+  kind: 'declareDue',
+  entity: entity(UNIT),
+  followUp: relation(`${JOB}_unit`),
+  doneStates: [state(`${JOB}_finished`)],
+  doneDay: field(`${JOB}_day`),
+  ...more,
+});
+part(
+  'due.time',
+  'A unit is due again after a year',
+  'declareDue',
+  due({ label: 'Yearly check', every: '12', unit: 'month', soonDays: '30' }),
+);
+part(
+  'due.use',
+  'A unit is due again after an amount of use',
+  'declareDue',
+  due({ label: 'Use check', meter: 'Hours', useAmount: '250' }),
+  { needs: ['reading'] },
+);
+
+// ---- Roles --------------------------------------------------------------------------------
+part(
+  'role.new',
+  'A staff role that may approve orders',
+  'saveStaffRole',
+  (authored: Row) => {
+    const definition = normal(authored);
+    const all = new Set(
+      definition.permissions.map((p) => String(p.permissionId)),
+    );
+    const composed = composeStaffRole(definition as never, all, {
+      label: 'Second person',
+      permissionIds: [
+        `${NS}:permission.${ORDER}_read`,
+        `${NS}:permission.legal_entity_read`,
+        ...[...all].filter(
+          (id) => id === `${NS}:permission.${ORDER}_approve_agree`,
+        ),
+      ].filter((id) => all.has(id)),
+    });
+    assert.equal(composed.status, 'proposed', JSON.stringify(composed));
+    return (composed as { change: unknown }).change;
+  },
+  { slot: 'role', needs: ['approval'] },
+);
+part('role.byName', 'Orders are seen by name only', 'declarePermissionByName', {
+  kind: 'declarePermissionByName',
+  permission: `${NS}:permission.${ORDER}_read`,
+  mark: 'byName',
+});
+part('role.narrow', 'One role loses an action', 'narrowPermission', {
+  kind: 'narrowPermission',
+  roleKey: 'local-demo-full-release',
+  target: { kind: 'operation', id: action(JOB, 'finish') },
+});
+
+// ---- Views ------------------------------------------------------------------------------------
+part(
+  'view.board',
+  'A board of orders',
+  'addBoardViewRevision',
+  (authored: Row) => {
+    const offer = only(
+      boardTargets(normal(authored) as never).filter(
+        (t) => t.frame.entityId === entity(ORDER),
+      ),
+      'a board of orders',
+    );
+    return draftBoardRevision(offer, 'Order board', {
+      stateIds: offer.stages.map((s) => s.stateId),
+      operationIds: offer.moves.map((m) => m.operationId),
+      factFieldIds: offer.defaultFacts,
+    });
+  },
+  { needs: ['stages'] },
+);
+part(
+  'view.calendar',
+  'A calendar of orders',
+  'addCalendarViewRevision',
+  (authored: Row) =>
+    draftCalendarRevision(
+      only(
+        calendarTargets(normal(authored) as never).filter(
+          (t) => t.frame.entityId === entity(ORDER),
+        ),
+        'a calendar of orders',
+      ),
+      'Order calendar',
+      {
+        startFieldId: field(`${ORDER}_starts_at`),
+        axis: { kind: 'companyBusinessCalendar' },
+        factFieldIds: [],
+      } as never,
+    ),
+);
+part(
+  'view.rows',
+  'A calendar with a row for each unit',
+  'addCalendarResourceRowsRevision',
+  (authored: Row) =>
+    draftResourceRowsRevision(authored as never, {
+      kind: 'addCalendarResourceRowsRevision',
+      label: 'Units day by day',
+      entity: entity(ORDER),
+    }),
+  { needs: ['booking'] },
+);
+part(
+  'view.timeline',
+  'A timeline of bills by customer',
+  'addTimelineViewRevision',
+  (authored: Row) =>
+    draftTimelineViewFromInput(normal(authored) as never, {
+      kind: 'addTimelineViewRevision',
+      label: 'Bills by customer',
+      entity: entity(BILL),
+      relationId: relation(`${BILL}_customer`),
+      startFieldId: field(`${BILL}_period_from`),
+      endFieldId: field(`${BILL}_period_to`),
+    }),
+);
+part(
+  'view.map',
+  'A map of orders',
+  'addMapViewRevision',
+  (authored: Row) => {
+    const target = only(
+      mapTargets(normal(authored) as never).filter(
+        (t) => t.frame.listSurfaceId === listOf(ORDER),
+      ),
+      'a map of orders',
+    );
+    return draftMapRevision(target, {
+      kind: 'addMapViewRevision',
+      surface: listOf(ORDER),
+      label: 'Order map',
+      addressFieldId: field(`${ORDER}_site`),
+      orderFieldId: field(`${ORDER}_name`),
+      direction: 'asc',
+    });
+  },
+  { needs: ['address'] },
+);
+const reporting = (authored: Row) =>
+  only(
+    reportTargets(normal(authored) as never).filter(
+      (t) => t.source.listSurfaceId === listOf(ORDER),
+    ),
+    'a report on orders',
+  );
+part(
+  'view.report',
+  'A report of orders by priority',
+  'addReportRevision',
+  (authored: Row) =>
+    draftReport(reporting(authored), 'Orders by priority', {
+      dimensions: [{ kind: 'direct', fieldId: field(`${ORDER}_priority`) }],
+      filters: [],
+      measures: [
+        {
+          kind: 'inline',
+          measureId: `${NS}:measure.custom_count`,
+          label: 'Count',
+          operator: { kind: 'count' },
+        },
+      ],
+      outputs: [{ kind: 'table' }, { kind: 'csv' }],
+    } as never),
+);
+part(
+  'view.measure',
+  'A named figure for reports',
+  'addMeasureRevision',
+  (authored: Row) =>
+    draftMeasure(reporting(authored), 'Fees', 'trial', {
+      kind: 'count',
+    } as never),
+);
+part('view.list', 'A saved list of high priority orders', 'saveListView', {
+  kind: 'saveListView',
+  surface: listOf(ORDER),
+  label: 'High priority',
+  columns: [`${NS}:list_column.${ORDER}_list_name`],
+  sort: [],
+  filters: [
+    {
+      field: field(`${ORDER}_priority`),
+      value: `${NS}:option.${ORDER}_priority_high`,
+    },
+  ],
+});
+part(
+  'view.charge',
+  'A list shows the charge so far',
+  'saveListView',
+  {
+    kind: 'saveListView',
+    surface: listOf(ORDER),
+    label: 'Charges',
+    columns: [`${NS}:list_column.${ORDER}_list_name`],
+    sort: [],
+    filters: [],
+    chargeSoFar: true,
+  },
+  { needs: ['timePrice'] },
+);
+part('view.metric', 'A figure above the list', 'addMetricCard', {
+  kind: 'addMetricCard',
+  surface: listOf(ORDER),
+  label: 'Orders',
+});
+part('view.arrange', 'The order list is arranged', 'arrangeLayout', {
+  kind: 'arrangeLayout',
+  surface: listOf(ORDER),
+  relabel: [{ field: field(`${ORDER}_name`), label: 'Order' }],
+});
+
+// ---- Linked steps: what else an action does ----------------------------------------------------
+const step =
+  (type: string, move: string, given: Row | ((authored: Row) => Row)) =>
+  (authored: Row) =>
+    draftLinkedStep(linkedStepTargets(authored), {
+      kind: 'addLinkedStep',
+      entity: entity(type),
+      action: move,
+      ...(typeof given === 'function' ? given(authored) : given),
+    });
+const STEP = 'addLinkedStep';
+const operationWhere = (
+  authored: Row,
+  what: string,
+  is: (op: Row) => boolean,
+) =>
+  String(
+    only(
+      rowsOf(authored, 'operations').filter(
+        (op) => op.lifecycle !== 'retired' && is(op),
+      ),
+      what,
+    ).operationId,
+  );
+const bookingOp = (authored: Row, verb: string) =>
+  operationWhere(authored, `${verb} of the unit`, (op) => {
+    const b = op.booking as Row | undefined;
+    return b?.operation === verb && b.ownerEntity === entity(ORDER);
+  });
+const clockOp = (authored: Row, verb: string) =>
+  operationWhere(authored, `${verb} on jobs`, (op) => {
+    const c = op.timeClock as Row | undefined;
+    return c?.operation === verb && c.entityId === entity(JOB);
+  });
+const buttonOp = (authored: Row, label: string) =>
+  operationWhere(authored, label, (op) => op.label === label);
+part(
+  'step.unit',
+  'Starting a job sends its unit to repair',
+  STEP,
+  step(JOB, 'Start', {
+    link: relation(`${JOB}_unit`),
+    operation: action(UNIT, 'send_to_repair'),
+  }),
+  { slot: 'unitStep' },
+);
+part(
+  'step.unitIfItCan',
+  'The same, and the job starts anyway',
+  STEP,
+  step(JOB, 'Start', {
+    link: relation(`${JOB}_unit`),
+    operation: action(UNIT, 'send_to_repair'),
+    whenRefused: 'goOn',
+  }),
+  { slot: 'unitStep' },
+);
+part(
+  'step.order',
+  'Finishing a job finishes its order',
+  STEP,
+  step(JOB, 'Finish', {
+    link: relation(`${JOB}_order`),
+    operation: action(ORDER, 'finish'),
+  }),
+  { needs: ['stages'] },
+);
+part(
+  'step.agree',
+  'Starting a job agrees its order',
+  STEP,
+  step(JOB, 'Start', {
+    link: relation(`${JOB}_order`),
+    operation: action(ORDER, 'agree'),
+  }),
+  { needs: ['stages'] },
+);
+part(
+  'step.field',
+  'Starting a job writes a note on its order',
+  STEP,
+  step(JOB, 'Start', {
+    link: relation(`${JOB}_order`),
+    operation: operation(`${ORDER}_update`),
+    setField: {
+      fieldId: field(`${ORDER}_note`),
+      value: { kind: 'fixed', value: 'Work has started' },
+    },
+  }),
+);
+part(
+  'step.ownField',
+  'Agreeing an order dates it',
+  STEP,
+  step(ORDER, 'Agree', {
+    operation: operation(`${ORDER}_update`),
+    setField: { fieldId: field(`${ORDER}_day`), value: { kind: 'today' } },
+  }),
+  { needs: ['stages'] },
+);
+part(
+  'step.handOver',
+  'Starting a job hands the unit over',
+  STEP,
+  step(JOB, 'Start', (authored) => ({
+    link: relation(`${JOB}_order`),
+    operation: bookingOp(authored, 'start'),
+  })),
+  { needs: ['booking'] },
+);
+part(
+  'step.return',
+  'Finishing a job returns the unit',
+  STEP,
+  step(JOB, 'Finish', (authored) => ({
+    link: relation(`${JOB}_order`),
+    operation: bookingOp(authored, 'return'),
+  })),
+  { needs: ['booking'] },
+);
+part(
+  'step.clock',
+  'Starting a job clocks the person in',
+  STEP,
+  step(JOB, 'Start', (authored) => ({
+    operation: clockOp(authored, 'clockIn'),
+  })),
+  { needs: ['clock'] },
+);
+part(
+  'step.makes',
+  'Agreeing an order makes its job',
+  STEP,
+  step(ORDER, 'Agree', (authored) => ({
+    operation: buttonOp(authored, 'Make job'),
+  })),
+  { needs: ['stages', 'makesJob'] },
+);
+part(
+  'step.bills',
+  'Finishing an order bills its lines',
+  STEP,
+  step(ORDER, 'Finish', (authored) => ({
+    operation: operationWhere(authored, 'the billing button', (op) =>
+      /^Bill (?:lines|what)/u.test(String(op.label)),
+    ),
+  })),
+  { needs: ['stages', 'billsLines'] },
+);
+part(
+  'step.takes',
+  'Agreeing an order prepares its slip',
+  STEP,
+  step(ORDER, 'Agree', (authored) => ({
+    operation: operationWhere(authored, 'taking stock', (op) =>
+      String(op.operationId).endsWith('_stock_draft_take'),
+    ),
+  })),
+  { needs: ['stages', 'stock'] },
+);
+part(
+  'step.opens',
+  'Finishing an order opens a job',
+  STEP,
+  (authored: Row) => {
+    const targets = openedRecordTargets(normal(authored));
+    const target = only(
+      targets.filter(
+        (t) =>
+          t.entityId === entity(ORDER) &&
+          t.opens.id === entity(JOB) &&
+          t.action === 'Finish',
+      ),
+      'opening a job when an order finishes',
+    );
+    return draftOpenedRecord(targets, target.operation, {
+      record: target.opens.id,
+      link: target.links[0]!.id,
+      copies: target.header.flatMap((fill) => {
+        const from = fill.from.find((one) => one.label === fill.label);
+        return from ? [{ to: fill.id, from: from.id }] : [];
+      }),
+    });
+  },
+  { needs: ['stages'] },
+);
+
+export const PARTS: readonly Part[] = parts;
+
+/** Change kinds that are no part here, and why. */
+export const NO_PART: Readonly<Record<string, string>> = {
+  changeSet: 'carries other changes',
+  addMapPlacement: 'shows the address of a record; view.map stands for it',
+  addLayoutRevision: 'arranges a page; view.arrange stands for it',
+  addPopupActionRevision: 'a button of a page for an existing action',
+  addPresentationRevision: 'colours and widths of a list',
+  addRecordTemplateBindingRevision: 'suggested values of a form',
+  unNarrowPermission: 'takes role.narrow off',
+  declareDocumentMatch:
+    'needs an order, a delivery and a supplier bill of its own; not tried here',
+};
