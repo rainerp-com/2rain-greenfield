@@ -1,4 +1,4 @@
-// postgres-suite: postgres-283 (estimate 170 s)
+// postgres-suite: postgres-264 (estimate 170 s)
 /**
  * RETURN-CREDIT-1, review round 2, on orders of 10 at 5.00 billed by slip: CB-1
  * is 7 for 35.00, CB-2 is 3 for 15.00. Money given on one bill was taken off

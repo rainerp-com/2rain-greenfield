@@ -1,4 +1,4 @@
-// postgres-suite: postgres-145 (estimate 12 s)
+// postgres-suite: postgres-276 (estimate 12 s)
 /**
  * STAFF-PICKERS-1. The refusals behind choosing by name, on the real identity
  * handler and database: a vouched name works for its own ID and person only,

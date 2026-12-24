@@ -1,4 +1,4 @@
-// postgres-suite: postgres-172 (estimate 240 s)
+// postgres-suite: postgres-236 (estimate 240 s)
 // STORAGE-RETIRE-2 (review F2). On the real review path an approver's "No"
 // is a review that lapses or is withdrawn: there is no decline outcome. The
 // staff worker then expires the generation, but the preparation row stays,

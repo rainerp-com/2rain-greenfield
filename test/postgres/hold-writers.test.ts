@@ -1,4 +1,4 @@
-// postgres-suite: postgres-65 (estimate 386 s)
+// postgres-suite: postgres-95 (estimate 386 s)
 /**
  * HOLD-WRITERS-1 on PostgreSQL (review of batch 246, findings H1, M1 to M3,
  * L1, L2): every way a record moves meets its stock hold as the by-hand

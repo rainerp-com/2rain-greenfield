@@ -1,4 +1,4 @@
-// postgres-suite: postgres-147 (estimate 7 s)
+// postgres-suite: postgres-112 (estimate 7 s)
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-98 (estimate 122 s)
+// postgres-suite: postgres-107 (estimate 122 s)
 /**
  * AI-EMPLOYEE-S1 (docs/design-notes/AI-EMPLOYEE.md §14 S1): an AI employee is
  * a principal of its own that acts across operations for the person who asks.

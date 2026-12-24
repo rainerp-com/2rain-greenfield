@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 430 s)
+// postgres-suite: postgres-65 (estimate 430 s)
 /**
  * BILLED-CHARGE-1 on PostgreSQL, through the same operations a person, an
  * import and the assistant use: a record that an invoice was made from cannot

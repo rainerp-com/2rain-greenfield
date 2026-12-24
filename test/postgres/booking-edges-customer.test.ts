@@ -1,4 +1,4 @@
-// postgres-suite: postgres-274 (estimate 240 s)
+// postgres-suite: postgres-231 (estimate 240 s)
 /**
  * BOOKING-EDGES-1, round 6 (B1): the customer's answer on a link moves a
  * record by its own door (`platform.contact_decide`), and that record may have

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-184 (estimate 230 s)
+// postgres-suite: postgres-216 (estimate 230 s)
 /**
  * LEDGER-ENTRIES-2: the undo of two journal entries beside whoever holds one of
  * its rows. Each lock class on its own; what the tripwire accepts and refuses;

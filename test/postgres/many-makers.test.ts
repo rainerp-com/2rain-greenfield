@@ -1,4 +1,4 @@
-// postgres-suite: postgres-191 (estimate 60 s)
+// postgres-suite: postgres-301 (estimate 60 s)
 /**
  * MANY-MAKERS-1 (a) on PostgreSQL: a work order bills its Hours by one button
  * and its Costs by another, onto one type of invoice, and raises a supply

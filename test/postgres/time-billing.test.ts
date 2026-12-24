@@ -1,4 +1,4 @@
-// postgres-suite: postgres-241 (estimate 190 s)
+// postgres-suite: postgres-258 (estimate 190 s)
 /**
  * HOURS-TO-BILL-1 on PostgreSQL: the time people clocked on a record becomes
  * lines of a customer invoice at a SELLING rate, once each. The application
