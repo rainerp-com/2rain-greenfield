@@ -69,6 +69,96 @@
           "expected": "refused"
         }
       ]
+    },
+    {
+      "name": "bfl-second-press-not-told",
+      "claim": "Of two people who confirm the same need, the second makes nothing and is told (silent harm: two orders for one need).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "            if (changed.length) throw new ItemsChanged(changed);\n",
+      "replacement": "            if (changed.length > itemIds.length) throw new ItemsChanged(changed);\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-safety.test.ts",
+          "name": "two people at one moment: the second is told",
+          "expected": "Drafts made"
+        }
+      ]
+    },
+    {
+      "name": "bfl-no-key-taken",
+      "claim": "The second press waits for the first one’s key before it reads (silent harm: both read “nothing ordered” and both order).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "\"SELECT pg_advisory_xact_lock(hashtextextended('northstar.buying-order:' || $1, 0))\"",
+      "replacement": "\"SELECT hashtextextended('northstar.buying-order:' || $1, 0)\"",
+      "test": {
+        "files": ["test/postgres/buying-orders-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-safety.test.ts",
+          "name": "two people at one moment: the second is told",
+          "expected": "the second press does not wait for the first"
+        }
+      ]
+    },
+    {
+      "name": "bfl-part-of-a-press",
+      "claim": "All orders of one press are made or none (silent harm: a supplier’s order missing under the words “Drafts made”).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "            throw new OrderNotMade('An order could not be made.');\n        });\n",
+      "replacement": "            throw new OrderNotMade('An order could not be made.');\n        }).catch(() => undefined);\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-safety.test.ts",
+          "name": "one refused order: none is made, and it says why",
+          "expected": "Drafts made"
+        },
+        {
+          "file": "test/postgres/buying-orders-safety.test.ts",
+          "name": "with every right again the same form goes through",
+          "expected": "Drafts made"
+        }
+      ]
+    },
+    {
+      "name": "bfl-shown-without-right",
+      "claim": "Who may not read the orders is shown no proposal: what stands on drafts would be missing, or told (harm: a wider right).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "      if (!shape || !(await mayRead(view, company, shape))) return 'withheld';\n",
+      "replacement": "      if (!shape) return 'withheld';\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-safety.test.ts",
+          "name": "who may not read the orders is shown no proposal",
+          "expected": "Order from this list"
+        }
+      ]
+    },
+    {
+      "name": "bfl-other-currency",
+      "claim": "A last price in another currency is not taken over (silent harm: USD 9.00 ordered as CAD 9.00).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    return last.currency !== null && last.currency !== currency\n",
+      "replacement": "    return last.currency !== null && currency === ''\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-safety.test.ts",
+          "name": "a price in another currency is never taken over",
+          "expected": "nine US dollars became nine Canadian ones"
+        }
+      ]
     }
   ]
 }
