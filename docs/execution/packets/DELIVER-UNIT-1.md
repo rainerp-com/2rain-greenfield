@@ -42,7 +42,14 @@ Two trades use the same part: rental (delivery and pick-up of a hire) and repair
 - Pools, classes, sets and exchanges as a step are not built.
 
 ## Gates
-Running; results follow.
+Run in the lane, on its own PostgreSQL 16 and Node 22.22.2. Review: ACCEPT at 77da84051; after it only tests, lists and controls changed.
+- Typecheck, eslint, prettier, `regen-shared --check`: clean. An app without the step: release digests before and after are equal (the shipped app, a linked-step release, a stocked-unit release).
+- PostgreSQL on the final code, 29 files: 247 tests pass, 2 fail. The packet's own seven files: 44 of 44. Before review round 1, 23 more neighbour files: 141 pass, 2 fail.
+- Those 4 failures are not this packet's: `returned-unit-exchange` (2), `returned-unit-check` and `returned-unit-repair` fail at the same step on the base without this work (088454c48). The batch has changed the first since.
+- Unit: all 379 files pass on the final code; 3 lists that name every button, reader and table needed this packet's (and LEDGER-ENTRIES-1's) entry and pass with it.
+- Architecture: 419 of 426. Six fail on the base in this sandbox too (no real Docker, and root can write everywhere). One is open: 305 shards put 33 files in one evidence download, the limit is 32. The integrator repacks; the packer reaches 301.
+- Controls: this packet's 19 and the 9 older ones that moved are red and restored. 13 of the 19 and 8 of the 9 ran before round 1; their lines did not change.
+- Not run: the full CI matrix, and the whole PostgreSQL suite.
 
 ## Test it yourself
 1. Customize, "A move on Delivery also does a step on a linked record": choose "Hand over", read that its stock moves with it, approve and activate. Do the same for the pick-up with "Return".
