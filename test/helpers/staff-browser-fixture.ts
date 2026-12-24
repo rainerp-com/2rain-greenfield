@@ -24,6 +24,7 @@ import {
   openStaffDraftingService,
   type StaffDrafting,
 } from '../../apps/api/src/staff-drafting.js';
+import type { StaffCustomizeSource } from '../../apps/api/src/staff-customize.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { execFile } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -293,6 +294,15 @@ export async function withStaffBrowser<T>(
       typeof createPilotApplication
     >[0]['assistantModel'];
     /**
+     * SIGNIN-PAGE-1: serve the signed-in Customize page, as `staff erp` does
+     * with STAFF_ERP_CUSTOMIZE=on (`describes`: and STAFF_ERP_ASSISTANT set
+     * to changes, with `assistantModel`). A deployed fixture sets the first.
+     */
+    customize?: Pick<
+      NonNullable<Parameters<typeof createPilotApplication>[0]['customize']>,
+      'describes' | 'openKinds'
+    >;
+    /**
      * STORAGE-ON-1: runs once the first company is installed and before the
      * staff realm is bootstrapped, the only moment the installer can add
      * another company to the database (`staff-second-company.ts`).
@@ -546,6 +556,7 @@ export async function withStaffBrowser<T>(
         // drafting service on its own runtime login; the installer-owned
         // writer below remains only for the steps tests record as debts.
         let drafting: StaffDrafting | undefined;
+        let customizing: StaffCustomizeSource | undefined;
         let review: BrowserStaffFixture['review'];
         if (options.drafts) {
           const authoredPath = 'apps/web/release/app.authored.json';
@@ -728,6 +739,7 @@ export async function withStaffBrowser<T>(
               return requested;
             });
           };
+          customizing = options.deployed ? undefined : drafts.customize;
           drafting = options.deployed
             ? undefined
             : {
@@ -1038,6 +1050,7 @@ export async function withStaffBrowser<T>(
               STAFF_IDENTITY_CA_FILE: join(dir, 'cert'),
               // STORAGE-ON-1: STAFF_ERP_DRAFTING stays unset, as deployed: the
               // default sends changes that add storage for review.
+              ...(options.customize && { STAFF_ERP_CUSTOMIZE: 'on' }),
               ...signing?.settings.erp,
             },
           });
@@ -1067,6 +1080,10 @@ export async function withStaffBrowser<T>(
             ...(options.assistantModel && {
               assistantModel: options.assistantModel,
             }),
+            ...(customizing &&
+              options.customize && {
+                customize: { ...customizing, ...options.customize },
+              }),
           });
           cleanup.push({ closing: 'an ERP instance', close: pilot.close });
           instances.push(pilot.server);

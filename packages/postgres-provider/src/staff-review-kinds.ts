@@ -10,7 +10,7 @@ import type {
  * installer's `staff open-kinds`. The table is empty until the owner says yes.
  * The database asks the same rows itself (migration 0277): one list, two walls.
  */
-const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
+export const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
   Object.freeze({
     visualBuilder: Object.freeze([
       'addField',

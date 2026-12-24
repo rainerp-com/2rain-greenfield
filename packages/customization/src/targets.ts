@@ -430,6 +430,13 @@ export interface CustomizationTargets {
   readonly workflowTransitionTargets?: readonly WorkflowTransitionTarget[];
   /** FAB-GAPS-3 F2: the stages a total may count by, per record type. */
   readonly childLifecycles?: readonly ChildLifecycleOffer[];
+  /** SIGNIN-PAGE-1: names only, listed by the signed-in page's drafter. */
+  readonly namedMoves?: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    readonly moves: readonly string[];
+    readonly stages: readonly string[];
+  }[];
   /**
    * Per (fact, owner type) an engine binding declares, the values an
    * engineFactChanged trigger may name: the compiler's own admission rule

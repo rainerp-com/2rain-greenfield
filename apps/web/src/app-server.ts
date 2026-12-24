@@ -96,6 +96,7 @@ import { MAXIMUM_LIFECYCLE_STATES } from '../../../packages/canonical-model/src/
 import { PLANNED_STAGE_LABELS } from '../../../packages/customization/src/bill-stage-words.js';
 import {
   renderCustomizeScreen,
+  renderCustomizeUnavailable,
   renderStaffActivationSettings,
   renderStockTrackingSettings,
   renderStaffNames,
@@ -294,8 +295,13 @@ export function createSurfaceRuntimeServer(
   entry: AuthenticatedRequestRuntimeEntryAdapter,
   gateways?: SurfaceRuntimeGateways,
   demoActors?: readonly { key: 'buyer' | 'manager'; label: string }[] | null,
-  /** The Customize screen at `/?customize`; absent, the page is not served. */
-  customize?: () => Promise<CustomizeScreenService>,
+  /**
+   * The Customize screen at `/?customize`; absent, the page is not served.
+   * SIGNIN-PAGE-1: null for a signed-in person who may not author changes.
+   */
+  customize?: (
+    view: RequestRuntimeView,
+  ) => Promise<CustomizeScreenService | null>,
   options: SurfaceRuntimeServerOptions = {},
 ): Server {
   const tourMemory: GuideTourMemory = { tasks: new Map() };
@@ -437,7 +443,9 @@ async function handleRequest(
   request: IncomingMessage,
   response: ServerResponse,
   demoActors?: readonly { key: 'buyer' | 'manager'; label: string }[] | null,
-  customize?: () => Promise<CustomizeScreenService>,
+  customize?: (
+    view: RequestRuntimeView,
+  ) => Promise<CustomizeScreenService | null>,
   readSnapshot?: SurfaceRuntimeServerOptions['readSnapshot'],
   assistant?: AssistantMount,
   documents?: ReturnType<typeof mountDocumentHttp>,
@@ -1870,14 +1878,18 @@ async function handleRequest(
       }
       const result = await entry.run(
         { headers: request.headers },
-        async (view) =>
-          renderCustomizeScreen(
-            await customize(),
-            url.href,
-            submission,
-            SURFACE_STYLESHEET.href,
-            trustedContextForRequestRuntimeView(view),
-          ),
+        async (view) => {
+          const service = await customize(view);
+          return service
+            ? renderCustomizeScreen(
+                service,
+                url.href,
+                submission,
+                SURFACE_STYLESHEET.href,
+                trustedContextForRequestRuntimeView(view),
+              )
+            : renderCustomizeUnavailable(SURFACE_STYLESHEET.href);
+        },
       );
       const customizePage = withLocalDemoIdentity(
         result,

@@ -942,6 +942,8 @@ export interface SurfaceRuntimeGateways {
     readonly live: number;
     readonly total: number;
   } | null>;
+  /** SIGNIN-PAGE-1: `/?customize` is served, so Customize links to it. */
+  readonly customizePage?: true;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -3411,6 +3413,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             fieldPreview: {
               back: link,
               base,
+              ...(gateways.customizePage && { page: true as const }),
               entityLabel: result.entityLabel,
               ...((propose || proposed) && {
                 assistant: {

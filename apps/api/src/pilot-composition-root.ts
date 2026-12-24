@@ -1,4 +1,9 @@
 import type { StaffDrafting } from './staff-drafting.js';
+import {
+  staffCustomize,
+  type OpenReviewKinds,
+  type StaffCustomizeSource,
+} from './staff-customize.js';
 import { readFileSync } from 'node:fs';
 import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
 import {
@@ -61,7 +66,10 @@ import { hostedCardGateway } from '../../../packages/postgres-provider/src/hoste
 import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
 import { ObservabilityMetrics } from '../../../packages/observability/src/index.js';
 import { SYSTEM_EXECUTION_PRINCIPAL } from '../../../packages/platform-runtime/src/index.js';
-import { AuthenticatedRequestEntryAdapter } from '../../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestEntryAdapter,
+  type TrustedRequestContext,
+} from '../../../packages/runtime/src/request-context.js';
 import { AuthenticatedRequestRuntimeEntryAdapter } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
   composeServingGateways,
@@ -147,6 +155,18 @@ export async function createPilotApplication(options: {
    * the signed-in Builder. Absent (the default), the Builder does not offer it.
    */
   assistantModel?: Parameters<typeof staffFieldPreview>[3];
+  /**
+   * SIGNIN-PAGE-1: the Customize page for signed-in authors, beside
+   * `drafting`. Absent (the default), `/?customize` is not served.
+   * `describes` also offers "Describe a change" by `assistantModel`.
+   */
+  customize?: StaffCustomizeSource & {
+    readonly describes?: boolean;
+    /** Which kinds are open; absent, `openReviewKinds`. */
+    readonly openKinds?: (
+      person: TrustedRequestContext,
+    ) => Promise<OpenReviewKinds>;
+  };
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -325,6 +345,8 @@ export async function createPilotApplication(options: {
         ...(options.drafting && {
           starterInvite: staffStarterInvite(pool, STARTERS),
         }),
+        ...(options.customize &&
+          options.drafting && { customizePage: true as const }),
         fieldPreview: staffFieldPreview(
           pool,
           queryGateway,
@@ -434,7 +456,25 @@ export async function createPilotApplication(options: {
         applicationExtension: COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION,
       },
       null,
-      undefined,
+      options.customize && options.drafting
+        ? staffCustomize(
+            pool,
+            queryGateway,
+            options.drafting,
+            options.customize,
+            {
+              key: options.rateKey,
+              failed: goLiveProbe(pool, service),
+              ...(options.customize.openKinds && {
+                openKinds: options.customize.openKinds,
+              }),
+              ...(options.customize.describes &&
+                options.assistantModel && {
+                  describe: options.assistantModel,
+                }),
+            },
+          )
+        : undefined,
       {
         ...(documents ? { documents } : {}),
         ...(options.formFill
