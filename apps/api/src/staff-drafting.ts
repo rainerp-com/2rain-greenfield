@@ -162,6 +162,7 @@ export async function openStaffDraftingService(
       staffReviewRequestLines: (...args) =>
         service.staffReviewRequestLines(...args),
       withdrawStaffReview: (...args) => service.withdrawStaffReview(...args),
+      staffOpenedKinds: (...args) => service.staffOpenedKinds(...args),
       nextConsentRevision: (...args) => service.nextConsentRevision(...args),
       staffRoleHolderLosses: (...args) =>
         service.staffRoleHolderLosses(...args),

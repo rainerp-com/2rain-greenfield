@@ -12,6 +12,10 @@ import test from 'node:test';
 import { runStaffKindsCommand } from '../../apps/api/src/staff-open-kinds.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import {
+  canonicalAuthoredProjection,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { draftRecordAdditions } from '../../packages/customization/src/index.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
@@ -30,6 +34,10 @@ import { ownerSession } from '../helpers/staff-preview-client.js';
 
 test('finished goods are refused in words until the installer opens them by name, with a ruling', async () => {
   const authored = { ...finishBase(), package: shipped().package };
+  // As the form and the worker read it: the live definition's own projection.
+  const served = canonicalAuthoredProjection(
+    normalizeApplicationPackage(authored as never),
+  );
   await withStaffBrowser(
     async (f) => {
       const review = f.review!;
@@ -59,7 +67,7 @@ test('finished goods are refused in words until the installer opens them by name
         );
       const drafted = async (label: string) => {
         const outcome = await review.drafting.draftStaffPreview(
-          draftRecordAdditions(authored, entity(JOB), {
+          draftRecordAdditions(served, entity(JOB), {
             finishedGoods: {
               label,
               undoLabel: `${label} undone`,
@@ -109,8 +117,10 @@ test('finished goods are refused in words until the installer opens them by name
       assert.equal(await wall(open), true);
       await review.drafting.requestStaffReview(open, owner, base);
       assert.deepEqual(
-        (await review.prepareRequested()).map(({ status }) => status),
-        ['PREPARED'],
+        (await review.prepareRequested()).map(
+          ({ status, code }) => `${status} ${code ?? ''}`,
+        ),
+        ['PREPARED '],
       );
       const shown = async () =>
         (
