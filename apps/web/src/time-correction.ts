@@ -129,17 +129,47 @@ export function readTimeCorrection(
   return { form, problem };
 }
 
+/** The record whose time is put right, as the person reads it. */
+export interface CorrectedRecordWords {
+  readonly typeLabel: string;
+  /** The stage the record is in now, when it has one. */
+  readonly stage: string | null;
+  /** The time is billed only once it is approved. */
+  readonly approved: boolean;
+  /** It is a person's whole day, no hours of a job. */
+  readonly day: boolean;
+}
+
+/** What follows from putting time right, said before the yes. */
+export const correctionNotes = (
+  about: CorrectedRecordWords,
+  act: 'correct' | 'remove' | 'add',
+): readonly string[] => [
+  ...(about.stage === null
+    ? []
+    : [`This ${about.typeLabel} is ${about.stage} now.`]),
+  ...(about.day
+    ? [
+        `The day changes at once, also in My time.${act === 'add' ? '' : ' The entry as it was stays readable.'}`,
+      ]
+    : [
+        `The hours and the labour cost of this ${about.typeLabel} change at once.${act === 'add' ? '' : ' The entry as it was stays readable.'}`,
+        act === 'add'
+          ? 'An issued invoice does not change: the added time goes on the next bill.'
+          : 'A draft invoice that billed this time cannot be issued until its billing button is pressed again. An issued invoice does not change: more time goes on the next bill, and less can be credited.',
+        ...(about.approved && act !== 'remove'
+          ? [
+              `${act === 'add' ? 'Added' : 'Corrected'} time is billed only once it is approved again.`,
+            ]
+          : []),
+      ]),
+];
+
 /** What the person reads before the yes. */
 export function correctionWords(
   row: TimeEntryRowView,
   form: TimeCorrectionForm,
-  about: {
-    readonly typeLabel: string;
-    /** The stage the record is in now, when it has one. */
-    readonly stage: string | null;
-    /** The time is billed only once it is approved. */
-    readonly approved: boolean;
-  },
+  about: CorrectedRecordWords,
 ): {
   readonly rows: readonly (readonly [string, string])[];
   readonly notes: readonly string[];
@@ -168,16 +198,7 @@ export function correctionWords(
       ['Becomes', now],
       ['Reason', form.reason],
     ],
-    notes: [
-      ...(about.stage === null
-        ? []
-        : [`This ${about.typeLabel} is ${about.stage} now.`]),
-      `The hours and the labour cost of this ${about.typeLabel} change at once. The entry as it was stays readable.`,
-      'A draft invoice that billed this time cannot be issued until its billing button is pressed again. An issued invoice does not change: more time goes on the next bill, and less can be credited.',
-      ...(about.approved && form.act === 'correct'
-        ? ['Corrected time is billed only once it is approved again.']
-        : []),
-    ],
+    notes: correctionNotes(about, form.act),
   };
 }
 

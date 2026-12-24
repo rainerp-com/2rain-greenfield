@@ -1,13 +1,11 @@
-import { compiledStateField } from '../../../packages/canonical-model/src/cancel-effects.js';
 import { entityWords, timeClockSentence } from './time-clock.js';
-import { presentedField } from './field-value-format.js';
-import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
 import {
   readTimeCorrection,
   renderCorrectionForm,
   renderCorrectionReview,
 } from './time-correction.js';
 import {
+  correctedRecordWords,
   correctTimeOperation,
   loadTimeEntries,
 } from './surface-composition.js';
@@ -15801,49 +15799,12 @@ export async function timeCorrectionPage(
   if (problem || submission.stage === 'edit')
     return page(renderCorrectionForm(action, back, row, form, problem));
   if (submission.stage !== 'confirm') {
-    const catalog = parsePinnedOperationCatalog(
-      view.projections.operation.payload,
-    );
-    const field = compiledStateField(
-      view.projections.operation.payload,
-      entityId,
-    );
-    const stage = field ? time?.values?.[field] : undefined;
-    const presented = field ? presentedField(view, field) : undefined;
-    const label =
-      presented?.kind === 'enumFieldType'
-        ? presented.options.find((option) => option.optionId === stage)?.label
-        : undefined;
-    const ended = endedAs(catalog, entityId, time?.values ?? {});
-    const generations =
-      (
-        view.projections.surface.payload as {
-          readonly documentGenerations?: readonly {
-            readonly sourceEntityId: string;
-            readonly target: {
-              readonly lines?: {
-                readonly kind?: string;
-                readonly approvedStateIds?: readonly string[];
-              };
-            };
-          }[];
-        }
-      ).documentGenerations ?? [];
     return page(
       renderCorrectionReview(
         action,
         row,
         form,
-        {
-          typeLabel: entityWords(entityId),
-          stage: label ? `${label}${ended ? `, so it is ${ended}` : ''}` : null,
-          approved: generations.some(
-            ({ sourceEntityId, target }) =>
-              sourceEntityId === entityId &&
-              target.lines?.kind === 'time' &&
-              !!target.lines.approvedStateIds?.length,
-          ),
-        },
+        correctedRecordWords(view, entityId, time?.values ?? {}),
         randomUUID(),
       ),
     );

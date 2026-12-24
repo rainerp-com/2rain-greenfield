@@ -3,9 +3,12 @@ import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js'
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
 import { givesTimeBack } from '../../../packages/canonical-model/src/document-generation-schema.js';
 import { billStopSentences } from './bill-stage-words.js';
+import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
 import {
+  correctionNotes,
   renderCorrections,
   type CorrectedEntryView,
+  type CorrectedRecordWords,
 } from './time-correction.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
@@ -1989,6 +1992,63 @@ export const correctTimeOperation = (
       op.timeClock?.operation === 'correct' &&
       op.timeClock.entityId === entityId,
   );
+/** CLOCK-FIX-1: the record whose time is put right, in words: its stage, that
+ * it is over, and whether its time waits for an approval. */
+export function correctedRecordWords(
+  view: RequestRuntimeView,
+  entityId: string,
+  values: SemanticRecordDto['values'],
+): CorrectedRecordWords {
+  const payload = view.projections.operation.payload;
+  const operation = correctTimeOperation(view, entityId);
+  const field = compiledStateField(payload, entityId);
+  const presented = field ? presentedField(view, field) : undefined;
+  const label =
+    field && presented?.kind === 'enumFieldType'
+      ? presented.options.find((option) => option.optionId === values[field])
+          ?.label
+      : undefined;
+  const ended = endedAs(parsePinnedOperationCatalog(payload), entityId, values);
+  const { documentGenerations = [] } = view.projections.surface.payload as {
+    readonly documentGenerations?: readonly {
+      readonly sourceEntityId: string;
+      readonly target: {
+        readonly lines?: {
+          readonly kind?: string;
+          readonly approvedStateIds?: readonly string[];
+        };
+      };
+    }[];
+  };
+  return {
+    typeLabel: entityWords(entityId),
+    stage: label
+      ? `${label}${ended && ended !== label.toLowerCase() ? `, so it is ${ended}` : ''}`
+      : null,
+    day:
+      operation !== undefined &&
+      'timeClock' in operation &&
+      operation.timeClock?.operation === 'correct' &&
+      operation.timeClock.day === true,
+    approved: documentGenerations.some(
+      ({ sourceEntityId, target }) =>
+        sourceEntityId === entityId &&
+        target.lines?.kind === 'time' &&
+        !!target.lines.approvedStateIds?.length,
+    ),
+  };
+}
+/** Whether an action states recorded time (Add time): its times are then the
+ * company's wall clock, typed to the minute, as the writer reads them. */
+const statesTime = (view: RequestRuntimeView, action: Action): boolean => {
+  const operationId = action.steps[0]?.operation.targetId;
+  return parsePinnedOperationCatalog(view.projections.operation.payload).some(
+    (op) =>
+      op.operationId === operationId &&
+      'timeClock' in op &&
+      op.timeClock?.operation === 'correct',
+  );
+};
 /** Whether this person may correct time here, and what was put right. Nothing
  * is asked of a release without the block. */
 async function loadCorrections(
@@ -5832,6 +5892,11 @@ async function submitTaskStage(
           `<p class="composition-task-booking" data-task-period-differs>${h(words)}</p>`,
       )
       .join('');
+  // CLOCK-FIX-1: Add time states times of the company's wall clock.
+  const stating = statesTime(view, current.action);
+  const statedZone = current.data.timeEntries?.rows?.find(
+    (row) => row.zone,
+  )?.zone;
   const previewInputs = (figures = true) =>
     current.action.presentation?.task && current.prepared?.presentation
       ? renderTaskConfirmation(
@@ -5842,7 +5907,7 @@ async function submitTaskStage(
           .filter((input) => input.inputId !== move?.inputId)
           .map(
             (input) =>
-              `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`,
+              `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : stating && input.type === 'instant' ? (displayInputs[input.inputId] ?? '').replace('T', ' ') : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`,
           )
           .join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
@@ -6184,6 +6249,10 @@ async function submitTaskStage(
           if (canonical === null)
             fieldErrors.set(input.inputId, 'Enter a date and time.');
           else value = canonical;
+        } else if (stating) {
+          value = value.slice(0, 16);
+          if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u.test(value))
+            fieldErrors.set(input.inputId, 'Enter a date and time.');
         }
       }
       if (
@@ -6916,7 +6985,21 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${
+              stating
+                ? `<ul data-time-correction-notes>${correctionNotes(
+                    correctedRecordWords(
+                      view,
+                      current.data.record.entityId,
+                      current.data.timeEntries?.values ??
+                        current.data.record.values,
+                    ),
+                    'add',
+                  )
+                    .map((note) => `<li>${h(note)}</li>`)
+                    .join('')}</ul>`
+                : ''
+            }${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -7905,6 +7988,9 @@ async function submitTaskStage(
           displayInputs[input.inputId] ?? '',
         );
         control = `<input type="datetime-local" step="1" name="${h(input.inputId)}" value="${h(shown?.[1] ?? '')}"${required}${invalid}>`;
+      } else if (stating && input.type === 'instant') {
+        control = `<input type="datetime-local" step="60" name="${h(input.inputId)}" value="${h(displayInputs[input.inputId] ?? '')}"${required}${invalid}>`;
+        unknownFree = `<small class="form-hint">A time of the company’s business calendar${statedZone ? `, ${h(statedZone)}` : ''}.</small>`;
       } else {
         const bound =
           input.type === 'text'

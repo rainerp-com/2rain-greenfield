@@ -1110,6 +1110,16 @@ part(
   { kind: 'declareTimeCorrections', entity: entity(JOB) },
   { needs: ['clock'] },
 );
+part(
+  'time.day',
+  'People clock their whole day, beside the time on jobs',
+  'declareDayClock',
+  set([
+    recordType('Work days', []),
+    { kind: 'declareDayClock', entity: entity('custom_work_days') },
+  ]),
+  { needs: ['clock'] },
+);
 part('time.order', 'People clock in on orders', TIME, clock(ORDER));
 part('time.task', 'People clock in on a task', TIME, clock(TASKS));
 part(

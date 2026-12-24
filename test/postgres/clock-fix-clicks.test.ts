@@ -28,7 +28,11 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { move, task } from '../helpers/three-in-one.js';
-import { timeWorld } from '../helpers/time-clock-world.js';
+import {
+  SCOPE,
+  timeWorld,
+  type TimeWorld,
+} from '../helpers/time-clock-world.js';
 import { nameFor } from '../helpers/time-correctors.js';
 
 const DAY = 'custom_work_day';
@@ -65,6 +69,7 @@ test(
         const app = await startComposedApplication({ ...options, port: 0 });
         const opened = await openCustomizeService(options);
         const { o, page, close } = await clicksOn(app.baseUrl);
+        let world: TimeWorld | undefined;
         try {
           const set = await opened.service.draft(
             DESIGN as never,
@@ -126,7 +131,7 @@ test(
             [/Adds to the Work day page: Start the day, End the day/u],
           );
 
-          const w = await timeWorld('clock-fix-clicks', undefined, {
+          const w = (world = await timeWorld('clock-fix-clicks', undefined, {
             ...worldOver(
               app.runtime,
               String(connection.database),
@@ -134,12 +139,12 @@ test(
               options.tenantSlug,
             ),
             close: () => Promise.resolve(),
-          } as never);
+          } as never));
           await w.link(w.ana);
           const job = await w.record(JOB, 'Repair the gate');
           const day = await w.record(DAY, 'Monday');
           const address = (local: string, recordId: string) =>
-            `${app.baseUrl}/?${new URLSearchParams({ surface: `${NS}:surface.${local}_detail`, record: recordId, [`${NS}:parameter.${local}_legal_entity`]: COMPANY }).toString()}`;
+            `${app.baseUrl}/?${new URLSearchParams({ surface: `${NS}:surface.${local}_detail`, record: recordId, [SCOPE(local)]: COMPANY }).toString()}`;
           const [onJob, onDay] = [address(JOB, job), address(DAY, day)];
           const at = (time: string) => w.clock(`2031-05-06T${time}:00Z`);
           const press = async (where: string, label: string) => {
@@ -219,6 +224,29 @@ test(
             /This Job is Closed\. People can clock in only while it is Open\. Clocking out is always possible\./u,
           );
 
+          // Added by hand on the closed job: the page says so before the yes.
+          const again = await nameFor(w, w.ana, [JOB]);
+          await o.visit(onJob);
+          await o.press('Add time');
+          await page
+            .getByLabel('Person', { exact: true })
+            .selectOption(w.ana.worker);
+          await page.getByLabel('From').fill('2031-05-06T14:45');
+          await page.getByLabel('To', { exact: true }).fill('2031-05-06T15:15');
+          await o.fill('Reason', 'Swept the yard');
+          await o.press('Review Add time');
+          const adding = await text();
+          assert.match(adding, /2031-05-06 14:45/u);
+          assert.match(
+            adding,
+            /This Job is Closed now\./u,
+            'time goes onto a closed job without a word',
+          );
+          await o.press('Confirm Add time');
+          assert.match(await text(), /Add time: done/u);
+          assert.match(await myTime(), /8 h 30 min 5 h 30 min 3 h 0 min/u);
+          await again();
+
           // The last change is taken back: the day is gone from its page, its
           // entry is kept, and the time on jobs is as it was.
           await page.goto(`${app.baseUrl}/?customize`);
@@ -232,17 +260,18 @@ test(
           assert.match(await text(), /Corrected/u);
           await page.goto(`${app.baseUrl}/?myTime`);
           assert.equal(await page.locator('[data-my-days]').count(), 0);
-          assert.equal((await w.heads()).length, 3, 'a roll back lost time');
-          await w.close();
+          assert.equal((await w.heads()).length, 4, 'a roll back lost time');
         } catch (error) {
           // What the person saw, for whoever reads a red run.
-          (error as Error).message +=
+          console.error(
             '\n' +
-            o.trace().slice(-8).join('\n') +
-            '\n' +
-            (await o.text().catch(() => 'no page'));
+              o.trace().slice(-8).join('\n') +
+              '\n' +
+              (await o.text().catch(() => 'no page')),
+          );
           throw error;
         } finally {
+          await world?.close();
           await close();
           await opened.close();
           await app.close();
