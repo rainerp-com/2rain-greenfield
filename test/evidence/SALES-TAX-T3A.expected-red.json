@@ -256,7 +256,7 @@
         {
           "file": "test/postgres/sales-tax-live.test.ts",
           "name": "a bill issued before tax is voided after it: its own two lines, and no tax",
-          "expected": "x"
+          "expected": "tax.assessmentInvalid"
         }
       ]
     },
@@ -289,8 +289,18 @@
       "kills": [
         {
           "file": "test/postgres/sales-tax-returned.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "goodwill of 40.00 used: 64.91 before tax is 74.00 with it, and Issue takes it",
+          "expected": "is left to credit"
+        },
+        {
+          "file": "test/postgres/sales-tax-returned.test.ts",
+          "name": "two lines: the first whole, then what fits",
+          "expected": "is left to credit"
+        },
+        {
+          "file": "test/postgres/sales-tax-returned.test.ts",
+          "name": "where a cent does not fit, the largest amount that does, and it says so",
+          "expected": "is left to credit"
         }
       ]
     },
@@ -307,7 +317,7 @@
         {
           "file": "test/postgres/sales-tax-returned.test.ts",
           "name": "a line credit of 57.00 with tax and goodwill of 57.00: nothing is left, and nothing is drafted",
-          "expected": "x"
+          "expected": "the tax of a line credit is left out of what is left"
         }
       ]
     },
@@ -324,7 +334,7 @@
         {
           "file": "test/postgres/sales-tax-amounts.test.ts",
           "name": "an invoice in another currency is taxed and credited in it",
-          "expected": "x"
+          "expected": "a credit in another currency gives back no tax"
         }
       ]
     },
@@ -352,11 +362,11 @@
       "original": "...(standing.some((row) => row.taxed) && { taxed: true as const }),",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/sales-tax-hires.test.ts"]
+        "files": ["test/postgres/sales-tax-corrected.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/sales-tax-hires.test.ts",
+          "file": "test/postgres/sales-tax-corrected.test.ts",
           "name": "a corrected return on a taxed invoice: an amount before tax and a credit with tax are never taken off each other",
           "expected": "a credit with tax is taken off an amount without it"
         }

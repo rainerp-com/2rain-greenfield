@@ -412,3 +412,20 @@ export async function salesTax(hires: Hires, books: Books) {
   };
 }
 export type SalesTax = Awaited<ReturnType<typeof salesTax>>;
+
+/** A code typed on every drafted line, the invoice dated and issued. */
+export const issueTaxed = async (
+  tax: SalesTax,
+  date: (invoice: string, day: string) => Promise<void>,
+  lines: readonly { readonly invoice: string; readonly line: string }[],
+  day: string,
+) => {
+  const { invoice } = lines[0]!;
+  await tax.typeCode(
+    lines.map(({ line }) => line),
+    'BOTH',
+  );
+  await date(invoice, day);
+  await (await tax.press(INVOICE, invoice)).confirm();
+  return tax.figure(INVOICE, invoice);
+};
