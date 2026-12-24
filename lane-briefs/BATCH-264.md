@@ -42,3 +42,9 @@ DATABASE PICTURE: make the sandbox cluster with `initdb --locale=en_US.utf8` bef
 CONTROLS: when you point an older control at another file or add a test beside one, run it once: a control that also stops a new test must declare it, and an entry keeps its `namePattern`.
 
 GITHUB LIMIT: one matrix holds at most 256 jobs and silently drops the whole matrix above that. Batch 258 split the database shards into two jobs: keep each at 250 or fewer.
+
+## JOIN REVIEW: ACCEPT at 5b6e929a5 (origin/claude/review-BATCH-264). Left before BUILT:
+1. MANY-MAKERS-1's own record: Status BUILT and real results where it says @@CONTROLS@@ and @@GATES@@.
+2. The batch record; the example of the review on PostgreSQL (1,120.00 + 325.50 + 150.00 = 1,595.50 issued; a second press adds nothing; change and archive refused while issued; voided and billed again 1,267.50); one undo after a real merge of two parts; the note about `open_item_billed_twice`, once for each company after installing.
+3. The schema snapshot made again; the test files the review names, run on this tree.
+Then docs(BATCH-264): record BUILT. The orchestrator opens the PR and runs the controls on GitHub.
