@@ -45,3 +45,6 @@ Full text: claude/review-BATCH-267.
 Push `merge(BATCH-267): BATCH-266, code final` (points 1 to 4 are read once), then `docs(BATCH-267): record BUILT`. No long local gates.
 
 6. Also merge MAKE-STOCK-1 7408cdc92 (or its newest head) once: two controls corrected, tests only.
+
+## New heads (05:20Z): BATCH-265 01089c465, BATCH-266 4d1e237a9 or later
+Merge the newest BATCH-266 before your last push (it holds 265's). GitHub found one thing you must check in your own pieces: **a read that a page shows joins the page's read snapshot (`withTrustedRequestRead`), never a transaction of its own (`withTrustedRequestTransaction`)**. One such read on Today cost 1 transaction and 5 statements and turned the page budget red. Run `test/performance/page-budget.test.ts` (name pattern "SPEED-1 page budget", about 4 minutes) once on your last tree, and never raise a ceiling to pass it. Controls: a declared text with a migration number from before the join, or with the words a test had earlier, fails on GitHub "for a different reason": look for both.
