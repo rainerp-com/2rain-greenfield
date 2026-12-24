@@ -35,7 +35,7 @@ None found.
 15. `link-days-old-amount`: the first kill expects "Timeout", which any slow page gives. Its second kill is genuine.
 
 ## Join notes
-- 0294 becomes 0307; four manifests name the file. Any other lane that replaces `staff_part_waits` or `onNoForm` must be merged clause by clause: the last whole replacement wins.
+- 0294 becomes 0307; three control manifests name the file (BATCH-268, LINK-DAYS-1, X14-CUSTOMER-LINKS-S1). Any other lane that replaces `staff_part_waits` or `onNoForm` must be merged clause by clause: the last whole replacement wins.
 - Reader 219, shard postgres-356, CLASSIFIED 2008, snapshot, pins and pair list will clash with the other rows.
 
 ## Not verified
