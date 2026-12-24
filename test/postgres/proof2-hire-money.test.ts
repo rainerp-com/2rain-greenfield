@@ -1,3 +1,4 @@
+// postgres-suite: postgres-356 (estimate 480 s)
 /**
  * PROOF-2, SCENARIOS-HIRE.md S7, S9, S32, S33, S35 and S38: a price for each
  * kind of pump, a discount for one hire, fees beside the rent, hours that are

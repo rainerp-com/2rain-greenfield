@@ -1,4 +1,4 @@
-// postgres-suite: postgres-998 (estimate 345 s)
+// postgres-suite: postgres-367 (estimate 345 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S3 to S7, S10, S16 to S18, S20, S39 and S40:
  * machines, estimates, tasks and prices, on PostgreSQL, and the scenarios no
@@ -50,7 +50,7 @@ test('repair records', { timeout: 1_500_000 }, (t) =>
     await say('S16, S17 an estimate, and the job a yes makes', days.estimates);
     await say('S18 no is written down', days.declined);
     await say(
-      'S20 tasks per person and day; TODAY WRONG: a task of a Draft job is on the list',
+      'TODAY WRONG S20: a task of a Draft job is on the list, expected left out; the rest of tasks per person and day passes',
       days.personTasks,
     );
     await say('S39 due by hours or by date', days.dueFirst);

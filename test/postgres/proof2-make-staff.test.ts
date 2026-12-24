@@ -1,3 +1,4 @@
+// postgres-suite: postgres-364 (estimate 240 s)
 /**
  * PROOF-2, SCENARIOS-MAKE.md 40: who may do what, on the signed-in pages. The
  * office agrees jobs and cannot bill, nor open a bill or a payment, by its

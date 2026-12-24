@@ -1,3 +1,4 @@
+// postgres-suite: postgres-363 (estimate 300 s)
 /**
  * PROOF-2, SCENARIOS-MAKE.md 19, 20 and 21: one plan for one saw, set up by
  * the changes of Customize that `work-plan-shop.ts` drafts, read as its page

@@ -1,3 +1,4 @@
+// postgres-suite: postgres-357 (estimate 460 s)
 /**
  * PROOF-2, SCENARIOS-HIRE.md S5, S13, S39 and S43: bills along the way in two
  * rhythms, at the price reached with percentages, prepared when due, and the

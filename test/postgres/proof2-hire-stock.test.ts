@@ -1,3 +1,4 @@
+// postgres-suite: postgres-359 (estimate 520 s)
 /**
  * PROOF-2, SCENARIOS-HIRE.md S21 to S26, S30, S38 and S40 with pumps that are
  * stock: a hand-over or a return is put right, the rent stops or the pump is

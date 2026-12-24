@@ -1,10 +1,53 @@
 # PROOF-2 — every scenario of hiring, making and repairing, run on a database
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/PROOF-2` from `origin/main` 28e63b0b0. Tests and lists only: no product file, migration, reader, permission or dependency changes.
 
 ## Start
 - **Exists:** PROOF-1 ran a part of the three files; batches 264 to 268 cured many faults it named.
 - **Missing:** the scenarios it did not run, and whether the cures hold.
-- **Slice:** each of the 126 scenarios has one row in `docs/execution/packets/PROOF-2-list.md`.
+- **Slice:** one row for each of the 126 scenarios in `docs/execution/packets/PROOF-2-list.md`: passes, fails (expected and got) or cannot be set up (the refusal word for word).
+
+## Outcome
+1. **HIRE, 44:** most pass, also those batches 264 to 268 were to cure (prices by kind, a discount for one hire, corrections, down time, a stop of the rent, the price reached with percentages, prepared drafts, the driver's jobs). Wrong today:
+   - **new:** a hand-over that was taken back ("it never happened") cannot be recorded again once the agreed hours are over; the refusal names the button that was just pressed (S23). Nothing is moved.
+   - the hire of a lost pump cannot be closed (S29); a monthly price for time gives 940.00 for a July of 930.00 (S11).
+2. **MAKE, 41:** the prices, the plan, percent billing and stock at cost hold to the cent. Wrong today, first the money:
+   - labour never enters the cost of a finished unit: 326.50, expected 450.00 (2); a unit in the fleet stays in stock (2);
+   - a deposit larger than the job, and a second one, are held (32); a job over the customer's limit is agreed (35);
+   - with 3,200.00 billed, the work order is cancelled and the job is a quote again (38, 39); a job closes with a section at 40 % once a person calls it billed (37);
+   - three sections billed in shares stand on three drafts (33); one press makes three empty work orders (11); free stock goes to nobody who waits (24); and 21, 22, 23, 27, 28, 30, 41.
+3. **REPAIR, 41:** a job opened again is still never billed twice. Wrong today:
+   - no press adds or corrects a clocked entry (S2 c, d, S24); a clock starts on a finished job (S21);
+   - a job is cancelled while its invoice stands (S36); Void asks nothing and always bills again (S38);
+   - a line with 5 parts out is removed without a word (S30); an added part is not held (S26); S20, S32, S35.
+4. **Cannot be set up by an owner:** tax (no page takes a tax code or a registration), numbers of an own record, two pumps on one hire, a kind of pump beside pumps by name, a rhythm of each customer, a link of 21 days, two clocks at a time.
+
+## Files
+- `test/postgres/proof2-hire-{money,stock,rhythm,sold}`, `proof2-make-{contract,build,plan,paper,staff}`, `proof2-repair-{records,hours,stock,clicks}`, `test/unit/proof2-refusals`, their helpers `test/helpers/proof2-*`.
+- PROOF-1: `proof-world.ts` puts one more reader of "now" (`billing_quote_terms_for`) on the test's clock, without which a price by kind is never due there; two test names that were out of date. No expectation changed.
+
+## Decisions
+- One company per file and one more set of records per scenario, as PROOF-1.
+- Corrections run in the week just passed: stock is never corrected at a moment to come, nor recorded more than 7 days back.
+- S38 of HIRE is no fault: after a whole credit the page says to bill 270.00 by hand and which code to write on the line.
+- S10 of HIRE keeps PROOF-1's corrected figure, 425.00.
+
+## Set up by the test, not by an owner
+The clocks of bookings and of time. In MAKE and REPAIR: the changes compiled as the installed application, two staff rows so that a person can clock, the stock set-up right of the demo's manager, and in REPAIR S15 the tax code, registration and account, which have no page.
+
+## Controls (`test/evidence/PROOF-2.expected-red.json`)
+@@CONTROLS@@
+
+## Gates (Node 22.22.2, PostgreSQL 16 en_US.UTF-8, the machine's Chromium)
+@@GATES@@
+
+## Not verified
+- Hosted CI and the full matrix. Nothing was sent to a real model.
+- Parts of scenarios, each named in its row: HIRE S28 photos, S31 a pump in a check or in repair, S37 at the scenario's own 240.00, S42 beyond `contract-sign-browser`; MAKE 15 an extra without a price, 17 signature lines, 25 a kit, 29 the warning, 40 a pay rate; REPAIR S7 a merged customer, S19 the reading of the link, S32 the return to the supplier.
+
+## Test it yourself
+1. Hand a unit over for a hire whose agreed end has passed, with its real time. Press "It never happened", then hand it over again with the same time: it is refused (S23).
+2. Make a job of 10,000.00 and hold a deposit of 10,000.01 for it, then a second one: both are taken (MAKE 32).
+3. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/proof2-hire-stock.test.ts` (about 8 minutes on a quiet machine).

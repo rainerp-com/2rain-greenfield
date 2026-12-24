@@ -1,4 +1,4 @@
-// postgres-suite: postgres-999 (estimate 745 s)
+// postgres-suite: postgres-368 (estimate 745 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S1 f and h, S2 c to e, S9, S12, S13, S15, S21
  * to S24, S28, S30, S31, S37 and S38: hours and their price, what is found out
@@ -63,7 +63,7 @@ test('repair jobs, hours and corrections', { timeout: 1_500_000 }, (t) =>
       days.oldestFirst,
     );
     await say(
-      'S35 closing lets go; TODAY WRONG: the 2 still to come stay on the order',
+      'TODAY WRONG S35: the 2 still to come stay on the order, expected cancelled; what was held is let go',
       days.stillToCome,
     );
     await say('S37 14 days to pay', days.dueDay);

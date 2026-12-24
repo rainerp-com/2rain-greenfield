@@ -1,4 +1,4 @@
-// postgres-suite: postgres-997 (estimate 325 s)
+// postgres-suite: postgres-366 (estimate 325 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S1 h, S18, S21, S34 and S36 as they are clicked:
  * the owner is told of an invoice typed by hand before the yes, and a
@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { Page } from 'playwright';
+import type { Page } from '@playwright/test';
 
 import { FILTER, openWorkshop, repairDay } from '../helpers/proof-repair.js';
 import {
