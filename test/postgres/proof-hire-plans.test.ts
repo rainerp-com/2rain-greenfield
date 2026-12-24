@@ -213,16 +213,13 @@ test('hires, other prices', { timeout: 900_000 }, async (t) => {
       },
     );
     await t.test(
-      'CANNOT BE SET UP S13: percentages beside a bill at the reached price',
+      'S13 percentages beside a bill at the reached price can be set up (FEE-28-1, whose own tests hold the amounts)',
       () => {
         const both = planned('Both hires', {
           ...PLANS.shares,
           schedule: { kind: 'fixedDays', days: 28, orWhen: 'priceReached' },
         });
-        assert.throws(
-          () => composeSteps(hireSteps([REACHED, both])),
-          /Billing as soon as the price is reached is for a rule of time prices only: metered use is not known before the period ends, and a fee or a percentage is a rule of its own/u,
-        );
+        assert.doesNotThrow(() => composeSteps(hireSteps([REACHED, both])));
       },
     );
 

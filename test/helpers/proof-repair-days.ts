@@ -227,7 +227,7 @@ export const visitUnbilled: Scenario = async (shop, day) => {
 };
 
 export const chargeOnce: Scenario = async (shop, day) => {
-  const { o, page } = shop;
+  const { o } = shop;
   const charge = await day.charge('Travel', '85.00');
   const first = await day.collect('Charges');
   assert.deepEqual(first.lines, ['— Travel 85.00 CAD']);
@@ -242,22 +242,21 @@ export const chargeOnce: Scenario = async (shop, day) => {
     assert.deepEqual(again.lines, []);
   };
   await nothing('Charges again');
+  // BILLED-CHARGE-1: what an issued invoice was made from stays as billed.
   await o.visit(charge);
   await o.press('Edit');
   await o.fill('Amount', '95.00');
-  await o.press('Save');
+  assert.match(await o.pressRefused('Save'), ON_ISSUED);
+  await o.visit(charge);
   await nothing('After the edit');
   await o.visit(charge);
   await o.press('Archive');
-  await o.press('Confirm Archive');
-  await o.sidebar('Charges');
-  await o.press('Show archived');
-  await o.open('Travel');
-  await o.press('Restore');
-  if (await page.getByRole('button', { name: 'Confirm Restore' }).count())
-    await o.press('Confirm Restore');
-  await nothing('After the restore');
+  assert.match(await o.pressRefused('Confirm Archive'), ON_ISSUED);
+  await o.visit(charge);
+  await nothing('After the archive');
 };
+const ON_ISSUED =
+  /on issued job invoice \S+\. Void that invoice first, or leave the record as it is and credit the invoice/u;
 
 /** S2's job: 5 hoses at 4.00 sold at 11.00, and three hours: 247.00. */
 async function tractor(shop: Shop, day: Day, name: string) {
@@ -568,14 +567,11 @@ export const threeCharges: Scenario = async (shop, day) => {
   await o.press('Issue');
   await o.press('Confirm Issue');
   assert.equal(await owed(), '4600.00');
-  // TODAY WRONG: expected refused, the charge on an issued invoice is changed.
+  // BILLED-CHARGE-1: the charge on an issued invoice is not changed.
   await o.visit(first);
   await o.press('Edit');
   await o.fill('Amount', '2500.00');
-  await o.press('Save');
-  assert.match(await o.text(), /Update complete\./u);
-  await o.fill('Amount', '2400.00');
-  await o.press('Save');
+  assert.match(await o.pressRefused('Save'), ON_ISSUED);
   assert.equal(await owed(), '4600.00');
   await o.visit(draft.address);
   await move(o, 'Void');

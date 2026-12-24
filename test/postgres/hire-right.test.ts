@@ -435,7 +435,8 @@ test(
               ['edit', `north_star_module."${tables[0]!.name}"`, 'UPDATE'],
               ['hold', 'platform.booking_commitments', 'INSERT'],
             ] as const) {
-              // Its end is cleared: a typed date takes the row lock by itself.
+              // Its end is cleared: no rule reads it and no typed date is resolved,
+              // so only the write's own row lock stands between the two.
               const loan = await w.create(LOAN, {
                 name: `Loan, ${first} first`,
                 starts_at: when(day(2)),
