@@ -15,8 +15,9 @@ const world = () =>
     await w.receive(['9400']);
     return w;
   }));
+// The worlds themselves are closed by the helper that opened them.
 after(async () => {
-  await (await opened)?.close();
+  await (await opened)?.admin.end();
 });
 
 for (const { name, run } of LOST_BARE_CASES)

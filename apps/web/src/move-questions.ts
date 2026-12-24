@@ -1,15 +1,14 @@
 /**
- * LOST-UNIT-1B: the fields an action asks for, on the page. A button that asks
- * opens them first; what was typed goes with the action as its arguments, and
+ * LOST-UNIT-1B: the fields an action asks for, read and taken; the page itself
+ * is SurfaceRuntime's (`moveQuestions`). A button that asks opens them first; what was typed goes with the action as its arguments, and
  * a refusal shows them again, so a wrong day is put right where it was read.
  */
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { ImmutableJsonValue } from '../../../packages/runtime/src/request-runtime-view.js';
-import { escapeHtml } from './html.js';
 
 /** Posted by this form: a blank field is then an answer, not a missing one. */
 export const MOVE_ASKED = 'moveAsked';
-type Submission = Readonly<Record<string, string | undefined>>;
+export type AskedSubmission = Readonly<Record<string, string | undefined>>;
 
 export interface AskedField {
   readonly fieldId: string;
@@ -60,24 +59,24 @@ export function askedFields(
     };
   });
 }
-const nameOf = ({ fieldId }: AskedField) => `value:${fieldId}`;
+export const askedName = ({ fieldId }: AskedField) => `value:${fieldId}`;
 
 /** Whether the press came with them, from this form or any other. */
 export const wasAsked = (
   fields: readonly AskedField[],
-  submission: Submission,
+  submission: AskedSubmission,
 ): boolean =>
   submission[MOVE_ASKED] === 'yes' ||
-  fields.some((field) => submission[nameOf(field)] !== undefined);
+  fields.some((field) => submission[askedName(field)] !== undefined);
 
 /** What was typed, as the action takes it; a blank one is left out. */
 export function askedArguments(
   fields: readonly AskedField[],
-  submission: Submission,
+  submission: AskedSubmission,
 ): Readonly<Record<string, ImmutableJsonValue>> {
   return Object.fromEntries(
     fields.flatMap((field) => {
-      const typed = (submission[nameOf(field)] ?? '').trim();
+      const typed = (submission[askedName(field)] ?? '').trim();
       return typed === ''
         ? []
         : [
@@ -88,44 +87,4 @@ export function askedArguments(
           ];
     }),
   );
-}
-
-function control(field: AskedField, value: string): string {
-  const name = ` name="${escapeHtml(nameOf(field))}"`;
-  const choices =
-    field.kind === 'booleanFieldType'
-      ? [
-          { id: 'true', label: 'Yes' },
-          { id: 'false', label: 'No' },
-        ]
-      : field.options;
-  if (field.kind === 'booleanFieldType' || field.kind === 'enumFieldType')
-    return `<select${name}><option value=""></option>${choices.map(({ id, label }) => `<option value="${escapeHtml(id)}"${id === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
-  return `<input${name} type="${field.kind === 'dateFieldType' ? 'date' : 'text'}" value="${escapeHtml(value)}" autocomplete="off">`;
-}
-
-/** The form alone: under a refusal, or on a page of its own. */
-export function moveQuestions(
-  fields: readonly AskedField[],
-  operation: { readonly operationId: string; readonly label: string },
-  submission: Submission,
-  action: string,
-): string {
-  const hidden = {
-    operationId: operation.operationId,
-    recordId: submission.recordId ?? '',
-    expectedRevision: submission.expectedRevision ?? '',
-    idempotencyKey: submission.idempotencyKey ?? '',
-    [MOVE_ASKED]: 'yes',
-  };
-  return `<form method="post" action="${escapeHtml(action)}" data-move-asks>${Object.entries(
-    hidden,
-  )
-    .map(
-      ([name, value]) =>
-        `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`,
-    )
-    .join(
-      '',
-    )}<div class="form-fields">${fields.map((field) => `<div class="form-field"><label><span>${escapeHtml(field.label)}</span>${control(field, submission[nameOf(field)] ?? '')}</label></div>`).join('')}</div><button class="primary-action" type="submit">Review ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`;
 }

@@ -273,7 +273,7 @@
     {
       "name": "hire-right-late-delivery",
       "claim": "A delivery written down after the clock settled the booking still hands the unit over. Without it the job is refused, and the rent of a hire that happened is never charged.",
-      "file": "db/migrations/0292_hire_right.sql",
+      "file": "db/migrations/0294_lost_unit.sql",
       "original": "IF live_id IS NULL AND role_binding->>'operation'='start' THEN",
       "replacement": "IF false AND live_id IS NULL AND role_binding->>'operation'='start' THEN",
       "test": {

@@ -41,7 +41,7 @@
     {
       "name": "ue1-first-still-shown-out",
       "claim": "Only the unit that is out now is held at its out place. Without the leg, stock the first unit gave back stays held where it no longer is.",
-      "file": "db/migrations/0254_unit_exchange.sql",
+      "file": "db/migrations/0294_lost_unit.sql",
       "original": "      AND NOT EXISTS (SELECT FROM platform.inventory_document_grants b WHERE b.consumed_at IS NOT NULL AND b.reviewed ? 'custody'\n        AND (b.tenant_id,b.environment_id,b.reviewed#>>'{custody,bookingId}',b.reviewed#>>'{custody,phase}',coalesce(b.reviewed#>>'{custody,leg}',''))=\n          (a.tenant_id,a.environment_id,f.booking_id::text,'back',coalesce(a.reviewed#>>'{custody,leg}','')))\n",
       "replacement": "",
       "test": {

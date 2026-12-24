@@ -9,9 +9,9 @@ import test from 'node:test';
 import {
   askedArguments,
   askedFields,
-  moveQuestions,
   wasAsked,
 } from '../../apps/web/src/move-questions.js';
+import { moveQuestions } from '../../apps/web/src/surface-runtime.js';
 import { chargeStagesOf } from '../../packages/canonical-model/src/charge-stages.js';
 import { compiledLinkedSteps } from '../../packages/canonical-model/src/linked-step.js';
 import {

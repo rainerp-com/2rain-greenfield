@@ -474,8 +474,11 @@ import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 import {
   askedArguments,
   askedFields,
-  moveQuestions,
+  askedName,
+  MOVE_ASKED,
   wasAsked,
+  type AskedField,
+  type AskedSubmission,
 } from './move-questions.js';
 import type { TimelineSource } from '../../../packages/canonical-model/src/resource-timeline-schema.js';
 import {
@@ -17132,6 +17135,46 @@ export function linkedMoveArguments(
     ),
   );
   return Object.keys(picked).length ? Object.freeze(picked) : undefined;
+}
+
+function askedControl(field: AskedField, value: string): string {
+  const name = ` name="${escapeHtml(askedName(field))}"`;
+  const choices =
+    field.kind === 'booleanFieldType'
+      ? [
+          { id: 'true', label: 'Yes' },
+          { id: 'false', label: 'No' },
+        ]
+      : field.options;
+  if (field.kind === 'booleanFieldType' || field.kind === 'enumFieldType')
+    return `<select${name}><option value=""></option>${choices.map(({ id, label }) => `<option value="${escapeHtml(id)}"${id === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
+  return `<input${name} type="${field.kind === 'dateFieldType' ? 'date' : 'text'}" value="${escapeHtml(value)}" autocomplete="off">`;
+}
+
+/** The form alone: under a refusal, or on a page of its own. */
+export function moveQuestions(
+  fields: readonly AskedField[],
+  operation: { readonly operationId: string; readonly label: string },
+  submission: AskedSubmission,
+  action: string,
+): string {
+  const hidden = {
+    operationId: operation.operationId,
+    recordId: submission.recordId ?? '',
+    expectedRevision: submission.expectedRevision ?? '',
+    idempotencyKey: submission.idempotencyKey ?? '',
+    [MOVE_ASKED]: 'yes',
+  };
+  return `<form method="post" action="${escapeHtml(action)}" data-move-asks>${Object.entries(
+    hidden,
+  )
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`,
+    )
+    .join(
+      '',
+    )}<div class="form-fields">${fields.map((field) => `<div class="form-field"><label><span>${escapeHtml(field.label)}</span>${askedControl(field, submission[askedName(field)] ?? '')}</label></div>`).join('')}</div><button class="primary-action" type="submit">Review ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`;
 }
 
 /** The note a late hand-over or return needs, beside its time. */

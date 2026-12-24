@@ -73,7 +73,8 @@ export async function bookingLosses(
       }),
     },
   });
-  return (
-    BookingOwnerLiveSchema.safeParse(records[0]?.values[field]).data?.lost ?? []
-  );
+  // An answer that cannot be read is no "nothing lost": the charge stops.
+  return records[0]
+    ? (BookingOwnerLiveSchema.parse(records[0].values[field]).lost ?? [])
+    : [];
 }

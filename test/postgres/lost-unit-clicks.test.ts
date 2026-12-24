@@ -32,6 +32,6 @@ test('a hired unit is reported lost, billed and taken back on the pages', async 
   } finally {
     await clicks.browser.close();
     await app.close();
-    await w.close();
+    await w.admin.end();
   }
 });

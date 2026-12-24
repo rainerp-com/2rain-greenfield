@@ -1729,6 +1729,21 @@ function pressFactsOf(
   }
 }
 
+/** The amounts of a record type that have a currency. */
+const amountsOf = (revision: unknown, entityId: string): readonly string[] =>
+  (
+    revision as {
+      readonly entities?: readonly {
+        readonly entityId: string;
+        readonly reportSource?: {
+          readonly amounts?: readonly { readonly fieldId: string }[];
+        };
+      }[];
+    }
+  ).entities
+    ?.find((entity) => entity.entityId === entityId)
+    ?.reportSource?.amounts?.map(({ fieldId }) => fieldId) ?? [];
+
 /** LOST-UNIT-1B: what is wrong with a step of its kinds, or undefined. */
 function pressStepProblem(
   revision: MergedDesign<StepSource>,
@@ -1790,11 +1805,8 @@ function pressStepProblem(
   if (
     step.addLine &&
     !step.addLine.currency &&
-    Object.values(step.addLine.values).some(
-      (value) =>
-        value.kind === 'bookedField' &&
-        fields?.find(({ fieldId }) => fieldId === value.fieldId)?.fieldType
-          ?.kind === 'moneyFieldType',
+    amountsOf(revision, target).some(
+      (fieldId) => step.addLine!.values[fieldId]?.kind === 'bookedField',
     )
   )
     return 'A line charged at a price of the booked one says which currency that price is in.';
