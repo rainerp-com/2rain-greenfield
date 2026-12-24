@@ -767,8 +767,11 @@ function spreadSummary(run: {
     .join('; ');
   const more = run.costs.length - shown.length;
   const all = `${list}${more ? `; and ${String(more)} more` : ''}.`;
+  // The rest of one bill: its months, sorted, and what they come to.
+  const rest = run.costs.map((share) => share.month).sort();
+  const total = run.costs.reduce((sum, { amount }) => sum + BigInt(amount), 0n);
   return run.ends !== undefined
-    ? `End this cost early: every month left is booked now, once, in one entry of ${run.date} in ${run.currency}. ${all} No month of this bill comes after it.`
+    ? `End this cost early: every month left is booked now, once, in one entry of ${run.date}. ${run.costs[0]?.number ?? 'This bill'}: ${rest[0]!} to ${rest.at(-1)!}, ${run.currency} ${minorUnits(String(total), run.minorUnit)} in all. No month of this bill comes after it.`
     : `Book the months that are due through ${run.date} in ${run.currency}. Costs: ${all}${run.others ? ` Revenue recognized over time is in the same entry: ${String(run.others)} ${run.others === 1 ? 'move' : 'moves'}.` : ''}${run.left ? ' To end a cost early, book what is due first, then open this again.' : ''}`;
 }
 

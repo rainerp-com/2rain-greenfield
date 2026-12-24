@@ -264,6 +264,7 @@ test(
             owner: string,
             ends?: string,
             twice = false,
+            between?: () => Promise<void>,
           ) =>
             app.entry.run(MANAGER, async (view) => {
               const { review, grant } =
@@ -289,6 +290,7 @@ test(
                   },
                   app.operationMediation.issueInvocation(view, 'UI'),
                 );
+              await between?.();
               const result = await confirm(randomUUID());
               assert.equal(result.outcome, 'succeeded');
               return {
@@ -590,11 +592,67 @@ test(
               await press(REVERSE, owner);
               await ok(cost.void());
               assert.deepEqual(await balances(owner), {});
+              assert.equal(
+                await close(owner, '2025-03-31'),
+                'admitted',
+                'Close waits for a month of a voided bill',
+              );
               assert.match(
                 await said(press(RUN, owner)),
                 /recognition\.nothingDue/u,
                 'a month of a voided bill was due',
               );
+            },
+          );
+
+          await t.test(
+            'a month and a void confirmed at the same moment never both stand',
+            async () => {
+              const make = async (owner: string) => {
+                const cost = await bill(owner, '2025-01-10', [
+                  { amount: '20', from: '2025-01-01', months: 2 },
+                ]);
+                await ok(cost.issue('20'));
+                return cost;
+              };
+              // One after the other, either way round.
+              const gone = await company();
+              const first = await make(gone);
+              assert.notEqual(
+                await said(
+                  press(RUN, gone, undefined, false, () => ok(first.void())),
+                ),
+                'admitted',
+                'a month reviewed before the void was booked after it',
+              );
+              const kept = await company();
+              const second = await make(kept);
+              await press(RUN, kept);
+              assert.notEqual(
+                await said(second.void()),
+                'admitted',
+                'a booked month outlived its bill',
+              );
+              // And together.
+              for (let round = 0; round < 6; round += 1) {
+                const owner = await company();
+                const cost = await make(owner);
+                const [booked, voided] = await Promise.all([
+                  said(press(RUN, owner)),
+                  said(cost.void()),
+                ]);
+                assert.equal(
+                  [booked, voided].filter((one) => one === 'admitted').length,
+                  1,
+                  `a booked month outlived its bill: ${booked} / ${voided}`,
+                );
+                assert.deepEqual(
+                  await balances(owner),
+                  voided === 'admitted'
+                    ? {}
+                    : { [EXPENSE]: 1_000, [PREPAID]: 1_000, [PAYABLE]: -2_000 },
+                );
+              }
             },
           );
 

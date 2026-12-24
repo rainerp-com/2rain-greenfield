@@ -22,7 +22,7 @@
     {
       "name": "revrec-total-differs",
       "claim": "Each line's frozen months sum exactly to the line, checked at commit for every issue path. The control removes that comparison itself; a faulty schedule writer that moves one minor unit between two lines (the deferred credit still matching in total) is then stored.",
-      "file": "db/migrations/0198_ledger_recognition.sql",
+      "file": "db/migrations/0294_prepaid_costs.sql",
       "original": "       GROUP BY s.line_id HAVING sum(s.amount_minor) <> min(s.line_total_minor) OR max(s.line_total_minor) <> min(s.line_total_minor)\n",
       "replacement": "       GROUP BY s.line_id HAVING max(s.line_total_minor) <> min(s.line_total_minor)\n",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "revrec-permission",
       "claim": "Only a person whose published role carries northstar.ledger:permission.recognition_run runs recognition. With the run checking another ledger permission (books_close) instead, a person without recognition_run runs it.",
-      "file": "db/migrations/0198_ledger_recognition.sql",
+      "file": "db/migrations/0294_prepaid_costs.sql",
       "original": "      'northstar.ledger:permission.recognition_run') a;\n  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN RAISE EXCEPTION 'ledger.stalePolicy'; END IF;\n  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN RAISE EXCEPTION 'ledger.staleRevision'; END IF;\n  IF day > ",
       "replacement": "      'northstar.ledger:permission.books_close') a;\n  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN RAISE EXCEPTION 'ledger.stalePolicy'; END IF;\n  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN RAISE EXCEPTION 'ledger.staleRevision'; END IF;\n  IF day > ",
       "test": {
@@ -200,7 +200,7 @@
     {
       "name": "revrec-binding-fail-closed",
       "claim": "Review defect 6: an issue disposition whose binding cannot be read refuses at commit when its entry touches deferred revenue. Without it the deferral checks are skipped.",
-      "file": "db/migrations/0198_ledger_recognition.sql",
+      "file": "db/migrations/0294_prepaid_costs.sql",
       "original": "  IF NOT readable AND (credited <> 0 OR EXISTS",
       "replacement": "  IF false AND (credited <> 0 OR EXISTS",
       "test": {
@@ -375,7 +375,7 @@
     {
       "name": "revrec-permission-review",
       "claim": "Only a person holding recognition_run sees the recognition review (due moves, accounts and amounts). With the review checking books_close instead, a person holding only Close reads it.",
-      "file": "db/migrations/0198_ledger_recognition.sql",
+      "file": "db/migrations/0294_prepaid_costs.sql",
       "original": "  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.recognition_run', 'northstar.ledger:capability.books')\n",
       "replacement": "  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.books_close', 'northstar.ledger:capability.books')\n",
       "test": {
@@ -436,7 +436,7 @@
     {
       "name": "revrec-entry-mismatch",
       "claim": "A run's journal entry is exactly its postings and reductions, checked at commit for any writer. Without the check a run row stands on an entry whose lines are not its postings.",
-      "file": "db/migrations/0198_ledger_recognition.sql",
+      "file": "db/migrations/0294_prepaid_costs.sql",
       "original": "    RAISE EXCEPTION 'recognition.entryMismatch: %', NEW.run_id; END IF;\n",
       "replacement": "    NULL; END IF;\n",
       "test": {
@@ -453,7 +453,7 @@
     {
       "name": "revrec-preview-changed",
       "claim": "A confirmation posts exactly the moves the person reviewed (the digest binds them). Without the digest comparison a credit note issued after the review is booked by a confirmation that never showed it.",
-      "file": "db/migrations/0198_ledger_recognition.sql",
+      "file": "db/migrations/0294_prepaid_costs.sql",
       "original": "  IF plan->>'digest' IS DISTINCT FROM args->>'digest' THEN RAISE EXCEPTION 'recognition.previewChanged'; END IF;\n",
       "replacement": "",
       "test": {

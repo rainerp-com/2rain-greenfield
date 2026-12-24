@@ -1,6 +1,7 @@
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
+import { reviewsRecognition } from '../../../packages/canonical-model/src/recognition.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
@@ -8504,10 +8505,20 @@ async function submitSurfaceRuntimeIntentInContext(
     );
   };
   const showIssue = async (changed = false, rechoose?: string) => {
-    const company = legalEntitySelectionForSurface(
-      binding,
-      new URL(requestUrl, 'http://surface-runtime.local'),
-    )[0];
+    // PREPAID-SPREAD-1: a company's own page names no company beside it; the
+    // months of a company are reviewed on its record, so the record is it.
+    const ofCompany = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).some(
+      (one) =>
+        one.operationId === operation.operationId && reviewsRecognition(one),
+    );
+    const company = ofCompany
+      ? submission.recordId
+      : legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0];
     let application:
       | {
           readonly source: string;

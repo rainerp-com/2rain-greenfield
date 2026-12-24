@@ -242,7 +242,9 @@ CREATE TRIGGER ledger_recognition_cost_void_guard AFTER INSERT ON platform.open_
   FOR EACH ROW WHEN (NEW.reason_code = 'openItem.void')
   EXECUTE FUNCTION north_star_internal.ledger_recognition_cost_void_guard();
 
--- 0198's post: the rows name the account the holding role took.
+-- 0198's post: the rows name the account the holding role took, and a void takes the
+-- rows of its document before the books, in the order a run does (a run and a void
+-- otherwise wait for each other until the database ends one).
 CREATE OR REPLACE FUNCTION platform.open_item_post(grant_key uuid, released uuid, operation text, item_id uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -252,6 +254,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   PERFORM north_star_internal.ledger_require_writer();
   SELECT * INTO g FROM platform.open_item_approval_grants a WHERE (a.tenant_id,a.environment_id,a.grant_id)=(t,e,grant_key);
   IF FOUND THEN binding := north_star_internal.open_item_post_binding(released, operation, g.capability_id); END IF;
+  IF binding->>'bindingVersion' = 'openItem.void/v1' THEN
+    PERFORM FROM platform.ledger_recognition_schedule s
+      WHERE (s.tenant_id, s.environment_id, s.entity_id, s.record_id) = (t, e, binding#>>'{item,entityId}', item_id)
+      ORDER BY s.schedule_id FOR UPDATE; END IF;
   IF binding->>'bindingVersion' IS DISTINCT FROM 'openItem.issue/v2'
      OR binding#>'{item,posting,counterRole,recognition}' IS NULL
      OR NOT (binding->'item') ? 'lines'
@@ -309,6 +315,25 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     AND north_star_internal.ledger_recognition_is_cost(s.role_id) AND p.state = 0 AND s.amount_minor > 0
     AND north_star_internal.ledger_recognition_void_day(s.tenant_id, s.environment_id, s.entity_id, s.record_id) IS NULL
   ORDER BY s.schedule_id $$;
+
+-- What is due, without the months of a voided bill, whatever the void's day: 0198 lets
+-- a month before the void's day stay due and undoes it later, which suits income. A
+-- cost's void needs its months out of the books, so none may come in behind it, and
+-- Close never waits for one.
+ALTER FUNCTION north_star_internal.ledger_recognition_due(uuid,text,date) RENAME TO ledger_recognition_due_by_day;
+CREATE FUNCTION north_star_internal.ledger_recognition_due(company uuid, currency text, day date)
+RETURNS TABLE (kind text, schedule_id uuid, record_id uuid, line_id uuid, period_index integer, accounting_date date,
+  amount_minor bigint, deferred_account_id uuid, revenue_account_id uuid, sequence integer, credit_record_id uuid)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT d.kind, d.schedule_id, d.record_id, d.line_id, d.period_index, d.accounting_date, d.amount_minor,
+    d.deferred_account_id, d.revenue_account_id, d.sequence, d.credit_record_id
+  FROM north_star_internal.ledger_recognition_due_by_day(company, currency, day) WITH ORDINALITY d
+  WHERE d.kind <> 'recognize' OR NOT EXISTS (SELECT FROM platform.ledger_recognition_schedule s
+    WHERE (s.tenant_id, s.environment_id, s.schedule_id) = (north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id(), d.schedule_id)
+      AND north_star_internal.ledger_recognition_is_cost(s.role_id)
+      AND north_star_internal.ledger_recognition_void_day(s.tenant_id, s.environment_id, s.entity_id, s.record_id) IS NOT NULL)
+  ORDER BY d.ordinality $$;
 
 -- 0198's plan: a cost's legs are turned round, and `ends` plans the rest of one bill.
 DROP FUNCTION north_star_internal.ledger_recognition_plan(uuid,text,date);
@@ -402,8 +427,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     spread := jsonb_build_object(
       'minorUnit', (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = chosen),
       'costs', (SELECT coalesce(jsonb_agg(jsonb_build_object('number', north_star_internal.ledger_recognition_bill_number(s.record_id),
-          'month', to_char(s.period_month, 'YYYY-MM'), 'period', s.period_index, 'of', s.period_count, 'amount', r->>'amount') ORDER BY n), '[]')
-        FROM jsonb_array_elements(plan->'rows') WITH ORDINALITY x(r, n)
+          'month', to_char(s.period_month, 'YYYY-MM'), 'period', s.period_index, 'of', s.period_count, 'amount', r->>'amount')
+          ORDER BY north_star_internal.ledger_recognition_bill_number(s.record_id), s.record_id, s.period_index, s.line_id), '[]')
+        FROM jsonb_array_elements(plan->'rows') r
         JOIN platform.ledger_recognition_schedule s ON (s.tenant_id, s.environment_id, s.schedule_id) = (t, e, (r->>'scheduleId')::uuid)
         WHERE north_star_internal.ledger_recognition_is_cost(s.role_id)),
       'spreads', (SELECT coalesce(jsonb_agg(jsonb_build_object('recordId', b.record_id, 'currency', b.currency_code,
@@ -515,6 +541,8 @@ REVOKE ALL ON FUNCTION north_star_internal.ledger_recognition_is_cost(text),
   north_star_internal.ledger_recognition_cost_void_guard(),
   north_star_internal.ledger_recognition_rest(uuid,text,uuid),
   north_star_internal.ledger_recognition_plan(uuid,text,date,uuid),
+  north_star_internal.ledger_recognition_due(uuid,text,date),
+  north_star_internal.ledger_recognition_due_by_day(uuid,text,date),
   north_star_internal.ledger_recognition_bill_number(uuid)
   FROM PUBLIC, north_star_runtime, north_star_module_runtime;
 
