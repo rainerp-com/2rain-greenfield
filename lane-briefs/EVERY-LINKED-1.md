@@ -26,3 +26,11 @@ Migration numbers: take the next free number after the ones on your base, withou
 ## From the code review of BILLED-CHARGE-1 (21:25Z), yours to build
 - `requireNotInvoiced` stops your second bill: judge by field with the new `changedOf`, leaving the percent out; `changedOf` must not answer "nothing changed" for a line table without its own company column; name EVERY issued invoice of a line, not one.
 - "Bill lines" WITHOUT a lock: after Issue a line can be archived, typed again and billed twice. Close it for every design, old and new: a line that stands on an issued invoice can not be archived or changed in what was billed, whether the owner asked for a lock or not; in words that name the invoice. A voided invoice frees it, as today.
+
+## RULING after code review round 1 (REVISE at a5b790f53), 24 December
+Read the whole review: origin/claude/review-EVERY-LINKED-1.
+B1. "Applied so far" as deposit counts only money really applied (payments, deposits), never a credit note; a credit is named as a credit. The 4,000.00 bill with an 800.00 deposit part, a 1,000.00 credit and no payment says 0.00 of the deposit is taken off. The money test checks the sentence.
+B2. The rest of a line goes to the same customer in the same currency as what is already billed. Both the press and the database rule refuse otherwise, in words that name the earlier invoice; a voided earlier bill frees it. Tests for currency and for customer, and a control on each side.
+S1 to S5 as the review says, in the same round. A control or test reaches the database caps (`openItem.supplyOverAgreed`). Answer in the record whether merging two jobs can put an open task on a closed job; if it can, refuse it in words. Fill in the CONTROLS results.
+`priced-supply` is red since MANY-MAKERS-1 by your record: say in the record exactly which test and which sentence, and what cures it. Push that finding first, as docs(EVERY-LINKED-1): priced-supply; batch 264 is joining MANY-MAKERS-1 now.
+Push fix(EVERY-LINKED-1): round 1, code final.
