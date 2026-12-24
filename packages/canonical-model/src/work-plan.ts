@@ -76,7 +76,11 @@ export type WorkMark =
   /** It cannot start on its fixed day. */
   | 'fixedMissed'
   /** It is booked before the work it waits for ends. */
-  | 'bookedTooEarly';
+  | 'bookedTooEarly'
+  /** Its own booking stands at the same time as more than there is room for. */
+  | 'bookedTwice'
+  /** Its own booking lies where there are no working hours. */
+  | 'bookedOutside';
 export interface PlannedWork {
   readonly id: string;
   readonly resourceId: string;

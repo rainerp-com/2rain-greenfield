@@ -1,21 +1,27 @@
 /**
  * SHOP-PLAN-1: what a day has left once the working hours, days off and the
- * booking diary are read, with an injected instant; and that the diary is
- * read as far as the plan reaches, each hour once.
+ * booking diary are read, with an injected instant; that the diary is read to
+ * the end of the plan's days, each hour once; and that no cut answer is used.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   dayRoom,
+  DIARY_READS,
   hoursToSeconds,
   planAroundDiary,
   planToday,
   workingHours,
   type BookedSpan,
+  type DiaryPage,
+  type DiaryPart,
   type WorkFacts,
   type WorkRow,
 } from '../../packages/postgres-provider/src/work-plan-read.js';
-import type { WorkPlanPage } from '../../packages/canonical-model/src/index.js';
+import {
+  workDayAfter,
+  type WorkPlanPage,
+} from '../../packages/canonical-model/src/index.js';
 
 const H = 3600;
 const ZONE = 'America/Chicago';
@@ -69,6 +75,8 @@ const span = (from: number, until: number, more: Partial<BookedSpan> = {}) => ({
   until: until * H * 1000,
   whole: false,
   work: null,
+  diary: 0,
+  owner: null,
   ...more,
 });
 const left = (room: ReturnType<typeof dayRoom>) => [
@@ -118,6 +126,8 @@ const row = (
   label: recordId,
   visible: true,
   clocked: 0,
+  diary: 0,
+  inCompany: true,
   ...more,
 });
 const facts = (work: WorkRow[], more: Partial<WorkFacts> = {}): WorkFacts => ({
@@ -132,41 +142,106 @@ const facts = (work: WorkRow[], more: Partial<WorkFacts> = {}): WorkFacts => ({
   timeOff: [],
   clocked: false,
   quotedLeftOut: false,
-  moreRows: false,
+  unlisted: 0,
+  outside: { count: 0, more: false },
   ...more,
 });
-/** A diary holding `spans`, answering any window asked and noting it. */
-function diary(spans: { from: string; until: string; whole?: boolean }[]) {
+interface Booked {
+  readonly from: string;
+  /** Null: out past its end. */
+  readonly until: string | null;
+  readonly on?: string;
+  readonly whole?: boolean;
+  readonly work?: string;
+  readonly owner?: string;
+  readonly diary?: number;
+}
+/** A diary holding `booked`, answering any window asked and noting it; an
+ * answer with more than `most` bookings is cut, as the real one is. */
+function diary(booked: readonly Booked[], most = Infinity) {
   const asked: string[] = [];
   return {
     asked,
-    read: (ids: readonly string[], date: string, days: number) => {
-      asked.push(`${ids.join()} ${date} ${String(days)}`);
+    read: (part: DiaryPart): Promise<DiaryPage> => {
+      const { resourceIds, date, days } = part;
+      asked.push(`${resourceIds.join()} ${date} ${String(days)}`);
       const low = at(date + 'T00:00:00Z');
       const high = low + days * 86_400_000;
+      const found = booked.filter(
+        (s) =>
+          (s.diary ?? 0) === part.diary &&
+          resourceIds.includes(s.on ?? 'saw') &&
+          at(s.from) < high &&
+          (s.until === null || at(s.until) > low),
+      );
+      if (found.length > most) return Promise.resolve('cut');
       return Promise.resolve({
+        cursor: null,
+        named: true,
         down: [],
-        spans: spans
-          .filter((s) => at(s.from) < high && at(s.until) > low)
-          .map((s) => ({
-            resourceId: 'saw',
-            from: at(s.from),
-            until: at(s.until),
-            whole: s.whole ?? false,
-            work: null,
-          })),
+        spans: found.map((s) => ({
+          resourceId: s.on ?? 'saw',
+          from: at(s.from),
+          until: s.until === null ? null : at(s.until),
+          whole: s.whole ?? false,
+          work: s.work ?? null,
+          diary: part.diary,
+          owner: s.owner ?? s.work ?? null,
+        })),
       });
     },
   };
 }
+const nobody = () => Promise.resolve(new Map<string, string>());
+const machines = (...ids: string[]) =>
+  ids.map((recordId) => ({
+    recordId,
+    label: recordId,
+    atOnce: null,
+    hours: null,
+  }));
+async function planned(
+  given: WorkFacts,
+  read: (part: DiaryPart) => Promise<DiaryPage>,
+  names: ReadonlyMap<string, string> = new Map(),
+) {
+  const page = await planAroundDiary(given, read, (ids) =>
+    Promise.resolve(new Map([...names].filter(([id]) => ids.includes(id)))),
+  );
+  assert.ok(typeof page !== 'string', String(page));
+  return page;
+}
+const dates = (page: WorkPlanPage) =>
+  page.lines.map((l) => `${l.recordId} ${l.start ?? '-'} ${l.end ?? '-'}`);
+const cells = (page: WorkPlanPage, recordId: string) =>
+  page.rows
+    .find((r) => r.recordId === recordId)!
+    .days.flatMap((d, n) =>
+      d.work.length || d.other
+        ? [
+            [
+              n,
+              ...d.work.map((w) => `${w.recordId} ${w.seconds / H}`),
+              ...(d.other ? [`other ${d.other / H}`] : []),
+            ].join(' '),
+          ]
+        : [],
+    );
 
-test('the diary is read only as far as the plan reaches, and each hour counts once', async () => {
+test('the diary is read to the end of the plan’s days, and each hour counts once', async () => {
+  // Work on the saw: every day of the plan. The press has none: the days shown.
   const short = diary([]);
-  await planAroundDiary(facts([row('a', '6')]), short.read);
-  assert.deepEqual(short.asked, ['saw 2026-11-01 31']);
+  await planned(
+    facts([row('a', '6')], { resources: machines('saw', 'press') }),
+    short.read,
+  );
+  assert.equal(short.asked.length, 14);
+  assert.equal(short.asked[0], 'saw 2026-11-01 31');
+  assert.equal(short.asked[12], 'saw 2027-10-27 7');
+  assert.equal(short.asked[13], 'press 2026-11-01 8');
 
-  // Both places are taken for six weeks but on Tuesday 1 December, the day
-  // that two readings share: there one place is booked for two hours.
+  // Both places are taken for six weeks but on Tuesday 1 December: there one
+  // place is booked for two hours. Two readings share that day.
   const long = diary([
     {
       from: '2026-11-02T00:00:00Z',
@@ -180,13 +255,13 @@ test('the diary is read only as far as the plan reaches, and each hour counts on
       whole: true,
     },
   ]);
-  const page = (await planAroundDiary(
+  const page = await planned(
     facts([row('a', '6'), row('b', '6')], {
       from: '2026-12-01',
       resources: [{ recordId: 'saw', label: 'Saw', atOnce: '2', hours: null }],
     }),
     long.read,
-  )) as WorkPlanPage;
+  );
   assert.deepEqual(
     page.rows[0]!.days[0]!.work.map((w) => [w.recordId, w.seconds / H]),
     [
@@ -195,49 +270,319 @@ test('the diary is read only as far as the plan reaches, and each hour counts on
     ],
   );
   assert.equal(page.lines[1]!.end, '2026-12-14');
-  assert.equal(long.asked.length, 2);
+});
+
+test('its own booking counts however far ahead, and every page shows one plan', async () => {
+  // The reviewer's example: saw 6 h, welder 8 h, today Monday 2 November.
+  // A is booked on the saw on Thursday 17 December; C waits for A.
+  const shop = (from: string | undefined, shown: number) =>
+    facts(
+      [
+        row('A', '6', { due: '2026-12-18' }),
+        row('B', '6'),
+        row('C', '8', { resourceId: 'welder', afterId: 'A' }),
+      ],
+      {
+        from,
+        shown,
+        calendar: { ...calendar, to: '16:00' },
+        resources: [
+          { recordId: 'saw', label: 'Saw', atOnce: null, hours: '6' },
+          { recordId: 'welder', label: 'Welder', atOnce: null, hours: '8' },
+        ],
+      },
+    );
+  const booked: Booked[] = [
+    {
+      from: '2026-12-17T08:00:00Z',
+      until: '2026-12-17T14:00:00Z',
+      work: 'A',
+    },
+  ];
+  const first = await planned(shop(undefined, 7), diary(booked).read);
+  assert.deepEqual(dates(first), [
+    'A 2026-12-17 2026-12-17',
+    'B 2026-11-02 2026-11-02',
+    'C 2026-12-18 2026-12-18',
+  ]);
+  const later = await planned(shop('2026-12-10', 14), diary(booked).read);
+  assert.deepEqual(later.lines, first.lines);
+  // The last day of the plan is still read.
+  const last = await planned(
+    shop(undefined, 1),
+    diary([
+      {
+        from: '2027-11-02T08:00:00Z',
+        until: '2027-11-02T14:00:00Z',
+        work: 'A',
+      },
+    ]).read,
+  );
+  assert.equal(last.lines[0]!.start, '2027-11-02');
+});
+
+test('a double booking is said, with every name the reader may read', async () => {
+  const morning = {
+    from: '2026-11-03T08:00:00Z',
+    until: '2026-11-03T14:00:00Z',
+  };
+  const own: Booked = { ...morning, work: 'A' };
+  const tuesday = async (
+    booked: readonly Booked[],
+    more: Partial<WorkFacts> = {},
+    work: WorkRow[] = [row('A', '6'), row('B', '6', { fixed: '2026-11-05' })],
+    names?: ReadonlyMap<string, string>,
+  ) => {
+    const page = await planned(facts(work, more), diary(booked).read, names);
+    const day = page.rows[0]!.days[1]!;
+    return {
+      cell: cells(page, 'saw').find((c) => c.startsWith('1 ')),
+      twice: day.twice,
+      total: day.total / H,
+      marks: page.lines.map((l) => `${l.recordId} ${l.marks.join()}`).sort(),
+    };
+  };
+  const A = { recordId: 'A', label: 'A' };
+  // Alone: no mark, and no field either.
+  assert.deepEqual(await tuesday([own]), {
+    cell: '1 A 6',
+    twice: undefined,
+    total: 6,
+    marks: ['A ', 'B '],
+  });
+  // Something hidden at the same time, or out past its end since last week.
+  for (const other of [
+    { ...morning, whole: true },
+    { from: '2026-10-26T08:00:00Z', until: null },
+  ])
+    assert.deepEqual(await tuesday([own, other]), {
+      cell: '1 A 6 other 6',
+      twice: { work: [A], other: true },
+      total: 6,
+      marks: ['A bookedTwice', 'B '],
+    });
+  // Two of the reader's own: both by name.
+  assert.deepEqual(
+    await tuesday([own, { ...morning, work: 'B' }], {}, [
+      row('A', '6'),
+      row('B', '6'),
+    ]),
+    {
+      cell: '1 A 6 B 6',
+      twice: { work: [A, { recordId: 'B', label: 'B' }], other: false },
+      total: 6,
+      marks: ['A bookedTwice', 'B bookedTwice'],
+    },
+  );
+  // A record that is not in the plan has its name when the reader may read it.
+  const done = [own, { ...morning, owner: 'done' }];
+  assert.deepEqual(
+    (await tuesday(done, {}, undefined, new Map([['done', 'Done job']]))).twice,
+    {
+      work: [A, { recordId: 'done', label: 'Done job' }],
+      other: false,
+    },
+  );
+  assert.deepEqual((await tuesday(done)).twice, { work: [A], other: true });
+  // Two places: one beside another is no double booking, a third is.
+  const bay = [{ recordId: 'saw', label: 'Bay', atOnce: '2', hours: null }];
+  const beside = [own, { ...morning, owner: 'x' }];
+  assert.equal((await tuesday(beside, { resources: bay })).twice, undefined);
+  assert.deepEqual(
+    (
+      await tuesday([...beside, { ...morning, whole: true }], {
+        resources: bay,
+      })
+    ).twice,
+    { work: [A], other: true },
+  );
+});
+
+test('another kind of work: seen in two diaries once, and a real clash still said', async () => {
+  const morning = {
+    from: '2026-11-03T08:00:00Z',
+    until: '2026-11-03T14:00:00Z',
+  };
+  const work = [
+    row('A', '6', { fixed: '2026-11-05' }),
+    row('service s', '6', { visible: false, label: 'HIDDEN', diary: 1 }),
+  ];
+  // The page's diary shows it as a joined stretch, its own diary names it.
+  const once: Booked[] = [
+    { ...morning, whole: true },
+    { ...morning, diary: 1, work: 'service s' },
+  ];
+  const quiet = await planned(facts(work), diary(once).read);
+  assert.deepEqual(cells(quiet, 'saw'), ['1 other 6', '3 A 6']);
+  assert.ok(quiet.rows[0]!.days.every((d) => d.twice === undefined));
+  const clash = await planned(
+    facts(work),
+    diary([
+      ...once,
+      { ...morning, work: 'A' },
+      { ...morning, diary: 1, whole: true },
+    ]).read,
+  );
+  assert.deepEqual(cells(clash, 'saw'), ['1 A 6 other 6']);
+  assert.deepEqual(clash.rows[0]!.days[1]!.twice, {
+    work: [{ recordId: 'A', label: 'A' }],
+    other: true,
+  });
+  assert.ok(!/HIDDEN|service s/u.test(JSON.stringify([quiet, clash])));
+
+  // Its own diary may not be read: a plan all the same, and it is said. The
+  // hidden work stands once as booked and once as planned: later, never earlier.
+  const { read } = diary(once);
+  const partly = await planned(facts(work), (part) =>
+    part.diary === 1 ? Promise.resolve('hidden') : read(part),
+  );
+  assert.deepEqual(cells(partly, 'saw'), ['0 other 6', '1 other 6', '3 A 6']);
+  assert.deepEqual(
+    [partly.someBookingsHidden, quiet.someBookingsHidden],
+    [true, false],
+  );
+  // The same is said when the answer comes without names, for the reader's
+  // own work too; and not where nothing nameless is booked.
+  const nameless = async (booked: readonly Booked[]) => {
+    const { read } = diary(booked);
+    const page = await planned(facts([row('A', '6')]), async (part) => {
+      const answer = await read(part);
+      return typeof answer === 'string' ? answer : { ...answer, named: false };
+    });
+    return page.someBookingsHidden;
+  };
+  assert.equal(await nameless([{ ...morning, whole: true }]), true);
+  assert.equal(await nameless([]), false);
+});
+
+test('a booking outside working hours is said, for the work is planned elsewhere', async () => {
+  const page = await planned(
+    facts([row('A', '6')]),
+    diary([
+      {
+        from: '2026-11-03T18:00:00Z',
+        until: '2026-11-03T23:00:00Z',
+        work: 'A',
+      },
+    ]).read,
+  );
+  assert.deepEqual(dates(page), ['A 2026-11-02 2026-11-02']);
+  assert.deepEqual(page.lines[0]!.marks, ['bookedOutside']);
 });
 
 test('a booking of another machine is that machine’s time, never work done here', async () => {
-  const two = facts([row('a', '6')], {
-    resources: ['saw', 'press'].map((recordId) => ({
-      recordId,
-      label: recordId,
-      atOnce: null,
-      hours: null,
-    })),
-  });
-  const page = (await planAroundDiary(two, () =>
-    Promise.resolve({
-      down: [],
-      spans: [
-        {
-          resourceId: 'press',
-          from: at('2026-11-04T08:00:00Z'),
-          until: at('2026-11-04T14:00:00Z'),
-          whole: false,
-          work: 'a',
-        },
-      ],
-    }),
-  )) as WorkPlanPage;
+  const page = await planned(
+    facts([row('a', '6')], { resources: machines('saw', 'press') }),
+    diary([
+      {
+        on: 'press',
+        from: '2026-11-04T08:00:00Z',
+        until: '2026-11-04T14:00:00Z',
+        work: 'a',
+      },
+    ]).read,
+  );
   assert.equal(page.lines[0]!.start, '2026-11-02');
   const press = page.rows.find((r) => r.recordId === 'press')!;
   assert.deepEqual([press.days[2]!.other / H, press.days[2]!.work], [6, []]);
 });
 
-test('a refused or cut reading of the diary leaves no plan', async () => {
-  for (const reason of ['bookingsHidden', 'tooManyBookings'] as const)
+/** 20 technicians, each with three bookings of two hours on every working
+ * day of six weeks: 1,800, and no answer holds more than 1,024. */
+const people = Array.from(
+  { length: 20 },
+  (_, n) => 'tech' + String(n).padStart(2, '0'),
+);
+const busy: Booked[] = people.flatMap((on) =>
+  Array.from({ length: 42 }, (_, n) => workDayAfter('2026-11-02', n))
+    .filter((day) => ![0, 6].includes(new Date(day + 'T00:00:00Z').getUTCDay()))
+    .flatMap((day) =>
+      [8, 10, 12].map((hour) => ({
+        on,
+        from: `${day}T${String(hour).padStart(2, '0')}:00:00Z`,
+        until: `${day}T${String(hour + 2)}:00:00Z`,
+      })),
+    ),
+);
+
+test('an ordinary busy shop gets its plan: a cut answer is asked again for less', async () => {
+  const shop = facts(
+    people.map((resourceId, n) => row('job' + String(n), '6', { resourceId })),
+    { resources: machines(...people) },
+  );
+  const whole = await planned(shop, diary(busy).read);
+  const cut = diary(busy, 1024);
+  const page = await planned(shop, cut.read);
+  assert.deepEqual(page, whole);
+  // Every working day of six weeks is full: the first free one is 14 December.
+  assert.ok(page.lines.every((l) => l.start === '2026-12-14'));
+  assert.equal(cut.asked.length, 15);
+  // Down to one machine and a few days, when it must be.
+  const tight = diary(busy, 20);
+  assert.deepEqual((await planned(shop, tight.read)).lines, whole.lines);
+});
+
+test('fewer days on the page ask for fewer days', async () => {
+  const month = diary(busy);
+  const week = diary(busy);
+  const idle = { resources: machines(...people) };
+  await planned(facts([], { ...idle, shown: 31 }), month.read);
+  await planned(facts([], { ...idle, shown: 1 }), week.read);
+  assert.equal(month.asked.length, 2);
+  assert.deepEqual(
+    week.asked.map((a) => a.split(' ').slice(1).join(' ')),
+    ['2026-11-01 2'],
+  );
+});
+
+test('a refused, cut or changing reading of the diary leaves no plan; all of it has one limit', async () => {
+  const shop = facts([row('a', '6')]);
+  for (const [answer, reason] of [
+    ['hidden', 'bookingsHidden'],
+    ['cut', 'tooManyBookings'],
+    ['changed', 'bookingsChanged'],
+  ] as const)
     assert.equal(
-      await planAroundDiary(facts([row('a', '6')]), () =>
-        Promise.resolve(reason),
-      ),
+      await planAroundDiary(shop, () => Promise.resolve(answer), nobody),
       reason,
     );
+  // A booking made between two pages: that part is read again from its start.
+  const { read } = diary([
+    { from: '2026-11-02T08:00:00Z', until: '2026-11-02T14:00:00Z' },
+  ]);
+  let n = 0;
+  const again = await planned(shop, async (part) => {
+    n += 1;
+    if (n === 2) return 'changed';
+    const page = await read(part);
+    return n === 1 && typeof page !== 'string'
+      ? { ...page, cursor: 'more' }
+      : page;
+  });
+  assert.deepEqual(cells(again, 'saw'), ['0 other 6', '1 a 6']);
+  // Pages without end stop at the limit.
+  let reads = 0;
+  assert.equal(
+    await planAroundDiary(
+      shop,
+      () => {
+        reads += 1;
+        return Promise.resolve({
+          spans: [],
+          down: [],
+          cursor: 'more',
+          named: true,
+        });
+      },
+      nobody,
+    ),
+    'tooManyBookings',
+  );
+  assert.equal(reads, DIARY_READS);
 });
 
 test('days off typed the wrong way round are still off; other work is one sum', async () => {
-  const page = (await planAroundDiary(
+  const page = await planned(
     facts(
       [
         row('mine', '6'),
@@ -255,7 +600,7 @@ test('days off typed the wrong way round are still off; other work is one sum', 
         whole: true,
       },
     ]).read,
-  )) as WorkPlanPage;
+  );
   assert.deepEqual(
     page.rows[0]!.days.slice(0, 4).map((d) => [
       d.total / H,

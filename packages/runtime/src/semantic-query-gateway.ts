@@ -447,10 +447,15 @@ export interface DiaryAsk {
   readonly days: number;
   readonly cursor: string | null;
 }
+export interface DiaryAnswer {
+  readonly page: ResourceWindowPage;
+  /** This person is told whose bookings they are; else they are only taken. */
+  readonly named: boolean;
+}
 export interface SemanticQueryExecutionRequest {
   /** SHOP-PLAN-1: reads one page of a released booking diary as this very
    * request, with every check that read has. Only for a `plannedWork` view. */
-  readonly readDiary?: (ask: DiaryAsk) => Promise<ResourceWindowPage | null>;
+  readonly readDiary?: (ask: DiaryAsk) => Promise<DiaryAnswer | null>;
   readonly windowAuthority?: { owner: boolean; detail: boolean };
   readonly arguments: ImmutableJsonValue;
   readonly companyListScope?: Readonly<{
@@ -782,13 +787,14 @@ export class SemanticQueryGateway {
   async #readDiary(
     view: IssuedRequestRuntimeView,
     ask: DiaryAsk,
-  ): Promise<ResourceWindowPage | null> {
+  ): Promise<DiaryAnswer | null> {
     const q = registeredQueryFromPinnedView(view, ask.windowQueryId);
     const owner = q?.readModel?.queries.owner;
     const job = owner && registeredQueryFromPinnedView(view, owner.targetId);
     const field = job?.selections[0]?.fieldId;
     const label = q?.selections[0]?.fieldId;
     if (!q || !field || !label) return null;
+    const detail = q.readModel!.queries.detail?.targetId;
     const scope = q.legalEntityScope;
     try {
       const result = await this.#invoke(
@@ -824,9 +830,14 @@ export class SemanticQueryGateway {
         Object.freeze({}),
       );
       assertRecordResultEnvelope(result);
-      return result.outcome === 'exact'
-        ? (result.resourceWindow ?? null)
-        : null;
+      if (result.outcome !== 'exact' || !result.resourceWindow) return null;
+      return {
+        page: result.resourceWindow,
+        named:
+          detail !== undefined &&
+          (await this.previewEligibility(view, detail, ask.company)) ===
+            'eligible',
+      };
     } catch (error) {
       if (
         error instanceof SemanticQueryPolicyDeniedError ||

@@ -1,4 +1,4 @@
-import type { ResourceWindowPage } from '../../canonical-model/src/resource-window.js';
+import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import {
   TIME_ENTRIES_READ_CAPABILITY,
@@ -16,6 +16,7 @@ import {
   planToday,
   withoutPlan,
   type BookedSpan,
+  type DiaryPage,
   type TimeOffRow,
   type WorkRow,
 } from './work-plan-read.js';
@@ -13082,6 +13083,8 @@ async function listRecords(
 const LISTED_RESOURCES = 40;
 /** Days off read for one plan, at most; more is refused, never cut. */
 const TIME_OFF_ROWS = 20_000;
+/** Records outside the plan are counted up to this many, then "more than". */
+const COUNTED_OUTSIDE = 10_000;
 
 /**
  * SHOP-PLAN-1: the open work of every type planned on this resource type,
@@ -13142,12 +13145,13 @@ async function readWorkPlan(
       req.legalEntityReadScope,
       [own, resource],
     );
-    const work: (Omit<WorkRow, 'clocked'> & {
+    const work: (Omit<WorkRow, 'clocked' | 'diary' | 'inCompany'> & {
       readonly entityId: string;
       readonly storedId: string;
       readonly company: string | null;
     })[] = [];
     const finished = new Set<string>();
+    let outside = 0;
     for (const { body, source: plan } of plans) {
       const entity = requiredEntity(storage, body.entityId);
       const mine = body.entityId === timeline.body.entityId;
@@ -13231,6 +13235,33 @@ async function readWorkPlan(
           visible: r.visible === true,
         });
       if (work.length > WORK_PLAN_MAXIMUM) return null;
+      if (mine) {
+        // Records in a stage nobody gave a meaning, also one added later.
+        const params: unknown[] = [];
+        const readable = archivePredicate(entity, false);
+        appendLegalEntityReadScopePredicate(entity, scope, params, readable);
+        appendQueryFilterPredicates(
+          entity,
+          req.filterPlans,
+          params,
+          readable,
+          undefined,
+          req.parameterValues,
+        );
+        const known = parameter(params, Object.values(plan.stages).flat());
+        outside = Number(
+          (
+            await client.query<{ n: string }>(
+              `SELECT count(*)::text AS n FROM (
+                 SELECT 1 FROM north_star_module.${quoted(entity.physicalTableName)}
+                  WHERE ${readable.join(' AND ')}
+                    AND (${state}::text = ANY(${known}::text[])) IS NOT TRUE
+                  LIMIT ${String(COUNTED_OUTSIDE + 1)}) x`,
+              params,
+            )
+          ).rows[0]!.n,
+        );
+      }
       // Awaited work that is not open: done lets the waiting work go on.
       const open = new Set(found.rows.map((r) => r.id));
       const awaited = [
@@ -13260,7 +13291,7 @@ async function readWorkPlan(
       ...new Set(work.flatMap((w) => (w.resourceId ? [w.resourceId] : []))),
     ];
     const isUsed = `${rpk} = ANY(${parameter(params, used)}::uuid[])`;
-    const listed = Math.max(LISTED_RESOURCES, used.length) + 1;
+    const listed = Math.max(LISTED_RESOURCES, used.length);
     const resources = (
       await client.query<{
         id: string;
@@ -13268,22 +13299,21 @@ async function readWorkPlan(
         at_once: string | null;
         hours: string | null;
         used: boolean;
+        n: string;
       }>(
         `SELECT ${rpk}::text AS id,
                 ${text(resource, source.resourceTitle.fieldId)} AS label,
                 ${text(resource, capacity.capacityFieldId)} AS at_once,
                 ${text(resource, source.resourceHoursFieldId)} AS hours,
-                ${isUsed} AS used
+                ${isUsed} AS used, count(*) OVER ()::text AS n
            FROM north_star_module.${quoted(resource.physicalTableName)}
           WHERE ${seen.join(' AND ')}
           ORDER BY used DESC, label, id LIMIT ${parameter(params, listed)}`,
         params,
       )
     ).rows;
-    const moreRows = resources.length === listed;
-    const kept = moreRows ? resources.slice(0, -1) : resources;
     let timeOff: TimeOffRow[] = [];
-    if (capacity.timeOff && kept.length) {
+    if (capacity.timeOff && resources.length) {
       const spec = capacity.timeOff;
       const entity = requiredEntity(storage, spec.entityId);
       const link = quoted(
@@ -13300,7 +13330,7 @@ async function readWorkPlan(
               AND ${link} = ANY($1::uuid[]) AND ${a!} IS NOT NULL
               AND greatest(${a!}::date, ${b!}::date) >= $2::date
             LIMIT ${String(TIME_OFF_ROWS + 1)}`,
-          [kept.map((r) => r.id), planToday(cal.zone, now)],
+          [resources.map((r) => r.id), planToday(cal.zone, now)],
         )
       ).rows;
       if (rows.length > TIME_OFF_ROWS) return null;
@@ -13310,8 +13340,12 @@ async function readWorkPlan(
       work,
       finished,
       timeOff,
-      moreRows,
-      resources: kept.map((r) => ({
+      outside: {
+        count: Math.min(outside, COUNTED_OUTSIDE),
+        more: outside > COUNTED_OUTSIDE,
+      },
+      unlisted: Number(resources[0]?.n ?? 0) - resources.length,
+      resources: resources.map((r) => ({
         recordId: r.id,
         label: r.label ?? r.id,
         atOnce: r.at_once,
@@ -13416,6 +13450,11 @@ async function readWorkPlan(
       ownerEntity: ownerOf(windowQueryId),
     }));
   const works = new Set(read.work.map((w) => w.recordId));
+  const diaryOf = (entityId: string) => {
+    const windowQueryId = plans.find((p) => p.body.entityId === entityId)!
+      .source.windowQueryId;
+    return diaries.findIndex((d) => d.windowQueryId === windowQueryId);
+  };
   const result = await planAroundDiary(
     {
       zone: cal.zone,
@@ -13428,40 +13467,58 @@ async function readWorkPlan(
         clocked:
           clocked.get(w.entityId + ' ' + w.storedId) ??
           (timed.has(w.entityId) ? null : 0),
+        diary: diaryOf(w.entityId),
+        inCompany: w.company === ask.company,
       })),
       finished: read.finished,
       resources: read.resources,
       timeOff: read.timeOff,
       clocked: timed.has(timeline.body.entityId),
       quotedLeftOut,
-      moreRows: read.moreRows,
+      unlisted: read.unlisted,
+      outside: read.outside,
     },
-    async (resourceIds, date, days) => {
-      const spans: (BookedSpan & { resourceId: string })[] = [];
-      const down = new Set<string>();
-      for (const [at, { windowQueryId, ownerEntity }] of diaries.entries()) {
-        const slotIds = roles
-          .filter((r) => r.ownerEntity === ownerEntity)
-          .map((r) => r.slotId)
-          .slice(0, 20);
-        if (!slotIds.length || !req.readDiary) return 'bookingsHidden';
-        let cursor: string | null = null;
-        do {
-          const page: ResourceWindowPage | null = await req.readDiary({
-            windowQueryId,
-            company: ask.company,
-            resourceIds,
-            slotIds,
-            date,
-            days,
-            cursor,
-          });
-          if (!page || page.resources.length !== resourceIds.length)
-            return 'bookingsHidden';
-          if (page.partial || page.restart) return 'tooManyBookings';
-          for (const r of page.resources)
-            if (r.capacity === 'blocked') down.add(r.recordId);
-          for (const s of page.segments) {
+    async ({ diary, resourceIds, date, days, cursor }): Promise<DiaryPage> => {
+      const { windowQueryId, ownerEntity } = diaries[diary]!;
+      const slotIds = roles
+        .filter((r) => r.ownerEntity === ownerEntity)
+        .map((r) => r.slotId)
+        .slice(0, 20);
+      if (!slotIds.length || !req.readDiary) return 'hidden';
+      // A refusal is an SQL error: without the savepoint it would end the
+      // snapshot this page and the next part of the diary are read in.
+      const direct = unmemoised(client);
+      await direct.query('SAVEPOINT work_plan_diary');
+      let answer: DiaryAnswer | null = null;
+      try {
+        answer = await req.readDiary({
+          windowQueryId,
+          company: ask.company,
+          resourceIds,
+          slotIds,
+          date,
+          days,
+          cursor,
+        });
+      } finally {
+        if (!answer)
+          await direct.query('ROLLBACK TO SAVEPOINT work_plan_diary');
+        await direct.query('RELEASE SAVEPOINT work_plan_diary');
+      }
+      if (!answer) return 'hidden';
+      const { page, named } = answer;
+      if (page.partial) return 'cut';
+      if (page.restart) return 'changed';
+      if (page.resources.length !== resourceIds.length) return 'hidden';
+      return {
+        named,
+        cursor: page.cursor,
+        down: page.resources.flatMap((r) =>
+          r.capacity === 'blocked' ? [r.recordId] : [],
+        ),
+        spans: page.segments.flatMap(
+          (s): (BookedSpan & { resourceId: string })[] => {
+            if (s.kind === 'interval') return [];
             const own =
               s.kind !== 'booking'
                 ? null
@@ -13469,25 +13526,62 @@ async function readWorkPlan(
                   ? s.ownerId
                   : String(ownerEntity) + ' ' + s.ownerId;
             const work = own !== null && works.has(own) ? own : null;
-            if (s.kind === 'interval' || (at > 0 && work === null)) continue;
             const [from, until] =
               s.kind === 'booking'
                 ? [s.occupiedStart, s.occupiedEnd]
                 : [s.start, s.end];
-            if (from === null) continue;
-            spans.push({
-              resourceId: s.recordId,
-              from: Date.parse(from),
-              until: until === null ? null : Date.parse(until),
-              whole: s.kind === 'busy',
-              work,
-            });
-          }
-          cursor = page.cursor;
-        } while (cursor);
-      }
-      return { spans, down: [...down] };
+            if (from === null) return [];
+            return [
+              {
+                resourceId: s.recordId,
+                from: Date.parse(from),
+                until: until === null ? null : Date.parse(until),
+                whole: s.kind === 'busy',
+                work,
+                diary,
+                owner: diary === 0 ? own : null,
+              },
+            ];
+          },
+        ),
+      };
     },
+    (recordIds) =>
+      withModuleRuntimeRole(client, async () => {
+        const entity = requiredEntity(storage, timeline.body.entityId);
+        const pk = quoted(entity.recordIdentity.column);
+        const values: unknown[] = [];
+        const readable = archivePredicate(entity, false);
+        appendLegalEntityReadScopePredicate(
+          entity,
+          await verifyLegalEntityReadScope(
+            client,
+            snapshot,
+            storage,
+            req.legalEntityReadScope,
+            [entity],
+          ),
+          values,
+          readable,
+        );
+        appendQueryFilterPredicates(
+          entity,
+          req.filterPlans,
+          values,
+          readable,
+          undefined,
+          req.parameterValues,
+        );
+        const { rows } = await client.query<{ id: string; label: string }>(
+          `SELECT ${pk}::text AS id,
+                  coalesce(${text(entity, timeline.body.title.fieldId)}, ${pk}::text) AS label
+             FROM north_star_module.${quoted(entity.physicalTableName)}
+            WHERE ${readable.join(' AND ')}
+              AND ${pk} = ANY(${parameter(values, [...recordIds])}::uuid[])`,
+          values,
+        );
+        return new Map(rows.map((r) => [r.id, r.label]));
+      }),
   );
   return typeof result === 'string' ? without(result) : answer(result);
 }

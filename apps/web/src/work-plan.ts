@@ -39,7 +39,9 @@ const NO_PLAN: Record<NonNullable<WorkPlanPage['noPlan']>, string> = {
   tooMuchWork:
     'There is more open work than one plan can take (2,000). Finish or archive old work, or leave out quoted work.',
   tooManyBookings:
-    'There are more bookings in this time than can be read at once.',
+    'There are too many bookings, or too many machines and people with work, to read for one plan.',
+  bookingsChanged:
+    'Somebody was booking while the plan was being worked out. Open the page again.',
   bookingsHidden:
     'You may not see when this is booked, so booked time would look free.',
 };
@@ -48,6 +50,9 @@ const MARKS: Record<WorkMark, string> = {
   fixedPassed: 'Its fixed date has passed',
   fixedMissed: 'It does not start on its fixed date',
   bookedTooEarly: 'It is booked before the work it waits for ends',
+  bookedTwice:
+    'It is booked at the same time as something else, and there is no room for both',
+  bookedOutside: 'It is also booked for a time without working hours',
 };
 
 /** Hours and minutes: `7 h 30 min`; a part of a minute counts as one. */
@@ -147,6 +152,12 @@ export function workPlanBody(
       const body = row.days
         .map((day, n) => {
           const used = day.work.reduce((sum, w) => sum + w.seconds, day.other);
+          const both = day.twice && [
+            ...day.twice.work.map(
+              (w) => `<a href="${h(href(w.recordId))}">${h(w.label)}</a>`,
+            ),
+            ...(day.twice.other ? ['something not shown here'] : []),
+          ];
           const what = [
             ...day.work.map(
               (w) => `${link(lines.get(w.recordId)!)} ${planHours(w.seconds)}`,
@@ -163,7 +174,14 @@ export function workPlanBody(
             ) +
             cell(
               'Planned',
-              day.total ? `${planHours(used)} of ${planHours(day.total)}` : '–',
+              (day.total
+                ? `${planHours(used)} of ${planHours(day.total)}`
+                : '–') +
+                (both
+                  ? `<p><strong>Booked twice at the same time</strong>: ${both.join(', ')}</p>`
+                  : used > day.total
+                    ? '<p><strong>More than its hours</strong></p>'
+                    : ''),
             ) +
             '</tr>'
           );
@@ -181,6 +199,16 @@ export function workPlanBody(
     plan.clocked
       ? '<p>A clock that is still running is not taken off.</p>'
       : '',
+    plan.someBookingsHidden
+      ? '<p>Some booked time here has no name you may see. Work that is itself booked in that time counts twice, so dates may be later than needed.</p>'
+      : '',
+    plan.outside.count
+      ? `<p>${plan.outside.more ? 'More than ' : ''}${
+          plan.outside.count === 1
+            ? '1 record stands in a stage that is'
+            : `${String(plan.outside.count)} records stand in stages that are`
+        } not in this plan. The hours of such work are not counted.</p>`
+      : '',
     refused.length
       ? `<section aria-label="Not planned"><h2>Not planned</h2><ul>${refused
           .map(
@@ -194,8 +222,8 @@ export function workPlanBody(
         ? `<table>${heads(columns)}<tbody>${list}</tbody></table>`
         : '<p>No open work is planned.</p>'
     }</section>`,
-    `<section aria-label="Day by day"><h2>Day by day</h2>${days || `<p>No ${h(words.resource)} to show.</p>`}${plan.moreRows ? `<p>Not every ${h(words.resource)} without work is listed.</p>` : ''}</section>`,
-    `<p>Worked out now from the hours needed, the working hours and the bookings. Nothing here is saved.</p>`,
+    `<section aria-label="Day by day"><h2>Day by day</h2>${days || `<p>No ${h(words.resource)} to show.</p>`}${plan.unlisted ? `<p>${h(words.resource)}: ${String(plan.unlisted)} more without work ${plan.unlisted === 1 ? 'is' : 'are'} not listed.</p>` : ''}</section>`,
+    `<p>Worked out now from the hours needed, the working hours and the bookings of the next 366 days. Nothing here is saved.</p>`,
   ].join('')}</div>`;
 }
 

@@ -440,7 +440,9 @@ test('the page says each reason in words and shows no plan in part', () => {
     fullHours: true,
     clocked: true,
     noPlan: null,
-    moreRows: false,
+    unlisted: 0,
+    outside: { count: 0, more: false },
+    someBookingsHidden: false,
   };
   const html = workPlanBody(page, { resource: 'Station' }, (r) => '/?r=' + r);
   for (const part of [

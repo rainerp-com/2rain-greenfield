@@ -32,6 +32,16 @@ export interface WorkPlanDay {
     readonly recordId: string;
     readonly seconds: number;
   }[];
+  /** Only on a day with more bookings at one time than there are places: whose
+   * they are, as far as this reader may read them, and whether any is not named. */
+  readonly twice?: {
+    readonly work: readonly WorkPlanName[];
+    readonly other: boolean;
+  };
+}
+export interface WorkPlanName {
+  readonly recordId: string;
+  readonly label: string;
 }
 export interface WorkPlanRow {
   readonly recordId: string;
@@ -51,7 +61,18 @@ export interface WorkPlanPage {
   /** The type records time: clocks that still run are not taken off. */
   readonly clocked: boolean;
   /** Why there is no plan at all. A part is never shown as the whole. */
-  readonly noPlan: 'tooMuchWork' | 'tooManyBookings' | 'bookingsHidden' | null;
-  /** More resources without work than are listed. */
-  readonly moreRows: boolean;
+  readonly noPlan:
+    | 'tooMuchWork'
+    | 'tooManyBookings'
+    | 'bookingsHidden'
+    | 'bookingsChanged'
+    | null;
+  /** How many resources without work are not listed. */
+  readonly unlisted: number;
+  /** How many records this reader may read stand in stages outside the plan;
+   * `more` when there are more than were counted. */
+  readonly outside: { readonly count: number; readonly more: boolean };
+  /** Some booked time may be the own booking of work planned here, and this
+   * reader is not told so: that work can count twice, once booked and once planned. */
+  readonly someBookingsHidden: boolean;
 }
