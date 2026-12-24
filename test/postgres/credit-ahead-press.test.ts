@@ -90,6 +90,14 @@ test(
         async () => {
           const on = await w.late(AHEAD, 10);
           await (await w.review(on)).confirm();
+          // The tenth day still counts, so the amount is the same: only the
+          // dates it was worked out from tell that it is stale.
+          await on.correct(9.5);
+          await assert.rejects(
+            w.issueCredit(on),
+            /changed|source/iu,
+            'a draft of other dates was issued',
+          );
           await on.correct(12);
           await assert.rejects(w.issueCredit(on), /changed|source|again/iu);
           assert.equal(
