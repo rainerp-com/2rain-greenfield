@@ -1,5 +1,44 @@
-# WHOLE-SHOPS-1 — Two whole businesses set up by their owner alone, from a blank company
+# WHOLE-SHOPS-1 — Two whole businesses, set up by their owner alone from a blank company, and run to balanced books
 
-Status: IN PROGRESS (tests and set-up only; no product code)
+Status: IN PROGRESS (both journeys written; the final runs are in the Gates)
 CI tier: pending full
-Branch `packet/WHOLE-SHOPS-1` from `origin/main` 28e63b0b0. The steps, amounts and results are in `WHOLE-SHOPS-1-list.md`.
+Branch `packet/WHOLE-SHOPS-1` from `origin/main` 28e63b0b0. Tests and set-up only: no product file, migration, reader, permission, grant, role, ledger account or dependency. Every step with its amounts, its result and the words the person reads: `WHOLE-SHOPS-1-list.md`.
+
+## Start
+- **Exists:** every part alone, clicked: a hire billed by time, a signed contract, stock out and back, an exchange, a repair, a purchase. The one test with a hire, a repair and a sale together (`three-in-one`) is installed by us, not set up by an owner.
+- **Missing:** one company, set up only by its owner's clicks, that goes the whole way; and a trade nobody built for.
+- **Slice:** two journeys on the deployed sign-in, identity and worker processes, from a blank company, in Chromium.
+
+## Answer
+1. **Both businesses work from a blank company to balanced books, by clicking.** The hire: 1,000.00 billed the moment 28 days is the cheapest price, while the machine is out, then 400.00; stock 24,037.00. The appliance job: 300.00 billed, 60.00 of parts.
+2. **What a hire shop would miss most:** a machine in check or repair can be hired out, and nothing says so. For an owner who signs in there is no way to set that up. It works today only when we install it (GREEN-TAG-1).
+3. **What a repair shop would miss most:** a warranty line at 0.00 does not reach the invoice by itself; a visit cannot name its job; a job has no field for a diagnosis; its quote cannot be signed.
+4. **A trap for an owner who works alone:** "Opening a record needs an approval" locks their own jobs. The way out exists and nothing on the page names it: in "Approval of a move", choose the role Admin, which nobody holds.
+
+@@SETUP@@
+
+## Files
+- `test/postgres/whole-shop-rental.test.ts`, `whole-shop-appliance.test.ts`: the journeys. `test/helpers/whole-shops.ts`: what each owner clicks on Customize. `whole-shops-run.ts`: the run, the count, stock and books as shown.
+- `test/helpers/owner-clicks-contract.ts`: `visitCompany` takes any other form, and tells the count of each finished step. Its other journeys are unchanged.
+- Regenerated: `package.json`, `scripts/run-matrix.sh`, `ci.yml` (shards 356 and 357, provisional).
+
+## Not done by a person
+The hosting company's two steps (install, invitation); passkeys (a virtual device); the virus scanner's stand-in; home and saved addresses are opened by address. **The clock of the hire:** the database's clock for bookings and charges is set ahead to days 14, 15, 20 and 32 (`hireClock`), so its invoices carry dates in the future. The appliance shop moves no clock.
+
+## Decisions
+- The check of a machine is a clocked note on its repair. A record type of the owner's own, "Unit checks" with a yes or no for each question, was made and used in a full run (18 clicks, 6 entries, 129 s more); it is left out because the file would pass the limit of 1,100 s for one shard. The limit is untouched.
+- Supplier bills are not in either journey: what was bought stays owed under "Accrued liabilities".
+- Two sentences say TODAY MISSING in the tests: the machine in repair that is offered, and the warranty line left out. Each turns red with its cure.
+- A missing part is written down, not built.
+
+## Controls (`test/evidence/WHOLE-SHOPS-1.expected-red.json`)
+`ws1-hire-billed-too-soon` and `ws1-job-billed-wrong-amount` (money), `ws1-exchange-stock-one-way` (stock), `ws1-unagreed-quote-billed` (who may be billed). @@CONTROLS@@
+
+## Gates
+@@GATES@@
+
+## Test it yourself
+1. In a blank company, Customize, "New record with a booked period": stages, "Admin" as approver, stock, a document to sign, the exchange box. Then "Price rule" with a day, a week and a 28-day price.
+2. Hire a machine out at 100.00, 400.00 and 1,000.00. On day 15 "Ready to bill" is empty; once the 16th day begins it says 1,000.00.
+3. Open a repair for a machine and press "Hold" on a contract: the machine is offered, without a word. That is the gap.
+4. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/whole-shop-appliance.test.ts` (about 17 minutes).
