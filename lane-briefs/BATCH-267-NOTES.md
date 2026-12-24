@@ -51,3 +51,5 @@ Merge the newest BATCH-266 before your last push (it holds 265's). GitHub found 
 
 ## ACCEPTED at 2b5dbb23b (05:50Z). Only the record is left
 The record without placeholders: gates that ran, the page budget's figures, whether the pair list and customer B's digests were tried again after 266 joined, and the forms that carry money, stock or bookings without a row as before 265 (named for the owner). Listed: `staffOpenedKinds` (customization-service.ts:4336) opens a transaction of its own on Customize pages; the right answer, no budget covers it: later. `docs/execution/packets/BATCH-267.md` at most 80 lines, line 4 `CI tier: pending full`. No product code any more unless a test is red. The controls run on GitHub (167). Push `docs(BATCH-267): record BUILT`, then stop.
+
+One line more before the record: `test/integration/semantic-gateways.test.ts` is red with BATCH-266's comment in semantic-operation-gateway.ts ("in the host's\n   * transaction; null when it brought nothing back"): write "press" for "transaction" there, exactly so, as BATCH-266's next head does. Run that file and the rest of test/integration once.
