@@ -126,7 +126,7 @@
     },
     {
       "name": "t3a-given-tax-not-counted",
-      "claim": "A credit note used beside a line credit counts the tax that credit gave back.",
+      "claim": "An earlier line credit counts against the invoice with the tax it gave back.",
       "file": "db/migrations/0295_document_tax_credits.sql",
       "original": "+coalesce((SELECT a.tax_total FROM platform.document_tax_assessments a\n          WHERE (a.tenant_id,a.environment_id,a.document_entity_id,a.record_id)=($1,$2,$5,h.record_id)),0))::text",
       "replacement": "+0)::text",
@@ -137,7 +137,7 @@
         {
           "file": "test/postgres/sales-tax-amounts.test.ts",
           "name": "a credit with its tax and every other credit together never pass the invoice",
-          "expected": "a credit beside the tax given back passed the invoice"
+          "expected": "the tax an earlier credit gave back is not counted"
         }
       ]
     },

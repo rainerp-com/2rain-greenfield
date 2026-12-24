@@ -319,6 +319,17 @@ test(
               use('custom_goodwill', party, second.invoice, '76.01'),
               'a credit beside the tax given back passed the invoice',
             );
+            // 37.99 and 40.00 are taken, so 36.00 is left. Without the tax of
+            // the first credit it would be 40.66, and this one would fit.
+            await use('custom_goodwill', party, second.invoice, '40');
+            const third = await tax.creditOf(second, MARCH, [
+              [second.lines[1]!, '33.33'],
+            ]);
+            assert.match(
+              (await tax.press(CREDIT, third)).said,
+              /only CAD 36\.00 is left to credit, and this credit takes 38\.01/u,
+              'the tax an earlier credit gave back is not counted',
+            );
           },
         );
 
