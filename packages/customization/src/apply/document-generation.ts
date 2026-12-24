@@ -176,6 +176,8 @@ function buildGeneration(
     },
   };
   delete operation.precondition;
+  // PAIRS-FIX-1: Edit's own approval stays on Edit; it is about edits.
+  delete operation.changeApproval;
   rows(work, 'operations').push(operation);
   const requirements = (work.capabilityRequirements ??= []) as Json[];
   if (!requirements.some((c) => c.capabilityId === DOCGEN_CAPABILITY))
