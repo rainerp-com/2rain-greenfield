@@ -535,5 +535,7 @@ in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held o
 - PAIRS-FIX-1 (0283): one exact pair more is among what the ready forms write: an approval put on,
   without a named approver, and the stages of the same record in which Take works. The database holds
   its shape, the worker rebuilds it, and a type that has an approval already still asks the owner seat.
+- BATCH-267 (0285, owner: money, stock and bookings one by one): a part of a ready form can wait for a row
+  of its own in the same table. `finishedGoods` is the first; closing it stops a prepared change too.
 - **Unchanged.** Who approves a design (another person, or the sole owner under 0209), who decides a
   record (0222), every permission, grant, limit and timeout.

@@ -19,6 +19,60 @@
           "expected": "also presses “Settle” on Pay"
         }
       ]
+    },
+    {
+      "name": "b267-finished-goods-wait-worker",
+      "claim": "Release that should be refused (MAKE-STOCK-1 with SIGNIN-KINDS-1): the worker refuses finished goods that the owner has not opened, on whichever form they stand.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "  !opened.has('finishedGoods') &&\n",
+      "replacement": "  opened.has('nobody') &&\n",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
+        "namePattern": "finished goods are refused in words until the installer open"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "the worker prepared finished goods that nobody opened"
+        }
+      ]
+    },
+    {
+      "name": "b267-finished-goods-wait-sql",
+      "claim": "Release that should be refused: the database refuses the same, and stops a prepared change once the part is closed again.",
+      "file": "db/migrations/0285_staff_ready_form_parts.sql",
+      "original": "    AND NOT north_star_internal.staff_part_waits(t,e,change) AND CASE\n",
+      "replacement": "    AND CASE\n",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
+        "namePattern": "finished goods are refused in words until the installer open"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "the database admits finished goods that nobody opened"
+        }
+      ]
+    },
+    {
+      "name": "b267-rule-asks-its-own-button",
+      "claim": "Wrong amount (COMPANY-RULES-1 with MANY-MAKERS-1): a charge another button made from its own line table does not stand for the one the rule asks for.",
+      "file": "packages/postgres-provider/src/company-rule-raised.ts",
+      "original": "      operationId: button.operationId,\n      sourceTable,\n",
+      "replacement": "      operationId: button.operationId,\n      sourceTable: '',\n",
+      "test": {
+        "files": ["test/postgres/company-rule-two-buttons.test.ts"],
+        "namePattern": "a rule asks for its own button’s charge: the one another but"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-two-buttons.test.ts",
+          "name": "a rule asks for its own button’s charge: the one another button made neither stops it nor is named",
+          "expected": "still stands"
+        }
+      ]
     }
   ]
 }

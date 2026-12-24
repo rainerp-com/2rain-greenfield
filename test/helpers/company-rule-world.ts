@@ -210,9 +210,12 @@ export function customerAChanges(): readonly Patch[] {
  * A's whole application with these changes, compiled once and installed as it
  * is, the rules' programs compiled as drafting compiles them.
  */
-export function customerARelease(extra: readonly unknown[]) {
+export function customerARelease(
+  extra: readonly unknown[],
+  own: readonly Patch[] = customerAChanges(),
+) {
   const applied = customization.applyCustomizationPatches(hireBase(), [
-    ...customerAChanges(),
+    ...own,
     ...extra.map((change) => {
       const { kind, block } = change as { kind: string; block: Row };
       return kind === 'saveLogicBlock'

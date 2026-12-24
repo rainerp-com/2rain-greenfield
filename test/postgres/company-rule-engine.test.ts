@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 60 s)
+// postgres-suite: postgres-320 (estimate 60 s)
 /**
  * COMPANY-RULES-1 slice 1 on PostgreSQL: a release whose company rule answers
  * otherwise than its own examples is refused by the rule's name, whoever

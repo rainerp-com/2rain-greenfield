@@ -1,6 +1,7 @@
 // postgres-suite: postgres-322 (estimate 620 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { runStaffKindsCommand } from '../../apps/api/src/staff-open-kinds.js';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
 import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';
 import {
@@ -90,6 +91,27 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
           /What it makes goes into stock: not possible yet\. Let the costs of a supplier bill be added to stock first/u,
         );
         await goLive(await clickCostBillDesign(o), COST_BILL_DESIGN.entry);
+
+        // BATCH-267: money and stock are opened one by one where people sign
+        // in. Until then the form says so and offers nothing.
+        await openBuilder(o);
+        await o.reveal('Add to Jobs');
+        assert.match(
+          await o.text(),
+          /What it makes goes into stock: not possible yet\. It posts to stock and to the books, so it is not open here yet\. The owner can ask whoever set this system up to open it\./u,
+        );
+        assert.equal(await o.form('Preview finished goods').count(), 0);
+        await runStaffKindsCommand(
+          'open-kinds',
+          realm,
+          [
+            '--ruling',
+            'test ruling: the owner opens finished goods',
+            'finishedGoods',
+          ],
+          () => Promise.resolve(f.review!.databaseUrl('postgres')),
+          () => undefined,
+        );
 
         await openBuilder(o);
         await o.reveal('Add to Jobs');
