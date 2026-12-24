@@ -26,3 +26,11 @@ B2. A hand credit counts whole for the time it gives back, also when it is large
 One control for each, and PostgreSQL tests for a swap and for two issued invoices in one press. LOCKS: one order for this button and RETURN-CREDIT-1's; name it in the record. The record and the approver's sentence say that such a credit is dated on the day of the press or later. The record brought up to date with real results.
 PAUSE-RENT-1 was sent back too: when it says round 1, code final, merge it, and FEE-28-1 at e2ea586cf or later.
 Push fix(CREDIT-AHEAD-1): round 1, code final.
+
+## Round 1 is ACCEPTED (bcee3090a), 24 December. To finish, small and then done:
+1. A goodwill note on the record's OTHER invoice does not stop this draft. Where a note on the same invoice does stop it, the sentence says to credit the rest by hand, not to press again.
+2. An issuer who may not read the quote reads only that the amount could not be worked out for them and who can issue it; never "nothing is due" or "remove this draft".
+3. The refusal never shows the number or amount of a credit note this person may not read: the plain wording of the press.
+4. One test each for 1 and 2, a control for the goodwill check at Issue, and the record: results, 18 or more controls, lock order, the date of the credit.
+5. When PAUSE-RENT-1 says round 1, code final and is accepted (its review file says ACCEPT), merge it and run its and your money tests on the merged text.
+Push fix(CREDIT-AHEAD-1): round 2, code final, then docs(CREDIT-AHEAD-1): record BUILT.
