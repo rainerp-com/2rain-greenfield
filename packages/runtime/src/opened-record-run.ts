@@ -256,6 +256,9 @@ export const WORDED: ReadonlySet<string> = new Set([
   // HAS-NOW-1: the opened record would finish with something still out.
   'MODULE_RECORD_STILL_HAS',
   'MODULE_MOVE_BOOKINGS_OPEN',
+  // HIRE-RIGHT-1: a date that is also a booking's; an archive of what is booked.
+  'MODULE_BOOKED_DATE_KEPT',
+  'MODULE_ARCHIVE_BOOKED',
   'MODULE_FIELD_VALUE_NOT_ALLOWED',
   'MODULE_UNIQUE_VIOLATION',
   'MODULE_VALIDATION_REFUSED',

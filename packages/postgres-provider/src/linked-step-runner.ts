@@ -724,6 +724,7 @@ export function refusalForMoveCode(
     case 'LINE_STOCK_DRAFT_REFUSED':
     case 'INVENTORY_STOCK_BOOKED': // BOOKED-STOCK-1: stock its move would hold is a booked unit's.
     case 'MODULE_MOVE_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: an open booking blocks B's move; says why.
+    case 'MODULE_BOOKED_DATE_KEPT': // HIRE-RIGHT-1: B's move writes a date that is its booking's.
     case 'DOCGEN_LINE_INVOICED': // BILLED-CHARGE-1: B is on an issued invoice; says which.
     case RECORD_STILL_HAS: // HAS-NOW-1: B would finish with something still out; says what.
       return 'rule';
