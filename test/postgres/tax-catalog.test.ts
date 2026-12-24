@@ -64,6 +64,7 @@ const OWNER_FUNCTIONS = [
   'north_star_internal.tax_correct_number(uuid,uuid,jsonb)',
   'north_star_internal.tax_subject_state(uuid,uuid,text,jsonb)',
   'north_star_internal.tax_replaced_versions(uuid,uuid,text,jsonb)',
+  'north_star_internal.tax_id(text)',
 ];
 const PROVINCES = ['ca', 'ca-bc', 'ca-sk', 'ca-mb'];
 // A storage plan whose one legalEntityMaster entity is the test company table.
@@ -579,7 +580,11 @@ async function world(t: TestContext) {
             },
           });
           const before = await catalogDigest();
-          assert.equal(await provision(), 0);
+          assert.equal(
+            await provision(),
+            0,
+            'the starter was entered over a code the customer has',
+          );
           assert.equal(await catalogDigest(), before);
         },
       );
@@ -1116,6 +1121,135 @@ async function world(t: TestContext) {
         },
       );
       await t.test(
+        'an AI employee never has more tax rights than the person who asks',
+        async () => {
+          const agent = randomUUID();
+          await admin.query(
+            "INSERT INTO platform.ai_employee_accounts(tenant_id,environment_id,principal_id,display_name,created_by) VALUES ($1,$2,$3,'Rae',$4)",
+            [a.tenant, a.environment, agent, writer],
+          );
+          // The employee's own role holds every tax right for the whole group.
+          await member(a, agent, adminRole, null);
+          const open = async (human: string, company: string) =>
+            (
+              await admin.query<{ id: string }>(
+                'INSERT INTO platform.ai_employee_issuances(tenant_id,environment_id,principal_id,human_id,company_id) VALUES ($1,$2,$3,$4,$5) RETURNING issuance_id AS id',
+                [a.tenant, a.environment, agent, human, company],
+              )
+            ).rows[0]!.id;
+          /** What the employee may do for this person: one word for each try. */
+          const tries = (issuance: string) =>
+            as(agent, async (client) => {
+              await client.query(
+                "SELECT set_config('north_star.ai_issuance_id',$1,false)",
+                [issuance],
+              );
+              const allowed: string[] = [];
+              const attempt = async (name: string, work: Promise<unknown>) => {
+                try {
+                  await work;
+                  allowed.push(name);
+                } catch (error) {
+                  assert.match(
+                    (error as Error).message,
+                    /^tax\.(writeDenied|readUnavailable)$/u,
+                  );
+                }
+              };
+              try {
+                await attempt(
+                  'code',
+                  review(client, 'putCode', codeProposal('AI')),
+                );
+                for (const [name, company] of [
+                  ['A', companyA],
+                  ['B', companyB],
+                ] as const)
+                  await attempt(
+                    `number ${name}`,
+                    review(client, 'putRegistration', registration(company)),
+                  );
+                await attempt(
+                  'read codes',
+                  client.query("SELECT platform.tax_read_codes('2026-01-31')"),
+                );
+                for (const [name, company] of [
+                  ['A', companyA],
+                  ['B', companyB],
+                ] as const)
+                  await attempt(
+                    `read ${name}`,
+                    client.query('SELECT platform.tax_settings_read($1)', [
+                      company,
+                    ]),
+                  );
+              } finally {
+                await client.query(
+                  "SELECT set_config('north_star.ai_issuance_id','',false)",
+                );
+              }
+              return allowed;
+            });
+          const forWriter = await open(writer, companyA);
+          const forScoped = await open(scopedA, companyA);
+          const more = 'an AI employee did more than the person who asked may';
+          assert.deepEqual(
+            await tries(forWriter),
+            ['code', 'number A', 'read codes', 'read A'],
+            more,
+          );
+          assert.deepEqual(
+            await tries(forScoped),
+            ['number A', 'read codes', 'read A'],
+            more,
+          );
+          assert.deepEqual(
+            await tries(await open(scopedA, companyB)),
+            [],
+            more,
+          );
+          assert.deepEqual(
+            await tries(await open(reader, companyA)),
+            ['read codes', 'read A'],
+            more,
+          );
+          assert.deepEqual(
+            await tries(await open(outsider, companyA)),
+            [],
+            more,
+          );
+          assert.deepEqual(await tries(''), [], more);
+          // Reviewed for a person who may, confirmed for one who may not.
+          await as(agent, async (client) => {
+            const use = (issuance: string) =>
+              client.query(
+                "SELECT set_config('north_star.ai_issuance_id',$1,false)",
+                [issuance],
+              );
+            await use(forWriter);
+            const reviewed = await review(
+              client,
+              'putCode',
+              codeProposal('AI'),
+            );
+            await use(forScoped);
+            await assert.rejects(
+              confirm(client, reviewed),
+              /tax\.writeDenied/u,
+              more,
+            );
+            await use(forWriter);
+            await confirm(client, reviewed);
+            await use('');
+          });
+          await admin.query(
+            'UPDATE platform.ai_employee_issuances SET ended_at = clock_timestamp() WHERE issuance_id = $1',
+            [forWriter],
+          );
+          assert.deepEqual(await tries(forWriter), [], more);
+        },
+      );
+      await t.test(
         'a grant revoked after the review refuses the confirm',
         async () => {
           await assert.rejects(
@@ -1239,6 +1373,16 @@ async function world(t: TestContext) {
           }),
           /tax\.invalidRegistration/u,
           'an infinite registration end was accepted',
+        );
+        // The table would refuse infinity as well; a word for a day only the
+        // format check refuses.
+        await assert.rejects(
+          change(writer, 'putRegistration', {
+            registrationId: created.registrationId,
+            effectiveTo: 'tomorrow',
+          }),
+          /tax\.invalidRegistration/u,
+          'a registration end that is no calendar date was accepted',
         );
       });
       await t.test(

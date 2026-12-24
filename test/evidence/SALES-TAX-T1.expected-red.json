@@ -206,6 +206,11 @@
           "file": "test/postgres/tax-settings.test.ts",
           "name": "a mistyped name, number or place is corrected until a live bill carries it",
           "expected": "a fact on a live bill was changed"
+        },
+        {
+          "file": "test/postgres/tax-settings.test.ts",
+          "name": "a correction waits for a bill being issued, and then finds it",
+          "expected": "a correction slipped past a bill being issued"
         }
       ]
     },
@@ -257,6 +262,11 @@
           "file": "test/postgres/tax-settings.test.ts",
           "name": "a mistyped name, number or place is corrected until a live bill carries it",
           "expected": "the history does not keep what was corrected"
+        },
+        {
+          "file": "test/postgres/tax-settings.test.ts",
+          "name": "an ID in another spelling is the same number: a change in between is told, and the history keeps it",
+          "expected": "an ID was kept in the spelling it was typed in"
         }
       ]
     },
@@ -274,6 +284,11 @@
           "file": "test/postgres/tax-settings.test.ts",
           "name": "two people at once: one wins, the other is told",
           "expected": "the second person was not told"
+        },
+        {
+          "file": "test/postgres/tax-settings.test.ts",
+          "name": "an ID in another spelling is the same number: a change in between is told, and the history keeps it",
+          "expected": "a change in between was overwritten unseen"
         }
       ]
     },
@@ -332,7 +347,7 @@
       "name": "t1-history-one-company",
       "claim": "Another company's changes never show in the history.",
       "file": "db/migrations/0294_tax_settings.sql",
-      "original": "ELSE lower(q.details->>'companyId') = company::text END",
+      "original": "ELSE north_star_internal.tax_id(q.details->>'companyId') = company END",
       "replacement": "ELSE true END",
       "test": {
         "files": ["test/postgres/tax-settings.test.ts"]
@@ -342,6 +357,11 @@
           "file": "test/postgres/tax-settings.test.ts",
           "name": "the number, accounts and history of one company never show for the other",
           "expected": "company one's number shows for company two"
+        },
+        {
+          "file": "test/postgres/tax-settings.test.ts",
+          "name": "an ID in another spelling is the same number: a change in between is told, and the history keeps it",
+          "expected": "the history compares the spelling of an ID"
         }
       ]
     },
@@ -490,8 +510,8 @@
       "name": "t1-registration-overlap",
       "claim": "Two numbers of one company for one place never overlap, and the refusal says so.",
       "file": "db/migrations/0294_tax_settings.sql",
-      "original": "EXCEPTION WHEN exclusion_violation THEN RAISE EXCEPTION 'tax.registrationOverlap'; END;",
-      "replacement": "EXCEPTION WHEN division_by_zero THEN NULL; END;",
+      "original": "WHEN exclusion_violation THEN RAISE EXCEPTION 'tax.registrationOverlap';",
+      "replacement": "WHEN division_by_zero THEN NULL;",
       "test": {
         "files": ["test/postgres/tax-settings.test.ts"]
       },
@@ -500,6 +520,176 @@
           "file": "test/postgres/tax-settings.test.ts",
           "name": "a number for days that already have one is refused in words",
           "expected": "conflicting key value"
+        }
+      ]
+    },
+    {
+      "name": "t1-id-kept-in-one-spelling",
+      "claim": "A review keeps an ID in one spelling, however it was typed.",
+      "file": "db/migrations/0294_tax_settings.sql",
+      "original": "k WHERE north_star_internal.tax_id(proposal->>k) IS NOT NULL;",
+      "replacement": "k WHERE false;",
+      "test": {
+        "files": ["test/postgres/tax-settings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-settings.test.ts",
+          "name": "an ID in another spelling is the same number: a change in between is told, and the history keeps it",
+          "expected": "an ID was kept in the spelling it was typed in"
+        }
+      ]
+    },
+    {
+      "name": "t1-id-compared-as-an-id",
+      "claim": "What a change is made against is found by the ID, not by its spelling.",
+      "file": "db/migrations/0294_tax_settings.sql",
+      "original": "AND g.registration_id = north_star_internal.tax_id(proposal->>'registrationId'))",
+      "replacement": "AND g.registration_id::text = lower(proposal->>'registrationId'))",
+      "test": {
+        "files": ["test/postgres/tax-settings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-settings.test.ts",
+          "name": "an ID in another spelling is the same number: a change in between is told, and the history keeps it",
+          "expected": "the stored number is looked up by the spelling of its ID"
+        }
+      ]
+    },
+    {
+      "name": "t1-history-compares-ids",
+      "claim": "A change is in the history of its company, however its ID was typed.",
+      "file": "db/migrations/0294_tax_settings.sql",
+      "original": "AND g.registration_id = north_star_internal.tax_id(q.details->>'registrationId'))",
+      "replacement": "AND g.registration_id::text = lower(q.details->>'registrationId'))",
+      "test": {
+        "files": ["test/postgres/tax-settings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-settings.test.ts",
+          "name": "an ID in another spelling is the same number: a change in between is told, and the history keeps it",
+          "expected": "the history compares the spelling of an ID"
+        }
+      ]
+    },
+    {
+      "name": "t1-ai-within-the-asker",
+      "claim": "An AI employee has a tax right only where the person who asks has it.",
+      "file": "db/migrations/0294_tax_settings.sql",
+      "original": "AND (NOT platform.is_ai_employee(m.tenant_id, m.environment_id, m.principal_id)",
+      "replacement": "AND (true",
+      "test": {
+        "files": ["test/postgres/tax-catalog.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-catalog.test.ts",
+          "name": "an AI employee never has more tax rights than the person who asks",
+          "expected": "an AI employee did more than the person who asked may"
+        }
+      ]
+    },
+    {
+      "name": "t1-ai-group-right",
+      "claim": "A right for the whole group needs a person who holds it for the whole group.",
+      "file": "db/migrations/0294_tax_settings.sql",
+      "original": "(scope <> 'tenant' AND asker.legal_entity_id = i.company_id)",
+      "replacement": "(asker.legal_entity_id = i.company_id)",
+      "test": {
+        "files": ["test/postgres/tax-catalog.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-catalog.test.ts",
+          "name": "an AI employee never has more tax rights than the person who asks",
+          "expected": "an AI employee did more than the person who asked may"
+        }
+      ]
+    },
+    {
+      "name": "t1-ai-one-company",
+      "claim": "An AI employee acts only in the company it was opened for.",
+      "file": "db/migrations/0294_tax_settings.sql",
+      "original": "AND (scope IN ('any', 'tenant') OR i.company_id = company)",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/tax-catalog.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-catalog.test.ts",
+          "name": "an AI employee never has more tax rights than the person who asks",
+          "expected": "an AI employee did more than the person who asked may"
+        }
+      ]
+    },
+    {
+      "name": "t1-tax-one-name",
+      "claim": "One place has a tax name once.",
+      "file": "db/migrations/0294_tax_settings.sql",
+      "original": "CREATE UNIQUE INDEX tax_components_one_name",
+      "replacement": "CREATE INDEX tax_components_one_name",
+      "test": {
+        "files": ["test/postgres/tax-settings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-settings.test.ts",
+          "name": "one place has a tax name once, so one tax is never charged twice",
+          "expected": "a second tax of one name was entered in one place"
+        }
+      ]
+    },
+    {
+      "name": "t1-table-refusals-in-words",
+      "claim": "A value only the table refuses is refused with its reason.",
+      "file": "db/migrations/0294_tax_settings.sql",
+      "original": "WHEN check_violation THEN GET",
+      "replacement": "WHEN division_by_zero THEN GET",
+      "test": {
+        "files": ["test/postgres/tax-settings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-settings.test.ts",
+          "name": "a value only the table refuses is refused in words too",
+          "expected": "violates check constraint"
+        }
+      ]
+    },
+    {
+      "name": "t1-place-waits",
+      "claim": "A corrected place name waits for a bill that is being issued.",
+      "file": "db/migrations/0294_tax_settings.sql",
+      "original": "      PERFORM 1 FROM platform.tax_catalog_codes c WHERE (c.tenant_id, c.environment_id) = (t, e)\n        ORDER BY c.code_id FOR UPDATE;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/tax-settings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-settings.test.ts",
+          "name": "a correction waits for a bill being issued, and then finds it",
+          "expected": "a correction slipped past a bill being issued"
+        }
+      ]
+    },
+    {
+      "name": "t1-void-frees-the-rate",
+      "claim": "A voided bill does not hold a rate for ever.",
+      "file": "db/migrations/0294_tax_settings.sql",
+      "original": "a.assessment_id));\n  IF billed",
+      "replacement": "a.record_id));\n  IF billed",
+      "test": {
+        "files": ["test/postgres/document-tax.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax.test.ts",
+          "name": "a void marks the assessment withdrawn, and a version may not start on or before a live tax point",
+          "expected": "tax.versionBeforeAssessed"
         }
       ]
     }

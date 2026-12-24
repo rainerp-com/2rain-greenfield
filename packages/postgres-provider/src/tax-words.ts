@@ -19,13 +19,15 @@ const WORDS: Readonly<Record<string, (detail: string) => string>> =
       detail === ''
         ? 'This tax already has another name. Use that name, or correct it first.'
         : `This tax is already named "${detail}". Use that name, or correct it first.`,
+    'tax.taxNameTaken': () =>
+      'This place already has a tax with this name. Use that tax, or give this one another name.',
     'tax.taxTwice': () => 'The same tax is in this code twice. Take one out.',
     'tax.nameOnBill': (detail) =>
       `${onBill(detail)} carries this tax name, so it can no longer be corrected. Enter a new tax instead.`,
     'tax.numberOnBill': (detail) =>
       `${onBill(detail)} carries this tax number, so it can no longer be corrected. End it on a day, and enter the right number from that day.`,
     'tax.placeOnBill': (detail) =>
-      `${onBill(detail)} carries this place, so its name can no longer be corrected. Enter a new place instead.`,
+      `${onBill(detail)} carries this place, so its name can no longer be corrected. Enter a new place, and its taxes with it, instead.`,
     'tax.placeNameTaken': () =>
       'There is already a place with this name. Use that one.',
     'tax.placeUnknown': () => 'This place is not in the list. Enter it first.',
