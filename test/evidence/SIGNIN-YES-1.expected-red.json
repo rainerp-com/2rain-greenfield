@@ -60,6 +60,11 @@
           "file": "test/postgres/staff-workflow-decision.test.ts",
           "name": "the person sees the exact step, and only in its own company",
           "expected": "the oldest waiting step is not listed"
+        },
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "one’s own entry: as soon as another person can say yes, they must",
+          "expected": "the starter is not told that another person decides"
         }
       ]
     },
@@ -93,7 +98,7 @@
         {
           "file": "test/postgres/staff-workflow-decision.test.ts",
           "name": "one’s own entry: as soon as another person can say yes, they must",
-          "expected": "a person approved their own entry beside a second person"
+          "expected": "the starter is not told that another person decides"
         }
       ]
     },
