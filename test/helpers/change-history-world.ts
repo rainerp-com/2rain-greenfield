@@ -148,6 +148,15 @@ async function worldOf(f: Fixture) {
           actor,
         ),
       ),
+    restore: async (type: string, at: Stored, actor: Actor) =>
+      done(
+        await f.invoke(
+          `${type}_restore`,
+          { recordId: at.recordId, expectedRevision: at.revision },
+          randomUUID(),
+          actor,
+        ),
+      ),
     /** What a stored change says of its day; documents themselves never change. */
     onDays: async (recordId: string, days: readonly string[]) => {
       const client = await pool.connect();

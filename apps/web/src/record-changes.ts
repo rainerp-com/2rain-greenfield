@@ -26,7 +26,10 @@ function whoWords(who: ChangeAuthor): string {
   switch (who.kind) {
     case 'person':
       return (
-        (who.name ?? 'Name not known') +
+        (who.name ??
+          (who.worksFor === undefined
+            ? 'Name not known'
+            : `Somebody at ${who.worksFor}`)) +
         (who.assistant ? ' (with the assistant)' : '')
       );
     case 'automatic':
@@ -159,7 +162,9 @@ export function changeWords(
   return {
     rows,
     notes: [
-      ...(rows.length ? [] : ['No change is recorded.']),
+      ...(rows.length || found.leftOut || found.workedOut
+        ? []
+        : ['No change is recorded.']),
       ...(found.leftOut
         ? [
             'Something is left out: a change of a field or a line that you may not see, or that this app no longer has.',

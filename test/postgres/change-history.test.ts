@@ -71,7 +71,9 @@ test('the changes of a record, its lines and an item, as each person may read th
         'manager',
       );
       await w.archive('custom_order_lines', changed, 'manager');
-      const { cells } = await w.rows(ORDER, order.recordId);
+      const { cells, notes } = await w.rows(ORDER, order.recordId);
+      // Ben may read everything: nothing is left out, so nothing says so.
+      assert.deepEqual(notes, []);
       assert.deepEqual(cells.slice(0, 3), [
         [BEN, 'Lines Rope (no. 4): removed', '', ''],
         [BEN, 'Lines Rope (no. 4): Unit price', '7.00 CAD', '7.50 CAD'],
@@ -153,7 +155,7 @@ test('the changes of a record, its lines and an item, as each person may read th
               ]);
             await client.query('SET LOCAL ROLE north_star_runtime');
             const { rows } = await client.query<{ name: string }>(
-              `SELECT name FROM platform.record_change_people($1,$2,$3,
+              `SELECT DISTINCT name FROM platform.record_change_people($1,$2,$3,
                  ARRAY(SELECT change_document_id FROM platform.trust_business_change_documents WHERE record_id=$4))
                 ORDER BY name`,
               [

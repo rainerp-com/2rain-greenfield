@@ -18,9 +18,10 @@ const type = (over: Partial<HistoryType> = {}): HistoryType => ({
   permissionId: 'p',
   stateFieldId: `${NS}:derived_state_field.machine.custom_order`,
   fields: [
-    { id: at('price'), label: 'Price' },
-    { id: at('cost'), label: 'Cost' },
-    { id: at('total'), label: 'Total' },
+    { id: at('price'), label: 'Price', compare: 'number' },
+    { id: at('cost'), label: 'Cost', compare: 'number' },
+    { id: at('total'), label: 'Total', compare: 'number' },
+    { id: at('revision'), label: 'Drawing revision' },
     { id: at('currency'), label: 'Currency' },
     {
       id: `${NS}:relation.custom_order_customer`,
@@ -62,6 +63,7 @@ const document = (
   actorKind: 'HUMAN',
   actorId: who,
   humanId: who,
+  releaseId: 'today',
   changes: changes.map(([fieldId, from, to]) => ({
     fieldId: audit(fieldId),
     oldState: value(from),
@@ -82,7 +84,8 @@ const tell = (
   documents: readonly ChangeDocument[],
   record: HistorySubject,
   lines: readonly HistorySubject[] = [],
-  workedOut: readonly string[] = [],
+  workedOut:
+    readonly string[] | Readonly<Record<string, readonly string[]>> = [],
 ) =>
   changesFrom({
     record,
@@ -92,8 +95,16 @@ const tell = (
       [ANNA!, 'Anna Example'],
       [BEN!, 'Ben Example'],
     ]),
-    workedOut: new Set(workedOut),
-    actionLabel: (id) => (id === 'post' ? 'Post the invoice' : undefined),
+    workedOut: (releaseId) =>
+      new Set(
+        'today' in workedOut || !Array.isArray(workedOut)
+          ? (workedOut as Readonly<Record<string, readonly string[]>>)[
+              releaseId ?? 'today'
+            ]
+          : (workedOut as readonly string[]),
+      ),
+    actionLabel: ({ actionId }) =>
+      actionId === 'post' ? 'Post the invoice' : 'Another action',
     linkName: (_, id) =>
       id === 'known' ? 'North Yard' : 'a record you cannot open',
   });
@@ -258,4 +269,205 @@ test('a line changed through its record stands under the line; one that may not 
   const without = tell([through], subject({}));
   assert.deepEqual(without.changes, []);
   assert.equal(without.leftOut, true);
+});
+
+/** What the posting service writes beside its record, in words of its own. */
+const posting = (
+  from: string,
+  to: string,
+  over: Partial<ChangeDocument> = {},
+): Partial<ChangeDocument> => ({
+  actionId: 'capability',
+  posting: { label: 'Posted' },
+  changes: [
+    { fieldId: 'state', oldState: value(from), newState: value(to) },
+    {
+      fieldId: 'quantityDelta',
+      oldState: { state: 'ABSENT' },
+      newState: value(['-1', '1']),
+    },
+  ],
+  ...over,
+});
+
+test('the link of a line to its own record is no change that is left out', () => {
+  const parent = `${NS}:relation.custom_order_lines_parent`;
+  const lineType = type({
+    entityId: `${NS}:entity.custom_order_lines`,
+    label: 'Lines',
+    stateFieldId: null,
+    parents: [parent],
+    fields: [{ id: at('qty'), label: 'Quantity', compare: 'number' }],
+  });
+  const line: HistorySubject = {
+    type: lineType,
+    recordId: LINE,
+    line: { type: 'Lines', name: 'Rope (no. 1)' },
+    readable: new Set([at('qty')]),
+    now: { [at('qty')]: '2' },
+  };
+  const added = document('2026-03-05', ANNA!, [], { recordId: LINE });
+  const made: ChangeDocument = {
+    ...added,
+    entityId: lineType.entityId,
+    changes: [
+      {
+        fieldId: 'recordLifecycle',
+        oldState: { state: 'ABSENT' },
+        newState: value('created'),
+      },
+      {
+        fieldId: audit(at('qty')),
+        oldState: { state: 'ABSENT' },
+        newState: value('2'),
+      },
+      {
+        fieldId: audit(parent),
+        oldState: { state: 'ABSENT' },
+        newState: value(RECORD),
+      },
+    ],
+  };
+  const told = tell([made], subject({}), [line]);
+  assert.deepEqual(values(told), [['2026-03-05', 'created']]);
+  assert.equal(told.leftOut, false);
+});
+
+test('a unit handed over and returned: one row each, and its stage did not change', () => {
+  const state = `${NS}:derived_state_field.machine.custom_order`;
+  const told = tell(
+    [
+      document(
+        '2026-03-06',
+        BEN!,
+        [],
+        posting('reviewed', 'posted', { posting: { label: 'Returned' } }),
+      ),
+      document(
+        '2026-03-05',
+        BEN!,
+        [],
+        posting('reviewed', 'posted', { posting: { label: 'Handed over' } }),
+      ),
+      document('2026-03-04', ANNA!, [[state, 's.done', 's.open']]),
+    ],
+    subject({ [state]: 's.open' }),
+  );
+  assert.deepEqual(
+    told.changes.map(({ who, what }) => [
+      who.kind === 'person' ? who.name : who.kind,
+      what.kind === 'action' ? what.label : what.kind,
+    ]),
+    [
+      ['Ben Example', 'Returned'],
+      ['Ben Example', 'Handed over'],
+      ['Anna Example', 'value'],
+    ],
+  );
+  assert.equal(told.leftOut, false);
+});
+
+test('a posted goods receipt is one row with the person, not a stage nobody recorded', () => {
+  const field = at('state_choice');
+  const receipt: HistorySubject = {
+    ...subject({ [field]: 'o.posted' }),
+    type: type({
+      stateFieldId: null,
+      fields: [
+        {
+          id: field,
+          label: 'State',
+          options: [
+            { id: 'o.draft', label: 'draft' },
+            { id: 'o.posted', label: 'posted' },
+          ],
+        },
+      ],
+    }),
+    readable: new Set([field]),
+  };
+  const made = document('2026-03-03', ANNA!, [[field, null, 'o.draft']]);
+  const told = tell(
+    [
+      document(
+        '2026-03-05',
+        BEN!,
+        [],
+        posting('draft', 'posted', {
+          posting: {
+            label: 'Posted',
+            state: { fieldId: field, from: 'o.draft', to: 'o.posted' },
+          },
+        }),
+      ),
+      {
+        ...made,
+        changes: [
+          {
+            fieldId: 'recordLifecycle',
+            oldState: { state: 'ABSENT' },
+            newState: value('created'),
+          },
+          ...made.changes,
+        ],
+      },
+    ],
+    receipt,
+  );
+  assert.deepEqual(
+    told.changes.map(({ at: when, who, what }) => [
+      when.slice(0, 10),
+      who.kind === 'person' ? who.name : who.kind,
+      what.kind === 'action' ? what.label : what.kind,
+    ]),
+    [
+      ['2026-03-05', 'Ben Example', 'Posted'],
+      ['2026-03-03', 'Anna Example', 'created'],
+    ],
+  );
+});
+
+test('a text is compared as text, a number by its value', () => {
+  const told = tell(
+    [
+      document('2026-03-05', BEN!, [
+        [at('revision'), '1.10', '1.1'],
+        [at('price'), '85.00', '85.0'],
+      ]),
+    ],
+    subject({ [at('revision')]: '1.1', [at('price')]: '85.000' }),
+  );
+  assert.deepEqual(values(told), [
+    ['2026-03-05', 'Ben Example', 'Drawing revision', '1.10', '1.1'],
+  ]);
+});
+
+test('what people typed before a field was worked out stays listed', () => {
+  const told = tell(
+    [
+      document('2026-03-12', BEN!, [[at('price'), '64.00', '72.00']]),
+      document('2026-03-03', ANNA!, [[at('price'), '85.00', '90.00']], {
+        releaseId: 'typed',
+      }),
+    ],
+    subject({ [at('price')]: '72.00' }),
+    [],
+    { today: [at('price')], typed: [] },
+  );
+  assert.deepEqual(values(told), [
+    ['2026-03-03', 'Anna Example', 'Price', '85.00', '90.00'],
+  ]);
+  assert.equal(told.workedOut, true);
+  // Nothing was worked out while a document stood: nothing is said of it.
+  const typed = tell(
+    [
+      document('2026-03-03', ANNA!, [[at('price'), '85.00', '90.00']], {
+        releaseId: 'typed',
+      }),
+    ],
+    subject({ [at('price')]: '90.00' }),
+    [],
+    { today: [at('price')], typed: [] },
+  );
+  assert.equal(typed.workedOut, false);
 });

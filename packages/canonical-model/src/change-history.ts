@@ -34,6 +34,9 @@ export interface HistoryField {
   readonly options?: readonly { readonly id: string; readonly label: string }[];
   /** A link: the record type it names. */
   readonly target?: string;
+  /** A number is compared by its value, a moment is written in more ways than
+   * one; anything else is compared as it is stored. */
+  readonly compare?: 'number' | 'moment';
 }
 export interface HistoryType {
   readonly entityId: string;
@@ -43,6 +46,8 @@ export interface HistoryType {
   readonly permissionId: string;
   readonly fields: readonly HistoryField[];
   readonly stateFieldId: string | null;
+  /** A line: the links to the record it belongs to. */
+  readonly parents?: readonly string[];
 }
 export interface BoundChangeHistory extends HistoryType {
   readonly lines: readonly (HistoryType & { readonly relationId: string })[];
@@ -52,6 +57,16 @@ export const changeHistoriesOf = (def: unknown): readonly string[] =>
   rows(def, 'changeHistories').map((row) => String(row.entityId));
 export const declaresChangeHistory = (def: unknown): boolean =>
   changeHistoriesOf(def).length > 0;
+
+const COMPARED: Readonly<Record<string, 'number' | 'moment'>> = {
+  integerFieldType: 'number',
+  exactDecimalFieldType: 'number',
+  moneyFieldType: 'number',
+  quantityFieldType: 'number',
+  dateFieldType: 'moment',
+  timeFieldType: 'moment',
+  dateTimeFieldType: 'moment',
+};
 
 function typeOf(def: unknown, entityId: string): HistoryType | null {
   const entity = rows(def, 'entities').find((e) => e.entityId === entityId);
@@ -72,9 +87,12 @@ function typeOf(def: unknown, entityId: string): HistoryType | null {
   for (const field of rows(def, 'fields')) {
     if (target(field.entity) !== entityId) continue;
     const options = rows(field.fieldType, 'options');
+    const compare =
+      COMPARED[String((field.fieldType as { kind?: unknown } | null)?.kind)];
     fields.set(String(field.fieldId), {
       id: String(field.fieldId),
       label: String(field.label),
+      ...(compare && { compare }),
       ...(options.length && {
         options: options.map((option) => ({
           id: String(option.optionId),
@@ -101,6 +119,14 @@ function typeOf(def: unknown, entityId: string): HistoryType | null {
         target: to,
       });
     }
+  const parents = rows(def, 'relations')
+    .filter(
+      (r) =>
+        target(r.sourceEntity) === entityId &&
+        r.ownership === 'parentScopedChild',
+    )
+    .map((r) => String(r.relationId))
+    .sort();
   return {
     entityId,
     label: String(entity.label),
@@ -108,6 +134,7 @@ function typeOf(def: unknown, entityId: string): HistoryType | null {
     permissionId: target(read.permission),
     fields: [...fields.values()].sort((a, b) => (a.id < b.id ? -1 : 1)),
     stateFieldId,
+    ...(parents.length && { parents }),
   };
 }
 
@@ -244,6 +271,8 @@ export type ChangeAuthor =
   | {
       readonly kind: 'person';
       readonly name: string | null;
+      /** Somebody the reader shares no company with: where they work. */
+      readonly worksFor?: string;
       readonly assistant?: true;
     }
   | { readonly kind: 'automatic' | 'assistant' | 'unrecorded' };
