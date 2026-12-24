@@ -13,14 +13,17 @@
  * - A person who may not read the invoice, or its lines, is told the amount
  *   is not shown: no number and no 0.00, and the same words before anything
  *   was billed. Looking records no denied read.
- * - Removing a billed line from the record, or retiring the button that
- *   billed it, takes nothing off what was invoiced.
+ * - A line on an issued invoice cannot be removed. One that was removed
+ *   before that rule, or retiring the button that billed it, takes nothing
+ *   off what was invoiced.
  * - An invoice of more records than its page lists says how many more, and
  *   reads a few of them at a time.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+
+import { escapeIdentifier } from 'pg';
 
 import {
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
@@ -460,8 +463,9 @@ test(
             'Nothing is invoiced from this record.',
           );
 
-          // A job may be billed before it is opened, while its lines can still
-          // be removed: removing them takes nothing off the figure.
+          // A job may be billed before it is opened. A line on an issued invoice
+          // stays then (EVERY-LINKED-1); one removed before that rule existed
+          // is archived here in the table, and takes nothing off the figure.
           const early = await job('Job 4', ['45', '120'], false);
           const earlyJob = { ...firstJob, recordId: early };
           await issue(await bill(early, 1), '165');
@@ -476,16 +480,44 @@ test(
               relationId: `${NS}relation.${JOB}_lines_parent`,
             },
           });
+          const { rows: tables } = await pool.query<{ name: string }>(
+            `SELECT e->>'physicalTableName' AS name
+               FROM platform.active_release_pointers p
+               JOIN platform.tenant_release_projection_links l USING (tenant_id, environment_id, release_id)
+               JOIN platform.tenant_release_chunk_links c USING (tenant_id, environment_id, release_id, projection_instance_id)
+               JOIN platform.release_artifact_blobs b ON b.content_hash = c.chunk_hash
+                AND b.artifact_kind = 'projectionChunk'
+              CROSS JOIN LATERAL jsonb_array_elements(convert_from(b.canonical_bytes, 'UTF8')::jsonb->'entities') e
+              WHERE p.tenant_id = $1 AND p.environment_id = $2 AND e->>'entityId' = $3
+                AND l.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
+            [scope[0], scope[1], `${NS}entity.${JOB}_lines`],
+          );
+          assert.equal(tables.length, 1);
+          const lineTable = tables[0]!.name;
           for (const charge of [120, 45]) {
             const line = workLines.find(
               (row) =>
                 Number(row.values[`${NS}field.${JOB}_lines_charge`]) === charge,
             );
             assert.ok(line, `the job has no line of ${String(charge)}`);
-            await invoke(JOB + '_lines_archive', {
-              recordId: line.recordId,
-              expectedRevision: line.revision,
-            });
+            await assert.rejects(
+              world.invoke(JOB + '_lines_archive', {
+                recordId: line.recordId,
+                expectedRevision: line.revision,
+              }),
+              /cannot be archived: it is on issued customer bill CB-000002\. Void that invoice first/u,
+              'a line on an issued invoice was removed',
+            );
+            assert.equal(
+              (
+                await pool.query(
+                  `UPDATE north_star_module.${escapeIdentifier(lineTable)}
+                      SET archived_at = now(), revision = revision + 1 WHERE record_id = $1`,
+                  [line.recordId],
+                )
+              ).rowCount,
+              1,
+            );
             assert.equal(
               await invoiced(early),
               earlySent,
