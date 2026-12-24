@@ -193,6 +193,204 @@
           "expected": "strictly equal"
         }
       ]
+    },
+    {
+      "name": "bfl-cancelled-covers",
+      "claim": "A cancelled order that could be reopened is no draft (silent harm: the page says a draft covers the need, and the item runs short).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "      (!cancelled.has(state) || starting.has(state)),\n",
+      "replacement": "      [cancelled, starting].length === 2,\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-counting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "a cancelled draft covers nothing, and covers again once it is reopened",
+          "expected": "a cancelled order covers the need"
+        }
+      ]
+    },
+    {
+      "name": "bfl-sent-back-not-counted",
+      "claim": "A draft counts also where a move leads back to it, as an order sent back does (silent harm: the same need ordered twice).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "  const starts = [...first, ...edited.flat()].filter(\n",
+      "replacement": "  const starts = first.filter(\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-counting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "a cancelled draft covers nothing, and covers again once it is reopened",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "an order sent back to draft is counted once",
+          "expected": "an order sent back is not counted once"
+        },
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "a box of twelve on a draft is twelve",
+          "expected": "a box is counted as one"
+        },
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "a unit nobody explained: not proposed, and the page names the line",
+          "expected": "an item is proposed beside a line that cannot be counted"
+        },
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "the last price is of an order that was really placed",
+          "expected": "the price of a draft"
+        },
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "after a change, a supplier with nothing left does not stop the others",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "bfl-box-as-one",
+      "claim": "A line in another unit counts for what it is, never as the item’s own unit (silent harm: 1 BOX of 12 read as 1 EA, and 11 ordered again).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "        : factor && inOwnUnit(quantity, factor);\n",
+      "replacement": "        : quantity;\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-counting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "a box of twelve on a draft is twelve",
+          "expected": "a box is counted as one"
+        },
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "a box of twelve on order is twelve",
+          "expected": "a box on order is counted as one"
+        },
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "a unit nobody explained: not proposed, and the page names the line",
+          "expected": "an item is proposed beside a line that cannot be counted"
+        },
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "an item the Buying worklist leaves out for its unit is named",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "bfl-box-on-order-as-one",
+      "claim": "What the worklist misreads of an open line in another unit is put right before anything is proposed (silent harm: 11 ordered again).",
+      "file": "apps/web/src/order-from-list.ts",
+      "original": "    exactDecimal(exactUnits(figure) + exactUnits(facts.onOrderMore));\n",
+      "replacement": "    exactDecimal(exactUnits(figure));\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-counting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "a box of twelve on order is twelve",
+          "expected": "a box on order is counted as one"
+        },
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "a unit nobody explained: not proposed, and the page names the line",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "bfl-proposed-beside-unknown",
+      "claim": "Beside a line in a unit nobody explained nothing is proposed (silent harm: ordered again, for the line was left out of the sum).",
+      "file": "apps/web/src/order-from-list.ts",
+      "original": "    proposed: facts.uncounted.length\n",
+      "replacement": "    proposed: facts.uncounted.length < 0\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-counting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "a unit nobody explained: not proposed, and the page names the line",
+          "expected": "an item is proposed beside a line that cannot be counted"
+        }
+      ]
+    },
+    {
+      "name": "bfl-cancelled-price",
+      "claim": "The price of an order cancelled with its own Cancel is not the last price (silent harm: a mistaken 250.00 ordered again).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "          open.has(state) || (!unplaced.has(state) && !cancelled.has(state)),\n",
+      "replacement": "          open.has(state) || !unplaced.has(state),\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-safety.test.ts",
+          "name": "an order cancelled with its own Cancel gives no last price",
+          "expected": "the price and supplier of a cancelled order are offered"
+        }
+      ]
+    },
+    {
+      "name": "bfl-draft-price",
+      "claim": "A price that was only typed on a draft is not the last price (silent harm: a price nobody agreed).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "        (l) => l.supplier !== null && shape.placed.has(l.state),\n",
+      "replacement": "        (l) => l.supplier !== null,\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-counting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "the last price is of an order that was really placed",
+          "expected": "the price of a draft"
+        }
+      ]
+    },
+    {
+      "name": "bfl-box-price",
+      "claim": "The price of a box is not taken for the price of one (silent harm: 30.00 for each instead of 2.50).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "              (l) => l.unit === null || unitCode(l.unit) === unitCode(unit),\n",
+      "replacement": "              () => true,\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-counting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "a box of twelve on order is twelve",
+          "expected": "the price of a box became the price of one"
+        }
+      ]
+    },
+    {
+      "name": "bfl-kept-price-told",
+      "claim": "A price that a person may not read on the order line is not told here either (harm: a price read without the right).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "    const price = records[0] && readable(records[0], shape.price);\n",
+      "replacement": "    const price = records[0] && String(records[0].values[shape.price]);\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-counting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "a price kept from a person stays kept from them here",
+          "expected": "a price is told that the person may not read"
+        }
+      ]
     }
   ]
 }

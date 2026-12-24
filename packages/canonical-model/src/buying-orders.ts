@@ -104,6 +104,17 @@ export function proposedQuantity(item: {
   return exactDecimal(((short + step - 1n) / step) * step);
 }
 
+/** A quantity of another unit in the item's own, `times / per` for each; null
+ * when it has more places than a quantity can be: it is never rounded. */
+export function inOwnUnit(
+  quantity: string,
+  { times, per }: { readonly times: string; readonly per: string },
+): string | null {
+  const units = exactUnits(quantity) * BigInt(times);
+  const step = 10n ** BigInt(PLACES - QUANTITY_PLACES) * BigInt(per);
+  return units % step === 0n ? exactDecimal(units / BigInt(per)) : null;
+}
+
 /** Quantity times price in cents, rounded once, half to even. */
 export function orderLineAmount(quantity: string, price: string): string {
   const one = 10n ** BigInt(PLACES);
@@ -114,18 +125,24 @@ export function orderLineAmount(quantity: string, price: string): string {
   return `${String(cents / 100n)}.${String(cents % 100n).padStart(2, '0')}`;
 }
 
-/** A draft order that has the item already. */
-export interface DraftedOrder {
+/** An order line that has the item already. */
+export interface OrderedLine {
   readonly orderId: string;
   readonly order: string;
   readonly quantity: string;
+  /** The line's own unit; null when it is the item's. */
+  readonly unit: string | null;
+}
+/** One that counts, with its quantity in the item's own unit. */
+export interface CountedLine extends OrderedLine {
+  readonly counted: string;
 }
 /** What was last paid, or asked, for one of the item in its own unit. */
 export interface LastPrice {
   readonly price: string;
   readonly currency: string | null;
-  /** When that order was made, and which one it is. */
-  readonly madeAt: string | null;
+  /** The company's own day on which that order was made, and which one it is. */
+  readonly madeOn: string | null;
   readonly orderId: string;
   readonly order: string;
 }
@@ -138,9 +155,16 @@ export interface PastSupplier {
   readonly placeId: string | null;
 }
 export interface BuyingFacts {
-  /** On orders that do not count as on order yet. */
+  /** On orders that do not count as on order yet, in the item's own unit. */
   readonly drafted: string;
-  readonly drafts: readonly DraftedOrder[];
+  readonly drafts: readonly CountedLine[];
+  /** Open lines in another unit, and what they are more (or less) than the
+   * worklist counts, which reads their quantity as the item's own unit. */
+  readonly openInOther: readonly CountedLine[];
+  readonly onOrderMore: string;
+  /** Drafts and open lines in a unit nobody said how many of its own it is:
+   * the item is not proposed beside them. */
+  readonly uncounted: readonly OrderedLine[];
   /** Stands for every open line of the item: a press names what was read. */
   readonly mark: string;
   /** The newest first. */
@@ -161,6 +185,12 @@ export interface BuyingRead {
         /** The company's own day. */
         readonly today: string;
         readonly facts: ReadonlyMap<string, BuyingFacts>;
+        /** Items not asked for, with an open line in another unit that the
+         * worklist counts for more than it is, or cannot count. */
+        readonly leftOut: readonly {
+          readonly item: string;
+          readonly lines: readonly OrderedLine[];
+        }[];
       }
     | 'withheld';
 }

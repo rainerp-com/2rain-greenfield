@@ -7,6 +7,7 @@ import {
   type BuyingFacts,
   type BuyingPress,
   type BuyingRead,
+  type OrderedLine,
   type OrderToMake,
 } from '../../../packages/canonical-model/src/index.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
@@ -115,14 +116,34 @@ export function buyingItem(
 }
 
 export function buyingRow(item: BuyingItem, facts: BuyingFacts): BuyingRow {
-  return {
+  // The worklist reads an open line in another unit as if it were in the item's
+  // own; here it counts for what it is.
+  const more = (figure: string) =>
+    exactDecimal(exactUnits(figure) + exactUnits(facts.onOrderMore));
+  const counted = {
     ...item,
+    onOrder: more(item.onOrder),
+    projected: more(item.projected),
+  };
+  return {
+    ...counted,
     facts,
-    proposed: proposedQuantity({ ...item, drafted: facts.drafted }),
+    // Beside a line nobody can count, no quantity is known to be missing.
+    proposed: facts.uncounted.length
+      ? '0'
+      : proposedQuantity({ ...counted, drafted: facts.drafted }),
     supplierId:
       facts.preferredSupplierId ?? facts.suppliers[0]?.supplierId ?? null,
   };
 }
+/** "1 BOX on Order 5": the lines nobody can count in the item's own unit. */
+export const uncountedWords = (lines: readonly OrderedLine[]) =>
+  lines.map((l) => `${l.quantity} ${l.unit ?? ''} on ${l.order}`).join(', ');
+/** Why an item is not proposed, or null. */
+export const notProposed = ({ name, unit, facts }: BuyingRow) =>
+  facts.uncounted.length
+    ? `${name} is not proposed: ${uncountedWords(facts.uncounted)} cannot be counted in ${unit || 'its own unit'}. Change that line, or add a Unit conversion where your business keeps them.`
+    : null;
 /** What a proposal was worked out from: a press names what was read. */
 export const basisOf = (row: BuyingRow) =>
   [
@@ -130,6 +151,7 @@ export const basisOf = (row: BuyingRow) =>
     row.minimum ?? '',
     row.upTo ?? '',
     row.facts.drafted,
+    String(row.facts.uncounted.length),
     row.facts.mark,
   ].join('|');
 
@@ -237,14 +259,20 @@ export interface ReviewedOrder {
   }[];
 }
 
+/** The orders that have something on them: one whose every line is 0 is left
+ * out and does not stop the others. */
+export const keptOrders = (orders: readonly ReviewedOrder[]) =>
+  orders.filter(({ lines }) => lines.some((l) => !isNone(l.quantity)));
+
 /** What stops the orders from being made as they are typed, in sentences. */
 export function orderProblems(
   orders: readonly ReviewedOrder[],
   into: OrdersInto,
 ): string[] {
-  return orders.flatMap(({ supplier, head, lines }) => {
+  const kept = keptOrders(orders);
+  if (!kept.length) return ['Every line is 0, so there is no order to make.'];
+  return kept.flatMap(({ supplier, head, lines }) => {
     const say = (sentence: string) => `${supplier.name}: ${sentence}`;
-    const kept = lines.filter((l) => !isNone(l.quantity));
     return [
       ...(head.name === '' || head.name.length > 240
         ? [say('give the order a name of at most 240 characters.')]
@@ -272,17 +300,16 @@ export function orderProblems(
           ? [say(`type the price of one ${row.name}.`)]
           : []),
       ]),
-      ...(kept.length ? [] : [say('every line is 0, so there is no order.')]),
     ];
   });
 }
 
-/** The lines a person set to 0 are left out. */
+/** The lines a person set to 0 are left out, and an order of only such lines. */
 export const ordersToMake = (
   orders: readonly ReviewedOrder[],
   into: OrdersInto,
 ): OrderToMake[] =>
-  orders.map(({ head, lines }) => ({
+  keptOrders(orders).map(({ head, lines }) => ({
     supplierId: head.supplierId,
     name: head.name,
     currency: into.currency ? head.currency : null,

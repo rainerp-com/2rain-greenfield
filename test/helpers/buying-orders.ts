@@ -1,3 +1,4 @@
+import { draftLinkedDocument } from '../../packages/customization/src/index.js';
 import { firstPartyAuthored } from './customization-fixture.js';
 import {
   changed,
@@ -40,3 +41,45 @@ export const withBuying = (application?: unknown): Json =>
     ...BUYING,
     expected: EXPECTED,
   });
+
+/**
+ * The same orders, whose owner can also cancel and refuse a draft, take a
+ * cancelled one up again and send an open one back; and arrivals that may be
+ * entered in any unit, which bring the lists of units and conversions.
+ */
+export function ordersInAnyStage(): Json {
+  const orders = changed(firstPartyAuthored, orderTypeChange());
+  const staged = changed(orders, {
+    kind: 'extendLifecycle',
+    entity: entity(ORDER),
+    states: [{ label: 'Refused', role: 'attention' }],
+    transitions: [
+      {
+        label: 'Cancel draft',
+        from: 'Draft',
+        to: 'Cancelled',
+        cancels: true,
+      },
+      { label: 'Reopen', from: 'Cancelled', to: 'Draft' },
+      { label: 'Send back', from: 'Open', to: 'Draft' },
+      { label: 'Refuse', from: 'Draft', to: 'Refused' },
+    ],
+  });
+  return changed(
+    staged,
+    draftLinkedDocument(
+      staged,
+      entity('location'),
+      'Arrivals',
+      'exactDecimal',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Arrived',
+        headerReference: { label: 'Source', target: entity(ORDER) },
+        reference: { label: 'Product', target: entity('item') },
+        stock: 'receiveAgainstSupplyWithCost',
+        enteredUnits: true,
+      },
+    ),
+  );
+}

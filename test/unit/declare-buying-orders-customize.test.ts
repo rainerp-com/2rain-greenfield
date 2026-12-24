@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buyingOrdersOf,
+  inOwnUnit,
   itemFlowsOf,
   normalizeApplicationPackage,
   orderLineAmount,
@@ -86,6 +87,17 @@ test('what is proposed: up to the minimum, less what will be there and what is o
       drafted: '0',
     }),
     '3',
+  );
+});
+
+test('a quantity in another unit is counted exactly, or not at all', () => {
+  assert.equal(inOwnUnit('1', { times: '12', per: '1' }), '12');
+  assert.equal(inOwnUnit('0.5', { times: '12', per: '1' }), '6');
+  assert.equal(inOwnUnit('10', { times: '1', per: '4' }), '2.5');
+  assert.equal(
+    inOwnUnit('7', { times: '1', per: '12' }),
+    null,
+    'never rounded',
   );
 });
 

@@ -327,8 +327,10 @@ import {
   buyingItem,
   buyingRow,
   isRecordId,
+  keptOrders,
   MOST_PICKS,
   MOST_ROWS,
+  notProposed,
   ORDER_FROM_LIST,
   orderProblems,
   ordersToMake,
@@ -339,6 +341,7 @@ import {
   PICK_ITEM,
   PICK_SUPPLIER,
   typedAmount,
+  uncountedWords,
   type BuyingItem,
   type OrdersInto,
   typedOrders,
@@ -352,6 +355,7 @@ import {
   buyingOrdersDeclared,
   SHORT_ITEM_LIST,
   type BuyingPress,
+  type CountedLine,
 } from '../../../packages/canonical-model/src/buying-orders.js';
 import {
   changedWords,
@@ -6560,11 +6564,26 @@ const buyingOptions = (choices: readonly Named[], chosen: string | null) =>
     .join('')}`;
 const buyingItemCell = (row: BuyingItem) =>
   escapeHtml(row.sku ? `${row.sku} · ${row.name}` : row.name);
+/** Lines of orders, each in its own unit and what it is in the item's. */
+const buyingLines = (
+  links: BuyingLinks,
+  row: BuyingRow,
+  lines: readonly CountedLine[],
+) =>
+  lines
+    .map(
+      (l) =>
+        `${escapeHtml(l.unit === null ? buyingCount(row, l.quantity) : `${l.quantity} ${l.unit} (${buyingCount(row, l.counted)})`)} on ${buyingOrderLink(links, l.orderId, l.order)}`,
+    )
+    .join('<br>');
 /** How what will be there is made up, so the proposal can be followed. */
-const buyingThere = (row: BuyingItem) =>
+const buyingThere = (links: BuyingLinks, row: BuyingRow) =>
   escapeHtml(
     `${buyingCount(row, row.projected)} (${row.usable} usable, ${row.onOrder} on order, ${row.promised} promised)`,
-  );
+  ) +
+  (row.facts.openInOther.length
+    ? `<br>${buyingLines(links, row, row.facts.openInOther)}`
+    : '');
 
 interface BuyingLinks {
   readonly list: string;
@@ -6577,14 +6596,7 @@ const buyingOrderLink = (links: BuyingLinks, id: string, name: string) => {
     : `<a href="${escapeHtml(href)}">${escapeHtml(name)}</a>`;
 };
 const buyingDrafts = (links: BuyingLinks, row: BuyingRow) =>
-  row.facts.drafts.length
-    ? row.facts.drafts
-        .map(
-          (d) =>
-            `${escapeHtml(buyingCount(row, d.quantity))} on ${buyingOrderLink(links, d.orderId, d.order)}`,
-        )
-        .join('<br>')
-    : 'None';
+  buyingLines(links, row, row.facts.drafts) || 'None';
 const buyingNotes = (sentences: readonly string[], title: string) =>
   sentences.length
     ? `<section class="panel" role="alert" aria-label="${title}"><h2>${title}</h2><ul>${sentences.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul></section>`
@@ -6610,7 +6622,10 @@ function renderPicks(
 ): string {
   const { links, chosen } = words;
   const open = rows.filter((r) => r.proposed !== '0');
-  const covered = rows.filter((r) => r.proposed === '0');
+  const unknown = rows.filter((r) => r.facts.uncounted.length);
+  const covered = rows.filter(
+    (r) => r.proposed === '0' && !r.facts.uncounted.length,
+  );
   const heads = [
     'Item',
     'Will be there',
@@ -6620,7 +6635,7 @@ function renderPicks(
   ];
   const figures = (row: BuyingRow) =>
     readyCell('Item', buyingItemCell(row)) +
-    readyCell('Will be there', buyingThere(row)) +
+    readyCell('Will be there', buyingThere(links, row)) +
     readyCell('Minimum', escapeHtml(row.minimum ?? '—')) +
     readyCell('Up to', escapeHtml(row.upTo ?? '—')) +
     readyCell('On drafts already', buyingDrafts(links, row));
@@ -6662,6 +6677,16 @@ function renderPicks(
           covered.map((row) => `<tr>${figures(row)}</tr>`),
         )}</section>`
       : ''
+  }${
+    unknown.length
+      ? `<section class="panel" aria-label="Not proposed"><h2>Not proposed</h2><p>An order for these is in a unit nobody said how many of the item’s own it is, so what is missing is not known. Change that line to the item’s own unit, or add a Unit conversion where your business keeps them.</p>${readyTable(
+          [...heads, 'Cannot be counted'],
+          unknown.map(
+            (row) =>
+              `<tr>${figures(row)}${readyCell('Cannot be counted', row.facts.uncounted.map((l) => `${escapeHtml(`${l.quantity} ${l.unit ?? ''}`)} on ${buyingOrderLink(links, l.orderId, l.order)}`).join('<br>'))}</tr>`,
+          ),
+        )}</section>`
+      : ''
   }<p><a href="${escapeHtml(links.list)}">Back to the list</a></p>`;
 }
 
@@ -6681,6 +6706,7 @@ function renderReview(
   const input = (name: string, value: string, label: string, more = '') =>
     `<input name="${name}" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}"${more}>`;
   const decimal = ' inputmode="decimal" autocomplete="off"';
+  const making = keptOrders(orders).length;
   return `${buyingHeading('Read the orders')}${buyingNotes(words.problems ?? [], words.title ?? 'Not yet')}<form method="post">${buyingHidden(BUY_KEY, key)}${orders
     .map((order) => {
       const { supplier, head, lines } = order;
@@ -6752,7 +6778,7 @@ function renderReview(
     })
     .join(
       '',
-    )}<p>Confirm makes ${orders.length === 1 ? 'one draft' : `${String(orders.length)} drafts, all of them or none`} of “${escapeHtml(words.orderLabel)}”. Nothing is sent to a supplier, received or posted. A quantity of 0 leaves the line out.</p><p><button type="submit" name="${BUY_STEP}" value="make">Confirm: make the drafts</button> <button type="submit" class="secondary-action" name="${BUY_STEP}" value="again">Work out the amounts again</button></p></form><p><a href="${escapeHtml(words.back)}">Choose other items</a></p>`;
+    )}<p>${making === 0 ? 'Every line is 0, so Confirm makes nothing' : `Confirm makes ${making === 1 ? 'one draft' : `${String(making)} drafts, all of them or none`} of “${escapeHtml(words.orderLabel)}”`}. Nothing is sent to a supplier, received or posted. A quantity of 0 leaves the line out, and a supplier with only such lines gets no order.</p><p><button type="submit" name="${BUY_STEP}" value="make">Confirm: make the drafts</button> <button type="submit" class="secondary-action" name="${BUY_STEP}" value="again">Work out the amounts again</button></p></form><p><a href="${escapeHtml(words.back)}">Choose other items</a></p>`;
 }
 
 /** Step 3: what was made, each a link. */
@@ -6931,7 +6957,7 @@ async function orderFromList(
     );
     if (rows.length < total)
       cut.push(
-        `Only ${String(rows.length)} of ${String(total)} items of ${surface.label} are shown. Order these first; the others follow.`,
+        `Only ${String(rows.length)} of ${String(total)} items of ${surface.label} are shown. The others come up once these are on order: a draft does not move an item off this list until it is opened.`,
       );
     for (const record of rows) {
       const item = record.archived
@@ -6959,6 +6985,24 @@ async function orderFromList(
       buyingRow(item, read.facts.get(item.itemId)!),
     ]),
   );
+  if (read.leftOut.length)
+    cut.push(
+      `Not looked at here, though it may have to be ordered: ${read.leftOut
+        .slice(0, 10)
+        .map((l) => `${l.item} (${uncountedWords(l.lines)})`)
+        .join(
+          '; ',
+        )}${read.leftOut.length > 10 ? `; and ${String(read.leftOut.length - 10)} more` : ''}.`,
+    );
+  if (
+    read.leftOut.length ||
+    [...rows.values()].some(
+      ({ facts }) => facts.openInOther.length > 0 || facts.uncounted.length > 0,
+    )
+  )
+    cut.push(
+      'The Buying worklist itself counts a line in another unit as if it were the item’s own, so its figures can differ from these.',
+    );
 
   const namesOf = async (entityId: string) => {
     const target = pickerListSurfaceFor(
@@ -7035,7 +7079,7 @@ async function orderFromList(
   const priced = (row: BuyingRow, supplierId: string, currency: string) => {
     const last = currencyOf(row, supplierId)?.last;
     if (!last) return { price: '', note: 'No price from this supplier yet' };
-    const said = `${last.currency ? `${last.currency} ` : ''}${moneyText(last.price)}${last.madeAt ? ` on ${last.madeAt.slice(0, 10)}` : ''}, ${last.order}`;
+    const said = `${last.currency ? `${last.currency} ` : ''}${moneyText(last.price)}${last.madeOn ? ` on ${last.madeOn}` : ''}, ${last.order}`;
     return last.currency !== null && last.currency !== currency
       ? { price: '', note: `Last ${said}: another currency` }
       : { price: last.price, note: `Last ${said}` };
@@ -7050,7 +7094,9 @@ async function orderFromList(
     ];
     for (const { itemId, supplierId } of picks) {
       const row = rows.get(itemId);
-      if (!row || row.proposed === '0')
+      const unknown = row && notProposed(row);
+      if (unknown) problems.push(unknown);
+      else if (!row || row.proposed === '0')
         problems.push(
           `${row?.name ?? 'An item you ticked'} need not be ordered any more. It is not ticked now.`,
         );
@@ -7159,7 +7205,7 @@ async function orderFromList(
   /** What changed since the person read it: the new figures, in words. */
   const changedWords = (row: BuyingRow | undefined) =>
     row
-      ? `${row.name}: ${row.projected} will be there now${row.facts.drafts.length ? `, and ${row.facts.drafted} stands on ${row.facts.drafts.map((d) => d.order).join(', ')}` : ''}. ${row.proposed === '0' ? 'Nothing more has to be ordered, so its quantity is 0 now.' : `${row.proposed} still has to be ordered, and that is its quantity now.`}`
+      ? `${row.name}: ${row.projected} will be there now${row.facts.drafts.length ? `, and ${row.facts.drafted} stands on ${row.facts.drafts.map((d) => d.order).join(', ')}` : ''}. ${row.facts.uncounted.length ? `${notProposed(row)!} Its quantity is 0 now.` : row.proposed === '0' ? 'Nothing more has to be ordered, so its quantity is 0 now.' : `${row.proposed} still has to be ordered, and that is its quantity now.`}`
       : 'An item is not short any more and was taken off.';
   const CHANGED = 'Something changed while you read. Nothing was made';
   // The same form sent again names the drafts it made, as they are called now:

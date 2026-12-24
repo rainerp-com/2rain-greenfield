@@ -21,14 +21,19 @@ import {
   buyingOrdersOf,
   exactDecimal,
   exactUnits,
+  inOwnUnit,
   orderLineAmount,
   type BuyingFacts,
   type BuyingOrders,
   type BuyingPress,
   type BuyingRead,
+  type CountedLine,
+  type OrderedLine,
   type OrderToMake,
   type PastSupplier,
 } from '../../canonical-model/src/buying-orders.js';
+import { hasStageMeaning } from '../../canonical-model/src/bill-stages.js';
+import { stockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -48,7 +53,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
-import { LineStockStorage } from './line-stock-guard.js';
+import { cameOnOrderLineSql, LineStockStorage } from './line-stock-guard.js';
 import {
   fieldOf,
   getOf,
@@ -64,6 +69,7 @@ import {
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { moduleRead } from './stock-numbers-read.js';
+import { unitCode, unitFactors, type UnitFactor } from './unit-factors-read.js';
 
 type Row = Record<string, unknown>;
 
@@ -82,8 +88,10 @@ interface Shape extends BuyingOrders {
   /** On the way to on order: from the first stage, not past it. */
   readonly before: ReadonlySet<string>;
   readonly open: ReadonlySet<string>;
-  /** Taken back: its price was not paid. */
-  readonly cancelled: ReadonlySet<string>;
+  /** Was on order, and nobody took it back: its price was agreed. */
+  readonly placed: ReadonlySet<string>;
+  /** The posting that brings what is on order, where one does. */
+  readonly came: Parameters<typeof cameOnOrderLineSql>[1] | null;
 }
 
 function shapeOf(
@@ -96,8 +104,12 @@ function shapeOf(
     target.relations.find((r) => r.relationId === into.flow.parentRelationId);
   if (!into || !parent) return null;
   const { flow } = into;
-  const { operations } = view.projections.operation.payload as {
+  const catalog = view.projections.operation.payload as {
     readonly operations?: readonly Row[];
+  };
+  const { operations } = catalog;
+  const { surfaces } = view.projections.surface.payload as {
+    readonly surfaces?: readonly Row[];
   };
   const moves = (operations ?? []).flatMap((o) => {
     const e = o.effect as Row | undefined;
@@ -108,7 +120,11 @@ function shapeOf(
           {
             from: String(e.fromStateId),
             to: String(e.toStateId),
-            cancels: e.cancels === true,
+            // Marked as cancelling, or the Cancel its form was made with.
+            cancels:
+              e.cancels === true ||
+              (String(o.operationId).endsWith('_action_cancel') &&
+                hasStageMeaning(surfaces, String(e.toStateId), 'blocked')),
           },
         ]
       : [];
@@ -137,28 +153,47 @@ function shapeOf(
   const first = [...new Set(moves.map((m) => m.from))].filter(
     (state) => !open.has(state) && !entered.has(state),
   );
-  const { surfaces } = view.projections.surface.payload as {
-    readonly surfaces?: readonly Row[];
-  };
-  // The stage its form edits: the first one also where a move leads back to it.
+  // The stages its form edits, the one a new order starts in before the others:
+  // it is a first one also where a move leads back to it.
   const edited = (surfaces ?? []).flatMap((surface) => {
     const editor = surface.documentEditor as Row | undefined;
     return editor?.stateFieldId === flow.stateFieldId
-      ? ((editor.editableStateIds as string[] | undefined) ?? [])
+      ? [(editor.editableStateIds as string[] | undefined) ?? []]
       : [];
   });
-  const starts = [...first, ...edited].filter((state) => !open.has(state));
-  const towards = reach(open, 'to');
-  const before = [...reach(starts, 'from')].filter(
-    (state) => !open.has(state) && towards.has(state),
+  const starts = [...first, ...edited.flat()].filter(
+    (state) => !open.has(state),
   );
+  const towards = reach(open, 'to');
+  // A stage a cancelling move enters has ended, as `ordered-for-facts.ts` has
+  // it, also when an order can be taken up again from there. Only where a new
+  // order starts is a draft whatever leads back to it.
+  const starting = new Set([...first, ...edited.flatMap(([state]) => state!)]);
+  const cancelled = new Set(moves.filter((m) => m.cancels).map((m) => m.to));
+  const unplaced = reach(starts, 'from');
+  const before = [...unplaced].filter(
+    (state) =>
+      !open.has(state) &&
+      towards.has(state) &&
+      (!cancelled.has(state) || starting.has(state)),
+  );
+  const came =
+    flow.settledStockOperationId === undefined
+      ? null
+      : stockSettlementRead(catalog, flow.settledStockOperationId);
   return {
     ...into,
     entityId: parent.targetEntityId,
     lineEntityId: parent.sourceEntityId,
     open,
     before: new Set(before),
-    cancelled: new Set(moves.filter((m) => m.cancels).map((m) => m.to)),
+    placed: new Set(
+      [...reach(open, 'from')].filter(
+        (state) =>
+          open.has(state) || (!unplaced.has(state) && !cancelled.has(state)),
+      ),
+    ),
+    came: came?.direction === 'supply' ? came : null,
   };
 }
 
@@ -176,26 +211,45 @@ interface OrderLine {
   readonly place: string | null;
   readonly unit: string | null;
   readonly quantity: string | null;
+  /** What came of an open line already, in the line's unit. */
+  readonly came: string;
 }
 
-/** Every live line of these items on this kind of order, in one company. */
+/** Every live line of these items on this kind of order, in one company; or,
+ * of all other items, the open lines that name a unit. */
 async function linesOf(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   shape: Shape,
   company: string,
   itemIds: readonly string[],
+  others = false,
 ): Promise<OrderLine[]> {
   const storage = new LineStockStorage(target);
   const header = storage.entity(shape.entityId);
   const line = storage.entity(shape.lineEntityId);
   const place = target.relations.find((r) => r.relationId === shape.place);
+  const { settledFieldId, stateFieldId } = shape.flow;
+  const state = `o.${storage.column(header, stateFieldId)}::text`;
+  const values: unknown[] = [company, itemIds, [...shape.open]];
+  const came = settledFieldId
+    ? `greatest(coalesce(l.${storage.column(line, settledFieldId)}, 0), 0)`
+    : shape.came
+      ? cameOnOrderLineSql(
+          storage,
+          shape.came,
+          `l.${storage.id(line)}`,
+          '$1::uuid',
+          (value) => `$${String(values.push(value))}`,
+        )
+      : '0';
+  const unit = shape.unit && `l.${storage.column(line, shape.unit)}`;
   const { rows } = await client.query<OrderLine>(
     `SELECT l.${storage.relation(line, shape.flow.itemRelationId)}::text AS item,
             l.${storage.id(line)}::text AS line,
             o.${storage.id(header)}::text AS order_id,
             o.${storage.column(header, shape.name)}::text AS name,
-            o.${storage.column(header, shape.flow.stateFieldId)}::text AS state,
+            ${state} AS state,
             o.${storage.relation(header, shape.supplier)}::text AS supplier,
             ${shape.currency ? `o.${storage.column(header, shape.currency)}::text` : 'NULL::text'} AS currency,
             ${
@@ -205,8 +259,9 @@ async function linesOf(
                   : `l.${storage.relation(line, place.relationId)}::text`
                 : 'NULL::text'
             } AS place,
-            ${shape.unit ? `l.${storage.column(line, shape.unit)}::text` : 'NULL::text'} AS unit,
-            trim_scale(l.${storage.column(line, shape.flow.quantityFieldId)})::text AS quantity
+            ${unit ? `nullif(trim(${unit}::text), '')` : 'NULL::text'} AS unit,
+            trim_scale(l.${storage.column(line, shape.flow.quantityFieldId)})::text AS quantity,
+            CASE WHEN ${state} = ANY($3::text[]) THEN trim_scale(${came})::text ELSE '0' END AS came
        FROM ${storage.table(line)} l
        JOIN ${storage.table(header)} o
          ON o.tenant_id = l.tenant_id AND o.environment_id = l.environment_id
@@ -215,11 +270,12 @@ async function linesOf(
       WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
         AND l.environment_id = north_star_internal.trusted_environment_id()
         AND l.${storage.company(line)} = $1::uuid
-        AND l.${storage.relation(line, shape.flow.itemRelationId)} = ANY($2::uuid[])
+        AND ${others ? 'NOT ' : ''}(l.${storage.relation(line, shape.flow.itemRelationId)} = ANY($2::uuid[]))
         AND l.${storage.archived(line)} IS NULL
         AND o.${storage.archived(header)} IS NULL
+        ${others ? `AND ${unit ?? 'NULL'} IS NOT NULL AND ${state} = ANY($3::text[])` : ''}
       ORDER BY line`,
-    [company, itemIds],
+    values,
   );
   return rows;
 }
@@ -231,7 +287,7 @@ function markOf(shape: Shape, lines: readonly OrderLine[]): string {
       JSON.stringify(
         lines
           .filter((l) => shape.before.has(l.state) || shape.open.has(l.state))
-          .map((l) => [l.line, l.quantity, l.state]),
+          .map((l) => [l.line, l.quantity, l.unit, l.state]),
       ),
     )
     .digest('hex')
@@ -239,6 +295,60 @@ function markOf(shape: Shape, lines: readonly OrderLine[]): string {
 }
 const byItem = (lines: readonly OrderLine[], itemId: string) =>
   lines.filter((l) => l.item === itemId);
+
+const ZERO = '0';
+const rest = (l: OrderLine) => {
+  const left = exactUnits(l.quantity ?? ZERO) - exactUnits(l.came);
+  return exactDecimal(left > 0n ? left : 0n);
+};
+const total = (quantities: readonly string[]) =>
+  exactDecimal(quantities.reduce((sum, one) => sum + exactUnits(one), 0n));
+
+/** What stands on drafts and on order of one item, in its own unit `own`. */
+function countedLines(
+  shape: Shape,
+  lines: readonly OrderLine[],
+  own: string,
+  factorOf: (unit: string) => UnitFactor | null,
+) {
+  const drafts: CountedLine[] = [];
+  const openInOther: CountedLine[] = [];
+  const uncounted: OrderedLine[] = [];
+  for (const l of lines) {
+    const draft = shape.before.has(l.state);
+    if (!draft && !shape.open.has(l.state)) continue;
+    const unit =
+      l.unit === null || unitCode(l.unit) === unitCode(own) ? null : l.unit;
+    if (!draft && unit === null) continue;
+    const quantity = rest(l);
+    const one = {
+      orderId: l.order_id,
+      order: l.name ?? 'Order',
+      quantity,
+      unit,
+    };
+    const factor = unit === null ? null : factorOf(unit);
+    const counted =
+      unit === null || quantity === ZERO
+        ? quantity
+        : factor && inOwnUnit(quantity, factor);
+    if (counted === null) uncounted.push(one);
+    else if (draft) drafts.push({ ...one, counted });
+    else if (quantity !== ZERO) openInOther.push({ ...one, counted });
+  }
+  return {
+    drafted: total(drafts.map((d) => d.counted)),
+    drafts,
+    openInOther,
+    onOrderMore: exactDecimal(
+      openInOther.reduce(
+        (sum, l) => sum + exactUnits(l.counted) - exactUnits(l.quantity),
+        0n,
+      ),
+    ),
+    uncounted,
+  };
+}
 
 const recordOf = (key: string, index: number) =>
   openedRecordKey(key, `order-${String(index)}-record`);
@@ -367,16 +477,24 @@ export function buyingOrders(
           (await readCompanyCivilDays(client, company, clock(), [0])).get(0)!
             .day,
       );
-      if (!itemIds.length) return { today, facts: new Map() };
+      const leftOut = await leftOutOf(view, target, shape, company, itemIds);
+      if (!itemIds.length) return { today, facts: new Map(), leftOut };
       const lines = await moduleRead(pool, view, (client) =>
         linesOf(client, target, shape, company, itemIds),
       );
-      // Really ordered once: a draft's price was never agreed.
+      const factorOf = await unitFactors(
+        pool,
+        queries,
+        view,
+        target,
+        company,
+        storedTarget(target, shape.flow.itemRelationId),
+        itemIds,
+      );
+      // Really placed: the price of a draft, or of an order taken back, was
+      // never agreed.
       const past = lines.filter(
-        (l) =>
-          l.supplier !== null &&
-          !shape.before.has(l.state) &&
-          !shape.cancelled.has(l.state),
+        (l) => l.supplier !== null && shape.placed.has(l.state),
       );
       const madeAt = new Map(
         past.length
@@ -402,6 +520,15 @@ export function buyingOrders(
             ).rows.map((row) => [row.id, row.at] as const)
           : [],
       );
+      /** The company's own day of an instant, not the day in UTC. */
+      const dayOf = async (instant: Date | undefined) =>
+        instant
+          ? ((
+              await moduleRead(pool, view, (client) =>
+                readCompanyCivilDays(client, company, instant, [0]),
+              )
+            ).get(0)?.day ?? null)
+          : null;
       const at = (line: OrderLine) => madeAt.get(line.order_id)?.getTime() ?? 0;
       const newest = (a: OrderLine, b: OrderLine) =>
         at(b) - at(a) || b.line.localeCompare(a.line);
@@ -410,7 +537,6 @@ export function buyingOrders(
         items,
         async ({ itemId, unit, priceOf }) => {
           const own = byItem(lines, itemId);
-          const drafts = own.filter((l) => shape.before.has(l.state));
           const suppliers = [
             ...Map.groupBy(
               byItem(past, itemId).sort(newest),
@@ -421,7 +547,9 @@ export function buyingOrders(
           for (const [supplierId, bought] of suppliers) {
             const [latest] = bought;
             // A price for a box says nothing of the price of one.
-            const same = bought.find((l) => l.unit === null || l.unit === unit);
+            const same = bought.find(
+              (l) => l.unit === null || unitCode(l.unit) === unitCode(unit),
+            );
             const price =
               same && supplierId === priceOf
                 ? await priceOn(view, company, shape, same)
@@ -435,7 +563,7 @@ export function buyingOrders(
                   ? {
                       price,
                       currency: same.currency,
-                      madeAt: madeAt.get(same.order_id)?.toISOString() ?? null,
+                      madeOn: await dayOf(madeAt.get(same.order_id)),
                       orderId: same.order_id,
                       order: same.name ?? 'Order',
                     }
@@ -445,17 +573,9 @@ export function buyingOrders(
           return [
             itemId,
             {
-              drafted: exactDecimal(
-                drafts.reduce(
-                  (sum, l) => sum + exactUnits(l.quantity ?? '0'),
-                  0n,
-                ),
+              ...countedLines(shape, own, unit, (entered) =>
+                factorOf(itemId, entered, unit),
               ),
-              drafts: drafts.map((l) => ({
-                orderId: l.order_id,
-                order: l.name ?? 'Order',
-                quantity: l.quantity ?? '0',
-              })),
               mark: markOf(shape, own),
               suppliers: known,
               ...(plans.get(itemId) ?? {
@@ -466,7 +586,7 @@ export function buyingOrders(
           ] as const;
         },
       );
-      return { today, facts: new Map(facts) };
+      return { today, facts: new Map(facts), leftOut };
     },
 
     /** The orders this very form made before, or null: it then answers with
@@ -637,6 +757,77 @@ export function buyingOrders(
       };
     },
   };
+
+  /**
+   * Other items with an open line in another unit that the worklist counts for
+   * more than it is, or that nobody can count. The worklist reads the quantity
+   * as the item's own unit, so such an item can be short and not be listed.
+   */
+  async function leftOutOf(
+    view: RequestRuntimeView,
+    target: StorageTargetPayloadV1,
+    shape: Shape,
+    company: string,
+    itemIds: readonly string[],
+  ) {
+    const itemType = storedTarget(target, shape.flow.itemRelationId);
+    const item = target.entities.find((e) => e.entityId === itemType);
+    const column = (local: string) =>
+      item?.columns.find((c) => c.canonicalFieldId === fieldOf(itemType, local))
+        ?.physicalName;
+    const [sku, name, base] = ['sku', 'name', 'base_unit'].map(column);
+    if (
+      !item ||
+      !sku ||
+      !name ||
+      !base ||
+      shape.unit === undefined ||
+      (await queries.previewEligibility(view, getOf(itemType), null)) !==
+        'eligible'
+    )
+      return [];
+    const lines = await moduleRead(pool, view, (client) =>
+      linesOf(client, target, shape, company, itemIds, true),
+    );
+    const others = [...new Set(lines.map((l) => l.item))];
+    if (!others.length) return [];
+    const { rows } = await moduleRead(pool, view, (client) =>
+      client.query<{ id: string; item: string; base: string | null }>(
+        `SELECT record_id::text AS id, concat_ws(' · ', "${sku}", "${name}") AS item, "${base}"::text AS base
+           FROM north_star_module."${item.physicalTableName}"
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND archived_at IS NULL
+            AND record_id = ANY($1::uuid[])
+          ORDER BY 2`,
+        [others],
+      ),
+    );
+    const factorOf = await unitFactors(
+      pool,
+      queries,
+      view,
+      target,
+      company,
+      itemType,
+      others,
+    );
+    return rows.flatMap(({ id, item, base }) => {
+      const { openInOther, uncounted } = countedLines(
+        shape,
+        byItem(lines, id),
+        base ?? '',
+        (entered) => factorOf(id, entered, base ?? ''),
+      );
+      const tooMany = [
+        ...uncounted,
+        ...openInOther.filter(
+          (l) => exactUnits(l.counted) < exactUnits(l.quantity),
+        ),
+      ];
+      return tooMany.length ? [{ item, lines: tooMany }] : [];
+    });
+  }
 
   /** The item's preferred supplier and lead time, where the person may read
    * the planning list; else neither is known. */

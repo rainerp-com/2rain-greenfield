@@ -287,7 +287,7 @@ export function buyingOrdersSentences(from: Row, to: Row): string[] {
     `It offers what brings an item up to its level, or to its minimum without one, or covers open orders; what is on order and what stands on drafts of “${label}” counts already.`,
     `“${relationLabels(to)(after.supplier)}” is the item’s preferred supplier or the last one.${
       after.price
-        ? ` “${String(field(after.price))}” starts with the price of the last “${label}” of that supplier.`
+        ? ` “${String(field(after.price))}” starts with the price of the last “${label}” placed with that supplier.`
         : ' It fills in no price.'
     }${after.expected ? ` “${String(field(after.expected))}” starts with today plus the item’s lead time.` : ''}`,
     `It needs the right to create “${label}” and its lines, which some roles have already. No permission is added.`,

@@ -275,6 +275,27 @@ test(
             },
           );
 
+          await t.test(
+            'an order cancelled with its own Cancel gives no last price',
+            async () => {
+              const mast = await w.item('MAST', { reorder_point: '4' });
+              // Opened by mistake, and cancelled with the button the form of
+              // orders comes with: nobody marked it as cancelling.
+              const { recordId } = await w.order('Order by mistake', [
+                { item: mast, quantity: '1', rate: '250' },
+              ]);
+              await w.move(ORDER, recordId, 'cancel');
+              const page = await p.open();
+              assert.equal(p.row(page, 'MAST')['To order'], '4 EA');
+              const review = await p.review(page, { [mast]: w.supplier });
+              assert.equal(
+                `${page.fields[`from_${mast}`]!}/${review.fields[`line_${mast}_price`]!}`,
+                '/',
+                'the price and supplier of a cancelled order are offered',
+              );
+            },
+          );
+
           await t.test('taken off, the list orders nothing more', async () => {
             await w.publish({
               kind: BUYING.kind,
