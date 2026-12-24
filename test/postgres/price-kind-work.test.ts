@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 200 s)
+// postgres-suite: postgres-304 (estimate 200 s)
 /**
  * PRICE-KIND-1, the second trade on PostgreSQL: a planned visit of an hour of
  * work, billed for its agreed hours at the price of its kind of work, which is

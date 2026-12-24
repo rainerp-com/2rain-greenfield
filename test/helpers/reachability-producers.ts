@@ -300,6 +300,7 @@ export const reachabilityProducers = [
     'test/unit/line-host.test.ts',
     'test/unit/step-posting-words.test.ts',
     'test/unit/steps-beside-others.test.ts',
+    'test/unit/pricing-opening.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

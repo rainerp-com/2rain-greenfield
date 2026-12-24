@@ -12,7 +12,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  cents,
   confirm as confirmed,
   enter,
   type Hire,
@@ -106,6 +105,17 @@ test(
         };
         const publish = async (...entered: Parameters<typeof enter>) =>
           confirm(entered[0], await enter(...entered));
+        /** The amounts that stand: a voided line, or one a draft made anew took
+         * off, is no charge any more. */
+        const cents = async (on: Hire) => {
+          const { rows } = await pool.query<{ line: string }>(
+            'SELECT line_id::text AS line FROM platform.open_item_supplied_lines WHERE released_at IS NULL',
+          );
+          const stands = new Set(rows.map((row) => row.line));
+          return (await on.lines())
+            .filter(({ line }) => stands.has(line))
+            .map((line) => line.cents);
+        };
         /** One more week goes by and is billed. */
         const billed = async (on: Hire, weeks: number) => {
           await on.elapsed(weeks * WEEK + HOUR);
@@ -259,7 +269,7 @@ test(
             // 264, 264 and 672 - 528.
             for (const weeks of [1, 2, 3]) await billed(on, weeks);
             assert.deepEqual(
-              (await cents(on)).slice(-3),
+              await cents(on),
               ['26400', '26400', '14400'],
               'an older agreement beat the newest one',
             );
@@ -276,7 +286,7 @@ test(
             );
             for (const weeks of [1, 2, 3]) await billed(other, weeks);
             assert.deepEqual(
-              (await cents(other)).slice(-3),
+              await cents(other),
               ['33000', '33000', '18000'],
               'a price taken back was still charged',
             );
@@ -288,6 +298,14 @@ test(
           async () => {
             const on = await booked(SAWS, kinds.saw);
             await on.out(null);
+            // Published after the hand-over: for others, and the page says so.
+            await on.elapsed(2 * DAY);
+            await publish(on, 'group', ['100.00']);
+            assert.match(
+              words(await on.get(true)),
+              /For a period that starts on 2026-05-04, this record is charged CAD 90\.00 per day/u,
+              'the page shows a price this record is not charged',
+            );
             await billed(on, 1);
             await on.issue();
             const said = await publish(on, 'record', ['50.00']);

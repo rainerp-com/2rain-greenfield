@@ -1217,7 +1217,7 @@ function calculate(
         comesToCents: String(comes.net.cents()),
         ...(comes.held && { held: true as const }),
       },
-      trace: prices.map(({ opening, values: _values, cost }, k) => ({
+      trace: prices.map(({ opening, cost }, k) => ({
         since: iso(opening),
         rateVersion: terms(opening).table.version,
         comesTo: comesTo(own, k, since[k]).net.toString(),

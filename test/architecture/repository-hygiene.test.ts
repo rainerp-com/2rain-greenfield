@@ -275,6 +275,7 @@ const suiteDefinitions = [
       'test/unit/price-kind-forms.test.ts',
       'test/unit/price-kind.test.ts',
       'test/unit/priced-supply.test.ts',
+      'test/unit/pricing-opening.test.ts',
       'test/unit/production-start.test.ts',
       'test/unit/progress-binder.test.ts',
       'test/unit/progress-chain.test.ts',

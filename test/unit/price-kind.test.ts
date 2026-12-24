@@ -17,6 +17,7 @@ import { canonicalizeAndHash } from '../../packages/canonical-model/src/canonica
 import { usablePins } from '../../packages/canonical-model/src/billing-charge-set.js';
 import {
   AGREED_FOR_ANOTHER,
+  AmbiguousPrices,
   lessPercent,
   optionalPriceSlots,
   selectTable,
@@ -28,6 +29,9 @@ import {
   pricedByKey,
   pricedByOf,
 } from '../../packages/customization/src/index.js';
+import { equalPricesWords } from '../../packages/customization/src/price-source-words.js';
+import { agreedAmountWords } from '../../packages/customization/src/priced-by-words.js';
+import { priceProposalWords } from '../../packages/customization/src/rate-price-words.js';
 import {
   quoteBillingCycle,
   replayBillingQuote,
@@ -883,4 +887,51 @@ test('a percentage agreed later follows its new rate from its day', () => {
   // 12% of 330.00 and 5% of 756.00 less 297.00.
   const less = agreedFrom(rule, 7, { ...TENTH, fee: '5' } as Values, 7.5);
   assert.equal(fee([kind, less], 28), '6255');
+});
+
+test('two prices that stand equal are named, and neither is taken', () => {
+  const rule = planned();
+  const lists = ['GOLD', 'SILVER'].map((listId) =>
+    set(rule, { kind: 'priceList', listId }, SMALL),
+  );
+  const assignments = ['GOLD', 'SILVER'].map((listId) => ({
+    publishedAt: '2026-01-01T07:00:00.000Z',
+    listId,
+    priority: 1,
+    effectiveFrom: '2026-01-01T07:00:00.000Z',
+    revision: listId,
+  }));
+  assert.throws(
+    () => amount(rule, lists, 3, undefined, { assignments }),
+    (error) =>
+      error instanceof AmbiguousPrices &&
+      equalPricesWords(error.tables) ===
+        '“Price list GOLD” from 2026-01-01 and “Price list SILVER” from 2026-01-01',
+  );
+});
+
+test('the words of a record page: what is agreed, what it leaves out, and what it comes to', () => {
+  const rule = planned();
+  const stored = (table: Set) => {
+    const { publishedAt, ...body } = table;
+    assert.ok(publishedAt);
+    return priceProposalWords(rule.plan, JSON.stringify(body));
+  };
+  assert.equal(
+    stored(set(rule, { kind: 'group', groupId: 'large' }, LARGE)),
+    'Last entered here: no price per day, CAD 600.00 per week, CAD 1500.00 per 4 weeks (28 days) for one kind, from 2026-01-01. Published prices are under Show prices.',
+  );
+  assert.match(
+    stored(agreedFrom(rule, null, LARGE, 1)),
+    /for this record, all of it\./u,
+  );
+  const now = { total: '789.00', billed: '330.00', next: '459.00' };
+  assert.equal(
+    agreedAmountWords('CAD', now, '840.00'),
+    'With this the record comes to CAD 789.00 for the time until now: CAD 330.00 is on issued invoices, and the next bill for that time is CAD 459.00. Without this it is CAD 840.00.',
+  );
+  assert.match(
+    agreedAmountWords('CAD', { ...now, total: '330.00', next: '0.00' }, null),
+    /the next bill for that time is CAD 0\.00\. So nothing more is charged for it\.$/u,
+  );
 });
