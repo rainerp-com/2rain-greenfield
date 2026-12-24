@@ -1,4 +1,4 @@
-// postgres-suite: postgres-358 (estimate 340 s)
+// postgres-suite: postgres-358 (estimate 260 s)
 /**
  * SALES-TAX-T3A: the ready form "Sales tax on ...", from the Customize page to
  * a printed invoice. The invoice and the credit of its lines go live in one
@@ -154,11 +154,14 @@ test(
                 [`northstar.app:field.${INVOICE}_lines_tax_code`]: 'NONE',
               },
             });
-            assert.doesNotMatch(
-              (await tax.press(INVOICE, invoice)).said,
-              /Total CAD/u,
+            const changed = await tax.press(INVOICE, invoice);
+            const refused = await changed.confirm();
+            assert.equal(
+              (await tax.figure(INVOICE, invoice))[2],
+              null,
               'a tax code the charge named was changed without a word',
             );
+            assert.match(words(refused.html), /Tax code/u);
             await on.generate();
             const { said, confirm } = await tax.press(INVOICE, invoice);
             assert.match(said, /Total CAD 570\.00/u);

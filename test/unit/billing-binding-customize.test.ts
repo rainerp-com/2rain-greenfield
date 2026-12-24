@@ -622,6 +622,11 @@ for (const refusal of REFUSALS)
     assert.equal(result.patchIndex, refusal.members.length - 1);
   });
 
+test('SALES-TAX-T3A: a charge without a tax code binds onto a taxed invoice', () => {
+  const result = bind(taxedBase(), member());
+  assert.equal(result.status, 'applied', JSON.stringify(result));
+});
+
 test('refuses R16 author-supplied IDs; R18 (slice 1b) now parses booking possession', () => {
   const recorded = customization.preparePatchForRecording(parse(member()));
   assert.ok(recorded.kind === 'bindRatePlan' && recorded.ids);

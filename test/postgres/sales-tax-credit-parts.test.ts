@@ -1,4 +1,4 @@
-// postgres-suite: postgres-126 (estimate 40 s)
+// postgres-suite: postgres-289 (estimate 40 s)
 /**
  * SALES-TAX-T3A: the arithmetic of a credit alone, on the engine's own
  * functions: per tax max(0, rounded tax on everything live and credited
