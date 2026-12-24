@@ -28,13 +28,17 @@ Branch `packet/SIGNIN-YES-1` from `packet/BATCH-263` `088454c48`. Critical (perm
 - X42 S1 placed the second check in `workflow-gateway.ts`. It is in the database instead (`workflow_lock_runnable_effect`), which the write already calls: same transaction, and no new right for any login.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16, en_US.UTF-8)
-@@GATES@@
+- `staff-workflow-decision.test.ts` (new): 23 of 23 cases, the real Decisions page in Chromium included. It uses the 2 GB volume of its seeded world.
+- 53 older files on the round 1 code: 51 green, every `owner-clicks-*`, the named `staff-*`, `workflow-consumer` 24/24, `release-approval` 19/19, `staff-signin` 10/10, `application-grants` 4/4 (no login's rights changed), `ai-builder-parity` 49/49. Two fail **one case each, the same way on the untouched base**: `owner-clicks-merge-customer` (how a document is worded in a list) and `standing-authority` case 13 (`stock_cost_additions.principal_id`).
+- Typecheck, eslint, prettier, boundaries, `check-schema`, `regen-shared --check`, and every control in the repository still names live text: clean.
 
 ## Controls
-@@CONTROLS@@
+18 new, each run red for its own sentence and restored to 24 passing (23 cases and their parent). `workflow-yes-`: ships-closed, closed-not-listed, pushes-nothing-off, only-the-installer-opens, own-company, needs-to-read, second-person, own-entry-through-a-chain, never-a-robot, needs-its-proof, decided-once, not-from-before-a-retry, exact-figures, covers-one-step, asked-again, lapsed-not-applied. `signin-item-1-`: **runtime-writes-no-evidence (B1: red with "north_star_runtime may write release_activation_attempts")**, approval-needs-its-proof.
+5 older ones moved with their text, red and restored: x42-s2-post-lock-expiry, staff-registry-consume-kind, sole-owner-verifier-recheck, refused-decision-shown-not-applied, owner-seat-changed-terms-not-applied.
+Two needed a second run: pushes-nothing-off broke a second case that is now declared; never-a-robot first stopped in its unmutated run, in the older replay step with a time limit, on the loaded machine.
 
 ## Test it yourself
-Nothing new is on any page. `node --import tsx --test test/postgres/staff-workflow-decision.test.ts` (about 4 minutes, a scratch database): the test names are the rules in plain words. It opens the switch by hand in that database only, and shows the real Decisions page in Chromium.
+Nothing new is on any page. `node --import tsx --test test/postgres/staff-workflow-decision.test.ts` (about 5 minutes, a scratch database): the test names are the rules in plain words. It opens the switch by hand in that database only, and shows the real Decisions page in Chromium.
 
 ## Decisions, one line each
 - The switch is a table per company environment, checked in one place. No command opens it: automations are on the owner's closed list.
@@ -51,6 +55,5 @@ Nothing new is on any page. `node --import tsx --test test/postgres/staff-workfl
 - A suspended run can only be cancelled; Retry accepts only a changed release.
 - Before anyone opens it: the listing parses the release for each waiting step (about 0.3 s each, up to 64), so it needs a page limit; choices and links show as IDs; X42 S3 to S5 and A6 are not built.
 - The worker login cannot run `assertPilotDatabase` (no right to `staff_realm_configured`). X42 S5 will need that; not given here.
-- `standing-authority.test.ts` case 13 fails the same way on the base `088454c48` (`stock_cost_additions.principal_id` has no answer for a robot). Not this packet's.
 - Not run: full CI, a real passkey device (the test signs a real WebAuthn answer in code), a non-superuser migration owner.
 @@LEFT@@
