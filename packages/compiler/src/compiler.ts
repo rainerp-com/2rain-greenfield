@@ -1,3 +1,4 @@
+import { keptRecordsProblem } from '../../canonical-model/src/kept-records.js';
 import { companyRuleProblem } from '../../canonical-model/src/company-rule.js';
 import {
   mergedSteps,
@@ -1142,6 +1143,26 @@ function compileApplicationInternal(
             conditionProblem.subject,
           ),
           rule: conditionProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // JOB-RIGHT-1: what a record type keeps is something the writer can decide.
+  const keptProblem = keptRecordsProblem(
+    packageRevision,
+    guardableMachineIds(packageRevision),
+  );
+  if (keptProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations.effect.keeps',
+            keptProblem.subject,
+          ),
+          rule: keptProblem.rule,
         },
       ],
       maximumDiagnostics,

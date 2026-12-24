@@ -236,7 +236,7 @@
       "name": "bc11-other-amount-under-lock",
       "claim": "Generate itself bills the amount the person saw or nothing, under the record’s lock (silent harm: another amount billed than the one confirmed).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "            if (amount !== press.amount)",
+      "original": "            if (press.amount !== undefined && amount !== press.amount)",
       "replacement": "            if (!press.amount)",
       "test": {
         "files": ["test/postgres/ready-to-bill-refusals.test.ts"]
@@ -253,7 +253,7 @@
       "name": "bc12-held-under-lock",
       "claim": "Generate itself refuses a held record on a list’s press (silent harm: a voided invoice billed again by itself).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "if (fact.hold && !press.again) refused(fact.hold);",
+      "original": "if (fact.hold && !press?.again) refused(fact.hold);",
       "replacement": "if (fact.hold && !press) refused(fact.hold);",
       "test": {
         "files": ["test/postgres/ready-to-bill-refusals.test.ts"]

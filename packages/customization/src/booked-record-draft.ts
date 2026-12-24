@@ -1,3 +1,4 @@
+import { preparedBillsHosts } from './apply/declare-prepared-bills.js';
 import { isDeepStrictEqual } from 'node:util';
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { hasBillingPriceReached } from '../../canonical-model/src/billing.js';
@@ -13,6 +14,7 @@ import {
 import {
   bookableResourceTargets,
   bookingOwnerTargets,
+  DEFAULT_CORRECTION_AGE_DAYS,
   draftBookableResource,
   draftBookingSlot,
 } from './booking-slot.js';
@@ -36,6 +38,11 @@ import {
   slotExchangeMember,
   slotExchangeSentence,
 } from './booking-slot-exchange.js';
+import {
+  slotCorrectionsMember,
+  slotCorrectionsSentence,
+} from './booking-slot-corrections.js';
+import { slotDatesMember, slotDatesSentence } from './booking-slot-dates.js';
 import { allowsExchange } from './stocked-booking-draft.js';
 import { openDocument } from './linked-document-draft.js';
 import {
@@ -60,6 +67,11 @@ import {
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
+import {
+  pricedByKey,
+  pricedBySentences,
+  type PricedByChoice,
+} from './priced-by-words.js';
 import { oncePerRelease } from './release-authored.js';
 
 /**
@@ -105,6 +117,12 @@ export interface BookedRecordChoice {
   readonly contract?: ContractChoice;
   /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
   readonly exchange?: true;
+  /** HIRE-CORRECT-1: the dates of a booking can be changed on its page, and
+   * the record's own two dates with them. */
+  readonly dates?: true;
+  /** HIRE-CORRECT-1: what was recorded of a hand-over or return can be put
+   * right on its page. */
+  readonly corrections?: true;
 }
 
 export interface BookedApproval {
@@ -163,6 +181,9 @@ export const PRICE_UNITS = [
   'month',
   'atStart',
   'atEnd',
+  'eachMonth',
+  'each28Days',
+  'eachQuarter',
 ] as const;
 export type PriceUnit = (typeof PRICE_UNITS)[number];
 export const isPriceUnit = (value: unknown): value is PriceUnit =>
@@ -187,7 +208,22 @@ export const PRICE_UNIT_WORDS: Record<PriceUnit, string> = {
   month: 'per month',
   atStart: 'once, at the start',
   atEnd: 'once, at the end',
+  eachMonth: 'a fixed amount every month',
+  each28Days: 'a fixed amount every 28 days',
+  eachQuarter: 'a fixed amount every 3 months',
 };
+
+/** REPEAT-BILL-1: a fixed amount that repeats is usually billed when each of
+ * its periods has ended. */
+const REPEATS = {
+  eachMonth: 'month',
+  each28Days: 'days28',
+  eachQuarter: 'quarter',
+} as const satisfies Partial<Record<PriceUnit, PriceSchedule>>;
+const repeats = (unit: PriceUnit): unit is keyof typeof REPEATS =>
+  Object.hasOwn(REPEATS, unit);
+export const REPEATING_PRICE_WORDS =
+  'A fixed amount that repeats counts from the start and is billed when its period has ended: the amount for January is billed on 1 February. One that starts on the 31st ends on the last day of a shorter month. A period that has started is charged whole, also when the agreement is stopped on its second day. The amount is the same whatever the quantity; “per month” is for each unit.';
 
 export const PRICE_SCHEDULES = [
   'end',
@@ -196,6 +232,7 @@ export const PRICE_SCHEDULES = [
   'days28',
   'month',
   'calendarMonth',
+  'quarter',
 ] as const;
 export type PriceSchedule = (typeof PRICE_SCHEDULES)[number];
 export const isPriceSchedule = (value: unknown): value is PriceSchedule =>
@@ -208,6 +245,7 @@ export const PRICE_SCHEDULE_WORDS: Record<PriceSchedule, string> = {
   days28: 'Every 28 days from the start',
   month: 'Every month from the start',
   calendarMonth: 'Every calendar month, on its first day',
+  quarter: 'Every 3 months from the start',
 };
 const SCHEDULES = {
   end: { kind: 'onServiceEnd' },
@@ -217,6 +255,7 @@ const SCHEDULES = {
   month: { kind: 'anniversary', months: 1 },
   // FORM-GAPS-1: cut at midnight, in the rule's own time zone.
   calendarMonth: { kind: 'calendarMonth', boundaryMinutes: 0 },
+  quarter: { kind: 'anniversary', months: 3 },
 } as const satisfies Record<PriceSchedule, object>;
 
 export const EARLY_RETURNS = ['actualEnd', 'agreedEnd'] as const;
@@ -265,6 +304,14 @@ export interface PriceRuleChoice {
   /** EARLY-OUT-1, with a slot: what a hand-over before the agreed start
    * charges from. Absent is `ask`, what every rule did before the choice. */
   readonly earlyStart?: EarlyStart;
+  /** PRICE-KIND-1: what its prices may differ by, one of the offers. Absent:
+   * one set of prices for everything, what every rule had before. */
+  readonly pricedBy?: PricedByChoice;
+  /** With it: a price a set leaves out comes from the list. */
+  readonly fillGaps?: true;
+  /** REPEAT-BILL-1: its drafts are prepared when they are due. Every rule of the
+   * record type shares this, so it is added once. */
+  readonly prepared?: true;
   readonly invoice:
     | { readonly target: string; readonly roleId?: string }
     | { readonly newLabel: string; readonly prefix: string };
@@ -278,6 +325,8 @@ export interface PriceRuleTarget {
   readonly currencies: readonly BindingChoice[];
   readonly dateTimes: readonly BindingChoice[];
   readonly slots: readonly BindingChoice[];
+  /** PRICE-KIND-1: what the prices of a rule on it may differ by. */
+  readonly pricedBy?: readonly BindingChoice[];
   /** The rules it already carries, by rate plan. */
   readonly rules: readonly string[];
   readonly invoices: readonly {
@@ -562,6 +611,8 @@ export function draftBookedRecord(
     ...(moved ?? []),
     // After the stock link: an exchange moves what the hand-over moves.
     ...(choice.exchange ? [slotExchangeMember(slot.slotId, true)] : []),
+    ...(choice.dates ? [slotDatesMember(slot.slotId, ownDates(entity))] : []),
+    ...(choice.corrections ? [slotCorrectionsMember(slot.slotId, true)] : []),
     ...(choice.stages
       ? stageMembers(before, entity, label, slot, choice.approval)
       : []),
@@ -577,6 +628,13 @@ export function draftBookedRecord(
   if (!resource) return parsedSet(drafted);
   return applied(authored, drafted).patch;
 }
+
+/** The two dates every such record has. */
+const ownDates = (entity: string) => {
+  const at = (name: string) =>
+    `${entity.replace(':entity.', ':field.')}_${slug(name)}`;
+  return { start: at('Starts at'), end: at('Ends at') };
+};
 
 /**
  * The stages, the approval of Approve, and the limit that lets the booking be
@@ -673,6 +731,11 @@ export function priceRuleTargets(
         currencies: t.currencies,
         dateTimes: t.dateTimes,
         slots: t.slots,
+        ...(t.pricedBy?.some((o) => o.reads.every((e) => readable.has(e))) && {
+          pricedBy: t.pricedBy
+            .filter((o) => o.reads.every((e) => readable.has(e)))
+            .map((o) => ({ id: o.id, label: o.label })),
+        }),
         rules: (t.bound ?? []).map((b) => b.planId).sort(),
         invoices: offered.invoices
           .filter(
@@ -704,7 +767,9 @@ export function priceRuleUnits(
   const units = TIME_PRICE_UNITS.filter((u) => u === unit || also.includes(u));
   if (!units.some((u) => u === unit))
     return sentence(
-      'A price charged once is a rule of its own: choose no further time prices with it.',
+      repeats(unit)
+        ? 'A fixed amount that repeats is a rule of its own: choose no further time prices with it.'
+        : 'A price charged once is a rule of its own: choose no further time prices with it.',
     );
   return units;
 }
@@ -729,11 +794,13 @@ const windowOf = (
 export const usualPriceSchedule = (
   choice: Pick<PriceRuleChoice, 'unit' | 'also' | 'eachPeriod'>,
 ): PriceSchedule =>
-  choice.also?.length &&
-  !choice.eachPeriod &&
-  [choice.unit, ...choice.also].includes('fourWeek')
-    ? 'days28Reached'
-    : 'end';
+  repeats(choice.unit)
+    ? REPEATS[choice.unit]
+    : choice.also?.length &&
+        !choice.eachPeriod &&
+        [choice.unit, ...choice.also].includes('fourWeek')
+      ? 'days28Reached'
+      : 'end';
 
 /** FEE-28-1: the most percentages the form takes beside a rule's prices. */
 export const MOST_PERCENTAGES = 3;
@@ -786,7 +853,8 @@ export function pricePlan(
   const units = priceRuleUnits(choice);
   // One price keeps the slot name, and so the bytes, it always had.
   const slotOf = (unit: PriceUnit) => (units.length === 1 ? 'price' : unit);
-  const fee = choice.unit === 'atStart' || choice.unit === 'atEnd';
+  const { unit } = choice;
+  const fee = unit === 'atStart' || unit === 'atEnd' || repeats(unit);
   const pricingWindow = windowOf(units, choice.eachPeriod);
   const percentages = percentageIds(choice);
   return {
@@ -820,10 +888,16 @@ export function pricePlan(
             stage: 'afterCapBeforeTax',
             taxClassification: 'standard',
             amount: 'price',
-            occurrence: {
-              kind: 'oneOff',
-              at: choice.unit === 'atStart' ? 'serviceStart' : 'serviceEnd',
-            },
+            occurrence: repeats(unit)
+              ? {
+                  kind: 'recurring',
+                  cadence: SCHEDULES[REPEATS[unit]],
+                  feeProration: 'none',
+                }
+              : {
+                  kind: 'oneOff',
+                  at: unit === 'atStart' ? 'serviceStart' : 'serviceEnd',
+                },
           }
         : {
             id: slug(name),
@@ -855,7 +929,13 @@ interface PricedPlan {
     readonly kind: string;
     readonly rates?: object;
     readonly amount?: string;
-    readonly occurrence?: { readonly kind: string; readonly at?: string };
+    readonly occurrence?: {
+      readonly kind: string;
+      readonly at?: string;
+      readonly cadence?: object;
+      readonly feeProration?: string | undefined;
+      readonly fixedFeeDuringPause?: string | undefined;
+    };
   }[];
   readonly bindings?:
     | {
@@ -929,12 +1009,24 @@ export function planPriceUnits(
       ? units
       : null;
   }
-  if (component.kind !== 'fixed' || component.occurrence?.kind !== 'oneOff')
-    return null;
+  if (component.kind !== 'fixed') return null;
+  const { occurrence } = component;
+  if (occurrence?.kind === 'recurring') {
+    // Only what the form writes: whole periods.
+    const unit = PRICE_UNITS.filter(repeats).find((u) =>
+      isDeepStrictEqual(occurrence.cadence, SCHEDULES[REPEATS[u]]),
+    );
+    return unit &&
+      occurrence.feeProration === 'none' &&
+      (occurrence.fixedFeeDuringPause ?? 'suspend') === 'suspend'
+      ? [{ slot: component.amount ?? '', unit }]
+      : null;
+  }
+  if (occurrence?.kind !== 'oneOff') return null;
   return [
     {
       slot: component.amount ?? '',
-      unit: component.occurrence.at === 'serviceEnd' ? 'atEnd' : 'atStart',
+      unit: occurrence.at === 'serviceEnd' ? 'atEnd' : 'atStart',
     },
   ];
 }
@@ -970,6 +1062,14 @@ export function draftPriceRule(
   if (binding.length > NAME_LIMIT || !/^[a-z][a-z0-9_]*$/u.test(binding))
     return sentence(
       `Name the price rule in at most ${String(NAME_LIMIT)} letters, digits and spaces, starting with a letter, such as Daily rate.`,
+    );
+  if (
+    repeats(choice.unit) &&
+    choice.schedule !== 'end' &&
+    choice.schedule !== REPEATS[choice.unit]
+  )
+    return sentence(
+      `The price is ${PRICE_UNIT_WORDS[choice.unit]}, so it is billed ${PRICE_SCHEDULE_WORDS[REPEATS[choice.unit]].toLowerCase()}, or once, when it has ended.`,
     );
   if (
     choice.schedule === 'days28Reached' &&
@@ -1024,7 +1124,9 @@ export function draftPriceRule(
   const earlyStart = (choice.slot && choice.earlyStart) || 'ask';
   const time = planPatch.ratePlan.components[0]!.kind === 'time';
   const wordsField =
-    planPatch.ratePlan.slots.length > 1 || (time && earlyStart !== 'ask')
+    planPatch.ratePlan.slots.length > 1 ||
+    choice.pricedBy ||
+    (time && earlyStart !== 'ask')
       ? targets.invoices.find((i) => i.entityId === invoice.target)
           ?.lineTexts?.[0]?.id
       : undefined;
@@ -1048,6 +1150,12 @@ export function draftPriceRule(
           ...(earlyStart !== 'ask' && { earlyHandOver: earlyStart }),
         }
       : { kind: 'agreedInterval' },
+    ...(choice.pricedBy && {
+      pricedBy: {
+        ...choice.pricedBy,
+        ...(choice.fillGaps && { gaps: 'fromList' }),
+      },
+    }),
     drafts: {
       documentType: invoice.target,
       ...(invoice.roleId && {
@@ -1060,7 +1168,22 @@ export function draftPriceRule(
       ...(wordsField && { wordsField }),
     },
   });
-  return applied(authored, [...base, member]).patch;
+  const rule = [...base, member];
+  const already = preparedBillsHosts(authored as Json).some(
+    (host) => host.entityId === choice.record && host.prepared,
+  );
+  return applied(authored, [
+    ...rule,
+    ...(choice.prepared && !already
+      ? [
+          {
+            kind: 'declarePreparedBills',
+            entity: choice.record,
+            prepare: 'whenDue',
+          },
+        ]
+      : []),
+  ]).patch;
 }
 
 /** The saved change, rebuilt from the choices it states, or refused. */
@@ -1087,6 +1210,16 @@ function sameChange(
     return false;
   }
 }
+
+/** Whether a member lets a hand-over or return be put right. */
+const putsRight = (member: { readonly kind: string }) =>
+  member.kind === 'addBookingSlotTasks' &&
+  !!(member as { choices?: { corrections?: unknown } }).choices?.corrections;
+
+/** Whether a member lets the dates of a booking be changed. */
+const changesDates = (member: { readonly kind: string }) =>
+  member.kind === 'addBookingSlotTasks' &&
+  !!(member as { choices?: { dates?: unknown } }).choices?.dates;
 
 export function matchesBookedRecord(
   authored: unknown,
@@ -1155,6 +1288,8 @@ export function matchesBookedRecord(
         ...(amounts.length && { amounts }),
         ...(contract && { contract }),
         ...(exchange && { exchange: true as const }),
+        ...(members.some(changesDates) && { dates: true as const }),
+        ...(members.some(putsRight) && { corrections: true as const }),
       },
       contractConsentRevision(members) ?? undefined,
     ),
@@ -1176,7 +1311,8 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
-  const members = parsed.patch.patches;
+  const prepared = parsed.patch.patches.at(-1)?.kind === 'declarePreparedBills';
+  const members = parsed.patch.patches.slice(0, prepared ? -1 : undefined);
   const bind = members.at(-1);
   const plan = members.at(-2);
   if (bind?.kind !== 'bindRatePlan' || plan?.kind !== 'addRatePlanVersion')
@@ -1210,6 +1346,7 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
       start: bind.roles.start,
       end: bind.roles.end,
       zone: bind.roles.zone,
+      ...(prepared && { prepared: true as const }),
       ...(bind.source.kind === 'bookingPossession' && {
         slot: bind.source.slotId,
         ...(bind.source.earlyReturn && {
@@ -1218,6 +1355,15 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
         ...(bind.source.earlyHandOver && {
           earlyStart: bind.source.earlyHandOver,
         }),
+      }),
+      ...(bind.pricedBy && {
+        pricedBy: {
+          ...(bind.pricedBy.item && { item: bind.pricedBy.item }),
+          ...(bind.pricedBy.group !== undefined && {
+            group: bind.pricedBy.group,
+          }),
+        },
+        ...(bind.pricedBy.gaps && { fillGaps: true as const }),
       }),
       invoice:
         document?.kind === 'addRecordType' && item?.kind === 'declareOpenItem'
@@ -1294,6 +1440,28 @@ export function bookedRecordSentences(
           }),
         ]
       : []),
+    ...(choice.dates
+      ? [
+          slotDatesSentence({
+            role: booked,
+            ownerLabel: label,
+            resourceLabel: booked,
+            follows: ['Starts at', 'Ends at'],
+          }),
+        ]
+      : []),
+    ...(choice.corrections
+      ? [
+          slotCorrectionsSentence({
+            role: booked,
+            ownerLabel: label,
+            resourceLabel: booked,
+            days: DEFAULT_CORRECTION_AGE_DAYS,
+            right: `Correct ${label} hand-overs and returns`,
+            ...(choice.stock && { movesStock: true as const }),
+          }),
+        ]
+      : []),
     ...(choice.stock
       ? [
           `Each of the ${booked} is one unit of a stock item. It needs a ${choice.stock.itemLink.trim()}, a ${choice.stock.homeLink.trim()} location and an ${choice.stock.outLink.trim()} location. Hand over moves one from the first place to the second, and Return moves it back. An item followed by lot or serial number moves under the Name of the ${booked}, so give each its own number as its Name. The value of stock does not change.`,
@@ -1338,11 +1506,13 @@ export function priceRuleSentences(
           `Beside the time it charges ${choice.percentages.length === 1 ? 'a percentage' : 'percentages'} of it: ${percentageIds(choice).map(bindingWords).join(', ')}. ${PERCENTAGES_WORDS}`,
         ]
       : []),
-    fee
-      ? `It counts the ${choice.unit === 'atStart' ? 'start' : 'end'} of ${slot ? `the time ${slot} was out, from hand-over to return` : `the agreed time, ${labelOf(choice.start)} to ${labelOf(choice.end)}`}.`
-      : slot
-        ? `It bills the actual time: each hand-over to its return of ${slot}.`
-        : `It bills the agreed time: ${labelOf(choice.start)} to ${labelOf(choice.end)}.`,
+    repeats(choice.unit)
+      ? `${REPEATING_PRICE_WORDS} It counts from ${slot ? `the hand-over of ${slot} to its return` : `${labelOf(choice.start)} to ${labelOf(choice.end)}`}.`
+      : fee
+        ? `It counts the ${choice.unit === 'atStart' ? 'start' : 'end'} of ${slot ? `the time ${slot} was out, from hand-over to return` : `the agreed time, ${labelOf(choice.start)} to ${labelOf(choice.end)}`}.`
+        : slot
+          ? `It bills the actual time: each hand-over to its return of ${slot}.`
+          : `It bills the agreed time: ${labelOf(choice.start)} to ${labelOf(choice.end)}.`,
     ...(slot
       ? [
           `If it comes back early: ${EARLY_RETURN_WORDS[choice.early ?? 'actualEnd'].toLowerCase()}.`,
@@ -1362,11 +1532,35 @@ export function priceRuleSentences(
     'newLabel' in choice.invoice
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,
+    ...(choice.prepared
+      ? [
+          `The draft ${invoice} of each period is prepared when it is due: by “Prepare what is due” on the list of ${invoice}, one draft for each period and never twice. A person checks each one under “Ready to check” and issues it. Nothing is issued or sent by itself.`,
+        ]
+      : []),
     `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`,
-    ...(units.length > 1 ? [reasonSentence(authored, choice, invoice)] : []),
+    ...pricedByWords(authored, choice),
+    ...(units.length > 1 || choice.pricedBy
+      ? [reasonSentence(authored, choice, invoice)]
+      : []),
     ...chargeStageWords(authored, choice, record),
     `This sets no price. After it is live, publish ${units.length === 1 ? 'the price' : 'all its prices together'} on one of the records${priceStages(authored, choice.record)}.`,
   ];
+}
+
+/** What its prices go by, by the offer's own label. */
+function pricedByWords(
+  authored: unknown,
+  choice: PriceRuleChoice,
+): readonly string[] {
+  const { pricedBy } = choice;
+  if (!pricedBy) return [];
+  const label = priceRuleTargets(authored, everyEntity(authored))
+    .find((t) => t.record === choice.record)
+    ?.pricedBy?.find((o) => o.id === pricedByKey(pricedBy))?.label;
+  return pricedBySentences(label ?? 'what it names', {
+    booked: !!pricedBy.item && 'slotId' in pricedBy.item,
+    gaps: choice.fillGaps === true,
+  });
 }
 
 /** In which stages its charges are generated, read from the change itself. */

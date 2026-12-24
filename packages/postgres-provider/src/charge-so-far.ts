@@ -10,6 +10,7 @@ import type { Pool } from 'pg';
 import {
   billingEvidenceQuery,
   hasBillingPriceReached,
+  hasBillingUnusedTimeCredit,
   MOST_PERIODS,
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
@@ -22,10 +23,14 @@ import {
 } from '../../canonical-model/src/billing-charge-set.js';
 import { reading } from '../../canonical-model/src/billing-refusals.js';
 import {
+  centsAmount,
   chargeSoFarOf,
+  type DatesPrice,
+  type DatesPriceRequest,
   type ChargeSoFar,
   type ChargesSoFar,
 } from '../../canonical-model/src/billing-running-charge.js';
+import { canonicalizeAndHash } from '../../canonical-model/src/canonicalize.js';
 import { RUNNING_CHARGE_PAGE_LIMIT } from '../../canonical-model/src/surface-list.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -33,6 +38,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { nextDueWords } from '../../customization/src/rate-price-words.js';
@@ -54,8 +60,26 @@ import {
   type StoredCharge,
   type StoredCoverage,
 } from './billing-generate.js';
+import {
+  owedOf,
+  type ChargeBalance,
+} from '../../canonical-model/src/charge-balance.js';
+import {
+  chargeBalance,
+  correctedUse,
+  handMark,
+  notBilledAgain,
+  standingOf,
+} from './billing-corrected.js';
+import { creditsByLine, type CreditReads } from './billing-credited.js';
 import { billingPageFacts } from './billing-page-facts.js';
-import { billingPlansIn, upcomingCharge } from './billing-quote.js';
+import {
+  askingWhatItComesTo,
+  billingPlannedPrice,
+  billingPlansIn,
+  upcomingCharge,
+  type PlannedDates,
+} from './billing-quote.js';
 import { readPageRows } from './charge-page.js';
 import {
   joinOrOpenReadSnapshot,
@@ -178,6 +202,8 @@ const refusedCell = (
   ...(leaves && { leaves }),
 });
 
+type PlannedLines = Awaited<ReturnType<typeof billingPlannedPrice>>['issued'];
+
 /**
  * MERGE-RECORDS-1: a refusal that is an answer. In a stage no charge is made in
  * nothing more is owed; nor for a unit that was back before the agreed start
@@ -204,7 +230,9 @@ export function leftOpen(
   if (
     rules > 1 ||
     !(error instanceof BillingReviewRefusal) ||
-    error.code !== 'billing.returnedBeforeStart'
+    !['billing.returnedBeforeStart', 'billing.neverHandedOver'].includes(
+      error.code,
+    )
   )
     return undefined;
   return stillIssued(charges) ? 'credit' : 'nothing';
@@ -365,6 +393,99 @@ export function chargesSoFar(
     return true;
   }
 
+  /** HIRE-CORRECT-1: what each rule is owed for the booking that stands, once
+   * its use is what is asked about, for one who may read the invoices. */
+  async function balancesOf(
+    view: RequestRuntimeView,
+    company: string,
+    billed: { readonly entityId: string; readonly recordId: string },
+    rules: readonly {
+      readonly planId: string;
+      /** What a line made by hand names (`handMark`). */
+      readonly id: string;
+      /** What it asks about changes nothing of what this rule bills. */
+      readonly unchanged: boolean;
+      readonly givesBack: boolean;
+      readonly again: string | undefined;
+      readonly documentEntityId: string | undefined;
+      readonly currency: string;
+      readonly lines: PlannedLines;
+      readonly goesOn: boolean;
+      readonly exchanged: boolean;
+      readonly price: Parameters<typeof chargeBalance>[3];
+    }[],
+  ): Promise<
+    NonNullable<Extract<DatesPrice, { status: 'price' }>['balances']>
+  > {
+    const storage = await storageOf(pool, view);
+    const reads: CreditReads = {
+      storage,
+      operations: (
+        view.projections.operation.payload as { operations: unknown }
+      ).operations,
+      scope: {
+        tenantId: view.tenantId,
+        environmentId: view.environmentId,
+        company,
+      },
+    };
+    const balances: ChargeBalance[] = [];
+    for (const { id, unchanged, givesBack, again, ...rule } of rules) {
+      const { planId, documentEntityId: entity, lines } = rule;
+      if (!entity || !lines.length) continue;
+      const issue = receivableIssue(view, entity);
+      if (
+        !(await maySee(view, [], [entity, issue.item.lines!.entityId], company))
+      )
+        return 'withheld';
+      const mark = handMark(id, planId);
+      const [standing, credits] = await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) => [
+          await standingOf(
+            client,
+            reads,
+            issue,
+            lines,
+            [mark],
+            [...new Set(lines.map((line) => line.counterpartyId))],
+            billed,
+          ),
+          await creditsByLine(
+            client,
+            reads,
+            {
+              invoiceEntityId: issue.item.entityId,
+              ...billed,
+              givesBack,
+              again,
+            },
+            lines,
+          ),
+        ],
+      );
+      if (!standing.invoices.length) continue;
+      const balance = await chargeBalance(
+        {
+          currency: rule.currency,
+          goesOn: rule.goesOn,
+          exchanged: rule.exchanged,
+          givesBack,
+          mark,
+        },
+        standing,
+        notBilledAgain(lines, credits),
+        rule.price,
+      );
+      // Time paid ahead and not used yet is no matter of the dates.
+      const matters =
+        balance.unknown !== undefined || owedOf(balance).byHand < 0n;
+      if (!unchanged || (matters && !givesBack)) balances.push(balance);
+    }
+    return balances;
+  }
+
   async function readPage(
     view: RequestRuntimeView,
     input: {
@@ -381,6 +502,9 @@ export function chargesSoFar(
       /** MERGE-RECORDS-1: these records are finished. A refusal also says what
        * it leaves open, where that is known. */
       readonly finished?: boolean;
+      /** PRICE-KIND-1: also what the time until now comes to under this rule,
+       * as if a price agreed on the one record asked were published. */
+      readonly comesTo?: { readonly planId: string; readonly price?: object };
     },
   ): Promise<ChargesSoFar> {
     const { company, records } = input;
@@ -589,6 +713,8 @@ export function chargesSoFar(
             drafting: r.drafting,
             reasons: r.reasons,
             ...(r.next && { waits: nextDueWords(r.plan, r.next) }),
+            ...(r.byHand !== undefined && { byHand: r.byHand }),
+            creditDrafts: r.creditDrafts,
             ...overBilledOn(
               r,
               // A credit beside down time is said on the record; it is not
@@ -607,7 +733,49 @@ export function chargesSoFar(
           })),
         );
         const fact = facts?.get(recordId);
+        if (charge.status === 'charge' && input.comesTo) {
+          const of = reviews.find((r) => r.plan.id === input.comesTo!.planId);
+          const { soFar } = of?.reviewed ?? {};
+          return of && soFar && soFar !== 'asked'
+            ? {
+                ...charge,
+                comesTo: {
+                  total: centsAmount(BigInt(soFar.total)),
+                  next: centsAmount(BigInt(soFar.unbilled)),
+                  billed: centsAmount(
+                    liveCoverage(of.coverage, of.current).live.reduce(
+                      (sum, line) => sum + BigInt(line.cents),
+                      0n,
+                    ),
+                  ),
+                  drafts: charges.some(
+                    (line) =>
+                      line.planId === of.plan.id &&
+                      !line.issued &&
+                      !line.released,
+                  ),
+                },
+              }
+            : charge;
+        }
         if (charge.status !== 'charge' || !fact) return charge;
+        const stale = [
+          ...new Set(
+            firsts.flatMap(({ set, coverage }) =>
+              set.status === 'draft'
+                ? coverage.lines
+                    .filter((line) => set.withdraw.includes(line.lineId))
+                    .map((line) => line.documentId)
+                : [],
+            ),
+          ),
+        ].sort();
+        const chargedAgain = firsts.flatMap((r) => [...r.chargedAgainOn]);
+        const toDo = reviews.flatMap((r) =>
+          r.toDo
+            ? [r.overBilled, r.byHand].filter((said) => said !== undefined)
+            : [],
+        );
         const billed = reviews
           .flatMap((r) => r.periods)
           .filter((period) => period.set.lines.length);
@@ -621,6 +789,18 @@ export function chargesSoFar(
             })),
             zone: group[0]!.b.agreedInterval!.zone,
             customerId: first.customerId,
+            coverage: canonicalizeAndHash(
+              reviews.map((r) => [
+                r.plan.id,
+                r.plan.version,
+                r.coverage.revision,
+                r.coverage.lines.filter((line) => line.released).length,
+                r.current.cursor,
+                // A price agreed on the record since (PRICE-KIND-1), or taken
+                // back: a draft made before it is drafted again.
+                ...(r.current.agreed === undefined ? [] : [r.current.agreed]),
+              ]),
+            ).contentHash.slice(0, 16),
             since:
               billed.flatMap((period) => dueSince(period) ?? []).sort()[0] ??
               null,
@@ -630,6 +810,11 @@ export function chargesSoFar(
               firsts.some(
                 ({ set }) => set.status === 'draft' && set.withdraw.length,
               ) && { outdated: true as const }),
+            ...(stale.length && { stale }),
+            ...(toDo.length && { toDo }),
+            ...(chargedAgain.length && {
+              chargedAgain: Object.fromEntries(chargedAgain),
+            }),
           },
         };
       } catch (error) {
@@ -693,7 +878,154 @@ export function chargesSoFar(
     return { status: 'read', cells: Object.fromEntries(rows) };
   }
 
+  /** HIRE-CORRECT-1: the price of one record for each of some dates, over all
+   * its price rules together, under the viewer's own grants. */
+  async function priceForDates(
+    view: RequestRuntimeView,
+    input: DatesPriceRequest,
+  ): Promise<DatesPrice> {
+    const { company, recordId } = input;
+    const rules = billingPlansIn(view.projections.surface.payload).flatMap(
+      (plan) => {
+        const { bindings } = plan;
+        const quote =
+          bindings &&
+          registeredSemanticQueryFromPinnedView(view, bindings.quoteQueryId);
+        return bindings?.agreedInterval &&
+          quote?.queryType === 'get' &&
+          quote.legalEntityScope &&
+          quote.sourceEntityId === input.entityId
+          ? [
+              {
+                planId: plan.id,
+                givesBack: hasBillingUnusedTimeCredit(plan),
+                bindings,
+                quote,
+                scope: quote.legalEntityScope,
+                byUse:
+                  billingEvidenceQuery(bindings.arrearsSource)?.subjectId ===
+                  input.slotId,
+              },
+            ]
+          : [];
+      },
+    );
+    if (!rules.length) return { status: 'none' };
+    const reads = rules.flatMap(({ bindings }) => ruleReads(view, bindings));
+    if (!(await maySee(view, [...new Set(reads)], [], company)))
+      return { status: 'withheld' };
+    try {
+      const amounts: string[] = [];
+      let currency: string | undefined;
+      const asked = [];
+      for (const rule of rules) {
+        const { planId, givesBack, bindings, quote, scope, byUse } = rule;
+        const args = {
+          recordId,
+          [scope.operand.parameterId]: company,
+        };
+        const request = {
+          view,
+          definition: quote,
+          arguments: args,
+          result: await queryGateway.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: quote.queryId,
+            arguments: args,
+          }),
+          gateway: queryGateway,
+        };
+        const told = byUse
+          ? await correctedUse(
+              { view, queryGateway, company, recordId },
+              { bindings },
+            )
+          : null;
+        const priceOf = (dates: Omit<PlannedDates, 'since' | 'again'>) =>
+          billingPlannedPrice(pool, request, {
+            ...dates,
+            since: told?.since,
+            again: told?.again,
+          });
+        asked.push({ planId, givesBack, quote, byUse, told, priceOf });
+      }
+      const issued = new Map<string, PlannedLines>();
+      for (const dates of input.dates) {
+        let cents = 0n;
+        for (const { planId, byUse, priceOf } of asked) {
+          const price = await priceOf({
+            record: dates.record,
+            booked: byUse ? dates.booked : null,
+            ...(byUse && dates.use !== undefined && { use: dates.use }),
+          });
+          issued.set(planId, price.issued);
+          if ((currency ??= price.currency) !== price.currency)
+            return {
+              status: 'refused',
+              reason: 'Its price rules use two currencies.',
+            };
+          cents += BigInt(price.cents);
+        }
+        amounts.push(centsAmount(cents));
+      }
+      const { use, ...last } = input.dates.at(-1)!;
+      return {
+        status: 'price',
+        currency: currency!,
+        amounts,
+        byUse: rules.some((rule) => rule.byUse),
+        ...(input.billed &&
+          use !== null &&
+          asked.some(
+            ({ planId, givesBack }) => givesBack && issued.get(planId)?.length,
+          ) && { givesBack: true as const }),
+        ...(input.billed && {
+          balances: await balancesOf(
+            view,
+            company,
+            { entityId: input.entityId, recordId },
+            asked.map(({ planId, givesBack, quote, byUse, told, priceOf }) => {
+              const goesOn =
+                byUse &&
+                (use === undefined ? (told?.out ?? false) : use?.end === null);
+              return {
+                planId,
+                id: (byUse ? input.bookingId : undefined) ?? recordId,
+                // Generate asks the same (`corrected`): a rule that bills
+                // by the use is not changed by other agreed dates.
+                unchanged: byUse && use === undefined && !told?.corrected,
+                // A hand-over that never was is credited by a person.
+                givesBack: givesBack && use !== null,
+                again: told?.again,
+                documentEntityId: generateOf(view, quote.queryId)?.drafts
+                  .documentEntityId,
+                currency: currency!,
+                lines: issued.get(planId) ?? [],
+                goesOn,
+                exchanged: byUse && (told?.exchanged ?? false),
+                price: () =>
+                  priceOf({
+                    record: last.record,
+                    booked: byUse ? last.booked : null,
+                    ...(byUse && use !== undefined && { use }),
+                    byNow: goesOn,
+                  }),
+              };
+            }),
+          ),
+        }),
+      };
+    } catch (error) {
+      return { status: 'refused', reason: reasonOf(error, null) };
+    }
+  }
+
   return {
+    forDates: (
+      view: RequestRuntimeView,
+      input: DatesPriceRequest,
+    ): Promise<DatesPrice> =>
+      joinOrOpenReadSnapshot(pool, () => priceForDates(view, input)),
     /** The quote that names the Generate billing this record type, if any. */
     quoteFor(view: RequestRuntimeView, entityId: string): string | null {
       for (const plan of billingPlansIn(view.projections.surface.payload)) {
@@ -716,6 +1048,17 @@ export function chargesSoFar(
       view: RequestRuntimeView,
       input: Parameters<typeof readPage>[1],
     ): Promise<ChargesSoFar> =>
-      joinOrOpenReadSnapshot(pool, () => readPage(view, input)),
+      joinOrOpenReadSnapshot(pool, () =>
+        input.comesTo
+          ? askingWhatItComesTo(
+              input.comesTo.price && {
+                planId: input.comesTo.planId,
+                recordId: input.records[0]!.recordId,
+                table: input.comesTo.price,
+              },
+              () => readPage(view, { ...input, anyStage: true }),
+            )
+          : readPage(view, input),
+      ),
   };
 }

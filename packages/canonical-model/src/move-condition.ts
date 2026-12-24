@@ -15,6 +15,7 @@ export {
   isClockedType,
   lineAnswersOf,
   linkedStateSource,
+  takenBillingOf,
   takeOperationOf,
   type LineAnswers,
 } from './record-fact.js';
@@ -31,6 +32,9 @@ export {
  * - `clocksStopped` (GREEN-TAG-1): nobody is clocked in on this record;
  * - `linkedHereIn` (FACTS-1): every record that links to this one is in one of
  *   the named states;
+ * - `partsBack` (JOB-RIGHT-1): nothing its slips took is still out;
+ * - `partsBilled` (JOB-RIGHT-1): nothing its slips took and that is still out is
+ *   missing from an issued invoice;
  * - `countedInFull` (FACTS-1): nothing is left of what a count of the record's
  *   lines measures;
  * - `textGiven` (FORM-GAPS-1): a text of the record itself is filled in, such
@@ -51,6 +55,9 @@ export const OWN_WORK_CONDITION_OPERATION_READER = 189;
 export const RECORD_FACT_OPERATION_READER = 190;
 /** FORM-GAPS-1: a text one action asks for. Provisional: renumbered at merge. */
 export const GIVEN_TEXT_OPERATION_READER = 202;
+
+/** JOB-RIGHT-1: what was taken from stock is back, or billed. */
+export const PARTS_SETTLED_OPERATION_READER = 218;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -90,6 +97,8 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
   }),
   z.strictObject({ kind: z.literal('partsTaken'), otherwise }),
   z.strictObject({ kind: z.literal('clocksStopped'), otherwise }),
+  z.strictObject({ kind: z.literal('partsBack'), otherwise }),
+  z.strictObject({ kind: z.literal('partsBilled'), otherwise }),
   z.strictObject({
     kind: z.literal('linkedHereIn'),
     /** The other record type's single stored link to this one. */
@@ -121,6 +130,14 @@ export type MoveConditionDefinition = z.infer<typeof MoveConditionDefinition>;
 const compiledStaysSchema = z.strictObject({
   stateFieldId: id,
   stateIds: z.array(id).min(1).max(100),
+});
+/** What a line's part is worth: the price its billing button names. */
+const partsPrice = z.strictObject({
+  priceFieldId: id,
+  currency: z.union([
+    z.strictObject({ code: z.string().regex(/^[A-Z]{3}$/u) }),
+    z.strictObject({ fieldId: id }),
+  ]),
 });
 /** The compiled condition a move's catalog effect carries. */
 export const CompiledMoveCondition = z.discriminatedUnion('kind', [
@@ -164,6 +181,22 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     otherwise,
   }),
   z.strictObject({ kind: z.literal('clocksStopped'), otherwise }),
+  z.strictObject({
+    kind: z.literal('partsBack'),
+    /** The "take from stock" operation whose slips are asked about. */
+    takeOperationId: id,
+    /** Absent where nothing bills them, so no price is known. */
+    price: partsPrice.optional(),
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('partsBilled'),
+    takeOperationId: id,
+    price: partsPrice,
+    /** The gets of the invoice types they are billed on. */
+    billReadQueryIds: z.array(id).min(1).max(16),
+    otherwise,
+  }),
   z.strictObject({
     kind: z.literal('linkedHereIn'),
     relationId: id,
@@ -221,6 +254,18 @@ export const declaresOwnWorkConditions = (revision: unknown): boolean =>
       rows(machine, 'transitions').some((t) =>
         conditionsOf(t).some((c) =>
           ['linesIn', 'partsTaken', 'clocksStopped'].includes(c.kind),
+        ),
+      ),
+  );
+
+/** JOB-RIGHT-1: does any move wait for parts to be back or billed? */
+export const declaresPartsSettled = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) =>
+          ['partsBack', 'partsBilled'].includes(c.kind),
         ),
       ),
   );
@@ -407,7 +452,9 @@ export function compiledMoveConditions(
   if (!conditions.length) return undefined;
   return conditions.flatMap((c) => {
     const compiled = RECORD_FACTS[c.kind].compile(
-      c.kind === 'linkedHereIn' || c.kind === 'countedInFull'
+      ['linkedHereIn', 'countedInFull', 'partsBack', 'partsBilled'].includes(
+        c.kind,
+      )
         ? original
         : revision,
       machine.entity.targetId,
@@ -525,6 +572,52 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
   /** FACTS-1: the same, to a person who may not read the lines or the stock. */
   partsHidden: (subject: string) =>
     `${subject} waits for its lines: something is still to be taken from stock or put back. You cannot see which.`,
+  /** JOB-RIGHT-1: what was taken and is still out, or on no issued invoice.
+   * `number` is null for a line somebody took off since; `value` where no price
+   * or currency is known. */
+  partsOut: (
+    subject: string,
+    lines: readonly {
+      readonly number: string | null;
+      readonly item: string | null;
+      readonly quantity: string;
+      readonly value: string | null;
+    }[],
+    total: string | null,
+    waiting: readonly string[],
+    billing: boolean,
+  ) =>
+    [
+      ...(lines.length
+        ? [
+            `${subject} ${billing ? 'has parts from stock that are on no issued invoice' : 'still has parts from stock'}: ${lines
+              .slice(0, 5)
+              .map(
+                (one) =>
+                  `${one.number ? `line ${one.number}` : 'a removed line'}${one.item ? ` (${one.item})` : ''} ${one.quantity}, ${one.value ?? 'without a price'}`,
+              )
+              .join(
+                '; ',
+              )}${lines.length > 5 ? `; and ${String(lines.length - 5)} more` : ''}.`,
+            ...(total && lines.length > 1
+              ? [`Together ${total} before tax.`]
+              : []),
+            billing
+              ? 'Bill them and issue the invoice, or put them back.'
+              : 'Put them back first.',
+          ]
+        : []),
+      ...(waiting.length
+        ? [
+            `The slip ${waiting.slice(0, 3).join(', ')}${waiting.length > 3 ? ' and more' : ''} is waiting. Take or discard it.`,
+          ]
+        : []),
+    ].join(' '),
+  /** The same, to a person who may not read the lines, slips or invoices. */
+  partsOutHidden: (subject: string, billing: boolean) =>
+    billing
+      ? `${subject} has something from stock that is not billed yet. You cannot see what.`
+      : `${subject} still has something from stock. You cannot see what.`,
   linesHidden: (subject: string, field: string, wanted: readonly string[]) =>
     `${subject} waits for its lines, which you cannot see. ${field} must be ${either(wanted)}.`,
   /** `many` is null for a person who may not read the time on the record. */

@@ -1,0 +1,468 @@
+{
+  "version": 1,
+  "packet": "BATCH-268",
+  "entries": [
+    {
+      "name": "batch-268-stretch-at-first-prices",
+      "claim": "An invoiced stretch is rated at the prices agreed inside it (silent harm: 51.00 a unit wrong once a unit is taken away).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "        ? pricedInside(declared, w, until, since)\n",
+      "replacement": "        ? undefined\n",
+      "test": {
+        "files": ["test/unit/batch-268-join.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "a unit taken away after it: what was invoiced is rated at the prices it was invoiced at",
+          "expected": "an invoiced stretch is rated at the first prices: 51.00 a unit wrong"
+        },
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "a percentage whose rate changed counts each stretch at its own quantity and its own rate",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-percentage-parts-at-one",
+      "claim": "A percentage of time counts each stretch at the units it was invoiced for (silent harm: 12 % of one unit where two were invoiced).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "        net: had.net.plus(now.net.minus(was.net).times(quantity)),\n",
+      "replacement": "        net: had.net.plus(now.net.minus(was.net)),\n",
+      "test": {
+        "files": ["test/unit/batch-268-join.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "a price agreed in mid-hire: two units throughout come to 1,578.00, invoiced or not",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "a unit taken away after it: what was invoiced is rated at the prices it was invoiced at",
+          "expected": "51.00 a unit wrong"
+        },
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "a percentage whose rate changed counts each stretch at its own quantity and its own rate",
+          "expected": "the parts of the percentage are not counted at their own quantity"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-added-before-new-price",
+      "claim": "Units added before a price per week was agreed never ride on the first ones through it (silent harm: weeks counted from a day they were not there).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      pricesOf(w.start),\n      ...changes.filter((at) => w.start < at && at < w.end),\n",
+      "replacement": "      pricesOf(w.start),\n",
+      "test": {
+        "files": ["test/unit/batch-268-join.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "units added: billed where the prices that are offered make every day cost the same, else refused",
+          "expected": "added units ride on a price agreed after they came"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-prepared-at-old-price",
+      "claim": "A prepared draft keeps the price agreed last when it was worked out, so it is not issued at an earlier one (silent harm: the customer pays the earlier price).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "                      ...(supply.plan.bindings?.pricedBy\n",
+      "replacement": "                      ...(supply.plan.bindings?.pricedBy && !supply\n",
+      "test": {
+        "files": ["test/postgres/batch-268-prepared-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-prepared-price.test.ts",
+          "name": "a draft the run prepared is not issued once another price is agreed on its record",
+          "expected": "a prepared draft keeps no price it was worked out at"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-agreed-price-stops-run",
+      "claim": "A price agreed on the record is no new price list: the run goes on by it.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  'customerGroup',\n  'record',\n",
+      "replacement": "  'customerGroup',\n",
+      "test": {
+        "files": ["test/postgres/batch-268-prepared-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-prepared-price.test.ts",
+          "name": "ten per cent off agreed after the first invoice: the run goes on by itself, 330.00, 297.00, 162.00 and nothing",
+          "expected": "a price agreed on the record stops the run"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-prepared-closed-for-staff",
+      "claim": "A signed-in owner cannot open invoices that prepare themselves before their own review (silent harm: a new right to something that runs with nobody watching).",
+      "file": "db/migrations/0293_booking_corrections.sql",
+      "original": "      ('declarePreparedBills','$.**.prepare'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^the worker and SQL close the same parts, at any depth and for every one of them$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "declarePreparedBills"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-units-never-out",
+      "claim": "Days of a hand-over that was taken back are never charged for the units it was invoiced for (silent harm: twice the rent for days one unit was out).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "    .filter((line) => line.issued && !line.undone)\n",
+      "replacement": "    .filter((line) => line.issued)\n",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "an invoice for two, credited, its hand-over taken back: one unit out for 5 of the same days is 150.00",
+          "expected": "days are charged for the units of a hand-over that never was"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-plan-at-units-of-now",
+      "claim": "The one sum after a correction reckons invoiced days at the units they were invoiced for, as the bill does (silent harm: a person credits 150.00 that is owed).",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "              lines: stored.lines.map((line) => ({\n",
+      "replacement": "              lines: stored.lines.slice(0, 0).map((line) => ({\n",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "an invoice for two, one from day 8, the return corrected from day 10 to day 9: Generate and the plan both say 480.00",
+          "expected": "the plan charges the invoiced days for the units of now"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-passed-over-as-settled",
+      "claim": "A hire on which a person still has something to do is never passed over by the daily run as settled.",
+      "file": "packages/postgres-provider/src/prepared-bills.ts",
+      "original": "    return byHandOf(charge) || isDue(charge) ?",
+      "replacement": "    return isDue(charge) ?",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "back earlier than was billed: the daily run bills nothing and names what a person has to credit, until it is given",
+          "expected": "passed over as settled"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a credit that is drafted is named and not asked for again, in part and in full, and a voided one is asked for again",
+          "expected": "^A credit for CAD 40\\.00 is drafted, not issued yet; give a credit for CAD 20\\.00 on\\s*$"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-corrections-by-ready-form",
+      "claim": "The worker takes no correction and no change of dates from a signed-in owner’s ready form (a wider right that the database refuses).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "      return object(choices.exchange) || object(choices.stock);\n",
+      "replacement": "      return object(choices);\n",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review",
+          "expected": "corrections are taken"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-corrections-closed-for-staff",
+      "claim": "A signed-in owner cannot open the correction of hand-overs before its own review (a wider right over stock and money).",
+      "file": "db/migrations/0293_booking_corrections.sql",
+      "original": "      ('addBookingSlotTasks','$.**.corrections'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^the worker and SQL close the same parts, at any depth and for every one of them$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "addBookingSlotTasks"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-price-kind-open-for-staff",
+      "claim": "A signed-in owner has prices that differ only after a named ruling.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    ...(carries(change, 'pricedBy') ? ['pricedBy' as const] : []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^prices that differ wait for a name of their own in a price rule set, and what no form writes for none$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "prices that differ wait for a name of their own in a price rule set, and what no form writes for none",
+          "expected": "prices that differ are taken unopened"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-gaps-open-for-staff",
+      "claim": "Filling a price that was left out waits for a name of its own.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    ...(carries(change, 'gaps') ? ['fillGaps' as const] : []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^prices that differ wait for a name of their own in a price rule set, and what no form writes for none$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "prices that differ wait for a name of their own in a price rule set, and what no form writes for none",
+          "expected": "a left-out price is filled unopened"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-price-kind-open-in-sql",
+      "claim": "The database asks for the same name.",
+      "file": "db/migrations/0293_booking_corrections.sql",
+      "original": "      ('pricedBy',jsonb_path_exists(change,'$.**.pricedBy')),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
+        "namePattern": "^finished goods are refused in words until the installer opens them by name, with a ruling$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "pricedBy"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-goodwill-unsaid",
+      "claim": "A goodwill credit given before the take-back is charged again; its amount is said on every way the draft is made.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "    const left = (undone.get(componentId)?.back ?? 0n) - taken;\n",
+      "replacement": "    const left = 0n * taken;\n",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a goodwill credit before the take-back: 30.00 is charged again, and the amount is said before the yes, once",
+          "expected": "CAD 30.00 of the CAD 210.00"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a goodwill credit as large as the day that fell away: the draft of the next week says it all the same",
+          "expected": "CAD 30.00 of the CAD 210.00"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "really out three days earlier: the bill of 240.00 says the goodwill, the next bill does not, and voided it is said again",
+          "expected": "CAD 30.00 of the CAD 210.00"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a draft made by itself says beside its amount what was credited and is charged again",
+          "expected": "CAD 30.00 of the CAD 210.00"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a goodwill credit given after the first new bill is said on the next one, and not after it",
+          "expected": "CAD 30.00 of the CAD 210.00"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-goodwill-on-later-bills",
+      "claim": "What was credited and is charged again is said until an invoice took it up, not on every later bill (silent harm: 30.00 taken off a second time).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "      const counted = BigInt(line.fence.credited ?? '0');\n",
+      "replacement": "      const counted = 0n * BigInt(line.fence.credited ?? '0');\n",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a goodwill credit before the take-back: 30.00 is charged again, and the amount is said before the yes, once",
+          "expected": "a credit that is charged again already is said on a later bill"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "really out three days earlier: the bill of 240.00 says the goodwill, the next bill does not, and voided it is said again",
+          "expected": "a bill after the one that charged it again says it a second time"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a goodwill credit given after the first new bill is said on the next one, and not after it",
+          "expected": "a goodwill credit that a bill took up is said again"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-goodwill-after-a-void",
+      "claim": "An invoice that was voided took nothing up: the goodwill is said again.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "        !line.released &&\n        line.componentId === componentId &&\n        counted > most\n",
+      "replacement": "        line.componentId === componentId &&\n        counted > most\n",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "really out three days earlier: the bill of 240.00 says the goodwill, the next bill does not, and voided it is said again",
+          "expected": "CAD 30.00 of the CAD 210.00"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-given-credit-asked-again",
+      "claim": "A credit that was given is not asked for a second time (silent harm: 60.00 given twice, 90.00 kept of 150.00).",
+      "file": "packages/postgres-provider/src/prepared-bills.ts",
+      "original": "left: found.left.flatMap((one) => stillLeft(one, now)),",
+      "replacement": "left: found.left,",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "back earlier than was billed: the daily run bills nothing and names what a person has to credit, until it is given",
+          "expected": "CAD 20.00"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a credit that is drafted is named and not asked for again, in part and in full, and a voided one is asked for again",
+          "expected": "drafted, not issued yet"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-drafted-credit-asked-again",
+      "claim": "A credit that a person drafted and nobody issued is named and taken off what is asked for (silent harm: a second person gives it once more).",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "      .filter((one) => !button.has(one.creditLineId))\n",
+      "replacement": "      .filter(() => false)\n",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a credit that is drafted is named and not asked for again, in part and in full, and a voided one is asked for again",
+          "expected": "drafted, not issued yet"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-by-hand-vanishes",
+      "claim": "What a person has to do stays on the list when its charge cannot be read just then.",
+      "file": "packages/postgres-provider/src/prepared-bills.ts",
+      "original": "  if (charge?.status !== 'charge')\n    return [",
+      "replacement": "  if (charge?.status !== 'charge' && !wasByHand)\n    return [",
+      "test": {
+        "files": ["test/unit/batch-268-join.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "what is left to do by hand and cannot be worked out just now stays, without an amount",
+          "expected": "a credit that is still owed leaves the list"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-goodwill-after-the-bill",
+      "claim": "A bill takes up only the credits it counted: one given after it is said on the next (silent harm: 30.00 given and charged again without a word).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "        counted > most\n        ? counted\n",
+      "replacement": "        !ofEarlierBooking(line, told?.again)\n        ? 10n ** 12n\n",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a goodwill credit given after the first new bill is said on the next one, and not after it",
+          "expected": "CAD 30.00 of the CAD 210.00"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-price-kind-on-the-form",
+      "claim": "The signed-in form draws no choice of prices that differ before a named ruling.",
+      "file": "packages/postgres-provider/src/staff-design-draft.ts",
+      "original": "        if (!opened?.has('pricedBy'))\n",
+      "replacement": "        if (!opened)\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-price-kind.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-price-kind.test.ts",
+          "name": "PRICE-KIND-1: an owner sets the prices of a size, leaves the day price out and bills a week, by clicking",
+          "expected": "Prices that can differ"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-price-action-by-record-type",
+      "claim": "Which action stores a kind of price is read from one declared table, never from a comparison with a word that is also a record type's name.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  plan[PRICE_ACTIONS[kind]];",
+      "replacement": "  kind === 'item' ? plan.publishOperationId : plan[PRICE_ACTIONS[kind]];",
+      "test": {
+        "files": ["test/unit/web-surface-generic-styling-ratchet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/web-surface-generic-styling-ratchet.test.ts",
+          "name": "VISUAL V12: styling and generic renderers name no record type, module, screen or field beyond the shrinking baseline",
+          "expected": "a new hit must be styled by kind/role instead"
+        },
+        {
+          "file": "test/unit/web-surface-generic-styling-ratchet.test.ts",
+          "name": "V12 red: a removed hit must leave the baseline in the same commit",
+          "expected": "GENERIC_STYLING_NEW_HIT"
+        },
+        {
+          "file": "test/unit/web-surface-generic-styling-ratchet.test.ts",
+          "name": "V12 red: generic kind and role hooks are not mistaken for definition names",
+          "expected": "GENERIC_STYLING_NEW_HIT"
+        }
+      ]
+    }
+  ]
+}

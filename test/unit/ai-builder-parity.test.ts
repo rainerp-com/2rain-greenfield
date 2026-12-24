@@ -1586,6 +1586,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // FREIGHT-COST-1: the same declarative descriptor form; form-drafter parity
   // is asserted in declare-stock-costs-customize.test.ts.
   'declareStockCosts',
+  // REPEAT-BILL-1: the same declarative descriptor form; form-drafter parity
+  // is asserted in declare-prepared-bills-customize.test.ts.
+  'declarePreparedBills',
   // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
   // is asserted in declare-labour-cost-customize.test.ts.
   'declareLabourCost',
@@ -1593,6 +1596,10 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // Customize page; parity is asserted in due-again-customize.test.ts.
   'addMeterReading',
   'declareDue',
+  // JOB-RIGHT-1: the same form, linked from the Customize page; parity is
+  // asserted in kept-records.test.ts.
+  'declareKeptWhile',
+  'declareKeptLinks',
   // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
   // asserted in declare-document-email-customize.test.ts and case EM01.
   'declareDocumentEmail',

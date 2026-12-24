@@ -204,7 +204,7 @@
       "name": "credit-ahead-credited-then-later",
       "file": "packages/postgres-provider/src/billing-generate.ts",
       "claim": "What the button gave back is not billed any more: it is never given back again, and a longer time bills it anew.",
-      "original": "BigInt(line.cents) - (ahead?.get(line.lineId)?.own ?? 0n),",
+      "original": "BigInt(line.cents) - (credits.get(line.lineId)?.own ?? 0n),",
       "replacement": "BigInt(line.cents),",
       "test": {
         "files": ["test/postgres/credit-ahead-amounts.test.ts"],
@@ -230,10 +230,10 @@
     },
     {
       "name": "credit-ahead-hand-credit-billed",
-      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "file": "packages/postgres-provider/src/billing-credited.ts",
       "claim": "A credit by hand is never billed again.",
-      "original": "own.has(credit.creditLineId) ? 'own' : 'other'",
-      "replacement": "own ? 'own' : 'other'",
+      "original": "undone.has(credit.lineId) || own.has(credit.creditLineId)",
+      "replacement": "undone.has(credit.lineId) || own.size >= 0",
       "test": {
         "files": ["test/postgres/credit-ahead-amounts.test.ts"],
         "namePattern": "^time billed ahead and not used is given back once, for what it was billed at$"

@@ -67,6 +67,12 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 
 try {
   const workflowScheduler = workflowSchedulerConfig(process.env);
+  // REPEAT-BILL-1: on the scheduler's own two logins, in the local demo only.
+  const prepare = process.env.NORTH_STAR_PREPARE_BILLS;
+  if (prepare !== undefined && prepare !== 'on' && prepare !== 'off')
+    throw new Error('NORTH_STAR_PREPARE_BILLS must be on or off');
+  if (prepare === 'on' && !workflowScheduler)
+    throw new Error('Preparing bills needs NORTH_STAR_WORKFLOW_SCHEDULER=on');
   const demoScanner = process.env.NORTH_STAR_DOCUMENT_DEMO_SCANNER === '1';
   if (demoScanner && !managesContainer)
     throw new Error('The demo scanner requires a managed local demo database.');
@@ -76,6 +82,9 @@ try {
     databaseUrl,
     ...(demoScanner ? { documentDemoScanner: true } : {}),
     ...(workflowScheduler ? { workflowScheduler } : {}),
+    ...(prepare === 'on' && workflowScheduler
+      ? { prepareBills: workflowScheduler }
+      : {}),
     host: process.env.HOST ?? '127.0.0.1',
     port: Number.parseInt(process.env.PORT ?? '4174', 10),
     ...(process.env.NORTH_STAR_ROLLBACK_RELEASE_ROOT !== undefined

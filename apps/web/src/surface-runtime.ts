@@ -6,10 +6,15 @@ import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import { returnProblem } from './booking-pauses.js';
 import {
+  holdInputs,
+  loadLiveBookings,
+  recordHours,
   ownerLive,
   recordTitle,
   resolveWhen,
+  samePeriod,
   slotBinding,
+  usesBookingValues,
   WHEN_AT,
   WHEN_OFFSET,
   type LiveBookings,
@@ -43,6 +48,7 @@ import {
   stoppedSources,
   type UnbilledLinesGateway,
 } from './bill-stage-words.js';
+import { unpostedMoveSentence } from '../../../packages/canonical-model/src/posting-entrances.js';
 import { moveUnbilledWarning } from './move-unbilled-warning.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
@@ -234,6 +240,7 @@ import {
   canonicalDecimal,
   compositionValueResolver,
   allowedStates,
+  pageRecord,
   resourceLabel,
   type CompositionData,
   type TaskInputReviewGateway,
@@ -312,6 +319,24 @@ import {
   type ReadyPage,
   type ReadyRow,
 } from './ready-to-bill.js';
+import {
+  changedWords,
+  madeByWords,
+  MOST_TOGETHER,
+  moneyWords,
+  notYet,
+  periodWords,
+  PREPARE_MS,
+  preparedWords,
+  READY_TO_CHECK,
+  TICK,
+  totalsOf,
+  totalWords,
+  WAITS,
+  whyNow,
+  YES,
+  type PreparedBillsGateway,
+} from './ready-to-check.js';
 import { reading } from '../../../packages/canonical-model/src/billing-refusals.js';
 import {
   RUNNING_CHARGE_PAGE_LIMIT,
@@ -338,7 +363,11 @@ import {
   issueAccountGuidance,
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
-import { plainRefusalSentence } from './plain-refusals.js';
+import {
+  dependentEntity,
+  dependentsSentence,
+  plainRefusalSentence,
+} from './plain-refusals.js';
 import type {
   HousekeepingShown,
   JournalReversalsGateway,
@@ -375,6 +404,8 @@ import {
   centsAmount,
   dueNote,
   type ChargesSoFar,
+  type DatesPrice,
+  type DatesPriceRequest,
 } from '../../../packages/canonical-model/src/billing-running-charge.js';
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
@@ -462,6 +493,20 @@ import type {
   GuideTask,
   RoleGuideOutcome,
 } from '../../../packages/customization/src/learn-guide.js';
+import {
+  AGREED_AMOUNT_UNKNOWN,
+  agreedAmountWords,
+  DRAFT_REMADE_WORDS,
+  GAPS_WORDS,
+  PRICED_BY_ORDER,
+} from '../../../packages/customization/src/priced-by-words.js';
+import {
+  PRICED_KINDS,
+  pricedForWords,
+  type PricedKind,
+  type PricedNames,
+  type PriceSelector,
+} from '../../../packages/customization/src/price-source-words.js';
 import { OVER_BILLED_UNSEEN } from '../../../packages/customization/src/rate-price-words.js';
 import { ROLE_GUIDE_HREF, type RoleGuidePage } from './role-guide.js';
 import {
@@ -774,7 +819,12 @@ export interface RatePriceGateway {
     readonly overrideOperationId: string;
     readonly assignmentOperationId: string;
     readonly termsFieldId: string;
-    readonly slots: readonly { readonly id: string; readonly label: string }[];
+    readonly slots: readonly {
+      readonly id: string;
+      readonly label: string;
+      readonly optional?: true;
+    }[];
+    readonly pricedBy: { readonly gaps: boolean } | null;
     readonly reaches: string | null;
   }[];
   published(
@@ -782,6 +832,7 @@ export interface RatePriceGateway {
     termsQueryId: string,
     planId: string,
     company: string,
+    recordId?: string,
   ): Promise<readonly RatePriceRow[] | null>;
   propose(
     view: RuntimeViewContract.RequestRuntimeView,
@@ -804,9 +855,12 @@ export interface RatePriceGateway {
     view: RuntimeViewContract.RequestRuntimeView,
     termsQueryId: string,
     planId: string,
-    kind: 'own' | 'list' | 'assign',
+    kind: 'own' | 'list' | 'assign' | PricedKind,
     text: unknown,
   ): {
+    readonly selector?: PriceSelector;
+    readonly percentOff?: string;
+    readonly takenBack?: true;
     readonly customerId: string | null;
     readonly list: string | null;
     readonly from: string;
@@ -827,14 +881,45 @@ export interface RatePriceGateway {
 type RatePriceScope =
   | { readonly kind: 'base' }
   | { readonly kind: 'own'; readonly customerId: string }
-  | { readonly kind: 'list'; readonly list: string }
+  | {
+      readonly kind: 'list';
+      readonly list: string;
+      readonly groupId?: string;
+    }
   | {
       readonly kind: 'assign';
       readonly customerId: string;
       readonly list: string;
       readonly priority: number;
+    }
+  | {
+      readonly kind: 'for';
+      readonly selector: PriceSelector;
+      readonly off?: {
+        readonly percent: string;
+        readonly before: Readonly<Record<string, string>>;
+      };
+      readonly thing?: { readonly itemId?: string; readonly groupId?: string };
+      readonly end?: Pick<AgreedPrice, 'from' | 'until'>;
+      readonly from?: string;
     };
+/** A price agreed on the record, for its days that are not billed yet. */
+interface AgreedPrice {
+  readonly version: string;
+  readonly from: string;
+  readonly until: string | null;
+  readonly words: string;
+  readonly values: Readonly<Record<string, string>>;
+}
 interface CustomerRatePrices {
+  readonly priced?: {
+    readonly selectors: Readonly<Partial<Record<PricedKind, PriceSelector>>>;
+    readonly names: PricedNames;
+    readonly billed: { readonly through: string; readonly from: string } | null;
+    readonly before: Readonly<Record<string, string>> | null;
+    readonly agreed: readonly AgreedPrice[];
+    readonly charges: string;
+  };
   readonly customerId: string;
   readonly customerName: string | null;
   readonly rows: readonly {
@@ -846,6 +931,7 @@ interface CustomerRatePrices {
   readonly lists: readonly string[];
   readonly nextPriority: number;
   readonly now: string;
+  readonly others?: string;
   published(proposalText: string): boolean;
   after(proposalText: string): {
     readonly words: string;
@@ -854,6 +940,11 @@ interface CustomerRatePrices {
 }
 /** RUNNING-CHARGE-2: what records have been charged so far, read only. */
 export interface ChargeSoFarGateway {
+  /** HIRE-CORRECT-1: the price of a record for the dates it could have. */
+  readonly forDates?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    input: DatesPriceRequest,
+  ) => Promise<DatesPrice>;
   quoteFor(
     view: RuntimeViewContract.RequestRuntimeView,
     entityId: string,
@@ -868,6 +959,9 @@ export interface ChargeSoFarGateway {
       }[];
       readonly company: string | null;
       readonly due?: boolean;
+      /** PRICE-KIND-1: what the time until now comes to under a rule, as if a
+       * price agreed on the one record were published. */
+      readonly comesTo?: { readonly planId: string; readonly price?: object };
     },
   ): Promise<ChargesSoFar>;
   /** BILL-AT-CAP-1: the Generate that bills these records, and one record's
@@ -1176,6 +1270,8 @@ export interface SurfaceRuntimeGateways {
   readonly ratePrices?: RatePriceGateway;
   /** RUNNING-CHARGE-2: the charge so far of the records a page shows. */
   readonly chargesSoFar?: ChargeSoFarGateway;
+  /** REPEAT-BILL-1: the drafts the daily run prepared. */
+  readonly preparedBills?: PreparedBillsGateway;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends?: DocumentSendGateway;
   /** SEND-MAIL-1: the emails of a document, and what hands them over. */
@@ -1524,12 +1620,18 @@ async function renderSurfaceRuntimeWithDataInContext(
   const selection =
     'statusCode' in chosen
       ? chosen
-      : await withoutWithheldFields(
+      : await withoutBookedDates(
           view,
-          gateways.queryGateway,
-          chosen,
-          new URL(requestUrl, 'http://surface-runtime.local').searchParams.has(
-            'record',
+          requestUrl,
+          gateways,
+          await withoutWithheldFields(
+            view,
+            gateways.queryGateway,
+            chosen,
+            new URL(
+              requestUrl,
+              'http://surface-runtime.local',
+            ).searchParams.has('record'),
           ),
         );
   // BATCH-249D: a record page's unfinished Tasks, first in its snapshot.
@@ -2404,6 +2506,15 @@ async function renderSurfaceRuntimeWithDataInContext(
       declaredList.now,
     );
   }
+  if (declaredList && url.searchParams.get(READY_TO_CHECK) === '1')
+    return readyToCheck(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      workspaceContext,
+    );
   if (declaredList && url.searchParams.get(READY_TO_BILL) === '1')
     return readyToBill(
       view,
@@ -2487,6 +2598,21 @@ async function renderSurfaceRuntimeWithDataInContext(
         );
         if (bookedStock) data = { ...data, bookedStock };
       }
+      if (
+        data.status === 'READY' &&
+        legalEntitySelection.length === 1 &&
+        selection.selected.surfaceRole === 'list' &&
+        gateways.preparedBills?.generatesFor(view, binding.query.sourceEntityId)
+          .length
+      )
+        data = {
+          ...data,
+          readyToCheck: checkPath(
+            view,
+            selection.selected,
+            legalEntitySelection,
+          ),
+        };
       if (
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
@@ -2807,6 +2933,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               legalEntitySelection.length <= 1
                 ? await chargeSoFarPanel(
                     view,
+                    selection.surfaces,
                     gateways,
                     data.records[0],
                     company,
@@ -6011,6 +6138,8 @@ export function renderReadyPage(
       over.push(
         `<tr>${readyCell('Record', `<a href="${escapeHtml(links.record(row.recordId))}">${escapeHtml(row.name)}</a>`)}${readyCell('Customer', escapeHtml(row.customer))}${readyCell('Billed so far, before tax', escapeHtml(`${charge.currency} ${moneyText(charge.billed)}`))}${readyCell('What is too much', escapeHtml(charge.overBilled.join(' ')))}</tr>`,
       );
+    if (charge.byHand)
+      left.push(`<tr>${cells(row, charge, charge.byHand.join(' '))}</tr>`);
     if (charge.due?.outdated)
       left.push(
         `<tr>${cells(row, charge, 'Its draft invoice was made before a correction and is not owed as it stands. Open the record and generate its charges there before anybody issues it.')}</tr>`,
@@ -6356,9 +6485,806 @@ async function submitReadyToBill(
   );
 }
 
+const checkPath = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  legalEntitySelection: readonly string[],
+  page = 1,
+) =>
+  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${READY_TO_CHECK}=1${page > 1 ? `&page=${String(page)}` : ''}`;
+
+/** What one invoice of a review or a press is called, and what became of it. */
+interface CheckedInvoice {
+  readonly customer: string;
+  readonly said: string;
+}
+
+/** REPEAT-BILL-1: who may read the prepared drafts here, and who may issue. */
+async function checkRoute(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  { selected, surfaces }: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+) {
+  const entityId = binding.query.sourceEntityId;
+  const companies = legalEntitySelectionForSurface(binding, url);
+  const generates = gateways.preparedBills?.generatesFor(view, entityId) ?? [];
+  const issue = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(
+    (op) =>
+      op.lifecycle === 'active' &&
+      'openItem' in op &&
+      isOpenItemIssue(op.openItem) &&
+      op.openItem.item.entityId === entityId,
+  );
+  const item =
+    issue && 'openItem' in issue && isOpenItemIssue(issue.openItem)
+      ? issue.openItem.item
+      : undefined;
+  const read = pinnedRecordReadQuery(view, entityId);
+  if (
+    !gateways.preparedBills ||
+    !generates.length ||
+    !issue ||
+    !item ||
+    !read?.legalEntityScope ||
+    selected.surfaceRole !== 'list' ||
+    companies.length !== 1
+  )
+    return null;
+  const company = companies[0]!;
+  return {
+    gateway: gateways.preparedBills,
+    generates,
+    company,
+    issue,
+    /** An issue that also uses up a credit asks which one: on its own page. */
+    alone:
+      targetIssueSourceAuthority(view, surfaces, issue.operationId) !== null,
+    mayIssue:
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [issue.operationId],
+        company,
+      )) === 'eligible',
+    dateField: item.posting?.documentDateFieldId,
+    /** The change of the invoice's own fields, for its date. */
+    update: parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(
+      (op) =>
+        op.lifecycle === 'active' &&
+        op.effect.kind === 'updateRecordEffect' &&
+        op.effect.entity.targetId === entityId,
+    ),
+    /** The Generate charges this person may press here. */
+    mayPrepare: await Promise.all(
+      generates.map(
+        async (generate) =>
+          (await gateways.operationGateway.previewTaskEligibility(
+            view,
+            [generate],
+            company,
+          )) === 'eligible',
+      ),
+    ).then((may) => generates.filter((_, k) => may[k])),
+    /** The invoice as this person may read it: its customer by name, its date. */
+    invoiceOf: async (documentId: string) => {
+      const { records } = await gateways.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: read.queryId,
+        arguments: {
+          recordId: documentId,
+          [read.legalEntityScope!.operand.parameterId]: company,
+          relationTargets: [item.counterpartyRelationId],
+        },
+      });
+      const record = records.find((r) => r.recordId === documentId);
+      const party =
+        record?.relationLabels?.[item.counterpartyRelationId]?.recordId;
+      const type =
+        party &&
+        (await gateways.preparedBills!.customerType(
+          view,
+          item.counterpartyRelationId,
+        ));
+      const day =
+        item.posting && record?.values[item.posting.documentDateFieldId];
+      return {
+        customer:
+          (party &&
+            type &&
+            (await recordDisplayName(
+              view,
+              surfaces,
+              gateways,
+              type,
+              party,
+              company,
+            ))) ||
+          `Customer: ${NAME_NOT_SHOWN}`,
+        day: typeof day === 'string' ? day.slice(0, 10) : null,
+        revision: record?.revision,
+      };
+    },
+  };
+}
+
+/** BATCH-268: a link to each drafted credit the words beside it name, for who
+ * may read it; nobody else learns that there is one to open. */
+async function creditDraftLinks(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateways: SurfaceRuntimeGateways,
+  drafts:
+    | readonly { readonly entityId: string; readonly recordId: string }[]
+    | undefined,
+  company: string,
+): Promise<string> {
+  const links: string[] = [];
+  for (const { entityId, recordId } of drafts ?? []) {
+    const surface = surfaces.find(
+      (s) =>
+        s.surfaceRole === 'record' &&
+        s.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, s) === entityId,
+    );
+    if (
+      surface &&
+      (await readShownRecord(
+        view,
+        surfaces,
+        gateways,
+        entityId,
+        recordId,
+        company,
+      ))
+    )
+      links.push(
+        ` <a href="${escapeHtml(surfaceHref(surface, recordId, false, { view, legalEntitySelection: [company] }))}">Open the drafted credit</a>`,
+      );
+  }
+  return links.join('');
+}
+
+async function readyToCheck(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  outcomes: readonly CheckedInvoice[] = [],
+  /** What was done, in one line, and where "Prepare what is due" goes on. */
+  done: { readonly words?: string; readonly goOn?: string } = {},
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const route = await checkRoute(view, gateways, selection, binding, url);
+  if (!route)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const shell = (body: string, statusCode = 200) => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      body,
+      workspaceContext,
+    ),
+  });
+  const context = { view, legalEntitySelection: [route.company] };
+  const list = surfaceHref(selected, undefined, false, context);
+  const asked = Number(url.searchParams.get('page') ?? '1');
+  const page = Number.isSafeInteger(asked) && asked > 0 ? asked : 1;
+  const reads = [];
+  for (const generate of route.generates)
+    reads.push(await route.gateway.read(view, generate, route.company, page));
+  const shown = reads.flatMap((read) => read ?? []);
+  if (!shown.length)
+    return shell(
+      `<section class="panel" role="alert"><h1>Ready to check</h1><p>This list shows prices and invoices, and you may not see both. Ask an owner of the business.</p><p><a href="${escapeHtml(list)}">Back to ${escapeHtml(selected.label)}</a></p></section>`,
+      403,
+    );
+  const pageOf = (entityId: string, recordId: string) => {
+    const surface = surfaces.find(
+      (s) =>
+        s.surfaceRole === 'record' &&
+        s.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, s) === entityId,
+    );
+    return surface ? surfaceHref(surface, recordId, false, context) : null;
+  };
+  const linked = (href: string | null, words: string) =>
+    href === null
+      ? escapeHtml(words)
+      : `<a href="${escapeHtml(href)}">${escapeHtml(words)}</a>`;
+  const nameOf = async (entityId: string, recordId: string) =>
+    (await recordDisplayName(
+      view,
+      surfaces,
+      gateways,
+      entityId,
+      recordId,
+      route.company,
+    )) ?? 'A record without a name';
+  const rows: string[] = [];
+  const drafts = shown.flatMap((read) =>
+    read.drafts.map((draft) => ({ draft, today: read.today })),
+  );
+  let ticks = 0;
+  for (const { draft, today } of drafts) {
+    const { documentId, charges } = draft;
+    const records = new Map(charges.map((c) => [c.recordId, c.entityId]));
+    const names = [];
+    for (const [recordId, entityId] of records)
+      names.push(
+        linked(pageOf(entityId, recordId), await nameOf(entityId, recordId)),
+      );
+    const { customer, day } = await route.invoiceOf(documentId);
+    const later = notYet(draft, today);
+    const tick = route.mayIssue && !route.alone && !later && !draft.stale;
+    if (tick) ticks += 1;
+    rows.push(
+      `<tr>${route.mayIssue && !route.alone ? readyCell('Issue', tick ? `<label><input type="checkbox" name="${TICK}${documentId}" value="1" aria-label="Issue the invoice of ${escapeHtml(customer)}, ${escapeHtml(totalWords(charges))}">Issue</label>` : '') : ''}` +
+        readyCell(
+          'Customer',
+          linked(pageOf(binding.query.sourceEntityId, documentId), customer),
+        ) +
+        readyCell('For', names.join(', ')) +
+        readyCell(
+          'Period',
+          escapeHtml(
+            [...new Set(charges.map((c) => periodWords(c, draft.zone)))].join(
+              '; ',
+            ),
+          ),
+        ) +
+        readyCell('Amount before tax', escapeHtml(totalWords(charges))) +
+        readyCell(
+          'Why now',
+          escapeHtml(
+            [
+              whyNow(draft),
+              ...changedWords(draft),
+              ...(later ? [later] : []),
+            ].join(' '),
+          ),
+        ) +
+        readyCell('Dated', escapeHtml(day ?? 'No date yet')) +
+        readyCell('Prepared', escapeHtml(madeByWords(draft))) +
+        '</tr>',
+    );
+  }
+  const left: string[] = [];
+  const byHand: string[] = [];
+  for (const [k, read] of reads.entries()) {
+    const entityId = read?.left.length
+      ? billedTypeOf(view, route.generates[k]!)
+      : undefined;
+    for (const one of (entityId && read?.left) || []) {
+      const { recordId, reason, day } = one;
+      (one.byHand ? byHand : left).push(
+        `<tr>${readyCell('Record', linked(pageOf(entityId!, recordId), await nameOf(entityId!, recordId)))}${readyCell(one.byHand ? 'What to do' : 'Why', escapeHtml(reason) + (await creditDraftLinks(view, surfaces, gateways, one.creditDrafts, route.company)))}${readyCell(one.byHand ? 'Found on' : 'Tried on', escapeHtml(day))}</tr>`,
+      );
+    }
+  }
+  const total = shown.reduce((sum, read) => sum + read.total, 0);
+  const section = (title: string, html: string) =>
+    `<section class="panel" aria-label="${title}"><h2>${title}</h2>${html}</section>`;
+  const heads = [
+    'Customer',
+    'For',
+    'Period',
+    'Amount before tax',
+    'Why now',
+    'Dated',
+    'Prepared',
+  ];
+  const all = drafts.flatMap(({ draft }) => draft.charges);
+  const runs = shown.flatMap((read) => read.runs);
+  const running = runs.filter((run) => run.stopped === null);
+  const about = running.length ? running : runs.slice(0, 1);
+  return shell(
+    `<header class="surface-heading"><div><h1>Ready to check: ${escapeHtml(selected.label)}</h1></div></header>` +
+      checkedHtml('What was done', outcomes, done.words) +
+      (rows.length
+        ? section(
+            'Draft invoices to check',
+            `${route.alone ? '<p>Issuing one of these also uses a credit, so open each one to issue it.</p>' : ''}<form method="post">${readyTable([...(route.mayIssue && !route.alone ? ['Issue'] : []), ...heads], rows)}<p>All rows here: ${escapeHtml(totalWords(all))}, before tax. Nothing is issued or sent until you have read the figures on the next page and confirmed them.</p>${ticks ? `<p>At most ${String(MOST_TOGETHER)} at a time.</p><button type="submit" name="checkPress" value="review">Check the ticked invoices</button>${route.update && route.dateField ? '<p><label>Another invoice date for the ticked ones<input type="date" name="checkDate"></label> <button type="submit" class="secondary-action" name="checkPress" value="date">Give them this date</button></p>' : ''}` : ''}</form>`,
+          )
+        : section(
+            'Draft invoices to check',
+            '<p>No prepared draft is waiting.</p>',
+          )) +
+      (route.mayPrepare.length
+        ? section(
+            'Prepare now',
+            `<form method="post"><input type="hidden" name="checkKey" value="${randomUUID()}">${done.goOn ? `<input type="hidden" name="checkAfter" value="${escapeHtml(done.goOn)}">` : ''}<p>Makes the draft invoice of every period that is due and not billed yet, one for each period. Nothing is issued or sent.</p><button type="submit" name="checkPress" value="prepare">${done.goOn ? 'Go on with the next records' : 'Prepare what is due'}</button></form>`,
+          )
+        : '') +
+      `<p>${[
+        ...(page > 1
+          ? [
+              `<a class="secondary-action" href="${escapeHtml(checkPath(view, selected, [route.company], page - 1))}">The drafts before these</a>`,
+            ]
+          : []),
+        ...(shown.some((read) => read.total > page * PREPARED_ON_A_PAGE)
+          ? [
+              `<a class="secondary-action" href="${escapeHtml(checkPath(view, selected, [route.company], page + 1))}">The next drafts, of ${String(total)}</a>`,
+            ]
+          : []),
+      ].join(' ')}</p>` +
+      (byHand.length
+        ? section(
+            'To do by hand',
+            `<p>No charge does these: a person does. A record leaves this list once it is done.</p>${readyTable(['Record', 'What to do', 'Found on'], byHand)}`,
+          )
+        : '') +
+      (left.length
+        ? section(
+            'Could not be prepared',
+            `<p>Nothing was drafted for these. The daily run tries them again.</p>${readyTable(['Record', 'Why', 'Tried on'], left)}`,
+          )
+        : '') +
+      section(
+        'The daily run',
+        about.length
+          ? about
+              .map(
+                (run) =>
+                  `<p>It prepares these drafts in the name of ${escapeHtml(run.holder ?? 'a person without a staff name')}, with that person’s rights in this company, once a day. What is due after its hour is prepared the next day.</p>${run.stopped ? `<p role="alert"><strong>It does not run now.</strong> ${escapeHtml(run.stopped)}</p>` : ''}${run.days.length ? `<ul>${run.days.map(({ day, words }) => `<li>${escapeHtml(day)}: ${escapeHtml(words)}</li>`).join('')}</ul>` : ''}`,
+              )
+              .join('')
+          : '<p>No owner has switched it on yet, so nothing is prepared by itself. Press “Prepare what is due”.</p>',
+      ) +
+      `<p><a href="${escapeHtml(list)}">Back to ${escapeHtml(selected.label)}</a></p>`,
+  );
+}
+const PREPARED_ON_A_PAGE = 25;
+const checkedHtml = (
+  title: string,
+  outcomes: readonly CheckedInvoice[],
+  first?: string,
+) =>
+  outcomes.length || first
+    ? `<section class="panel" role="status" aria-label="${title}"><h2>${title}</h2>${first ? `<p>${escapeHtml(first)}</p>` : ''}<ul>${outcomes.map(({ customer, said }) => `<li><strong>${escapeHtml(customer)}</strong>: ${escapeHtml(said)}</li>`).join('')}</ul></section>`
+    : '';
+/** The record type one Generate charges bills. */
+function billedTypeOf(
+  view: RuntimeViewContract.RequestRuntimeView,
+  generate: string,
+): string | undefined {
+  const readBack = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((op) => op.operationId === generate)?.readBackQueryId;
+  return readBack === undefined
+    ? undefined
+    : registeredSemanticQueryFromPinnedView(view, readBack)?.sourceEntityId;
+}
+
+/** Why one invoice of several was not issued, in words. */
+function issueRefusalWords(error: unknown): string {
+  if (error instanceof CashAccountChoiceNeeded)
+    return 'More than one account could take it. Open it and issue it there.';
+  const message = error instanceof Error ? error.message : '';
+  if (
+    [
+      'openItem.totalChanged',
+      'openItem.linesChanged',
+      'openItemPost.previewChanged',
+      'ledger.previewChanged',
+      'openItem.recordChanged',
+    ].includes(message)
+  )
+    return 'It changed since you looked at it. Tick it again to see it as it is now.';
+  if (message === 'openItemPost.unearnedSuppliedLine')
+    return 'Its period has not been earned by the date of the invoice.';
+  if (reviewExpired(error))
+    return 'The review is too old or was used already. Tick it again.';
+  return (
+    issueAccountGuidance(error) ??
+    plainRefusalSentence(error) ??
+    'It could not be issued. Open it to see why.'
+  );
+}
+
+/**
+ * Review, then issue. The first press reads every ticked draft through its own
+ * Issue review and shows them together; the second sends each its own confirmed
+ * review, one after the other. One that is refused stays a draft and is named;
+ * the others are issued.
+ */
+async function submitReadyToCheck(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const route = await checkRoute(view, gateways, selection, binding, url);
+  const { checkPress, checkKey, checkAfter, checkDate } = submission;
+  const confirm = checkPress === 'issue';
+  const prefix = confirm ? YES : TICK;
+  const named = Object.entries(submission).filter(([key]) =>
+    key.startsWith(prefix),
+  );
+  const own: readonly string[] =
+    checkPress === 'prepare'
+      ? ['checkKey', 'checkAfter']
+      : confirm
+        ? ['checkKey']
+        : ['checkDate'];
+  if (
+    !route ||
+    !['prepare', 'date', 'review', 'issue'].includes(checkPress ?? '') ||
+    ((confirm || checkPress === 'prepare') &&
+      (!checkKey || !UUID_PATTERN.test(checkKey))) ||
+    (checkAfter !== undefined &&
+      (!/^\d{1,2}:/u.test(checkAfter) ||
+        !UUID_PATTERN.test(checkAfter.replace(/^\d+:/u, '')))) ||
+    named.some(([key]) => !UUID_PATTERN.test(key.slice(prefix.length))) ||
+    Object.keys(submission).some(
+      (key) =>
+        key !== 'checkPress' && !own.includes(key) && !key.startsWith(prefix),
+    ) ||
+    (checkPress === 'prepare' && named.length)
+  )
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const { issue, company } = route;
+  const again = (
+    outcomes: readonly CheckedInvoice[],
+    done?: Parameters<typeof readyToCheck>[7],
+  ) =>
+    readyToCheck(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      workspaceContext,
+      outcomes,
+      done,
+    );
+  if (checkPress === 'prepare') {
+    if (!route.mayPrepare.length)
+      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+    return prepareWhatIsDue(
+      view,
+      gateways,
+      selection.surfaces,
+      route,
+      checkKey!,
+      checkAfter ?? null,
+      again,
+    );
+  }
+  if (!route.mayIssue || route.alone)
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  if (!named.length)
+    return again([
+      { customer: 'No invoice', said: 'Tick the invoices to issue first.' },
+    ]);
+  if (named.length > MOST_TOGETHER)
+    return again([
+      {
+        customer: 'Too many',
+        said: `Tick at most ${String(MOST_TOGETHER)} at a time.`,
+      },
+    ]);
+  const customerOf = (documentId: string) =>
+    route.invoiceOf(documentId).then(
+      ({ customer }) => customer,
+      () => 'An invoice',
+    );
+  // Of one record the oldest period goes first.
+  const asked = Number(url.searchParams.get('page') ?? '1');
+  const drafts = new Map<
+    string,
+    { readonly records: readonly string[]; readonly from: string }
+  >();
+  for (const generate of route.generates)
+    for (const { documentId, charges } of (
+      await route.gateway.read(
+        view,
+        generate,
+        company,
+        Number.isSafeInteger(asked) && asked > 0 ? asked : 1,
+      )
+    )?.drafts ?? [])
+      drafts.set(documentId, {
+        records: [...new Set(charges.map((c) => c.recordId))],
+        from: charges.map((c) => c.from).sort()[0]!,
+      });
+  const orderOf = ([key]: readonly [string, string]) =>
+    drafts.get(key.slice(prefix.length))?.from ?? '';
+  const picked = [...named].sort((x, y) => {
+    const [a, b] = [orderOf(x), orderOf(y)];
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  if (checkPress === 'date') {
+    const { update, dateField } = route;
+    if (!update || !dateField)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    if (!checkDate || !/^\d{4}-\d{2}-\d{2}$/u.test(checkDate))
+      return again([
+        { customer: 'No date', said: 'Give the date of the invoices first.' },
+      ]);
+    const outcomes: CheckedInvoice[] = [];
+    for (const [key] of picked) {
+      const recordId = key.slice(prefix.length);
+      const customer = await customerOf(recordId);
+      try {
+        const { revision } = await route.invoiceOf(recordId);
+        const input = {
+          recordId,
+          expectedRevision: revision!,
+          patch: { [dateField]: checkDate },
+        };
+        const { outcome } = await gateways.operationGateway.invoke(
+          view,
+          semanticOperationRequestFor(
+            update,
+            input,
+            update.confirmation === 'humanRequired'
+              ? gateways.operationMediation.issueOrdinaryGrant(
+                  view,
+                  update.operationId,
+                  input,
+                )
+              : null,
+            randomUUID(),
+          ),
+          gateways.operationMediation.issueInvocation(view, 'UI'),
+        );
+        outcomes.push({
+          customer,
+          said:
+            outcome === 'succeeded'
+              ? `dated ${checkDate}.`
+              : 'not dated. You may not change it.',
+        });
+      } catch {
+        outcomes.push({
+          customer,
+          said: 'not dated. Open the invoice and set its date there.',
+        });
+      }
+    }
+    return again(outcomes);
+  }
+  if (confirm) {
+    const outcomes: CheckedInvoice[] = [];
+    const issued: { currency: string; cents: string }[] = [];
+    const reviewed: { currency: string; cents: string }[] = [];
+    const stopped = new Set<string>();
+    for (const [key, posted] of picked) {
+      const recordId = key.slice(prefix.length);
+      const customer = await customerOf(recordId);
+      // The amount beside the yes is only for the words of the result.
+      const [grant = '', currency = '', cents = ''] = posted.split(' ');
+      const amount = { currency, cents: /^\d+$/u.test(cents) ? cents : '0' };
+      reviewed.push(amount);
+      const records = drafts.get(recordId)?.records ?? [];
+      const refusedFor = (why: string) => {
+        records.forEach((record) => stopped.add(record));
+        outcomes.push({ customer, said: `not issued. ${why}` });
+      };
+      if (records.some((record) => stopped.has(record))) {
+        refusedFor(WAITS);
+        continue;
+      }
+      try {
+        await gateways.operationMediation.resolveConfirmationGrant(view, grant);
+        const input = gateways.operationMediation.reviewedInput(
+          view,
+          issue.operationId,
+          recordId,
+          grant,
+        );
+        const { outcome } = await gateways.operationGateway.invoke(
+          view,
+          semanticOperationRequestFor(
+            issue,
+            input,
+            grant,
+            pressKey(checkKey!, recordId),
+          ),
+          gateways.operationMediation.issueInvocation(view, 'UI'),
+        );
+        if (outcome !== 'succeeded') {
+          refusedFor('You may not issue it.');
+          continue;
+        }
+        const number = await issuedNumber(
+          view,
+          gateways,
+          binding.query.sourceEntityId,
+          recordId,
+          company,
+        );
+        issued.push(amount);
+        outcomes.push({
+          customer,
+          said: `issued${number ? ` as ${number}` : ''}. It was not sent.`,
+        });
+      } catch (error) {
+        refusedFor(issueRefusalWords(error));
+      }
+    }
+    return again(outcomes, {
+      words: `Issued: ${issued.length ? `${String(issued.length)}, ${totalWords(issued)}` : 'none'}. You had checked ${String(reviewed.length)}, ${totalWords(reviewed)}.`,
+    });
+  }
+  const reviews: string[] = [];
+  const grants: string[] = [];
+  const amounts: { currency: string; cents: string }[] = [];
+  const refused: CheckedInvoice[] = [];
+  const waits = new Set<string>();
+  for (const [key] of picked) {
+    const recordId = key.slice(prefix.length);
+    const { customer, day } = await route
+      .invoiceOf(recordId)
+      .catch(() => ({ customer: 'An invoice', day: null }));
+    const records = drafts.get(recordId)?.records ?? [];
+    if (records.some((record) => waits.has(record))) {
+      records.forEach((record) => waits.add(record));
+      refused.push({ customer, said: `cannot be issued now. ${WAITS}` });
+      continue;
+    }
+    try {
+      const { review, grant } =
+        await gateways.operationGateway.prepareIssueConfirmation(
+          view,
+          issue.operationId,
+          recordId,
+          company,
+        );
+      const exact = /^(\d+)(?:\.(\d{1,2})0*)?$/u.exec(
+        review.money?.total ?? '',
+      );
+      if (!review.money || !exact) throw new Error('openItem.recordMissing');
+      const { currency } = review.money;
+      amounts.push({
+        currency,
+        cents: `${exact[1]!}${(exact[2] ?? '').padEnd(2, '0')}`,
+      });
+      grants.push(
+        `<input type="hidden" name="${YES}${recordId}" value="${escapeHtml(`${grant} ${currency} ${amounts.at(-1)!.cents}`)}">`,
+      );
+      reviews.push(
+        `<section aria-label="${escapeHtml(customer)}"><h2>${escapeHtml(customer)}: ${escapeHtml(moneyWords(currency, BigInt(amounts.at(-1)!.cents)))}</h2><p>${escapeHtml(`Dated ${day ?? 'nothing yet'}. ${review.summary}`)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}</section>`,
+      );
+    } catch (error) {
+      records.forEach((record) => waits.add(record));
+      refused.push({
+        customer,
+        said: `cannot be issued now. ${issueRefusalWords(error)}`,
+      });
+    }
+  }
+  if (!grants.length) return again(refused);
+  const back = `${url.pathname}${url.search}`;
+  return {
+    statusCode: 200,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${String(grants.length)} invoices · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(selection.selected))}</p><h1>Issue ${String(grants.length)} ${grants.length === 1 ? 'invoice' : 'invoices'}</h1><p>Check every one, then confirm once. Each is issued by itself, with its own entry in the books, the oldest first. They are not sent. To give one another date, go back to the list.</p>${readyTable(
+      ['Currency', 'Invoices', 'Total'],
+      totalsOf(amounts).map(
+        ([currency, cents]) =>
+          `<tr>${readyCell('Currency', escapeHtml(currency))}${readyCell('Invoices', String(amounts.filter((a) => a.currency === currency).length))}${readyCell('Total', `<strong>${escapeHtml(moneyWords(currency, cents))}</strong>`)}</tr>`,
+      ),
+    )}${checkedHtml('Left out', refused)}${reviews.join('')}<form method="post" action="${escapeHtml(back)}"><input type="hidden" name="checkPress" value="issue"><input type="hidden" name="checkKey" value="${randomUUID()}">${grants.join('')}<button class="primary-action" type="submit">Issue ${grants.length === 1 ? 'this invoice' : `these ${String(grants.length)} invoices`}</button><a class="secondary-action" href="${escapeHtml(back)}">Back to the list</a></form></main></body></html>`,
+  };
+}
+
+/**
+ * "Prepare what is due": what the daily run does, pressed by a person and under
+ * that person's own rights. It goes through the records in the order of their IDs
+ * for a bounded time and says how far it came. The same press twice drafts nothing
+ * twice: each record's Generate looks at what is charged already, under its lock.
+ */
+async function prepareWhatIsDue(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  route: NonNullable<Awaited<ReturnType<typeof checkRoute>>>,
+  key: string,
+  from: string | null,
+  again: (
+    outcomes: readonly CheckedInvoice[],
+    done?: Parameters<typeof readyToCheck>[7],
+  ) => Promise<SurfaceRuntimeResponse>,
+): Promise<SurfaceRuntimeResponse> {
+  const { gateway, company } = route;
+  const outcomes: CheckedInvoice[] = [];
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const started = performance.now();
+  let prepared = 0;
+  // The place is which record type, and after which of its records.
+  const [at = '0', record] = from?.split(':') ?? [];
+  for (const [k, generate] of route.mayPrepare.entries()) {
+    if (k < Number(at)) continue;
+    const operation = catalog.find((op) => op.operationId === generate)!;
+    const entityId = billedTypeOf(view, generate);
+    let after = k === Number(at) ? (record ?? null) : null;
+    for (;;) {
+      const page = await gateway.due(view, generate, company, after);
+      for (const due of page.due) {
+        const name =
+          (entityId &&
+            (await recordDisplayName(
+              view,
+              surfaces,
+              gateways,
+              entityId,
+              due.recordId,
+              company,
+            ))) ||
+          'A record without a name';
+        const ready = await gateway.input(view, generate, company, due);
+        if ('nothing' in ready) continue;
+        if ('refused' in ready) {
+          outcomes.push({
+            customer: name,
+            said: `not prepared. ${ready.refused}`,
+          });
+          continue;
+        }
+        const pressed = await gateway.pressed(() =>
+          gateways.operationGateway.invoke(
+            view,
+            semanticOperationRequestFor(
+              operation,
+              ready.input as Record<
+                string,
+                RuntimeViewContract.ImmutableJsonValue
+              >,
+              gateways.operationMediation.issueOrdinaryGrant(
+                view,
+                generate,
+                ready.input,
+              ),
+              pressKey(key, due.recordId),
+            ),
+            gateways.operationMediation.issueInvocation(view, 'UI', company),
+          ),
+        );
+        if ('refused' in pressed)
+          outcomes.push({
+            customer: name,
+            said: `not prepared. ${pressed.refused}`,
+          });
+        else if (pressed.done.outcome === 'succeeded') prepared += 1;
+        else
+          outcomes.push({
+            customer: name,
+            said: 'not prepared. You may not generate its charges.',
+          });
+      }
+      after = page.next;
+      if (after === null) break;
+      if (performance.now() - started >= PREPARE_MS)
+        return again(outcomes, {
+          words: `Drafts were prepared for ${String(prepared)} ${prepared === 1 ? 'record' : 'records'} so far. There are more records to look at: go on below.`,
+          goOn: `${String(k)}:${after}`,
+        });
+    }
+  }
+  return again(outcomes, {
+    words: preparedWords(prepared, outcomes.length),
+  });
+}
+
 /** RUNNING-CHARGE-2: the same figure on the record's own page. */
 async function chargeSoFarPanel(
   view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
   gateways: SurfaceRuntimeGateways,
   record: SemanticRecordDto,
   company: string,
@@ -6381,16 +7307,28 @@ async function chargeSoFarPanel(
   const charge =
     read.status === 'read' ? read.cells[record.recordId] : undefined;
   if (!charge) return '';
+  const links =
+    charge.status === 'charge'
+      ? await creditDraftLinks(
+          view,
+          surfaces,
+          gateways,
+          charge.creditDrafts,
+          company,
+        )
+      : '';
+  const drafted = links && `<p>${links.trim()}</p>`;
   const body =
     charge.status === 'refused'
       ? `<p>No figure can be shown. ${escapeHtml(charge.reason)}</p>`
       : `<table><tbody><tr><th scope="row">Already on an invoice, drafts included</th><td>${escapeHtml(`${charge.currency} ${charge.billed}`)}</td></tr><tr><th scope="row">Not yet billed</th><td>${escapeHtml(`${charge.currency} ${charge.unbilled}`)}</td></tr><tr><th scope="row">Charge so far</th><td><strong>${escapeHtml(`${charge.currency} ${charge.total}`)}</strong></td></tr></tbody></table>` +
-        (charge.overBilled ?? [])
+        [...(charge.overBilled ?? []), ...(charge.byHand ?? [])]
           .map(
             (words) =>
               `<p role="note"><strong>${escapeHtml(words)}</strong></p>`,
           )
           .join('') +
+        drafted +
         (charge.reasons?.length
           ? `<p>How the part not yet billed is worked out:</p><ul>${charge.reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join('')}</ul>`
           : '') +
@@ -6640,14 +7578,19 @@ async function submitSurfaceRuntimeIntentInContext(
   assertRequestRuntimeView(view);
   const chosen = selectSurface(view, requestUrl);
   if ('statusCode' in chosen) return chosen;
-  const selection = await withoutWithheldFields(
+  const selection = await withoutBookedDates(
     view,
-    gateways.queryGateway,
-    chosen,
-    submission.expectedRevision !== undefined ||
-      new URL(requestUrl, 'http://surface-runtime.local').searchParams.has(
-        'record',
-      ),
+    requestUrl,
+    gateways,
+    await withoutWithheldFields(
+      view,
+      gateways.queryGateway,
+      chosen,
+      submission.expectedRevision !== undefined ||
+        new URL(requestUrl, 'http://surface-runtime.local').searchParams.has(
+          'record',
+        ),
+    ),
   );
   if (selection.selected.archetype === 'builder')
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
@@ -6738,6 +7681,28 @@ async function submitSurfaceRuntimeIntentInContext(
       binding,
       selection.selected,
       new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
+  if (Object.hasOwn(submission, 'checkPress')) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    return submitReadyToCheck(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      await loadWorkspaceContextBar(
+        view,
+        selection,
+        binding,
+        gateways.queryGateway,
+        legalEntitySelectionForSurface(binding, url),
+        url,
+        entry,
+      ),
       submission,
     );
   }
@@ -7350,6 +8315,26 @@ async function submitSurfaceRuntimeIntentInContext(
           without,
         )
       : [];
+    // JOB-RIGHT-1: a second action into the stage that posts, in an app that
+    // has had one since before it was refused.
+    const unposted = unpostedMoveSentence(
+      view.projections.query.payload,
+      view.projections.operation.payload,
+      operationId,
+    );
+    // JOB-RIGHT-1: parts still out or not billed, where the owner lets this
+    // move wait for them: said before the press that would be refused.
+    const stop =
+      submission.recordId && company
+        ? await gateways.operationGateway.previewMoveStop(
+            view,
+            operationId,
+            submission.recordId,
+            company,
+          )
+        : null;
+    // Nothing else is worth saying before a press that will be refused.
+    if (stop) return stop.replace(/ Nothing was changed\.$/u, '');
     const [held, unbilled, lines] = await Promise.all([
       moveHeldMoneyWarning(
         view,
@@ -7380,6 +8365,7 @@ async function submitSurfaceRuntimeIntentInContext(
       resourceLabel(view, entityId),
     );
     const words = [
+      ...(unposted ? [unposted] : []),
       ...(opens ? [opens] : []),
       ...(looked.length
         ? [MOVE_CONDITION_SENTENCES.warned(looked.join(' '))]
@@ -8760,7 +9746,26 @@ async function submitSurfaceRuntimeIntentInContext(
     // REVERSE-1 fix round 3: a ledger refusal a person can act on is said in
     // plain words, never by its name. UI-GAPS-1: so is every other refusal
     // the provider already words (plain-refusals.ts), one mechanism.
-    const plainSentence = plainRefusalSentence(error);
+    const dependent = dependentEntity(error);
+    // A type is named to a person who may read it; anyone else reads that
+    // something still depends on this record.
+    const named =
+      dependent !== null &&
+      (await gateways.queryGateway
+        .previewEligibility(
+          view,
+          pinnedRecordReadQuery(view, dependent)?.queryId ?? '',
+          legalEntitySelectionForSurface(
+            binding,
+            new URL(requestUrl, 'http://surface-runtime.local'),
+          )[0] ?? null,
+        )
+        .catch(() => 'ineligible')) === 'eligible'
+        ? resourceLabel(view, dependent)
+        : null;
+    const plainSentence =
+      plainRefusalSentence(error) ??
+      dependentsSentence(error, named === 'unit' ? null : named);
     if (plainSentence) {
       const title = ledgerRefusalSentence(error)
         ? 'Not posted'
@@ -9241,10 +10246,13 @@ function renderSelectedSurface(
     selected.composition?.presentation?.task?.mode === 'nativeDialog' ||
     !!selected.popupActions;
   const billing =
-    data.status === 'READY' && data.readyToBill
+    (data.status === 'READY' && data.readyToBill
       ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToBill)}">Ready to bill</a></p>`
-      : '';
-  const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${billing}
+      : '') +
+    (data.status === 'READY' && data.readyToCheck
+      ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToCheck)}">Ready to check</a></p>`
+      : '');
+  const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
       ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.chargeSoFar ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
@@ -9318,6 +10326,100 @@ async function withoutWithheldFields(
   if (!hidden?.size) return selection;
   const shown = surfaceWithoutFields(selected, hidden);
   return { ...selection, selected: shownInsteadOf(selected, shown) };
+}
+
+/**
+ * HIRE-RIGHT-1: a stored record's form without the dates a live booking has
+ * (`periodFrom`): they change with the booking, never beside it. Advisory, for
+ * a person who may read the bookings; the state writer refuses for everybody.
+ */
+async function withoutBookedDates(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requestUrl: string,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+): Promise<SelectedSurface> {
+  const { selected } = selection;
+  const url = new URL(requestUrl, 'http://surface-runtime.local');
+  const recordId = url.searchParams.get('record');
+  if (selected.surfaceRole !== 'form' || !recordId) return selection;
+  const entityId = surfaceSourceEntityId(view, selected);
+  const periods = new Map<string, readonly string[]>();
+  const pages = selection.surfaces.filter(
+    (page) =>
+      page.composition && surfaceSourceEntityId(view, page) === entityId,
+  );
+  for (const page of pages)
+    for (const action of page.composition!.actions) {
+      const from = action.inputs.find((input) => input.periodFrom)?.periodFrom;
+      const slotId = from && holdInputs(view, action)?.slotId;
+      if (slotId) periods.set(slotId, [from.start, from.end]);
+    }
+  const page = pages.find(({ composition }) => usesBookingValues(composition!));
+  if (!periods.size || !page?.composition) return selection;
+  const scope =
+    legalEntitySelectionForSurface(
+      readCompiledSurfaceDataBinding(view, selected),
+      url,
+    )[0] ?? null;
+  const bookings = await loadLiveBookings(
+    view,
+    page.composition,
+    recordId,
+    scope,
+    (v, request) => gateways.queryGateway.invoke(v, request),
+    () => false,
+  );
+  if (bookings.status !== 'ready') return selection;
+  // Dates that already differ from what is booked stay on the form: they may
+  // be put to it, and to nothing else.
+  const record = await pageRecord(view, page, recordId, scope, gateways);
+  if (!record) return selection;
+  const booked = [...bookings.slots, ...(bookings.lapsed?.slots ?? [])];
+  const kept = new Set(
+    booked.flatMap(([slotId, { agreed }]) => {
+      const dates = periods.get(slotId);
+      const { period } = dates
+        ? recordHours(
+            { start: dates[0]!, end: dates[1]! },
+            (fieldId) => record.values[fieldId],
+            bookings.zone,
+          )
+        : { period: null };
+      return dates && period && samePeriod(period, agreed) ? dates : [];
+    }),
+  );
+  if (!kept.size) return selection;
+  const { withheldFieldIds, ...shown } = surfaceWithoutFields(selected, kept);
+  return {
+    ...selection,
+    selected: shownInsteadOf(selected, {
+      ...shown,
+      ...(selected.withheldFieldIds && {
+        withheldFieldIds: selected.withheldFieldIds,
+      }),
+      bookedDateFieldIds: withheldFieldIds ?? [],
+      bookedDateTasks: pages.flatMap(({ composition }) =>
+        composition!.actions.flatMap((action) =>
+          action.inputs.some((input) => input.periodOf?.record)
+            ? [action.label]
+            : [],
+        ),
+      ),
+    }),
+  };
+}
+
+/** Says why the two dates are not on the form, and what to do instead. */
+function bookedDatesNote(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { bookedDateFieldIds, bookedDateTasks }: CompiledSurfaceDefinition,
+): string {
+  return bookedDateFieldIds?.length
+    ? `<p role="note" data-booked-dates>${escapeHtml(
+        `${bookedDateFieldIds.map(pageFieldLabels(view)).join(' and ')} cannot be changed here while this record is booked: they are the hours of its booking. To book other hours, ${bookedDateTasks?.length ? `press ${bookedDateTasks.map((task) => `“${task}”`).join(' or ')}: it changes both together` : 'cancel the booking, change them and hold again'}. If its hours are over and nothing was handed over, record the hand-over or hold it for the new hours first.`,
+      )}</p>`
+    : '';
 }
 
 /** COST-HIDDEN-1: said once for the page, naming what is left out. */
@@ -11916,14 +13018,26 @@ const mayPublishPrice = async (
   )) === 'eligible';
 
 /** The plan's own action for each kind of price a person can enter. */
-const PRICE_KINDS = ['base', 'own', 'list', 'assign'] as const;
+const PRICE_KINDS = ['base', 'own', 'list', 'assign', ...PRICED_KINDS] as const;
 type PriceKind = (typeof PRICE_KINDS)[number];
+const isPricedKind = (kind: PriceKind | undefined): kind is PricedKind =>
+  PRICED_KINDS.some((one) => one === kind);
+/** Which action stores it: a price for everybody is published, one for a
+ * customer, a list or one record is that customer's, list's or record's own. */
+const PRICE_ACTIONS = {
+  base: 'publishOperationId',
+  item: 'publishOperationId',
+  group: 'publishOperationId',
+  own: 'overrideOperationId',
+  list: 'overrideOperationId',
+  record: 'overrideOperationId',
+  customerItem: 'overrideOperationId',
+  customerGroup: 'overrideOperationId',
+  listGroup: 'overrideOperationId',
+  assign: 'assignmentOperationId',
+} as const satisfies Record<PriceKind, keyof RatePricePlan>;
 const priceOperation = (plan: RatePricePlan, kind: PriceKind) =>
-  kind === 'base'
-    ? plan.publishOperationId
-    : kind === 'assign'
-      ? plan.assignmentOperationId
-      : plan.overrideOperationId;
+  plan[PRICE_ACTIONS[kind]];
 
 /**
  * A person who has the price forms is not also offered the bare Publish,
@@ -11999,7 +13113,7 @@ async function ratePricePanel(
   const sections: string[] = [];
   for (const plan of route.plans) {
     const published = await gateway
-      .published(view, route.get.queryId, plan.planId, company)
+      .published(view, route.get.queryId, plan.planId, company, record.recordId)
       .catch(() => null);
     const allowed = new Set<PriceKind>();
     for (const kind of PRICE_KINDS)
@@ -12034,7 +13148,7 @@ async function ratePricePanel(
       plan.slots
         .map(
           (slot, index) =>
-            `<label>${escapeHtml(plan.planId)} ${words}${escapeHtml(slot.label)}<input name="priceAmount${String(index)}" inputmode="decimal" autocomplete="off" required></label>`,
+            `<label>${escapeHtml(plan.planId)} ${words}${escapeHtml(slot.label)}<input name="priceAmount${String(index)}" inputmode="decimal" autocomplete="off"${slot.optional ? '' : ' required'}></label>`,
         )
         .join('');
     const form = (kind: PriceKind, controls: string, words: string) =>
@@ -12047,8 +13161,12 @@ async function ratePricePanel(
       ? form('base', amounts('') + day('applies from', true), 'price')
       : '<p>Publishing a price needs a permission you do not have.</p>';
     const who = escapeHtml(own?.customerName ?? 'this customer');
+    const priced = own?.priced;
+    const pricedForms = priced
+      ? pricedPriceForms(plan, priced, allowed, { form, amounts, day })
+      : '';
     const ownForms = own
-      ? (allowed.has('own')
+      ? (allowed.has('own') && !plan.pricedBy
           ? `<h4>A price for ${who} only</h4>` +
             (plan.slots.length > 1
               ? '<p>Enter every price of the rule, also the ones that stay the same: this customer’s prices replace the whole set.</p>'
@@ -12086,7 +13204,7 @@ async function ratePricePanel(
         ? `<p>${UNREAD_CUSTOMER_PRICES}</p>`
         : '<p>This record names no customer yet. A price for one customer can be entered once it does.</p>';
     const customer = own
-      ? `<p data-price-reason>${escapeHtml(own.now)}</p>${
+      ? `<p data-price-reason>${escapeHtml(own.now)}</p>${own.others ? `<p data-price-others>${escapeHtml(own.others)}</p>` : ''}${
           own.rows.length
             ? `<table><thead><tr><th scope="col">For</th><th scope="col">Starts</th><th scope="col">Last day</th><th scope="col">What it says</th></tr></thead><tbody>${own.rows
                 .map(
@@ -12098,7 +13216,7 @@ async function ratePricePanel(
         }`
       : '';
     sections.push(
-      `<section data-price-rule><h3>${escapeHtml(plan.planId)}</h3>${history}${plan.reaches && published?.length ? `<p data-price-reach>${escapeHtml(plan.reaches)}</p>` : ''}${everyone}${customer}${ownForms}</section>`,
+      `<section data-price-rule><h3>${escapeHtml(plan.planId)}</h3>${history}${plan.reaches && published?.length ? `<p data-price-reach>${escapeHtml(plan.reaches)}</p>` : ''}${plan.pricedBy ? `<p>${PRICED_BY_ORDER}${plan.slots.some((slot) => slot.optional) ? ` Leave a price empty when there is none. ${plan.pricedBy.gaps ? GAPS_WORDS.fromList : GAPS_WORDS.leave}` : ''}</p>` : ''}${everyone}${customer}${pricedForms}${ownForms}</section>`,
     );
   }
   return (
@@ -12108,6 +13226,132 @@ async function ratePricePanel(
   );
 }
 
+const countsFromWords = (through: string) =>
+  `This record is billed through ${through}, and billed time keeps its price: one agreed now counts from the time after that.`;
+
+/** PRICE-KIND-1: a form for each thing this record's prices can be for. What
+ * it is for is read from the record again when it is sent, never posted. */
+function pricedPriceForms(
+  plan: RatePricePlan,
+  priced: NonNullable<CustomerRatePrices['priced']>,
+  allowed: ReadonlySet<PriceKind>,
+  make: {
+    readonly form: (kind: PriceKind, controls: string, words: string) => string;
+    readonly amounts: (words: string) => string;
+    readonly day: (words: string, required: boolean) => string;
+  },
+): string {
+  const { selectors, names, before, agreed, billed } = priced;
+  const words = {
+    record: 'agreed',
+    item: 'one',
+    group: 'kind',
+    customerItem: 'customer one',
+    customerGroup: 'customer kind',
+    listGroup: 'list kind',
+  } as const satisfies Record<PricedKind, string>;
+  const forms = PRICED_KINDS.flatMap((kind) => {
+    const selector = selectors[kind];
+    if (!selector || kind === 'record' || !allowed.has(kind)) return [];
+    return [
+      `<h4>${escapeHtml(
+        selector.kind === 'listGroup'
+          ? `A price on a price list for ${names.group ?? 'its kind'}`
+          : pricedForWords(selector, names),
+      )}</h4>` +
+        make.form(
+          kind,
+          (kind === 'listGroup'
+            ? `<label>${escapeHtml(plan.planId)} list with this kind price<input name="priceList" autocomplete="off" maxlength="80" required></label>`
+            : '') +
+            make.amounts(`${words[kind]} price `) +
+            make.day(`${words[kind]} price from`, true) +
+            make.day(`${words[kind]} price last day (optional)`, false),
+          `${words[kind]} price`,
+        ),
+    ];
+  });
+  const own = `<h4>A price agreed for this record</h4><p>It holds for the whole record and for no other one.${agreed.length ? ` Agreed now: ${escapeHtml(agreed.map((one) => one.words).join('; '))}.` : ''}${billed ? ` ${escapeHtml(countsFromWords(billed.through))}` : ''}</p>`;
+  if (!allowed.has('record')) return forms.join('');
+  return [
+    own,
+    make.form('record', make.amounts('agreed price '), 'agreed price'),
+    before
+      ? make.form(
+          'record',
+          `<label>${escapeHtml(plan.planId)} agreed percentage off<input name="pricePercent" inputmode="decimal" autocomplete="off" required></label>`,
+          'agreed percentage',
+        )
+      : '',
+    ...agreed.map((one) =>
+      make.form(
+        'record',
+        `<p>${escapeHtml(one.words)}</p><input type="hidden" name="priceEnd" value="${escapeHtml(one.version)}">`,
+        agreed.length === 1
+          ? 'without the agreed price'
+          : `without the price agreed ${one.words.slice(one.words.lastIndexOf(', ') + 2)}`,
+      ),
+    ),
+    ...forms,
+  ].join('');
+}
+
+/** What the confirmation says of a price for this record, one item or group,
+ * or a customer's for one: what the STORED proposal is for, which price then
+ * applies, and what applies after it. One for anything else is never shown. */
+export function pricedPriceReview(
+  planId: string,
+  kind: PricedKind,
+  row: ReturnType<RatePriceGateway['storedScoped']>,
+  own: CustomerRatePrices,
+  stored: unknown,
+  reaches: string | null = null,
+) {
+  const mine = own.priced?.selectors[kind];
+  // The list of a list's price is the one that was typed.
+  const selector =
+    mine?.kind === 'listGroup' && row?.selector?.kind === 'listGroup'
+      ? { ...mine, listId: row.selector.listId }
+      : mine;
+  if (
+    !row?.selector ||
+    !own.priced ||
+    typeof stored !== 'string' ||
+    !isDeepStrictEqual(row.selector, selector)
+  )
+    return null;
+  const whom = pricedForWords(row.selector, own.priced.names);
+  const price = row.prices.join(', ');
+  const { words: after, lastDay } = own.after(stored);
+  // A price agreed on the record says from when it counts by itself.
+  const always = `It cannot be changed afterwards, only followed by a new one.${kind === 'record' ? '' : reachWords({ reaches })} Time already billed keeps its price until its invoices are voided.`;
+  const days = `from ${row.from}${row.until ? ` until ${row.until}` : ''}`;
+  const ends = row.takenBack === true;
+  return {
+    summary:
+      (kind === 'record'
+        ? ends
+          ? `Take back the price agreed for this record under ${planId}? ${after}`
+          : `Publish ${row.percentOff === undefined ? price : `${row.percentOff}% off, which is ${price},`} for ${planId}, agreed for this record? It is for no other one. ${after}`
+        : `Publish ${price} for ${planId}, ${days}? ${whom}. It is used for every record of this type in this company it fits, not only this one. ${after}`) +
+      ` ${always}${ends ? '' : priceNotes(row)}`,
+    columns: ['Price rule', 'For', 'Price', 'Applies from', 'Last day'],
+    rows: [
+      kind === 'record'
+        ? [
+            planId,
+            whom,
+            ends ? 'Taken back' : price,
+            row.from,
+            row.until ?? 'No end',
+          ]
+        : [planId, whom, price, row.from, lastDay ?? 'No end'],
+    ],
+  };
+}
+
+const CHARGED_MEANWHILE =
+  'The charges of this record changed while you looked, so nothing was published yet. Look at it again. ';
 const UNREAD_CUSTOMER_PRICES =
   'The prices for this record’s customer could not be read, or you may not see them.';
 
@@ -12192,11 +13436,56 @@ export function customerPriceReview(
   };
 }
 
-/** What a review said, with the standing a list was given, to compare. */
-const shownDigest = (shown: unknown, own: CustomerRatePrices) =>
-  createHash('sha256')
-    .update(JSON.stringify([shown, own.nextPriority]))
-    .digest('hex');
+const digestOf = (shown: unknown) =>
+  createHash('sha256').update(JSON.stringify(shown)).digest('hex');
+/** What a review said, with the standing a list was given, to compare. The
+ * second part, of a price for the record: every charge that stood on it. */
+const shownDigest = (
+  shown: unknown,
+  own: CustomerRatePrices,
+  percentage: boolean,
+  kind: PriceKind,
+) =>
+  digestOf([
+    shown,
+    own.nextPriority,
+    // PRICE-KIND-1: a percentage is off these prices and no later ones.
+    ...(percentage ? [own.priced?.before] : []),
+  ]) +
+  (kind === 'record' && own.priced ? `.${digestOf(own.priced.charges)}` : '');
+
+/**
+ * PRICE-KIND-1: what a record comes to with a price agreed on it, before
+ * anybody says yes, by the review Generate charges itself makes; and that a
+ * draft made at the prices before has to be made again.
+ */
+async function agreedAmounts(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateway: ChargeSoFarGateway | undefined,
+  record: SemanticRecordDto,
+  company: string,
+  planId: string,
+  price: object,
+): Promise<string> {
+  const quoteQueryId = gateway?.quoteFor(view, record.entityId);
+  if (!gateway || !quoteQueryId) return '';
+  const comesTo = async (price?: object) => {
+    const read = await gateway
+      .read(view, {
+        quoteQueryId,
+        records: [{ recordId: record.recordId, revision: record.revision }],
+        company,
+        comesTo: { planId, ...(price && { price }) },
+      })
+      .catch(() => null);
+    const cell = read?.status === 'read' && read.cells[record.recordId];
+    return cell && cell.status === 'charge' ? cell : null;
+  };
+  const now = await comesTo(price);
+  if (!now?.comesTo) return ` ${AGREED_AMOUNT_UNKNOWN}`;
+  const without = await comesTo();
+  return ` ${agreedAmountWords(now.currency, now.comesTo, without?.comesTo?.total ?? null)}${now.comesTo.drafts ? ` ${DRAFT_REMADE_WORDS}` : ''}`;
+}
 
 async function submitRatePrice(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -12221,6 +13510,8 @@ async function submitRatePrice(
     priceUntil,
     priceList,
     priceKind,
+    pricePercent,
+    priceEnd,
     priceShown,
     expectedRevision: revision,
     confirmationGrant: grant,
@@ -12242,9 +13533,11 @@ async function submitRatePrice(
           ...(kind === 'base' ? [] : ['priceShown']),
         ]
       : [
-          'priceFrom',
-          ...(kind === 'base' ? [] : ['priceUntil']),
-          ...(kind === 'list' || kind === 'assign' ? ['priceList'] : []),
+          ...(kind === 'record' ? ['pricePercent', 'priceEnd'] : ['priceFrom']),
+          ...(kind === 'base' || kind === 'record' ? [] : ['priceUntil']),
+          ...(kind === 'list' || kind === 'assign' || kind === 'listGroup'
+            ? ['priceList']
+            : []),
           ...(kind === 'assign'
             ? []
             : (plan?.slots ?? []).map((_, i) => `priceAmount${i}`)),
@@ -12255,6 +13548,10 @@ async function submitRatePrice(
     !route ||
     !plan ||
     !kind ||
+    // A rule prices by something or by customer, never both ways.
+    (isPricedKind(kind) && !plan.pricedBy) ||
+    (kind === 'own' && plan.pricedBy) ||
+    (priceEnd !== undefined && !UUID_PATTERN.test(priceEnd)) ||
     surface.surfaceRole !== 'record' ||
     !company ||
     !recordId ||
@@ -12309,8 +13606,98 @@ async function submitRatePrice(
           company,
         )
         .catch(() => 'unread' as const);
+    const reviewOf = (
+      as: Exclude<PriceKind, 'base'>,
+      text: unknown,
+      prices: CustomerRatePrices,
+    ) =>
+      isPricedKind(as)
+        ? pricedPriceReview(
+            plan.planId,
+            as,
+            storedFor(as, text),
+            prices,
+            text,
+            plan.reaches,
+          )
+        : customerPriceReview(
+            plan.planId,
+            as,
+            storedFor(as, text),
+            prices,
+            text,
+            plan.reaches,
+          );
     const storedFor = (as: Exclude<PriceKind, 'base'>, text: unknown) =>
       gateway.storedScoped(view, route.get.queryId, plan.planId, as, text);
+    /** The review of the stored price, never of what was typed. */
+    const askConfirmation = async (
+      record: SemanticRecordDto,
+      stored: unknown,
+      own: CustomerRatePrices | null,
+      notice = '',
+    ): Promise<SurfaceRuntimeResponse> => {
+      const shown =
+        kind === 'base'
+          ? basePriceReview(
+              plan,
+              gateway.stored(view, route.get.queryId, plan.planId, stored),
+              await gateway
+                .published(
+                  view,
+                  route.get.queryId,
+                  plan.planId,
+                  company,
+                  recordId,
+                )
+                .catch(() => null),
+            )
+          : reviewOf(kind, stored, own!);
+      if (!shown) return stale();
+      const amounts =
+        kind === 'record'
+          ? await agreedAmounts(
+              view,
+              gateways.chargesSoFar,
+              record,
+              company,
+              plan.planId,
+              JSON.parse(String(stored)) as object,
+            )
+          : '';
+      const input = { recordId, expectedRevision: record.revision };
+      const confirmation =
+        await gateways.operationMediation.renderConfirmationGrant(
+          view,
+          gateways.operationMediation.issueOrdinaryGrant(
+            view,
+            publish.operationId,
+            input,
+          ),
+        );
+      return renderConfirmationTransition(
+        surface,
+        { label: 'price', capabilityId: null },
+        {
+          priceAction: 'publish',
+          pricePlan: plan.planId,
+          ...(kind !== 'base' && {
+            priceKind: kind,
+            priceShown: shownDigest(
+              shown,
+              own!,
+              storedFor(kind, stored)?.percentOff !== undefined,
+              kind,
+            ),
+          }),
+          expectedRevision: String(record.revision),
+          idempotencyKey: randomUUID(),
+        },
+        confirmation,
+        path,
+        { input, ...shown, summary: notice + shown.summary + amounts },
+      );
+    };
     if (confirm) {
       if (!grant || !idempotencyKey || !UUID_PATTERN.test(idempotencyKey))
         return invalid();
@@ -12334,20 +13721,20 @@ async function submitRatePrice(
         const now = await customerPrices();
         if (now === 'unread' || !now)
           return refusedPage(UNREAD_CUSTOMER_PRICES);
+        const still = shownDigest(
+          reviewOf(kind, text, now),
+          now,
+          storedFor(kind, text)?.percentOff !== undefined,
+          kind,
+        );
+        // Only a draft came in between: the same price, looked at again.
         if (
           !now.published(text) &&
-          shownDigest(
-            customerPriceReview(
-              plan.planId,
-              kind,
-              storedFor(kind, text),
-              now,
-              text,
-              plan.reaches,
-            ),
-            now,
-          ) !== priceShown
+          still !== priceShown &&
+          still.split('.')[0] === priceShown?.split('.')[0]
         )
+          return await askConfirmation(held, text, now, CHARGED_MEANWHILE);
+        if (!now.published(text) && still !== priceShown)
           return refusedPage(
             'Another price or price list was published since this review, so what it said may no longer hold. Nothing was published. Enter it again and review it.',
           );
@@ -12369,29 +13756,80 @@ async function submitRatePrice(
       return refusedPage(
         'This record names no customer yet. Enter its customer first.',
       );
+    const selector = isPricedKind(kind) && own?.priced?.selectors[kind];
+    const { item, group } = own?.priced?.selectors ?? {};
+    const thing =
+      item || group
+        ? {
+            ...(item && 'itemId' in item && { itemId: item.itemId }),
+            ...(group && 'groupId' in group && { groupId: group.groupId }),
+          }
+        : null;
+    if (isPricedKind(kind) && !selector)
+      return refusedPage(
+        'What this price is for is not on this record any more, or never was. Open the record again and look at its prices.',
+      );
+    // A percentage is of what the thing on this record costs: with nothing on
+    // it, only the list's price is known, and another one may be booked.
+    if (pricePercent !== undefined && !thing)
+      return refusedPage(
+        'Nothing is on this record yet that has a price of its own, so a percentage has nothing to be taken off. Book or choose it first, or type the agreed prices.',
+      );
+    if (pricePercent !== undefined && !own?.priced?.before)
+      return refusedPage(
+        'No price applies to this record yet, so there is nothing to take a percentage off.',
+      );
+    const ended = own?.priced?.agreed.find((one) => one.version === priceEnd);
+    if (priceEnd && !ended)
+      return refusedPage(
+        'That agreed price does not count any more for time not billed yet. Open the record again and look at its prices.',
+      );
     const scope: RatePriceScope =
-      kind === 'own'
-        ? { kind, customerId: own!.customerId }
-        : kind === 'list'
-          ? { kind, list: priceList ?? '' }
-          : kind === 'assign'
-            ? {
-                kind,
-                customerId: own!.customerId,
-                list: priceList ?? '',
-                priority: own!.nextPriority,
-              }
-            : { kind };
+      selector && kind === 'listGroup'
+        ? {
+            kind: 'list',
+            list: priceList ?? '',
+            groupId: group && 'groupId' in group ? group.groupId : '',
+          }
+        : selector
+          ? {
+              kind: 'for',
+              selector,
+              ...(pricePercent !== undefined && {
+                off: {
+                  percent: pricePercent.trim(),
+                  before: own!.priced!.before!,
+                },
+              }),
+              ...(ended && { end: { from: ended.from, until: ended.until } }),
+              ...(kind === 'record' && thing && { thing }),
+              ...(kind === 'record' &&
+                own?.priced?.billed && { from: own.priced.billed.from }),
+            }
+          : kind === 'own'
+            ? { kind, customerId: own!.customerId }
+            : kind === 'list'
+              ? { kind, list: priceList ?? '' }
+              : kind === 'assign'
+                ? {
+                    kind,
+                    customerId: own!.customerId,
+                    list: priceList ?? '',
+                    priority: own!.nextPriority,
+                  }
+                : { kind: 'base' };
     const proposal = gateway.propose(
       view,
       route.get.queryId,
       plan.planId,
-      Object.fromEntries(
-        plan.slots.map((slot, index) => [
-          slot.id,
-          submission[`priceAmount${index}`]?.trim() ?? '',
-        ]),
-      ),
+      ended
+        ? ended.values
+        : Object.fromEntries(
+            plan.slots.map((slot, index) => [
+              slot.id,
+              submission[`priceAmount${index}`]?.trim() ?? '',
+            ]),
+          ),
       priceFrom ?? '',
       randomUUID(),
       scope,
@@ -12414,53 +13852,7 @@ async function submitRatePrice(
     );
     const record = saved.readBack;
     if (saved.outcome !== 'succeeded' || !record) return stale();
-    // The page shows what is stored, never what was typed.
-    const stored = record.values[plan.termsFieldId];
-    const shown =
-      kind === 'base'
-        ? basePriceReview(
-            plan,
-            gateway.stored(view, route.get.queryId, plan.planId, stored),
-            await gateway
-              .published(view, route.get.queryId, plan.planId, company)
-              .catch(() => null),
-          )
-        : customerPriceReview(
-            plan.planId,
-            kind,
-            storedFor(kind, stored),
-            own!,
-            stored,
-            plan.reaches,
-          );
-    if (!shown) return stale();
-    const input = { recordId, expectedRevision: record.revision };
-    const confirmation =
-      await gateways.operationMediation.renderConfirmationGrant(
-        view,
-        gateways.operationMediation.issueOrdinaryGrant(
-          view,
-          publish.operationId,
-          input,
-        ),
-      );
-    return renderConfirmationTransition(
-      surface,
-      { label: 'price', capabilityId: null },
-      {
-        priceAction: 'publish',
-        pricePlan: plan.planId,
-        ...(kind !== 'base' && {
-          priceKind: kind,
-          priceShown: shownDigest(shown, own!),
-        }),
-        expectedRevision: String(record.revision),
-        idempotencyKey: randomUUID(),
-      },
-      confirmation,
-      path,
-      { input, ...shown },
-    );
+    return await askConfirmation(record, record.values[plan.termsFieldId], own);
   } catch (error) {
     const code = operationMessageRef(error).code;
     if (code === 'OPERATION_PERMISSION_DENIED') return denied();
@@ -15933,6 +17325,13 @@ export async function linkedStepRunsSection(
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
+  const undone = await takenBackSection(
+    view,
+    catalog,
+    entityId,
+    recordId,
+    gateways,
+  );
   const steps = new Map<string, string>();
   for (const op of catalog)
     if (
@@ -15951,7 +17350,7 @@ export async function linkedStepRunsSection(
           step.operationKind === undefined
         )
           steps.set(step.operationId, step.targetEntityId);
-  if (steps.size === 0) return '';
+  if (steps.size === 0) return undone;
   const typeLabel = (id: string) => {
     const surface = surfaces.find((candidate) => {
       try {
@@ -16009,7 +17408,51 @@ export async function linkedStepRunsSection(
       );
     }
   }
-  return renderLinkedStepRuns(lines);
+  return renderLinkedStepRuns(lines) + undone;
+}
+
+/**
+ * HIRE-CORRECT-1: the record whose own move handed something over or returned
+ * it says so when that was taken back afterwards: its stage does not go back
+ * by itself. Read under the linked record's own read; a refused read says
+ * nothing.
+ */
+async function takenBackSection(
+  view: RuntimeViewContract.RequestRuntimeView,
+  catalog: ReturnType<typeof parsePinnedOperationCatalog>,
+  entityId: string,
+  recordId: string,
+  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway'>,
+): Promise<string> {
+  const steps = catalog.flatMap((op) =>
+    op.effect.kind === 'transitionStateEffect' &&
+    op.effect.entity.targetId === entityId
+      ? (op.effect.linkedSteps ?? []).filter(
+          (step) => step.operationKind === undefined && step.relationId,
+        )
+      : [],
+  );
+  try {
+    const undone: string[] = [];
+    for (const { operationId, relationId } of new Map(
+      steps.map((step) => [`${step.operationId} ${step.relationId!}`, step]),
+    ).values())
+      for (const run of await gateways.operationGateway.readLinkedStepRuns(
+        view as never,
+        operationId,
+        recordId,
+        relationId!,
+      ))
+        if (run.takenBackAt)
+          undone.push(
+            `The ${run.outcome === 'returned' ? 'return' : 'hand-over'} this recorded was taken back at ${run.takenBackAt.slice(0, 16).replace('T', ' ')} UTC: it never happened. The stage of this record did not go back with it; move it yourself where that no longer fits.`,
+          );
+    return undone.length
+      ? `<section class="panel" data-linked-step-taken-back>${undone.map((line) => `<p role="note">${escapeHtml(line)}</p>`).join('')}</section>`
+      : '';
+  } catch {
+    return '';
+  }
 }
 
 async function bookingSetActions(

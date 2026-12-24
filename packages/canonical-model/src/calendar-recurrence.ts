@@ -22,8 +22,8 @@ import { localWallInstant } from './workflow-schedule.js';
  * - Narrow on purpose (D9): at most one occurrence per civil day, the company
  *   calendar's zone only, no sub-daily rules, no holidays (0073 has none).
  *
- * Nothing in the running system calls this yet (SCHED-2a stores and fires);
- * scheduled work stays off outside the local demo (ADR-0073).
+ * Its one caller is the daily run that prepares bills (REPEAT-BILL-1); scheduled
+ * work stays off outside the local demo (ADR-0073).
  */
 
 export const CALENDAR_RECURRENCE_RULE = 'calendar-recurrence/v1';

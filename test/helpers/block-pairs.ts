@@ -47,7 +47,12 @@ export const BLOCKS = {
   },
   rule: {
     label: 'Rules',
-    kinds: ['addValidation', 'guardMove'],
+    kinds: [
+      'addValidation',
+      'guardMove',
+      'declareKeptWhile',
+      'declareKeptLinks',
+    ],
     engines: [],
   },
   approval: { label: 'Approvals', kinds: ['requireApproval'], engines: [] },
@@ -84,7 +89,7 @@ export const BLOCKS = {
   },
   price: {
     label: 'Price rules',
-    kinds: ['addRatePlanVersion', 'bindRatePlan'],
+    kinds: ['addRatePlanVersion', 'bindRatePlan', 'declarePreparedBills'],
     engines: ['billing'],
   },
   owed: {
@@ -2157,6 +2162,8 @@ export const CHOICES = {
     signed: ['rule+paper', 'stage+paper'],
     linesIn: ['line+rule', 'stage+rule'],
     partsTaken: ['rule+stock'],
+    partsBack: ['rule+stock'],
+    partsBilled: ['rule+stock'],
     clocksStopped: ['rule+time'],
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
@@ -2175,6 +2182,8 @@ export const CHOICES = {
     notBooked: ['rule+booking'],
     linesIn: ['line+rule', 'stage+rule'],
     partsTaken: ['rule+stock'],
+    partsBack: ['rule+stock'],
+    partsBilled: ['rule+stock'],
     clocksStopped: ['rule+time'],
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],

@@ -171,3 +171,9 @@ export function runningCover(o: {
     ? { exact: true, spans }
     : whole;
 }
+
+/** PRICE-KIND-1: every line of the time until the review, in cents. */
+export interface TimeSoFar {
+  readonly total: string;
+  readonly unbilled: string;
+}

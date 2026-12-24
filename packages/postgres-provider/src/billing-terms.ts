@@ -6,6 +6,7 @@ import {
 import {
   BILLING_TERMS_CAPABILITY,
   BillingListAssignmentSchema,
+  type BillingRateTable,
 } from '../../canonical-model/src/billing.js';
 import { billingPricingPlan } from '../../canonical-model/src/billing-normalization.js';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
@@ -47,6 +48,13 @@ import { holdBusinessWriteFence } from './write-fence.js';
 export const ratePlanDigest = (plan: unknown) => compileRatePlan(plan).digest;
 export const checkedRateTable = (plan: unknown, proposal: unknown) =>
   publishRateTable(compileRatePlan(plan).plan, proposal).table;
+
+/** PRICE-KIND-1: prices for everyone, whatever they are for, are the publish
+ * action's; those of one customer, list or record are the override's. */
+export const isForEveryone = ({ kind }: BillingRateTable['selector']) =>
+  kind === 'base' || kind === 'item' || kind === 'group';
+export const PRICE_ALREADY_BILLED =
+  'More of this record was billed since this price was entered, and billed time keeps its price. Enter the price again: it then counts from the first time not billed.';
 
 const refuse = () =>
   Object.assign(
@@ -229,7 +237,14 @@ function termsExecutor(
           if (
             'selector' in body &&
             (r.definition.operationId === b.publishOperationId) !==
-              (body.selector.kind === 'base')
+              isForEveryone(body.selector)
+          )
+            throw refuse();
+          // PRICE-KIND-1: a price agreed on a record is that record's alone.
+          if (
+            'selector' in body &&
+            body.selector.kind === 'record' &&
+            body.selector.recordId !== recordId
           )
             throw refuse();
           const digest = contentDigest(body);
@@ -240,15 +255,24 @@ function termsExecutor(
           return {
             mutationResult: { recordId, planDigest },
             afterReceipt: async (transaction) => {
-              await transaction.query(
-                'SELECT platform.billing_publish($1,$2,$3,$4)',
-                [
-                  r.definition.operationId,
-                  r.idempotencyKey,
-                  canonicalize(body),
-                  canonicalize(billingPricingPlan(compiled.plan)),
-                ],
-              );
+              try {
+                await transaction.query(
+                  'SELECT platform.billing_publish($1,$2,$3,$4)',
+                  [
+                    r.definition.operationId,
+                    r.idempotencyKey,
+                    canonicalize(body),
+                    canonicalize(billingPricingPlan(compiled.plan)),
+                  ],
+                );
+              } catch (error) {
+                throw error instanceof Error &&
+                  error.message === 'BILLING_PRICE_ALREADY_BILLED'
+                  ? Object.assign(new Error(PRICE_ALREADY_BILLED), {
+                      code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+                    })
+                  : error;
+              }
             },
             command: {
               actionId: r.definition.operationId,

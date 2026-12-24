@@ -234,8 +234,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // TASKS-SURVIVE-1: the refused-journal review keeps Edit and Confirm;
     // an unfinished Task's Finish on its record page.
     // UNIT-EXCHANGE-1 adds one: Edit inputs beside a refused exchange, which
-    // saves nothing.
-    '<button class="secondary-action" name="taskStage" value="edit">': 4,
+    // saves nothing. HIRE-CORRECT-1 adds two: the same beside refused dates
+    // and beside a refused correction.
+    '<button class="secondary-action" name="taskStage" value="edit">': 6,
     '<button name="taskStage" value="confirm">': 2,
     '<button name="taskStage" value="finish">': 1,
     // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
@@ -280,7 +281,13 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // TASKS-SURVIVE-1: Review again on an expired review.
     // OWNER-REPAIR-1: + Ask for approval, on a move that needs one.
     // MONEY-TO-BANK-1: + Review, after picking the cash account.
-    '<button class="primary-action" type="submit">': 5,
+    // REPEAT-BILL-1: + Issue, on the review of the ticked invoices.
+    '<button class="primary-action" type="submit">': 6,
+    // REPEAT-BILL-1: the presses of "Ready to check"; no step of a declared
+    // Task, so no tour names them.
+    '<button type="submit" class="secondary-action" name="checkPress" value="': 1,
+    '<button type="submit" name="checkPress" value="prepare">': 1,
+    '<button type="submit" name="checkPress" value="review">': 1,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,
     '<button name="action" value="approve">': 1,

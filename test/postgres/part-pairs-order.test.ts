@@ -1,10 +1,10 @@
-// postgres-suite: postgres-302 (estimate 150 s)
+// postgres-suite: postgres-337 (estimate 150 s)
 /**
  * PAIRS-1: pairs whose design reads differently by which part came first,
- * pressed on PostgreSQL. Two of them behave the same. The third is a gap that
- * stands: an owner who adds a second action into the stage that posts gets
- * records there without a journal entry, and no sentence says so. Whoever
- * closes it turns that test around (PAIRS-1-list.md, "Silent").
+ * pressed on PostgreSQL. Two of them behave the same. The third was silent: a
+ * second action into the stage that posts, posts nothing. JOB-RIGHT-1 refuses
+ * it when it is made (kept-records.test.ts of test/unit), and an app that has
+ * one from before keeps it and is told.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -45,8 +45,10 @@ for (const [name, parts] of [
     assert.equal(await priceAfterAgreed(name, parts), 'succeeded');
   });
 
-test('STANDING GAP: a second action into the stage that posts posts nothing', async () => {
+test('an app that has a second action into the stage that posts keeps it as it was, and it says so', async () => {
   assert.deepEqual(await secondWayIn('pairs-second-way'), {
+    says: 'This action does not write to the books: only “Agree” posts.',
+    agreeSays: null,
     phone: 'succeeded',
     stage: 'agreed',
     entries: 0,

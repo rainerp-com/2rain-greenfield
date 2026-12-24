@@ -482,6 +482,35 @@ export const PRICE_STEPS: readonly Step[] = [
     }),
   },
   {
+    name: 'What was agreed stays, but for an extra that is approved or withdrawn',
+    draft: () => ({
+      kind: 'declareKeptWhile',
+      entity: entity(SECTION),
+      link: relation(`${SECTION}_job`),
+      linkedStates: ['agreed', 'closed'].map(
+        (one) => `${N}state.${JOB}_${one}`,
+      ),
+      states: ['part_of_the_job', 'approved'].map(
+        (one) => `${N}state.${SECTION}_${one}`,
+      ),
+      actions: ['approve', 'back_to_waiting'].map(
+        (one) => `${N}transition.${SECTION}_${one}`,
+      ),
+    }),
+  },
+  {
+    name: 'A labour type can end; what names it keeps it',
+    draft: () => ({
+      kind: 'declareKeptLinks',
+      entity: entity(LABOUR),
+      links: [
+        `${LIBRARY}_lines_labour_type`,
+        `${TASK}_labour_type`,
+        `${SIZED}_lines_labour_type`,
+      ].map(relation),
+    }),
+  },
+  {
     name: 'What a customer pays for a part',
     draft: () =>
       set([

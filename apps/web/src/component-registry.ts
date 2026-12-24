@@ -338,6 +338,8 @@ import {
   EACH_PERIOD_CONTROL,
   PERCENTAGE_CONTROLS,
   EARLY_START_CONTROL,
+  FILL_GAPS_CONTROL,
+  PRICED_BY_CONTROL,
   staffDesignControls,
   type StaffDesignOffers,
   type StaffDesignScreen,
@@ -352,8 +354,8 @@ import {
   PRICE_SCHEDULE_WORDS,
   PRICE_UNITS,
   PRICE_UNIT_WORDS,
+  REPEATING_PRICE_WORDS,
   TIME_PRICE_UNITS,
-  type PriceRuleTarget,
 } from '../../../packages/customization/src/booked-record-draft.js';
 import {
   CALENDAR_MONTH_WORDS,
@@ -367,6 +369,10 @@ import {
   EARLY_STARTS,
   EARLY_START_WORDS,
 } from '../../../packages/customization/src/early-start-words.js';
+import {
+  GAPS_WORDS,
+  PRICED_BY_ORDER,
+} from '../../../packages/customization/src/priced-by-words.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 
 export interface SurfaceRelationPickerOption {
@@ -745,6 +751,8 @@ export type SurfaceDataRenderState =
       readonly documentSent?: string;
       /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
       readonly readyToBill?: string;
+      /** REPEAT-BILL-1: "Ready to check" of an invoice type. */
+      readonly readyToCheck?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;
@@ -2774,7 +2782,7 @@ function bookedRecordForm(
 
 function priceRuleForm(
   base: string,
-  rule: PriceRuleTarget,
+  rule: StaffDesignOffers['rules'][number],
   values: DesignValues,
 ): string {
   // Start and end are chosen by what their labels say, never by order;
@@ -2802,7 +2810,7 @@ function priceRuleForm(
     `<label>The price is<select name="designUnit">${designOptions(
       PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
       values.designUnit ?? 'day',
-    )}</select></label>` +
+    )}</select></label><p>${escapeHtml(REPEATING_PRICE_WORDS)}</p>` +
     `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a price for 4 weeks (28 days), the usual long price, is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
       (unit) =>
         `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
@@ -2829,11 +2837,24 @@ function priceRuleForm(
           values[EARLY_START_CONTROL] ?? 'agreedStart',
         )}</select></label>`
       : '<input type="hidden" name="designEarly" value="actualEnd">') +
+    (rule.pricedBy?.length
+      ? `<label>Its prices are<select name="${PRICED_BY_CONTROL}">${designOptions(
+          [
+            ['', 'The same for everything'],
+            ...rule.pricedBy.map(
+              (by) => [by.id, `Can differ for ${by.label}`] as const,
+            ),
+          ],
+          values[PRICED_BY_CONTROL],
+        )}</select></label>${rule.closed?.fillGaps ? `<p>When a price is left out, use the price for everyone: ${escapeHtml(rule.closed.fillGaps)}</p>` : `<label><input type="checkbox" name="${FILL_GAPS_CONTROL}" value="1"${values[FILL_GAPS_CONTROL] ? ' checked' : ''}>When a price is left out, use the price for everyone (only when prices can differ)</label>`}<p>${escapeHtml(PRICED_BY_ORDER)} ${escapeHtml(GAPS_WORDS.leave)}</p>`
+      : rule.closed?.pricedBy
+        ? `<p>Prices that can differ, for one record, type or customer: ${escapeHtml(rule.closed.pricedBy)}</p>`
+        : '') +
     `<label>When it is billed<select name="designSchedule">${designOptions(
       [
         [
           '',
-          'As usual for these prices: with a price per 4 weeks beside others, at least every 28 days and as soon as the 28-day price is reached; else once, when it has ended',
+          'As usual for these prices: with a price per 4 weeks beside others, at least every 28 days and as soon as the 28-day price is reached; a fixed amount that repeats, when each period has ended; else once, when it has ended',
         ],
         ...PRICE_SCHEDULES.map(
           (key) => [key, PRICE_SCHEDULE_WORDS[key]] as const,
@@ -8142,7 +8163,7 @@ function declaredStatusRole(
 export const chargeSplit = (
   charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
 ) =>
-  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}`;
+  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}${charge.byHand ? `. ${charge.byHand.join(' ')}` : ''}`;
 
 /**
  * RUNNING-CHARGE: the List as this page shows it -- a charge column the viewer

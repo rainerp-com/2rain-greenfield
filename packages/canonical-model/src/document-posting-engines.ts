@@ -21,11 +21,17 @@ import {
   OWN_WORK_CONDITION_OPERATION_READER,
   GIVEN_TEXT_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
+  declaresPartsSettled,
+  PARTS_SETTLED_OPERATION_READER,
 } from './move-condition.js';
 import {
   declaresStays,
   STAYS_FINISHED_OPERATION_READER,
 } from './record-stays.js';
+import {
+  declaresKeptRecords,
+  KEPT_RECORDS_OPERATION_READER,
+} from './kept-records.js';
 import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
 import { declaresOpenedRecords } from './opened-record.js';
 import {
@@ -123,12 +129,16 @@ import {
 } from './derived-calculation.js';
 import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
+  BOOKING_CORRECTION_OPERATION_READER,
   BOOKING_EXCHANGE_OPERATION_READER,
+  BOOKING_LATER_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
   BOOKING_PLAN_OPERATION_READER,
   BOOKING_RELEASE_OPERATION_READER,
   hasBookingPlan,
+  hasStockedCorrection,
   hasBookingPauses,
+  hasLaterBookings,
   hasStockedExchange,
   hasBookingRelease,
   hasBookingStateLimit,
@@ -349,6 +359,12 @@ export function postingOperationReaderFloors(
   if (declaresStays(revision)) declared.push(STAYS_FINISHED_OPERATION_READER);
   // FORM-GAPS-1: a lower runtime would let the action go without its text.
   if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
+  // JOB-RIGHT-1: a lower runtime would cancel a job with its parts still out,
+  // or archive what was agreed.
+  if (declaresPartsSettled(revision))
+    declared.push(PARTS_SETTLED_OPERATION_READER);
+  if (declaresKeptRecords(revision))
+    declared.push(KEPT_RECORDS_OPERATION_READER);
   if (declaresOpenedRecords(revision))
     declared.push(OPENED_RECORD_OPERATION_READER);
   // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move
@@ -446,6 +462,9 @@ export function postingOperationReaderFloors(
   if (hasBookingPlan(revision)) declared.push(BOOKING_PLAN_OPERATION_READER);
   if (hasStockedExchange(revision))
     declared.push(BOOKING_EXCHANGE_OPERATION_READER);
+  if (hasLaterBookings(revision)) declared.push(BOOKING_LATER_OPERATION_READER);
+  if (hasStockedCorrection(revision))
+    declared.push(BOOKING_CORRECTION_OPERATION_READER);
   if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.

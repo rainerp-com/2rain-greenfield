@@ -2,6 +2,7 @@ import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from './billing-evidence.js';
+import { AGREED_FOR_ANOTHER } from './billing-selection.js';
 
 /**
  * BILLING-BINDINGS-1B2: the possession refusals' sentences, beside the
@@ -39,7 +40,7 @@ const ELSEWHERE = { wayOut: 'elsewhere' } as const;
 /** Fix round 2 R3: possession before the record's start, named with the
  * way out. With charges issued, that is the start they were worked out from
  * (a hand-over start would re-key an issued fee); with the hand-over before
- * even that start (actuals corrected after an issue), voiding them. */
+ * even that start (actuals corrected after an issue), voiding them first. */
 export function possessionBeforeStart(
   zone: string,
   handedOver: string,
@@ -58,8 +59,8 @@ export function possessionBeforeStart(
       ? `The booked unit was handed over on ${out!}, before this record starts (${start!}). Change its start to ${out!}, then generate charges again.`
       : !voids
         ? `The booked unit was handed over on ${out!}, before this record starts (${start!}), and charges already issued for it were worked out from its start on ${issued}. Change its start back to ${issued}, then generate charges again.`
-        : `The booked unit was handed over on ${out!}, before the start its issued charges were worked out from (${issued}). Void those charges, then generate charges again.`,
-    { zone, handedOver, anchor, ...(voids && ELSEWHERE) },
+        : `The booked unit was handed over on ${out!}, before the start its issued charges were worked out from (${issued}). Void those charges, change its start to ${out!}, then generate charges again.`,
+    { zone, handedOver, anchor },
   );
 }
 
@@ -112,6 +113,13 @@ export function issuedChargesUnmatched(
   );
 }
 
+/** PRICE-KIND-1: a rule prices what is booked, and nothing is. */
+export const pricedItemMissing = () =>
+  new BillingReviewRefusal(
+    'billing.pricedItemMissing',
+    'The billed record has nothing booked to price',
+    'The price of this record goes by what is booked on it, and nothing is booked now. Book it first, then generate charges again.',
+  );
 /** PAUSE-RENT-1: hours billed by meter readings are told apart by time only
  * where a reading stands. A pause without one at its two ends would leave the
  * hours beside it off the bill, so it is asked for instead. `missing`: when. */
@@ -126,7 +134,6 @@ export function pauseNeedsReadings(zone: string, missing: readonly string[]) {
     { zone },
   );
 }
-
 /**
  * PAUSE-RENT-1: the starts and ends of pauses at which a meter has no reading,
  * where a period of it is `pending`. A pause tells its hours apart only there:
@@ -169,6 +176,25 @@ export function unreadPauseEdges(
   return [...new Set(edges)].sort((a, b) => at(a) - at(b));
 }
 
+/**
+ * REPEAT-BILL-1: more units than the days before were invoiced for, under a price
+ * that depends on how long a unit was there (the cheapest of several rates, a
+ * most or a least amount). The added ones would ride on what the first ones have
+ * reached, for too little or nothing, so nobody bills it silently.
+ */
+export const quantityAdded = (
+  zone: string,
+  since: string,
+  before: string,
+  now: string,
+) =>
+  new BillingReviewRefusal(
+    'billing.quantityAdded',
+    'Units were added under a price that counts from the first day',
+    `This record was invoiced for ${before} until ${issuedDay(zone, new Date(Date.parse(since) - 1).toISOString())} and has ${now} now. Its price depends on how long each one is there, so the added ones cannot be billed here. Put its quantity back to ${before}, and make a record of its own for the added ones, from their own first day. Then generate charges again.`,
+    { zone },
+  );
+
 const quotedNames = (names: readonly string[]) =>
   names.map((name) => `“${name}”`).join(' or ');
 
@@ -181,8 +207,10 @@ const EDITS_RECORD: ReadonlySet<BillingReviewRefusal['code']> = new Set([
   'billing.movedAcrossPrices',
   'billing.movedBeforePrices',
   'billing.agreedEndDiffersFromBooking',
+  'billing.endNotAgreed',
   'billing.quantityInvalid',
   'billing.quantitiesDisagree',
+  'billing.quantityAdded',
   'billing.periodTooLong',
   'billing.pauseNeedsReadings',
 ]);
@@ -292,6 +320,10 @@ const ANSWERS: Readonly<
       ] as const,
     ]),
   ),
+  [AGREED_FOR_ANOTHER]: [
+    'billing.pricedItemMissing',
+    'The price agreed for this record was agreed for something else than what is on it now. Under “Show prices”, agree the price again or take it back, then generate charges again.',
+  ],
   ...Object.fromEntries(
     [
       'Pinned billing terms are no longer published',

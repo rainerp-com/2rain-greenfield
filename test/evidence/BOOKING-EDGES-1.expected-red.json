@@ -113,17 +113,17 @@
     {
       "name": "be-booking-differs-without-a-word",
       "file": "apps/web/src/booking-task.ts",
-      "claim": "When the order's dates change after it was booked, the page says so and compares: without this the booking and the order would disagree in silence.",
-      "original": "    if (period && samePeriod(period, b.agreed)) return [];",
+      "claim": "When other hours than the order's were chosen at Hold, the order's page says so and shows both: without this the booking and the order would disagree in silence. (The order's dates themselves cannot be changed beside a booking: HIRE-RIGHT-1 refuses that.)",
+      "original": "    if (period && samePeriod(period, b.agreed)) return stage;",
       "replacement": "    if (period) return [];",
       "test": {
         "files": ["test/postgres/booking-edges-hold.test.ts"],
-        "namePattern": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing"
+        "namePattern": "Hold starts from the order’s dates; other hours are compared; a booked date is not changed beside its booking"
       },
       "kills": [
         {
           "file": "test/postgres/booking-edges-hold.test.ts",
-          "name": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing",
+          "name": "Hold starts from the order’s dates; other hours are compared; a booked date is not changed beside its booking",
           "expected": "the page did not say the dates differ"
         }
       ]
@@ -136,12 +136,12 @@
       "replacement": "  if (!start || !end || says)",
       "test": {
         "files": ["test/postgres/booking-edges-hold.test.ts"],
-        "namePattern": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing"
+        "namePattern": "Hold starts from the order’s dates; other hours are compared; a booked date is not changed beside its booking"
       },
       "kills": [
         {
           "file": "test/postgres/booking-edges-hold.test.ts",
-          "name": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing",
+          "name": "Hold starts from the order’s dates; other hours are compared; a booked date is not changed beside its booking",
           "expected": "the review did not compare the hours"
         }
       ]
@@ -328,8 +328,8 @@
       "name": "be-half-empty-dates-silent",
       "file": "apps/web/src/booking-task.ts",
       "claim": "A booking whose order's dates are half empty is said on the page: were that kind passed over, the booking would disagree with the order in silence.",
-      "original": "    if (period && samePeriod(period, b.agreed)) return [];",
-      "replacement": "    if (problem?.includes('has no end')) return [];\n    if (period && samePeriod(period, b.agreed)) return [];",
+      "original": "    if (period && samePeriod(period, b.agreed)) return stage;",
+      "replacement": "    if (problem?.includes('has no end')) return [];\n    if (period && samePeriod(period, b.agreed)) return stage;",
       "test": {
         "files": ["test/unit/booking-edges.test.ts"],
         "namePattern": "dates that became empty, half empty, turned round or unreadable are said, on the page and in the review"
@@ -346,8 +346,8 @@
       "name": "be-empty-dates-silent",
       "file": "apps/web/src/booking-task.ts",
       "claim": "A booking whose order's dates are empty is said on the page: were that kind passed over, the booking would disagree with the order in silence.",
-      "original": "    if (period && samePeriod(period, b.agreed)) return [];",
-      "replacement": "    if (problem?.includes('has no start and')) return [];\n    if (period && samePeriod(period, b.agreed)) return [];",
+      "original": "    if (period && samePeriod(period, b.agreed)) return stage;",
+      "replacement": "    if (problem?.includes('has no start and')) return [];\n    if (period && samePeriod(period, b.agreed)) return stage;",
       "test": {
         "files": ["test/unit/booking-edges.test.ts"],
         "namePattern": "dates that became empty, half empty, turned round or unreadable are said, on the page and in the review"
@@ -364,8 +364,8 @@
       "name": "be-reversed-dates-silent",
       "file": "apps/web/src/booking-task.ts",
       "claim": "A booking whose order's dates are turned round is said on the page: were that kind passed over, the booking would disagree with the order in silence.",
-      "original": "    if (period && samePeriod(period, b.agreed)) return [];",
-      "replacement": "    if (problem?.includes('ends before')) return [];\n    if (period && samePeriod(period, b.agreed)) return [];",
+      "original": "    if (period && samePeriod(period, b.agreed)) return stage;",
+      "replacement": "    if (problem?.includes('ends before')) return [];\n    if (period && samePeriod(period, b.agreed)) return stage;",
       "test": {
         "files": ["test/unit/booking-edges.test.ts"],
         "namePattern": "dates that became empty, half empty, turned round or unreadable are said, on the page and in the review"
@@ -382,8 +382,8 @@
       "name": "be-unreadable-dates-silent",
       "file": "apps/web/src/booking-task.ts",
       "claim": "A booking whose order's dates are not shown to the person is said on the page: were that kind passed over, the booking would disagree with the order in silence.",
-      "original": "    if (period && samePeriod(period, b.agreed)) return [];",
-      "replacement": "    if (problem?.includes('cannot be read')) return [];\n    if (period && samePeriod(period, b.agreed)) return [];",
+      "original": "    if (period && samePeriod(period, b.agreed)) return stage;",
+      "replacement": "    if (problem?.includes('cannot be read')) return [];\n    if (period && samePeriod(period, b.agreed)) return stage;",
       "test": {
         "files": ["test/unit/booking-edges.test.ts"],
         "namePattern": "dates that became empty, half empty, turned round or unreadable are said, on the page and in the review"
@@ -1028,7 +1028,7 @@
     },
     {
       "name": "be-merge-takes-a-held-unit",
-      "file": "db/migrations/0264_record_holds.sql",
+      "file": "db/migrations/0290_priced_by.sql",
       "claim": "A unit another record has, or a record that has a unit, is not merged away.",
       "original": "    THEN RAISE EXCEPTION 'merge.held'; END IF;",
       "replacement": "    AND false THEN RAISE EXCEPTION 'merge.held'; END IF;",
@@ -1046,7 +1046,7 @@
     },
     {
       "name": "be-merge-forgets-a-finished-holder",
-      "file": "db/migrations/0264_record_holds.sql",
+      "file": "db/migrations/0290_priced_by.sql",
       "claim": "Among the finished records that name the duplicate, one that still has a unit stops the merge, and is named with the reason.",
       "original": "(SELECT array_agg(n.r) FROM n)) h ON (h.entity_id,h.record_id)=(n.e,n.r)\n",
       "replacement": "(SELECT array_agg(n.r) FROM n)) h ON false\n",

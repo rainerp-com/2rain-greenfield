@@ -128,12 +128,15 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareDocumentMatch',
   'declareItemFlow',
   'declareJournalCostObject',
+  'declareKeptLinks',
+  'declareKeptWhile',
   'declareLabourCost',
   'declareLineFill',
   'declareLineStock',
   'declareOpenItem',
   'declareOpenItemApplication',
   'declareOpenItemCarryIn',
+  'declarePreparedBills',
   'declareResourceBlock',
   'declareResourceEligibility',
   'declareStockCosts',
@@ -176,7 +179,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
   /** Q3 inside a kind that is not: priced lines, stock that moves or is
    * counted, what an action does to held stock and bookings, a step that posts,
    * one press that makes a document for each of many records, a line billed in
-   * shares, a credit for time billed ahead (BATCH-266). */
+   * shares, a credit for time billed ahead (BATCH-266), invoices prepared by
+   * themselves (BATCH-268). */
   untilOwnReview: {
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
@@ -184,6 +188,14 @@ export const STAFF_PARTS_CLOSED: Readonly<
     addLinkedStep: ['madeBy'],
     declareLineStock: ['beforeApproval'],
     declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
+    // REPEAT-BILL-1: drafts made with nobody pressing.
+    declarePreparedBills: ['prepare'],
+    // PRICE-KIND-1: prices that differ by what is billed.
+    addRatePlanVersion: ['prepared', 'pricedBy', 'gaps'],
+    bindRatePlan: ['pricedBy', 'gaps'],
+    // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
+    // put right after the fact.
+    addBookingSlotTasks: ['corrections', 'dates'],
   },
 });
 
@@ -196,11 +208,16 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1)
  *   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
  *   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
+ * and BATCH-268, money, asked by the same function (migration 0293):
+ *   pricedBy       prices that differ by the record, its type or the customer
+ *   fillGaps       a price that was left out comes from the price for everyone
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
   'goodsBack',
   'approvalStock',
+  'pricedBy',
+  'fillGaps',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -220,13 +237,17 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
     )
       ? ['approvalStock' as const]
       : []),
+    ...(carries(change, 'pricedBy') ? ['pricedBy' as const] : []),
+    ...(carries(change, 'gaps') ? ['fillGaps' as const] : []),
   ];
 };
 
 /**
- * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266): one
- * press for each linked record, a line billed in shares, a credit for unused
- * time, time that is not charged. No name opens them inside a set.
+ * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
+ * BATCH-268): one press for each linked record, a line billed in shares, a
+ * credit for unused time, time that is not charged, booked hours that change, a
+ * hand-over put right, a rule that prepares its own drafts. No name opens them
+ * inside a set.
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -239,7 +260,10 @@ const onNoForm = (change: unknown): boolean => {
             carries(one, part),
           )) ||
         (one.kind === 'addBookingSlotTasks' &&
-          ['downTime', 'chargeStop'].some((part) => carries(one, part))),
+          ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
+            carries(one, part),
+          )) ||
+        (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')),
     )
   );
 };
@@ -251,6 +275,8 @@ export const partWaits = (change: unknown, opened: OpenedKinds): boolean =>
 /** Said in place of the part on its form while it is closed. */
 export const STAFF_PART_CLOSED =
   'It decides about stock, so it is not open here yet. The owner can ask whoever set this system up to open it.';
+export const STAFF_PRICE_PART_CLOSED =
+  'It decides about money, so it is not open here yet. The owner can ask whoever set this system up to open it.';
 
 /** The kinds opened for this customer, as the database's reader returned them. */
 export type OpenedKinds = ReadonlySet<string>;
@@ -267,6 +293,58 @@ export function staffReviewAdmits(
 ): boolean {
   const base = STAFF_REVIEWABLE[record.channel];
   return !!base && (base.includes(record.kind) || opened.has(record.kind));
+}
+
+/**
+ * BATCH-268: the kinds a ready form writes into one set, admitted with nothing
+ * opened: a booked record, a price rule, a document. `staff_form_set_member`
+ * holds the same list. A form that writes anything else is refused here, by the
+ * same rule and before the design is prepared, not at its very end.
+ */
+export const STAFF_FORM_KINDS: readonly string[] = Object.freeze([
+  'addDateTimeField',
+  'addDocumentTemplateRevision',
+  'addField',
+  'addLineTable',
+  'addLink',
+  'addRatePlanVersion',
+  'addRecordType',
+  'addTimeEntries',
+  'bindRatePlan',
+  'declareBookableResource',
+  'declareBookingSlot',
+  'declareCustomerLink',
+  'declareDocumentGeneration',
+  'declareItemFlow',
+  'declareJournalCostObject',
+  'declareLifecycle',
+  'declareLineStock',
+  'declareOpenItem',
+  'declareOpenItemApplication',
+  'declareOpenItemPosting',
+  'declareStockCosts',
+  'limitBookingStates',
+  'requireApproval',
+  'setTimeClockRules',
+]);
+/** Whether a ready form may write this member: some kinds only in one shape. */
+export function readyFormMember(member: SingleCustomizationPatch): boolean {
+  const at = member as unknown as Readonly<Record<string, unknown>>;
+  const object = (value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+  switch (member.kind) {
+    case 'guardMove':
+      return (at.requires as { kind?: unknown } | undefined)?.kind === 'signed';
+    case 'addDocumentField':
+      return at.type === 'signature';
+    // What is exchanged and what is stock, never dates or corrections.
+    case 'addBookingSlotTasks': {
+      const choices = at.choices as Readonly<Record<string, unknown>>;
+      return object(choices.exchange) || object(choices.stock);
+    }
+    default:
+      return STAFF_FORM_KINDS.includes(member.kind);
+  }
 }
 
 /** Whether `part` stands anywhere in a value. */

@@ -1,8 +1,9 @@
 // postgres-suite: postgres-213 (estimate 260 s)
 /**
  * THREE-IN-ONE-1, what a short rental costs: three hours, and two days that
- * were agreed as five, collected late and brought back early. Two things a
- * person may try on the way are gaps and are recorded as they are today.
+ * were agreed as five, collected late, written down after the agreed end and
+ * brought back early. A second hand-over on one order is a gap and is recorded
+ * as it is today.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -11,7 +12,8 @@ import {
   billRentals,
   type BilledRental,
 } from '../helpers/three-in-one-rates.js';
-import { daysAgo, wall } from '../helpers/three-in-one.js';
+import { ownerClicks } from '../helpers/owner-clicks.js';
+import { daysAgo, task, wall } from '../helpers/three-in-one.js';
 
 const RENTALS: readonly BilledRental[] = [
   {
@@ -48,18 +50,43 @@ const RENTALS: readonly BilledRental[] = [
     back: [5, '09:00'],
     cents: 20000,
     why: '2 days: 2 x daily rate 100.00, cheaper than 48 x 25.00.',
-    booked: async ({ o }, rental) => {
-      // Gap N11: typed in after the booked time ended, it is refused.
-      await o.press('Hand over Fleet unit');
-      await o.fill('When it was handed over', daysAgo(...rental.out));
-      await o.fill('Note', 'Written down later');
-      await o.press('Review Hand over Fleet unit');
-      await o.press('Confirm Hand over Fleet unit');
+    // HIRE-RIGHT-1 (S20) closed gap N11: typed in after the booked time ended,
+    // it is recorded for the time it happened. Only the clock's own step may
+    // lie between: whoever still has the page from before it is stopped.
+    handOver: async (shop, rental) => {
+      const { f, o, page } = shop;
+      const late = {
+        'When it was handed over': daysAgo(...rental.out),
+        Note: 'Written down later',
+      };
+      const tab = await page.context().newPage();
+      tab.setDefaultTimeout(15000);
+      const other = ownerClicks(tab, f.realm.erpOrigin, f.realm.identityOrigin);
+      await other.watch();
+      shop.joins(other);
+      await other.visit(rental.address);
+      await other.press('Hand over Fleet unit');
+      for (const [label, value] of Object.entries(late))
+        await other.fill(label, value);
+      await other.press('Review Hand over Fleet unit');
+      await task(o, 'Hand over Fleet unit', late);
+      const events = () =>
+        f.pool
+          .query<{ operation: string }>(
+            `SELECT operation FROM platform.booking_history
+              WHERE booking_id=(SELECT booking_id FROM platform.booking_commitments
+                WHERE state='inUse') ORDER BY revision`,
+          )
+          .then(({ rows }) => rows.map(({ operation }) => operation));
+      const recorded = await events();
+      assert.equal(recorded.at(-2), 'markNoShow', 'not behind the clock');
+      assert.match(recorded.at(-1)!, /_unit_start$/u);
+      await other.press('Confirm Hand over Fleet unit');
       assert.match(
-        await o.text(),
+        await other.text(),
         /This booking changed since you opened it\. Check it and try again\./u,
       );
-      await o.press('Back to order');
+      assert.deepEqual(await events(), recorded, 'the old page was taken');
     },
   },
 ];

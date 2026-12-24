@@ -57,22 +57,27 @@ export interface TakenSource {
   ) => Promise<ReadonlySet<string>>;
 }
 
-export function takenSource(
+/** What one Take's slips hold for a record, whoever asks and at what price. */
+export function takenUnits(
   operationPayload: unknown,
   storage: StorageTargetPayloadV1,
-  lines: DocumentGenerationTakenLines,
-  /** The line's other amounts, compared with what is billed. */
-  compared: ComparedAmounts['amounts'],
-  unbound: () => Error,
-): TakenSource & { readonly slipEntityId: string } {
+  takeOperationId: string,
+  unbound: () => Error = () => new Error('The release has no such slips'),
+): {
+  readonly binding: ReturnType<typeof lineStockBindings>[number]['binding'];
+  readonly at: LineStockStorage;
+  readonly slip: Entity;
+  readonly slipLineEntityId: string;
+  readonly read: TakenSource['read'];
+} {
   const binding = lineStockBindings(operationPayload).find(
-    (b) => b.operationId === lines.takeOperationId,
+    (b) => b.operationId === takeOperationId,
   )?.binding;
-  if (!binding || binding.host.lines !== lines.relationId) throw unbound();
+  if (!binding) throw unbound();
   const at = new LineStockStorage(storage);
   const machines = lineStockMachines(
     operationPayload,
-    lines.takeOperationId,
+    takeOperationId,
     binding,
   );
   const issue = (
@@ -87,46 +92,16 @@ export function takenSource(
   if (!issue || !slipLineEntityId) throw unbound();
   const slip: Entity = at.entity(machines.slip.entityId);
   const slipLine: Entity = at.entity(slipLineEntityId);
-  const host: Entity = at.entity(binding.host.lineEntity);
-  const namespace = binding.host.entity.split(':')[0]!;
-  // An item may belong to no one company, so it is not read through `at`.
-  const item = storage.entities.find(
-    (e) => e.entityId === `${namespace}:entity.item`,
-  );
-  const policy = item?.columns.find(
-    (c) => c.canonicalFieldId === `${namespace}:field.item_inventory_policy`,
-  );
-  if (!item || !policy) throw unbound();
   return {
-    slipEntityId: slip.entityId,
+    binding,
+    at,
+    slip,
     slipLineEntityId,
-    lineCells: [
-      ['price', at.column(host, lines.priceFieldId)],
-      ['item', at.relation(host, binding.host.item)],
-      ['ordered', at.column(host, binding.host.quantity)],
-      ...(binding.host.unit
-        ? [['unit', at.column(host, binding.host.unit)] as const]
-        : []),
-      ...compared.flatMap(({ fieldId, currency }, k) => [
-        [`total${String(k)}`, at.column(host, fieldId)] as const,
-        ...(currency && 'fieldId' in currency && currency.on === 'line'
-          ? [[`own${String(k)}`, at.column(host, currency.fieldId)] as const]
-          : []),
-      ]),
-    ],
-    async stocked(client, itemIds) {
-      if (!itemIds.length) return new Set();
-      const found = await withModuleRuntimeRole(client, () =>
-        client.query<{ id: string }>(
-          `SELECT i.${at.id(item)}::text AS id FROM ${at.table(item)} i
-            WHERE i.${at.id(item)} = ANY($1::uuid[])
-              AND i."${policy.physicalName}" = $2`,
-          [itemIds, `${namespace}:option.item_inventory_policy_stocked`],
-        ),
-      );
-      return new Set(found.rows.map((row) => row.id));
-    },
-    async read(client, company, sourceId) {
+    async read(
+      client: PoolClient,
+      company: string,
+      sourceId: string,
+    ): Promise<readonly TakenUnit[]> {
       const found = await withModuleRuntimeRole(client, () =>
         client.query<{
           id: string;
@@ -179,6 +154,64 @@ export function takenSource(
         earnedPeriodEnd: row.earned,
       }));
     },
+  };
+}
+
+export function takenSource(
+  operationPayload: unknown,
+  storage: StorageTargetPayloadV1,
+  lines: DocumentGenerationTakenLines,
+  /** The line's other amounts, compared with what is billed. */
+  compared: ComparedAmounts['amounts'],
+  unbound: () => Error,
+): TakenSource & { readonly slipEntityId: string } {
+  const { binding, at, slip, slipLineEntityId, read } = takenUnits(
+    operationPayload,
+    storage,
+    lines.takeOperationId,
+    unbound,
+  );
+  if (binding.host.lines !== lines.relationId) throw unbound();
+  const host: Entity = at.entity(binding.host.lineEntity);
+  const namespace = binding.host.entity.split(':')[0]!;
+  // An item may belong to no one company, so it is not read through `at`.
+  const item = storage.entities.find(
+    (e) => e.entityId === `${namespace}:entity.item`,
+  );
+  const policy = item?.columns.find(
+    (c) => c.canonicalFieldId === `${namespace}:field.item_inventory_policy`,
+  );
+  if (!item || !policy) throw unbound();
+  return {
+    slipEntityId: slip.entityId,
+    slipLineEntityId,
+    lineCells: [
+      ['price', at.column(host, lines.priceFieldId)],
+      ['item', at.relation(host, binding.host.item)],
+      ['ordered', at.column(host, binding.host.quantity)],
+      ...(binding.host.unit
+        ? [['unit', at.column(host, binding.host.unit)] as const]
+        : []),
+      ...compared.flatMap(({ fieldId, currency }, k) => [
+        [`total${String(k)}`, at.column(host, fieldId)] as const,
+        ...(currency && 'fieldId' in currency && currency.on === 'line'
+          ? [[`own${String(k)}`, at.column(host, currency.fieldId)] as const]
+          : []),
+      ]),
+    ],
+    async stocked(client, itemIds) {
+      if (!itemIds.length) return new Set();
+      const found = await withModuleRuntimeRole(client, () =>
+        client.query<{ id: string }>(
+          `SELECT i.${at.id(item)}::text AS id FROM ${at.table(item)} i
+            WHERE i.${at.id(item)} = ANY($1::uuid[])
+              AND i."${policy.physicalName}" = $2`,
+          [itemIds, `${namespace}:option.item_inventory_policy_stocked`],
+        ),
+      );
+      return new Set(found.rows.map((row) => row.id));
+    },
+    read,
   };
 }
 

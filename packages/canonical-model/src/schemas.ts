@@ -43,6 +43,7 @@ import { OpenedRecordDefinition } from './opened-record-schema.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
+import { KeptRecordsDefinition } from './kept-records.js';
 import { DOCUMENTS_PAYLOAD_VERSION } from './documents.js';
 import {
   DocumentTemplatePointerSchema,
@@ -921,6 +922,13 @@ const compositionValue = z.discriminatedUnion('source', [
       'start',
       'end',
       'holdUntil',
+      // HIRE-CORRECT-1: what is recorded of its last use and can be corrected:
+      // 'out', 'returned', or null; and what a correction of it names.
+      'recorded',
+      'recordedBookingId',
+      'recordedRevision',
+      'evidenceId',
+      'evidenceRevision',
       // PAUSE-RENT-1: the pauses of the booking that is out or came back last.
       // The first five are about when it did not work, not about a stop.
       // `pauseState` is 'none', 'open' or 'returned'; null before a hand-over.
@@ -1087,6 +1095,19 @@ const compositionInput = z.strictObject({
    */
   periodFrom: z
     .strictObject({ start: CanonicalIdSchema, end: CanonicalIdSchema })
+    .optional(),
+  /**
+   * HIRE-CORRECT-1: an interval input that changes the dates of the live
+   * booking of `slotId` and starts from them. `record` names the two dates of
+   * the record that follow the booking, in the same transaction. Optional v6 key.
+   */
+  periodOf: z
+    .strictObject({
+      slotId: CanonicalIdSchema,
+      record: z
+        .strictObject({ start: CanonicalIdSchema, end: CanonicalIdSchema })
+        .optional(),
+    })
     .optional(),
   /**
    * Asked once for each row of the Task's declared `rows`, such as the
@@ -2987,6 +3008,8 @@ const operationEffect = z.discriminatedUnion('kind', [
   z.strictObject({
     entity: CanonicalReferenceSchema,
     kind: z.literal('archiveRecordEffect'),
+    // JOB-RIGHT-1: what must outlast a change of another record.
+    keeps: KeptRecordsDefinition.optional(),
     schemaVersion: nodeVersion,
   }),
   // LINK-SET-LATER S1 (ADR-0052 §4, amended 2026-12-06): set, change or clear

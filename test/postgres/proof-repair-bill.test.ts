@@ -1,4 +1,4 @@
-// postgres-suite: postgres-332 (estimate 730 s)
+// postgres-suite: postgres-344 (estimate 730 s)
 /**
  * PROOF-1, SCENARIOS-REPAIR.md: repair jobs, billed once. One workshop built by the changes of
  * Customize, its owner signed in and pressing the pages' own buttons.
@@ -45,7 +45,7 @@ test('repair jobs, billed once', { timeout: 1_500_000 }, (t) =>
         () => days.visitUnbilled(shop, day),
       );
       await t.test(
-        'S36, S37 a cancelled job is not billed; TODAY WRONG it is cancelled with 3 filters out',
+        'S36, S37 a cancelled job is not billed; and not cancelled with 3 filters out',
         () => days.cancelling(shop, day),
       );
       await t.test("S34 completed and closed, with the owner's two rules", () =>

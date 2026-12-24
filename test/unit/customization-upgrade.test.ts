@@ -6,6 +6,7 @@ import {
   plainReading,
   serviceDue,
 } from '../helpers/due-changes.js';
+import { KEPT, keptPatches } from '../helpers/kept-records-fixture.js';
 import { deliveryId, linkedStepChain } from '../helpers/linked-step-fixture.js';
 import {
   bookingRuleChain,
@@ -554,6 +555,36 @@ const retiredFeeNotes = structuredClone(taxableFeeNotes);
 declaration(retiredFeeNotes, 'entities', 'entityId', FEE_NOTE).lifecycle =
   'retired';
 // P2P-1: a charging document with order lines, and the same retired.
+// REPEAT-BILL-1: agreements billed a fixed amount every month on an invoice.
+const agreements = applied(base, [
+  customization.draftBookedRecord(base, {
+    label: 'Agreements',
+    customer: { target: id('entity.party'), label: 'Customer' },
+    booked: { newLabel: 'Places' },
+  }),
+]);
+const billedAgreements = applied(agreements, [
+  customization.draftPriceRule(agreements, {
+    record: id('entity.custom_agreements'),
+    name: 'Monthly amount',
+    unit: 'eachMonth',
+    schedule: 'month',
+    currency: 'CAD',
+    customer: id('relation.custom_agreements_customer'),
+    currencyField: id('field.custom_agreements_currency'),
+    start: id('field.custom_agreements_starts_at'),
+    end: id('field.custom_agreements_ends_at'),
+    zone: 'America/Edmonton',
+    invoice: { newLabel: 'Agreement invoice', prefix: 'AI' },
+  }),
+]);
+const retiredRepeatBilled = structuredClone(billedAgreements);
+declaration(
+  retiredRepeatBilled,
+  'entities',
+  'entityId',
+  id('entity.custom_agreements'),
+).lifecycle = 'retired';
 const matchableCharges = matchFixture.matchCustomized(matchFixture.MILL)
   .authored as Base;
 const retiredCharges = structuredClone(matchableCharges);
@@ -635,6 +666,17 @@ const [retiredDueJob, retiredDuePlan] = (
   declaration(copy, 'entities', 'entityId', entityId).lifecycle = 'retired';
   return copy;
 }) as [Base, Base];
+// JOB-RIGHT-1: jobs, their sections and the kinds of work a section names.
+const keptTypes = applied(base, [
+  { kind: 'changeSet', patches: keptPatches() },
+]) as Base;
+const [retiredKept, retiredEnding] = [KEPT.while.entity, KEPT.links.entity].map(
+  (entityId) => {
+    const copy = structuredClone(keptTypes);
+    declaration(copy, 'entities', 'entityId', entityId).lifecycle = 'retired';
+    return copy;
+  },
+) as [Base, Base];
 // BOM-1: the Pattern and Sheet record types before the Sheet fills its
 // lines from its Pattern, and the same with the Sheet retired.
 const fillHosts = applied(base, fillHostPatches()) as Base;
@@ -1652,6 +1694,33 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_other_bill'),
+  },
+  // REPEAT-BILL-1: a retired record type with a price rule identifies it.
+  declarePreparedBills: {
+    source: billedAgreements,
+    conflict: retiredRepeatBilled,
+    change: {
+      kind: 'declarePreparedBills',
+      entity: id('entity.custom_agreements'),
+      prepare: 'whenDue',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_agreements'),
+  },
+  // JOB-RIGHT-1: a retired record type identifies each.
+  declareKeptWhile: {
+    source: keptTypes,
+    conflict: retiredKept,
+    change: KEPT.while,
+    code: 'RETIRED_TARGET',
+    subject: KEPT.while.entity,
+  },
+  declareKeptLinks: {
+    source: keptTypes,
+    conflict: retiredEnding,
+    change: KEPT.links,
+    code: 'RETIRED_TARGET',
+    subject: KEPT.links.entity,
   },
   // SEND-MAIL-1: a retired record type identifies it.
   declareDocumentEmail: {

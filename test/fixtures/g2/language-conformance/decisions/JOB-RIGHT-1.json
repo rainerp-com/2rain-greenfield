@@ -1,0 +1,11 @@
+{
+  "packet": "JOB-RIGHT-1",
+  "rationale": {
+    "unobserved": "JOB-RIGHT-1 lets the Archive operation of a record type say what must outlast a change of another record (effect.keeps): records that stay as they were agreed while the record they link to is in a named stage (whileLinked), and links that stay when a record of the type is archived (afterArchive). No corpus package declares either. test/unit/kept-records.test.ts covers both Customize members, their refusals, the compiler's problems and the compiled reader; test/postgres/kept-records.test.ts, kept-records-links.test.ts, kept-records-clicks.test.ts and kept-figures.test.ts run them on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].effect.keeps.$presence",
+    "authoredLanguage:$.operations[].effect.keeps.afterArchive.$presence",
+    "authoredLanguage:$.operations[].effect.keeps.whileLinked.$presence"
+  ]
+}

@@ -169,6 +169,36 @@ export function takeOperationOf(
   return operation ? String(operation.operationId) : null;
 }
 
+/** JOB-RIGHT-1: the buttons that bill what those slips took, and on what. */
+export function takenBillingOf(revision: unknown, entityId: string) {
+  const take = takeOperationOf(revision, entityId);
+  return rows(revision, 'documentGenerations').flatMap((button) => {
+    const bill = button.target as Json | undefined;
+    const lines = bill?.lines as Json | undefined;
+    const get = getOf(revision, String(bill?.documentEntityId));
+    return take !== null &&
+      button.sourceEntityId === entityId &&
+      bill?.kind === 'bill' &&
+      lines?.kind === 'taken' &&
+      lines.takeOperationId === take &&
+      get &&
+      rows(revision, 'operations').some(
+        (op) => active(op) && op.operationId === button.operationId,
+      )
+      ? [
+          {
+            label: String(button.label),
+            price: {
+              priceFieldId: String(lines.priceFieldId),
+              currency: bill.currency as { code: string } | { fieldId: string },
+            },
+            readQueryId: String(get.queryId),
+          },
+        ]
+      : [];
+  });
+}
+
 /** Whether people clock in on records of this type. */
 export const isClockedType = (revision: unknown, entityId: string): boolean =>
   rows(revision, 'operations').some((op) => {
@@ -606,6 +636,59 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         : 'only a record type people clock in on can wait for the clocks',
     compile: (_revision, _entityId, c) => ({ ...c }),
     reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),
+  },
+  /** Nothing its slips took is still out. */
+  partsBack: {
+    problem: (revision, entityId) =>
+      takeOperationOf(revision, entityId)
+        ? null
+        : 'only a record type whose lines are taken from stock can wait for them to be back',
+    compile: (revision, entityId, c) => {
+      const takeOperationId = takeOperationOf(revision, entityId);
+      const [billing] = takenBillingOf(revision, entityId);
+      return takeOperationId
+        ? {
+            kind: c.kind,
+            takeOperationId,
+            ...(billing ? { price: billing.price } : {}),
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c, _entityId, catalogs) => {
+      const { figure, item } = partsReads(c.takeOperationId, catalogs);
+      return [...(figure ?? []), ...item];
+    },
+  },
+  /** Nothing its slips took is out and on no issued invoice. */
+  partsBilled: {
+    problem: (revision, entityId) =>
+      takenBillingOf(revision, entityId).length
+        ? null
+        : 'only a record type with a button that bills what was taken can wait for the bill',
+    compile: (revision, entityId, c) => {
+      const takeOperationId = takeOperationOf(revision, entityId);
+      const billing = takenBillingOf(revision, entityId);
+      return takeOperationId && billing.length
+        ? {
+            kind: c.kind,
+            takeOperationId,
+            price: billing[0]!.price,
+            billReadQueryIds: [
+              ...new Set(billing.map((one) => one.readQueryId)),
+            ].sort(),
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c, _entityId, catalogs) => {
+      const { figure, item } = partsReads(c.takeOperationId, catalogs);
+      return [
+        ...(figure ?? []),
+        ...item,
+        ...c.billReadQueryIds.map((queryId) => ({ of: queryId, queryId })),
+      ];
+    },
   },
   /** Every record that links to this one is in one of these stages. */
   linkedHereIn: {

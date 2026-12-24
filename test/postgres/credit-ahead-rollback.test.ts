@@ -1,4 +1,4 @@
-// postgres-suite: postgres-311 (estimate 260 s)
+// postgres-suite: postgres-318 (estimate 260 s)
 /**
  * CREDIT-AHEAD-1 on PostgreSQL: the rule and its button rolled back, put back,
  * and made again another way while hires billed under it still stand. Each was

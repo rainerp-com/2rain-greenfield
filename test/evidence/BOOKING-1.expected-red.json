@@ -43,6 +43,11 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "last pool quantity, dated capacity reductions and rescheduling serialize at the resource lock",
           "expected": "the pool admitted demand beyond its dated capacity"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "pool quantity and partial return preserve the agreement and release the exact remainder",
+          "expected": "the pool gave out more than the part that came back"
         }
       ]
     },
@@ -69,12 +74,17 @@
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "overlapping agreements fit when their occupied intervals are adjacent",
-          "expected": "the two adjacent occupied intervals did not fit"
+          "expected": "a hold made today takes up time from before it was made"
         },
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "before the 08:00 day boundary today occupies from the 06:00 decision",
           "expected": "2030-02-11T13:00:00.000Z"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "a backdated start checks historical scheduled occupation from before its own live claim",
+          "expected": "a hand-over was dated back into the hours of another booking"
         }
       ]
     },
@@ -92,6 +102,21 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "expiry wins at equality after a lock wait and a backward clock cannot revive the claim",
           "expected": "confirmation won at the expiry deadline"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "a worker skips a foreground owner cursor and commits unrelated expiries with colliding user keys",
+          "expected": "the sweeper left a hold standing at its deadline"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "one conflicting receipt leaves only its own hold due",
+          "expected": "the hold beside the conflicting one stands past its deadline"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "the bounded worker expires a due hold once and keeps its original authority",
+          "expected": "the worker counts a hold as expired again and again"
         }
       ]
     },
@@ -137,7 +162,7 @@
     {
       "name": "booking-archive-check-unscoped",
       "claim": "An active allocation refuses archive of its owner whatever the archiving caller can see.",
-      "file": "db/migrations/0264_record_holds.sql",
+      "file": "db/migrations/0290_priced_by.sql",
       "original": "AND ((d.entity_id,d.record_id)=(entity,record) OR (o.entity_id,o.record_id)=(entity,record))",
       "replacement": "AND ((d.entity_id,d.record_id)=(entity,record) OR ((o.entity_id,o.record_id)=(entity,record) AND EXISTS (SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id) WHERE (m.tenant_id,m.environment_id,m.principal_id,g.resource_id)=(o.tenant_id,o.environment_id,nullif(current_setting('north_star.principal_id',true),'')::uuid,o.entity_id) AND (m.legal_entity_id IS NULL OR m.legal_entity_id=o.company_id))))",
       "test": {
@@ -159,7 +184,7 @@
     {
       "name": "booking-workflow-hold-grant",
       "claim": "A WORKFLOW-channel hold refuses without an attested human decision.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "IF op->>'confirmation'='humanRequired' OR actor->>'channel'='WORKFLOW' THEN",
       "replacement": "IF op->>'confirmation'='humanRequired' THEN",
       "test": {
@@ -178,7 +203,7 @@
       "claim": "Unit handover retains dated unit assignments.",
       "file": "db/migrations/0059_booking_fulfilment.sql",
       "original": "PERFORM north_star_internal.booking_write_evidence(f,ev,decision); END IF; END $$;",
-      "replacement": "NULL; END IF; END $$;",
+      "replacement": "NULL; END IF; END $$$$;",
       "test": {
         "files": ["test/postgres/booking-commitments.test.ts"]
       },
@@ -187,13 +212,28 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "tracked unit handover keeps both assignments, closes pauses and blocks an overdue second start",
           "expected": "'assignment'"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: a return taken back goes on with the down time it ended, and the bill follows the real return",
+          "expected": "^booking\\.endpointUnavailable$"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: down time follows the real return also when the hand-over was corrected in between, and stays where somebody ended it",
+          "expected": "^booking\\.endpointUnavailable$"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: a return is as old as the return and a hand-over as old as the hand-over, whatever came before or after",
+          "expected": "^booking\\.endpointUnavailable$"
         }
       ]
     },
     {
       "name": "swap-resource",
       "claim": "A swap moves physical possession to the replacement diary.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "f.resource_key:=dest.resource_key; f.assigned_unit_key:=dest.resource_key;",
       "replacement": "f.resource_key:=d.resource_key; f.assigned_unit_key:=d.resource_key;",
       "test": {
@@ -215,7 +255,7 @@
     {
       "name": "pause-resume",
       "claim": "Pauses preserve their effective end at resume.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "ev.effective_end:=effective; END IF;\n    PERFORM",
       "replacement": "ev.effective_end:=ev.effective_start; END IF;\n    PERFORM",
       "test": {
@@ -226,13 +266,18 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "tracked unit handover keeps both assignments, closes pauses and blocks an overdue second start",
           "expected": "17:20"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: down time follows the real return also when the hand-over was corrected in between, and stays where somebody ended it",
+          "expected": "down time somebody ended goes on again"
         }
       ]
     },
     {
       "name": "partial-quantity",
       "claim": "A partial return admits exactly the remaining quantity.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "f.out_quantity:=f.out_quantity-amount;",
       "replacement": "f.out_quantity:=amount;",
       "test": {
@@ -249,7 +294,7 @@
     {
       "name": "change-quantity",
       "claim": "A pool quantity change consumes its new demand.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "f.quantity:=amount;",
       "replacement": "NULL;",
       "test": {
@@ -266,7 +311,7 @@
     {
       "name": "manual-noshow",
       "claim": "A dispatcher can report absence only from the scheduled start.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "f.state<>'confirmed' OR decision<lower(f.agreed_interval)",
       "replacement": "f.state<>'confirmed'",
       "test": {
@@ -283,7 +328,7 @@
     {
       "name": "steward",
       "claim": "A correction consumes a distinct steward grant in company scope.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "IF command IN ('correctActuals','recordExisting') THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -300,7 +345,7 @@
     {
       "name": "correction-age",
       "claim": "The separate steward correction horizon admits old evidence.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "actual_day_limit integer:=(binding->>'maxCorrectionAgeDays')::integer",
       "replacement": "actual_day_limit integer:=(f.binding->>'maxBackdateDays')::integer",
       "test": {
@@ -310,7 +355,22 @@
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "an owner snapshot stays at its committed cursor and a steward correction pages past a billing checkpoint",
-          "expected": "returned"
+          "expected": "a correction inside the days the role may correct was refused: booking\\.effectiveTimeOutsideBound"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: a return taken back goes on with the down time it ended, and the bill follows the real return",
+          "expected": "what never happened could not be taken back: booking\\.effectiveTimeOutsideBound"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: down time follows the real return also when the hand-over was corrected in between, and stays where somebody ended it",
+          "expected": "actual times were not put right: booking\\.effectiveTimeOutsideBound"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: a return is as old as the return and a hand-over as old as the hand-over, whatever came before or after",
+          "expected": "a return of three days ago was measured by the hand-over: booking\\.effectiveTimeOutsideBound"
         }
       ]
     },
@@ -327,7 +387,7 @@
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "an owner snapshot stays at its committed cursor and a steward correction pages past a billing checkpoint",
-          "expected": "effectiveEnd"
+          "expected": "a report of an earlier cursor shows what was recorded after it"
         }
       ]
     },
@@ -504,7 +564,7 @@
     {
       "name": "recovery-attendance",
       "claim": "Recovery supersedes the absence at the same owner cursor as the new use.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "ev.voided:=true;\n      PERFORM north_star_internal.booking_write_evidence(f,ev,decision);",
       "replacement": "NULL;",
       "test": {
@@ -538,7 +598,7 @@
     {
       "name": "usage-owner-permission",
       "claim": "The owner usage read and fence require the owner permission in the stored owner company.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "file": "db/migrations/0291_prepared_bills.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,owner_query->>'permissionId',owner_query->>'sourceEntityId');",
       "replacement": "NULL;",
       "test": {
@@ -555,7 +615,7 @@
     {
       "name": "usage-usage-permission",
       "claim": "The owner usage read and fence require the usage permission in the stored owner company.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "file": "db/migrations/0291_prepared_bills.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,usage_query->>'permissionId',owner_query->>'sourceEntityId');",
       "replacement": "NULL;",
       "test": {
@@ -572,7 +632,7 @@
     {
       "name": "swap-target-company",
       "claim": "A readable replacement unit must belong to the booking company or be shared.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "OR target_company IS DISTINCT FROM locked_diary.company_id OR (target_company IS NOT NULL AND target_company IS DISTINCT FROM owner_company)",
       "replacement": "OR target_company IS DISTINCT FROM locked_diary.company_id",
       "test": {
@@ -589,9 +649,9 @@
     {
       "name": "correction-stored-age",
       "claim": "An out-of-age stored pause cannot be voided, even without proposed boundaries.",
-      "file": "db/migrations/0282_booking_down_time.sql",
-      "original": "(ev.effective_start AT TIME ZONE zone_name)::date>actual_day_limit",
-      "replacement": "(ev.effective_start AT TIME ZONE zone_name)::date>actual_day_limit AND false",
+      "file": "db/migrations/0293_booking_corrections.sql",
+      "original": "END AT TIME ZONE zone_name)::date>actual_day_limit THEN",
+      "replacement": "END AT TIME ZONE zone_name)::date>actual_day_limit AND false THEN",
       "test": {
         "files": ["test/postgres/booking-commitments.test.ts"]
       },
@@ -600,6 +660,11 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "an owner snapshot stays at its committed cursor and a steward correction pages past a billing checkpoint",
           "expected": "booking.effectiveTimeOutsideBound"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: a return is as old as the return and a hand-over as old as the hand-over, whatever came before or after",
+          "expected": "strictly equal"
         }
       ]
     },

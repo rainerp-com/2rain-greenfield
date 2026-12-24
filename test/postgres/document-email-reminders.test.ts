@@ -1,4 +1,4 @@
-// postgres-suite: postgres-338 (estimate 170 s)
+// postgres-suite: postgres-348 (estimate 170 s)
 /**
  * SEND-MAIL-1 on PostgreSQL: reminders of unpaid documents on the days the
  * company chose, each read and approved by itself, with the exact amount that

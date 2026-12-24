@@ -1,4 +1,4 @@
-// postgres-suite: postgres-341 (estimate 270 s)
+// postgres-suite: postgres-336 (estimate 270 s)
 /**
  * PAIRS-1, step 3: 42 of the 45 pairs of ten actions that touch money, stock
  * or bookings, drawn by weight with a fixed seed. On one order each pair is

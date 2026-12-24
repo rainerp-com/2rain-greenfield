@@ -1,4 +1,4 @@
-// postgres-suite: postgres-334 (estimate 480 s)
+// postgres-suite: postgres-331 (estimate 480 s)
 /**
  * PROOF-1, SCENARIOS-HIRE.md S14, S28, S29 and S43 with the rules an owner
  * adds in Customize: a hire ends after it starts, a damaged pump has a note,
@@ -36,15 +36,13 @@ test("hires with the owner's own rules", { timeout: 900_000 }, async (t) => {
     const checks = () => w.world.list(`${N}query.${CHECK}_list`);
 
     await t.test(
-      'TODAY WRONG S43: a customer whose box was never answered is refused as on hold, expected agreed',
+      'S43 a customer whose box was never answered is not on hold',
       async () => {
         const hire = await y.hire(alder, d(1), d(4));
-        assert.match(
-          await refusal(hire.move('agree')),
-          /This customer is on hold\./u,
-        );
-        await onHold(alder, false);
         await hire.move('agree');
+        // Nothing was written for them: the box is still not answered.
+        const { values } = await w.world.read('party', alder);
+        assert.equal(values[HOLD] ?? null, null);
       },
     );
     await t.test('S43 a customer on hold, and off hold again', async () => {

@@ -1,0 +1,10 @@
+{
+  "packet": "HIRE-CORRECT-1",
+  "rationale": {
+    "unobserved": "HIRE-CORRECT-1 adds one optional key that no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. An interval input's periodOf (the booking whose dates a Task opens with and changes, and the two dates of the record that follow it) is set only by addBookingSlotTasks with dates; its execution evidence is test/postgres/hire-dates.test.ts (the price before the yes, booking and record change together or not at all, another booking in the way is named, shared dates are refused) and test/unit/hire-correct-customize.test.ts (form and assistant draft the same member, and the approver reads it)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].composition.actions[].inputs[].periodOf.$presence",
+    "authoredLanguage:$.surfaces[].composition.actions[].inputs[].periodOf.record.$presence"
+  ]
+}

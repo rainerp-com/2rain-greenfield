@@ -15,6 +15,7 @@
  */
 import { pauseNotice, pauseValue } from './booking-pauses.js';
 import { stateLabelFromId } from './linked-step-review.js';
+import { bookingStateLimit } from '../../../packages/canonical-model/src/booking.js';
 import {
   offsetLabel,
   resolveTypedEntry,
@@ -30,6 +31,7 @@ import {
   BookingIntervalValue,
   ResourceAvailabilityAnswer,
   type BookingExchange,
+  type BookingRecorded,
   type BookingPauses,
   type LiveBooking,
   type ResourceAvailability,
@@ -40,6 +42,7 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { ownerBookingsQuery } from '../../../packages/runtime/src/booking-dates.js';
 import { pinnedRecordReadQuery } from '../../../packages/runtime/src/record-read-state.js';
 import {
   parsePinnedOperationCatalog,
@@ -65,8 +68,6 @@ export {
   type BookingRefusalWords,
 } from '../../../packages/runtime/src/refusal-sentences.js';
 
-const BOOKING_USAGE_BINDING = 'northstar.booking:protocol.owner_usage_v1';
-
 export type BookingReadCause = 'permission' | 'usageLimit' | 'failed';
 export type LiveBookings =
   | {
@@ -77,11 +78,20 @@ export type LiveBookings =
       readonly titles: ReadonlyMap<string, string>;
       /** UNIT-EXCHANGE-1: its bookings that were exchanged, live or over. */
       readonly exchanged?: readonly BookingExchange[];
+      /** HIRE-RIGHT-1: bookings that ended without a hand-over, and the Tasks
+       * that may still record one. */
+      readonly lapsed?: {
+        readonly slots: ReadonlyMap<string, LiveBooking>;
+        readonly actionIds: ReadonlySet<string>;
+      };
+      /** HIRE-CORRECT-1: what is recorded of a role's last use, by role. */
+      readonly recorded?: readonly BookingRecorded[];
       /** PAUSE-RENT-1: by role that records them, when it did not work. */
       readonly pauses?: ReadonlyMap<string, BookingPauses>;
     }
   | { readonly status: 'unavailable'; readonly cause: BookingReadCause };
 
+export { ownerBookingsQuery };
 type Action = SurfaceComposition['actions'][number];
 type Value = Action['steps'][number]['bindings'][number]['value'];
 type BookingValue = Extract<Value, { source: 'booking' }>;
@@ -171,23 +181,6 @@ type RawQuery = Record<string, unknown>;
 function rawQueries(view: RequestRuntimeView): RawQuery[] {
   const payload = view.projections.query.payload as { queries?: unknown };
   return Array.isArray(payload.queries) ? (payload.queries as RawQuery[]) : [];
-}
-/** The owner's one bookings read (§3.2.1); the compiler requires exactly one. */
-export function ownerBookingsQuery(
-  view: RequestRuntimeView,
-  ownerEntity: string,
-): string | null {
-  const ids = rawQueries(view)
-    .filter(
-      (q) =>
-        q.lifecycle === 'active' &&
-        q.sourceEntityId === ownerEntity &&
-        q.queryType === 'get' &&
-        (q.readModel as RawQuery | undefined)?.binding ===
-          BOOKING_USAGE_BINDING,
-    )
-    .map((q) => String(q.queryId));
-  return ids.length === 1 ? ids[0]! : null;
 }
 /** The resource's plain get under the slot's resource read permission. */
 function resourceGet(view: RequestRuntimeView, binding: SlotBinding) {
@@ -287,8 +280,13 @@ export async function loadLiveBookings(
         return { status: 'unavailable', cause: 'failed' };
       live.set(booking.slotId, booking);
     }
+    // Its booking stands as it was agreed: the engine takes it up from there.
+    const lapsed = new Map<string, LiveBooking>();
+    for (const booking of answer.lapsed ?? [])
+      if (!live.has(booking.slotId))
+        lapsed.set(booking.slotId, { ...booking, state: 'confirmed' });
     const titles = new Map<string, string>();
-    for (const [slotId, booking] of live) {
+    for (const [slotId, booking] of [...live, ...lapsed]) {
       const binding = bindings.get(slotId);
       if (!binding || !booking.resourceId || booking.groupId) continue;
       const title = await resourceTitle(
@@ -307,6 +305,21 @@ export async function loadLiveBookings(
       slots: live,
       titles,
       ...(answer.exchanged && { exchanged: answer.exchanged }),
+      ...(lapsed.size && {
+        lapsed: {
+          slots: lapsed,
+          actionIds: new Set(
+            composition.actions
+              .filter(
+                (a) =>
+                  a.steps.length === 1 &&
+                  firstStepBooking(view, a)?.operation === 'start',
+              )
+              .map((a) => a.actionId),
+          ),
+        },
+      }),
+      ...(answer.corrections && { recorded: answer.corrections }),
       ...(answer.pauses && {
         pauses: new Map(answer.pauses.map((one) => [one.slotId, one])),
       }),
@@ -314,6 +327,23 @@ export async function loadLiveBookings(
   } catch (error) {
     return { status: 'unavailable', cause: bookingReadCause(error) };
   }
+}
+
+/**
+ * HIRE-RIGHT-1: the bookings as one Task sees them. Where a role's last booking
+ * ended without a hand-over, Hand over still acts on it; every other Task
+ * finds nothing booked, so a new booking may be made as before.
+ */
+export function bookingsFor<T extends LiveBookings | undefined>(
+  bookings: T,
+  action: Action,
+): T {
+  if (bookings?.status !== 'ready' || !bookings.lapsed) return bookings;
+  const slotId = actionBookingSlot(action);
+  const lapsed = slotId && bookings.lapsed.slots.get(slotId);
+  return lapsed && bookings.lapsed.actionIds.has(action.actionId)
+    ? { ...bookings, slots: new Map([...bookings.slots, [slotId, lapsed]]) }
+    : bookings;
 }
 
 /** The pages of the release, as the surface runtime reads them. */
@@ -425,7 +455,7 @@ export function bookingReadCause(error: unknown): BookingReadCause {
   return 'failed';
 }
 
-async function resourceTitle(
+export async function resourceTitle(
   view: RequestRuntimeView,
   binding: SlotBinding,
   resourceId: string,
@@ -488,6 +518,14 @@ export function bookingValue(
 ): string | number | null {
   if (!bookings || bookings.status !== 'ready')
     throw new Error('The bookings read is unavailable.');
+  const last = bookings.recorded?.find((r) => r.slotId === slotId);
+  if (field === 'recordedBookingId') return last?.bookingId ?? null;
+  if (field === 'recordedRevision') return last?.revision ?? null;
+  if (field === 'evidenceId' || field === 'evidenceRevision')
+    return last?.[field] ?? null;
+  if (field === 'recorded') {
+    return !last ? null : last.state === 'inUse' ? 'out' : 'returned';
+  }
   switch (field) {
     case 'pauseState':
     case 'pausedBookingId':
@@ -643,7 +681,14 @@ export async function stockReview(
           }
         | undefined
     )?.booking;
-    if (!booking?.stock || !booking.slotId || !scope) continue;
+    // A correction says its own (`correctionReview`).
+    if (
+      !booking?.stock ||
+      !booking.slotId ||
+      !scope ||
+      booking.operation === 'correctActuals'
+    )
+      continue;
     const moved = await gateways.operationGateway.previewUnitStock(
       view as never,
       step.operation.targetId,
@@ -660,31 +705,21 @@ export async function stockReview(
       );
       continue;
     }
-    const name = async (of: UnitStockRecord) => {
-      const get = registeredSemanticQueryFromPinnedView(view, of.queryId);
-      return get
-        ? await recordTitle(
-            view,
-            get,
-            of.recordId,
-            scope,
-            gateways.queryGateway.invoke.bind(gateways.queryGateway),
-            isText,
-          ).catch(() => null)
-        : null;
-    };
     // An exchange says both: the one that comes back, then the one that goes.
     for (const move of [moved, ...(moved.goesOut ? [moved.goesOut] : [])]) {
-      const [item, from, to] = [
-        await name(move.item),
-        await name(move.from),
-        await name(move.to),
-      ];
-      if (!item || !from || !to)
+      const names = await stockNames(
+        view,
+        move,
+        scope,
+        gateways.queryGateway.invoke.bind(gateways.queryGateway),
+        isText,
+      );
+      if (!names)
         return {
           refusal:
             'You cannot see the item or the places this moves stock between, so it cannot be confirmed here. Ask whoever manages roles.',
         };
+      const [item, from, to] = names;
       lines.push(
         `${booking.operation !== 'swap' ? 'Stock' : move === moved && moved.goesOut ? 'Comes back to stock' : 'Leaves stock'}: ${move.quantity} ${move.unit} of ${item} moves from ${from} to ${to}.`,
       );
@@ -692,6 +727,31 @@ export async function stockReview(
     args[step.stepId] = moved.arguments;
   }
   return lines.length ? { lines, arguments: args } : null;
+}
+
+/** The item, where it leaves and where it goes, by name, under the person's own
+ * reads; null when one of them cannot be seen. */
+export async function stockNames(
+  view: RequestRuntimeView,
+  move: Pick<UnitStockPreview, 'item' | 'from' | 'to'>,
+  scope: string | null,
+  invoke: Invoke,
+  isText: (fieldId: string) => boolean,
+): Promise<readonly [string, string, string] | null> {
+  const name = async (of: UnitStockRecord) => {
+    const get = registeredSemanticQueryFromPinnedView(view, of.queryId);
+    return get
+      ? await recordTitle(view, get, of.recordId, scope, invoke, isText).catch(
+          () => null,
+        )
+      : null;
+  };
+  const [item, from, to] = [
+    await name(move.item),
+    await name(move.from),
+    await name(move.to),
+  ];
+  return item && from && to ? [item, from, to] : null;
 }
 
 /** The other unit an exchange Task names: what its input holds, or null. */
@@ -1027,6 +1087,34 @@ async function freeFor(
   }
 }
 
+/** HIRE-CORRECT-1: why the dates of a live booking cannot be changed in the
+ * record's present stage, where the owner limits the stages; or null. The
+ * button is withheld there; the limit itself is not widened. */
+function datesStageNotice(
+  view: RequestRuntimeView,
+  composition: SurfaceComposition,
+  booking: LiveBooking,
+  role: string,
+  owner: string,
+  value: (fieldId: string) => unknown,
+): string | null {
+  const action = composition.actions.find((a) =>
+    a.inputs.some((i) => i.periodOf?.slotId === booking.slotId),
+  );
+  const operation =
+    action &&
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (op) => op.operationId === action.steps[0]?.operation.targetId,
+    );
+  const limit = operation && bookingStateLimit(operation.precondition);
+  const entity = slotBinding(view, booking.slotId)?.ownerEntity;
+  if (!limit || !entity) return null;
+  const now = value(limit.fieldId);
+  if (typeof now !== 'string' || limit.states.includes(now)) return null;
+  const words = limit.states.map((s) => stateLabelFromId(s, entity));
+  return `The dates of ${role} can be changed only while this ${owner} is ${words.join(' or ')}. It is ${stateLabelFromId(now, entity)} now.`;
+}
+
 /** The page's booking notices: an unreadable read's sentence, and each role
  * booked by a group (the record Tasks of that role do not show). */
 export function bookingNotices(
@@ -1057,21 +1145,30 @@ export function bookingNotices(
           sentence: `${role} is booked with a group; change it from the group.`,
         },
       ];
+    const locked = datesStageNotice(view, composition, b, role, owner, value);
+    const stage = locked ? [{ kind: 'dates', sentence: locked }] : [];
     // BOOKING-EDGES-1 (N3): the record's dates and the booked hours no longer
     // agree. Said, never acted on.
     const from = composition.actions
       .filter((a) => actionBookingSlot(a) === b.slotId)
       .flatMap((a) => a.inputs)
       .find((i) => i.periodFrom)?.periodFrom;
-    if (!from) return [];
+    if (!from) return stage;
     const { period, problem } = recordHours(from, value, bookings.zone);
-    if (period && samePeriod(period, b.agreed)) return [];
+    if (period && samePeriod(period, b.agreed)) return stage;
     const said = problem ?? `says ${periodWords(period!, bookings.zone)}`;
+    // HIRE-CORRECT-1: where the page can change the dates, it says so.
+    const change = composition.actions.find((a) =>
+      a.inputs.some((i) => i.periodOf?.slotId === b.slotId),
+    );
     const next =
-      b.state === 'inUse'
-        ? 'It is handed over already and keeps its hours.'
-        : `To book other hours, ${problem ? `correct the dates of this ${owner}, ` : ''}cancel the booking and hold again.`;
+      change && !locked
+        ? `To book other hours, press “${change.label}”.`
+        : b.state === 'inUse'
+          ? 'It is handed over already and keeps its hours.'
+          : `To book other hours, ${problem ? `correct the dates of this ${owner}, ` : ''}cancel the booking and hold again.`;
     return [
+      ...stage,
       {
         kind: 'period',
         sentence: `${role} is booked for ${periodWords(b.agreed, bookings.zone)}, but this ${owner} ${said}. The booking was not moved. ${next}`,
@@ -1337,6 +1434,8 @@ export interface StepBooking {
   readonly bindingVersion?: string;
   readonly kind?: string;
   readonly operation?: string;
+  readonly slotId?: string;
+  readonly stock?: { readonly operationId: string };
   readonly records?: string;
 }
 export function firstStepBooking(
@@ -1355,8 +1454,54 @@ export function firstStepBooking(
 export interface StatableMove {
   readonly stepId: string;
   readonly operation:
-    'start' | 'return' | 'swap' | 'pause' | 'resume' | 'stop' | 'goOn';
+    | 'start'
+    | 'return'
+    | 'swap'
+    | 'correctStart'
+    | 'correctEnd'
+    | 'pause'
+    | 'resume'
+    | 'stop'
+    | 'goOn';
   readonly noteInputId: string;
+  /** HIRE-CORRECT-1: the input of the Task that takes the moment itself; its
+   * step binds it. Left out, the moment is the step's `effectiveAt`. */
+  readonly inputId?: string;
+}
+/** HIRE-CORRECT-1: what a Task that puts a hand-over or return right asks:
+ * another moment for one, or that the last of them never happened. */
+export function correctionOf(
+  action: Action,
+  booking: StepBooking | undefined,
+): {
+  readonly what: 'start' | 'end' | 'takeBack';
+  readonly slotId: string;
+  readonly inputId?: string;
+  readonly stocked: boolean;
+} | null {
+  const [step, ...others] = action.steps;
+  if (
+    !step ||
+    others.length ||
+    booking?.bindingVersion !== 'booking.fulfilment/v1' ||
+    booking.operation !== 'correctActuals' ||
+    !booking.slotId
+  )
+    return null;
+  const { slotId, stock } = booking;
+  for (const what of ['start', 'end', 'takeBack'] as const) {
+    const value = step.bindings.find(
+      (b) => b.path.join('.') === `arguments.${what}`,
+    )?.value;
+    if (value)
+      return {
+        what,
+        slotId,
+        stocked: stock !== undefined,
+        ...(value.source === 'input' && { inputId: value.inputId }),
+      };
+  }
+  return null;
 }
 /**
  * A Task that does one hand-over or return and nothing else, and does not set
@@ -1376,6 +1521,16 @@ export function statableMove(
   const bound = (key: string) =>
     step.bindings.find((b) => b.path.join('.') === `arguments.${key}`)?.value;
   const note = bound('reason');
+  const corrected = correctionOf(action, booking);
+  if (corrected)
+    return corrected.inputId && note?.source === 'input'
+      ? {
+          stepId: step.stepId,
+          operation: corrected.what === 'start' ? 'correctStart' : 'correctEnd',
+          noteInputId: note.inputId,
+          inputId: corrected.inputId,
+        }
+      : null;
   return booking?.bindingVersion === 'booking.fulfilment/v1' &&
     booking.kind !== 'class' &&
     (booking.operation === 'start' ||
@@ -1462,6 +1617,8 @@ export function whenWords(
     start: 'Handed over',
     return: 'Came back',
     swap: 'Exchanged',
+    correctStart: 'Really handed over',
+    correctEnd: 'Really came back',
     pause: 'Down',
     resume: 'Works again',
     stop: 'The charge stops',
@@ -1569,7 +1726,8 @@ export function intervalInstants(
  * the booking engine decides it now. A record that is free is not in it. With
  * no hours chosen only a blocked record is named. Null when this person may
  * not see availability, or it could not be read: nothing is then said to be
- * free, and Confirm still refuses.
+ * free, and Confirm still refuses. HIRE-RIGHT-1: `atPresent` is filled with
+ * the records free for these later hours whose status blocks them now.
  */
 export async function notAvailable(
   view: RequestRuntimeView,
@@ -1582,6 +1740,7 @@ export async function notAvailable(
   invoke: Invoke,
   isText: (fieldId: string) => boolean,
   typeLabel: (entityId: string) => string,
+  atPresent?: Map<string, string>,
 ): Promise<ReadonlyMap<string, string> | null> {
   const binding = slotBinding(view, slotId);
   const raw = rawQueries(view).find(
@@ -1599,7 +1758,8 @@ export async function notAvailable(
       : undefined;
   if (!binding || !query || !field) return null;
   if (resources.length > AVAILABILITY_BATCH * AVAILABILITY_BATCHES) return null;
-  const now = Date.now();
+  // Without hours a status that lets a later booking be made stops nothing yet.
+  const now = Date.now() + 300_000;
   const window = hours ?? {
     start: new Date(now).toISOString(),
     end: new Date(now + 3_600_000).toISOString(),
@@ -1646,8 +1806,7 @@ export async function notAvailable(
       });
       const answer = BookingFreeAnswer.parse(result.records[0]?.values[field]);
       for (const one of answer.resources) {
-        if (one.fits && !one.blocked) continue;
-        if (one.blocked) {
+        const marked = () => {
           const state = answer.taken.find(
             (t) => t.recordId === one.recordId,
           )?.state;
@@ -1655,10 +1814,12 @@ export async function notAvailable(
             state && binding.blockFieldId
               ? blockedState(state, binding.blockFieldId)
               : null;
-          reasons.set(
-            one.recordId,
-            says ? `${says} now` : 'marked unavailable now',
-          );
+          return says ? `${says} now` : 'marked unavailable now';
+        };
+        if (one.blockedNow) atPresent?.set(one.recordId, marked());
+        if (one.fits && !one.blocked) continue;
+        if (one.blocked) {
+          reasons.set(one.recordId, marked());
           continue;
         }
         if (!hours) continue;

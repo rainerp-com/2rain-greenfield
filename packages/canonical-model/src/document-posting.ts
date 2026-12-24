@@ -871,14 +871,15 @@ function stockTransferProblem(
   };
   if (slot.filter((o) => bookingOf(o)!.operation === 'swap').length > 1)
     return 'A role whose unit is stock has one Exchange.';
+  if (slot.filter(correctsUse).length > 1)
+    return 'A role whose unit is stock has one correction.';
   if (
     slot.some(
       (o) =>
         ['changeQuantity', 'recordExisting'].includes(
           bookingOf(o)!.operation,
         ) ||
-        correctsUse(o) ||
-        (bookingOf(o)!.operation === 'swap' &&
+        ((bookingOf(o)!.operation === 'swap' || correctsUse(o)) &&
           movedBy(o) !== operation.operationId),
     )
   )

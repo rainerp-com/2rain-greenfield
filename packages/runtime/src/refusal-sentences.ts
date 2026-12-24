@@ -45,12 +45,19 @@ export interface BookingRefusalWords {
   readonly states?: string | null;
   /** BOOKING-TIMES-1: the person stated when it happened. */
   readonly stated?: boolean;
+  /** HIRE-RIGHT-1: what the page could read of the reason: a status, or who
+   * has the unit, each by the person's own reads. */
+  readonly because?: string | null;
 }
 const sentenceCase = (words: string) =>
   words.slice(0, 1).toUpperCase() + words.slice(1);
 /** What a step that moves a unit's stock is called in a refusal. */
 const moving = (w: BookingRefusalWords) =>
-  w.verb === 'exchange' ? 'exchanging it for' : 'handing over or returning';
+  w.verb === 'exchange'
+    ? 'exchanging it for'
+    : w.verb === 'correct'
+      ? 'correcting a hand-over or return of'
+      : 'handing over or returning';
 /** Said by the page before the engine, and by the engine (0059). */
 export const LATE_RECORD_NOTE = 'Recording this late needs a note saying why.';
 
@@ -125,7 +132,11 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: true,
     },
     'booking.resourceBlocked': {
-      sentence: (w) => `${w.unit} is marked unavailable and cannot be booked.`,
+      // HIRE-RIGHT-1: booked for later, and not ready when its day came.
+      sentence: (w) =>
+        w.verb === 'hand over'
+          ? `${w.unit} is ${w.because ?? 'marked unavailable now'}, so it is not handed over. Nothing was changed. Hand it over once that has passed.`
+          : `${w.unit} is marked unavailable and cannot be booked.`,
       returnsToEntry: true,
     },
     'booking.resourceIneligible': {
@@ -179,8 +190,12 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       ofStatedTime: true,
     },
     'booking.capacityTaken': {
+      // HIRE-RIGHT-1: a hand-over typed late meets who had it since; the page
+      // adds what this person may read of it.
       sentence: (w) =>
-        `${w.unit} is still out on another booking, so it cannot be handed over yet.`,
+        w.because || w.stated
+          ? `${w.unit} was with another booking, or kept for one, since that time${w.because ? ` (${w.because})` : ''}. Nothing was changed.`
+          : `${w.unit} is still out on another booking, so it cannot be handed over yet.`,
       returnsToEntry: false,
     },
     'booking.effectiveTimeOutsideBound': {
@@ -346,13 +361,77 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.stockReviewRequired': {
       sentence: (w) =>
-        `${sentenceCase(moving(w))} ${w.unit} also moves its stock, so the item and both places must be reviewed first. Nothing was changed. Use ${w.verb === 'exchange' ? 'Exchange' : 'Hand over or Return'} on the record.`,
+        `${sentenceCase(moving(w))} ${w.unit} also moves its stock, so the item and both places must be reviewed first. Nothing was changed. Use ${w.verb === 'exchange' ? 'Exchange' : w.verb === 'correct' ? 'its own button' : 'Hand over or Return'} on the record.`,
       returnsToEntry: false,
     },
     'booking.stockLinkedRole': {
       sentence: (w) =>
         `${w.unit} is stock, so its booking can only be handed over and returned. Nothing was changed.`,
       returnsToEntry: false,
+    },
+    // HIRE-CORRECT-1: a hand-over or a return that is put right.
+    'booking.correctionReasonRequired': {
+      sentence: () => 'A correction needs a reason. Nothing was changed.',
+      returnsToEntry: false,
+    },
+    'booking.invalidCorrection': {
+      sentence: () =>
+        'That is what is recorded already, or it is nothing that can be put right here. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.handedOverBefore': {
+      sentence: (w) =>
+        `${w.unit} was handed over on this booking before, and that was taken back. It cannot be handed over on this booking a second time here. Nothing was changed. Cancel this booking and book it again.`,
+      returnsToEntry: false,
+    },
+    'booking.correctionNotLast': {
+      sentence: (w) =>
+        `Only the last thing recorded of ${w.unit} on this booking can be put right, and something was recorded after this one, or the unit was exchanged. Nothing was changed. Put the later one right first.`,
+      returnsToEntry: false,
+    },
+    'booking.correctionBeforeRecord': {
+      sentence: (w) =>
+        `${w.unit} was out already when its booking was taken over into this app, so there is no hand-over here that could be taken back. Nothing was changed. Return it instead.`,
+      returnsToEntry: false,
+    },
+    'booking.correctionPeriodClosed': {
+      sentence: (w) =>
+        `The books are closed for that time, so the stock of ${w.unit} cannot be put right then. Nothing was changed. Correct the bill by hand: change the draft, or give a credit or an invoice for the difference.`,
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.correctionStockTooLate': {
+      sentence: (w) =>
+        `That is longer ago than stock may still be changed, so the stock of ${w.unit} cannot be put right then. Nothing was changed. Correct the bill by hand: change the draft, or give a credit or an invoice for the difference.`,
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.correctionOpened': {
+      sentence: () =>
+        'That return opened a record about the unit that is not cancelled. Nothing was changed. Cancel or archive that record first. If neither can be done, because it is finished or its type cannot be cancelled, the return stands, and only its time can be put right.',
+      returnsToEntry: false,
+    },
+    'booking.correctionMeterReadings': {
+      sentence: (w) =>
+        `This ${w.owner} is billed by meter readings too, and those were written for what is recorded now. Nothing was changed. Correct the bill by hand: change the draft, or give a credit or an invoice for the difference.`,
+      returnsToEntry: false,
+    },
+    // HIRE-CORRECT-1: the dates of a booking and of the record that made it.
+    'booking.datesReviewRequired': {
+      sentence: (w) =>
+        `This also changes the dates of the ${w.owner}, or they are locked in its present stage. Nothing was changed. Use Change dates on its page, which says which.`,
+      returnsToEntry: false,
+    },
+    'booking.datesShared': {
+      sentence: (w) =>
+        `Something else on this ${w.owner} is booked by the same dates, and would be left behind. Nothing was changed. Cancel that booking first, change the dates, and hold it again.`,
+      returnsToEntry: false,
+    },
+    'booking.datesReviewChanged': {
+      sentence: (w) =>
+        `This ${w.owner} or its booking changed after you reviewed it, so its own dates would no longer follow as you read. Nothing was changed. Review it again before you confirm.`,
+      returnsToEntry: true,
     },
     'booking.approvalRequired': {
       sentence: () =>
@@ -517,7 +596,7 @@ export function bookingVerb(operation: string): string {
         swap: 'exchange',
         pause: 'mark as down',
         resume: 'mark as working again',
-        correctActuals: 'take off',
+        correctActuals: 'correct',
       } as Record<string, string>
     )[operation] ?? operation
   );

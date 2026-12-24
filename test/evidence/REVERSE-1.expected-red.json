@@ -446,8 +446,8 @@
       "name": "reverse-needs-review-words",
       "claim": "A Post refused for a reverse-on date without a review card says why in plain words on the page, never the refusal name.",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "\n    const plainSentence = plainRefusalSentence(error);\n",
-      "replacement": "\n    const plainSentence = null as string | null;\n",
+      "original": "\n    const plainSentence =\n      plainRefusalSentence(error) ??\n",
+      "replacement": "\n    const plainSentence =\n      (null as string | null) ??\n",
       "test": {
         "files": ["test/postgres/ledger-document-post.test.ts"]
       },

@@ -71,7 +71,7 @@
     {
       "name": "booking-class-archive-member",
       "claim": "F2: a current class member, pinned or not, cannot be archived out from under the class's promises.",
-      "file": "db/migrations/0264_record_holds.sql",
+      "file": "db/migrations/0290_priced_by.sql",
       "original": "    THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF;",
       "replacement": "    AND false THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF;",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "booking-class-place-command",
       "claim": "A class place is changed only by the class commands; a unit command naming a place's booking is refused.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "IF prior_fact.parent_id IS NOT NULL THEN RAISE EXCEPTION 'booking.classPlaceOperationRequired'; END IF;",
       "replacement": "/* the place guard is removed */",
       "test": {
@@ -125,7 +125,7 @@
     {
       "name": "booking-class-overdue-pin",
       "claim": "Possession past the agreed return prevents a new pin on that unit.",
-      "file": "db/migrations/0131_booking_member_blocks.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "IF NEW.parent_id IS NOT NULL AND NOT isempty(proposed)",
       "replacement": "IF false AND NEW.parent_id IS NOT NULL AND NOT isempty(proposed)",
       "test": {
@@ -215,7 +215,7 @@
     {
       "name": "booking-class-member-read",
       "claim": "Class availability checks the member availability grant in its actual company.",
-      "file": "db/migrations/0131_booking_member_blocks.sql",
+      "file": "db/migrations/0292_hire_right.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,member_reads.availability,member_diary.entity_id);",
       "replacement": "NULL; /* omit the member availability permission */",
       "test": {
@@ -233,7 +233,7 @@
     {
       "name": "booking-class-confirm-through-outage",
       "claim": "Confirming a hold kept through an outage cannot commit the broken unit.",
-      "file": "db/migrations/0131_booking_member_blocks.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "  IF unchanged AND NEW.quantity<=OLD.quantity AND NOT (OLD.state='hold' AND NEW.state='confirmed') THEN RETURN NEW; END IF;",
       "replacement": "  IF unchanged THEN RETURN NEW; END IF;",
       "test": {

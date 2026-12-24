@@ -120,8 +120,12 @@ export function plainRefusalSentence(error: unknown): string | null {
     typeof error.code !== 'string'
   )
     return null;
+  // HIRE-RIGHT-1: `openItem.notOpen` too, where a void is refused for what is
+  // applied: this record's own amount and the way out, no other record.
   if (
-    error.message === 'openItem.lineSourceChanged' &&
+    ['openItem.lineSourceChanged', 'openItem.notOpen'].includes(
+      error.message,
+    ) &&
     error.code === 'SEMANTIC_OPERATION_INPUT_INVALID' &&
     'sentence' in error &&
     typeof error.sentence === 'string'
@@ -174,6 +178,20 @@ export function plainRefusalSentence(error: unknown): string | null {
     code === 'MODULE_POSTING_RULE_REFUSED'
   )
     return message;
+  // HIRE-RIGHT-1: a date that is also a booking's, and an archive of what is
+  // booked. Fixed sentences: the record's own field and role labels only.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    (code === 'MODULE_BOOKED_DATE_KEPT' || code === 'MODULE_ARCHIVE_BOOKED')
+  )
+    return message;
+  // JOB-RIGHT-1: a record that stays as it was agreed; the sentence names the
+  // rule and no record.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_RECORD_KEPT'
+  )
+    return message;
   // SERVICE-DUE-1: a lower meter reading; see the list above.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
@@ -193,4 +211,29 @@ export function plainRefusalSentence(error: unknown): string | null {
   )
     return message;
   return null;
+}
+
+const dependentOf = (error: unknown) =>
+  error instanceof Error &&
+  (error as { code?: unknown }).code === 'MODULE_ARCHIVE_RESTRICTED'
+    ? ((error as { details?: Readonly<Record<string, string>> }).details ?? {})
+    : {};
+/** The record type that still names a record whose archive is refused. */
+export const dependentEntity = (error: unknown): string | null =>
+  dependentOf(error).dependentEntityId ?? null;
+
+/**
+ * HIRE-RIGHT-1: a record that is still named by another one, in words: the
+ * type that names it (never which record) and what to do. `label` is null for
+ * a person who may not read that type; the page then keeps its general words.
+ */
+export function dependentsSentence(
+  error: unknown,
+  label: string | null,
+): string | null {
+  const { dependentEntityId, dependentKind } = dependentOf(error);
+  if (!dependentEntityId || !label) return null;
+  return dependentKind === 'line'
+    ? `This record still has lines (${label}). Archive its lines first, then the record. Nothing was changed.`
+    : `Another record still names this one: ${label}. Archive that one first. If it has to stay, because it was issued, posted or finished, this record stays too: close or void it instead. Nothing was changed.`;
 }
