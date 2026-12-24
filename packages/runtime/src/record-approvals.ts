@@ -257,6 +257,8 @@ export interface RecordApprovalGateway {
     | 'readUnavailable'
     | 'readUndeclared'
     | 'linkedReadRequired'
+    /** LOOKUP-KEEP-1: the change empties a value this person may not see. */
+    | 'valueHidden'
   >;
 }
 

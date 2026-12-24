@@ -1,3 +1,4 @@
+import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import { canonicalize, type QuantityEntry } from '@north-star/canonical-model';
 import type { Pool, PoolClient } from 'pg';
 
@@ -23,7 +24,11 @@ export function changedStoredComputations(
   const read = (definition: unknown, key: string) => {
     const entries = (definition as Record<string, unknown> | null)?.[key];
     return new Map(
-      (Array.isArray(entries) ? entries : []).map((entry) => [
+      // LOOKUP-KEEP-1: a starting value is written once and then kept, so a
+      // record saved under another rule, or none, is not stale.
+      pricedValues(
+        (Array.isArray(entries) ? entries : []) as readonly object[],
+      ).map((entry) => [
         String((entry as { fieldId: unknown }).fieldId),
         entry as Record<string, unknown>,
       ]),

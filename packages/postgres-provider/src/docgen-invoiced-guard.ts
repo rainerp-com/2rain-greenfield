@@ -158,6 +158,15 @@ const invoicedLines = async (
     )
   ).rows;
 
+/** LOOKUP-KEEP-1: whether a live invoice line, drafted or issued, was made
+ * from this record or line. */
+export const standsOnInvoice = async (
+  client: PoolClient,
+  entityId: string,
+  recordId: string,
+): Promise<boolean> =>
+  (await invoicedLines(client, entityId, recordId)).length > 0;
+
 export async function requireNotInvoiced(
   client: PoolClient,
   storage: StorageTargetPayloadV1,

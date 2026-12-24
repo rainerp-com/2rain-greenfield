@@ -1,0 +1,207 @@
+/**
+ * LOOKUP-KEEP-1: what a starting value is, from the values that were read,
+ * and what a write does with it. Exact arithmetic, no reading and no writing
+ * here: the interpreter reads the linked record and the owner's table.
+ */
+import {
+  canonicalDecimalText,
+  exactOf,
+  roundHalfAwayFromZero,
+  type Exact,
+} from './line-totals.js';
+import type { CompiledStartingValue } from './starting-value-schema.js';
+
+type Value = string | number | boolean | null;
+
+/** One live row of the owner's mark-up table. */
+export interface MarkUpRow {
+  readonly upTo: string | null;
+  readonly percent: string | null;
+}
+
+export interface StartingValueSources {
+  readonly source: Value;
+  readonly atLeast?: Value;
+  readonly otherwise?: Value;
+  /** Every row that may apply; read only when a source was found. */
+  readonly bands?: readonly MarkUpRow[];
+}
+
+/** What a field starts as, and where that came from. */
+export interface StartingValue {
+  readonly value: Value;
+  readonly basis: string | null;
+}
+
+/** Why no value may be written: the owner's table answers twice, or not at
+ * all in the field's places. The sentence names no amount: whoever saves may
+ * not be allowed to see it. */
+export class StartingValueRefusal extends Error {
+  readonly name = 'StartingValueRefusal';
+}
+
+export const TYPED_OVER = 'Typed over';
+/** Typed where nothing was looked up. */
+export const TYPED_ONLY = 'Typed';
+/** Nothing to look up: the page says so, instead of an empty line. */
+const nothing = (names: CompiledStartingValue['names']): StartingValue => ({
+  value: null,
+  basis: `Nothing in “${names.source}”`,
+});
+
+const exact = (value: Value | undefined): Exact | null =>
+  value === null || value === undefined || typeof value === 'boolean'
+    ? null
+    : exactOf(String(value));
+
+function compare(left: Exact, right: Exact): number {
+  const scale = Math.max(left.scale, right.scale);
+  const at = (value: Exact) =>
+    value.coefficient * 10n ** BigInt(scale - value.scale);
+  const difference = at(left) - at(right);
+  return difference < 0n ? -1 : difference > 0n ? 1 : 0;
+}
+
+/** Two stored values that are the same one, however they are spelled. */
+export function sameStartingValue(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  const [a, b] = [left, right].map((value) =>
+    typeof value === 'string' || typeof value === 'number'
+      ? exactOf(String(value))
+      : null,
+  );
+  return !!a && !!b && compare(a, b) === 0;
+}
+
+/**
+ * The one row for `source`: the smallest "up to" that is not below it, else
+ * the row without one. Null: no row. Two rows for it are refused, never one
+ * of them taken.
+ */
+export function markUpRowFor(
+  rows: readonly MarkUpRow[],
+  source: string,
+  names: Pick<CompiledStartingValue['names'], 'bands' | 'upTo'>,
+): MarkUpRow | null {
+  const amount = exactOf(source);
+  if (!amount) return null;
+  let best: { row: MarkUpRow; upTo: Exact | null } | null = null;
+  let twice = false;
+  for (const row of rows) {
+    const upTo = exact(row.upTo);
+    if (upTo && compare(upTo, amount) < 0) continue;
+    const order = !best
+      ? -1
+      : upTo && best.upTo
+        ? compare(upTo, best.upTo)
+        : upTo
+          ? -1
+          : best.upTo
+            ? 1
+            : 0;
+    if (order < 0) {
+      best = { row, upTo };
+      twice = false;
+    } else if (order === 0) twice = true;
+  }
+  if (twice)
+    throw new StartingValueRefusal(
+      `Two records of “${names.bands ?? ''}” have the same “${names.upTo ?? ''}”, or none, so it is not clear which one applies. Change or archive one of them, or type the amount yourself.`,
+    );
+  const percent = best && exact(best.row.percent);
+  if (best && !percent)
+    throw new StartingValueRefusal(
+      `A record of “${names.bands ?? ''}” has no percentage. Fill it in, or type the amount yourself.`,
+    );
+  if (percent && compare(percent, { coefficient: -100n, scale: 0 }) < 0)
+    throw new StartingValueRefusal(
+      `A record of “${names.bands ?? ''}” takes off more than everything. Change its percentage, or type the amount yourself.`,
+    );
+  return best?.row ?? null;
+}
+
+const shown = (value: Value): string => {
+  const parsed = exact(value);
+  return parsed
+    ? canonicalDecimalText(parsed.coefficient, parsed.scale)
+    : String(value);
+};
+const money = (value: Value): string => {
+  const [whole = '', fraction = ''] = shown(value).split('.');
+  return `${whole}.${fraction.padEnd(2, '0')}`;
+};
+
+function fitted(rule: CompiledStartingValue, value: Exact): string {
+  const { precision, scale } = rule.decimal!;
+  const coefficient = roundHalfAwayFromZero(value, scale);
+  const size = coefficient < 0n ? -coefficient : coefficient;
+  if (size >= 10n ** BigInt(precision))
+    throw new StartingValueRefusal(
+      `The value from “${rule.names.source}” is too large for this field. Type the amount yourself.`,
+    );
+  return canonicalDecimalText(coefficient, scale);
+}
+
+/** What the field starts as, from what was read. */
+export function startingValueOf(
+  rule: CompiledStartingValue,
+  read: StartingValueSources,
+): StartingValue {
+  const { names } = rule;
+  const otherwise = (): StartingValue =>
+    read.otherwise === null || read.otherwise === undefined
+      ? nothing(names)
+      : {
+          value: rule.decimal
+            ? fitted(rule, exact(read.otherwise)!)
+            : read.otherwise,
+          basis: names.otherwise ?? null,
+        };
+  if (!rule.decimal)
+    return read.source === null || read.source === ''
+      ? otherwise()
+      : { value: read.source, basis: names.source };
+  const source = exact(read.source);
+  const atLeast = exact(read.atLeast);
+  const least = (): StartingValue => ({
+    value: fitted(rule, atLeast!),
+    basis: names.atLeast ?? null,
+  });
+  if (!source) return atLeast ? least() : otherwise();
+  let value = source;
+  let basis = names.source;
+  if (rule.bands) {
+    const row = markUpRowFor(read.bands ?? [], String(read.source), names);
+    // A gap in the owner's table is never bridged with another amount.
+    if (!row)
+      return {
+        value: null,
+        basis: `No record of “${names.bands ?? ''}” covers it`,
+      };
+    const percent = exact(row.percent)!;
+    // source x (100 + percent) / 100, exact until the one rounding.
+    value = {
+      coefficient:
+        source.coefficient *
+        (100n * 10n ** BigInt(percent.scale) + percent.coefficient),
+      scale: source.scale + percent.scale + 2,
+    };
+    const sign = percent.coefficient < 0n ? 'less' : 'plus';
+    basis = `${names.source} ${money(read.source)} ${sign} ${shown(row.percent).replace('-', '')} %`;
+  }
+  return atLeast && compare(atLeast, value) > 0
+    ? least()
+    : { value: fitted(rule, value), basis };
+}
+
+/** The evidence of a value somebody typed, beside what would have been. */
+export const typedOver = (found: StartingValue): string =>
+  found.basis === null ? TYPED_ONLY : `${TYPED_OVER}: ${found.basis}`;
+
+/** The words again once the looked-up value is typed back in. */
+export const notTypedOver = (basis: unknown): string | null =>
+  typeof basis !== 'string'
+    ? null
+    : basis.startsWith(`${TYPED_OVER}: `)
+      ? basis.slice(TYPED_OVER.length + 2)
+      : basis;

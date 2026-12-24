@@ -17,6 +17,7 @@ import { releaseLineStockHoldsOnDecline } from './line-stock-hold.js';
 import type pg from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { SurfaceDocumentEditorSchema } from '@north-star/canonical-model';
+import { emptiedUnseen } from '../../runtime/src/agreed-prices.js';
 import { authorizedDateTimeWorkingCompany } from '../../runtime/src/date-time-working-company.js';
 import {
   registeredQueryFromPinnedView,
@@ -34,6 +35,7 @@ import { recordReadState } from '../../runtime/src/record-read-state.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
+  CurrentPolicyGateway,
 } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -82,6 +84,8 @@ export type MoveApprovalDecisionOutcome =
   | 'selfRefused'
   | 'alreadyDecided'
   | 'stale'
+  // LOOKUP-KEEP-1: the change empties a value this person may not see.
+  | 'valueHidden'
   // ONE-DOOR-1: the action's step changes a record this person may not read,
   // or one that could not be read just now.
   | 'linkedReadRequired'
@@ -329,6 +333,7 @@ export class PostgresMoveApprovalService {
   constructor(
     private readonly pool: pg.Pool,
     private readonly queries?: Pick<SemanticQueryGateway, 'invoke'>,
+    private readonly policy?: CurrentPolicyGateway,
   ) {}
 
   async worklist(
@@ -840,7 +845,18 @@ export class PostgresMoveApprovalService {
   ): Promise<string> {
     const target = approvable(view, input.operationId);
     if (target.kind !== 'change') throw notDeclared();
-    const staged = input.input;
+    // LOOKUP-KEEP-1: nor does a proposal empty what its author may not see.
+    const unseen = this.policy
+      ? await emptiedUnseen(this.policy, view, input.input)
+      : new Set<string>();
+    const staged = unseen.size
+      ? {
+          ...input.input,
+          patch: Object.fromEntries(
+            Object.entries(input.input.patch).filter(([id]) => !unseen.has(id)),
+          ),
+        }
+      : input.input;
     const allowed = new Set(
       (target.definition.inputContract?.fields ?? []).map(
         (field) => field.fieldId,
@@ -1419,7 +1435,9 @@ export class PostgresMoveApprovalService {
               ? 'alreadyDecided'
               : code === 'MODULE_CHANGE_APPROVAL_NOT_DECIDABLE'
                 ? 'notDecidable'
-                : null;
+                : code === 'MODULE_CHANGE_APPROVAL_VALUE_HIDDEN'
+                  ? 'valueHidden'
+                  : null;
       if (outcome) return { outcome };
       throw error;
     }

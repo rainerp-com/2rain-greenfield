@@ -1,4 +1,4 @@
-// postgres-suite: postgres-357 (estimate 200 s)
+// postgres-suite: postgres-364 (estimate 300 s)
 /**
  * READ-SCOPE-1 by clicking, in a real browser on the running application: a
  * technician goes through machines and jobs and never meets the purchase

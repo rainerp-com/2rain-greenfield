@@ -1,5 +1,6 @@
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
+import { formerStartsOf } from './former-starting-values.js';
 import {
   hasOpenItemAccounts,
   openItemCatalogMatches,
@@ -748,7 +749,11 @@ async function loadAuthoritativeSnapshot(
     context.tenantId,
     context.environmentId,
   ]);
-  return definitionFromSnapshotRows(context, result.rows);
+  const definition = definitionFromSnapshotRows(context, result.rows);
+  const former = await formerStartsOf(client, context, definition);
+  return former.length
+    ? Object.freeze({ ...definition, formerStarts: former })
+    : definition;
 }
 
 function definitionFromSnapshotRows(

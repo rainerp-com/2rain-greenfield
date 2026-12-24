@@ -239,6 +239,8 @@ export function firstMoveRefusal(
 /** Refusals of a part that carry a sentence a person may read. */
 export const WORDED: ReadonlySet<string> = new Set([
   'MODULE_TRANSITION_GUARD_REFUSED',
+  // LOOKUP-KEEP-1: a field that starts from another record; names no amount.
+  'MODULE_STARTING_VALUE_REFUSED',
   // SERVICE-DUE-1: a lower reading, in the meter's words.
   'MODULE_METER_READING_REFUSED',
   'MODULE_POSTING_RULE_REFUSED',

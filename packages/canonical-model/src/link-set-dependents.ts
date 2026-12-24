@@ -382,6 +382,16 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'the condition reads the link at each read: a record given to somebody else leaves the one’s sight and enters the other’s',
   },
+  // LOOKUP-KEEP-1: the change of the link looks the value up again, in the
+  // same transaction (refillAfterLinkSet).
+  'resolvedValues[].relationId': {
+    class: 'emit',
+    reason: 'a value nobody typed over follows the new link when it is set',
+  },
+  'resolvedValues[].otherwise.relationId': {
+    class: 'emit',
+    reason: 'a value nobody typed over follows the new link when it is set',
+  },
   'rollups[].relationId': {
     class: 'emit',
     reason: 'totals are computed on read (ADR-0094)',

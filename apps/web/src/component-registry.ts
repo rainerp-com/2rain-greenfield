@@ -1,4 +1,5 @@
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
+import { startsAsNote } from './starting-value-words.js';
 import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
 import {
   journalReversalWords,
@@ -7459,7 +7460,8 @@ function renderFormFields(
       const domId = `form-field-${String(index)}`;
       const hint =
         fieldHint(declared) ??
-        (fieldId === numberField ? unitNumberNote(label) : undefined);
+        (fieldId === numberField ? unitNumberNote(label) : undefined) ??
+        startsAsNote(context.view, fieldId);
       const hintId = `${domId}-hint`;
       const errorId = `${domId}-error`;
       const refused = invalid.has(fieldId);

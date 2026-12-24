@@ -1,3 +1,4 @@
+import { startingValueChangeSentences } from './starting-value-offers.js';
 import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
 import {
   mergedSteps,
@@ -798,6 +799,12 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // SEND-MAIL-1: which documents may leave the company by email.
   for (const sentence of documentEmailChangeSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // LOOKUP-KEEP-1: what a field starts as, and that it then stays.
+  for (const sentence of startingValueChangeSentences(
     from as unknown as Json,
     to as unknown as Json,
   ))

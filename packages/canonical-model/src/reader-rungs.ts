@@ -61,6 +61,7 @@ import {
 import { STAYS_FINISHED_OPERATION_READER } from './record-stays.js';
 import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
 import { LOCKED_STAGE_OPERATION_READER } from './locked-stages.js';
+import { STARTING_VALUE_OPERATION_READER } from './starting-value-schema.js';
 import { KEPT_RECORDS_OPERATION_READER } from './kept-records.js';
 import {
   ORDER_ACTION_OPERATION_READER,
@@ -585,6 +586,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   LOCKED_STAGE_OPERATION_READER,
   KEPT_RECORDS_OPERATION_READER,
   PARTS_SETTLED_OPERATION_READER,
+  STARTING_VALUE_OPERATION_READER,
 });
 
 /** query-catalog reader rungs. */

@@ -1,4 +1,5 @@
 // postgres-suite: postgres-93 (estimate 391 s)
+import { pricedValues } from '../../packages/canonical-model/src/starting-value-schema.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
@@ -825,7 +826,7 @@ test(
                 o.operationId === ns + ':operation.sales_order_line_create',
             )!;
             assert.ok('inputContract' in op);
-            const r = op.inputContract!.resolvedValues![0]!;
+            const r = pricedValues(op.inputContract!.resolvedValues)[0]!;
             return { ...r, selectionPolicy: r.selectionPolicy! };
           },
         );
@@ -1024,7 +1025,7 @@ test(
           );
           assert.ok(createLine && 'inputContract' in createLine);
           assert.ok(
-            !createLine.inputContract?.resolvedValues?.some(
+            !pricedValues(createLine.inputContract?.resolvedValues).some(
               (rule) => rule.selectionPolicy,
             ),
           );
@@ -1338,7 +1339,7 @@ test(
           (op) => op.operationId === ns + ':operation.sales_order_line_create',
         )!;
         assert.ok('inputContract' in createLine);
-        const rule = createLine.inputContract!.resolvedValues![0]!;
+        const rule = pricedValues(createLine.inputContract!.resolvedValues)[0]!;
         const listSource = entity('price_list'),
           assignmentSource = entity('price_list_assignment');
         const owner = entity('sales_order').legalEntity!;

@@ -214,7 +214,12 @@ export function queryWithoutFields(
     namesField([definition.filter, definition.filterPlan ?? null], hidden)
   )
     return null;
-  const { listSumFields, resolveMatchKeys, ...rest } = definition;
+  const { listSumFields, resolveMatchKeys, rollups, derivedTotals, ...rest } =
+    definition;
+  // LOOKUP-KEEP-1: a total of withheld values, and what is made of it, is not
+  // added up at all.
+  const counted = rollups?.filter(({ fieldId }) => !hidden.has(fieldId));
+  const worked = derivedTotals?.filter(({ fieldId }) => !hidden.has(fieldId));
   const sums = listSumFields?.filter((fieldId) => !hidden.has(fieldId));
   return Object.freeze({
     ...rest,
@@ -226,6 +231,8 @@ export function queryWithoutFields(
           ),
         }
       : {}),
+    ...(counted?.length ? { rollups: Object.freeze(counted) } : {}),
+    ...(worked?.length ? { derivedTotals: Object.freeze(worked) } : {}),
     selections: Object.freeze(
       definition.selections.filter(({ fieldId }) => !hidden.has(fieldId)),
     ),

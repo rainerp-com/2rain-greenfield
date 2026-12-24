@@ -2,7 +2,10 @@ import { namesField } from '../../canonical-model/src/item-costs.js';
 import { ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
-import { readBackWithoutGuardedFields } from './agreed-prices.js';
+import {
+  emptiedUnseen,
+  readBackWithoutGuardedFields,
+} from './agreed-prices.js';
 import {
   fieldsHiddenFromRoles,
   hasOwnRecords,
@@ -536,6 +539,11 @@ export interface SemanticOperationExecutionRequest {
     company: string | null,
     epoch: string | null,
   ) => Promise<boolean>;
+  /**
+   * LOOKUP-KEEP-1: the fields this input empties whose values are withheld
+   * from the person. They are left as they are.
+   */
+  readonly emptiedUnseen?: ReadonlySet<string>;
   readonly channel: TrustedInvocationChannel;
   readonly context: TrustedRequestContext;
   // The generic executor receives transition definitions as well as record
@@ -5118,7 +5126,14 @@ export class SemanticOperationGateway {
         request.input,
         authorizeOperation,
       );
+      // A create has nothing to lose: what is left empty there is filled in.
+      const unseen = await emptiedUnseen(
+        this.currentPolicy,
+        view,
+        request.input,
+      );
       const commonExecution = {
+        ...(unseen.size ? { emptiedUnseen: unseen } : {}),
         authorizeResolvedOverride: async (
           permissionId: string,
           company: string | null,

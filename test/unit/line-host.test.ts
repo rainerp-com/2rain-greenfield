@@ -37,6 +37,7 @@ import {
 } from '../../packages/canonical-model/src/document-generation.js';
 import { LINKED_STEP_STOCK_OPERATION_READER } from '../../packages/canonical-model/src/linked-step.js';
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
+import { STARTING_VALUE_OPERATION_READER } from '../../packages/canonical-model/src/starting-value-schema.js';
 import { STAYS_FINISHED_OPERATION_READER } from '../../packages/canonical-model/src/record-stays.js';
 import {
   OPERATION_READER_RUNGS,
@@ -197,8 +198,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // joined later (STEPS-2, PAUSE-RENT-1, FEE-28-1, DELIVER-UNIT-1,
   // EVERY-LINKED-1, MANY-MAKERS-1, CREDIT-AHEAD-1, FORM-GAPS-1, MAKE-STOCK-1,
   // SEND-MAIL-1, SHOP-PLAN-1, COMPANY-RULES-1, REPEAT-BILL-1, PRICE-KIND-1,
-  // HIRE-RIGHT-1, JOB-RIGHT-1, HIRE-CORRECT-1 with one number for the page and
-  // the operation it presses, READ-SCOPE-1) stands above it, and no two of a
+  // HIRE-RIGHT-1, JOB-RIGHT-1, LOOKUP-KEEP-1, HIRE-CORRECT-1 with one number
+  // for the page and the operation it presses, READ-SCOPE-1) stands above it,
+  // and no two of a
   // family share one.
   assert.equal(QUERY_READER_MAXIMUM, ROLE_READS_QUERY_READER);
   const joined = [
@@ -224,6 +226,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     206,
     WORK_PLAN_READER,
     COMPANY_RULE_OPERATION_READER,
+    STARTING_VALUE_OPERATION_READER,
     BOOKING_LATER_OPERATION_READER,
     217,
     218,

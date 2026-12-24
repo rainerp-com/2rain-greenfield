@@ -1,3 +1,12 @@
+import { canonicalize } from './canonicalize.js';
+import { itemAmountCurrency } from './item-costs.js';
+import {
+  pricedValues,
+  startingValueFields,
+  startingValues,
+  type CompiledStartingValue,
+  type StartingValueDeclaration,
+} from './starting-value-schema.js';
 import {
   displayArithmeticType,
   type DisplayArithmetic,
@@ -160,6 +169,7 @@ export {
   MAXIMUM_QUOTIENT_SCALE,
   lineTotalsSchemas,
   compiledResolvedValuesSchema,
+  type CompiledPricedValue,
   type CompiledResolvedValue,
   type CreateOnlyFieldDeclaration,
   type DerivedDecimalDeclaration,
@@ -168,6 +178,7 @@ export {
   type RollupDeclaration,
 } from './line-totals-schema.js';
 import type {
+  CompiledPricedValue,
   CompiledResolvedValue,
   CreateOnlyFieldDeclaration,
   DerivedDecimalDeclaration,
@@ -2525,6 +2536,8 @@ export function bindLineTotals(
   };
 
   const resolved = new Map<string, CompiledResolvedValue[]>();
+  // LOOKUP-KEEP-1: bound below, once what a value shows can be asked.
+  const starts = startingValues(v6.resolvedValues);
   const owned = new Set([
     ...derivedTargets,
     ...createOnlyIds,
@@ -2532,7 +2545,7 @@ export function bindLineTotals(
   ]);
   const frozenDateSources = new Map<string, string>();
   const resolvedReads = new Set<string>();
-  for (const binding of v6.resolvedValues ?? []) {
+  for (const binding of pricedValues(v6.resolvedValues)) {
     const { entityId, tiers, referenceQueryId } = binding;
     const invalid = (message: string) =>
       refuse('$.resolvedValues', binding.fieldId, message);
@@ -2713,7 +2726,7 @@ export function bindLineTotals(
       owned.add(policy.frozenDateFieldId);
       frozenDateSources.set(policy.frozenDateFieldId, policy.headerDateFieldId);
     }
-    const match: CompiledResolvedValue['tables']['match'] = [];
+    const match: CompiledPricedValue['tables']['match'] = [];
     for (const m of tiers.tables.match) {
       const type = fieldOf(tableId, m.fieldId)?.fieldType;
       if (
@@ -2817,6 +2830,17 @@ export function bindLineTotals(
     });
     resolved.set(entityId, entries);
   }
+  // LOOKUP-KEEP-1: a starting value and its evidence have one writer too.
+  for (const start of starts)
+    for (const id of startingValueFields(start)) {
+      if (owned.has(id) || createOnlyIds.has(id))
+        return refuse(
+          '$.resolvedValues',
+          id,
+          'A field that starts from a linked record is not also computed, numbered or fixed at creation.',
+        );
+      owned.add(id);
+    }
   for (const id of resolvedReads)
     if (owned.has(id))
       return refuse(
@@ -2863,6 +2887,9 @@ export function bindLineTotals(
     target: Field,
     source: Field,
     header: PackageV6['entities'][number],
+    // LOOKUP-KEEP-1: a total is no selected field; every read of the record
+    // it is on is asked instead.
+    everyRead = false,
   ): string | null => {
     const name = String(source.label);
     // I6: the stored copy is classified no lower than its source.
@@ -2884,10 +2911,11 @@ export function bindLineTotals(
         (query) =>
           query.lifecycle === 'active' &&
           query.sourceEntity.targetId === lineEntityId &&
-          (('selections' in query &&
-            query.selections.some(
-              (selection) => selection.field.targetId === target.fieldId,
-            )) ||
+          (everyRead ||
+            ('selections' in query &&
+              query.selections.some(
+                (selection) => selection.field.targetId === target.fieldId,
+              )) ||
             ('aggregate' in query &&
               query.aggregate.field.targetId === target.fieldId) ||
             queryFilterReads(query.filter, target.fieldId)),
@@ -3062,6 +3090,198 @@ export function bindLineTotals(
     return null;
   };
 
+  const invoiceTypes = new Set<string>([
+    ...(v6.openItems ?? []).flatMap((item) => [
+      item.entityId,
+      ...v6.relations
+        .filter((one) => one.relationId === item.lines?.relationId)
+        .map((one) => one.sourceEntity.targetId),
+    ]),
+    ...(v6.openItemApplications ?? []).map((one) => one.entityId),
+  ]);
+  /**
+   * LOOKUP-KEEP-1: one starting value, bound to its fields, or why not. Every
+   * amount is in the currency (and unit) of the target, on every record; every
+   * role that reads the target reads each field it is made of.
+   */
+  const startBinding = (
+    start: StartingValueDeclaration,
+    target: Field,
+  ):
+    | string
+    | {
+        readonly compiled: CompiledStartingValue;
+        readonly shows: ReadonlyMap<string, string>;
+      } => {
+    const { entityId } = start;
+    const live = (id: string) =>
+      activeEntity(id) ? entities.get(id) : undefined;
+    const company = (one: PackageV6['entities'][number]) =>
+      (one as { companyOwnership?: string }).companyOwnership;
+    const owner = live(entityId);
+    const basis = fieldOf(entityId, start.basisFieldId);
+    const kept = fieldOf(entityId, start.referenceValueFieldId);
+    if (!owner || numbered(target))
+      return 'A field that starts from a linked record is an active stored field a person may fill.';
+    if (
+      basis?.fieldType.kind !== 'textFieldType' ||
+      basis.presence !== 'optional' ||
+      !kept ||
+      kept.presence !== 'optional' ||
+      canonicalize(kept.fieldType) !== canonicalize(target.fieldType) ||
+      new Set(startingValueFields(start)).size !== 3
+    )
+      return 'What was looked up is kept in an optional field of the same kind, and where it came from in an optional text field.';
+    // A button or a step that makes a record makes it through the record
+    // type's own create, which looks the value up. An invoice and its lines
+    // are written by the platform, from what is billed.
+    if (invoiceTypes.has(entityId))
+      return `${String(owner.label)} are made from what is billed; let the field start on the record that is billed.`;
+    if (temporalTypeOf(target) && target.fieldType.kind !== 'dateFieldType')
+      return 'A date with a time does not start from a linked record.';
+    const shows = new Map<string, string>();
+    const amountOf = (field: Field) => {
+      const type = decimalTypeOf(v6, field);
+      const currency = itemAmountCurrency(field.entity.targetId, field.fieldId);
+      return type && currency && type.currency === null
+        ? { ...type, currency: `fixed:${currency}`, binding: null }
+        : type;
+    };
+    const amount = amountOf(target);
+    if (amount === undefined || (amount && storedBindingField(amount.binding)))
+      return `${String(target.label)} keeps its currency in another field; only money that is always in one currency can start from a linked record.`;
+    const COPIED = [
+      'textFieldType',
+      'integerFieldType',
+      'dateFieldType',
+      'booleanFieldType',
+    ];
+    if (!amount && !COPIED.includes(target.fieldType.kind))
+      return `${String(target.label)} is a kind of field that cannot start from a linked record; use text, a number, money, a date or a yes/no.`;
+    // One line of text, long text and a currency code are three kinds.
+    const logical = (field: Field) =>
+      v6.logicalFields?.find((one) => one.fieldId === field.fieldId)
+        ?.logicalType ?? null;
+    const linkedField = (
+      relationId: string,
+      fieldId: string,
+    ): string | null => {
+      const relation = v6.relations.find(
+        (one) => one.relationId === relationId && one.lifecycle === 'active',
+      );
+      if (
+        !relation ||
+        relation.ownership !== 'reference' ||
+        relation.cardinality !== 'manyToOne' ||
+        relation.sourceEntity.targetId !== entityId
+      )
+        return `${String(target.label)} can only start from a record this one links to.`;
+      const from = live(relation.targetEntity.targetId);
+      const source = from && fieldOf(from.entityId, fieldId);
+      if (!from || !source)
+        return `${fieldId} is not a field of the record this link points to.`;
+      return sourceProblem(source, from);
+    };
+    // One with more decimal places is rounded once, to the target's (an item's
+    // own price keeps eighteen); one too large is refused when it is read.
+    const sourceProblem = (
+      source: Field,
+      from: PackageV6['entities'][number],
+    ): string | null => {
+      const name = String(source.label);
+      if (
+        source.classification !== 'public' &&
+        source.classification !== 'internal'
+      )
+        return `${name} is restricted, so nothing can start from it.`;
+      if (amount) {
+        const type = amountOf(source);
+        if (type && storedBindingField(type.binding))
+          return `${name} keeps its currency in another field; only money that is always in one currency can be copied.`;
+        if (
+          !type ||
+          type.currency !== amount.currency ||
+          type.unit !== amount.unit
+        )
+          return `${name} is not in the currency or unit of ${String(target.label)}; nothing is converted.`;
+      } else if (
+        source.fieldType.kind !== target.fieldType.kind ||
+        logical(source) !== logical(target)
+      )
+        return `${name} and ${String(target.label)} are different kinds of field.`;
+      for (const shown of [target, basis, kept]) {
+        const problem = exposureRefusal(entityId, shown, source, from);
+        if (problem) return problem;
+      }
+      shows.set(source.fieldId, from.entityId);
+      return null;
+    };
+    const { otherwise, bands } = start;
+    let problem = linkedField(start.relationId, start.sourceFieldId);
+    if (!problem && start.atLeastFieldId !== undefined)
+      problem = amount
+        ? linkedField(start.relationId, start.atLeastFieldId)
+        : 'Only a number or an amount has a lowest value.';
+    if (!problem && otherwise?.kind === 'linked')
+      problem = linkedField(otherwise.relationId, otherwise.fieldId);
+    if (!problem && otherwise?.kind === 'fixed') {
+      const literal = literalType(otherwise.value);
+      if (
+        !amount ||
+        !literal ||
+        literal.scale > amount.scale ||
+        literal.precision - literal.scale > amount.precision - amount.scale
+      )
+        problem = `The set amount does not fit ${String(target.label)}.`;
+    }
+    if (!problem && bands) {
+      const table = live(bands.entityId);
+      const upTo = table && fieldOf(table.entityId, bands.upToFieldId);
+      const percent = table && fieldOf(table.entityId, bands.percentFieldId);
+      const rate = percent && decimalTypeOf(v6, percent);
+      if (!amount || !table || !upTo || !percent)
+        problem =
+          'A mark-up table is a record type with an amount “up to” and a percentage, for a field that holds an amount.';
+      else if (upTo.presence !== 'optional')
+        problem = `${String(upTo.label)} must be optional: the record without it is for everything above.`;
+      else if (!rate || rate.currency !== null || rate.unit !== null)
+        problem = `${String(percent.label)} must be a plain number.`;
+      else if (
+        company(table) === 'entityOwned' &&
+        company(owner) !== 'entityOwned'
+      )
+        problem = `${String(table.label)} belongs to one company, and ${String(owner.label)} is shared by all of them.`;
+      else {
+        problem = sourceProblem(upTo, table);
+        if (!problem)
+          for (const shown of [target, basis, kept])
+            problem ??= exposureRefusal(entityId, shown, percent, table);
+        shows.set(percent.fieldId, table.entityId);
+      }
+    }
+    if (problem) return problem;
+    return {
+      shows,
+      compiled: {
+        kind: start.kind,
+        fieldId: start.fieldId,
+        relationId: start.relationId,
+        sourceFieldId: start.sourceFieldId,
+        ...(otherwise ? { otherwise } : {}),
+        ...(bands ? { bands } : {}),
+        ...(start.atLeastFieldId === undefined
+          ? {}
+          : { atLeastFieldId: start.atLeastFieldId }),
+        basisFieldId: start.basisFieldId,
+        referenceValueFieldId: start.referenceValueFieldId,
+        names: start.names,
+        ...(amount
+          ? { decimal: { precision: amount.precision, scale: amount.scale } }
+          : {}),
+      },
+    };
+  };
+
   // BILLING-RULES-REDO-1: a priced line's rules (line-pricing.ts). The
   // value is money rounded to its currency's minor unit; each rule reads a
   // plain stored field of the same line that nothing derives, totals or the
@@ -3119,6 +3339,25 @@ export function bindLineTotals(
     }
     return null;
   };
+
+  // LOOKUP-KEEP-1: values that start from a linked record. The sources each
+  // one shows, by field, for the formulas and totals made of it.
+  const startShows = new Map<string, ReadonlyMap<string, string>>();
+  for (const start of starts) {
+    const { entityId } = start;
+    const target = fieldOf(entityId, start.fieldId);
+    const bound = target && startBinding(start, target);
+    if (typeof bound !== 'object')
+      return refuse(
+        '$.resolvedValues',
+        start.fieldId,
+        bound ??
+          'A field that starts from a linked record is an active stored field of its record type.',
+      );
+    startShows.set(start.fieldId, bound.shows);
+    startShows.set(start.referenceValueFieldId, bound.shows);
+    resolved.set(entityId, [...(resolved.get(entityId) ?? []), bound.compiled]);
+  }
 
   // Derived decimals.
   let derived = new Map<string, CompiledDerivedField[]>();
@@ -3621,7 +3860,9 @@ export function bindLineTotals(
         };
       }
       for (const operand of termFields(entry.expression)) {
-        for (const [sourceId, ownerId] of exposedSources.get(operand) ?? [])
+        for (const [sourceId, ownerId] of exposedSources.get(operand) ??
+          startShows.get(operand) ??
+          [])
           sources.set(sourceId, ownerId);
         shown ??= headerExposed.get(operand);
       }
@@ -3852,6 +4093,25 @@ export function bindLineTotals(
       }
       exposedTotals.set(id, shown);
     }
+    // LOOKUP-KEEP-1: a total of values that started from a linked record, or
+    // of what is worked out from them, may stand on any record whose readers
+    // may all read what they started from.
+    const startedFrom =
+      declaration.aggregandFieldId === undefined || shown
+        ? undefined
+        : (exposedSources.get(declaration.aggregandFieldId) ??
+          startShows.get(declaration.aggregandFieldId));
+    for (const [sourceId, ownerId] of startedFrom ?? []) {
+      const problem = exposureRefusal(
+        declaration.entityId,
+        fieldOf(lineEntityId, declaration.aggregandFieldId!)!,
+        fields.get(sourceId)!,
+        entities.get(ownerId)!,
+        true,
+      );
+      if (problem) return refuse(path, id, problem);
+    }
+    if (startedFrom) startShows.set(id, startedFrom);
     const lineEntity = entities.get(lineEntityId);
     if (!lineEntity || lineEntity.lifecycle !== 'active')
       return refuse(

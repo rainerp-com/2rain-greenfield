@@ -1,3 +1,4 @@
+import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import {
   orderStockLines,
   orderReceiptOrigins,
@@ -761,7 +762,7 @@ export function lowerStorageTargetV1(
   // companion type and movement role. Existing releases retain their storage.
   const resolvedValues =
     declaredRevision.languageVersion === 'v6'
-      ? declaredRevision.resolvedValues
+      ? pricedValues(declaredRevision.resolvedValues)
       : undefined;
   const stockIssue = documentStockDependencies(declaredRevision);
   const origins = orderReceiptOrigins(declaredRevision);

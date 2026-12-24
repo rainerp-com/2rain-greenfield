@@ -1,4 +1,4 @@
-// postgres-suite: postgres-356 (estimate 150 s)
+// postgres-suite: postgres-363 (estimate 270 s)
 /**
  * READ-SCOPE-1 on PostgreSQL. A field the company hides from a role is gone
  * from every answer, and nothing a person of that role asks or saves tells
