@@ -101,17 +101,19 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
           /What it makes goes into stock: not possible yet\. It posts to stock and to the books, so it is not open here yet\. The owner can ask whoever set this system up to open it\./u,
         );
         assert.equal(await o.form('Preview finished goods').count(), 0);
-        await runStaffKindsCommand(
-          'open-kinds',
-          realm,
-          [
-            '--ruling',
-            'test ruling: the owner opens finished goods',
-            'finishedGoods',
-          ],
-          () => Promise.resolve(f.review!.databaseUrl('postgres')),
-          () => undefined,
-        );
+        const installer = (mode: 'open-kinds' | 'close-kinds') =>
+          runStaffKindsCommand(
+            mode,
+            realm,
+            [
+              '--ruling',
+              'test ruling: the owner opens finished goods',
+              'finishedGoods',
+            ],
+            () => Promise.resolve(f.review!.databaseUrl('postgres')),
+            () => undefined,
+          );
+        await installer('open-kinds');
 
         await openBuilder(o);
         await o.reveal('Add to Jobs');
@@ -135,6 +137,24 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
           'Finished goods',
           'Finished goods and Finish undone: new record types and 17 more changes',
         );
+        // Closed while it waits: nobody is shown it to approve.
+        const shown = async () =>
+          (
+            await f.pool.query<{ shown: boolean }>(
+              `SELECT north_star_internal.staff_release_terms($1,$2,p.preparation_id,'customize') IS NOT NULL AS shown
+                 FROM platform.release_activation_preparations p
+                WHERE p.staff_review_patch_id IS NOT NULL ORDER BY p.created_at DESC LIMIT 1`,
+              [realm.tenantId, realm.environmentId],
+            )
+          ).rows[0]!.shown;
+        assert.equal(await shown(), true);
+        await installer('close-kinds');
+        assert.equal(
+          await shown(),
+          false,
+          'a prepared change is shown after the part was closed',
+        );
+        await installer('open-kinds');
         await goLive(added, 'Finished goods', [
           /to put what one "Jobs" made into stock at what it cost/u,
           /It asks for two rights: this one, and "Add Carrier bill costs to stock"/u,

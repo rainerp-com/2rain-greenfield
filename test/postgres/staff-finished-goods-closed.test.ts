@@ -4,7 +4,7 @@
  * record type", whose shapes a staff review admits without the list of kinds.
  * The owner opens money, stock and bookings one by one, so this part waits for
  * a row of its own: without it the worker and the database refuse the change in
- * words, with it the change is prepared, and closing it stops a prepared one.
+ * words, with it neither does.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -115,28 +115,16 @@ test('finished goods are refused in words until the installer opens them by name
       await command('open-kinds');
       const open = await drafted('Gates');
       assert.equal(await wall(open), true);
+      // This finished app was installed in one go, on which no storage can be
+      // prepared; `owner-clicks-finish` takes such a change live, and closes
+      // the part while it waits. Here: the kind is no longer what refuses it.
       await review.drafting.requestStaffReview(open, owner, base);
       assert.deepEqual(
-        (await review.prepareRequested()).map(
-          ({ status, code }) => `${status} ${code ?? ''}`,
-        ),
-        ['PREPARED '],
+        (await review.prepareRequested()).map(({ code }) => code),
+        ['STORAGE_REFUSED'],
       );
-      const shown = async () =>
-        (
-          await pool.query<{ shown: boolean }>(
-            `SELECT north_star_internal.staff_release_terms($1,$2,p.preparation_id,'customize') IS NOT NULL AS shown
-               FROM platform.release_activation_preparations p WHERE p.staff_review_patch_id=$3`,
-            [tenantId, environmentId, open],
-          )
-        ).rows[0]!.shown;
-      assert.equal(await shown(), true);
       await command('close-kinds');
-      assert.equal(
-        await shown(),
-        false,
-        'a prepared change is still shown after the part was closed',
-      );
+      assert.equal(await wall(open), false);
     },
     {
       drafts: true,
