@@ -186,8 +186,8 @@
       "name": "credit-ahead-typed-credit-beside",
       "file": "packages/postgres-provider/src/unused-time-plan.ts",
       "claim": "Nothing is drafted beside a credit note without lines that was used on the invoice.",
-      "original": "drafts: onDraft.length || used.length ? [] : drafts,",
-      "replacement": "drafts: onDraft.length ? [] : drafts,",
+      "original": "drafts.filter((draft) => !typed.has(draft.invoiceId));",
+      "replacement": "drafts;",
       "test": {
         "files": ["test/postgres/credit-ahead-amounts.test.ts"],
         "namePattern": "^time billed ahead and not used is given back once, for what it was billed at$"
@@ -250,8 +250,8 @@
       "name": "credit-ahead-second-draft",
       "file": "packages/postgres-provider/src/unused-time-plan.ts",
       "claim": "While a draft credit takes the lines back, no second one is drafted.",
-      "original": "drafts: onDraft.length || used.length ? [] : drafts,",
-      "replacement": "drafts: used.length ? [] : drafts,",
+      "original": "drafts: onDraft.length ? [] : free,",
+      "replacement": "drafts: free,",
       "test": {
         "files": ["test/postgres/credit-ahead-press.test.ts"],
         "namePattern": "^a credit for time not used is drafted once, whoever presses and whatever changes$"
