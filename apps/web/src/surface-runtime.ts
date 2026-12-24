@@ -131,6 +131,11 @@ import {
   statementEmailOf,
   type DocumentEmailOperation,
 } from '../../../packages/runtime/src/document-email-operations.js';
+import {
+  LINKS_TO_SEND,
+  LINKS_TO_SEND_TITLE,
+  renderLinksToSend,
+} from './links-to-send.js';
 import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-model/src/documents.js';
 import {
   DOCUMENT_EMAIL_LABEL,
@@ -2506,6 +2511,49 @@ async function renderSurfaceRuntimeWithDataInContext(
       declaredList.now,
     );
   }
+  if (declaredList && url.searchParams.get(LINKS_TO_SEND) === '1') {
+    const links = await linksToSend(view, gateways, binding, url);
+    if (!links)
+      return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+    const { selected, surfaces, navigation } = selection;
+    const context = { view, legalEntitySelection: [links.company] };
+    const detail = surfaces.find(
+      (surface) =>
+        surface.surfaceRole === 'record' &&
+        surface.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
+    );
+    return {
+      statusCode: 200,
+      html: shellDocument(
+        view,
+        surfaces,
+        navigation,
+        selected,
+        renderLinksToSend(links.ended, {
+          record: (recordId) =>
+            detail
+              ? surfaceHref(detail, recordId, false, context)
+              : surfaceHref(selected, undefined, false, context),
+          send: (link) =>
+            links.staffOrigin +
+            '/customer-links#' +
+            new URLSearchParams({
+              company: links.company,
+              record: link.recordId,
+              definition: link.definitionId,
+              action: 'issue',
+              version: link.versionId,
+            }).toString(),
+          list: {
+            href: surfaceHref(selected, undefined, false, context),
+            label: selected.label,
+          },
+        }),
+        workspaceContext,
+      ),
+    };
+  }
   if (declaredList && url.searchParams.get(READY_TO_CHECK) === '1')
     return readyToCheck(
       view,
@@ -2628,6 +2676,20 @@ async function renderSurfaceRuntimeWithDataInContext(
             1,
           ),
         };
+      if (
+        data.status === 'READY' &&
+        selection.selected.surfaceRole === 'list'
+      ) {
+        const links = await linksToSend(view, gateways, binding, url);
+        if (links?.ended.length)
+          data = {
+            ...data,
+            linksToSend: {
+              count: links.ended.length,
+              href: `${surfaceHref(selection.selected, undefined, false, { view, legalEntitySelection: [links.company] })}&${LINKS_TO_SEND}=1`,
+            },
+          };
+      }
     } else {
       const result = await gateways.queryGateway.invoke(view, request);
       data = dataState(result);
@@ -6269,6 +6331,32 @@ async function readyRoute(
         [generate],
         company,
       )) === 'eligible',
+  };
+}
+
+/** LINK-DAYS-1: null where this list, company or installation has none. */
+async function linksToSend(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+) {
+  const companies = legalEntitySelectionForSurface(binding, url);
+  const staffOrigin = gateways.contactStaffOrigin;
+  if (
+    companies.length !== 1 ||
+    !staffOrigin ||
+    !gateways.documents?.contactLinksEnded
+  )
+    return null;
+  const company = companies[0]!;
+  return {
+    company,
+    staffOrigin,
+    ended: await gateways.documents.contactLinksEnded(view, {
+      companyId: company,
+      entityId: binding.query.sourceEntityId,
+    }),
   };
 }
 
@@ -10251,6 +10339,9 @@ function renderSelectedSurface(
       : '') +
     (data.status === 'READY' && data.readyToCheck
       ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToCheck)}">Ready to check</a></p>`
+      : '') +
+    (data.status === 'READY' && data.linksToSend
+      ? `<p><a class="secondary-action" href="${escapeHtml(data.linksToSend.href)}">${LINKS_TO_SEND_TITLE} (${String(data.linksToSend.count)})</a></p>`
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">

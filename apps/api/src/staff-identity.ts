@@ -1,3 +1,4 @@
+import { customerLinksEndSentence } from '../../../packages/canonical-model/src/documents.js';
 import {
   NAMES_PAGE,
   linkDigest,
@@ -631,7 +632,25 @@ export class StaffIdentity {
     const chosen = input.chosen
       ? await this.chosen(identity, input.chosen)
       : null;
-    return { ...reviewed, words: roleSentence(reviewed.terms, chosen) };
+    // LINK-DAYS-1: how many customers' links end with it. The number moves by
+    // itself, so it stands beside what is signed, never in it.
+    const links =
+      input.kind === 'release' || input.kind === 'customize'
+        ? customerLinksEndSentence(
+            (
+              await this.scoped((c) =>
+                c.query<{ count: number | null }>(
+                  'SELECT platform.open_customer_link_count() AS count',
+                ),
+              )
+            ).rows[0]?.count ?? null,
+          )
+        : '';
+    return {
+      ...reviewed,
+      words: roleSentence(reviewed.terms, chosen),
+      ...(links && { links }),
+    };
   }
   async receipt(reference: unknown, identity: string) {
     return this.scoped(

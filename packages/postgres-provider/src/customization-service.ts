@@ -2239,6 +2239,26 @@ export class PostgresCustomizationService {
   }
 
   /**
+   * LINK-DAYS-1: the other open customer links of this tenant and environment.
+   * Every publish and Roll back ends them too. Null when it cannot be read.
+   */
+  async openCustomerLinkCount(
+    actor?: TrustedRequestContext,
+  ): Promise<number | null> {
+    const context = await this.#context(actor);
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ count: number | null }>(
+            'SELECT platform.open_customer_link_count() AS count',
+          )
+        ).rows[0]?.count ?? null,
+    );
+  }
+
+  /**
    * LEARN-1 S1: the role guide's inputs for the release a request pinned --
    * that release, its predecessor in the lineage (null for the first), and
    * what the requester holds. The audience is read under the requester's own

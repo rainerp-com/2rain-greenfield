@@ -215,6 +215,16 @@ export interface LinkSetDisclosure {
   /** Null when no open customer link would stop working. */
   readonly sentence: string | null;
 }
+/** A link of days that a newer release ended before the customer answered. */
+export interface EndedCustomerLink {
+  readonly recordId: string;
+  readonly record: string;
+  readonly recipient: string;
+  readonly definitionId: string;
+  readonly label: string;
+  /** Null when the record has changed since: a new document comes first. */
+  readonly versionId: string | null;
+}
 export interface DocumentGateway {
   readonly statements?: CustomerStatementGateway;
   signatures?(
@@ -232,6 +242,11 @@ export interface DocumentGateway {
     view: RequestRuntimeView,
     target: DocumentTarget,
   ): Promise<ContactRecordAccess>;
+  /** LINK-DAYS-1: what a published change ended and this person may resend. */
+  contactLinksEnded?(
+    view: RequestRuntimeView,
+    target: { readonly companyId: string; readonly entityId: string },
+  ): Promise<readonly EndedCustomerLink[]>;
   /** LINK-SET-LATER S2: the open customer links a set would stop. */
   linkSetDisclosure?(
     view: RequestRuntimeView,

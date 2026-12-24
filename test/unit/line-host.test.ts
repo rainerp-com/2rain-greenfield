@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
@@ -226,6 +227,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BOOKING_LATER_OPERATION_READER,
     217,
     218,
+    CUSTOMER_LINK_DAYS_SURFACE_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

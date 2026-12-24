@@ -1,3 +1,4 @@
+import { staysOpenForDays } from '../../canonical-model/src/documents.js';
 import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
 import {
   mergedSteps,
@@ -382,6 +383,9 @@ export interface RenderedReleaseDiff {
  * DOC-GRANTS-1: go-live gives the owner seat the rights a customer link needs
  * (staff_owner_seat_sync), so approving the link approves that access change.
  */
+/** LINK-DAYS-1: what the approver says yes to when a link lasts for days. */
+const LINK_DAYS_WORDS =
+  'Until then the customer can open it again with the same passkey, as often as they need, and answers once. The page stays open at most 24 hours at a time, and an answer on a later day asks for the passkey again. The company can withdraw it at any time. When the record changes after it was sent, the earlier version can no longer be approved or declined. A newer link for the same record ends the earlier one, and so does every change published in Customize: the list of these records then shows “Links to send again”, and nothing is sent by itself.';
 const customerLinkAccess = (label: string, fields: readonly string[]) =>
   `Access change: when this goes live, the person in the owner seat gets the right to enroll the customer and to send “${label}”, showing ${
     fields.length
@@ -1308,8 +1312,10 @@ export function renderReleaseDiff(input: {
         ' to the verified contact on ' +
         link.contactRelationId +
         ' for up to ' +
-        link.maximumLifetimeHours +
-        ' hours.',
+        (staysOpenForDays(link)
+          ? String(link.maximumLifetimeHours / 24) + ' days.'
+          : link.maximumLifetimeHours + ' hours.'),
+      ...(staysOpenForDays(link) ? [LINK_DAYS_WORDS] : []),
       'The PDF shows the company name and ' +
         printedLabels(to, purpose.disclosedFieldIds).join(', ') +
         '. The Record records each authorized read.',

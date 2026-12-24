@@ -15,10 +15,10 @@ Branch `packet/LINK-DAYS-1` from `origin/main` `28e63b0b0`. Critical by content:
 - `maximumLifetimeHours` may be more than 24 (whole days, at most 336) **only when the link's purpose is `decide`**: the customer looks, then approves or declines. Links to read only, to send files and to sign keep 24 hours. No new field, right or grant. A stored design keeps its bytes.
 - "Estimate" is not a word in the code: it is any record whose customer can approve or decline it.
 - Customize, on the form that has the two moves: "Keep it open for days instead", empty until the company fills it in, 1 to 14. The approver reads the days, what ends the link early, and that it stays open on the person's device.
-- A reader number of its own (209, provisional), so an older reader refuses such a release by name.
+- A reader number of its own (219, provisional), so an older reader refuses such a release by name.
 - Closed in the real sign-in: a set that holds a link over 24 hours waits, in the worker and in SQL, and no name opens it.
 
-## The database (migration 0307)
+## The database (0294 on this branch, 0307 at the join)
 1. The check becomes 336 **hours**, not "14 days": a calendar day is 23 or 25 hours when clocks change. A signature link keeps 24 hours in the check itself.
 2. A trigger on a new link refuses more than 24 hours unless the released design is a decide link.
 3. **Overtaken:** when a link over 24 hours is sent, earlier open links of the same company, design, record and person are withdrawn in the same transaction, with the usual event. One that was already answered keeps its receipt.

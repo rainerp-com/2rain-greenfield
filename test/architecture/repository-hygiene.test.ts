@@ -131,6 +131,7 @@ const suiteDefinitions = [
       'test/unit/customer-credit-refund-parity.test.ts',
       'test/unit/customer-credit-refund.test.ts',
       'test/unit/customer-decision-admission.test.ts',
+      'test/unit/customer-link-days.test.ts',
       'test/unit/customer-link-protocol.test.ts',
       'test/unit/customization-ai-draft-gates.test.ts',
       'test/unit/customization-ai-draft-slice2.test.ts',

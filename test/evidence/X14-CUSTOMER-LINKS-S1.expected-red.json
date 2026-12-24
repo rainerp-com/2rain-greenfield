@@ -41,9 +41,9 @@
     {
       "name": "x14-one-redemption",
       "claim": "Concurrent redemptions create one session.",
-      "file": "db/migrations/0116_customer_link_views.sql",
-      "original": "CREATE UNIQUE INDEX contact_single_redemption ON platform.contact_sessions(grant_id);",
-      "replacement": "CREATE INDEX contact_single_redemption ON platform.contact_sessions(grant_id);",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "CREATE UNIQUE INDEX contact_single_redemption ON platform.contact_sessions(grant_id) WHERE NOT of_days;",
+      "replacement": "CREATE INDEX contact_single_redemption ON platform.contact_sessions(grant_id) WHERE NOT of_days;",
       "test": {
         "files": ["test/postgres/customer-link-views.test.ts"],
         "namePattern": "^one named contact reads one published version$"
@@ -275,7 +275,7 @@
     {
       "name": "x14-task-address",
       "claim": "A session for the second job cannot serve the first job’s task.",
-      "file": "db/migrations/0116_customer_link_views.sql",
+      "file": "db/migrations/0294_link_days.sql",
       "original": "IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  observed:=platform.staff_observed_time();\n  IF g.grant_id IS NULL OR observed IS NULL",
       "replacement": "IF NOT FOUND THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  observed:=platform.staff_observed_time();\n  IF g.grant_id IS NULL OR observed IS NULL",
       "test": {

@@ -1,3 +1,4 @@
+import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -246,7 +247,8 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
  * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
  * BATCH-268): one press for each linked record, a line billed in shares, a
  * credit for unused time, time that is not charged, booked hours that change, a
- * hand-over put right, a rule that prepares its own drafts. No name opens them
+ * hand-over put right, a rule that prepares its own drafts, a customer link
+ * that stays open for days (LINK-DAYS-1). No name opens them
  * inside a set.
  */
 const onNoForm = (change: unknown): boolean => {
@@ -263,7 +265,12 @@ const onNoForm = (change: unknown): boolean => {
           ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
             carries(one, part),
           )) ||
-        (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')),
+        (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
+        // LINK-DAYS-1: a customer link that stays open for days.
+        (one.kind === 'declareCustomerLink' &&
+          Number(
+            (one as { maximumLifetimeHours?: unknown }).maximumLifetimeHours,
+          ) > CUSTOMER_LINK_HOURS),
     )
   );
 };

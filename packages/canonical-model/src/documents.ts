@@ -4,6 +4,24 @@ export const CUSTOMER_DECISION_SURFACE_READER = 85;
 // X14 slice 2: Submit files links and customer upload categories. Rung 86
 // (orchestrator ruling; X17-DISPATCH-S2 moves to 87).
 export const CUSTOMER_UPLOAD_SURFACE_READER = 86;
+// LINK-DAYS-1: a link that asks for a yes or no and stays open for days.
+export const CUSTOMER_LINK_DAYS_SURFACE_READER = 219;
+/** What every customer link may last at most, in hours. */
+export const CUSTOMER_LINK_HOURS = 24;
+/** What a link that asks to approve or decline may last at most, in days. */
+export const CUSTOMER_LINK_DAYS = 14;
+/** Said by the form, the assistant's builder and the compiler alike. */
+export const LINK_DAYS_REFUSAL =
+  'Only a link that asks the customer to approve or decline can stay open for days. A link to read, to send files or to sign lasts at most 24 hours.';
+/** What the approver of any change reads while customers hold open links. */
+export const customerLinksEndSentence = (count: number | null): string =>
+  count
+    ? `${String(count)} open ${count === 1 ? 'link' : 'links'} to customers ${count === 1 ? 'ends' : 'end'} when this goes live. Nothing is sent by itself: a link that was open for days then stands under “Links to send again” on its list.`
+    : '';
+/** Elapsed hours, never calendar days: a day with a clock change is not 24. */
+export const staysOpenForDays = (link: {
+  readonly maximumLifetimeHours: number;
+}): boolean => link.maximumLifetimeHours > CUSTOMER_LINK_HOURS;
 /** An older reader would treat a customer category or file request as unknown. */
 export function customerUploads(documents: {
   readonly categories?: readonly { readonly visibility: string }[];

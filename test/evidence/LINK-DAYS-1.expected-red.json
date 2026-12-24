@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "packet": "LINK-DAYS-1",
+  "entries": [
+    {
+      "name": "link-days-elapsed-hours",
+      "claim": "The limit is 336 elapsed hours: with calendar days a link of 14 days could not be sent before the clock change of spring.",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "interval '336 hours'",
+      "replacement": "interval '14 days'",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "14 days are 336 hours: days 13, 14 and 15, over the clock change of spring",
+          "expected": "contact_grants_check"
+        }
+      ]
+    },
+    {
+      "name": "link-days-other-links-24h",
+      "claim": "Where a link is written, the database refuses more than 24 hours for every link that does not ask to approve or decline.",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "  IF NOT EXISTS(SELECT FROM jsonb_array_elements(platform.document_app(NEW.",
+      "replacement": "  IF false AND NOT EXISTS(SELECT FROM jsonb_array_elements(platform.document_app(NEW.",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "the database refuses days for any other link, and the real sign-in keeps days closed",
+          "expected": "a link only to read lasts longer than 24 hours"
+        }
+      ]
+    },
+    {
+      "name": "link-days-overtaken",
+      "claim": "A newer link ends the earlier open one of the same record and person.",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "      AND g.grant_id<>NEW.grant_id AND",
+      "replacement": "      AND false AND",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "withdrawn, answered, overtaken and past its time answer like an address that never existed",
+          "expected": "two links stayed open"
+        }
+      ]
+    },
+    {
+      "name": "link-days-dead-like-never",
+      "claim": "A withdrawn, answered, overtaken or ended link asks for no passkey, as an address that never existed.",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "    THEN RETURN NULL; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER contact_ceremony_of_days",
+      "replacement": "    THEN RETURN NEW; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER contact_ceremony_of_days",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "withdrawn, answered, overtaken and past its time answer like an address that never existed",
+          "expected": "withdrawn still asks for a passkey"
+        }
+      ]
+    },
+    {
+      "name": "link-days-moved-on-is-not-changed",
+      "claim": "A record the office already answered is not called changed.",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "  IF state IS DISTINCT FROM edge.from_state THEN RETURN NULL; END IF;",
+      "replacement": "  IF false THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "a changed estimate cannot be approved at the old amount, and only a waiting one is called changed",
+          "expected": "answered by the office reads as changed"
+        }
+      ]
+    },
+    {
+      "name": "link-days-old-amount",
+      "claim": "A changed estimate cannot be approved at the old amount through a link of days.",
+      "file": "db/migrations/0264_record_holds.sql",
+      "original": "OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true) IS DISTINCT FROM true",
+      "replacement": "OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,false) IS DISTINCT FROM true",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "the customer opens it, comes back on day 13, reads that the estimate changed, and approves the new one",
+          "expected": "Timeout"
+        },
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "a changed estimate cannot be approved at the old amount, and only a waiting one is called changed",
+          "expected": "the old amount"
+        }
+      ]
+    },
+    {
+      "name": "link-days-closed-in-sql",
+      "claim": "The real sign-in keeps days closed in the database.",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareCustomerLink\" && @.maximumLifetimeHours > 24)')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "the database refuses days for any other link, and the real sign-in keeps days closed",
+          "expected": "48 in SQL"
+        }
+      ]
+    },
+    {
+      "name": "link-days-closed-in-worker",
+      "claim": "The real sign-in keeps days closed in the worker.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "(one.kind === 'declareCustomerLink' &&",
+      "replacement": "(one.kind === 'never' &&",
+      "test": {
+        "files": ["test/unit/customer-link-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-link-days.test.ts",
+          "name": "days wait in the real sign-in, whatever was opened",
+          "expected": "days are taken from a signed-in owner"
+        }
+      ]
+    },
+    {
+      "name": "link-days-builder",
+      "claim": "A link only to read cannot be drafted for days.",
+      "file": "packages/customization/src/customer-link.ts",
+      "original": "if (choice.maximumLifetimeDays !== undefined && !decide)",
+      "replacement": "if (false as boolean)",
+      "test": {
+        "files": ["test/unit/customer-link-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-link-days.test.ts",
+          "name": "days are for a link that asks to approve or decline, and the hours stay what a company gets without choosing",
+          "expected": "a link only to read got days"
+        }
+      ]
+    },
+    {
+      "name": "link-days-compiler",
+      "claim": "A release with a link only to read that lasts for days is refused.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "if (staysOpenForDays(link) && purpose.kind !== 'decide')",
+      "replacement": "if (false as boolean)",
+      "test": {
+        "files": ["test/unit/customer-link-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-link-days.test.ts",
+          "name": "a written design meets the same limit when it is applied and when it is compiled",
+          "expected": "the compiler took it"
+        }
+      ]
+    },
+    {
+      "name": "link-days-answered-kept",
+      "claim": "An answered link keeps its receipt when a newer one is sent.",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "      AND NOT platform.contact_grant_answered(g)\n    RETURNING",
+      "replacement": "    RETURNING",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "withdrawn, answered, overtaken and past its time answer like an address that never existed",
+          "expected": "a newer link withdrew an answered one"
+        }
+      ]
+    },
+    {
+      "name": "link-days-session-one-day",
+      "claim": "An opened page lives 24 hours at most, however long the link is open.",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "  NEW.expires_at:=least(NEW.expires_at,NEW.authenticated_at+interval '24 hours');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "the same invitation opens again with the same passkey, for nobody else, one page at a time, until it is answered",
+          "expected": "a page outlived 24 hours"
+        }
+      ]
+    },
+    {
+      "name": "link-days-one-page",
+      "claim": "Opening the link again ends the page that was open before.",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "    WHERE s.grant_id=NEW.grant_id AND s.expires_at>NEW.authenticated_at;",
+      "replacement": "    WHERE false;",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "the same invitation opens again with the same passkey, for nobody else, one page at a time, until it is answered",
+          "expected": "two pages stayed open"
+        }
+      ]
+    },
+    {
+      "name": "link-days-passkey-of-the-day",
+      "claim": "An answer on a later day needs the passkey of that day.",
+      "file": "db/migrations/0294_link_days.sql",
+      "original": "    THEN RETURN NULL; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER contact_challenge_of_days",
+      "replacement": "    THEN RETURN NEW; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER contact_challenge_of_days",
+      "test": {
+        "files": ["test/postgres/customer-link-days.test.ts"],
+        "namePattern": "^LINK-DAYS-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-days.test.ts",
+          "name": "the same invitation opens again with the same passkey, for nobody else, one page at a time, until it is answered",
+          "expected": "an answer was taken on a later day without the passkey"
+        }
+      ]
+    }
+  ]
+}

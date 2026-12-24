@@ -276,6 +276,7 @@ form.addEventListener('submit',async event=>{
           parent.append(title,detail);
         };
         if(result.words){const p=document.createElement('p'),strong=document.createElement('strong');p.setAttribute('data-words','');strong.textContent=result.words;p.append(strong);preview.append(p);}
+        if(result.links){const p=document.createElement('p');p.setAttribute('data-open-links','');p.textContent=result.links;preview.append(p);}
         const scope=document.createElement('dl');
         paragraph(scope,'Tenant',terms.tenant);paragraph(scope,'Environment',terms.environment);
         paragraph(scope,'Company',terms.company||'All companies');paragraph(scope,'Outcome',terms.outcome);preview.append(scope);

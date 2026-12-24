@@ -548,6 +548,7 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import { displayInstant } from './date-time-field.js';
 import { workPlanForm, workPlanSubmission } from './work-plan-form.js';
+import { customerLinksEndSentence } from '../../../packages/canonical-model/src/documents.js';
 import { escapeHtml } from './html.js';
 import { formulaFields, NEW_VALUE } from './customize-formula.js';
 import {
@@ -685,6 +686,8 @@ export interface CustomizeScreenService {
   liveSignInvitationCount?(
     actor?: TrustedRequestContext,
   ): Promise<number | null>;
+  /** LINK-DAYS-1: the other open customer links, which any change ends. */
+  openCustomerLinkCount?(actor?: TrustedRequestContext): Promise<number | null>;
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.3): retire a signature slot and its links. */
   draftSlotRetire?(
     fieldId: string,
@@ -2398,6 +2401,13 @@ export async function renderCustomizeScreen(
                   contactRelationId: submission.contactRelationId,
                   label: submission.label,
                   maximumLifetimeHours: Number(submission.maximumLifetimeHours),
+                  ...(submission.maximumLifetimeDays
+                    ? {
+                        maximumLifetimeDays: Number(
+                          submission.maximumLifetimeDays,
+                        ),
+                      }
+                    : {}),
                   ...(submission.approveOperationId ||
                   submission.declineOperationId
                     ? {
@@ -2900,6 +2910,7 @@ function overviewGroups(
         ...(targets.customerLinkTargets ?? []).map(
           (
             target,
+            index,
           ) => `<form method="post"><fieldset class="panel"><legend>Share a published update</legend>
           <p>${escapeHtml(target.label)} · ${escapeHtml(target.publication)}</p><p>Shared with the recipient: company name, ${escapeHtml(target.fields.map((f) => f.label).join(', '))}.</p>
           <input type="hidden" name="kind" value="declareCustomerLink"><input type="hidden" name="action" value="draft">
@@ -2911,7 +2922,9 @@ function overviewGroups(
             target.moves?.length
               ? `<p>To let the recipient approve or decline this exact version, choose both moves. Leave both empty to share it to read.</p>
           <label>Approve moves the record <select name="approveOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>
-          <label>Decline moves the record <select name="declineOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>`
+          <label>Decline moves the record <select name="declineOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>
+          <label>Keep it open for days instead (1 to 14) <input name="maximumLifetimeDays" type="number" min="1" max="14" aria-describedby="link-days-${String(index)}"></label>
+          <p id="link-days-${String(index)}">Leave it empty to use the hours above. Days are only for a link that asks to approve or decline. Any change published in Customize ends open links; they then stand under “Links to send again” on the list.</p>`
               : ''
           }
           ${
@@ -3491,10 +3504,24 @@ async function invitationWarning(
   actor: TrustedRequestContext | undefined,
   verb: 'publishing' | 'rolling back',
 ): Promise<string> {
-  if (!service.liveSignInvitationCount) return '';
-  const count = await service.liveSignInvitationCount(actor).catch(() => null);
-  const text = invitationWarningText(count, verb);
-  return text ? `<p role="status">${escapeHtml(text)}</p>` : '';
+  const said: string[] = [];
+  if (service.liveSignInvitationCount)
+    said.push(
+      invitationWarningText(
+        await service.liveSignInvitationCount(actor).catch(() => null),
+        verb,
+      ),
+    );
+  if (service.openCustomerLinkCount)
+    said.push(
+      customerLinksEndSentence(
+        await service.openCustomerLinkCount(actor).catch(() => 0),
+      ),
+    );
+  return said
+    .filter(Boolean)
+    .map((text) => `<p role="status">${escapeHtml(text)}</p>`)
+    .join('');
 }
 
 /**
